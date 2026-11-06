@@ -236,6 +236,38 @@ mod tests {
     }
 
     #[test]
+    fn state_goes_to_project_data_and_back() {
+        use crate::state::STATE_KEY;
+        let desc = described().remove(0);
+        let info = leak_info(&desc);
+        let mut a = instrument_from(fake::entry(), &desc, info, 48_000.0).unwrap();
+        a.set_param("3", 0.25);
+        let (mut l, mut r) = (vec![0.0; 32], vec![0.0; 32]);
+        a.render(&mut l, &mut r);
+        let data = a.take_data();
+        assert_eq!(data.len(), 1);
+        assert_eq!(data[0].0, STATE_KEY);
+        assert!(
+            a.take_data().is_empty(),
+            "unchanged state is not reported again"
+        );
+        // The project echoing the state back (sync after `SetDeviceData`) changes nothing.
+        a.set_data(STATE_KEY, &data[0].1);
+        assert!(a.take_data().is_empty());
+
+        let mut b = instrument_from(fake::entry(), &desc, info, 48_000.0).unwrap();
+        b.set_data(STATE_KEY, &data[0].1);
+        assert!(
+            b.take_data().is_empty(),
+            "the loaded state is the project's"
+        );
+        b.set_data(STATE_KEY, "not base64!");
+        b.note_on(60, 1.0);
+        b.render(&mut l, &mut r);
+        assert!((l[0] - 0.25).abs() < 1e-6, "{}", l[0]);
+    }
+
+    #[test]
     fn effect_processes_in_place() {
         let desc = described().remove(1);
         let mut gain = effect_from(fake::entry(), &desc, leak_info(&desc), 44_100.0).unwrap();

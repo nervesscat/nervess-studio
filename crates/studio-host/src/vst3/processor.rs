@@ -4,6 +4,7 @@
 
 use super::host::{EventList, ParamChanges};
 use super::plugin::{Bus, Plugin, Scale};
+use crate::state::{decode, encode, CONTROLLER_STATE_KEY, STATE_KEY};
 use std::ptr;
 use studio_device::{DeviceInfo, Effect, Instrument};
 use vst3::ComWrapper;
@@ -95,6 +96,9 @@ pub(crate) struct Processor {
     context: ProcessContext,
     held: [bool; 128],
     latency: usize,
+    /// The states last loaded from or handed to the project, to report only changes.
+    state: Option<Vec<u8>>,
+    controller_state: Option<Vec<u8>>,
 }
 
 // SAFETY: see `Plugin`; the raw pointers point into buffers this struct owns.
@@ -158,7 +162,63 @@ impl Processor {
             context,
             held: [false; 128],
             latency,
+            state: None,
+            controller_state: None,
         })
+    }
+
+    fn set_data(&mut self, key: &str, value: &str) {
+        if value.is_empty() {
+            return;
+        }
+        let Some(bytes) = decode(value) else {
+            eprintln!("{}: {key} is not base64", self.info.name);
+            return;
+        };
+        let own = match key {
+            STATE_KEY => &self.state,
+            CONTROLLER_STATE_KEY => &self.controller_state,
+            _ => return,
+        };
+        if own.as_ref() == Some(&bytes) {
+            // Our own state coming back from the project (after `take_data`): nothing to load.
+            return;
+        }
+        if key == CONTROLLER_STATE_KEY {
+            // Applied with the component state; on its own it only updates the editor.
+            if let Some(s) = &self.state {
+                self.plugin.load_state(s, Some(&bytes));
+            }
+            self.controller_state = Some(bytes);
+        } else if key == STATE_KEY {
+            if self
+                .plugin
+                .load_state(&bytes, self.controller_state.as_deref())
+            {
+                self.state = Some(bytes);
+            } else {
+                eprintln!("{}: could not restore the plugin state", self.info.name);
+            }
+        }
+    }
+
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        let Some((now, ctrl)) = self.plugin.save_state() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        if self.state.as_ref() != Some(&now) {
+            out.push((STATE_KEY.to_string(), encode(&now)));
+            self.state = Some(now);
+        }
+        if ctrl.is_some() && self.controller_state != ctrl {
+            out.push((
+                CONTROLLER_STATE_KEY.to_string(),
+                encode(ctrl.as_deref().unwrap()),
+            ));
+            self.controller_state = ctrl;
+        }
+        out
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -329,6 +389,12 @@ impl Instrument for Vst3Instrument {
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.0.run(left, right, true);
     }
+    fn set_data(&mut self, key: &str, value: &str) {
+        self.0.set_data(key, value);
+    }
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        self.0.take_data()
+    }
 }
 
 pub(crate) struct Vst3Effect(pub Processor);
@@ -357,5 +423,11 @@ impl Effect for Vst3Effect {
         if bpm > 0.0 {
             self.0.context.tempo = bpm as f64;
         }
+    }
+    fn set_data(&mut self, key: &str, value: &str) {
+        self.0.set_data(key, value);
+    }
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        self.0.take_data()
     }
 }

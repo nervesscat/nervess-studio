@@ -13,9 +13,11 @@ use clap_sys::ext::params::{
     clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_ENUM,
     CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
 };
+use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
 use clap_sys::id::clap_id;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{clap_process, clap_process_status, CLAP_PROCESS_ERROR};
+use clap_sys::stream::{clap_istream, clap_ostream};
 use std::ffi::{c_char, CStr, CString};
 use std::mem::MaybeUninit;
 use studio_device::Unit;
@@ -210,6 +212,33 @@ impl Plugin {
         }
     }
 
+    /// The plugin's state (`clap.state`), or `None` when it has none to give. Main thread.
+    pub fn save_state(&self) -> Option<Vec<u8>> {
+        let save = self.ext::<clap_plugin_state>(CLAP_EXT_STATE)?.save?;
+        let mut out: Vec<u8> = Vec::new();
+        let stream = clap_ostream {
+            ctx: (&mut out as *mut Vec<u8>).cast(),
+            write: Some(ostream_write),
+        };
+        unsafe { save(self.raw, &stream) }.then_some(out)
+    }
+
+    /// Restores a state from [`Plugin::save_state`]. Main thread.
+    pub fn load_state(&self, bytes: &[u8]) -> bool {
+        let Some(load) = self
+            .ext::<clap_plugin_state>(CLAP_EXT_STATE)
+            .and_then(|e| e.load)
+        else {
+            return false;
+        };
+        let mut reader: &[u8] = bytes;
+        let stream = clap_istream {
+            ctx: (&mut reader as *mut &[u8]).cast(),
+            read: Some(istream_read),
+        };
+        unsafe { load(self.raw, &stream) }
+    }
+
     pub fn latency(&self) -> u32 {
         self.ext::<clap_plugin_latency>(CLAP_EXT_LATENCY)
             .and_then(|l| l.get)
@@ -252,6 +281,32 @@ impl Plugin {
             on_audio_thread(|| unsafe { reset(self.raw) });
         }
     }
+}
+
+unsafe extern "C" fn ostream_write(
+    s: *const clap_ostream,
+    buf: *const std::ffi::c_void,
+    n: u64,
+) -> i64 {
+    let out = &mut *((*s).ctx as *mut Vec<u8>);
+    if n > 0 && !buf.is_null() {
+        out.extend_from_slice(std::slice::from_raw_parts(buf as *const u8, n as usize));
+    }
+    n as i64
+}
+
+unsafe extern "C" fn istream_read(
+    s: *const clap_istream,
+    buf: *mut std::ffi::c_void,
+    n: u64,
+) -> i64 {
+    let reader = &mut *((*s).ctx as *mut &[u8]);
+    let k = (n as usize).min(reader.len());
+    if k > 0 && !buf.is_null() {
+        std::ptr::copy_nonoverlapping(reader.as_ptr(), buf as *mut u8, k);
+    }
+    *reader = &reader[k..];
+    k as i64
 }
 
 impl Drop for Plugin {

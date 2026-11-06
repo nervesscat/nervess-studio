@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (136)
+## Tools (138)
 
 ### Project, commands, undo
 
@@ -97,6 +97,12 @@ Sent with `initialize`; what an agent reads first:
 | Tool | What it does |
 | --- | --- |
 | [`gain_stage`](gain_stage.md) | Gain-stage the tracks in ONE undo step: measure what each instrument or audio track sends into its effect chain (rendered alone with its effects bypassed), and set a "Gain Trim" (fx.utility, first on the chain; reused if there) so it reaches `target_db` (default -18 dBFS RMS, or peak with `measure: "peak"`, e.g. |
+
+### Phase between tracks
+
+| Tool | What it does |
+| --- | --- |
+| [`check_phase`](check_phase.md) | Do two tracks fight in the low end? Renders `track` and `against` alone (before the master chain) and measures their sum in sub (20-60 Hz), bass (60-250) and low_mid (250-500) as it is and with `track`'s polarity flipped, against the sum of their separate energies (0 dB: unrelated; +3: in phase, reinforcing; very negative: cancelling). |
 
 ### Rendering
 
@@ -214,6 +220,7 @@ Sent with `initialize`; what an agent reads first:
 | [`transport_status`](transport_status.md) | Whether the studio is playing and where the playhead is: `playing`, `position_beats` (from the song start) and `position` ("bar.beat", 1-based), plus the loop region if one is set. |
 | [`play`](play.md) | Start playback through the studio's audio output, so the human hears the project: from `from` if given, else from the playhead. |
 | [`stop`](stop.md) | Stop playback; the playhead stays where it stopped. |
+| [`set_loop`](set_loop.md) | Set the loop region playback cycles in, as one undoable step (an edit, so it works without the studio too): a `section` by marker name (from its marker to the next, as list_sections shows), or `from` with `to` or `bars`; `off: true` clears it. |
 | [`seek`](seek.md) | Move the playhead to `to`, playing or not. |
 | [`get_meters`](get_meters.md) | The realtime engine's meters right now: peak and RMS in dBFS per track and for the master (null while silent), whether the transport plays, and whether the master clipped since the last get_meters. |
 | [`audition`](audition.md) | Play notes on a track's instrument now, through the studio's audio output, for the human to hear: a chord or a single note, released after `seconds`. |

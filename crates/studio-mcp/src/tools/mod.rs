@@ -23,6 +23,7 @@ pub mod music_gen;
 pub mod music_groove;
 pub mod music_harmony;
 pub mod notes;
+pub mod phase;
 pub mod plugins;
 pub mod presets;
 pub mod project;
@@ -66,6 +67,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(presets::tools());
     v.extend(mixer::tools());
     v.extend(gainstage::tools());
+    v.extend(phase::tools());
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(samples::tools());

@@ -29,6 +29,8 @@ import type {
   UnsavedWork,
   ProjectVersion,
   StartPageData,
+  MediaPool,
+  MediaSearch,
   InboxRequest,
   DiskInfo,
   ForgetPreview,
@@ -127,6 +129,13 @@ export const api = {
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
   },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
+  /** The project's audio files: which are missing, where they went, relinking. */
+  media: {
+    list: () => fetch("/api/media").then((r) => json<MediaPool>(r)),
+    search: (folders?: string[]) => post("/api/media/search", folders?.length ? { folders } : {}).then((r) => json<MediaSearch>(r)),
+    /** Points every clip playing `from` at the file `to` (one undo step). */
+    relink: (links: { from: string; to: string }[]) => post("/api/media/relink", { links }).then((r) => json<MediaPool>(r)),
+  },
   files: {
     /** A folder's subfolders and projects (default: the studio's projects folder). */
     browse: (dir?: string) =>

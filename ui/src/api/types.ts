@@ -152,6 +152,32 @@ export interface FolderListing {
   entries: { name: string; path: string; kind: "folder" | "project"; bytes: number | null; modified: number | null }[];
   /** Starting points: projects folder, home, music, recent projects' folders. */
   places: { name: string; path: string }[];
+/** An audio file the project plays (`GET /api/media`). */
+export interface MediaFile {
+  /** As the clips have it: relative to the project's folder, or absolute. */
+  source: string;
+  /** Where that resolves to. */
+  path: string;
+  exists: boolean;
+  bytes: number | null;
+  /** Clips (and frozen tracks) playing it. */
+  uses: number;
+  tracks: string[];
+}
+
+/** `GET /api/media` (and the reply of `relink`). */
+export interface MediaPool {
+  /** The folder relative sources resolve in. */
+  base: string;
+  files: MediaFile[];
+  missing: number;
+}
+
+/** `POST /api/media/search`. */
+export interface MediaSearch {
+  folders: string[];
+  /** Per missing source, the files found by name, best first. */
+  found: { source: string; candidates: string[] }[];
 }
 
 /** From `beat` on, the tempo is `bpm` (until the next change). */

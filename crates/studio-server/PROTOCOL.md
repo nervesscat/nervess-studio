@@ -108,6 +108,14 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `POST /api/files/revert` | opens the project's file again, dropping the changes since the last save (autosaved first); the file status; 409 while it has no file |
 | `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
 
+## Audio files (media)
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/media` | `{base, files, missing}`: every audio file the clips and frozen tracks play, `[{source, path, exists, bytes, uses, tracks}]`, the folder relative sources resolve in and how many are missing |
+| `POST /api/media/search {folders?}` | looks for the missing files by name (or the same stem with another audio extension) in `folders` and below (default: the project's folder and the one above, `<data>/projects`, `<data>/samples`, `~/Music`); `{folders, found: [{source, candidates}]}` |
+| `POST /api/media/relink {links: [{from, to}]}` | points every clip playing `from` at the file `to` (relative to the project's folder when inside it), one undo step; like `GET` |
+
 ## Import and export
 
 | Request | Answer |

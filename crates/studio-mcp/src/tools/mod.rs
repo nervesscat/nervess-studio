@@ -31,6 +31,7 @@ pub mod master_chain;
 pub mod mastering;
 pub mod meter_map;
 pub mod midi_io;
+pub mod media;
 pub mod mixer;
 pub mod mixfix;
 pub mod music;
@@ -119,6 +120,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(recovery::tools());
     v.extend(versions::tools());
     v.extend(interchange::tools());
+    v.extend(media::tools());
     v.extend(samples::tools());
     v.extend(drums::tools());
     v.extend(transport::tools());

@@ -16,6 +16,8 @@ import { StartPage } from "../StartPage";
 import { ProjectInfoDialog } from "./ProjectInfoDialog";
 import { MetronomeControls } from "./MetronomeControls";
 import { PianoKeys } from "./PianoKeys";
+import { MediaDialog } from "./MediaDialog";
+import { FileMenu } from "./FileMenu";
 import { Position } from "./Position";
 import { RecordButton, RecordOptions } from "./RecordControls";
 import { DENOMINATORS, parseTempo, pushTap, tapBpm } from "./tap";
@@ -239,6 +241,7 @@ export function TransportBar() {
       <VersionsDialog />
       <StartPage />
       <ProjectInfoDialog />
+      <MediaDialog />
       <ExportDialog />
     </div>
   );

@@ -111,3 +111,12 @@
 .fb-item { grid-template-columns: 16px 1fr auto; }
 .fb-icon { color: var(--dim); }
 .fb-empty { padding: 6px; }
+/* Audio files */
+.md { width: min(760px, 94vw); }
+.md-list { max-height: 360px; }
+.md-item { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.md-item.is-missing .fd-name { color: var(--danger); }
+.md-fix { grid-column: 1 / -1; display: flex; gap: 6px; }
+.md-fix select, .md-fix input { flex: 1; min-width: 0; }
+.md-folders { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: var(--fs-tiny); }
+.md-folders textarea { font: inherit; font-size: var(--fs-small, 12px); background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; }

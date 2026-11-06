@@ -5,6 +5,7 @@
 //! so agent edits are undoable and logged exactly like the human's.
 
 pub mod args;
+pub mod catalog;
 pub mod guide;
 pub mod notation;
 pub mod pitch;

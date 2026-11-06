@@ -660,7 +660,9 @@ dependencies = [
  "studio-core",
  "studio-device",
  "studio-engine",
+ "studio-fx",
  "studio-log",
+ "studio-synths",
 ]
 
 [[package]]

@@ -1,0 +1,102 @@
+import { useState } from "react";
+import type { Unit } from "../api/types";
+import { formatValue, fromNorm, isStepped, toNorm, type ScaleParam } from "./scale";
+import { useDragValue } from "./useDragValue";
+import "./widgets.css";
+
+export interface KnobProps {
+  value: number;
+  min: number;
+  max: number;
+  default: number;
+  unit: Unit;
+  choices?: readonly string[];
+  label?: string;
+  /** Diameter in px (default 34). */
+  size?: number;
+  /** Arc from the centre value instead of from the minimum (default: when min < 0 < max). */
+  bipolar?: boolean;
+  /** Overrides the unit's readout. */
+  format?: (value: number) => string;
+  disabled?: boolean;
+  title?: string;
+  onChange?: (value: number) => void;
+  onCommit: (value: number) => void;
+}
+
+const START = -135;
+const SWEEP = 270;
+
+/** Point on a circle, angle in degrees clockwise from 12 o'clock. */
+function polar(c: number, r: number, deg: number): [number, number] {
+  const a = ((deg - 90) * Math.PI) / 180;
+  return [c + r * Math.cos(a), c + r * Math.sin(a)];
+}
+
+function arc(c: number, r: number, from: number, to: number): string {
+  if (Math.abs(to - from) < 0.01) return "";
+  const [a, b] = from < to ? [from, to] : [to, from];
+  const [x0, y0] = polar(c, r, a);
+  const [x1, y1] = polar(c, r, b);
+  return `M${x0} ${y0}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${x1} ${y1}`;
+}
+
+/** A rotary control: drag vertically (Shift fine), wheel, arrows, double-click to default. */
+export function Knob(props: KnobProps) {
+  const { min, max, unit, choices, label, size = 34, disabled } = props;
+  const p: ScaleParam = { min, max, default: props.default, unit, choices };
+  const stepped = isStepped(p);
+  const { shown, active, bind } = useDragValue({
+    value: props.value,
+    toNorm: (v) => toNorm(v, p),
+    fromNorm: (n) => fromNorm(n, p),
+    defaultValue: props.default,
+    onChange: props.onChange,
+    onCommit: props.onCommit,
+    range: stepped ? Math.max(60, (max - min) * 12) : 200,
+    step: stepped ? 1 / Math.max(1, max - min) : 0.01,
+    disabled,
+  });
+  const [hover, setHover] = useState(false);
+
+  const bipolar = props.bipolar ?? (min < 0 && max > 0);
+  const n = toNorm(shown, p);
+  const zero = bipolar ? toNorm(0, p) : 0;
+  const c = size / 2;
+  const r = c - 3;
+  const angle = START + n * SWEEP;
+  const [hx, hy] = polar(c, r - 4, angle);
+  const text = props.format ? props.format(shown) : formatValue(shown, unit, choices);
+
+  return (
+    <div
+      className={`w-knob${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
+      title={props.title ?? (label ? `${label}: ${text}` : text)}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
+    >
+      <svg
+        width={size}
+        height={size}
+        tabIndex={disabled ? -1 : 0}
+        role="slider"
+        aria-label={label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={shown}
+        aria-valuetext={text}
+        {...bind}
+      >
+        <circle className="w-knob-face" cx={c} cy={c} r={r - 2} />
+        <path className="w-knob-track" d={arc(c, r, START, START + SWEEP)} />
+        <path className="w-knob-value" d={arc(c, r, START + zero * SWEEP, angle)} />
+        <line className="w-knob-hand" x1={c} y1={c} x2={hx} y2={hy} />
+      </svg>
+      {label !== undefined && (
+        <div className={`w-knob-label${active || hover ? " is-value" : ""}`}>
+          {active || hover ? text : label}
+        </div>
+      )}
+    </div>
+  );
+}

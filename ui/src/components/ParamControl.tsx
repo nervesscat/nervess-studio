@@ -1,0 +1,54 @@
+import type { ParamInfo } from "../api/types";
+import { Knob } from "./Knob";
+import { Select } from "./Select";
+import { Toggle } from "./Toggle";
+import "./widgets.css";
+
+export interface ParamControlProps {
+  param: ParamInfo;
+  value: number;
+  size?: number;
+  disabled?: boolean;
+  onChange?: (value: number) => void;
+  onCommit: (value: number) => void;
+}
+
+/** The right widget for a device parameter, from its `ParamInfo` alone. */
+export function ParamControl({ param: p, value, size, disabled, onChange, onCommit }: ParamControlProps) {
+  if (p.unit === "toggle") {
+    return (
+      <div className="w-param w-param-toggle" title={p.name}>
+        <Toggle on={value >= 0.5} label={value >= 0.5 ? "On" : "Off"} wide disabled={disabled} onChange={(on) => onCommit(on ? 1 : 0)} />
+        <div className="w-param-label">{p.name}</div>
+      </div>
+    );
+  }
+  if (p.unit === "choice") {
+    return (
+      <div className="w-param w-param-choice" title={p.name}>
+        <Select
+          value={Math.round(value)}
+          options={p.choices.map((label, i) => ({ value: i, label }))}
+          disabled={disabled}
+          onChange={onCommit}
+        />
+        <div className="w-param-label">{p.name}</div>
+      </div>
+    );
+  }
+  return (
+    <Knob
+      value={value}
+      min={p.min}
+      max={p.max}
+      default={p.default}
+      unit={p.unit}
+      choices={p.choices}
+      label={p.name}
+      size={size}
+      disabled={disabled}
+      onChange={onChange}
+      onCommit={onCommit}
+    />
+  );
+}

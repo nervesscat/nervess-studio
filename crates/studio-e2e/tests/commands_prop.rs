@@ -1175,6 +1175,14 @@ fn furnished() -> Project {
             bpm: 96.0,
         },
     );
+    run(
+        &mut s,
+        AddMeterChange {
+            beat: 24.0,
+            numerator: 7,
+            denominator: 8,
+        },
+    );
     let lead = run(
         &mut s,
         AddTrack {
@@ -1650,7 +1658,7 @@ fn random_command_sequences_keep_every_property() {
 fn single_commands_on_a_furnished_project() {
     // One command at a time from the same start, so every variant meets real ids often (about
     // twenty tries each).
-    let mut r = runner(1024);
+    let mut r = runner(1536);
     run(
         &mut r,
         (

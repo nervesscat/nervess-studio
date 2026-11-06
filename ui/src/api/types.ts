@@ -177,7 +177,20 @@ export interface TransportState {
   position_beats: Beats;
 }
 
-export type TransportAction = "play" | "stop" | "seek" | "toggle";
+/** `panic` silences every note and effect tail at once. */
+export type TransportAction = "play" | "stop" | "seek" | "toggle" | "panic";
+
+/** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
+export interface AudioInfo {
+  device: string | null;
+  sample_rate: number;
+  channels: number;
+  /** Why there is no device, when there is none. */
+  fallback: string | null;
+  /** Render time over the time the audio covers (1.0 = the deadline). */
+  cpu_load: number;
+  xruns: number;
+}
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
 export type StereoLevel = [number, number];

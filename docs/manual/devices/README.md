@@ -9,7 +9,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | Device | Kind | Category | Params | Presets | What it is |
 | --- | --- | --- | ---: | ---: | --- |
 | [Basic](synth.basic.md) | `synth.basic` | Analog | 8 | 0 | Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR. |
-| [Mono](synth.mono.md) | `synth.mono` | Analog | 38 | 13 | Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads. |
+| [Mono](synth.mono.md) | `synth.mono` | Analog | 43 | 13 | Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads. |
 | [Poly](synth.poly.md) | `synth.poly` | Analog | 39 | 16 | Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II. |
 | [Prophet](synth.prophet.md) | `synth.prophet` | Analog | 54 | 12 | Prophet-5-style 10-voice poly: two VCOs with sync, Poly-Mod (filter env and osc B into osc A and the filter), 4-pole filter, unison. Brass, sync leads, bells, pads. |
 | [Strings](synth.strings.md) | `synth.strings` | Analog | 16 | 16 | 70s string machine (Solina / RS-505 style): violin, viola and bass registers through a lush three-line BBD ensemble, plus a brass section with a swelling filter. Oxygene pads, disco strings, string-and-horn stabs. |

@@ -146,10 +146,6 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.monopoly", "attack time"),
     ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),
-    // EQ: band and output gains step per block.
-    ("fx.eq", "zipper"),
-    ("fx.dynamic_eq", "zipper"),
-    ("fx.vintage_eq", "zipper"),
     // Saturation and distortion: output gain steps per block.
     ("fx.drive", "zipper"),
     ("fx.tape", "zipper"),

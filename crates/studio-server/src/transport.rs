@@ -478,7 +478,7 @@ pub fn lit_frame(frame: &MeterFrame, stopped: bool) -> bool {
         || frame.reduction.values().any(|db| *db >= reduction)
 }
 
-/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
+/// `{type:"meters", tracks:{id:[l,r]}, track_rms:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
 /// (linear peaks and RMS; correlation, balance, width and band levels of the master), and
 /// whether any is lit (see [`lit_frame`]).
 pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
@@ -492,6 +492,18 @@ pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
         .collect();
     let any = lit_frame(&frame, stopped);
     let mut msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
+    if !frame.track_rms.is_empty() {
+        // RMS per track, silenced with its peak, for the mixer's RMS and K-scale meters.
+        let rms: serde_json::Map<String, Value> = frame
+            .track_rms
+            .iter()
+            .map(|(id, r)| {
+                let lit = frame.tracks.get(id).is_some_and(lit);
+                (id.to_string(), json!(if lit { *r } else { [0.0; 2] }))
+            })
+            .collect();
+        msg["track_rms"] = Value::Object(rms);
+    }
     let master_lit = lit(&frame.master);
     msg["master_rms"] = json!(if master_lit {
         frame.master_rms

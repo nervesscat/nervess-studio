@@ -596,6 +596,8 @@ export interface LoudnessReadout {
 export interface MeterFrame {
   /** Keyed by track id (as a string, JSON object keys). */
   tracks: Record<string, StereoLevel>;
+  /** RMS per channel, linear, by track id; absent from older studios (and when no track plays). */
+  track_rms?: Record<string, StereoLevel>;
   master: StereoLevel;
   /** Master RMS per channel, linear. */
   master_rms?: StereoLevel;

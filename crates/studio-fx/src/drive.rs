@@ -5,7 +5,7 @@
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::oversample::Oversampler;
 use studio_dsp::saturate::{foldback, fuzz, hard_clip, soft_clip, tanh_fast, tube};
-use studio_dsp::{OnePole, Svf};
+use studio_dsp::{OnePole, Smoother, Svf};
 
 const MODES: &[&str] = &["Overdrive", "Distortion", "Fuzz", "Tube", "Fold"];
 const OVERSAMPLING: &[&str] = &["1x", "2x", "4x"];
@@ -185,7 +185,8 @@ pub struct Drive {
     bias: f32,
     tighten: f32,
     tone: f32,
-    output: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     mix: f32,
     /// Gain into the shaper and the output compensation for it.
     gain: f32,
@@ -202,13 +203,14 @@ impl Drive {
             bias: 0.0,
             tighten: 20.0,
             tone: 12_000.0,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
             mix: 1.0,
             gain: 1.0,
             comp: 1.0,
             ch: [Channel::new(sample_rate), Channel::new(sample_rate)],
         };
         d.update();
+        d.output.snap();
         d
     }
 
@@ -245,7 +247,7 @@ impl Effect for Drive {
             "bias" => self.bias = value.clamp(0.0, 1.0),
             "tighten" => self.tighten = value.clamp(20.0, 800.0),
             "tone" => self.tone = value.clamp(500.0, 20_000.0),
-            "output" => self.output = db_to_gain(value.clamp(-24.0, 12.0)),
+            "output" => self.output.target = db_to_gain(value.clamp(-24.0, 12.0)),
             "mix" => self.mix = value.clamp(0.0, 1.0),
             "oversampling" => {
                 let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
@@ -264,10 +266,13 @@ impl Effect for Drive {
         // The shaper's output at rest: removed up front, so silence stays silent instead of
         // leaving a static offset for the DC blocker to settle on (a thump after every reset).
         let rest = shape(mode, bias, 0.0);
-        let out_gain = self.comp * self.output;
+        let comp = self.comp;
+        // Each channel runs through the block on its own, along the same gain glide.
+        let start = self.output.clone();
         let (mix, tight) = (self.mix, self.tighten > 20.5);
         let lat = self.ch[0].os.latency();
         for (c, buf) in self.ch.iter_mut().zip([&mut *left, &mut *right]) {
+            let mut output = start.clone();
             for s in buf.iter_mut() {
                 let dry = *s;
                 c.dry[c.pos] = dry;
@@ -278,14 +283,16 @@ impl Effect for Drive {
                     x = c.tighten.process(x).high;
                 }
                 let y = c.os.process(x * gain, |v| shape(mode, bias, v) - rest);
-                let y = c.tone.process(c.dc.highpass(y)).low * out_gain;
+                let y = c.tone.process(c.dc.highpass(y)).low * comp * output.next();
                 *s = delayed + (y - delayed) * mix;
             }
+            self.output = output;
         }
     }
 
     fn reset(&mut self) {
         self.ch.iter_mut().for_each(Channel::reset);
+        self.output.snap();
     }
 
     fn latency(&self) -> usize {

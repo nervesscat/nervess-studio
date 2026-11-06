@@ -10,6 +10,7 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { fitView } from "./fit";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
 import { AutomationLane } from "./AutomationLane";
@@ -485,6 +486,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     velocity: (v) => inspect("velocity", v),
   };
 
+  const zoomToFit = () => {
+    const sel = selectedNotes();
+    setView((v) => g.clampView(fitView(v, sel.length ? sel : shown, clipLength, grid || 0.25)));
+  };
+
   const zoom = (f: number) =>
     setView((v) => {
       const half = (v.width - g.KEYS_W) / 2;
@@ -513,6 +519,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "ArrowLeft", label: "Nudge earlier", repeat: true, run: () => nudge(-1) },
       { keys: "ArrowRight", label: "Nudge later", repeat: true, run: () => nudge(1) },
       { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
+      { keys: "F", label: "Zoom to fit the selection (or the notes)", run: () => zoomToFit() },
       { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
       { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },
     ] as Shortcut[]
@@ -830,6 +837,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         selectedCount={selected.size}
         noteCount={notes.length}
         onZoom={zoom}
+        onFit={zoomToFit}
         chord={prefs.chord}
         setChord={(chord) => setPrefs({ chord })}
         ghosts={prefs.ghosts}

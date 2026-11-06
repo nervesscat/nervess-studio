@@ -591,7 +591,7 @@ export interface ParamChange {
 }
 
 /** What `POST /api/adjective` acts on. */
-export type AdjectiveTarget = { device: Id } | { track: Id } | { master: true };
+export type AdjectiveTarget = { device: Id } | { track: Id; children?: boolean } | { master: true };
 
 export interface AdjectiveResult {
   adjective: AdjectiveId;

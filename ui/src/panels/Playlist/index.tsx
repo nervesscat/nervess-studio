@@ -616,6 +616,7 @@ export function Playlist() {
         cut: () => cutSelected(targets),
         remove: (ids: Id[]) => removeClips(ids),
         audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
+        bpm,
       };
       const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
       return openContextMenu(

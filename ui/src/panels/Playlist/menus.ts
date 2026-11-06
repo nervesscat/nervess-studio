@@ -119,6 +119,8 @@ export interface ClipMenuDeps {
   remove?: (ids: number[]) => void;
   /** Runs a server-side audio tool (slicing, consolidate, bounce); without it those items are left out. */
   audioTool?: RunAudioTool;
+  /** The project's tempo, for the audio tools' millisecond fades (default 120). */
+  bpm?: number;
 }
 
 /**
@@ -171,7 +173,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
     SEPARATOR,
     ...audioItems(clip, audio, d),
-    ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool) : []),
+    ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool, d.bpm) : []),
     SEPARATOR,
     {
       label: many ? `Delete ${targets.length} clips` : "Delete",

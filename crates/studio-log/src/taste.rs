@@ -1197,6 +1197,8 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
     let mut keys: HashMap<String, usize> = HashMap::new();
     for (p, w) in finals {
         let mut pc = [0.0f64; 12];
+        // (start, pitch) of the lowest note at the earliest start: where the song sets its key.
+        let mut first: Option<(f64, u8)> = None;
         for c in &p.clips {
             let ClipContent::Midi { notes } = &c.content else {
                 continue;
@@ -1214,10 +1216,14 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
                 }
                 if !drums {
                     pc[(n.pitch % 12) as usize] += n.length.max(0.0);
+                    let at = c.start + n.start;
+                    if first.is_none_or(|(t, p)| at < t - 1e-9 || (at <= t + 1e-9 && n.pitch < p)) {
+                        first = Some((at, n.pitch));
+                    }
                 }
             }
         }
-        if let Some(k) = detect_key(&pc) {
+        if let Some(k) = detect_key_with_bass(&pc, first.map(|(_, p)| p % 12)) {
             *keys.entry(k.name).or_default() += 1;
         }
         for i in 0..12 {
@@ -1393,6 +1399,43 @@ pub fn detect_key(pc: &[f64; 12]) -> Option<Key> {
         let on: f64 = steps.iter().map(|s| pc[(k.tonic as usize + s) % 12]).sum();
         k.in_key = if total > 0.0 { on / total } else { 0.0 };
         k
+    })
+}
+
+/// Scores within this of each other are too close to call between a key and its relative.
+const RELATIVE_MARGIN: f64 = 0.15;
+
+/// Like [`detect_key`], but a relative major and minor (C major / A minor: the same notes)
+/// that fit about as well are told apart by the first bass note, `bass` (a pitch class): the
+/// one whose tonic it is wins.
+pub fn detect_key_with_bass(pc: &[f64; 12], bass: Option<u8>) -> Option<Key> {
+    let best = detect_key(pc)?;
+    let Some(bass) = bass.filter(|b| *b != best.tonic) else {
+        return Some(best);
+    };
+    let (tonic, scale, profile, steps) = if best.scale == "major" {
+        ((best.tonic + 9) % 12, "minor", &MINOR, &MINOR_SCALE)
+    } else {
+        ((best.tonic + 3) % 12, "major", &MAJOR, &MAJOR_SCALE)
+    };
+    if tonic != bass {
+        return Some(best);
+    }
+    let rotated: Vec<f64> = (0..12)
+        .map(|i| profile[(i + 12 - tonic as usize) % 12])
+        .collect();
+    let r = correlation(pc, &rotated);
+    if r < best.confidence - RELATIVE_MARGIN {
+        return Some(best);
+    }
+    let total: f64 = pc.iter().sum();
+    let on: f64 = steps.iter().map(|s| pc[(tonic as usize + s) % 12]).sum();
+    Some(Key {
+        name: format!("{} {scale}", NOTE_NAMES[tonic as usize]),
+        tonic,
+        scale: scale.into(),
+        confidence: r,
+        in_key: if total > 0.0 { on / total } else { 0.0 },
     })
 }
 
@@ -1882,5 +1925,61 @@ mod tests {
         assert!((k.in_key - 1.0).abs() < 1e-9);
         pc[1] = 1.0; // a C#: not in A natural minor
         assert!(detect_key(&pc).unwrap().in_key < 1.0);
+    }
+
+    #[test]
+    fn the_first_bass_note_tells_a_minor_from_its_relative_major() {
+        // Am F C G, as triads, one bar each: the notes of C major and of A minor alike.
+        let mut pc = [0.0; 12];
+        for chord in [[9, 0, 4], [5, 9, 0], [0, 4, 7], [7, 11, 2]] {
+            for p in chord {
+                pc[p] += 4.0;
+            }
+        }
+        assert_eq!(detect_key(&pc).unwrap().name, "C major");
+        let k = detect_key_with_bass(&pc, Some(9)).unwrap();
+        assert_eq!(k.name, "A minor");
+        assert!((k.in_key - 1.0).abs() < 1e-9);
+        assert_eq!(detect_key_with_bass(&pc, Some(0)).unwrap().name, "C major");
+        assert_eq!(detect_key_with_bass(&pc, Some(7)).unwrap().name, "C major");
+        assert_eq!(detect_key_with_bass(&pc, None).unwrap().name, "C major");
+        // A clear key does not flip on a stray first note.
+        let mut c = [0.0; 12];
+        for (i, s) in MAJOR_SCALE.iter().enumerate() {
+            c[*s] = if i == 0 || i == 4 { 6.0 } else { 2.0 };
+        }
+        assert_eq!(detect_key_with_bass(&c, Some(9)).unwrap().name, "C major");
+    }
+
+    #[test]
+    fn a_project_in_a_minor_reads_as_a_minor() {
+        let mut r = Rig::new();
+        let t = r.track();
+        r.human(Command::SetInstrument {
+            track: t,
+            kind: "synth.basic".into(),
+            name: None,
+        });
+        let clip = r.human(Command::AddMidiClip {
+            track: t,
+            start: 0.0,
+            length: 16.0,
+            name: None,
+        })[0];
+        let notes: Vec<NoteSpec> = [[45, 60, 64], [41, 57, 60], [48, 52, 55], [43, 59, 62]]
+            .iter()
+            .enumerate()
+            .flat_map(|(bar, chord)| {
+                chord.iter().map(move |p| NoteSpec {
+                    pitch: *p,
+                    start: bar as f64 * 4.0,
+                    length: 4.0,
+                    velocity: 0.8,
+                })
+            })
+            .collect();
+        r.human(Command::AddNotes { clip, notes });
+        let p = TasteProfile::build(&r.entries());
+        assert_eq!(p.notes.keys[0].name, "A minor");
     }
 }

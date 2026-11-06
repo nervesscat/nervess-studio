@@ -117,11 +117,12 @@ Resources (`resources/read`):
 | `studio://project/summary` | The project as readable markdown (same as `describe_project`) |
 | `studio://taste` | The human's taste profile as markdown (same as `taste_profile`) |
 | `studio://actions/recent` | The human's last 50 actions, oldest first (same as `read_actions` with `actor: "human"`) |
+| `studio://inbox` | The human's open requests to agents (same as `inbox`) |
 | `studio://guide/notation`, `studio://guide/theory` | Note text and step grids; every scale, chord, progression, rhythm and drum genre |
 
 Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_check`
-(target_lufs, fix), `continue_track` (section), `remix_this` (style, keep, tempo) and
-`sound_design` (sound, track).
+(target_lufs, fix), `continue_track` (section), `remix_this` (style, keep, tempo),
+`sound_design` (sound, track) and `answer_inbox` (limit).
 
 ## The tools at a glance
 

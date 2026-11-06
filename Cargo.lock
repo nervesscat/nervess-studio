@@ -2343,6 +2343,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-export"
+version = "0.1.0"
+dependencies = [
+ "claxon",
+ "hound",
+ "serde",
+ "serde_json",
+ "studio-core",
+ "studio-engine",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "studio-files"
 version = "0.1.0"
 dependencies = [

@@ -9,6 +9,16 @@ import { toast } from "../../overlays/toasts";
 import "./inbox.css";
 
 const POLL_MS = 3000;
+const SHUT_KEY = "nervess.inbox.closed";
+
+/** Whether the inbox was folded to its title (kept per browser). */
+function loadClosed(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(SHUT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 /** Requests to agents: the human posts them here, agents answer over MCP (`inbox`, `inbox_done`). */
 export function Inbox() {
@@ -16,6 +26,15 @@ export function Inbox() {
   const setError = useStudio((s) => s.setError);
   const [list, setList] = useState<InboxRequest[]>([]);
   const [text, setText] = useState("");
+  const [closed, setClosed] = useState(loadClosed);
+  const toggle = () => {
+    setClosed(!closed);
+    try {
+      globalThis.localStorage?.setItem(SHUT_KEY, closed ? "0" : "1");
+    } catch {
+      /* no storage */
+    }
+  };
   const [track, setTrack] = useState<number>(-1);
   const inflight = useRef(false);
   const last = useRef<InboxRequest[] | null>(null);
@@ -62,48 +81,65 @@ export function Inbox() {
   };
 
   return (
-    <div className="panel inbox">
-      <div className="panel-title">
+    <div className={`panel inbox${closed ? " is-closed" : ""}`}>
+      <button
+        type="button"
+        className="panel-title inbox-title"
+        aria-expanded={!closed}
+        title={`${closed ? "Show" : "Hide"} the agent inbox`}
+        onClick={toggle}
+      >
+        <span className="inbox-caret" aria-hidden>
+          {closed ? "▸" : "▾"}
+        </span>
         <span>Agent inbox</span>
         <span className={`inbox-count${open ? " is-open" : ""}`} title="Open requests">
           {open} open
         </span>
-      </div>
-      <div className="inbox-form">
-        <input
-          className="inbox-text"
-          placeholder="Ask an agent… (Enter)"
-          value={text}
-          maxLength={2000}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") send();
-            if (e.key === "Escape") setText("");
-          }}
-        />
-        <Select
-          value={track}
-          title="The track it is about"
-          options={[{ value: -1, label: "Any track" }, ...tracks.map((t) => ({ value: t.id, label: t.name }))]}
-          onChange={setTrack}
-        />
-      </div>
-      <div className="inbox-list">
-        {rows.map((r) => (
-          <div key={r.id} className={`inbox-row${r.handled ? " is-done" : ""}`} title={`#${r.id} · ${new Date(r.at_ms).toLocaleString()}`}>
-            <span className="inbox-meta">
-              #{r.id}
-              {r.track !== undefined && ` ${trackName(r.track) ?? `track ${r.track}`}`}
-            </span>
-            {r.text}
-            {r.handled && (
-              <span className="inbox-reply">
-                <b>{r.handled.by}</b> {r.handled.reply}
-              </span>
-            )}
+      </button>
+      {!closed && (
+        <>
+          <div className="inbox-form">
+            <input
+              className="inbox-text"
+              placeholder="Ask an agent… (Enter)"
+              value={text}
+              maxLength={2000}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") send();
+                if (e.key === "Escape") setText("");
+              }}
+            />
+            <Select
+              value={track}
+              title="The track it is about"
+              options={[{ value: -1, label: "Any track" }, ...tracks.map((t) => ({ value: t.id, label: t.name }))]}
+              onChange={setTrack}
+            />
           </div>
-        ))}
-      </div>
+          <div className="inbox-list">
+            {rows.map((r) => (
+              <div
+                key={r.id}
+                className={`inbox-row${r.handled ? " is-done" : ""}`}
+                title={`#${r.id} · ${new Date(r.at_ms).toLocaleString()}`}
+              >
+                <span className="inbox-meta">
+                  #{r.id}
+                  {r.track !== undefined && ` ${trackName(r.track) ?? `track ${r.track}`}`}
+                </span>
+                {r.text}
+                {r.handled && (
+                  <span className="inbox-reply">
+                    <b>{r.handled.by}</b> {r.handled.reply}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -3,7 +3,7 @@ use studio_core::Command;
 use studio_device::{DeviceInfo, DeviceRole, ParamInfo, Unit};
 use studio_semantic::tables::carriers;
 use studio_semantic::{
-    describe, plan, plan_many, position, steps_left, supported, tables, Adjective, Source,
+    describe, plan, plan_many, plan_to, position, steps_left, supported, tables, Adjective, Source,
 };
 
 fn all_infos() -> Vec<&'static DeviceInfo> {
@@ -518,4 +518,23 @@ fn describe_names_the_ends_a_device_sits_at() {
     }
     let words: Vec<_> = describe(plate, &dry).into_iter().map(|w| w.0).collect();
     assert!(words.contains(&"dry"), "{words:?}");
+}
+
+#[test]
+fn plan_to_moves_a_device_to_a_position_on_an_axis() {
+    let hall = info("fx.hall");
+    let empty = BTreeMap::new();
+    let start = position(hall, &empty, Adjective::MoreSpace).unwrap();
+    for target in [0.0, 0.25, 0.8, 1.0] {
+        let changes = plan_to(hall, &empty, Adjective::MoreSpace, target);
+        let mut params = empty.clone();
+        for c in &changes {
+            params.insert(c.param.to_string(), c.to);
+        }
+        let got = position(hall, &params, Adjective::MoreSpace).unwrap();
+        assert!((got - target).abs() <= 0.15, "{start} -> {target}: {got}");
+    }
+    // Already there: nothing to do.
+    assert!(plan_to(hall, &empty, Adjective::MoreSpace, start).is_empty());
+    assert!(plan_to(info("synth.mono"), &empty, Adjective::Wider, 1.0).is_empty());
 }

@@ -371,3 +371,35 @@ fn a_master_effect_keyed_from_a_track_lines_up_with_the_mix() {
     assert_eq!(hits(&l), vec![NOTE_FRAME + 60]);
     assert_eq!(hits(&rr), vec![NOTE_FRAME + 60]);
 }
+
+#[test]
+fn a_send_into_a_group_lines_up_with_the_tracks_inside_it() {
+    let mut rig = Rig::new();
+    let inside = rig.clicker();
+    let g = rig.run(Command::GroupTracks {
+        tracks: vec![inside],
+        name: None,
+    })[0];
+    let outside = rig.clicker();
+    rig.lag(Some(outside), 30);
+    // Only the send is heard from the outside track.
+    rig.run(Command::SetSend {
+        track: outside,
+        target: g,
+        level_db: 0.0,
+        pre_fader: true,
+    });
+    // A muted track feeds no sends: its fader all the way down silences only its dry path.
+    rig.run(Command::SetTrackVolume {
+        track: outside,
+        volume_db: -144.0,
+    });
+    let mut r = rig.renderer();
+    let (l, _) = render(&mut r, 16_000, |_, _| {});
+    assert_eq!(hits(&l), vec![NOTE_FRAME + 30]);
+    assert!(
+        (l[NOTE_FRAME + 30] - 2.0).abs() < 1e-4,
+        "{}",
+        l[NOTE_FRAME + 30]
+    );
+}

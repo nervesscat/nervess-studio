@@ -171,7 +171,8 @@ pub enum Command {
     SetPanLaw {
         law: PanLaw,
     },
-    /// Adds a send from a track to a return track, or updates the one there.
+    /// Adds a send from a track to a return track or a group (bus) track, or updates the one
+    /// there. A send that would feed a signal back into itself is rejected.
     SetSend {
         track: Id,
         target: Id,
@@ -978,11 +979,21 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             pre_fader,
         } => {
             check_finite(*level_db)?;
-            if track_mut(p, *target)?.kind != TrackKind::Return {
-                return Err(CommandError::Invalid("sends go to return tracks".into()));
+            if !matches!(
+                track_mut(p, *target)?.kind,
+                TrackKind::Return | TrackKind::Group
+            ) {
+                return Err(CommandError::Invalid(
+                    "sends go to return or group tracks".into(),
+                ));
+            }
+            if target == track {
+                return Err(CommandError::Invalid(
+                    "a track cannot send to itself".into(),
+                ));
             }
             let t = track_mut(p, *track)?;
-            // Returns do not send, so routing can never loop.
+            // Returns do not send; other loops are caught after the match.
             if t.kind == TrackKind::Return {
                 return Err(CommandError::Invalid("return tracks do not send".into()));
             }

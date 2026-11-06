@@ -16,7 +16,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "mix",
-            description: "Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind \"return\"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first.",
+            description: "Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return or group track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind \"return\"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first.",
             input_schema: || json!({ "type": "object", "properties": {
                 "tracks": { "type": "array", "items": { "type": "object", "properties": {
                     "track": { "type": ["integer", "string"] },
@@ -25,7 +25,7 @@ pub fn tools() -> Vec<Tool> {
                     "mute": { "type": "boolean" },
                     "solo": { "type": "boolean" },
                     "sends": { "type": "array", "items": { "type": "object", "properties": {
-                        "to": { "type": ["integer", "string"], "description": "Return track id or name" },
+                        "to": { "type": ["integer", "string"], "description": "Return or group track id or name" },
                         "level_db": { "type": ["number", "null"], "description": "Send level; null removes the send" },
                         "pre_fader": { "type": "boolean", "description": "Tap before the fader and pan; default false" },
                     }, "required": ["to"] } },

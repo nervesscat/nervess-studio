@@ -102,6 +102,9 @@ struct TrackState {
     send_lines: Vec<DelayLine>,
     /// For a return track: its input buffer in [`Renderer::returns`].
     return_slot: Option<usize>,
+    /// For a group track: the buffer in [`Renderer::returns`] that sends to it are summed
+    /// into (added to what its own tracks play).
+    send_slot: Option<usize>,
     /// This track's sends, resolved to return buffers.
     sends: Vec<SendRoute>,
     /// Index of the group track this one's output goes to (`None`: the master).
@@ -219,6 +222,7 @@ impl TrackState {
             input_line: DelayLine::default(),
             send_lines: Vec::new(),
             return_slot: None,
+            send_slot: None,
             sends: Vec::new(),
             audio: Vec::new(),
             parent: None,
@@ -302,11 +306,18 @@ impl TrackState {
             t.clips.sort_by(|a, b| a.start.total_cmp(&b.start));
             t.controls.reserve(MAX_CONTROLS_KEPT);
         }
+        // Send buffers: one per return track, then one per group (in `Renderer::returns`).
         let mut return_slots = HashMap::new();
-        for (t, state) in project.tracks.iter().zip(&mut tracks) {
-            if t.kind == TrackKind::Return {
-                state.return_slot = Some(return_slots.len());
-                return_slots.insert(t.id, return_slots.len());
+        for kind in [TrackKind::Return, TrackKind::Group] {
+            for (t, state) in project.tracks.iter().zip(&mut tracks) {
+                if t.kind == kind {
+                    let n = return_slots.len();
+                    match kind {
+                        TrackKind::Return => state.return_slot = Some(n),
+                        _ => state.send_slot = Some(n),
+                    }
+                    return_slots.insert(t.id, n);
+                }
             }
         }
         for (t, state) in project.tracks.iter().zip(&mut tracks) {
@@ -542,7 +553,7 @@ pub struct Prepared {
     tracks: Vec<TrackState>,
     /// Source tracks in render order: every track before its group.
     order: Vec<usize>,
-    /// One stereo input buffer per return track, [`BLOCK`] long.
+    /// One stereo send buffer per return track, then per group track, [`BLOCK`] long.
     returns: Vec<[Vec<f32>; 2]>,
     sidechains: Sidechains,
     /// Room for the order the leaf tracks render in, one entry per instrument or audio track.
@@ -644,7 +655,7 @@ impl Syncer {
             returns: project
                 .tracks
                 .iter()
-                .filter(|t| t.kind == TrackKind::Return)
+                .filter(|t| matches!(t.kind, TrackKind::Return | TrackKind::Group))
                 .map(|_| std::array::from_fn(|_| vec![0.0; BLOCK]))
                 .collect(),
             sidechains: Sidechains::for_project(project),
@@ -894,7 +905,8 @@ pub struct Renderer {
     jobs: Vec<u32>,
     /// Source track indices in render order: every track before its group.
     order: Vec<usize>,
-    /// Input of each return track: the sum of the sends to it, rebuilt every block.
+    /// The sum of the sends to each return track (its whole input) and to each group track
+    /// (added to what its own tracks play), rebuilt every block.
     returns: Vec<[Vec<f32>; 2]>,
     sidechains: Sidechains,
     master_level: Level,
@@ -1419,9 +1431,16 @@ impl Renderer {
                 tr[..frames].copy_from_slice(&state.buf[1][..frames]);
             } else {
                 if track.kind == TrackKind::Group {
-                    // A group plays what its tracks sent it this block.
+                    // A group plays what its tracks sent it this block, and what other
+                    // channels send it.
                     tl[..frames].copy_from_slice(&state.input[0][..frames]);
                     tr[..frames].copy_from_slice(&state.input[1][..frames]);
+                    if let Some([sl, sr]) = state.send_slot.and_then(|s| self.returns.get(s)) {
+                        for i in 0..frames {
+                            tl[i] += sl[i];
+                            tr[i] += sr[i];
+                        }
+                    }
                 } else {
                     tl[..frames].fill(0.0);
                     tr[..frames].fill(0.0);

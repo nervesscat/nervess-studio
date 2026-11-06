@@ -363,15 +363,15 @@ pub struct Track {
     /// devices. Path like an audio clip's source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frozen: Option<String>,
-    /// Sends to return tracks, at most one per return. Return tracks do not send.
+    /// Sends to return or group tracks, at most one per target. Return tracks do not send.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<Send>,
 }
 
-/// A send from a track to a return track.
+/// A send from a track to a return track or a group (bus) track.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Send {
-    /// The return track it feeds.
+    /// The return or group track it feeds.
     pub target: Id,
     pub level_db: f32,
     /// Taps the signal after the effects but before the track's fader and pan; otherwise after.

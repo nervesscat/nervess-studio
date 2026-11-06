@@ -219,13 +219,13 @@ export interface Track {
   group?: Id | null;
   /** Set while the track is frozen: the pre-rendered audio it plays instead of its devices. */
   frozen?: string;
-  /** Sends to return tracks; absent when there are none. Return tracks do not send. */
+  /** Sends to return or group tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
 }
 
-/** A send from a track to a return track. */
+/** A send from a track to a return track or a group (bus) track. */
 export interface Send {
-  /** The return track it feeds. */
+  /** The return or group track it feeds. */
   target: Id;
   level_db: number;
   /** Taps after the effects, before the fader and pan; otherwise after them. */

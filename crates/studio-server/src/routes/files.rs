@@ -1,6 +1,8 @@
 //! Project files under `/api/files`:
-//! - `GET current` → `{path, name, dirty, revision}`; `GET recent`, `GET autosaves` → `[{path, name, at}]`
-//! - `POST new {name?}`, `POST open {path}`, `POST save`, `POST save-as {path}` → the file status.
+//! - `GET current` → `{path, name, dirty, revision, projects_dir, recovery}` (`recovery`: a newer
+//!   autosave of this project, `{path, name, at}`, or null); `GET recent`, `GET autosaves` → `[{path, name, at}]`
+//! - `POST new {name?}`, `POST open {path}`, `POST recover` (open the newer autosave, keeping the
+//!   file it belongs to, unsaved), `POST save`, `POST save-as {path}` → the file status.
 //!
 //! Relative paths resolve inside `<data>/projects`. Replacing a project with unsaved changes
 //! autosaves it first, so nothing is lost. Saving is not an edit: it is logged as an event.
@@ -25,6 +27,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/files/autosaves", get(get_autosaves))
         .route("/api/files/new", post(post_new))
         .route("/api/files/open", post(post_open))
+        .route("/api/files/recover", post(post_recover))
         .route("/api/files/save", post(post_save))
         .route("/api/files/save-as", post(post_save_as))
 }
@@ -86,6 +89,11 @@ async fn get_current(State(st): State<AppState>) -> Json<Value> {
     let s = st.studio.lock().unwrap();
     let mut v = s.file_json();
     v["projects_dir"] = json!(s.data_dir.join("projects"));
+    v["recovery"] = json!(files::recovery(
+        &s.data_dir,
+        s.path.as_deref(),
+        s.session.project()
+    ));
     Json(v)
 }
 
@@ -145,6 +153,30 @@ async fn post_open(State(st): State<AppState>, Json(body): Json<PathBody>) -> Re
         if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
             eprintln!("recent projects: {e}");
         }
+        s.file_json()
+    };
+    st.changed();
+    Json(status).into_response()
+}
+
+async fn post_recover(State(st): State<AppState>) -> Response {
+    let (found, path) = {
+        let s = st.studio.lock().unwrap();
+        let found = files::recovery(&s.data_dir, s.path.as_deref(), s.session.project());
+        (found, s.path.clone())
+    };
+    let Some(found) = found else {
+        return error(StatusCode::NOT_FOUND, "no newer autosave of this project");
+    };
+    let project = match files::open(&found.path) {
+        Ok(p) => p,
+        Err(e) => return error(status_of(&e), e),
+    };
+    let status = {
+        let mut s = st.studio.lock().unwrap();
+        s.load(project, path, &Actor::human(), Source::Ui);
+        // Recovered work is not saved yet.
+        s.saved_revision = s.session.revision().wrapping_sub(1);
         s.file_json()
     };
     st.changed();

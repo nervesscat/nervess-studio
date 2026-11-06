@@ -124,6 +124,32 @@ pub fn autosave(data_dir: &Path, path: Option<&Path>, project: &Project) -> Resu
     Ok(to)
 }
 
+/// The autosave of this project when it is newer than the saved file (or there is no saved
+/// file): what the UI offers to recover after a crash.
+pub fn recovery(data_dir: &Path, path: Option<&Path>, project: &Project) -> Option<FileEntry> {
+    let auto = autosave_path(data_dir, path, project);
+    let at = modified_secs(&auto)?;
+    if path
+        .and_then(modified_secs)
+        .is_some_and(|saved| saved >= at)
+    {
+        return None;
+    }
+    Some(FileEntry {
+        name: project.name.clone(),
+        path: auto,
+        at,
+    })
+}
+
+fn modified_secs(path: &Path) -> Option<u64> {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+}
+
 /// A file in a listing (recent projects, autosaves).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FileEntry {
@@ -143,13 +169,8 @@ pub fn autosaves(data_dir: &Path) -> Vec<FileEntry> {
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == EXTENSION))
         .map(|e| {
-            let at = e
-                .metadata()
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_secs());
             let path = e.path();
+            let at = modified_secs(&path).unwrap_or(0);
             let name = path
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())

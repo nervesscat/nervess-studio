@@ -588,6 +588,23 @@ export function Playlist() {
     void run({ type: "set_loop_region", region: s.region });
     useStudio.getState().note("loop", { enabled: true, region: s.region, section: s.marker.name });
   };
+  /** The stretch of time edits work on: the loop region, else the marker section at the playhead. */
+  const timeRange = (): [number, number] | null => {
+    if (loop) return loop;
+    const s = sectionAt(markers, currentBeat(), songEnd(clips, loop));
+    return s ? s.region : null;
+  };
+  const editTime = (op: "insert" | "remove" | "duplicate") => {
+    const r = timeRange();
+    if (op === "insert") {
+      // A gap as long as the loop region at its start, else one bar at the playhead (on the bar).
+      const [at, length] = r && loop ? [r[0], r[1] - r[0]] : [snapTo(currentBeat(), bar, "floor"), bar];
+      void run({ type: "insert_time", at, length });
+      return;
+    }
+    if (!r) return useStudio.getState().setError("Set a loop region or add markers to pick the time to edit");
+    void run(op === "remove" ? { type: "remove_time", start: r[0], end: r[1] } : { type: "duplicate_time", start: r[0], end: r[1] });
+  };
   const jumpMarker = (dir: 1 | -1) => {
     const m = neighbourMarker(markers, currentBeat(), dir);
     if (m) void useStudio.getState().seek(m.beat);
@@ -832,6 +849,9 @@ export function Playlist() {
         addMarker(step > 0 ? snapTo(currentBeat(), step, "floor") : currentBeat());
       },
     },
+    { keys: "Ctrl+Insert", label: "Insert time: a gap the loop's length at its start (else a bar at the playhead)", group: "Time", run: () => editTime("insert") },
+    { keys: "Ctrl+Delete", label: "Remove time: the loop region (else the section at the playhead)", group: "Time", run: () => editTime("remove") },
+    { keys: "Ctrl+Shift+D", label: "Duplicate time: repeat the loop region (else the section) after itself", group: "Time", run: () => editTime("duplicate") },
     { keys: "[", label: "Previous marker", group: "Markers", repeat: true, run: () => jumpMarker(-1) },
     { keys: "]", label: "Next marker", group: "Markers", repeat: true, run: () => jumpMarker(1) },
     { keys: "Alt+L", label: "Loop the section at the playhead", group: "Markers", run: () => loopSection(currentBeat()) },

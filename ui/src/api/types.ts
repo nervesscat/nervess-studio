@@ -94,6 +94,34 @@ export interface AutosaveSettings {
   idle_secs: number;
 }
 
+/** A project at a glance (`studio_files::summary`): for lists of files. */
+export interface ProjectSummary {
+  name: string;
+  tempo_bpm: number;
+  time_signature: [number, number];
+  tracks: number;
+  clips: number;
+  length_beats: number;
+  duration_secs: number;
+  /** One row per track (the first 16): its colour and its clips as [start, end] fractions. */
+  thumbnail: ThumbRow[];
+}
+
+export interface ThumbRow {
+  color: string;
+  clips: [number, number][];
+}
+
+/** A previous version of the open project (`GET /api/files/versions`). */
+export interface ProjectVersion {
+  /** The backup file. */
+  path: string;
+  /** Unix seconds when it was replaced by a save. */
+  at: number;
+  /** Null when the backup cannot be read. */
+  summary: ProjectSummary | null;
+}
+
 /** From `beat` on, the tempo is `bpm` (until the next change). */
 export interface TempoChange {
   beat: Beats;

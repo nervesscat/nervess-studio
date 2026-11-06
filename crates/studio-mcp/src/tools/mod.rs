@@ -51,6 +51,7 @@ pub mod tempo_map;
 pub mod tracks;
 pub mod translation;
 pub mod transport;
+pub mod versions;
 
 use crate::Tool;
 
@@ -89,6 +90,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(recovery::tools());
+    v.extend(versions::tools());
     v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());

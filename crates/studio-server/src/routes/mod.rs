@@ -20,6 +20,7 @@ pub mod status;
 pub mod taste;
 pub mod transport;
 pub mod ui;
+pub mod versions;
 pub mod ws;
 
 use crate::state::AppState;
@@ -37,6 +38,7 @@ pub fn app(state: AppState) -> Router {
         .merge(files::router())
         .merge(demos::router())
         .merge(recovery::router())
+        .merge(versions::router())
         .merge(io::router())
         .merge(controllers::router())
         .merge(midi::router())

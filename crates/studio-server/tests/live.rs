@@ -191,3 +191,116 @@ async fn auditioned_notes_light_the_meters_while_stopped() {
     assert!(audio["cpu_load"].is_number());
     r.shutdown().await.unwrap();
 }
+
+async fn mcp(
+    c: &reqwest::Client,
+    r: &Running,
+    sid: Option<&str>,
+    id: u64,
+    method: &str,
+    params: Value,
+) -> (Value, Option<String>) {
+    let mut req = c.post(format!("{}/mcp", r.url()));
+    if let Some(s) = sid {
+        req = req.header("mcp-session-id", s);
+    }
+    let resp = req
+        .json(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+        .send()
+        .await
+        .unwrap();
+    let sid = resp
+        .headers()
+        .get("mcp-session-id")
+        .map(|v| v.to_str().unwrap().to_string());
+    (resp.json().await.unwrap(), sid)
+}
+
+#[tokio::test]
+async fn agents_play_audition_and_read_the_meters_over_mcp() {
+    let (r, c) = server("mcp").await;
+    let track = synth_track(&c, &r).await;
+    let (_, sid) = mcp(
+        &c,
+        &r,
+        None,
+        1,
+        "initialize",
+        json!({ "clientInfo": { "name": "ear", "version": "1" } }),
+    )
+    .await;
+    let sid = sid.unwrap();
+    let sid = Some(sid.as_str());
+    let (list, _) = mcp(&c, &r, sid, 2, "tools/list", json!({})).await;
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    for t in ["transport", "get_meters", "audition", "create_track"] {
+        assert!(names.contains(&t), "{t}: {names:?}");
+    }
+    let call = |id: u64, name: &'static str, args: Value| {
+        let c = c.clone();
+        let r = &r;
+        async move {
+            let (v, _) = mcp(
+                &c,
+                r,
+                sid,
+                id,
+                "tools/call",
+                json!({ "name": name, "arguments": args }),
+            )
+            .await;
+            v["result"].clone()
+        }
+    };
+
+    let a = call(
+        3,
+        "audition",
+        json!({ "track": track, "pitches": [57, 60, 64], "seconds": 0.5 }),
+    )
+    .await;
+    assert!(a.get("isError").is_none(), "{a}");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let m = call(4, "get_meters", json!({})).await["structuredContent"].clone();
+    let t = &m["tracks"][0];
+    assert_eq!(t["track"], track, "{m}");
+    assert!(t["peak_db"][0].as_f64().unwrap() > -40.0, "{m}");
+
+    let s = call(5, "transport", json!({ "action": "seek", "beats": 2.0 })).await;
+    assert_eq!(s["structuredContent"]["position_beats"], 2.0, "{s}");
+    let s = call(6, "transport", json!({ "action": "play" })).await;
+    assert_eq!(s["structuredContent"]["playing"], true);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let s = call(7, "transport", json!({})).await["structuredContent"].clone();
+    assert!(s["position_beats"].as_f64().unwrap() > 2.0, "{s}");
+    call(8, "transport", json!({ "action": "stop" })).await;
+    let bad = call(9, "audition", json!({ "track": 424242, "pitches": [60] })).await;
+    assert_eq!(bad["isError"], true, "{bad}");
+    let bad = call(10, "transport", json!({ "action": "seek" })).await;
+    assert_eq!(bad["isError"], true, "{bad}");
+
+    let actions: Value = c
+        .get(format!("{}/api/actions?limit=50", r.url()))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let by_ear: Vec<&str> = actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["actor"]["name"] == "ear")
+        .filter_map(|a| a["what"].as_str())
+        .collect();
+    for w in ["audition", "play", "stop"] {
+        assert!(by_ear.contains(&w), "{w}: {by_ear:?}");
+    }
+    r.shutdown().await.unwrap();
+}

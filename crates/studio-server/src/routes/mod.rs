@@ -2,6 +2,7 @@
 
 pub mod bounce;
 pub mod files;
+pub mod live_tools;
 pub mod mcp;
 pub mod midi;
 pub mod peaks;

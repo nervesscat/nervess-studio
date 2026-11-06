@@ -8,6 +8,7 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { AutomationLane } from "./AutomationLane";
 import "./pianoroll.css";
 
 /** Editor settings that outlive switching clips. */
@@ -698,6 +699,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           onContextMenu={(e) => e.preventDefault()}
         />
       </div>
+      <AutomationLane clip={clip} track={track} view={view} grid={grid} />
     </div>
   );
 }

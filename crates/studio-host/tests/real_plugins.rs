@@ -216,10 +216,27 @@ fn real_plugins_scan_load_process_and_save() {
     if !expect.is_empty() {
         assert_eq!(cache.errors().count(), 0, "every plugin file must describe");
     }
+    // The scanner subprocess describes every file exactly as the studio's own process does.
+    let scanner = std::path::Path::new(env!("CARGO_BIN_EXE_nervess-plugin-scan"));
+    for f in &cache.files {
+        let isolated = studio_host::scanner::describe_with(
+            scanner,
+            f.format,
+            &f.path,
+            std::time::Duration::from_secs(60),
+        );
+        match (&f.error, isolated) {
+            (None, Ok(plugins)) => assert_eq!(plugins, f.plugins, "{}", f.path.display()),
+            (Some(_), Err(e)) => assert!(!e.crashed, "{}: {}", f.path.display(), e.message),
+            (want, got) => panic!("{}: in-process {want:?}, scanner {got:?}", f.path.display()),
+        }
+    }
     // Rescanning against the cache loads nothing again.
-    let again = scan::scan_with(&scan_dirs, &cache, |_, p| {
-        panic!("{} was described again", p.display())
-    });
+    let again = scan::scan_with(
+        &scan_dirs,
+        &cache,
+        |_, p| -> Result<Vec<PluginDesc>, String> { panic!("{} was described again", p.display()) },
+    );
     assert_eq!(again, cache);
 
     studio_host::set_plugins(plugins.clone());

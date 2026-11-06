@@ -4,6 +4,7 @@
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
+import { sameStep } from "../../overlays/UndoHistory/history";
 
 export interface Context {
   project: Project | null;
@@ -482,7 +483,7 @@ export function stats(entries: readonly ActionEntry[]): Stats {
   for (const e of entries) {
     if (e.action === "command") {
       out.edits[e.actor.name] = (out.edits[e.actor.name] ?? 0) + 1;
-      const continues = last && last.actor.name === e.actor.name && last.actor.kind === e.actor.kind && last.source === e.source && last.at_ms === e.at_ms;
+      const continues = last !== null && sameStep(last, e);
       if (!continues) {
         undo.push(e);
         redo.length = 0;

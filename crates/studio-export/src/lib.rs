@@ -15,6 +15,7 @@ pub mod dither;
 pub mod flac;
 pub mod id3;
 pub mod level;
+pub mod lossy;
 pub mod metadata;
 pub mod report;
 pub mod resample;
@@ -69,6 +70,11 @@ pub enum Format {
     #[default]
     Wav,
     Flac,
+    Mp3,
+    /// Ogg Vorbis.
+    Ogg,
+    /// Ogg Opus (always 48 kHz).
+    Opus,
 }
 
 impl Format {
@@ -76,6 +82,23 @@ impl Format {
         match self {
             Self::Wav => "wav",
             Self::Flac => "flac",
+            Self::Mp3 => "mp3",
+            Self::Ogg => "ogg",
+            Self::Opus => "opus",
+        }
+    }
+
+    pub fn lossy(self) -> bool {
+        matches!(self, Self::Mp3 | Self::Ogg | Self::Opus)
+    }
+
+    /// The bit rates offered (lossy formats) and the default.
+    pub fn bitrates_kbps(self) -> (&'static [u32], u32) {
+        match self {
+            Self::Mp3 => (lossy::MP3_KBPS, lossy::MP3_DEFAULT_KBPS),
+            Self::Ogg => (lossy::VORBIS_KBPS, lossy::VORBIS_DEFAULT_KBPS),
+            Self::Opus => (lossy::OPUS_KBPS, lossy::OPUS_DEFAULT_KBPS),
+            Self::Wav | Self::Flac => (&[], 0),
         }
     }
 
@@ -84,6 +107,9 @@ impl Format {
         match p.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "wav" | "wave" => Some(Self::Wav),
             "flac" => Some(Self::Flac),
+            "mp3" => Some(Self::Mp3),
+            "ogg" | "oga" => Some(Self::Ogg),
+            "opus" => Some(Self::Opus),
             _ => None,
         }
     }
@@ -130,6 +156,8 @@ pub struct ExportOptions {
     /// The rate the project renders at before conversion (default: the file's rate). Synths
     /// sound as they do in the studio when this is the studio's rate.
     pub render_rate: Option<u32>,
+    /// MP3, Ogg Vorbis and Opus: the bit rate (default 320, 192 and 160 kbps).
+    pub bitrate_kbps: Option<u32>,
     /// When reducing to 16 or 24 bits.
     pub dither: Dither,
     pub normalize: Normalize,
@@ -147,6 +175,7 @@ impl Default for ExportOptions {
             bit_depth: BitDepth::Int24,
             sample_rate: 48_000,
             render_rate: None,
+            bitrate_kbps: None,
             dither: Dither::Tpdf,
             normalize: Normalize::None,
             tail_seconds: 2.0,
@@ -213,6 +242,30 @@ pub fn formats() -> Vec<FormatInfo> {
             lossy: false,
             bitrates_kbps: vec![],
         },
+        FormatInfo {
+            id: Format::Mp3,
+            name: "MP3",
+            ext: "mp3",
+            bit_depths: vec![],
+            lossy: true,
+            bitrates_kbps: lossy::MP3_KBPS.to_vec(),
+        },
+        FormatInfo {
+            id: Format::Ogg,
+            name: "Ogg Vorbis",
+            ext: "ogg",
+            bit_depths: vec![],
+            lossy: true,
+            bitrates_kbps: lossy::VORBIS_KBPS.to_vec(),
+        },
+        FormatInfo {
+            id: Format::Opus,
+            name: "Opus",
+            ext: "opus",
+            bit_depths: vec![],
+            lossy: true,
+            bitrates_kbps: lossy::OPUS_KBPS.to_vec(),
+        },
     ]
 }
 
@@ -226,6 +279,8 @@ pub struct Exported {
     pub format: Format,
     pub bit_depth: BitDepth,
     pub sample_rate: u32,
+    /// Lossy formats: the bit rate, kbps.
+    pub bitrate_kbps: Option<u32>,
     pub channels: u16,
     pub seconds: f64,
     pub bytes: u64,
@@ -299,7 +354,38 @@ pub fn check(opts: &ExportOptions) -> Result<()> {
     if opts.format == Format::Flac && opts.bit_depth == BitDepth::Float32 {
         return Err(invalid("FLAC is 16 or 24 bit"));
     }
+    if opts.format == Format::Mp3 && !lossy::MP3_RATES.contains(&opts.sample_rate) {
+        return Err(invalid(format!(
+            "MP3 is written at {:?} Hz",
+            lossy::MP3_RATES
+        )));
+    }
+    let (rates, _) = opts.format.bitrates_kbps();
+    if let Some(k) = opts.bitrate_kbps.filter(|_| opts.format.lossy()) {
+        if !rates.contains(&k) {
+            return Err(invalid(format!(
+                "{} is written at {rates:?} kbps",
+                opts.format.ext()
+            )));
+        }
+    }
     Ok(())
+}
+
+/// The rate the file is written at: Opus is always 48 kHz.
+pub fn file_rate(opts: &ExportOptions) -> u32 {
+    if opts.format == Format::Opus {
+        lossy::OPUS_RATE
+    } else {
+        opts.sample_rate
+    }
+}
+
+/// The bit rate a lossy export uses.
+pub fn bitrate(opts: &ExportOptions) -> Option<u32> {
+    opts.format
+        .lossy()
+        .then(|| opts.bitrate_kbps.unwrap_or(opts.format.bitrates_kbps().1))
 }
 
 /// Stereo from one or two channels.
@@ -385,7 +471,8 @@ impl Runner<'_, '_> {
     fn render(&mut self, job: &Job) -> Result<(Vec<Vec<f32>>, level::Levelled)> {
         let opts = self.opts;
         let (from, seconds) = span(job.project, &opts.range, opts.tail_seconds)?;
-        let render_rate = opts.render_rate.unwrap_or(opts.sample_rate);
+        let rate = file_rate(opts);
+        let render_rate = opts.render_rate.unwrap_or(rate);
         let mut syncer = Syncer::new(render_rate as f32);
         syncer.samples().set_base_dir(self.sample_dir.clone());
         let name = job.name.clone();
@@ -406,9 +493,9 @@ impl Runner<'_, '_> {
                 .map(|(l, r)| 0.5 * (l + r))
                 .collect()],
         };
-        if render_rate != opts.sample_rate {
+        if render_rate != rate {
             self.report("resample", &job.name, 0.82)?;
-            let rs = resample::Resampler::new(render_rate, opts.sample_rate);
+            let rs = resample::Resampler::new(render_rate, rate);
             for c in &mut ch {
                 *c = rs.process(c);
             }
@@ -420,7 +507,7 @@ impl Runner<'_, '_> {
                 *limit = false;
             }
         }
-        let lv = level::apply(&mut ch, opts.sample_rate, &normalize, job.fixed_gain_db);
+        let lv = level::apply(&mut ch, rate, &normalize, job.fixed_gain_db);
         Ok((ch, lv))
     }
 
@@ -428,7 +515,8 @@ impl Runner<'_, '_> {
         let opts = self.opts;
         let (ch, lv) = self.render(job)?;
         self.report("measure", &job.name, 0.9)?;
-        let loudness = report::report(&stereo(&ch, opts.sample_rate));
+        let rate = file_rate(opts);
+        let loudness = report::report(&stereo(&ch, rate));
         self.report("encode", &job.name, 0.93)?;
         let tags = Tags::resolve(&opts.metadata, &job.name).map_err(Error::Invalid)?;
         let bytes = encode(&ch, opts, &tags)?;
@@ -454,9 +542,10 @@ impl Runner<'_, '_> {
             } else {
                 opts.bit_depth
             },
-            sample_rate: opts.sample_rate,
+            sample_rate: rate,
+            bitrate_kbps: bitrate(opts),
             channels: ch.len() as u16,
-            seconds: ch[0].len() as f64 / opts.sample_rate as f64,
+            seconds: ch[0].len() as f64 / rate as f64,
             bytes: bytes.len() as u64,
             gain_db: lv.gain_db,
             limited_db: lv.limited_db,
@@ -489,6 +578,15 @@ pub fn encode(ch: &[Vec<f32>], opts: &ExportOptions, tags: &Tags) -> Result<Vec<
                 tags,
             )
             .map_err(invalid)
+        }
+        (Format::Mp3, _) => {
+            lossy::mp3(ch, opts.sample_rate, bitrate(opts).unwrap_or(0), tags).map_err(invalid)
+        }
+        (Format::Ogg, _) => {
+            lossy::vorbis(ch, opts.sample_rate, bitrate(opts).unwrap_or(0), tags).map_err(invalid)
+        }
+        (Format::Opus, _) => {
+            lossy::opus(ch, opts.sample_rate, bitrate(opts).unwrap_or(0), tags).map_err(invalid)
         }
         (Format::Flac, BitDepth::Int16) => {
             Ok(flac::encode(&quantized(16), opts.sample_rate, 16, tags))

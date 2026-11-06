@@ -2,13 +2,14 @@
 // tracks of every kind, a device straight with one of its presets, and the selected device's
 // presets. Pure: each entry says what to do (`act`), and the palette runs it.
 
-import type { Device, DeviceInfoWithPresets, Id, Project, TrackKind } from "../api/types";
+import type { AdjectiveId, AdjectiveTarget, Device, DeviceInfoWithPresets, Id, Project, TrackKind } from "../api/types";
 import { presetsOf, presetValues, setParamsCommand } from "../panels/DeviceRack/helpers";
 import type { Command } from "../api/types";
 
 export type PaletteAct =
   | { do: "run"; commands: Command[]; selectCreated?: "track"; taste?: { what: string; detail: Record<string, unknown> } }
-  | { do: "addDevice"; kind: string; role: "instrument" | "effect"; preset?: string };
+  | { do: "addDevice"; kind: string; role: "instrument" | "effect"; preset?: string }
+  | { do: "adjective"; target: AdjectiveTarget; adjective: AdjectiveId; amount: number };
 
 export interface PaletteEntry {
   id: string;

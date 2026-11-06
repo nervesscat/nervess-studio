@@ -199,7 +199,9 @@ pub fn parse_progression(key: &Key, text: &str, bpb: f64) -> Result<Vec<ProgChor
             Some((b, l)) => (b, Some(notation::parse_length(l, bpb)?)),
             None => (tok, None),
         };
-        let first = body.chars().next().unwrap();
+        let Some(first) = body.chars().next() else {
+            return Err(format!("{tok:?}: a length needs a chord before the `:`"));
+        };
         let chord = if first.is_ascii_uppercase() && matches!(first, 'A'..='G') {
             super::chord::parse_chord(body)?
         } else if let Some(c) = parse_degree(key, body).or_else(|| parse_roman(key, body)) {
@@ -294,6 +296,7 @@ mod tests {
         let p = parse_progression(&k, "I:2bars V:2", 4.0).unwrap();
         assert_eq!((p[0].length, p[1].length), (Some(8.0), Some(2.0)));
         assert!(parse_progression(&k, "I Q", 4.0).is_err());
+        assert!(parse_progression(&k, "I :2", 4.0).is_err());
         assert_eq!(roman_label(6, &diatonic(&k, 6, true)), "viiø7");
         assert_eq!(roman_label(4, &diatonic(&k, 4, true)), "V7");
     }

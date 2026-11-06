@@ -71,6 +71,10 @@ export const api = {
     post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  /** Renders a track to `frozen/<file>.wav` and plays that instead of its devices (one undo step). */
+  freezeTrack: (track: Id) => post("/api/tracks/freeze", { track }).then((r) => json<{ track: Id; source: string }>(r)),
+  /** Back to running the track's devices; the frozen file stays. */
+  unfreezeTrack: (track: Id) => post("/api/tracks/unfreeze", { track }).then((r) => json<{ track: Id }>(r)),
   adjectives: (device?: Id) =>
     fetch(device === undefined ? "/api/adjectives" : `/api/adjectives?device=${device}`).then((r) => json<AdjectiveInfo[]>(r)),
   /** A device, a track's chain or the master's; `adjective` may be a phrase ("a bit warmer and wider"). */

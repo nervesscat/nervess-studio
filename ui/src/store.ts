@@ -109,6 +109,8 @@ export interface StudioState {
   ) => void;
   /** Sends commands to the studio as one undo step; the new project arrives over the socket. */
   run: (...commands: Command[]) => Promise<number[][]>;
+  /** Freezes (renders, then plays the render) or unfreezes a track; one undo step either way. */
+  freezeTrack: (track: Id, on: boolean) => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   /** Logs a taste event (audition, solo, preset browse...). Fire and forget. */
@@ -205,6 +207,14 @@ export const useStudio = create<StudioState>((set, get) => {
       } catch (e) {
         fail(e);
         return [];
+      }
+    },
+    freezeTrack: async (track, on) => {
+      try {
+        await (on ? api.freezeTrack(track) : api.unfreezeTrack(track));
+        set({ error: null });
+      } catch (e) {
+        fail(e);
       }
     },
     undo: async () => {

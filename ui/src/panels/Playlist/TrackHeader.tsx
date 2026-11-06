@@ -48,6 +48,13 @@ export function TrackHeader({
 }: Props) {
   const isGroup = track.kind === "group";
   const run = useStudio((s) => s.run);
+  const freezeTrack = useStudio((s) => s.freezeTrack);
+  // Freezing renders the whole track first: show it is working until the studio answers.
+  const [freezing, setFreezing] = useState(false);
+  const freeze = (on: boolean) => {
+    setFreezing(true);
+    void freezeTrack(track.id, on).finally(() => setFreezing(false));
+  };
   const select = useStudio((s) => s.select);
   const [editing, setEditing] = useState<string | null>(null);
   const compact = height < 44;
@@ -77,6 +84,7 @@ export function TrackHeader({
         openDevice,
         // Bound to window: a bare `confirm` called as `d.confirm(…)` throws "Illegal invocation".
         confirm: (message) => window.confirm(message),
+        freeze,
         noteSolo: () => useStudio.getState().note("solo_listen", { track: track.id }),
         colorAll: () => {
           const cmds = colorByType(useStudio.getState().project?.tracks ?? []);
@@ -94,11 +102,12 @@ export function TrackHeader({
 
   return (
     <div
-      className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}${isGroup ? " is-group" : ""}`}
+      className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}${isGroup ? " is-group" : ""}${track.frozen ? " is-frozen" : ""}`}
       style={{ height, paddingLeft: depth * INDENT }}
       data-depth={depth}
       data-testid="track-header"
       data-track-id={track.id}
+      data-frozen={track.frozen ? "true" : undefined}
       onContextMenu={onMenu}
       onPointerDown={(e) => {
         select({ selectedTrack: track.id });
@@ -128,6 +137,18 @@ export function TrackHeader({
             </button>
           ) : (
             <span className="pl-track-num">{index + 1}</span>
+          )}
+          {(track.frozen || freezing) && (
+            <button
+              className={`pl-frozen${freezing ? " is-busy" : ""}`}
+              data-testid="frozen-badge"
+              disabled={freezing}
+              title={freezing ? "Rendering the track…" : `Frozen: plays ${track.frozen} instead of its devices. Click to unfreeze`}
+              aria-label={freezing ? `Freezing ${track.name}` : `Unfreeze ${track.name}`}
+              onClick={() => freeze(false)}
+            >
+              ❄
+            </button>
           )}
           {editing !== null ? (
             <input

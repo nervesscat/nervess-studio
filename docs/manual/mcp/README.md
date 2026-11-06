@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (146)
+## Tools (149)
 
 ### Project, commands, undo
 
@@ -222,6 +222,8 @@ Sent with `initialize`; what an agent reads first:
 | [`list_templates`](list_templates.md) | Project templates to start a song from: the built-in genre starters (tracks, instruments, effects and tempo set up for House, Hip Hop, ...) and the human's own. |
 | [`save_template`](save_template.md) | Save the open project (tracks, devices, mixer, tempo, markers; clips only with `keep_clips`) as a template to start new projects from. |
 | [`new_from_template`](new_from_template.md) | Start a new project from a template (list_templates). |
+| [`freeze_track`](freeze_track.md) | Freeze a track: render its instrument, clips and effects (before its fader and pan, from the start to the end of the arrangement plus a 2 s tail) to a WAV in a `frozen/` folder next to the project, and play that instead of its devices. |
+| [`unfreeze_track`](unfreeze_track.md) | Unfreeze a track: it runs its devices again (the frozen WAV stays on disk). |
 | [`save_project`](save_project.md) | Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. |
 | [`open_project`](open_project.md) | Open a saved project file and make it the current project. |
 | [`new_project`](new_project.md) | Start a new, empty project (120 bpm, 4/4 unless given) and make it current. |

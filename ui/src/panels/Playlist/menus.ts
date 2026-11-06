@@ -17,7 +17,12 @@ export interface TrackMenuDeps {
   noteSolo: () => void;
   /** Colours every track by its type, in one undo step. */
   colorAll?: () => void;
+  /** Freezes (true) or unfreezes (false) the track through the studio, which renders it. */
+  freeze?: (on: boolean) => void;
 }
+
+/** Tracks that can be frozen: those that make their own sound. */
+export const canFreeze = (track: Track) => track.kind === "instrument" || track.kind === "audio";
 
 export function trackMenu(track: Track, index: number, count: number, d: TrackMenuDeps): MenuEntry[] {
   const id = track.id;
@@ -35,6 +40,11 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
       },
     },
     { label: "Record arm", checked: track.armed, run: () => d.run({ type: "set_track_armed", track: id, armed: !track.armed }) },
+    d.freeze &&
+      canFreeze(track) &&
+      (track.frozen
+        ? { label: "Unfreeze", run: () => d.freeze!(false) }
+        : { label: "Freeze (render to audio)", run: () => d.freeze!(true) }),
     SEPARATOR,
     d.colorAll && { label: "Colour all tracks by type", run: d.colorAll },
     SEPARATOR,

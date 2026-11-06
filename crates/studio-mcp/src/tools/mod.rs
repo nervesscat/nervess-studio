@@ -7,6 +7,7 @@ pub mod describe;
 pub mod devices;
 pub mod edit_ops;
 pub mod files;
+pub mod freeze;
 pub mod gainstage;
 pub mod groups;
 pub mod hints;
@@ -73,6 +74,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(phase::tools());
     v.extend(placement::tools());
     v.extend(render::tools());
+    v.extend(freeze::tools());
     v.extend(files::tools());
     v.extend(recovery::tools());
     v.extend(samples::tools());

@@ -4,6 +4,7 @@
 use studio_device::{DeviceInfo, Effect};
 
 pub mod bitcrush;
+pub mod channel_strip;
 pub mod chorus;
 pub mod compressor;
 pub mod deesser;
@@ -62,6 +63,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&hall::INFO, |sr| Box::new(hall::Hall::new(sr))),
     (&spring::INFO, |sr| Box::new(spring::SpringReverb::new(sr))),
     (&plate::INFO, |sr| Box::new(plate::PlateReverb::new(sr))),
+    (&channel_strip::INFO, |sr| {
+        Box::new(channel_strip::ChannelStrip::new(sr))
+    }),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

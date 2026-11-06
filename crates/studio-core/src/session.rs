@@ -1,6 +1,7 @@
 //! A session: the open project, its undo history, and the hook every executed action goes through.
 
 use crate::command::{apply, Command, CommandError, Outcome};
+use crate::history::{History, Step};
 use crate::model::Project;
 use serde::{Deserialize, Serialize};
 
@@ -88,8 +89,12 @@ const HISTORY_LIMIT: usize = 500;
 
 pub struct Session {
     project: Project,
-    undo: Vec<Project>,
-    redo: Vec<Project>,
+    /// The states undo goes back to, each with the step that left it; newest last.
+    undo: Vec<(Project, Step)>,
+    /// The states redo goes forward to, each with the step that makes it; next last.
+    redo: Vec<(Project, Step)>,
+    /// Whether older steps fell off [`HISTORY_LIMIT`].
+    truncated: bool,
     sink: Option<Box<dyn ActionSink>>,
     /// Bumped on every change, so clients can tell whether their copy is current.
     revision: u64,
@@ -104,6 +109,7 @@ impl Session {
             project,
             undo: Vec::new(),
             redo: Vec::new(),
+            truncated: false,
             sink: None,
             revision: 0,
             gesture: None,
@@ -155,8 +161,9 @@ impl Session {
         match apply(&mut next, &command) {
             Ok(outcome) => {
                 let prev = std::mem::replace(&mut self.project, next);
-                if !joins {
-                    self.push_undo(prev);
+                match self.undo.last_mut().filter(|_| joins) {
+                    Some((_, step)) => step.join(&command),
+                    None => self.push_undo(prev, Step::new(actor, source, &[command.clone()])),
                 }
                 self.redo.clear();
                 self.revision += 1;
@@ -235,7 +242,7 @@ impl Session {
             }
         }
         let prev = std::mem::replace(&mut self.project, next);
-        self.push_undo(prev);
+        self.push_undo(prev, Step::new(actor, source, &commands));
         self.redo.clear();
         self.revision += 1;
         for (i, (command, outcome)) in commands
@@ -257,22 +264,22 @@ impl Session {
     }
 
     pub fn undo(&mut self, actor: &Actor, source: Source) -> bool {
-        let Some(prev) = self.undo.pop() else {
+        let Some((prev, step)) = self.undo.pop() else {
             return false;
         };
         let cur = std::mem::replace(&mut self.project, prev);
-        self.redo.push(cur);
+        self.redo.push((cur, step));
         self.revision += 1;
         self.emit(actor, source, Action::Undo);
         true
     }
 
     pub fn redo(&mut self, actor: &Actor, source: Source) -> bool {
-        let Some(next) = self.redo.pop() else {
+        let Some((next, step)) = self.redo.pop() else {
             return false;
         };
         let cur = std::mem::replace(&mut self.project, next);
-        self.push_undo(cur);
+        self.push_undo(cur, step);
         self.revision += 1;
         self.emit(actor, source, Action::Redo);
         true
@@ -301,7 +308,45 @@ impl Session {
         self.project = project;
         self.undo.clear();
         self.redo.clear();
+        self.truncated = false;
         self.revision += 1;
+    }
+
+    /// The undo history: every step that can be undone or redone, labelled, and where the
+    /// session stands.
+    pub fn history(&self) -> History {
+        let mut steps: Vec<Step> = self.undo.iter().map(|(_, s)| s.clone()).collect();
+        steps.extend(self.redo.iter().rev().map(|(_, s)| s.clone()));
+        History {
+            position: self.undo.len(),
+            steps,
+            truncated: self.truncated,
+        }
+    }
+
+    /// Undoes or redoes until `position` steps of [`Session::history`] are applied (0: all
+    /// undone; past the end: all redone). Each step is logged as an undo or redo. Returns how
+    /// many steps it moved.
+    pub fn jump(&mut self, actor: &Actor, source: Source, position: usize) -> usize {
+        let mut moved = 0;
+        while self.undo.len() > position && self.undo(actor, source) {
+            moved += 1;
+        }
+        while self.undo.len() < position && self.redo(actor, source) {
+            moved += 1;
+        }
+        moved
+    }
+
+    /// Names the newest undo step (a tool that made it from several commands knows what it
+    /// was: "Place tracks in stereo"). Returns false when there is none.
+    pub fn label_step(&mut self, label: &str) -> bool {
+        let Some((_, step)) = self.undo.last_mut() else {
+            return false;
+        };
+        step.label = label.into();
+        step.named = true;
+        true
     }
 
     /// Does what a logged action did, as the session that logged it did: a command that joined
@@ -325,10 +370,11 @@ impl Session {
         }
     }
 
-    fn push_undo(&mut self, prev: Project) {
-        self.undo.push(prev);
+    fn push_undo(&mut self, prev: Project, step: Step) {
+        self.undo.push((prev, step));
         if self.undo.len() > HISTORY_LIMIT {
             self.undo.remove(0);
+            self.truncated = true;
         }
     }
 
@@ -455,5 +501,79 @@ mod gesture_tests {
         assert_eq!(again.project().track(t).unwrap().bus.volume_db, -2.0);
         again.undo(&me, Source::Ui);
         assert_eq!(again.project().track(t).unwrap().bus.volume_db, 0.0);
+    }
+
+    #[test]
+    fn the_history_labels_each_step_and_jumps_anywhere() {
+        let mut s = session();
+        let me = Actor::human();
+        let t = add_synth_track(&mut s);
+        let vol = |db: f32| Command::SetTrackVolume {
+            track: t,
+            volume_db: db,
+        };
+        for db in [-1.0, -2.0, -3.0] {
+            s.execute_gesture(&me, Source::Ui, vol(db), "fader")
+                .unwrap();
+        }
+        s.execute_batch(
+            &Actor::agent("bot"),
+            Source::Mcp,
+            vec![vol(-4.0), Command::SetTempo { bpm: 90.0 }],
+        )
+        .unwrap();
+        let h = s.history();
+        let labels: Vec<&str> = h.steps.iter().map(|x| x.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Add track",
+                "Set track volume ×3",
+                "Set track volume + 1 more"
+            ]
+        );
+        assert_eq!((h.position, h.steps[1].count), (3, 3));
+        assert_eq!(h.steps[2].actor, Actor::agent("bot"));
+        assert!(!h.truncated);
+
+        assert_eq!(s.jump(&me, Source::Ui, 1), 2);
+        assert_eq!(s.project().track(t).unwrap().bus.volume_db, 0.0);
+        assert_eq!(s.history().steps.len(), 3, "undone steps stay to redo");
+        assert_eq!(s.jump(&me, Source::Ui, 2), 1);
+        assert_eq!(s.project().track(t).unwrap().bus.volume_db, -3.0);
+        assert_eq!(s.jump(&me, Source::Ui, 2), 0);
+
+        assert!(s.label_step("Fader ride"));
+        assert_eq!(s.history().steps[1].label, "Fader ride");
+        // A named step keeps its name through undo and redo.
+        s.undo(&me, Source::Ui);
+        s.redo(&me, Source::Ui);
+        assert_eq!(s.history().steps[1].label, "Fader ride");
+
+        s.load(Project::default());
+        assert_eq!(s.history().steps.len(), 0);
+        assert!(!s.label_step("nothing"));
+    }
+
+    #[test]
+    fn the_history_says_when_old_steps_fell_off() {
+        let mut s = session();
+        let me = Actor::human();
+        for i in 0..super::HISTORY_LIMIT + 2 {
+            s.execute(
+                &me,
+                Source::Ui,
+                Command::SetTempo {
+                    bpm: 60.0 + i as f64 % 100.0,
+                },
+            )
+            .unwrap();
+        }
+        let h = s.history();
+        assert_eq!(
+            (h.position, h.steps.len()),
+            (super::HISTORY_LIMIT, super::HISTORY_LIMIT)
+        );
+        assert!(h.truncated);
     }
 }

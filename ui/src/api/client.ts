@@ -33,6 +33,7 @@ import type {
   ForgetPreview,
   ForgetRange,
   ForgetResult,
+  History,
   LogPrivacy,
   FileStatus,
   Id,
@@ -90,6 +91,10 @@ export const api = {
   music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  /** The labelled undo history and where the session stands in it. */
+  history: () => fetch("/api/history").then((r) => json<History>(r)),
+  /** Undoes or redoes until `position` steps of the history are applied. */
+  historyJump: (position: number) => post("/api/history/jump", { position }).then((r) => json<History>(r)),
   adjectives: (device?: Id) =>
     fetch(device === undefined ? "/api/adjectives" : `/api/adjectives?device=${device}`).then((r) => json<AdjectiveInfo[]>(r)),
   /** A device, a track's chain or the master's; `adjective` may be a phrase ("a bit warmer and wider"). */

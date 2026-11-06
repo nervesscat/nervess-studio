@@ -480,6 +480,32 @@ export interface ActionEntry {
   tempo_bpm: number;
 }
 
+/** One undo step as studio-core's `history::Step`: a command, a batch or a gesture. */
+export interface HistoryStep {
+  /** "Set track volume", "Add track + 3 more", or the name a tool gave it. */
+  label: string;
+  actor: { kind: "human" | "agent"; name: string };
+  source: "ui" | "mcp" | "api" | "script";
+  at_ms: number;
+  /** The step's commands (the first 32 of a longer one; `count` says how many). */
+  commands: Command[];
+  count: number;
+  /** Whether `label` was given by whoever made the step rather than made from its commands. */
+  named: boolean;
+}
+
+/** `GET /api/history` (studio-core's `History`): `position` of `steps` are applied. */
+export interface History {
+  position: number;
+  /** Undoable steps oldest first, then redoable ones, next first. */
+  steps: HistoryStep[];
+  /** Whether older steps fell off the session's 500-step limit. */
+  truncated: boolean;
+  revision: number;
+  /** `POST /api/history/jump`: how many steps it undid or redid. */
+  moved?: number;
+}
+
 /** A request the human posted to agents (studio-log `inbox::Request`), with its reply once handled. */
 export interface InboxRequest {
   id: number;

@@ -9,7 +9,7 @@ use studio_core::{Id, Project, TrackKind};
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "get_routing",
-        description: "The routing graph: for each channel (track, group, return) its kind, where its output goes (a group or \"master\"), the tracks summed into it, its sends out and in (level_db, pre_fader), and the sidechain keys into its effects and out of it; then the master's inputs and keys, and `edges`, every connection as {from, to (null: the master), via: output|send|sidechain}. Routing that would feed a signal back into itself is rejected by the commands, so `feedback` is null unless an opened project already loops. Change it with set_track_group, group_tracks, mix (sends) and set_sidechain.",
+        description: "The routing graph: for each channel (track, group, return) its kind, where its output goes (a group or \"master\"), the tracks summed into it, its sends out and in (level_db, pre_fader), and the sidechain keys into its effects and out of it; then the master's inputs and keys, and `edges`, every connection as {from, to (null: the master), via: output|send|sidechain}. Routing that would feed a signal back into itself is rejected by the commands, so `feedback` is null unless an opened project already loops. Change it with set_track_group, group_tracks, mix (sends), set_sidechain and duck.",
         input_schema: || json!({ "type": "object", "properties": {} }),
         call: get_routing,
     }]
@@ -152,10 +152,7 @@ mod tests {
             .as_u64()
             .or_else(|| comp["id"].as_u64())
             .expect("device id");
-        s.ok(
-            "execute",
-            json!({ "command": { "type": "set_sidechain", "device": comp, "source": s.project().tracks[0].id } }),
-        );
+        s.ok("set_sidechain", json!({ "device": comp, "source": "Kick" }));
         let v = s.ok("get_routing", json!({}));
         let ch = |n: &str| {
             v["channels"]

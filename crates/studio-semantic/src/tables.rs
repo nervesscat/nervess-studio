@@ -807,7 +807,10 @@ static TABLES: &[(&str, Table)] = &[
         &[
             (Brighter, &[mul("tone", 1.3, 3000.0, 20_000.0)]),
             (Warmer, &[mul("tone", 0.8, 2000.0, 20_000.0)]),
-            (Wider, &[add("stereo", 0.2, 0.0, 1.0)]),
+            (
+                Wider,
+                &[add("stereo", 0.2, 0.0, 0.5), add("mix", 0.1, 0.0, 0.7)],
+            ),
             (MoreSpace, &[add("mix", 0.1, 0.0, 0.7)]),
             (Dirtier, &[mul("feedback", 1.25, -0.95, 0.95)]),
             (
@@ -825,7 +828,10 @@ static TABLES: &[(&str, Table)] = &[
         &[
             (Brighter, &[mul("centre", 1.4, 300.0, 4000.0)]),
             (Warmer, &[mul("centre", 0.8, 150.0, 4000.0)]),
-            (Wider, &[add("stereo", 0.2, 0.0, 1.0)]),
+            (
+                Wider,
+                &[add("stereo", 0.3, 0.0, 1.0), add("mix", 0.1, 0.0, 0.7)],
+            ),
             (MoreSpace, &[add("mix", 0.1, 0.0, 0.7)]),
             (Dirtier, &[mul("feedback", 1.3, -0.95, 0.95)]),
             (
@@ -858,11 +864,9 @@ static TABLES: &[(&str, Table)] = &[
                 Warmer,
                 &[add("drive", 0.1, 0.0, 0.6), add("balance", -0.1, -1.0, 1.0)],
             ),
-            (Wider, &[add("spread", 0.2, 0.0, 1.0)]),
-            (
-                MoreSpace,
-                &[add("spread", 0.1, 0.0, 1.0), set_if("speed", 0.0, 1.0)],
-            ),
+            // The stereo image is widest near 0.8 mic spread; past it the mics start to cancel.
+            (Wider, &[add("spread", 0.2, 0.0, 0.8)]),
+            (MoreSpace, &[set_if("speed", 0.0, 1.0)]),
             (Dirtier, &[add("drive", 0.2, 0.0, 1.0)]),
             (
                 Softer,
@@ -1806,7 +1810,6 @@ static TABLES: &[(&str, Table)] = &[
                 Softer,
                 &[add("drive", -4.0, 0.0, 24.0), add("even", -0.1, 0.0, 1.0)],
             ),
-            (Wider, &[add("crosstalk", -0.15, 0.0, 1.0)]),
         ],
     ),
     (
@@ -1989,6 +1992,28 @@ static TABLES: &[(&str, Table)] = &[
                     add("mix", -0.1, 0.2, 1.0),
                 ],
             ),
+        ],
+    ),
+    (
+        "fx.imager",
+        &[
+            (
+                Wider,
+                &[
+                    add("mid_width", 0.15, 0.0, 1.6),
+                    add("high_width", 0.2, 0.0, 1.8),
+                ],
+            ),
+            (MoreSpace, &[add("high_width", 0.1, 0.0, 1.7)]),
+            (Punchier, &[add("low_width", -0.2, 0.2, 2.0)]),
+            (
+                Warmer,
+                &[
+                    add("low_width", -0.1, 0.4, 2.0),
+                    add("high_width", -0.05, 0.8, 2.0),
+                ],
+            ),
+            (Softer, &[add("high_width", -0.15, 0.8, 2.0)]),
         ],
     ),
     (

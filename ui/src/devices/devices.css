@@ -55,3 +55,4 @@
 .dv-gr-live { padding-bottom: 3px; margin-bottom: 1px; border-bottom: 1px solid var(--line); }
 .dv-gr-live .dv-gr-in { color: var(--text); }
 .dv-gr-live .dv-gr-bar > span { background: var(--danger); }
+.dv-gr-solo { min-width: 150px; justify-content: flex-start; }

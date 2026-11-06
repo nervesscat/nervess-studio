@@ -334,6 +334,16 @@ impl Multiband {
 }
 
 impl Effect for Multiband {
+    fn gain_reduction_db(&self) -> f32 {
+        // The band working hardest.
+        let red = self.bands.iter().fold(0.0f32, |m, b| m.max(b.red));
+        if red.is_finite() {
+            red
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }

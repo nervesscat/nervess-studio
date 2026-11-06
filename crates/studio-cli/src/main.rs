@@ -8,15 +8,18 @@
 
 mod analyse;
 mod call;
+mod convert;
 mod devices;
 mod diff;
 mod flac;
+mod image;
 mod log;
 mod play;
 mod qc;
 mod render;
 mod replay;
 mod run;
+mod stems;
 mod validate;
 
 use anyhow::{bail, Context, Result};
@@ -133,6 +136,66 @@ enum Cmd {
         /// Check that no sample clips.
         #[arg(long)]
         no_clip: bool,
+        /// For a project: measure each marker section too (loudness against the song's).
+        #[arg(long)]
+        sections: bool,
+        /// Add the short-term loudness once a second.
+        #[arg(long)]
+        envelope: bool,
+    },
+    /// Convert an audio file between WAV and FLAC, bit depths and sample rates.
+    Convert {
+        input: PathBuf,
+        /// The output file; its extension (.wav or .flac) sets the format.
+        output: PathBuf,
+        /// Resample to this rate (Hz).
+        #[arg(long)]
+        rate: Option<u32>,
+        /// 16, 24 or 32f (default 32f for WAV, 24 for FLAC).
+        #[arg(long)]
+        bits: Option<String>,
+        /// Gain in dB.
+        #[arg(long, allow_hyphen_values = true, default_value_t = 0.0)]
+        gain: f32,
+        /// Normalise the peak to this level (dBFS), after the gain.
+        #[arg(long, allow_hyphen_values = true)]
+        normalize: Option<f32>,
+        /// Fold to mono (both channels the same).
+        #[arg(long)]
+        mono: bool,
+        /// Replace an existing output file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Draw a waveform (or --spectrogram) of a WAV, FLAC or project as a PNG.
+    Image {
+        input: PathBuf,
+        /// The PNG (default: next to the input).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// A spectrogram (log frequency) instead of the waveform.
+        #[arg(long)]
+        spectrogram: bool,
+        #[arg(long, default_value_t = 1600)]
+        width: usize,
+        #[arg(long, default_value_t = 400)]
+        height: usize,
+    },
+    /// Import stems (WAV/FLAC files or folders of them) as audio tracks of a new project.
+    Stems {
+        #[arg(required = true)]
+        stems: Vec<PathBuf>,
+        /// The project to write.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// The song's tempo, so clips are the right length in beats.
+        #[arg(long, default_value_t = 120.0)]
+        tempo: f64,
+        /// Project name (default: the file name).
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        force: bool,
     },
     /// Convert a standard MIDI file into a project (or add it to one with --into).
     Midi(MidiArgs),
@@ -226,6 +289,22 @@ enum Cmd {
         #[arg(long)]
         strict: bool,
     },
+    /// Run the studio server: the UI's HTTP API, live updates and MCP over HTTP (the same as
+    /// `nervess-studio`).
+    Serve {
+        /// Port (0 picks a free one).
+        #[arg(long, default_value_t = 7340)]
+        port: u16,
+        #[arg(long)]
+        data: Option<PathBuf>,
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// The built UI's folder.
+        #[arg(long)]
+        ui: Option<PathBuf>,
+        #[arg(long)]
+        no_audio: bool,
+    },
     /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
     Mcp {
         /// Data dir for the action log, autosaves and samples.
@@ -242,10 +321,21 @@ enum Cmd {
 
 #[derive(Args)]
 struct RenderArgs {
-    project: PathBuf,
-    /// Output file (default: next to the project, `<project>.wav`).
-    #[arg(short, long)]
+    /// One or more project files.
+    #[arg(required = true)]
+    projects: Vec<PathBuf>,
+    /// Output file (default: next to the project, `<project>.wav`). One project only.
+    #[arg(short, long, conflicts_with = "out_dir")]
     out: Option<PathBuf>,
+    /// Write `<project>.<ext>` for each project into this folder.
+    #[arg(long)]
+    out_dir: Option<PathBuf>,
+    /// Render again whenever a project file changes (one JSON line per render; Ctrl-C stops).
+    #[arg(long)]
+    watch: bool,
+    /// With --watch: stop after this many renders (for scripts and tests).
+    #[arg(long, hide = true, requires = "watch")]
+    watch_count: Option<usize>,
     /// wav or flac (default: from the output's extension).
     #[arg(long)]
     format: Option<String>,
@@ -405,42 +495,7 @@ fn expand_audio(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
 
 fn dispatch(cmd: Cmd) -> Result<i32> {
     match cmd {
-        Cmd::Render(a) => {
-            let project = open(&a.project)?;
-            let out = a
-                .out
-                .clone()
-                .unwrap_or_else(|| a.project.with_extension("wav"));
-            let (from, to) = match render::range_of(&project, a.section.as_deref(), a.loop_region)?
-            {
-                Some((f, t)) => (f, Some(t)),
-                None => (a.from, a.to),
-            };
-            let opts = render::RenderOptions {
-                format: a.format.as_deref().map(render::Format::parse).transpose()?,
-                bits: a.bits,
-                sample_rate: a.rate,
-                from_beats: from,
-                to_beats: to,
-                tail_seconds: a.tail,
-                mix: !a.no_mix,
-                stems: a.stems,
-                tracks: a.tracks,
-                master_fx_on_stems: !a.stems_dry_master,
-                normalize_db: a.normalize,
-                lufs: a.lufs,
-                ceiling_db: a.ceiling,
-                fixed_gain_db: None,
-            };
-            let base = base_dir(&a.project);
-            if a.split_sections {
-                let sections = render::render_sections(&project, base.as_deref(), &out, &opts)?;
-                print_json(&json!({ "sections": sections }));
-            } else {
-                let report = render::render(&project, base.as_deref(), &out, &opts)?;
-                print_json(&serde_json::to_value(&report)?);
-            }
-        }
+        Cmd::Render(a) => return cmd_render(&a),
         Cmd::Run(a) => return cmd_run(a),
         Cmd::Log(c) => log::run(c)?,
         Cmd::Play {
@@ -531,6 +586,8 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             tolerance,
             max_true_peak,
             no_clip,
+            sections,
+            envelope,
         } => {
             let spec = qc::Spec {
                 lufs,
@@ -540,18 +597,42 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             };
             let files = expand_audio(&files)?;
             let mut rows = Vec::new();
+            let mut extras = Vec::new();
             for file in &files {
+                let mut section_list = Vec::new();
                 let audio = if is_project(file) {
                     let p = open(file)?;
                     if p.length_beats() <= 0.0 {
                         bail!("{}: the project has no clips", file.display());
                     }
+                    if sections {
+                        section_list = render::sections(&p)
+                            .into_iter()
+                            .map(|(n, a, b)| {
+                                let (sa, sb) = (p.beats_to_seconds(a), p.beats_to_seconds(b));
+                                (n, a, b, sa, sb)
+                            })
+                            .collect();
+                        if section_list.is_empty() {
+                            bail!("{}: no sections (add markers)", file.display());
+                        }
+                    }
                     let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
                     render::render_audio(&p, base_dir(file).as_deref(), rate, 0.0, seconds)
                 } else {
+                    if sections {
+                        bail!(
+                            "--sections needs a project file: {} is audio",
+                            file.display()
+                        );
+                    }
                     analyse::read_audio(file)?
                 };
                 let r = analyse::analyse(&file.display().to_string(), &audio)?;
+                let secs = (!section_list.is_empty())
+                    .then(|| analyse::sections(&audio, r.loudness_lufs, &section_list));
+                let env = envelope.then(|| analyse::short_term_envelope(&audio));
+                extras.push((secs, env));
                 let checks = qc::check(&r, &spec);
                 rows.push((r, checks));
             }
@@ -559,8 +640,14 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => {
                     let mut out: Vec<serde_json::Value> = Vec::new();
-                    for (r, checks) in &rows {
+                    for ((r, checks), (secs, env)) in rows.iter().zip(&extras) {
                         let mut v = serde_json::to_value(r)?;
+                        if let Some(secs) = secs {
+                            v["sections"] = serde_json::to_value(secs)?;
+                        }
+                        if let Some(env) = env {
+                            v["short_term_envelope_lufs"] = serde_json::to_value(env)?;
+                        }
                         if !spec.is_empty() {
                             v["checks"] = serde_json::to_value(checks)?;
                             v["pass"] = json!(checks.iter().all(|c| c.pass));
@@ -574,13 +661,98 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                     }
                 }
                 OutFormat::Md if rows.len() == 1 && spec.is_empty() => {
-                    print!("{}", analyse::markdown(&rows[0].0))
+                    print!("{}", analyse::markdown(&rows[0].0));
+                    if let Some(secs) = &extras[0].0 {
+                        print!("{}", analyse::sections_markdown(secs));
+                    }
+                    if let Some(env) = &extras[0].1 {
+                        let line: Vec<String> = env
+                            .iter()
+                            .map(|v| v.map_or("-".into(), |v| v.to_string()))
+                            .collect();
+                        println!("\nShort-term loudness per second: {}", line.join(" "));
+                    }
                 }
                 OutFormat::Md => print!("{}", qc::table(&rows)),
             }
             return Ok(failed as i32);
         }
         Cmd::Midi(a) => return cmd_midi(a),
+        Cmd::Stems {
+            stems: inputs,
+            out,
+            tempo,
+            name,
+            force,
+        } => {
+            let out = studio_files::project::with_extension(&out);
+            if out.exists() && !force {
+                bail!("{} exists (--force to replace it)", out.display());
+            }
+            let files = expand_audio(&inputs)?;
+            let name = name.unwrap_or_else(|| {
+                out.file_stem()
+                    .map_or("Stems".into(), |s| s.to_string_lossy().into_owned())
+            });
+            let (project, imported) = stems::import(&files, &out, &name, tempo)?;
+            let saved = studio_files::project::save(&out, &project)?;
+            print_json(&json!({ "saved": saved, "tracks": imported }));
+        }
+        Cmd::Image {
+            input,
+            out,
+            spectrogram,
+            width,
+            height,
+        } => {
+            let audio = if is_project(&input) {
+                let p = open(&input)?;
+                if p.length_beats() <= 0.0 {
+                    bail!("{}: the project has no clips", input.display());
+                }
+                let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
+                render::render_audio(&p, base_dir(&input).as_deref(), 48_000, 0.0, seconds)
+            } else {
+                analyse::read_audio(&input)?
+            };
+            let out = out.unwrap_or_else(|| {
+                let stem = input
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "audio".into());
+                let suffix = if spectrogram {
+                    " spectrogram"
+                } else {
+                    " waveform"
+                };
+                input.with_file_name(format!("{stem}{suffix}.png"))
+            });
+            image::render(&audio, &out, spectrogram, width, height)?;
+            print_json(&json!({ "saved": out, "width": width, "height": height }));
+        }
+        Cmd::Convert {
+            input,
+            output,
+            rate,
+            bits,
+            gain,
+            normalize,
+            mono,
+            force,
+        } => {
+            if output.exists() && !force {
+                bail!("{} exists (--force to replace it)", output.display());
+            }
+            let opts = convert::Options {
+                rate,
+                bits,
+                gain_db: gain,
+                normalize_db: normalize,
+                mono,
+            };
+            let file = convert::convert(&input, &output, &opts)?;
+            print_json(&serde_json::to_value(&file)?);
+        }
         Cmd::ExportMidi { project, out } => {
             let p = open(&project)?;
             let out = out.unwrap_or_else(|| project.with_extension("mid"));
@@ -748,6 +920,34 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             }
             return Ok(failed as i32);
         }
+        Cmd::Serve {
+            port,
+            data,
+            project,
+            ui,
+            no_audio,
+        } => {
+            let mut opts = studio_server::Options {
+                port,
+                project,
+                ui,
+                ..Default::default()
+            };
+            if let Some(d) = data {
+                opts.data = d;
+            }
+            if no_audio {
+                opts.audio = studio_server::transport::AudioMode::Silent;
+            }
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?
+                .block_on(studio_server::run(
+                    &opts,
+                    |_| {},
+                    studio_server::shutdown_signal(),
+                ))?;
+        }
         Cmd::Mcp {
             data,
             project,
@@ -771,6 +971,101 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
         }
     }
     Ok(0)
+}
+
+/// Where a project renders to: `-o`, or `<out-dir>/<stem>.<ext>`, or next to the project.
+fn render_target(a: &RenderArgs, project: &Path) -> Result<PathBuf> {
+    if let Some(o) = &a.out {
+        if a.projects.len() > 1 {
+            bail!("-o names one file: use --out-dir for several projects");
+        }
+        return Ok(o.clone());
+    }
+    let ext = a.format.as_deref().unwrap_or("wav").to_ascii_lowercase();
+    Ok(match &a.out_dir {
+        Some(dir) => {
+            let stem = project
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "render".into());
+            dir.join(format!("{stem}.{ext}"))
+        }
+        None => project.with_extension(ext),
+    })
+}
+
+fn render_project(a: &RenderArgs, path: &Path) -> Result<serde_json::Value> {
+    let project = open(path)?;
+    let out = render_target(a, path)?;
+    let (from, to) = match render::range_of(&project, a.section.as_deref(), a.loop_region)? {
+        Some((f, t)) => (f, Some(t)),
+        None => (a.from, a.to),
+    };
+    let opts = render::RenderOptions {
+        format: a.format.as_deref().map(render::Format::parse).transpose()?,
+        bits: a.bits.clone(),
+        sample_rate: a.rate,
+        from_beats: from,
+        to_beats: to,
+        tail_seconds: a.tail,
+        mix: !a.no_mix,
+        stems: a.stems,
+        tracks: a.tracks.clone(),
+        master_fx_on_stems: !a.stems_dry_master,
+        normalize_db: a.normalize,
+        lufs: a.lufs,
+        ceiling_db: a.ceiling,
+        fixed_gain_db: None,
+    };
+    let base = base_dir(path);
+    Ok(if a.split_sections {
+        let sections = render::render_sections(&project, base.as_deref(), &out, &opts)?;
+        json!({ "project": path, "sections": sections })
+    } else {
+        let mut v = serde_json::to_value(render::render(&project, base.as_deref(), &out, &opts)?)?;
+        if a.projects.len() > 1 || a.watch {
+            v["project"] = json!(path);
+        }
+        v
+    })
+}
+
+fn cmd_render(a: &RenderArgs) -> Result<i32> {
+    if !a.watch {
+        let mut all = Vec::new();
+        for p in &a.projects {
+            all.push(render_project(a, p)?);
+        }
+        if all.len() == 1 {
+            print_json(&all.pop().unwrap());
+        } else {
+            print_json(&serde_json::Value::Array(all));
+        }
+        return Ok(0);
+    }
+    // Watch: render each project now, then again whenever its file changes.
+    let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut seen: Vec<Option<std::time::SystemTime>> = vec![None; a.projects.len()];
+    let mut renders = 0;
+    eprintln!("watching {} project(s); Ctrl-C stops", a.projects.len());
+    loop {
+        for (i, p) in a.projects.iter().enumerate() {
+            let now = mtime(p);
+            if now.is_none() || now == seen[i] {
+                continue;
+            }
+            seen[i] = now;
+            match render_project(a, p) {
+                Ok(v) => println!("{}", serde_json::to_string(&v).unwrap_or_default()),
+                Err(e) => eprintln!("nervess: {}: {e:#}", p.display()),
+            }
+            renders += 1;
+            if a.watch_count.is_some_and(|n| renders >= n) {
+                return Ok(0);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
 }
 
 fn cmd_run(a: RunArgs) -> Result<i32> {

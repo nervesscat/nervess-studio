@@ -16,6 +16,9 @@ export interface Project {
   /** Tempo changes after the start, sorted by beat; `tempo_bpm` is the tempo at the start. Absent when there are none. */
   tempo_changes?: TempoChange[];
   next_id: Id;
+  /** Controller mappings made by MIDI learn (studio-core live.rs). */
+  midi_mappings: MidiMapping[];
+  metronome: Metronome;
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -119,6 +122,54 @@ export interface Clip {
   start: Beats;
   length: Beats;
   content: ClipContent;
+  /** Passes of a loop recording; `content` is the working copy of `active_take`. */
+  takes?: Take[];
+  active_take?: Id;
+}
+
+export interface Take {
+  id: Id;
+  name: string;
+  content: ClipContent;
+}
+
+export type RecordMode = "overdub" | "replace";
+
+/** A controller CC mapped to a target (MIDI learn); `min`/`max` are 0..1 of the target's range. */
+export interface MidiMapping {
+  id: Id;
+  /** 0..15, or null for any channel. */
+  channel: number | null;
+  cc: number;
+  target: MappingTarget;
+  min: number;
+  max: number;
+}
+
+export type MappingTarget =
+  | { type: "param"; device: Id; param: string }
+  | { type: "bypass"; device: Id }
+  | { type: "track_volume"; track: Id }
+  | { type: "track_pan"; track: Id }
+  | { type: "track_mute"; track: Id }
+  | { type: "track_solo"; track: Id }
+  | { type: "track_armed"; track: Id }
+  | { type: "master_volume" }
+  | { type: "tempo" };
+
+export type ClickSound = "click" | "beep" | "wood";
+
+export interface Metronome {
+  enabled: boolean;
+  /** -60..+6 dB. */
+  volume_db: number;
+  accent: boolean;
+  sound: ClickSound;
+  /** The master, or its own output pair (channels `first`, `first + 1`, 0-based). */
+  output: { type: "master" } | { type: "cue"; first: number };
+  /** 0..8. */
+  count_in_bars: number;
+  only_while_recording: boolean;
 }
 
 export type ClipContent =
@@ -526,6 +577,8 @@ export interface AdjectiveInfo {
   available?: boolean;
   /** With `?device=`: how many more steps would still change something (counted up to 8). */
   steps_left?: number;
+  /** With `?device=`: where the device sits along the word's axis, 0 (as little) to 1 (as much). */
+  position?: number;
 }
 
 /** One parameter an adjective moved (`studio_semantic::Change`). */

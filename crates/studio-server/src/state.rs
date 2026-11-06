@@ -53,6 +53,17 @@ impl Studio {
             .note_event(actor, source, "project_loaded", detail);
     }
 
+    /// Where audio clips' relative sample paths resolve: next to the project's file, else in
+    /// `<data>/projects` (where a relative save would put it), as the waveform peaks resolve them.
+    pub fn sample_dir(&self) -> PathBuf {
+        self.path
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .filter(|d| !d.as_os_str().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.data_dir.join("projects"))
+    }
+
     /// `{path, name, dirty, revision}`: the file status the UI shows in its title bar.
     pub fn file_json(&self) -> Value {
         json!({
@@ -110,6 +121,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(studio: Studio, mut audio: Audio, ui_dir: Option<PathBuf>) -> Self {
+        audio.set_sample_dir(Some(studio.sample_dir()));
         audio.set_project(studio.session.project());
         Self {
             studio: Arc::new(Shared::new(studio)),
@@ -125,7 +137,9 @@ impl AppState {
     pub fn changed(&self) {
         let rev = {
             let s = self.studio.lock().unwrap();
-            self.audio.lock().unwrap().set_project(s.session.project());
+            let mut a = self.audio.lock().unwrap();
+            a.set_sample_dir(Some(s.sample_dir()));
+            a.set_project(s.session.project());
             s.session.revision()
         };
         let _ = self.changes.send(rev);

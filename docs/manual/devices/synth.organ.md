@@ -76,7 +76,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
 
-## Presets (14)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -96,3 +96,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Screaming Lead | organ, lead, rock, driven, bright | db_16 8, db_5_1_3 8, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 8, db_1_1_3 8, db_1 8, drive 75 %, rotary Fast, click 50 % |
 | Gospel Split | organ, gospel, split, bass, full | db_16 8, db_5_1_3 8, db_8 8, db_4 8, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 3rd, vib_on on, rotary Slow, drive 25 %, pedal on, split_key 48, pedal_16 8, pedal_8 5 |
 | Organ Trio Bass | organ, jazz, split, bass, 60s | db_16 8, db_5_1_3 8, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 3rd, perc_decay Fast, click 50 %, rotary Slow, pedal on, split_key 53, pedal_16 8, pedal_8 3 |
+| Cathedral Swell | organ, ambient, soft | db_16 8, db_5_1_3 6, db_8 8, db_4 8, db_2_2_3 6, db_2 8, db_1_3_5 0, db_1_1_3 0, db_1 4, vib_on off, rotary Slow, click 0 %, drive 0 %, gain -3.5 dB |
+| Clicky Comp | organ, perc, keys, bright | db_16 0, db_5_1_3 0, db_8 8, db_4 8, db_2_2_3 8, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 3rd, perc_decay Fast, click 80 %, rotary Off, gain -2.5 dB |
+| Bright Combo | organ, bright, vintage | db_16 0, db_5_1_3 0, db_8 8, db_4 8, db_2_2_3 8, db_2 8, db_1_3_5 0, db_1_1_3 0, db_1 8, vib_on on, vib_mode V3, rotary Off, drive 20 %, gain -5.5 dB |
+| Soft Chorale | organ, soft, warm | db_16 4, db_5_1_3 4, db_8 6, db_4 4, db_2_2_3 0, db_2 2, db_1_3_5 0, db_1_1_3 0, db_1 0, vib_on on, vib_mode C1, rotary Slow, click 10 %, drive 0 %, gain 5 dB |

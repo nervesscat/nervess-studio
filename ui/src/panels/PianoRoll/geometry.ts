@@ -197,6 +197,23 @@ export function quantise(notes: readonly Note[], grid: number, ends = false, opt
 }
 
 /** End of the last note (0 for none). */
+/**
+ * Whether the studio's notes have caught up with a held edit preview: every previewed note that
+ * still exists has the previewed pitch, start, length and velocity. A project that arrives for an
+ * earlier edit has not, and dropping the preview then would show (and edit) stale notes. Notes
+ * still being added (negative ids) do not hold the preview.
+ */
+export function overlayCaughtUp(overlay: ReadonlyMap<Id, Note>, notes: readonly Note[]): boolean {
+  const byId = new Map(notes.map((n) => [n.id, n]));
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-4;
+  for (const o of overlay.values()) {
+    if (o.id < 0) continue;
+    const n = byId.get(o.id);
+    if (n && !(n.pitch === o.pitch && near(n.start, o.start) && near(n.length, o.length) && near(n.velocity, o.velocity))) return false;
+  }
+  return true;
+}
+
 export const endOf = (notes: readonly Note[]): number => notes.reduce((e, n) => Math.max(e, n.start + n.length), 0);
 export const startOf = (notes: readonly Note[]): number => (notes.length ? Math.min(...notes.map((n) => n.start)) : 0);
 

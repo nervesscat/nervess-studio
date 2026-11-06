@@ -41,6 +41,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     {
       "clips": 1,
       "effects": [],
+      "group": null,
       "id": 1,
       "instrument": {
         "id": 2,
@@ -61,6 +62,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     {
       "clips": 1,
       "effects": [],
+      "group": null,
       "id": 65,
       "instrument": {
         "id": 66,
@@ -81,6 +83,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     {
       "clips": 1,
       "effects": [],
+      "group": null,
       "id": 73,
       "instrument": {
         "id": 74,
@@ -92,9 +95,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "name": "Pads",
       "pan": 0.0,
       "range": [
-        "1.1",
-        "5.1"
-      ],
-… (45 more lines)
+… (50 more lines)
 ```
 

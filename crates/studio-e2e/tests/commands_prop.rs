@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 55;
+const VARIANTS: usize = 66;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -82,11 +82,22 @@ fn variant_index(c: &Command) -> usize {
         JoinClips { .. } => 52,
         FreezeTrack { .. } => 53,
         UnfreezeTrack { .. } => 54,
+        RecordMidi { .. } => 55,
+        RecordAudio { .. } => 56,
+        SelectTake { .. } => 57,
+        RemoveTake { .. } => 58,
+        AddMidiMapping { .. } => 59,
+        RemoveMidiMapping { .. } => 60,
+        SetMetronome { .. } => 61,
+        MoveEffectToTrack { .. } => 62,
+        TransformNotes { .. } => 63,
+        MoveTime { .. } => 64,
+        TrimClipStart { .. } => 65,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -317,6 +328,9 @@ struct Ids {
     effects: Vec<Id>,
     markers: Vec<Id>,
     groups: Vec<Id>,
+    /// (clip, take) for every take.
+    takes: Vec<(Id, Id)>,
+    mappings: Vec<Id>,
 }
 
 fn ids(p: &Project) -> Ids {
@@ -341,6 +355,12 @@ fn ids(p: &Project) -> Ids {
             .collect(),
         clips: p.clips.iter().map(|c| c.id).collect(),
         markers: p.markers.iter().map(|m| m.id).collect(),
+        takes: p
+            .clips
+            .iter()
+            .flat_map(|c| c.takes.iter().map(|t| (c.id, t.id)))
+            .collect(),
+        mappings: p.midi_mappings.iter().map(|m| m.id).collect(),
         ..Default::default()
     };
     for c in &p.clips {
@@ -589,11 +609,23 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
         },
         42 => SetAudioClip {
-            clip,
-            offset_seconds: opt(s.some[0], b0),
-            gain_db: opt(s.some[1], s.level),
-            fade_in_beats: opt(s.some[2], b1),
-            fade_out_beats: opt(s.some[3], if s.flag { b0 } else { b1 }),
+            // An audio clip: on a MIDI clip it only ever fails.
+            clip: resolve(
+                &match s.picks[0] {
+                    Pick::Bogus(id) if !s.flag => Pick::Existing(id as usize),
+                    ref other => other.clone(),
+                },
+                &p.clips
+                    .iter()
+                    .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+                    .map(|c| c.id)
+                    .collect::<Vec<_>>(),
+            ),
+            // Hostile values a quarter of the time, plain ones otherwise so it also succeeds.
+            offset_seconds: opt(s.some[0], if s.index % 4 == 0 { b0 } else { 0.25 }),
+            gain_db: opt(s.some[1], if s.index % 4 == 0 { s.level } else { -3.0 }),
+            fade_in_beats: opt(s.some[2], if s.index % 4 == 0 { b1 } else { 0.5 }),
+            fade_out_beats: opt(s.some[3], if s.index % 4 == 0 { b0 } else { 0.5 }),
         },
         43 => AddTempoChange {
             beat: b0,
@@ -666,6 +698,118 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: s.text.clone(),
         },
         54 => UnfreezeTrack { track },
+        55 => RecordMidi {
+            track,
+            start: b0,
+            length: b1,
+            mode: if s.flag {
+                RecordMode::Replace
+            } else {
+                RecordMode::Overdub
+            },
+            takes: if s.some[0] {
+                vec![notes.clone(), notes]
+            } else {
+                vec![notes]
+            },
+        },
+        56 => RecordAudio {
+            track,
+            start: b0,
+            length: b1,
+            source: s.text.clone(),
+            mode: if s.flag {
+                RecordMode::Replace
+            } else {
+                RecordMode::Overdub
+            },
+            takes: if s.some[0] {
+                vec![
+                    AudioTake {
+                        offset_seconds: 0.0,
+                    },
+                    AudioTake { offset_seconds: b0 },
+                ]
+            } else {
+                Vec::new()
+            },
+        },
+        57 | 58 => {
+            let (clip, take) = match (&s.picks[1], ids.takes.is_empty()) {
+                (Pick::Existing(n), false) => ids.takes[n % ids.takes.len()],
+                (pick, _) => (clip, resolve(pick, &[])),
+            };
+            if s.variant % VARIANTS == 57 {
+                SelectTake { clip, take }
+            } else {
+                RemoveTake { clip, take }
+            }
+        }
+        59 => AddMidiMapping {
+            channel: opt(s.some[0], s.u8s[0] % 20),
+            cc: s.u8s[1],
+            target: match s.index % 4 {
+                0 => MappingTarget::Param {
+                    device,
+                    param: param_name(s.index),
+                },
+                1 => MappingTarget::TrackVolume { track },
+                2 => MappingTarget::Bypass { device },
+                _ => MappingTarget::Tempo,
+            },
+            min: opt(s.some[1], s.level),
+            max: opt(s.some[2], 1.0 - s.level),
+        },
+        60 => RemoveMidiMapping {
+            mapping: resolve(&s.picks[1], &ids.mappings),
+        },
+        61 => SetMetronome {
+            metronome: Metronome {
+                enabled: s.flag,
+                volume_db: s.level,
+                count_in_bars: s.u8s[0] % 12,
+                ..Metronome::default()
+            },
+        },
+        62 => MoveEffectToTrack {
+            device: if s.flag { effect } else { device },
+            track: opt(s.some[1], track),
+            index: s.index,
+        },
+        63 => TransformNotes {
+            clip: note_clip,
+            notes: if s.flag { vec![note] } else { vec![] },
+            transform: match s.kind % 6 {
+                0 => NoteTransform::Transpose {
+                    semitones: s.u8s[0] as i32 - 128,
+                },
+                1 => NoteTransform::Quantize {
+                    grid: b0,
+                    strength: b1 / 64.0,
+                    ends: s.some[0],
+                },
+                2 => NoteTransform::Legato,
+                3 => NoteTransform::ScaleVelocity {
+                    factor: s.level,
+                    offset: s.level / 10.0,
+                },
+                4 => NoteTransform::Reverse,
+                _ => NoteTransform::Stretch { factor: b0 / 8.0 },
+            },
+        },
+        64 => MoveTime {
+            start: b0,
+            end: b1,
+            to: if s.flag { 0.0 } else { b1 + b0 },
+        },
+        65 => TrimClipStart {
+            clip,
+            // Inside the clip most of the time (else past its end or hostile, which must fail).
+            start: match p.clip(clip) {
+                Some(c) if s.flag => c.start + c.length * (b0.abs() % 1.0),
+                _ => b0,
+            },
+        },
         _ => unreachable!(),
     }
 }
@@ -986,6 +1130,34 @@ fn furnished() -> Project {
         SetSidechain {
             device: limiter,
             source: Some(lead),
+        },
+    );
+    let take = |pitch| {
+        vec![NoteSpec {
+            pitch,
+            start: 0.0,
+            length: 1.0,
+            velocity: 0.8,
+        }]
+    };
+    run(
+        &mut s,
+        RecordMidi {
+            track: lead,
+            start: 32.0,
+            length: 4.0,
+            mode: RecordMode::Overdub,
+            takes: vec![take(60), take(62), take(64)],
+        },
+    );
+    run(
+        &mut s,
+        AddMidiMapping {
+            channel: None,
+            cc: 74,
+            target: MappingTarget::TrackVolume { track: lead },
+            min: None,
+            max: None,
         },
     );
     s.project().clone()

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now.
+The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now, and `steps_left`: how many more whole steps would still change something (0 at the end of its range; counted up to 8), and `position`: where the device sits along that word's axis, 0 (as little as it goes) to 1 (as much).
 
 ## Arguments
 

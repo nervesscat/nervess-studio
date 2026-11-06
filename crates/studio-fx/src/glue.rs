@@ -196,7 +196,6 @@ impl Detector {
         self.fast.max(self.slow)
     }
 
-    #[cfg(test)]
     fn reduction(&self, auto: bool) -> f32 {
         if auto {
             self.fast.max(self.slow)
@@ -348,6 +347,15 @@ impl Glue {
 }
 
 impl Effect for Glue {
+    fn gain_reduction_db(&self) -> f32 {
+        let red = self.det.reduction(self.ball.auto);
+        if red.is_finite() {
+            red.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }

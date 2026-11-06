@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Taste · `crates/studio-mcp/src/tools/taste.rs`
 
-Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.
+Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window (or the last few minutes), session (-1 for the latest), track, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.
 
 ## Arguments
 
@@ -16,10 +16,13 @@ Search the whole action log (rotated files included), oldest first: filter by wh
 | `command_types` | array of string |  | Command type tags, e.g. set_param |
 | `device` | integer or string |  | A device id, a kind (synth.basic) or a namespace (fx) |
 | `event_whats` | array of string |  | Event kinds, e.g. play, audition |
+| `last_minutes` | number |  | Only the last this many minutes |
 | `limit` | integer |  | Newest this many, default 200 |
 | `project` | string |  | Project name |
+| `session` | integer |  | A session index from list_sessions; -1 is the latest, -2 the one before |
 | `since_ms` | integer |  | Unix ms, inclusive |
 | `source` | string: "ui", "mcp", "api", "script" |  |  |
+| `track` | integer |  | A track id: commands on it, its devices and clips, events about them |
 | `until_ms` | integer |  | Unix ms, inclusive |
 
 <details><summary>Input schema</summary>
@@ -72,6 +75,10 @@ Search the whole action log (rotated files included), oldest first: filter by wh
       },
       "type": "array"
     },
+    "last_minutes": {
+      "description": "Only the last this many minutes",
+      "type": "number"
+    },
     "limit": {
       "description": "Newest this many, default 200",
       "type": "integer"
@@ -79,6 +86,10 @@ Search the whole action log (rotated files included), oldest first: filter by wh
     "project": {
       "description": "Project name",
       "type": "string"
+    },
+    "session": {
+      "description": "A session index from list_sessions; -1 is the latest, -2 the one before",
+      "type": "integer"
     },
     "since_ms": {
       "description": "Unix ms, inclusive",
@@ -92,6 +103,10 @@ Search the whole action log (rotated files included), oldest first: filter by wh
         "script"
       ],
       "type": "string"
+    },
+    "track": {
+      "description": "A track id: commands on it, its devices and clips, events about them",
+      "type": "integer"
     },
     "until_ms": {
       "description": "Unix ms, inclusive",
@@ -177,13 +192,13 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "op4_release": 0.30000001192092896,
         "op4_sustain": 0.0,
         "op4_vel": 0.30000001192092896,
+        "portamento": 0.0,
         "rate_scale": 0.30000001192092896,
         "spread": 0.699999988079071,
         "transpose": 0.0,
         "unison": 1.0,
         "vib_depth": 0.0,
         "vib_rate": 5.5,
-        "wheel_vib": 0.5
-… (34 more lines)
+… (36 more lines)
 ```
 

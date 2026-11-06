@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ParamInfo } from "../api/types";
 import { clamp, formatValue, fromNorm, toNorm } from "../components";
 import { FREQ_GRID, freqLabel, freqToX, linePath, logFreqs, svfDb, svfModeOf, xToFreq } from "./curves";
@@ -33,6 +34,7 @@ export function filterResponse(mode: string, steep: boolean, cutoff: number, res
 export function FilterView({ info, value, setMany }: DeviceViewProps) {
   const f = filterLayout(info.params)!;
   const d = useParamDrag(value, setMany);
+  const [active, setActive] = useState(false);
   const v = d.shown;
   const cutoff = v(f.cutoff);
   const res = f.resonance ? toNorm(v(f.resonance), f.resonance) : 0.3;
@@ -72,6 +74,10 @@ export function FilterView({ info, value, setMany }: DeviceViewProps) {
         role="slider"
         aria-label={`Cutoff and resonance: ${describe}`}
         aria-valuetext={describe}
+        onPointerEnter={() => setActive(true)}
+        onPointerLeave={() => !d.dragging() && setActive(false)}
+        onFocus={() => setActive(true)}
+        onBlur={() => setActive(false)}
         onPointerDown={(e) => d.begin(e, [f.cutoff, f.resonance].filter((p): p is ParamInfo => !!p))}
         onPointerMove={(e) => d.move(e, dragTo)}
         onPointerUp={d.end}
@@ -89,6 +95,11 @@ export function FilterView({ info, value, setMany }: DeviceViewProps) {
         <circle r={5} />
         <title>{describe}</title>
       </g>
+      {active && (
+        <text className="dv-readout" x={W - 4} y={10}>
+          {`${formatValue(cutoff, f.cutoff.unit)}${f.resonance ? `  Res ${formatValue(v(f.resonance), f.resonance.unit)}` : ""}`}
+        </text>
+      )}
     </svg>
   );
 }

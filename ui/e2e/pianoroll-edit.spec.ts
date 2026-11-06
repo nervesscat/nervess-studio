@@ -77,12 +77,19 @@ test("piano roll: move, resize, velocity, arrows, duplicate, delete and undo", a
   // Arrows: up a semitone, Shift+up an octave, right nudges later by the grid.
   const grid = page.getByTestId("pianoroll-grid");
   await grid.focus();
+  // Each key acts on the UI's copy of the note, which follows the studio's answer: wait for the
+  // inspector to show the change before the next key.
+  const field = (name: string) => page.locator(".pr-inspector .pr-field", { hasText: name });
   await page.keyboard.press("ArrowUp");
   p = await expectProject(request, (p) => notesOf(p)[0].pitch === 65, "transposed up");
+  await expect(field("Pitch")).toContainText("F4");
   await page.keyboard.press("Shift+ArrowUp");
   p = await expectProject(request, (p) => notesOf(p)[0].pitch === 77, "an octave up");
+  await expect(field("Pitch")).toContainText("F5");
+  const startBefore = (await field("Start").textContent()) ?? "";
   await page.keyboard.press("ArrowRight");
   p = await expectProject(request, (p) => notesOf(p)[0].start > 2, "nudged later");
+  await expect(field("Start")).not.toHaveText(startBefore);
 
   // Ctrl+D duplicates after the selection; Ctrl+A and Delete empty the clip.
   await page.keyboard.press("Control+d");

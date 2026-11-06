@@ -89,6 +89,33 @@ function paramText(deviceId: unknown, param: string, value: number, ctx: Context
   return p ? `${p.name} → ${formatValue(value, p.unit, p.choices)}` : `${param} → ${trimNum(value)}`;
 }
 
+/** What a MIDI mapping drives, in words. */
+export function mappingTarget(target: unknown, ctx: Context): string {
+  const t = (target && typeof target === "object" ? target : {}) as Record<string, unknown>;
+  switch (t.type) {
+    case "param":
+      return `${deviceName(t.device, ctx)} ${str(t.param) ?? "?"}`;
+    case "bypass":
+      return `${deviceName(t.device, ctx)} bypass`;
+    case "track_volume":
+      return `${trackName(t.track, ctx)} volume`;
+    case "track_pan":
+      return `${trackName(t.track, ctx)} pan`;
+    case "track_mute":
+      return `${trackName(t.track, ctx)} mute`;
+    case "track_solo":
+      return `${trackName(t.track, ctx)} solo`;
+    case "track_armed":
+      return `${trackName(t.track, ctx)} arm`;
+    case "master_volume":
+      return "master volume";
+    case "tempo":
+      return "tempo";
+    default:
+      return "?";
+  }
+}
+
 /** One command in words. */
 export function describeCommand(c: Command, ctx: Context): string {
   const f = c as Record<string, unknown>;
@@ -181,9 +208,78 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Removed ${plural(((f.notes ?? []) as unknown[]).length, "note")} from ${clip()}`;
     case "set_notes":
       return `Replaced the notes of ${clip()} (${plural(((f.notes ?? []) as unknown[]).length, "note")})`;
+    case "record_midi": {
+      const takes = (f.takes ?? []) as unknown[][];
+      const notes = takes.length ? takes[takes.length - 1].length : 0;
+      const how = f.mode === "replace" ? "Recorded (replace)" : "Recorded";
+      const passes = takes.length > 1 ? `, ${plural(takes.length, "take")}` : "";
+      return `${how} ${plural(notes, "note")} on ${track()} at ${where(num(f.start) ?? 0, ctx)}${passes}`;
+    }
+    case "record_audio": {
+      const takes = ((f.takes ?? []) as unknown[]).length;
+      return `Recorded audio on ${track()} at ${where(num(f.start) ?? 0, ctx)} (${span(num(f.length) ?? 0, ctx)}${takes > 1 ? `, ${plural(takes, "take")}` : ""})`;
+    }
+    case "select_take":
+      return `Picked a take of ${clip()}`;
+    case "remove_take":
+      return `Removed a take of ${clip()}`;
+    case "add_midi_mapping":
+      return `Mapped CC ${num(f.cc) ?? "?"} to ${mappingTarget(f.target, ctx)}`;
+    case "remove_midi_mapping":
+      return "Removed a MIDI mapping";
+    case "set_metronome": {
+      const m = (f.metronome ?? {}) as Record<string, unknown>;
+      return `Metronome ${m.enabled ? "on" : "off"}`;
+    }
+    case "split_clip":
+      return `Split ${clip()} at ${where(num(f.at) ?? 0, ctx)}`;
+    case "join_clips":
+      return `Joined ${plural(((f.clips ?? []) as unknown[]).length, "clip")}`;
+    case "transform_notes": {
+      const t = (f.transform ?? {}) as Record<string, unknown>;
+      const n = ((f.notes ?? []) as unknown[]).length;
+      const which = n ? plural(n, "note") : "the notes";
+      const what: Record<string, string> = {
+        transpose: `Transposed ${which} of ${clip()} by ${num(t.semitones) ?? 0} semitones`,
+        quantize: `Quantized ${which} of ${clip()} to ${trimNum(num(t.grid) ?? 0)} beats`,
+        legato: `Made ${which} of ${clip()} legato`,
+        scale_velocity: `Scaled the velocity of ${which} in ${clip()} by ${trimNum(num(t.factor) ?? 1)}`,
+        reverse: `Reversed ${which} of ${clip()}`,
+        stretch: `Stretched ${which} of ${clip()} by ${trimNum(num(t.factor) ?? 1)}`,
+      };
+      return what[str(t.op) ?? ""] ?? `Transformed ${which} of ${clip()}`;
+    }
+    case "insert_time":
+      return `Inserted ${span(num(f.length) ?? 0, ctx)} at ${where(num(f.at) ?? 0, ctx)}`;
+    case "remove_time":
+      return `Removed time from ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)}`;
+    case "duplicate_time":
+      return `Repeated ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)}`;
+    case "move_time":
+      return `Moved ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} to ${where(num(f.to) ?? 0, ctx)}`;
     default:
       return humanise(c.type);
   }
+}
+
+/** A sound macro: "Made Mono brighter", "Made Bass a bit warmer and wider", "Set Plate to 70% more space". */
+function describeMacro(d: Record<string, unknown>, ctx: Context): string {
+  const word = (str(d.phrase) ?? str(d.adjective) ?? "different").replace(/_/g, " ");
+  const target =
+    d.device !== undefined
+      ? deviceName(d.device, ctx)
+      : d.track !== undefined
+        ? trackName(d.track, ctx)
+        : d.master
+          ? "the master"
+          : Array.isArray(d.kinds) && d.kinds.length
+            ? d.kinds.map((k) => kindName(k, ctx)).join(", ")
+            : "the sound";
+  const to = num(d.to);
+  if (to !== undefined) return `Set ${target} to ${Math.round(to * 100)}% ${word}`;
+  const amount = num(d.amount) ?? 1;
+  const how = amount === 1 || str(d.phrase) ? "" : amount === 0.5 ? " (half a step)" : amount < 0 ? ` (the other way, ×${trimNum(-amount)})` : ` (×${trimNum(amount)})`;
+  return `Made ${target} ${word}${how}`;
 }
 
 function describeEvent(what: string, detail: unknown, ctx: Context): string {
@@ -208,6 +304,8 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       return num(d.pitch) !== undefined ? `Auditioned ${pitchName(num(d.pitch)!)}` : "Auditioned a note";
     case "preset_load":
       return `Loaded preset ${quote(str(d.preset) ?? "?")}${d.device !== undefined ? ` on ${deviceName(d.device, ctx)}` : ""}`;
+    case "macro":
+      return describeMacro(d, ctx);
     case "preset_browse":
       return `Browsed presets of ${kindName(d.kind, ctx)}`;
     case "solo_listen":

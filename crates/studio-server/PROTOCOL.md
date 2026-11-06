@@ -85,7 +85,7 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/files/current` | `{path, name, dirty, revision, projects_dir, recovery}`; `recovery` is a newer autosave of this project or null |
+| `GET /api/files/current` | `{path, name, dirty, revision, autosaved_at, projects_dir, recovery}` (`autosaved_at`: unix seconds of the last autosave of the unsaved changes, or null); `recovery` is a newer autosave of this project or null |
 | `GET /api/files/recent`, `GET /api/files/autosaves` | `[{path, name, at}]`, newest first |
 | `POST /api/files/recent/forget {path?}` | the recent list after taking `path` off it (the file stays), or after clearing it without `path` |
 | `GET /api/files/backups` | the open project's backups, `[{path, name, at}]` newest first: each save keeps the version it replaces in `Backup/` next to the file (the last 10); open one with `POST /api/files/open` |

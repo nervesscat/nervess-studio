@@ -661,6 +661,8 @@ export interface FileStatus {
   name: string;
   dirty: boolean;
   revision: number;
+  /** Unix seconds of the last autosave of the unsaved changes, or null. */
+  autosaved_at?: number | null;
   projects_dir?: string;
 }
 

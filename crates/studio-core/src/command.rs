@@ -247,6 +247,13 @@ pub enum Command {
     JoinClips {
         clips: Vec<Id>,
     },
+    /// Moves an effect to another chain (`track: None` is the master bus) at `index`, keeping
+    /// its id, params, bypass and sidechain; a sidechain from the new track itself is let go.
+    MoveEffectToTrack {
+        device: Id,
+        track: Option<Id>,
+        index: usize,
+    },
 
     // Arrangement time: whole stretches of the song, across every track
     /// Opens a gap of `length` beats at `at`: clips, markers and the loop region from there on
@@ -990,6 +997,38 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let c = clip_mut(p, keep)?;
             c.length = end - start;
             c.content = ClipContent::Midi { notes };
+        }
+        MoveEffectToTrack {
+            device,
+            track,
+            index,
+        } => {
+            if let Some(t) = track {
+                track_index(p, *t)?;
+            }
+            let chain = p
+                .tracks
+                .iter_mut()
+                .map(|t| &mut t.bus.effects)
+                .chain(std::iter::once(&mut p.master.effects))
+                .find(|c| c.iter().any(|d| d.id == *device));
+            let Some(chain) = chain else {
+                return Err(match p.device(*device) {
+                    Some(_) => CommandError::Invalid("only effects move between chains".into()),
+                    None => CommandError::NoDevice(*device),
+                });
+            };
+            let i = chain.iter().position(|d| d.id == *device).unwrap();
+            let mut d = chain.remove(i);
+            if d.sidechain.is_some() && d.sidechain == *track {
+                d.sidechain = None;
+            }
+            let chain = match track {
+                Some(t) => &mut track_mut(p, *t)?.bus.effects,
+                None => &mut p.master.effects,
+            };
+            let at = (*index).min(chain.len());
+            chain.insert(at, d);
         }
         InsertTime { at, length } => {
             check_time(*at, *length)?;

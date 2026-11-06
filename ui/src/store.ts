@@ -12,6 +12,8 @@ export interface UiState {
   bottomOpen: boolean;
   browserOpen: boolean;
   logOpen: boolean;
+  /** The agent panel (above the action log) unfolded. */
+  agentOpen: boolean;
   /** Pane sizes in px. */
   browserWidth: number;
   logWidth: number;
@@ -33,6 +35,7 @@ export const DEFAULT_UI: UiState = {
   bottomOpen: true,
   browserOpen: true,
   logOpen: true,
+  agentOpen: true,
   browserWidth: 230,
   logWidth: 260,
   bottomHeight: 300,

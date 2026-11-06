@@ -9,107 +9,152 @@
 //! # let _ = (y, os.latency());
 //! ```
 
-/// Halfband FIR with `N` taps (odd, centre tap on an even index so the latency is whole).
+/// Taps of a halfband FIR with `N` taps (odd, centre tap on an even index so the latency is
+/// whole): windowed sinc (Blackman) with its cutoff at a quarter of the high rate, unity gain
+/// at DC.
+fn halfband_taps(n: usize) -> Vec<f32> {
+    let c = (n - 1) as f64 / 2.0;
+    let mut h = vec![0f32; n];
+    let mut sum = 0.0;
+    for (i, tap) in h.iter_mut().enumerate() {
+        let t = i as f64 - c;
+        let sinc = if t == 0.0 {
+            0.5
+        } else {
+            (std::f64::consts::PI * t / 2.0).sin() / (std::f64::consts::PI * t)
+        };
+        let w = i as f64 / (n - 1) as f64 * std::f64::consts::TAU;
+        let blackman = 0.42 - 0.5 * w.cos() + 0.08 * (2.0 * w).cos();
+        let v = sinc * blackman;
+        *tap = v as f32;
+        sum += v;
+    }
+    for tap in &mut h {
+        *tap = (*tap as f64 / sum) as f32;
+    }
+    h
+}
+
+/// The last `M` samples, newest first, contiguous: each sample is written twice (`M2` = 2 `M`)
+/// so a window never wraps.
 #[derive(Clone)]
-struct Halfband<const N: usize> {
-    h: [f32; N],
-    z: [f32; N],
+struct History<const M: usize, const M2: usize> {
+    z: [f32; M2],
     pos: usize,
 }
 
-impl<const N: usize> Halfband<N> {
+impl<const M: usize, const M2: usize> History<M, M2> {
+    const SIZE_OK: () = assert!(M2 == 2 * M);
+
     fn new() -> Self {
-        let c = (N - 1) as f64 / 2.0;
-        let mut h = [0f32; N];
-        let mut sum = 0.0;
-        for (i, tap) in h.iter_mut().enumerate() {
-            let t = i as f64 - c;
-            // Ideal halfband: sinc with its cutoff at a quarter of the (high) rate.
-            let sinc = if t == 0.0 {
-                0.5
-            } else {
-                (std::f64::consts::PI * t / 2.0).sin() / (std::f64::consts::PI * t)
-            };
-            let w = i as f64 / (N - 1) as f64 * std::f64::consts::TAU;
-            let blackman = 0.42 - 0.5 * w.cos() + 0.08 * (2.0 * w).cos();
-            let v = sinc * blackman;
-            *tap = v as f32;
-            sum += v;
-        }
-        // Unity gain at DC.
-        for tap in &mut h {
-            *tap = (*tap as f64 / sum) as f32;
-        }
+        #[allow(clippy::let_unit_value)]
+        let () = Self::SIZE_OK;
         Self {
-            h,
-            z: [0.0; N],
+            z: [0.0; M2],
             pos: 0,
         }
     }
 
-    /// Group delay in samples of this filter's rate.
-    const DELAY: usize = (N - 1) / 2;
-
-    #[inline]
+    #[inline(always)]
     fn push(&mut self, x: f32) {
-        self.pos = if self.pos == 0 { N - 1 } else { self.pos - 1 };
+        self.pos = if self.pos == 0 { M - 1 } else { self.pos - 1 };
         self.z[self.pos] = x;
+        self.z[self.pos + M] = x;
     }
 
-    #[inline]
-    fn out(&self) -> f32 {
-        // z[pos] is the newest sample: taps run over z[pos..] then wrap to z[..pos].
-        let (wrapped, recent) = self.z.split_at(self.pos);
-        let mut acc = 0.0;
-        for (h, z) in self.h.iter().zip(recent.iter().chain(wrapped.iter())) {
-            acc += h * z;
-        }
-        acc
+    /// The sample pushed `ago` pushes before the newest.
+    #[inline(always)]
+    fn get(&self, ago: usize) -> f32 {
+        self.z[self.pos + ago]
+    }
+
+    #[inline(always)]
+    fn window(&self) -> &[f32; M] {
+        self.z[self.pos..self.pos + M].try_into().unwrap()
     }
 
     fn reset(&mut self) {
-        self.z = [0.0; N];
+        self.z = [0.0; M2];
     }
 }
 
-/// One factor-of-two stage: an interpolator and a decimator.
-#[derive(Clone)]
-struct Stage<const N: usize> {
-    up: Halfband<N>,
-    down: Halfband<N>,
+/// `h · z`, in eight independent lanes so it vectorises.
+#[inline(always)]
+fn dot<const M: usize>(h: &[f32; M], z: &[f32; M]) -> f32 {
+    let mut acc = [0f32; 8];
+    let (hc, zc) = (h.chunks_exact(8), z.chunks_exact(8));
+    let (hr, zr) = (hc.remainder(), zc.remainder());
+    for (h, z) in hc.zip(zc) {
+        for k in 0..8 {
+            acc[k] += h[k] * z[k];
+        }
+    }
+    let mut tail = 0.0;
+    for (h, z) in hr.iter().zip(zr) {
+        tail += h * z;
+    }
+    ((acc[0] + acc[4]) + (acc[1] + acc[5])) + ((acc[2] + acc[6]) + (acc[3] + acc[7])) + tail
 }
 
-impl<const N: usize> Stage<N> {
+/// One factor-of-two stage, an interpolator and a decimator sharing one halfband FIR of
+/// `2 M + 1` taps, in polyphase form. Every other tap of a halfband is zero except the centre,
+/// and every other sample the interpolator filters is a stuffed zero, so each output needs
+/// either the centre tap alone or the `M` odd taps: about a third of the multiplies of the
+/// direct form, over contiguous windows.
+#[derive(Clone)]
+struct Stage<const M: usize, const M2: usize> {
+    /// `h[c]`, the centre tap.
+    centre: f32,
+    /// The odd taps nearest the newest sample first: `h[c - 1], h[c - 3], ...` mirrored, i.e.
+    /// `h[1], h[3], ..., h[2M - 1]`.
+    odd: [f32; M],
+    /// Interpolator input (doubled, for the zero stuffing's gain).
+    up: History<M, M2>,
+    /// Decimator input, even and odd phase.
+    down_even: History<M, M2>,
+    down_odd: History<M, M2>,
+}
+
+impl<const M: usize, const M2: usize> Stage<M, M2> {
     fn new() -> Self {
+        // The centre tap sits on an even index, so the latency is whole.
+        const { assert!(M % 2 == 0) };
+        let full = halfband_taps(2 * M + 1);
         Self {
-            up: Halfband::new(),
-            down: Halfband::new(),
+            centre: full[M],
+            odd: std::array::from_fn(|j| full[2 * j + 1]),
+            up: History::new(),
+            down_even: History::new(),
+            down_odd: History::new(),
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn upsample(&mut self, x: f32) -> [f32; 2] {
         self.up.push(2.0 * x);
-        let a = self.up.out();
-        self.up.push(0.0);
-        [a, self.up.out()]
+        // Even output: only the centre tap meets a real sample. Odd output: the odd taps.
+        [
+            self.centre * self.up.get(M / 2),
+            dot(&self.odd, self.up.window()),
+        ]
     }
 
-    #[inline]
+    #[inline(always)]
     fn downsample(&mut self, [a, b]: [f32; 2]) -> f32 {
-        self.down.push(a);
-        let y = self.down.out();
-        self.down.push(b);
+        self.down_even.push(a);
+        let y = self.centre * self.down_even.get(M / 2) + dot(&self.odd, self.down_odd.window());
+        self.down_odd.push(b);
         y
     }
 
     fn reset(&mut self) {
         self.up.reset();
-        self.down.reset();
+        self.down_even.reset();
+        self.down_odd.reset();
     }
 
     /// Latency in samples of the lower rate (both filters).
-    const LATENCY: usize = Halfband::<N>::DELAY;
+    const LATENCY: usize = M;
 }
 
 /// Oversampler with a factor of 1, 2 or 4. The first 2x stage uses a long filter; the
@@ -117,8 +162,8 @@ impl<const N: usize> Stage<N> {
 #[derive(Clone)]
 pub struct Oversampler {
     factor: usize,
-    s1: Stage<33>,
-    s2: Stage<17>,
+    s1: Stage<16, 32>,
+    s2: Stage<8, 16>,
 }
 
 impl Oversampler {
@@ -153,8 +198,8 @@ impl Oversampler {
     pub fn latency(&self) -> usize {
         match self.factor {
             1 => 0,
-            2 => Stage::<33>::LATENCY,
-            _ => Stage::<33>::LATENCY + Stage::<17>::LATENCY / 2,
+            2 => Stage::<16, 32>::LATENCY,
+            _ => Stage::<16, 32>::LATENCY + Stage::<8, 16>::LATENCY / 2,
         }
     }
 
@@ -187,6 +232,54 @@ impl Oversampler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The direct form this replaced: every tap, zero stuffing included.
+    struct Direct {
+        h: Vec<f32>,
+        z: Vec<f32>,
+    }
+
+    impl Direct {
+        fn new(n: usize) -> Self {
+            Self {
+                h: halfband_taps(n),
+                z: vec![0.0; n],
+            }
+        }
+        fn push(&mut self, x: f32) {
+            self.z.rotate_right(1);
+            self.z[0] = x;
+        }
+        fn out(&self) -> f32 {
+            self.h.iter().zip(&self.z).map(|(h, z)| h * z).sum()
+        }
+    }
+
+    #[test]
+    fn polyphase_matches_the_direct_form() {
+        let (mut up, mut down) = (Direct::new(33), Direct::new(33));
+        let mut stage = Stage::<16, 32>::new();
+        let mut s = 1u32;
+        let mut worst = 0f32;
+        for _ in 0..5_000 {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let x = (s >> 8) as f32 / (1 << 24) as f32 - 0.5;
+            up.push(2.0 * x);
+            let a = up.out();
+            up.push(0.0);
+            let b = up.out();
+            let shaped = [a.tanh(), (b * 3.0).clamp(-1.0, 1.0)];
+            down.push(shaped[0]);
+            let want = down.out();
+            down.push(shaped[1]);
+
+            let [pa, pb] = stage.upsample(x);
+            worst = worst.max((pa - a).abs()).max((pb - b).abs());
+            let got = stage.downsample([pa.tanh(), (pb * 3.0).clamp(-1.0, 1.0)]);
+            worst = worst.max((got - want).abs());
+        }
+        assert!(worst < 1e-5, "{worst}");
+    }
 
     #[test]
     fn passes_a_low_sine_with_unity_gain_at_its_latency() {

@@ -1721,7 +1721,9 @@ dependencies = [
  "studio-core",
  "studio-device",
  "studio-engine",
+ "studio-files",
  "studio-fx",
+ "studio-host",
  "studio-log",
  "studio-synths",
 ]

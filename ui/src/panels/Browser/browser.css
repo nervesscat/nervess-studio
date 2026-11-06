@@ -24,3 +24,6 @@
 .br-info-preset { color: var(--accent); font-weight: 400; }
 .br-info-kind { font: var(--fs-tiny) var(--mono); color: var(--muted); margin: 2px 0; }
 .br-info-desc { color: var(--muted); font-size: var(--fs-small); user-select: text; }
+.br-icon.sample { background: var(--ok); }
+.br-sample { cursor: grab; font-size: var(--fs-small); }
+.br-empty { color: var(--dim); font-size: var(--fs-small); padding: 2px 8px 6px 18px; white-space: normal; }

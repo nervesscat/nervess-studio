@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { GLOBAL, listShortcuts, onShortcutsChange, scopesOf } from "../shortcuts";
+import {
+  comboFromEvent,
+  conflicts,
+  getOverrides,
+  isOverridden,
+  resetAllBindings,
+  resetBinding,
+  setBinding,
+} from "../commands/bindings";
+import { formatCombo, GLOBAL, listShortcuts, onShortcutsChange, scopesOf } from "../shortcuts";
 import { useStudio } from "../store";
 import { buildKeymap, scopeLabel } from "./keymap";
 
 /**
  * The keyboard map (F1 / ?), generated from the registry: every binding by group, with the panel
  * it applies to; the focused panel's keys are highlighted and the global keys it takes over are
- * struck through. Type to filter by action or by key ("loop", "ctrl+z", "f7").
+ * struck through. Type to filter by action or by key ("loop", "ctrl+z", "f7"). Click an action's
+ * keys to rebind it: the next key press becomes its key (Esc cancels); bindings are kept in
+ * this browser and can be reset one by one or all at once.
  */
 export function HelpOverlay() {
   const open = useStudio((s) => s.ui.helpOpen);
@@ -14,6 +25,34 @@ export function HelpOverlay() {
   const [, bump] = useState(0);
   const [query, setQuery] = useState("");
   useEffect(() => onShortcutsChange(() => bump((n) => n + 1)), []);
+  /** The action waiting for its new key. */
+  const [capture, setCapture] = useState<{ scope: string; label: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // While capturing, the next key press is the binding: taken before every other listener.
+  useEffect(() => {
+    if (!capture) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        setCapture(null);
+        return;
+      }
+      const combo = comboFromEvent(e);
+      if (!combo) return; // a lone modifier: wait for the key
+      const clash = conflicts(listShortcuts(), capture.scope, capture.label, combo);
+      setBinding(capture.scope, capture.label, [combo]);
+      setNotice(
+        clash.length
+          ? `${formatCombo(combo)} now runs “${capture.label}”; also bound to ${clash.map((c) => `“${c}”`).join(", ")} in ${scopeLabel(capture.scope)}`
+          : `${formatCombo(combo)} → ${capture.label}`,
+      );
+      setCapture(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [capture]);
 
   // Where focus was when the map opened (before its search field takes it), to show what applies
   // there and to give focus back on close.
@@ -28,6 +67,8 @@ export function HelpOverlay() {
   useEffect(() => {
     if (open) return;
     setQuery("");
+    setCapture(null);
+    setNotice(null);
     const el = before.current.el;
     before.current.el = null;
     if (el?.isConnected) el.focus({ preventScroll: true });
@@ -40,6 +81,7 @@ export function HelpOverlay() {
   const focused = scopes.find((s) => s !== GLOBAL);
   const groups = buildKeymap(listShortcuts(), query, scopes);
   const count = groups.reduce((n, g) => n + g.rows.length, 0);
+  const customised = Object.keys(getOverrides()).length;
 
   return (
     <div className="overlay" onPointerDown={close}>
@@ -67,6 +109,18 @@ export function HelpOverlay() {
             <span className={`help-chip${focused ? " is-active" : ""}`}>{focused ? scopeLabel(focused) : "none (global keys only)"}</span>
           </span>
           <span className="help-count">{count}</span>
+          {customised > 0 && (
+            <button
+              className="help-reset-all"
+              title="Every action back to its default keys"
+              onClick={() => {
+                resetAllBindings();
+                setNotice("Default keys restored");
+              }}
+            >
+              Reset {customised} custom
+            </button>
+          )}
           <button className="icon-btn" title="Close (Esc)" onClick={close}>
             ×
           </button>
@@ -90,13 +144,41 @@ export function HelpOverlay() {
                   >
                     <span className="help-label">{r.label}</span>
                     {mixed && r.scope !== GLOBAL && <span className={`help-chip${r.active ? " is-active" : ""}`}>{scopeLabel(r.scope)}</span>}
-                    <span className="help-keys">
-                      {r.keys.map((k) => (
-                        <kbd key={k.text} className={k.shadowed ? "is-shadowed" : undefined}>
-                          {k.display}
-                        </kbd>
-                      ))}
-                    </span>
+                    {(() => {
+                      const capturing = capture?.scope === r.scope && capture.label === r.label;
+                      const custom = isOverridden(r.scope, r.label);
+                      return (
+                        <>
+                          <button
+                            className={`help-keys${capturing ? " is-capturing" : ""}${custom ? " is-custom" : ""}`}
+                            title={capturing ? "Press the new key (Esc cancels)" : "Click to rebind"}
+                            onClick={() => setCapture(capturing ? null : { scope: r.scope, label: r.label })}
+                          >
+                            {capturing ? (
+                              <kbd className="is-capturing">Press a key…</kbd>
+                            ) : r.keys.length ? (
+                              r.keys.map((k) => (
+                                <kbd key={k.text} className={k.shadowed ? "is-shadowed" : undefined}>
+                                  {k.display}
+                                </kbd>
+                              ))
+                            ) : (
+                              <kbd className="is-unbound">unbound</kbd>
+                            )}
+                          </button>
+                          {custom && !capturing && (
+                            <button className="help-row-btn" title="Back to the default keys" onClick={() => resetBinding(r.scope, r.label)}>
+                              ↺
+                            </button>
+                          )}
+                          {!capturing && r.keys.length > 0 && (
+                            <button className="help-row-btn" title="Remove the key" onClick={() => setBinding(r.scope, r.label, [])}>
+                              ×
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 ))}
               </section>
@@ -105,6 +187,8 @@ export function HelpOverlay() {
           {groups.length === 0 && <div className="muted">No shortcut matches “{query}”.</div>}
         </div>
         <div className="help-foot">
+          {notice && <span className="help-notice">{notice}</span>}
+          <span>Click an action’s keys to rebind it</span>
           <span>
             <span className="help-chip is-active">Highlighted</span> applies where focus is now
           </span>

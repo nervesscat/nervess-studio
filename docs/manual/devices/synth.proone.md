@@ -153,4 +153,4 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | PWM Strings | strings, pwm, soft, vintage | a_saw off, a_pulse on, b_saw off, b_pulse on, b_fine 12 cents, mod_lfo 40 %, dest_a_freq off, dest_b_freq off, dest_a_pw on, dest_b_pw on, lfo_rate 0.8 Hz, cutoff 2200 Hz, env_amt 10 %, amp_attack 0.3 s, amp_release 0.8 s |
 | Laser Drop | fx, zap, sweep, sci-fi | mod_fenv 100 %, f_attack 0.001 s, f_decay 0.3 s, f_sustain 0 %, amp_decay 0.4 s, amp_sustain 0 %, amp_release 0.2 s, cutoff 2500 Hz, resonance 50 % |
 | Fifth Lead | lead, fifths, fat, prog | b_freq 7 semitones, b_fine 3 cents, b_level 80 %, cutoff 1500 Hz, resonance 30 %, env_amt 35 %, glide 0.1 s |
-| Noise Snap | drum, noise, percussive, snare | a_level 30 %, b_level 0 %, noise 100 %, cutoff 3000 Hz, kbd Off, env_amt 40 %, f_decay 0.12 s, f_sustain 0 %, amp_decay 0.15 s, amp_sustain 0 %, amp_release 0.1 s |
+| Noise Snap | drum, noise, percussive, snare | a_level 30 %, b_level 0 %, noise 100 %, cutoff 3000 Hz, kbd Off, env_amt 40 %, f_decay 0.12 s, f_sustain 0 %, amp_decay 0.15 s, amp_sustain 0 %, amp_release 0.1 s, gain 3 dB |

@@ -197,8 +197,16 @@ pub fn bench_instrument(kind: &'static str) -> InstrumentBench {
     // Envelope timing: attack set to 100 ms (time to 90 % of the peak), release to 300 ms
     // (time from note-off to -40 dB, which a true exponential "time constant" release reaches
     // at 4.6 τ and a linear one at 0.99 T).
+    let env_setup = crate::limits::ENVELOPE_SETUP
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map(|(_, s)| *s)
+        .unwrap_or(&[]);
     let attack = att.and_then(|p| {
         let mut d = instrument(kind, sr);
+        for (id, v) in env_setup {
+            d.set_param(id, *v);
+        }
         let nominal = set_time(d.as_mut(), p, Some(0.1))?;
         if let Some(s) = find_param(info, SUSTAIN_IDS) {
             d.set_param(s.id, s.max);
@@ -214,6 +222,9 @@ pub fn bench_instrument(kind: &'static str) -> InstrumentBench {
     });
     let release = rel.and_then(|p| {
         let mut d = instrument(kind, sr);
+        for (id, v) in env_setup {
+            d.set_param(id, *v);
+        }
         let nominal = set_time(d.as_mut(), p, Some(0.3))?;
         let out = render_note(d.as_mut(), sr, 60, 0.8, 0.6, 2.4);
         let env = envelope(&out.mono(), (0.004 * sr) as usize);

@@ -47,6 +47,18 @@ pub const CLICK_SETUP: &[(&str, &[(&str, f32)])] = &[
     ("synth.monopoly", OPEN_STILL_FILTER),
 ];
 
+/// Parameters set before the envelope timing measurements, so a slow level swing that is not
+/// the envelope's does not count: synth.monopoly's three detuned VCOs beat (its level swings
+/// by half over a second), and synth.poly's chorus I sweeps a comb through the mono sum at
+/// 0.5 Hz (+-6 dB on a held C4). With them off, both attacks reach 90 % in about 85 ms of 100.
+pub const ENVELOPE_SETUP: &[(&str, &[(&str, f32)])] = &[
+    (
+        "synth.monopoly",
+        &[("v2_detune", 0.0), ("v3_detune", 0.0), ("v4_detune", 0.0)],
+    ),
+    ("synth.poly", &[("chorus", 0.0)]),
+];
+
 /// Instruments not measured for clicks at all: drum voices are all transient.
 pub fn click_exempt(kind: &str, category: &str) -> bool {
     category == "Drums" || kind == "synth.drums"
@@ -141,8 +153,6 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.odyssey", "steal click"),
     // Amp attack slower than its knob says.
     ("synth.polysix", "attack time"),
-    ("synth.monopoly", "attack time"),
-    ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),
     // Ring modulator drive.
     ("fx.ringmod", "zipper"),

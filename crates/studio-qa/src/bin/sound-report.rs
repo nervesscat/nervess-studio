@@ -339,6 +339,16 @@ fn main() {
         )
         .unwrap();
     }
+    for (k, set) in ENVELOPE_SETUP {
+        let set: Vec<String> = set.iter().map(|(p, v)| format!("`{p}` = {v}")).collect();
+        writeln!(
+            w,
+            "- `{k}` envelope timing is measured with {} (otherwise a slow level swing that is \
+             not the envelope's reads as a slow attack)",
+            set.join(", ")
+        )
+        .unwrap();
+    }
     writeln!(w, "- Drum instruments are not measured for clicks or aliasing: they are all transient, and some are noise.").unwrap();
 
     let open: Vec<Failure> = inst

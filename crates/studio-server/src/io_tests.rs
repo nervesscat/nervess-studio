@@ -426,3 +426,11 @@ async fn io_capture_turns_notes_played_while_stopped_into_a_clip() {
     let (_, p) = call(&app, "GET", "/api/project", None).await;
     assert!(p["clips"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn io_lists_the_midi_outputs() {
+    let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-outputs");
+    let (s, v) = call(&app, "GET", "/api/io/midi/outputs", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["ports"].is_array() && v["open"].is_array(), "{v}");
+}

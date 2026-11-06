@@ -483,6 +483,8 @@ impl Processor {
     /// Fills an interleaved output buffer of `channels` channels (left, right, then silence; a
     /// mono output gets the sum).
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
+        // Devices that play hardware (an external instrument) send from here and only here.
+        studio_device::midi_out::set_live_thread(true);
         let t0 = Instant::now();
         self.receive();
         let channels = channels.max(1);

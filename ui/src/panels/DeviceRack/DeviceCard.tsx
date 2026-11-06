@@ -8,6 +8,7 @@ import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
+import { MidiOutPort } from "./MidiOutPort";
 import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
@@ -272,7 +273,8 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               />
             )}
             {!info && <UnknownParams device={device} />}
-            <DataFields device={device} />
+            <MidiOutPort device={device} />
+          <DataFields device={device} />
           </div>
         </LearnDevice.Provider>
       )}

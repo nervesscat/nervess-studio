@@ -1,6 +1,8 @@
 //! Live input and recording, `/api/io/*` (`studio-io`):
 //!
 //! - `GET /api/io` → the IO status (ports, selected input, record settings and state, learn).
+//! - `GET /api/io/midi/outputs` → `{ports: [{id, name}], open: [id]}`: the MIDI outputs an
+//!   external instrument (`synth.external`, its `port` data) can play, and those in use.
 //! - `POST /api/io/midi/connect {id}`, `/midi/disconnect {id}`, `/midi/rescan {}`.
 //! - `POST /api/io/audio-input {device|null, first_channel?, stereo?}`, `/monitoring {on}`.
 //! - `POST /api/io/settings` (part of the record settings: mode, quantize, punch, count_in).
@@ -32,6 +34,7 @@ use studio_io::{AudioInputChoice, Quantize, RecordSettings};
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/io", get(status))
+        .route("/api/io/midi/outputs", get(midi_outputs))
         .route("/api/io/midi/connect", post(connect))
         .route("/api/io/midi/disconnect", post(disconnect))
         .route("/api/io/midi/rescan", post(rescan))
@@ -59,6 +62,14 @@ fn answer(st: &AppState) -> Response {
 
 async fn status(State(st): State<AppState>) -> Response {
     Json(st.io.live.status()).into_response()
+}
+
+async fn midi_outputs(State(st): State<AppState>) -> Response {
+    Json(json!({
+        "ports": st.io.midi_out.ports(),
+        "open": st.io.midi_out.open_ports(),
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]

@@ -1,12 +1,685 @@
-import { useStudio } from "../../store";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Clip, Command, Id } from "../../api/types";
+import { onFrame } from "../../components";
+import { beatsPerBar, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
+import { useShortcuts } from "../../shortcuts";
+import { currentBeat, useStudio } from "../../store";
+import { drawLanes, drawRuler, LOOP_STRIP, type ClipDraw } from "./draw";
+import {
+  beatToX,
+  clipsInRect,
+  hitClip,
+  loopFrom,
+  moveDelta,
+  resizeLength,
+  songEnd,
+  TRACK_H,
+  xToBeat,
+  yToRow,
+  zoomAt,
+  type Rect,
+  type View,
+} from "./geometry";
+import { TrackHeader } from "./TrackHeader";
+import "./playlist.css";
 
-/** Playlist panel. Placeholder: build it out in this folder. */
+const RULER_H = 28;
+const HEADER_W = 214;
+/** Room after the last clip, in bars. */
+const TAIL_BARS = 32;
+
+type Gesture =
+  | { kind: "move"; grabbed: Clip; x0: number; y0: number; copy: boolean; moved: boolean; toggle: boolean }
+  | { kind: "resize"; grabbed: Clip; x0: number; step: number }
+  | { kind: "marquee"; x0: number; y0: number; additive: Id[] }
+  | { kind: "seek" }
+  | { kind: "loop"; anchor: number }
+  | { kind: "loop-move"; b0: number; region: [number, number] }
+  | { kind: "loop-edge"; edge: 0 | 1; region: [number, number] }
+  | { kind: "reorder"; track: Id; from: number; y0: number };
+
+type Preview =
+  | { kind: "move"; dBeats: number; dRows: number; copy: boolean }
+  | { kind: "resize"; dBeats: number; step: number }
+  | { kind: "marquee"; rect: Rect }
+  | { kind: "loop"; region: [number, number] | null }
+  | { kind: "reorder"; track: Id; to: number }
+  | null;
+
+const firstIds = (created: number[][]) => created.map((o) => o[0]).filter((id): id is number => id !== undefined);
+
+/** The arrangement: track list, ruler with loop region, clips on a canvas, playhead. */
 export function Playlist() {
   const project = useStudio((s) => s.project);
+  const selectedClips = useStudio((s) => s.selectedClips);
+  const selectedTrack = useStudio((s) => s.selectedTrack);
+  const snap = useStudio((s) => s.ui.snap);
+  const setUi = useStudio((s) => s.setUi);
+  const run = useStudio((s) => s.run);
+  const select = useStudio((s) => s.select);
+
+  const [view, setView] = useState<View>({ pxPerBeat: 22, scrollX: 0, scrollY: 0, trackH: 54 });
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [preview, setPreviewState] = useState<Preview>(null);
+  const [follow, setFollow] = useState(true);
+  const [hoverBeat, setHoverBeat] = useState<number | null>(null);
+  const [clipboard, setClipboard] = useState<Id[]>([]);
+
+  const lanesRef = useRef<HTMLCanvasElement>(null);
+  const rulerRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const playheadRef = useRef<HTMLDivElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const previewRef = useRef<Preview>(null);
+  const setPreview = (p: Preview) => {
+    previewRef.current = p;
+    setPreviewState(p);
+  };
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  const tracks = project?.tracks ?? [];
+  const clips = project?.clips ?? [];
+  const sig = project?.time_signature ?? [4, 4];
+  const bar = beatsPerBar(sig);
+  const loop = project?.loop_region ?? null;
+  const rowById = useMemo(() => new Map(tracks.map((t, i) => [t.id, i])), [tracks]);
+  const rowOf = useCallback((id: Id) => rowById.get(id) ?? -1, [rowById]);
+  const selected = useMemo(() => new Set(selectedClips), [selectedClips]);
+  const anySolo = tracks.some((t) => t.solo);
+
+  const stepFor = (alt: boolean) => (alt ? 0 : snapStep(snap, sig));
+
+  // Scroll limits
+  const contentW = (songEnd(clips, loop) + TAIL_BARS * bar) * view.pxPerBeat;
+  const maxX = Math.max(0, contentW - size.w);
+  const maxY = Math.max(0, tracks.length * view.trackH + 48 - size.h);
+  const clampView = useCallback(
+    (v: View): View => ({
+      ...v,
+      scrollX: Math.max(0, Math.min(maxX, v.scrollX)),
+      scrollY: Math.max(0, Math.min(maxY, v.scrollY)),
+    }),
+    [maxX, maxY],
+  );
+  useEffect(() => {
+    setView((v) => {
+      const c = clampView(v);
+      return c.scrollX === v.scrollX && c.scrollY === v.scrollY ? v : c;
+    });
+  }, [clampView]);
+
+  // Size of the lanes area
+  const ready = project !== null;
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setSize({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, [ready]);
+
+  // Clips as drawn, with the drag applied
+  const drawn = useMemo<ClipDraw[]>(() => {
+    const out: ClipDraw[] = [];
+    for (const c of clips) {
+      const row = rowOf(c.track);
+      if (row < 0) continue;
+      const base = { clip: c, start: c.start, length: c.length, row };
+      if (!preview || !selected.has(c.id)) {
+        out.push(base);
+      } else if (preview.kind === "move" && (preview.dBeats !== 0 || preview.dRows !== 0)) {
+        out.push({ ...base, ghost: !preview.copy });
+        out.push({ ...base, start: c.start + preview.dBeats, row: row + preview.dRows });
+      } else if (preview.kind === "resize") {
+        out.push({ ...base, length: resizeLength(c.start, c.length, preview.dBeats, preview.step) });
+      } else out.push(base);
+    }
+    return out;
+  }, [clips, rowOf, selected, preview]);
+
+  // Paint the lanes
+  useEffect(() => {
+    const c = lanesRef.current;
+    if (!c || size.w === 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(size.w * dpr);
+    c.height = Math.round(size.h * dpr);
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawLanes(ctx, {
+      width: size.w,
+      height: size.h,
+      view,
+      sig,
+      tracks,
+      clips: drawn,
+      selected,
+      selectedTrack,
+      loop: preview?.kind === "loop" ? preview.region : loop,
+      marquee: preview?.kind === "marquee" ? preview.rect : null,
+      dropRow: preview?.kind === "reorder" ? preview.to : null,
+    });
+  }, [drawn, size, view, sig, tracks, selected, selectedTrack, loop, preview]);
+
+  // Paint the ruler
+  useEffect(() => {
+    const c = rulerRef.current;
+    if (!c || size.w === 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(size.w * dpr);
+    c.height = Math.round(RULER_H * dpr);
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawRuler(ctx, {
+      width: size.w,
+      height: RULER_H,
+      view,
+      sig,
+      loop: preview?.kind === "loop" ? preview.region : loop,
+      hover: hoverBeat,
+    });
+  }, [size.w, view, sig, loop, preview, hoverBeat]);
+
+  // Playhead (moved every frame without a React render) and follow
+  useEffect(
+    () =>
+      onFrame(() => {
+        const el = playheadRef.current;
+        if (!el) return;
+        const b = currentBeat();
+        const x = beatToX(b, viewRef.current);
+        el.style.transform = `translateX(${Math.round(x)}px)`;
+        el.style.visibility = x < -1 || x > size.w ? "hidden" : "visible";
+        const playing = useStudio.getState().transport.playing;
+        if (follow && playing && !gesture.current && size.w > 0 && (x > size.w * 0.92 || x < 0)) {
+          setView((cur) => clampView({ ...cur, scrollX: b * cur.pxPerBeat - size.w * 0.08 }));
+        }
+      }),
+    [follow, size.w, clampView],
+  );
+
+  // Wheel: scroll, Shift horizontal, Ctrl zoom at the pointer, Alt track height
+  const onWheel = useCallback(
+    (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = wrapRef.current?.getBoundingClientRect();
+      const ax = rect ? e.clientX - rect.left : 0;
+      setView((v) => {
+        if (e.ctrlKey || e.metaKey) return clampView(zoomAt(v, Math.exp(-e.deltaY * 0.0015), ax));
+        if (e.altKey) {
+          const trackH = Math.round(Math.min(TRACK_H.max, Math.max(TRACK_H.min, v.trackH - e.deltaY * 0.05)));
+          return clampView({ ...v, trackH });
+        }
+        const dx = e.shiftKey ? e.deltaY || e.deltaX : e.deltaX;
+        const dy = e.shiftKey ? 0 : e.deltaY;
+        return clampView({ ...v, scrollX: v.scrollX + dx, scrollY: v.scrollY + dy });
+      });
+    },
+    [clampView],
+  );
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [onWheel, ready]);
+
+  const local = (e: { clientX: number; clientY: number }, el: Element) => {
+    const r = el.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const selectedList = () => clips.filter((c) => selected.has(c.id));
+
+  // ---- Lanes gestures ----
+  const onLanesDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!project || e.button !== 0) return;
+    const { x, y } = local(e, e.currentTarget);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const hit = hitClip(clips, rowOf, x, y, view);
+    const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+    if (hit) {
+      const c = hit.clip;
+      const already = selected.has(c.id);
+      if (!already) {
+        const ids = multi ? [...selectedClips, c.id] : [c.id];
+        select({ selectedClips: ids, selectedClip: c.id, selectedTrack: c.track });
+      } else select({ selectedClip: c.id, selectedTrack: c.track });
+      if (hit.zone === "end") {
+        const step = stepFor(e.altKey);
+        gesture.current = { kind: "resize", grabbed: c, x0: x, step };
+        setPreview({ kind: "resize", dBeats: 0, step });
+      } else {
+        gesture.current = { kind: "move", grabbed: c, x0: x, y0: y, copy: false, moved: false, toggle: already && multi };
+      }
+      return;
+    }
+    const row = yToRow(y, view);
+    if (row >= 0 && row < tracks.length) select({ selectedTrack: tracks[row].id });
+    gesture.current = { kind: "marquee", x0: x, y0: y, additive: multi ? selectedClips : [] };
+    if (!multi) select({ selectedClips: [], selectedClip: null });
+  };
+
+  const onLanesMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const { x, y } = local(e, e.currentTarget);
+    setHoverBeat(xToBeat(x, view));
+    const g = gesture.current;
+    if (!g) {
+      const hit = hitClip(clips, rowOf, x, y, view);
+      e.currentTarget.style.cursor = hit ? (hit.zone === "end" ? "ew-resize" : "grab") : "default";
+      return;
+    }
+    if (g.kind === "move") {
+      if (!g.moved && Math.hypot(x - g.x0, y - g.y0) < 4) return;
+      if (!g.moved) {
+        g.moved = true;
+        g.copy = e.ctrlKey || e.metaKey;
+      }
+      const grabbed = { start: g.grabbed.start, row: rowOf(g.grabbed.track) };
+      const sel = selectedList().map((c) => ({ start: c.start, row: rowOf(c.track) }));
+      const d = moveDelta(
+        grabbed,
+        sel.length ? sel : [grabbed],
+        (x - g.x0) / view.pxPerBeat,
+        yToRow(y, view) - yToRow(g.y0, view),
+        stepFor(e.altKey),
+        tracks.length,
+      );
+      setPreview({ kind: "move", ...d, copy: g.copy });
+      e.currentTarget.style.cursor = g.copy ? "copy" : "grabbing";
+    } else if (g.kind === "resize") {
+      g.step = stepFor(e.altKey);
+      setPreview({ kind: "resize", dBeats: (x - g.x0) / view.pxPerBeat, step: g.step });
+    } else if (g.kind === "marquee") {
+      const rect = { x: g.x0, y: g.y0, w: x - g.x0, h: y - g.y0 };
+      setPreview({ kind: "marquee", rect });
+      const ids = clipsInRect(clips, rowOf, rect, view);
+      select({ selectedClips: [...new Set([...g.additive, ...ids])], selectedClip: ids[0] ?? null });
+    }
+  };
+
+  const onLanesUp = async (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const g = gesture.current;
+    const p = previewRef.current;
+    gesture.current = null;
+    setPreview(null);
+    if (!g || !project) return;
+    const sel = selectedList();
+    if (g.kind === "move") {
+      if (!g.moved) {
+        // A plain click narrows the selection to the clip; Ctrl/Shift-click on a selected one drops it.
+        if (g.toggle) {
+          const ids = selectedClips.filter((id) => id !== g.grabbed.id);
+          select({ selectedClips: ids, selectedClip: ids[0] ?? null });
+        } else if (!(e.shiftKey || e.ctrlKey || e.metaKey)) {
+          select({ selectedClips: [g.grabbed.id], selectedClip: g.grabbed.id });
+        }
+        return;
+      }
+      if (p?.kind !== "move" || (p.dBeats === 0 && p.dRows === 0)) return;
+      const target = (c: Clip) => tracks[rowOf(c.track) + p.dRows]?.id ?? c.track;
+      if (p.copy) {
+        const ids = firstIds(
+          await run(...sel.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + p.dBeats }))),
+        );
+        // Duplicates land on the source track; a second step moves them across.
+        if (p.dRows !== 0 && ids.length === sel.length) {
+          await run(
+            ...sel.map((c, i): Command => ({ type: "move_clip", clip: ids[i], start: c.start + p.dBeats, track: target(c) })),
+          );
+        }
+        if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
+      } else {
+        void run(
+          ...sel.map(
+            (c): Command => ({
+              type: "move_clip",
+              clip: c.id,
+              start: c.start + p.dBeats,
+              track: p.dRows !== 0 ? target(c) : null,
+            }),
+          ),
+        );
+      }
+    } else if (g.kind === "resize" && p?.kind === "resize") {
+      const cmds = sel
+        .map((c) => ({ c, length: resizeLength(c.start, c.length, p.dBeats, p.step) }))
+        .filter(({ c, length }) => length !== c.length)
+        .map(({ c, length }): Command => ({ type: "resize_clip", clip: c.id, length }));
+      if (cmds.length) void run(...cmds);
+    }
+  };
+
+  const onLanesDouble = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (!project) return;
+    const { x, y } = local(e, e.currentTarget);
+    const hit = hitClip(clips, rowOf, x, y, view);
+    if (hit) {
+      useStudio.getState().openClip(hit.clip.id);
+      return;
+    }
+    const t = tracks[yToRow(y, view)];
+    if (!t || t.kind !== "instrument") return;
+    const start = Math.max(0, snapTo(xToBeat(x, view), bar, "floor"));
+    void run({ type: "add_midi_clip", track: t.id, start, length: bar, name: null }).then((created) => {
+      const id = created[0]?.[0];
+      if (id !== undefined) select({ selectedClips: [id], selectedClip: id, selectedTrack: t.id });
+    });
+  };
+
+  const onLanesContext = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const { x, y } = local(e, e.currentTarget);
+    const hit = hitClip(clips, rowOf, x, y, view);
+    if (!hit) return;
+    // Right-click deletes (FL habit); on a selected clip it deletes the whole selection.
+    const ids = selected.has(hit.clip.id) ? selectedClips : [hit.clip.id];
+    void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
+  };
+
+  // ---- Ruler gestures: click seeks, the top strip draws / moves / resizes the loop region ----
+  const onRulerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!project || e.button !== 0) return;
+    const { x, y } = local(e, e.currentTarget);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const beat = Math.max(0, xToBeat(x, view));
+    const step = stepFor(e.altKey);
+    if (y < LOOP_STRIP + 2) {
+      gesture.current = null;
+      if (loop) {
+        const x0 = beatToX(loop[0], view);
+        const x1 = beatToX(loop[1], view);
+        if (Math.abs(x - x0) <= 5) gesture.current = { kind: "loop-edge", edge: 0, region: loop };
+        else if (Math.abs(x - x1) <= 5) gesture.current = { kind: "loop-edge", edge: 1, region: loop };
+        else if (x > x0 && x < x1) gesture.current = { kind: "loop-move", b0: beat, region: loop };
+      }
+      if (!gesture.current) gesture.current = { kind: "loop", anchor: step > 0 ? snapTo(beat, step) : beat };
+      return;
+    }
+    gesture.current = { kind: "seek" };
+    const to = step > 0 ? snapTo(beat, step, "floor") : beat;
+    void useStudio.getState().seek(to);
+    useStudio.getState().note("seek", { beats: to });
+  };
+
+  const onRulerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const { x, y } = local(e, e.currentTarget);
+    const beat = Math.max(0, xToBeat(x, view));
+    setHoverBeat(beat);
+    const g = gesture.current;
+    const step = stepFor(e.altKey);
+    if (!g) {
+      let cursor = "pointer";
+      if (y < LOOP_STRIP + 2 && loop) {
+        const near = Math.min(Math.abs(x - beatToX(loop[0], view)), Math.abs(x - beatToX(loop[1], view)));
+        cursor = near <= 5 ? "ew-resize" : beat > loop[0] && beat < loop[1] ? "grab" : "pointer";
+      }
+      e.currentTarget.style.cursor = cursor;
+      return;
+    }
+    if (g.kind === "loop") setPreview({ kind: "loop", region: loopFrom(g.anchor, beat, step) });
+    else if (g.kind === "loop-move") {
+      let d = beat - g.b0;
+      if (step > 0) d = snapTo(g.region[0] + d, step) - g.region[0];
+      d = Math.max(-g.region[0], d);
+      setPreview({ kind: "loop", region: [g.region[0] + d, g.region[1] + d] });
+    } else if (g.kind === "loop-edge") {
+      setPreview({ kind: "loop", region: loopFrom(g.region[1 - g.edge], beat, step) });
+    }
+  };
+
+  const onRulerUp = () => {
+    const g = gesture.current;
+    const p = previewRef.current;
+    gesture.current = null;
+    setPreview(null);
+    if (!g || g.kind === "seek") return;
+    if (p?.kind === "loop" && p.region && (!loop || p.region[0] !== loop[0] || p.region[1] !== loop[1])) {
+      void run({ type: "set_loop_region", region: p.region });
+      useStudio.getState().note("loop", { enabled: true, region: p.region });
+    }
+  };
+
+  const onRulerDouble = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const { y } = local(e, e.currentTarget);
+    if (y < LOOP_STRIP + 2 && loop) {
+      void run({ type: "set_loop_region", region: null });
+      useStudio.getState().note("loop", { enabled: false, region: loop });
+    }
+  };
+
+  // ---- Track reorder by dragging a header ----
+  const onGrab = (trackId: Id, from: number) => (e: React.PointerEvent<HTMLDivElement>) => {
+    gesture.current = { kind: "reorder", track: trackId, from, y0: e.clientY };
+    const move = (ev: PointerEvent) => {
+      const g = gesture.current;
+      if (g?.kind !== "reorder" || Math.abs(ev.clientY - g.y0) < 6) return;
+      const to = Math.max(0, Math.min(tracks.length - 1, g.from + Math.round((ev.clientY - g.y0) / viewRef.current.trackH)));
+      setPreview({ kind: "reorder", track: g.track, to });
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      const g = gesture.current;
+      const p = previewRef.current;
+      gesture.current = null;
+      setPreview(null);
+      if (g?.kind === "reorder" && p?.kind === "reorder" && p.to !== g.from) {
+        void run({ type: "move_track", track: g.track, index: p.to });
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  // ---- Keys while the playlist has focus ----
+  const removeSelected = () => {
+    if (selectedClips.length) void run(...selectedClips.map((clip): Command => ({ type: "remove_clip", clip })));
+  };
+  const duplicateSelected = async () => {
+    const sel = selectedList();
+    if (!sel.length) return;
+    const start = Math.min(...sel.map((c) => c.start));
+    const end = Math.max(...sel.map((c) => c.start + c.length));
+    const span = snapTo(end - start, bar, "ceil") || bar;
+    const ids = firstIds(await run(...sel.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span }))));
+    if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
+  };
+  const paste = async () => {
+    const src = clips.filter((c) => clipboard.includes(c.id));
+    if (!src.length) return;
+    const first = Math.min(...src.map((c) => c.start));
+    const at = snapTo(currentBeat(), snapStep(snap, sig) || 1, "floor");
+    const ids = firstIds(
+      await run(...src.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: at + c.start - first }))),
+    );
+    if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
+  };
+  const nudge = (dir: 1 | -1) => {
+    const step = snapStep(snap, sig) || 0.25;
+    const sel = selectedList();
+    if (!sel.length || (dir < 0 && Math.min(...sel.map((c) => c.start)) - step < -1e-9)) return;
+    void run(...sel.map((c): Command => ({ type: "move_clip", clip: c.id, start: c.start + dir * step, track: null })));
+  };
+  const zoomBy = (f: number) => setView((v) => clampView(zoomAt(v, f, size.w / 2)));
+  const zoomFit = () => {
+    const end = Math.max(bar * 4, songEnd(clips, loop));
+    setView((v) => clampView({ ...v, pxPerBeat: Math.max(2, Math.min(400, (size.w - 20) / end)), scrollX: 0 }));
+  };
+
+  useShortcuts("playlist", [
+    { keys: ["Delete", "Backspace"], label: "Delete clips", group: "Playlist", run: removeSelected },
+    { keys: "Ctrl+D", label: "Duplicate clips after themselves", group: "Playlist", run: () => void duplicateSelected() },
+    { keys: "Ctrl+C", label: "Copy clips", group: "Playlist", run: () => setClipboard(selectedClips) },
+    { keys: "Ctrl+V", label: "Paste clips at the playhead", group: "Playlist", run: () => void paste() },
+    {
+      keys: "Ctrl+A",
+      label: "Select all clips",
+      group: "Playlist",
+      run: () => select({ selectedClips: clips.map((c) => c.id), selectedClip: clips[0]?.id ?? null }),
+    },
+    { keys: "ArrowLeft", label: "Nudge clips left", group: "Playlist", repeat: true, run: () => nudge(-1) },
+    { keys: "ArrowRight", label: "Nudge clips right", group: "Playlist", repeat: true, run: () => nudge(1) },
+    {
+      keys: "Enter",
+      label: "Open clip in piano roll",
+      group: "Playlist",
+      run: () => {
+        const id = useStudio.getState().selectedClip;
+        if (id !== null) useStudio.getState().openClip(id);
+      },
+    },
+    { keys: ["=", "+"], label: "Zoom in", group: "Playlist", repeat: true, run: () => zoomBy(1.25) },
+    { keys: "-", label: "Zoom out", group: "Playlist", repeat: true, run: () => zoomBy(0.8) },
+    { keys: "Ctrl+0", label: "Zoom to fit", group: "Playlist", run: zoomFit },
+    { keys: "F", label: "Follow playhead on / off", group: "Playlist", run: () => setFollow((f) => !f) },
+  ]);
+
+  const addTrack = async (kind: "instrument" | "audio") => {
+    const n = tracks.filter((t) => t.kind === kind).length + 1;
+    const created = await run({
+      type: "add_track",
+      name: kind === "audio" ? `Audio ${n}` : `Track ${tracks.length + 1}`,
+      kind,
+      color: null,
+      index: null,
+    });
+    const id = created[0]?.[0];
+    if (id !== undefined) select({ selectedTrack: id });
+  };
+  const removeTrack = () => {
+    const t = tracks.find((x) => x.id === selectedTrack);
+    if (t && confirm(`Remove track "${t.name}" and its clips?`)) void run({ type: "remove_track", track: t.id });
+  };
+
+  if (!project) {
+    return (
+      <div className="panel">
+        <div className="panel-title">Playlist</div>
+        <div className="muted">Connecting to the studio…</div>
+      </div>
+    );
+  }
+
+  const thumbW = size.w > 0 ? Math.min(size.w, Math.max(24, (size.w / Math.max(1, contentW)) * size.w)) : 0;
+  const thumbX = maxX > 0 ? (view.scrollX / maxX) * (size.w - thumbW) : 0;
+
+  const onScrollbarDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const startX = e.clientX;
+    const s0 = view.scrollX;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const ratio = maxX / Math.max(1, size.w - thumbW);
+    const onMove = (ev: PointerEvent) => setView((v) => clampView({ ...v, scrollX: s0 + (ev.clientX - startX) * ratio }));
+    const onUp = () => {
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+    };
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+  };
+
   return (
-    <div className="panel">
-      <div className="panel-title">Playlist</div>
-      {!project && <div className="muted">Connecting to the studio…</div>}
+    <div className="panel pl" tabIndex={0}>
+      <div className="panel-title pl-toolbar">
+        <span>Playlist</span>
+        <span className="pl-sep" />
+        <label className="pl-field" title="Snap grid (hold Alt while dragging to bypass)">
+          Snap
+          <select value={snap} onChange={(e) => setUi({ snap: e.target.value as SnapId })}>
+            {SNAP_OPTIONS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="icon-btn" title="Zoom out (-)" onClick={() => zoomBy(0.8)}>
+          −
+        </button>
+        <button className="icon-btn" title="Zoom in (+)" onClick={() => zoomBy(1.25)}>
+          +
+        </button>
+        <button className="icon-btn" title="Zoom to fit (Ctrl+0)" onClick={zoomFit}>
+          ⤢
+        </button>
+        <button className={follow ? "on" : ""} title="Follow the playhead (F)" onClick={() => setFollow(!follow)}>
+          Follow
+        </button>
+        <span className="tabbar-fill" />
+        <span className="pl-hint">
+          {selectedClips.length > 0 ? `${selectedClips.length} selected · ` : ""}
+          dbl-click lane: new clip · ctrl-drag: copy · right-click: delete
+        </span>
+      </div>
+      <div className="pl-body" ref={bodyRef}>
+        <div className="pl-headers" style={{ width: HEADER_W }}>
+          <div className="pl-corner" style={{ height: RULER_H }}>
+            <button title="Add an instrument track" onClick={() => void addTrack("instrument")}>
+              + Track
+            </button>
+            <button title="Add an audio track" onClick={() => void addTrack("audio")}>
+              + Audio
+            </button>
+            <span className="tabbar-fill" />
+            <button className="icon-btn" title="Remove the selected track" disabled={selectedTrack === null} onClick={removeTrack}>
+              ✕
+            </button>
+          </div>
+          <div className="pl-header-list">
+            <div style={{ transform: `translateY(${-view.scrollY}px)` }}>
+              {tracks.map((t, i) => (
+                <TrackHeader
+                  key={t.id}
+                  track={t}
+                  index={i}
+                  height={view.trackH}
+                  selected={t.id === selectedTrack}
+                  implicitMute={anySolo && !t.solo}
+                  onGrab={onGrab(t.id, i)}
+                  dropTarget={preview?.kind === "reorder" && preview.to === i && preview.track !== t.id}
+                />
+              ))}
+              {tracks.length === 0 && (
+                <div className="muted">No tracks yet. Add one above, or drag an instrument here from the browser.</div>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="pl-arrange">
+          <canvas
+            ref={rulerRef}
+            className="pl-ruler"
+            style={{ width: size.w, height: RULER_H }}
+            onPointerDown={onRulerDown}
+            onPointerMove={onRulerMove}
+            onPointerUp={onRulerUp}
+            onPointerLeave={() => setHoverBeat(null)}
+            onDoubleClick={onRulerDouble}
+            title="Click: seek · drag the top strip: loop region · double-click the strip: loop off"
+          />
+          <div className="pl-lanes" ref={wrapRef}>
+            <canvas
+              ref={lanesRef}
+              style={{ width: size.w, height: size.h }}
+              onPointerDown={onLanesDown}
+              onPointerMove={onLanesMove}
+              onPointerUp={(e) => void onLanesUp(e)}
+              onPointerLeave={() => setHoverBeat(null)}
+              onDoubleClick={onLanesDouble}
+              onContextMenu={onLanesContext}
+            />
+          </div>
+          <div className="pl-hscroll" onPointerDown={onScrollbarDown}>
+            <div className="pl-hscroll-thumb" style={{ width: thumbW, transform: `translateX(${thumbX}px)` }} />
+          </div>
+          <div className="pl-playhead" ref={playheadRef} />
+        </div>
+      </div>
     </div>
   );
 }

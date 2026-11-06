@@ -1,0 +1,272 @@
+// Canvas painting for the playlist: lanes with grid and clips, and the ruler.
+
+import type { Clip, Id, Track } from "../../api/types";
+import { beatsPerBar, type TimeSig } from "../../lib/time";
+import { beatToX, clipRect, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
+
+export interface Palette {
+  bg: string;
+  lane: string;
+  laneAlt: string;
+  laneSel: string;
+  line: string;
+  lineStrong: string;
+  text: string;
+  muted: string;
+  accent: string;
+  sel: string;
+  loop: string;
+}
+
+let cached: Palette | null = null;
+/** Theme colours from the CSS tokens (read once). */
+export function palette(): Palette {
+  if (cached) return cached;
+  const s = getComputedStyle(document.documentElement);
+  const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
+  cached = {
+    bg: v("--bg", "#121417"),
+    lane: v("--panel", "#1b1e22"),
+    laneAlt: v("--panel-2", "#23272d"),
+    laneSel: v("--panel-3", "#2c3139"),
+    line: v("--line", "#2e333b"),
+    lineStrong: v("--line-2", "#3b414b"),
+    text: v("--text-bright", "#f1f3f6"),
+    muted: v("--muted", "#8a919c"),
+    accent: v("--accent", "#e0a030"),
+    sel: v("--accent-2", "#4ea1d3"),
+    loop: "rgba(78, 161, 211, 0.10)",
+  };
+  return cached;
+}
+
+/** A clip as drawn: its own geometry, or where a drag currently puts it. */
+export interface ClipDraw {
+  clip: Clip;
+  start: number;
+  length: number;
+  row: number;
+  ghost?: boolean;
+}
+
+export interface LanesScene {
+  width: number;
+  height: number;
+  view: View;
+  sig: TimeSig;
+  tracks: readonly Track[];
+  clips: readonly ClipDraw[];
+  selected: ReadonlySet<Id>;
+  selectedTrack: Id | null;
+  loop: [number, number] | null;
+  marquee: Rect | null;
+  /** Row a drop would land in (drag-and-drop highlight). */
+  dropRow?: number | null;
+}
+
+export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
+  const p = palette();
+  const { width: w, height: h, view: v } = s;
+  ctx.fillStyle = p.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Lanes
+  s.tracks.forEach((t, row) => {
+    const y = rowTop(row, v);
+    if (y > h || y + v.trackH < 0) return;
+    ctx.fillStyle = t.id === s.selectedTrack ? p.laneSel : row % 2 ? p.laneAlt : p.lane;
+    ctx.fillRect(0, y, w, v.trackH);
+    if (s.dropRow === row) {
+      ctx.fillStyle = "rgba(224, 160, 48, 0.12)";
+      ctx.fillRect(0, y, w, v.trackH);
+    }
+    ctx.fillStyle = p.line;
+    ctx.fillRect(0, y + v.trackH - 1, w, 1);
+  });
+  const lanesBottom = rowTop(s.tracks.length, v);
+
+  // Loop region tint
+  if (s.loop) {
+    const x0 = beatToX(s.loop[0], v);
+    const x1 = beatToX(s.loop[1], v);
+    ctx.fillStyle = p.loop;
+    ctx.fillRect(x0, 0, x1 - x0, h);
+  }
+
+  // Grid
+  const bar = beatsPerBar(s.sig);
+  const step = gridStep(v.pxPerBeat, bar);
+  const first = Math.floor(v.scrollX / v.pxPerBeat / step) * step;
+  const last = (v.scrollX + w) / v.pxPerBeat;
+  for (let b = first; b <= last; b += step) {
+    const x = Math.round(beatToX(b, v)) + 0.5;
+    const isBar = Math.abs(b / bar - Math.round(b / bar)) < 1e-6;
+    ctx.fillStyle = isBar ? p.lineStrong : p.line;
+    ctx.globalAlpha = isBar ? 1 : 0.55;
+    ctx.fillRect(x - 0.5, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
+  }
+  ctx.globalAlpha = 1;
+
+  // Clips
+  ctx.font = "600 10px Inter, system-ui, sans-serif";
+  ctx.textBaseline = "top";
+  for (const d of s.clips) {
+    const t = s.tracks[d.row];
+    if (!t) continue;
+    const r = clipRect({ start: d.start, length: d.length }, d.row, v);
+    if (r.x > w || r.x + r.w < 0 || r.y > h || r.y + r.h < 0) continue;
+    drawClip(ctx, d, r, t, s.selected.has(d.clip.id), p);
+  }
+
+  // Marquee
+  if (s.marquee) {
+    const m = s.marquee;
+    ctx.fillStyle = "rgba(78, 161, 211, 0.15)";
+    ctx.fillRect(m.x, m.y, m.w, m.h);
+    ctx.strokeStyle = p.sel;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.min(m.x, m.x + m.w) + 0.5, Math.min(m.y, m.y + m.h) + 0.5, Math.abs(m.w), Math.abs(m.h));
+  }
+}
+
+function drawClip(ctx: CanvasRenderingContext2D, d: ClipDraw, r: Rect, t: Track, selected: boolean, p: Palette) {
+  const color = t.color || p.accent;
+  const muted = t.mute;
+  ctx.save();
+  ctx.globalAlpha = d.ghost ? 0.5 : muted ? 0.45 : 1;
+  // Body
+  ctx.fillStyle = shade(color, -0.55);
+  roundRect(ctx, r.x, r.y, r.w, r.h, 2);
+  ctx.fill();
+  // Title strip
+  const head = Math.min(14, r.h / 3);
+  ctx.fillStyle = shade(color, selected ? 0.1 : -0.15);
+  roundRect(ctx, r.x, r.y, r.w, head, 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.rect(r.x, r.y, r.w, r.h);
+  ctx.clip();
+  if (r.w > 18 && head >= 9) {
+    ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,.88)";
+    ctx.fillText(d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern"), r.x + 4, r.y + 2);
+  }
+  // Content preview
+  const top = r.y + head + 2;
+  const ch = r.h - head - 4;
+  if (ch > 4) {
+    if (d.clip.content.type === "midi") {
+      const notes = d.clip.content.notes;
+      const [lo, hi] = noteRange(notes.map((n) => n.pitch));
+      const ppb = r.w / d.length;
+      const span = hi - lo + 1;
+      const nh = Math.max(1, Math.min(4, ch / span));
+      ctx.fillStyle = shade(color, 0.45);
+      for (const n of notes) {
+        if (n.start >= d.length) continue;
+        const nx = r.x + n.start * ppb;
+        const nw = Math.max(1, Math.min(n.length, d.length - n.start) * ppb - 0.5);
+        const ny = top + (1 - (n.pitch - lo + 0.5) / span) * ch - nh / 2;
+        ctx.fillRect(nx, ny, nw, nh);
+      }
+    } else {
+      // A stylised waveform: no peaks from the server yet.
+      ctx.strokeStyle = shade(color, 0.35);
+      ctx.beginPath();
+      const mid = top + ch / 2;
+      for (let x = 0; x < r.w; x += 2) {
+        const a = (Math.sin(x * 0.31) * 0.5 + Math.sin(x * 0.073) * 0.5) * (ch / 2) * 0.8;
+        ctx.moveTo(r.x + x, mid - Math.abs(a));
+        ctx.lineTo(r.x + x, mid + Math.abs(a));
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  // Outline
+  ctx.strokeStyle = selected ? "#fff" : shade(color, -0.25);
+  ctx.lineWidth = 1;
+  roundRect(ctx, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 2);
+  ctx.stroke();
+}
+
+export interface RulerScene {
+  width: number;
+  height: number;
+  view: View;
+  sig: TimeSig;
+  loop: [number, number] | null;
+  /** Beat under the pointer, drawn as a faint line. */
+  hover?: number | null;
+}
+
+/** Height of the loop strip at the top of the ruler. */
+export const LOOP_STRIP = 10;
+
+export function drawRuler(ctx: CanvasRenderingContext2D, s: RulerScene) {
+  const p = palette();
+  const { width: w, height: h, view: v } = s;
+  ctx.fillStyle = p.laneAlt;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = p.lane;
+  ctx.fillRect(0, 0, w, LOOP_STRIP);
+
+  if (s.loop) {
+    const x0 = beatToX(s.loop[0], v);
+    const x1 = beatToX(s.loop[1], v);
+    ctx.fillStyle = "rgba(78, 161, 211, 0.55)";
+    ctx.fillRect(x0, 1, x1 - x0, LOOP_STRIP - 2);
+    ctx.fillStyle = p.sel;
+    ctx.fillRect(x0, 0, 2, h);
+    ctx.fillRect(x1 - 2, 0, 2, h);
+  }
+
+  const bar = beatsPerBar(s.sig);
+  const every = labelEvery(v.pxPerBeat, bar);
+  const step = gridStep(v.pxPerBeat, bar, 6);
+  const first = Math.floor(v.scrollX / v.pxPerBeat / step) * step;
+  const last = (v.scrollX + w) / v.pxPerBeat;
+  ctx.font = "10px 'JetBrains Mono', ui-monospace, monospace";
+  ctx.textBaseline = "top";
+  for (let b = first; b <= last; b += step) {
+    const x = Math.round(beatToX(b, v)) + 0.5;
+    const barNo = b / bar;
+    const isBar = Math.abs(barNo - Math.round(barNo)) < 1e-6;
+    const labelled = isBar && Math.round(barNo) % every === 0;
+    ctx.fillStyle = labelled ? p.muted : p.line;
+    const tick = labelled ? h - LOOP_STRIP : isBar ? 8 : 4;
+    ctx.fillRect(x - 0.5, h - tick, 1, tick);
+    if (labelled) {
+      ctx.fillStyle = p.text;
+      ctx.fillText(String(Math.round(barNo) + 1), x + 3, LOOP_STRIP + 2);
+    }
+  }
+  ctx.fillStyle = p.line;
+  ctx.fillRect(0, h - 1, w, 1);
+  if (s.hover != null) {
+    ctx.fillStyle = "rgba(255,255,255,.35)";
+    ctx.fillRect(Math.round(beatToX(s.hover, v)), LOOP_STRIP, 1, h - LOOP_STRIP);
+  }
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+/** Lightens (amt > 0) or darkens (amt < 0) a #rgb / #rrggbb colour. */
+export function shade(hex: string, amt: number): string {
+  let h = hex.replace("#", "");
+  if (h.length === 3) h = [...h].map((c) => c + c).join("");
+  const n = parseInt(h.slice(0, 6), 16);
+  if (!Number.isFinite(n) || h.length < 6) return hex;
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) =>
+    Math.round(amt >= 0 ? c + (255 - c) * amt : c * (1 + amt)),
+  );
+  return `rgb(${ch[0]}, ${ch[1]}, ${ch[2]})`;
+}

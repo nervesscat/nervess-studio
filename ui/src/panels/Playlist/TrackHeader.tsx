@@ -1,0 +1,125 @@
+import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import type { Track } from "../../api/types";
+import { Knob, Toggle } from "../../components";
+import { useStudio } from "../../store";
+
+interface Props {
+  track: Track;
+  index: number;
+  height: number;
+  selected: boolean;
+  /** Track is silent because another one is soloed. */
+  implicitMute: boolean;
+  onGrab: (e: RPointerEvent<HTMLDivElement>) => void;
+  dropTarget: boolean;
+}
+
+/** One row of the playlist's track list: colour, name, instrument, mute/solo/arm, volume. */
+export function TrackHeader({ track, index, height, selected, implicitMute, onGrab, dropTarget }: Props) {
+  const run = useStudio((s) => s.run);
+  const select = useStudio((s) => s.select);
+  const [editing, setEditing] = useState<string | null>(null);
+  const compact = height < 44;
+  // The colour picker reports every move; send one command once it settles.
+  const colorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pickColor = (color: string) => {
+    clearTimeout(colorTimer.current);
+    colorTimer.current = setTimeout(() => {
+      if (color !== track.color) void run({ type: "set_track_color", track: track.id, color });
+    }, 350);
+  };
+
+  const rename = () => {
+    const name = editing?.trim();
+    setEditing(null);
+    if (name && name !== track.name) void run({ type: "rename_track", track: track.id, name });
+  };
+
+  return (
+    <div
+      className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}`}
+      style={{ height }}
+      onPointerDown={(e) => {
+        select({ selectedTrack: track.id });
+        const t = e.target as HTMLElement;
+        if (e.button === 0 && !t.closest("button, input, .w-knob, label")) onGrab(e);
+      }}
+    >
+      <label className="pl-swatch" style={{ background: track.color }} title="Track colour">
+        <input
+          type="color"
+          key={track.color}
+          defaultValue={/^#[0-9a-f]{6}$/i.test(track.color) ? track.color : "#888888"}
+          onChange={(e) => pickColor(e.target.value)}
+        />
+      </label>
+      <div className="pl-track-main">
+        <div className="pl-track-line">
+          <span className="pl-track-num">{index + 1}</span>
+          {editing !== null ? (
+            <input
+              className="pl-track-name-input"
+              autoFocus
+              value={editing}
+              onChange={(e) => setEditing(e.target.value)}
+              onBlur={rename}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") rename();
+                if (e.key === "Escape") setEditing(null);
+                e.stopPropagation();
+              }}
+            />
+          ) : (
+            <span className="pl-track-name" title="Double-click to rename" onDoubleClick={() => setEditing(track.name)}>
+              {track.name}
+            </span>
+          )}
+        </div>
+        {!compact && (
+          <div className="pl-track-line">
+            <span className="pl-track-dev" title={track.instrument?.kind ?? ""}>
+              {track.kind === "audio" ? "Audio" : track.instrument ? track.instrument.name : "No instrument"}
+            </span>
+          </div>
+        )}
+      </div>
+      <div className="pl-track-ctl">
+        <Toggle
+          on={track.mute}
+          label="M"
+          color="var(--mute)"
+          title="Mute"
+          onChange={(mute) => void run({ type: "set_track_mute", track: track.id, mute })}
+        />
+        <Toggle
+          on={track.solo}
+          label="S"
+          color="var(--solo)"
+          title="Solo"
+          onChange={(solo) => {
+            void run({ type: "set_track_solo", track: track.id, solo });
+            if (solo) useStudio.getState().note("solo_listen", { track: track.id });
+          }}
+        />
+        <Toggle
+          on={track.armed}
+          label="●"
+          color="var(--arm)"
+          title="Record arm"
+          onChange={(armed) => void run({ type: "set_track_armed", track: track.id, armed })}
+        />
+      </div>
+      <Knob
+        value={track.bus.volume_db}
+        min={-60}
+        max={6}
+        default={0}
+        unit="db"
+        size={compact ? 18 : 24}
+        title={`Volume ${track.bus.volume_db.toFixed(1)} dB`}
+        bipolar={false}
+        onCommit={(volume_db) => void run({ type: "set_track_volume", track: track.id, volume_db })}
+      />
+    </div>
+  );
+}

@@ -500,12 +500,18 @@ impl Instrument for Chip {
                     if self.quantize {
                         e = (e * 15.0).round() / 15.0;
                     }
-                    *x += e * match self.channel {
-                        Channel::Pulse => v.pulse[0].next(),
-                        Channel::Triangle => v.tri.next(),
-                        Channel::Noise => v.noise.next(),
-                        Channel::PulseTriangle => 0.6 * (v.pulse[0].next() + v.tri.next()),
-                        Channel::DualPulse => 0.6 * (v.pulse[0].next() + v.pulse[1].next()),
+                    // The volume goes in ahead of the band-limiting, so its 4-bit steps are
+                    // band-limited edges too and stay in time with the waveform.
+                    *x += match self.channel {
+                        Channel::Pulse => v.pulse[0].next_with_gain(e),
+                        Channel::Triangle => v.tri.next_with_gain(e),
+                        Channel::Noise => e * v.noise.next(),
+                        Channel::PulseTriangle => {
+                            v.pulse[0].next_with_gain(0.6 * e) + v.tri.next_with_gain(0.6 * e)
+                        }
+                        Channel::DualPulse => {
+                            v.pulse[0].next_with_gain(0.6 * e) + v.pulse[1].next_with_gain(0.6 * e)
+                        }
                     };
                 }
             }
@@ -757,11 +763,20 @@ mod tests {
         l
     }
 
-    /// Frequency from upward zero crossings.
+    /// Frequency from rising edges: up through 30 % of the peak after being below 10 %, so
+    /// the band-limited edges' ringing does not count twice.
     fn hz(x: &[f32]) -> f32 {
-        let ups: Vec<usize> = (1..x.len())
-            .filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0)
-            .collect();
+        let pk = x.iter().fold(0f32, |m, v| m.max(*v));
+        let mut armed = false;
+        let mut ups = vec![];
+        for (i, &v) in x.iter().enumerate() {
+            if v < 0.1 * pk {
+                armed = true;
+            } else if armed && v >= 0.3 * pk {
+                armed = false;
+                ups.push(i);
+            }
+        }
         if ups.len() < 2 {
             return 0.0;
         }

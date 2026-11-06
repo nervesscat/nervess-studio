@@ -40,6 +40,9 @@ export interface MenuActions {
   /** File's sheets with no key: save as template, unsaved work and autosave. */
   saveTemplate: () => void;
   unsavedWork: () => void;
+  previousVersions: () => void;
+  startPage: () => void;
+  projectInfo: () => void;
 }
 
 export interface TopMenu {
@@ -95,7 +98,10 @@ export function buildMenus(
         sc("Save project", { label: state.dirty ? "Save project ●" : "Save project", disabled: noProject }),
         "Save as…",
         { label: "Save as template…", disabled: noProject, run: actions.saveTemplate },
+        { label: "Previous versions…", disabled: noProject, run: actions.previousVersions },
+        { label: "Project info and notes…", disabled: noProject, run: actions.projectInfo },
         { label: "Unsaved work and autosave…", run: actions.unsavedWork },
+        { label: "Start page…", run: actions.startPage },
         SEPARATOR,
         "Import MIDI or audio…",
         "Export audio (WAV)…",

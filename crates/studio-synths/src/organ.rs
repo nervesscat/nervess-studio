@@ -6,8 +6,9 @@
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
+use studio_dsp::env::DECLICK_TAU;
 use studio_dsp::rotary::RotarySpeed;
-use studio_dsp::{DelayLine, Lfo, LfoShape, Rotary, Svf};
+use studio_dsp::{DelayLine, Lfo, LfoShape, Rotary, StealFade, Svf};
 
 macro_rules! drawbar {
     ($id:literal, $name:literal, $default:expr) => {
@@ -70,6 +71,8 @@ const LOWEST_WHEEL: f32 = 32.7;
 const OUTPUT: f32 = 0.6;
 const HIGHEST_WHEEL: f32 = 5_920.0;
 const VOICES: usize = 16;
+/// Spare slots where stolen voices fade out (see [`StealFade`]).
+const TAILS: usize = 2;
 const TABLE: usize = 1024;
 const CHUNK: usize = 64;
 
@@ -80,14 +83,27 @@ struct Voice {
     phase: [f32; 9],
     inc: [f32; 9],
     amp: f32,
+    /// `amp` as heard, through the declick one-pole.
+    out: f32,
     perc: f32,
     /// Played below the split: the pedal registration, no percussion.
     pedal: bool,
+    /// Fading out after being stolen (only in a tail slot).
+    fade: StealFade,
 }
 
 impl Voice {
     fn active(&self) -> bool {
-        self.held || self.amp > 1e-4
+        self.held || self.amp > 1e-4 || self.out > 1e-4
+    }
+
+    /// Which tail slot a newly stolen voice takes: a silent one, else the one furthest faded.
+    fn tail_rank(&self) -> f32 {
+        if self.active() {
+            self.fade.progress()
+        } else {
+            2.0
+        }
     }
 }
 
@@ -129,7 +145,7 @@ impl Organ {
         let sine = (0..=TABLE)
             .map(|i| (i as f32 / TABLE as f32 * studio_dsp::TAU).sin())
             .collect();
-        let voices = (0..VOICES)
+        let voices = (0..VOICES + TAILS)
             .map(|_| Voice {
                 pitch: 0,
                 age: 0,
@@ -137,8 +153,10 @@ impl Organ {
                 phase: [0.0; 9],
                 inc: [0.0; 9],
                 amp: 0.0,
+                out: 0.0,
                 perc: 0.0,
                 pedal: false,
+                fade: StealFade::default(),
             })
             .collect();
         let mut scanner_lfo = Lfo::new(LfoShape::Triangle);
@@ -273,12 +291,32 @@ impl Instrument for Organ {
         let pedal = self.pedal_on && pitch < self.split_key;
         // Single-trigger percussion: it only strikes when no other manual key is down.
         let strike = !pedal && !self.any_held();
-        let i = self
-            .voices
+        let same = self.voices[..VOICES]
             .iter()
-            .position(|v| v.pitch == pitch && v.active())
-            .or_else(|| self.voices.iter().position(|v| !v.active()))
+            .position(|v| v.pitch == pitch && v.active());
+        let i = same
+            .or_else(|| self.voices[..VOICES].iter().position(|v| !v.active()))
             .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        if same.is_none() && self.voices[i].active() {
+            // Out of voices (a real console has a contact per key and never steals): the old
+            // note fades out in a tail slot (a free one, else the one furthest along) and this
+            // note keys in from silence where it was, instead of its wheels jumping in pitch.
+            let t = (VOICES..VOICES + TAILS)
+                .max_by(|&a, &b| {
+                    self.voices[a]
+                        .tail_rank()
+                        .total_cmp(&self.voices[b].tail_rank())
+                })
+                .unwrap_or(VOICES);
+            self.voices.swap(i, t);
+            self.voices[t].fade.start(self.sr);
+            self.voices[t].held = false;
+            let v = &mut self.voices[i];
+            v.amp = 0.0;
+            v.out = 0.0;
+            v.perc = 0.0;
+        }
+        self.voices[i].fade.clear();
         let sr = self.sr;
         let v = &mut self.voices[i];
         let f = midi_to_hz(pitch as f32);
@@ -363,12 +401,13 @@ impl Instrument for Organ {
         // drum adding up and for the rest of the mix.
         let drive_norm = OUTPUT / (1.0 + 1.5 * self.drive);
         let click_level = self.click * 0.25;
+        let declick = 1.0 - (-1.0 / (DECLICK_TAU * self.sr)).exp();
 
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CHUNK);
             let mut buf = [0.0f32; CHUNK];
-            for vi in 0..VOICES {
+            for vi in 0..self.voices.len() {
                 if !self.voices[vi].active() {
                     continue;
                 }
@@ -405,7 +444,17 @@ impl Instrument for Organ {
                         y += perc_sine * v.perc * perc_level * 0.33;
                         v.perc *= self.perc_coef;
                     }
-                    *out += y * v.amp;
+                    // The 1 ms keying ramp and 6 ms release have corners; rounding them over
+                    // ~1 ms keeps them from clicking (the key click is its own, separate noise).
+                    v.out += (v.amp - v.out) * declick;
+                    *out += y * v.out * v.fade.next();
+                }
+                let v = &mut self.voices[vi];
+                if v.fade.is_done() {
+                    v.amp = 0.0;
+                    v.out = 0.0;
+                    v.perc = 0.0;
+                    v.fade.clear();
                 }
             }
 
@@ -709,6 +758,23 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
         s.render(&mut l, &mut r);
         (l, r)
+    }
+
+    #[test]
+    fn a_seventeenth_key_fades_the_oldest_out_instead_of_retuning_it() {
+        let mut s = Organ::new(48_000.0);
+        for p in 0..VOICES as u8 {
+            s.note_on(40 + p, 1.0);
+        }
+        render(&mut s, 4_800);
+        s.note_on(70, 1.0);
+        let tail = (VOICES..VOICES + TAILS)
+            .find(|&t| s.voices[t].fade.is_fading())
+            .expect("a fading tail");
+        assert_eq!((s.voices[tail].pitch, s.voices[0].pitch), (40, 70));
+        assert_eq!(s.voices[0].out, 0.0, "keys in from silence");
+        render(&mut s, 480);
+        assert!(!s.voices[tail].active());
     }
 
     #[test]

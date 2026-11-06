@@ -132,3 +132,19 @@ fn the_input_callback_and_the_live_hook_do_not_allocate() {
     let n = run(&mut hook, &mut tap, 4);
     assert_eq!(n, 0, "swapping the monitor allocated {n} times");
 }
+
+#[test]
+fn the_midi_monitor_records_without_allocating() {
+    let mut monitor = studio_io::MidiMonitor::new();
+    let port = monitor.port_index("Keys");
+    let sysex = [0xf0u8; 64];
+    let n = allocations(|| {
+        for k in 0..1000u32 {
+            monitor.record(port, &[0x90, (k % 128) as u8, 100]);
+            monitor.record(port, &[0xf8]);
+            monitor.record(port, &sysex);
+        }
+    });
+    assert_eq!(n, 0, "recording a MIDI message allocated {n} times");
+    assert_eq!(monitor.since(0).next, 3000);
+}

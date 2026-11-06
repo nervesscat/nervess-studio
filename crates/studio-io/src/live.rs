@@ -22,7 +22,8 @@ use crate::hook::{live_audio, LiveAudioControl};
 use crate::learn::{self, DeviceLookup};
 use crate::metronome::ClickControl;
 use crate::midi::{MidiConnection, MidiInputs, MidiMessage, MidiPortInfo};
-use crate::recorder::{MidiRecorder, RecordSettings};
+use crate::monitor::{MidiMonitor, MonitorPage};
+use crate::recorder::{MidiRecorder, MonitorMode, RecordSettings};
 use crate::IoError;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -128,6 +129,8 @@ pub struct IoStatus {
     pub learn: Option<MappingTarget>,
     /// Notes in the last phrase played while not recording: what `capture` would take.
     pub capture_notes: usize,
+    /// The MIDI output the studio sends its clock to.
+    pub clock_out: Option<String>,
 }
 
 /// One connected controller.
@@ -196,6 +199,8 @@ struct Inner {
     /// The monitor ring of the open input, until a hook takes it.
     pending_monitor: Option<rtrb::Consumer<f32>>,
     hook: Option<LiveAudioControl>,
+    /// The MIDI output that gets the studio's clock, if any.
+    clock_port: Option<String>,
     click: ClickControl,
     monitoring: bool,
     project: Arc<Project>,
@@ -219,6 +224,8 @@ struct Inner {
     heard: CaptureBuffer,
     recordings_dir: PathBuf,
     peaks: [f32; 2],
+    /// The last messages from every input, for the MIDI monitor.
+    monitor: MidiMonitor,
 }
 
 /// The studio's live input. Cheap to clone; every clone is the same input.
@@ -258,6 +265,7 @@ impl Live {
             input: None,
             pending_monitor: None,
             hook: None,
+            clock_port: None,
             click: ClickControl::default(),
             monitoring: false,
             project: Arc::new(Project::default()),
@@ -276,6 +284,7 @@ impl Live {
             heard: CaptureBuffer::default(),
             recordings_dir: cfg.recordings_dir,
             peaks: [0.0; 2],
+            monitor: MidiMonitor::new(),
         })));
         let _ = live.rescan();
         (live, rx)
@@ -306,6 +315,7 @@ impl Live {
             }
         }
         i.surface_focus.follow(project);
+        // The monitoring mode follows the armed tracks on the next `tick`.
         i.project = Arc::new(project.clone());
     }
 
@@ -318,8 +328,19 @@ impl Live {
             control.set_monitor(Some(InputMonitor::new(ring)));
         }
         control.set_monitor_gain(if i.monitoring { 1.0 } else { 0.0 });
+        control.clock.set_port(i.clock_port.as_deref());
         i.hook = Some(control);
         Box::new(hook)
+    }
+
+    /// Sends MIDI clock (and Start / Stop / Song Position) to the output port `port`, or stops
+    /// sending it (`None`).
+    pub fn set_clock_out(&self, port: Option<String>) {
+        let mut i = self.lock();
+        if let Some(h) = i.hook.as_ref() {
+            h.clock.set_port(port.as_deref());
+        }
+        i.clock_port = port;
     }
 
     /// Lists the ports again (devices plugged in or out), MIDI and audio.
@@ -389,13 +410,12 @@ impl Live {
             .cloned()
             .ok_or_else(|| IoError::NoSuchPort(port.into()))?;
         let id = info.id.clone();
+        let slot = i.monitor.port_index(&id);
         let conn = i.midi.connect(
             port,
             Box::new(move |_micros, bytes| {
                 if let Some(inner) = weak.upgrade() {
-                    if let Some(msg) = MidiMessage::parse(bytes) {
-                        Live(inner).on_midi(&id, msg);
-                    }
+                    Live(inner).on_midi_bytes(&id, slot, bytes);
                 }
             }),
         )?;
@@ -464,14 +484,15 @@ impl Live {
         Ok(())
     }
 
-    /// Hear the selected input live (through the engine's hook).
+    /// Hear the selected input live (through the engine's hook): monitoring `On` or `Off`.
     pub fn set_monitoring(&self, on: bool) {
-        let mut i = self.lock();
-        i.monitoring = on;
-        if let Some(h) = &i.hook {
-            h.set_monitor_gain(if on { 1.0 } else { 0.0 });
-        }
-        let _ = i.tx.send(LiveEvent::Status);
+        let mut s = self.settings();
+        s.monitor = if on {
+            MonitorMode::On
+        } else {
+            MonitorMode::Off
+        };
+        self.set_settings(s);
     }
 
     pub fn settings(&self) -> RecordSettings {
@@ -481,6 +502,10 @@ impl Live {
     pub fn set_settings(&self, settings: RecordSettings) {
         let mut i = self.lock();
         i.settings = settings;
+        // Off and On apply now; Auto (which reads the transport) on the next `tick`.
+        if settings.monitor != MonitorMode::Auto {
+            i.follow_monitoring();
+        }
         let _ = i.tx.send(LiveEvent::Status);
     }
 
@@ -586,24 +611,24 @@ impl Live {
         self.lock().release_all();
     }
 
-    /// Handles one incoming MIDI message, as a MIDI callback does.
+    /// Handles one incoming MIDI message, as a MIDI callback does (without the monitor).
     pub fn on_midi(&self, port: &str, msg: MidiMessage) {
+        self.lock().on_midi(port, msg);
+    }
+
+    /// What a port's callback does with its bytes: keeps them for the monitor (`slot` from
+    /// `MidiMonitor::port_index`) and acts on what parses, under one lock.
+    fn on_midi_bytes(&self, port: &str, slot: u16, bytes: &[u8]) {
         let mut i = self.lock();
-        let _ = i.tx.send(LiveEvent::Midi {
-            port: port.into(),
-            message: msg,
-        });
-        if i.surface(port, msg) {
-            return;
+        i.monitor.record(slot, bytes);
+        if let Some(msg) = MidiMessage::parse(bytes) {
+            i.on_midi(port, msg);
         }
-        match msg {
-            MidiMessage::NoteOn {
-                pitch, velocity, ..
-            } => i.note_on(pitch, velocity as f32 / 127.0, None),
-            MidiMessage::NoteOff { pitch, .. } => i.note_off(pitch),
-            MidiMessage::ControlChange { channel, cc, value } => i.control(channel, cc, value),
-            _ => {}
-        }
+    }
+
+    /// The MIDI monitor: messages from every connected input after sequence number `since`.
+    pub fn midi_monitor(&self, since: u64) -> MonitorPage {
+        self.lock().monitor.since(since)
     }
 
     /// Starts recording on every armed track: instrument tracks record MIDI, audio tracks the
@@ -656,7 +681,13 @@ impl Live {
                     .track(audio_tracks[0])
                     .map(|t| file_stem(&t.name))
                     .unwrap_or_default();
-                let path = i.recordings_dir.join(format!("{name}-{stamp}.wav"));
+                // Two recordings in one millisecond (two studios, tests) must not share a file.
+                static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let mut path = i.recordings_dir.join(format!("{name}-{stamp}.wav"));
+                if seq > 0 || path.exists() {
+                    path = i.recordings_dir.join(format!("{name}-{stamp}-{seq}.wav"));
+                }
                 let rec = AudioRecording::start(
                     &open.input,
                     audio_tracks[0],
@@ -672,6 +703,7 @@ impl Live {
         }
         i.recording = Some(Recording { start, midi, audio });
         i.click.set_recording(true);
+        i.follow_monitoring();
         let _ = i.tx.send(LiveEvent::Status);
         Ok(RecordStart {
             start,
@@ -680,9 +712,11 @@ impl Live {
         })
     }
 
-    /// Call every few milliseconds while recording: writes captured audio, notices loop wraps.
+    /// Call every few milliseconds: applies the monitoring mode (armed tracks, transport) and,
+    /// while recording, writes captured audio and notices loop wraps.
     pub fn tick(&self) -> Result<(), IoError> {
         let mut i = self.lock();
+        i.follow_monitoring();
         let now = i.clock.now();
         if let Some(open) = i.input.as_ref() {
             let p = open.input.take_peaks();
@@ -725,6 +759,7 @@ impl Live {
             });
         };
         i.click.set_recording(false);
+        i.follow_monitoring();
         let _ = i.tx.send(LiveEvent::Status);
         let now = i.clock.now();
         let end = if now.counting_in {
@@ -901,11 +936,51 @@ impl Live {
             record_start: i.recording.as_ref().map(|r| r.start),
             learn: i.learn.clone(),
             capture_notes: i.heard.phrase_len(i.clock.seconds()),
+            clock_out: i.clock_port.clone(),
         }
     }
 }
 
 impl Inner {
+    /// The transport position a live note was played at: now, less the MIDI latency
+    /// compensation (the player heard the music that much late).
+    fn played_at_beat(&self, pos: Beats) -> Beats {
+        let off = self.settings.midi_offset_seconds();
+        if off == 0.0 {
+            return pos;
+        }
+        let p = &self.project;
+        p.seconds_to_beats(p.beats_to_seconds(pos) - off)
+    }
+
+    /// Whether the selected input should be heard now, by the monitoring mode.
+    fn hears_input(&self) -> bool {
+        match self.settings.monitor {
+            MonitorMode::Off => false,
+            MonitorMode::On => true,
+            MonitorMode::Auto => {
+                let armed = self
+                    .project
+                    .tracks
+                    .iter()
+                    .any(|t| t.armed && t.kind == TrackKind::Audio);
+                armed && (self.recording.is_some() || !self.clock.now().playing)
+            }
+        }
+    }
+
+    /// Applies the monitoring mode to the hook; says so when what is heard changes.
+    fn follow_monitoring(&mut self) {
+        let on = self.hears_input();
+        if let Some(h) = &self.hook {
+            h.set_monitor_gain(if on { 1.0 } else { 0.0 });
+        }
+        if on != self.monitoring {
+            self.monitoring = on;
+            let _ = self.tx.send(LiveEvent::Status);
+        }
+    }
+
     fn lookup(&self) -> impl Fn(&str) -> Option<&'static studio_device::DeviceInfo> + '_ {
         |k| (self.devices)(k)
     }
@@ -1006,6 +1081,25 @@ impl Inner {
             .collect()
     }
 
+    fn on_midi(&mut self, port: &str, msg: MidiMessage) {
+        let _ = self.tx.send(LiveEvent::Midi {
+            port: port.into(),
+            message: msg,
+        });
+        // A control surface script may take the message (transport buttons, pads).
+        if self.surface(port, msg) {
+            return;
+        }
+        match msg {
+            MidiMessage::NoteOn {
+                pitch, velocity, ..
+            } => self.note_on(pitch, velocity as f32 / 127.0, None),
+            MidiMessage::NoteOff { pitch, .. } => self.note_off(pitch),
+            MidiMessage::ControlChange { channel, cc, value } => self.control(channel, cc, value),
+            _ => {}
+        }
+    }
+
     fn note_on(&mut self, pitch: u8, velocity: f32, track: Option<Id>) {
         let velocity = velocity.clamp(0.0, 1.0);
         let tracks = match track {
@@ -1020,10 +1114,11 @@ impl Inner {
         }
         self.held.push((pitch, tracks));
         let now = self.clock.now();
+        let played = self.played_at_beat(now.position_beats);
         match self.recording.as_mut() {
             Some(r) => {
                 if let Some(m) = r.midi.as_mut() {
-                    m.note_on(pitch, velocity, now.position_beats);
+                    m.note_on(pitch, velocity, played);
                 }
             }
             None => {
@@ -1050,10 +1145,11 @@ impl Inner {
                 self.notes.note_off(t, pitch);
             }
             let now = self.clock.now();
+            let played = self.played_at_beat(now.position_beats);
             match self.recording.as_mut() {
                 Some(r) => {
                     if let Some(m) = r.midi.as_mut() {
-                        m.note_off(pitch, now.position_beats);
+                        m.note_off(pitch, played);
                     }
                 }
                 None => {

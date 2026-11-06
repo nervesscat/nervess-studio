@@ -15,10 +15,12 @@ mod doctor;
 mod flac;
 mod image;
 mod info;
+mod interchange;
 mod log;
 mod ls;
 mod play;
 mod qc;
+mod recordings;
 mod render;
 mod replay;
 mod run;
@@ -108,6 +110,19 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
+    /// The WAV files in a recordings folder and which of the projects use them (as a clip or a
+    /// take); `--prune` deletes the ones none of the given projects uses.
+    Recordings {
+        /// The recordings folder (the studio's data dir has one: `recordings/`).
+        dir: PathBuf,
+        /// Every project that may use them: a file only these projects ignore is "unused".
+        #[arg(required = true)]
+        projects: Vec<PathBuf>,
+        #[arg(long)]
+        prune: bool,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
     /// Summarise a project: tempo, length, tracks with their devices and clips.
     Info {
         project: PathBuf,
@@ -147,6 +162,9 @@ enum Cmd {
         query: Option<String>,
         #[arg(long)]
         role: Option<String>,
+        /// Only presets with this tag, e.g. bass, pad, 80s (repeatable: all must match).
+        #[arg(long = "tag")]
+        tags: Vec<String>,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -181,7 +199,8 @@ enum Cmd {
         #[arg(long)]
         envelope: bool,
     },
-    /// Convert an audio file between WAV and FLAC, bit depths and sample rates.
+    /// Convert an audio file between WAV and FLAC, bit depths and sample rates, or a project
+    /// between .nervess and .dawproject (Bitwig, Studio One, Cubase), or to .mid.
     Convert {
         input: PathBuf,
         /// The output file; its extension (.wav or .flac) sets the format.
@@ -377,6 +396,22 @@ enum Cmd {
         no_audio: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
+    },
+    /// Print how to register `nervess mcp` with an MCP client (this binary's full path).
+    McpConfig {
+        /// json: an `mcpServers` entry for a client's config file; claude: a `claude mcp add`
+        /// command line.
+        #[arg(long, value_parser = ["json", "claude"], default_value = "json")]
+        r#for: String,
+        /// The server's name in the client.
+        #[arg(long, default_value = "nervess-studio")]
+        name: String,
+        /// Pass `--no-audio` to the server.
+        #[arg(long)]
+        no_audio: bool,
+        /// Pass `--data <dir>` to the server.
+        #[arg(long)]
+        data: Option<PathBuf>,
     },
     /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
     Mcp {
@@ -727,6 +762,30 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 }
             }
         }
+        Cmd::Recordings {
+            dir,
+            projects,
+            prune,
+            format,
+        } => {
+            let mut used = Vec::new();
+            for path in &projects {
+                let p = open(path)?;
+                let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                used.push((
+                    path.display().to_string(),
+                    recordings::used_sources(&p, &base),
+                ));
+            }
+            let rows = recordings::scan(&dir, &used)?;
+            if prune {
+                recordings::prune(&rows)?;
+            }
+            match format {
+                OutFormat::Json => print_json(&json!({ "files": rows, "pruned": prune })),
+                OutFormat::Md => out(&recordings::markdown(&rows, prune)),
+            }
+        }
         Cmd::Info { project, format } => {
             let p = open(&project)?;
             let v = info_json(&p);
@@ -784,12 +843,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
         Cmd::Presets {
             query,
             role,
+            tags,
             format,
         } => {
             let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
             match format {
-                OutFormat::Json => print_json(&devices::presets_json(&infos)),
-                OutFormat::Md => out(&devices::presets_markdown(&infos)),
+                OutFormat::Json => print_json(&devices::presets_json(&infos, &tags)),
+                OutFormat::Md => out(&devices::presets_markdown(&infos, &tags)),
             }
         }
         Cmd::Analyze {
@@ -986,6 +1046,10 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             mono,
             force,
         } => {
+            if interchange::handles(&input, &output) {
+                print_json(&interchange::convert(&input, &output, force)?);
+                return Ok(0);
+            }
             if output.exists() && !force {
                 bail!("{} exists (--force to replace it)", output.display());
             }
@@ -1280,6 +1344,43 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => print_json(&r),
                 OutFormat::Md => print!("{}", doctor::markdown(&r)),
+            }
+        }
+        Cmd::McpConfig {
+            r#for,
+            name,
+            no_audio,
+            data,
+        } => {
+            let exe = std::env::current_exe()
+                .ok()
+                .and_then(|p| std::fs::canonicalize(p).ok())
+                .map_or_else(|| "nervess".to_string(), |p| p.display().to_string());
+            let mut args = vec!["mcp".to_string()];
+            if no_audio {
+                args.push("--no-audio".into());
+            }
+            if let Some(d) = data {
+                args.push("--data".into());
+                args.push(std::path::absolute(&d).unwrap_or(d).display().to_string());
+            }
+            if r#for == "claude" {
+                let quote = |s: &str| {
+                    if s.contains([' ', '"', '\'']) {
+                        format!("'{}'", s.replace('\'', "'\\''"))
+                    } else {
+                        s.to_string()
+                    }
+                };
+                let rest: Vec<String> = args.iter().map(|a| quote(a)).collect();
+                println!(
+                    "claude mcp add {} -- {} {}",
+                    quote(&name),
+                    quote(&exe),
+                    rest.join(" ")
+                );
+            } else {
+                print_json(&json!({ "mcpServers": { name: { "command": exe, "args": args } } }));
             }
         }
         Cmd::Mcp {

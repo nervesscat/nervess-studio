@@ -13,6 +13,7 @@ mod api;
 mod args;
 mod audio;
 mod close;
+mod drop;
 mod menu;
 #[cfg(target_os = "linux")]
 mod mpris;
@@ -64,14 +65,16 @@ fn main() {
                 .inner_size(1600.0, 960.0)
                 .min_inner_size(1024.0, 640.0)
                 .maximized(true)
-                .disable_drag_drop_handler()
                 .build()?;
             exit_on_signal(&handle);
             tauri::async_runtime::spawn(boot(handle, project));
             Ok(())
         })
         .on_menu_event(menu::on_event)
-        .on_window_event(close::on_window_event)
+        .on_window_event(|window, event| {
+            close::on_window_event(window, event);
+            drop::on_window_event(window, event);
+        })
         .build(tauri::generate_context!())
         .expect("failed to build the nervess studio app")
         .run(|app, event| match event {

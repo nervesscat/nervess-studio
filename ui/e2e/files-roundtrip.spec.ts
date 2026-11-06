@@ -61,6 +61,9 @@ test("save, new and open bring back the whole project", async ({ studio: page, r
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   p = await expectProject(request, (p) => p.file?.dirty === false && !!p.file.path, "saved");
   const path = p.file!.path!;
+  // An "Untitled" project takes the name it is saved under; nothing else changes.
+  expect(p.name).toBe(name);
+  before.name = name;
 
   // New, then Ctrl+O and the recent entry.
   await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();

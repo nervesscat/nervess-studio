@@ -12,6 +12,7 @@
 
 pub mod audio;
 pub mod capture;
+pub mod clock_out;
 pub mod controllers;
 pub mod fake;
 #[cfg(feature = "hardware")]
@@ -23,8 +24,11 @@ pub mod live;
 pub mod mackie;
 pub mod metronome;
 pub mod midi;
+pub mod midi_out;
+pub mod monitor;
 pub mod quantize;
 pub mod recorder;
+pub mod sync;
 
 #[cfg(test)]
 mod controller_tests;
@@ -37,8 +41,10 @@ pub use live::{
     LiveConfig, LiveEvent, NoNotes, NoteSink, RecordStart, RecordState, Recorded,
 };
 pub use midi::{MidiInputs, MidiMessage, MidiPortInfo};
+pub use midi_out::{MidiOutputs, OutputPump};
+pub use monitor::{Decoded, MidiMonitor, MonitorPage, MonitoredMessage};
 pub use quantize::Quantize;
-pub use recorder::RecordSettings;
+pub use recorder::{MonitorMode, RecordSettings, MAX_OFFSET_MS};
 
 use std::fmt;
 
@@ -74,5 +80,17 @@ pub fn system_ports() -> (Box<dyn MidiInputs>, Box<dyn AudioInputs>, bool) {
     #[cfg(not(feature = "hardware"))]
     {
         (Box::new(midi::NoMidi), Box::new(audio::NoAudio), false)
+    }
+}
+
+/// The MIDI outputs this build has: midir with the `hardware` feature, none without.
+pub fn system_outputs() -> Box<dyn MidiOutputs> {
+    #[cfg(feature = "hardware")]
+    {
+        Box::new(hardware::MidirOutputs)
+    }
+    #[cfg(not(feature = "hardware"))]
+    {
+        Box::new(midi_out::NoMidiOut)
     }
 }

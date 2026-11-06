@@ -19,7 +19,7 @@ failure exits with 1.
 | `nervess stems stems/ -o song.nervess [--tempo 120] [--name N]` | A folder of stems (WAV or FLAC) into a new project: one audio track per file, numbering dropped from the names, FLAC decoded to WAV next to the project. |
 | `nervess devices [query] [--role instrument\|effect] [--params \| --kinds]` | The device catalogue, from the devices' own `DeviceInfo`. |
 | `nervess ls [folder] [--uses fx.hall] [--depth 4]` | The projects under a folder: name, tempo, length, tracks and devices used, filtered by a device kind or namespace; unreadable files listed. |
-| `nervess presets [query] [--role ...]` | Factory presets with their full parameter values. |
+| `nervess presets [query] [--role ...] [--tag bass]` | Factory presets with their full parameter values; `--tag` (repeatable) finds them by what they are, across devices. |
 | `nervess midi in.mid [-o song.nervess] [--into existing.nervess] [--instrument synth.fm4] [--drums synth.drums] [--at B]` | A standard MIDI file to a project. |
 | `nervess export-midi song.nervess [-o song.mid] [--track Bass] [--split]` | The project's MIDI clips to a standard MIDI file: all of them, chosen tracks, or one file per track. |
 | `nervess validate a.nervess b.nervess [--strict]` | Device kinds, parameter ranges, ids, references (clips, sends, groups, sidechains), notes, audio files. Exits 1 on errors (or warnings, with `--strict`). |
@@ -32,6 +32,7 @@ failure exits with 1.
 | `nervess completions bash|zsh|fish|powershell`, `nervess man [dir]` | Shell completions on stdout; man pages (`nervess.1` and one per subcommand). |
 | `nervess serve [--port 7340] [--project song.nervess] [--data dir] [--ui dir] [--no-audio]` | The studio server (HTTP API, live updates, MCP over HTTP), the same as `nervess-studio`. |
 | `nervess doctor [--no-audio] [--format json]` | What this install sees: version, data folder and action log, audio output, plugin folders, the UI build, devices and MCP tools, with problems listed. |
+| `nervess mcp-config [--for json|claude] [--name N] [--no-audio] [--data dir]` | How to register `nervess mcp` with an MCP client: an `mcpServers` entry, or a `claude mcp add` line, with this binary's full path. |
 | `nervess mcp [--data dir] [--project file] [--no-audio]` | The MCP server on stdin/stdout, the same as `nervess-studio --stdio`. |
 
 Example: a script an agent can write without knowing ids in advance.

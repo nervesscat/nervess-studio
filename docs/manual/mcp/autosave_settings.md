@@ -4,12 +4,13 @@
 
 [MCP reference](README.md)
 
-How often the studio autosaves the open project while it has unsaved changes: `interval_secs` (at most this long between autosaves, 1-3600), `idle_secs` (this long after the last edit; 0 for interval only) and `enabled`. Pass any of them to change them (kept for later sessions); returns the settings in effect.
+How often the studio autosaves the open project while it has unsaved changes: `interval_secs` (at most this long between autosaves, 1-3600), `idle_secs` (this long after the last edit; 0 for interval only) and `enabled`; plus `backups_keep`, how many previous versions each save keeps next to the project (0-100, 0: none). Pass any of them to change them (kept for later sessions); returns the settings in effect.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `backups_keep` | integer ≥ 0 ≤ 100 |  |  |
 | `enabled` | boolean |  |  |
 | `idle_secs` | integer ≥ 0 ≤ 3600 |  |  |
 | `interval_secs` | integer ≥ 1 ≤ 3600 |  |  |
@@ -19,6 +20,11 @@ How often the studio autosaves the open project while it has unsaved changes: `i
 ```json
 {
   "properties": {
+    "backups_keep": {
+      "maximum": 100,
+      "minimum": 0,
+      "type": "integer"
+    },
     "enabled": {
       "type": "boolean"
     },

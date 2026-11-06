@@ -2,7 +2,7 @@
 .auto-strip { flex: none; border-top: 1px solid var(--line-2); background: var(--panel); }
 .auto-strip-head { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 6px; font-size: var(--fs-tiny); color: var(--muted); }
 .auto-strip-head .w-select { max-width: 260px; height: 18px; }
-.auto-fold { height: 18px; padding: 0 4px; border: 0; background: none; color: var(--muted); font: 600 10px var(--font); text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
+.auto-fold { height: 18px; padding: 0 4px; border: 0; background: none; color: var(--muted); font: 600 var(--fs-tiny) var(--font); text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
 .auto-fold:hover, .auto-fold:focus-visible { color: var(--text); }
 .auto-scope { color: var(--text-bright); font-weight: 600; }
 .auto-hint { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-left: auto; }
@@ -22,5 +22,5 @@
 .auto-lane.is-off .auto-line { stroke: var(--dim); }
 .auto-point { fill: var(--panel); stroke: var(--accent-2); stroke-width: 1.5; cursor: move; outline: none; }
 .auto-point:hover, .auto-point:focus-visible, .auto-point.is-drag { fill: var(--accent-2); }
-.auto-readout { font: 9px var(--mono); fill: var(--text-bright); pointer-events: none; }
+.auto-readout { font: var(--fs-micro) var(--mono); fill: var(--text-bright); pointer-events: none; }
 .auto-playhead { stroke: var(--accent); stroke-width: 1; pointer-events: none; }

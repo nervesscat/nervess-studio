@@ -44,7 +44,7 @@ export function fmLayout(params: readonly ParamInfo[]): FmLayout | null {
   return { algorithm, feedback, ops: [...ops.values()].sort((a, b) => a.op - b.op), globals };
 }
 
-export type FaceKind = "fm" | "panel" | "drums" | "pads";
+export type FaceKind = "fm" | "panel" | "drums" | "pads" | "zones";
 
 /** Optional hints a device kind can carry: which face, and a panel's look. */
 export interface FaceHint {
@@ -71,6 +71,9 @@ export const FACE_HINTS: Record<string, FaceHint> = {
   "synth.gameboy": { face: "panel", theme: "chip" },
   "synth.sid": { face: "panel", theme: "chip" },
   "synth.amiga": { face: "panel", theme: "chip" },
+  // Zone maps: keys across, velocity up (their zones are data entries, not params).
+  "synth.sampler": { face: "zones" },
+  "synth.multisampler": { face: "zones" },
   "synth.drums": {
     face: "drums",
     pads: {
@@ -92,6 +95,7 @@ export function faceFor(
 ): { face: FaceKind; theme?: FaceHint["theme"]; pads?: FaceHint["pads"] } | null {
   const hint = hints[info.kind];
   if (hint?.face === "none") return null;
+  if (hint?.face === "zones") return { face: "zones" };
   if (hint?.face === "pads") return samplerPads(info.params, hint.pads).length > 0 ? { face: "pads", pads: hint.pads } : null;
   if (hint?.face === "drums") return drumLayout(info.params, hint.pads).pads.some((p) => p.note !== null) ? { face: "drums", pads: hint.pads } : null;
   if (hint?.face === "fm" || (!hint?.face && fmLayout(info.params))) return fmLayout(info.params) ? { face: "fm" } : null;

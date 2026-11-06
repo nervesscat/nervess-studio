@@ -1,0 +1,749 @@
+//! Four-operator FM synth in the spirit of the Yamaha DX100/TX81Z and the YM2612 (Mega Drive):
+//! the eight classic 4-op algorithms, per-operator ratio, detune, output level, ADSR and
+//! velocity sensitivity, feedback on operator 4, vibrato and envelope rate scaling.
+//!
+//! Operator 4 is the top of every stack (it carries the feedback); operator 1 is always a
+//! carrier. Output levels follow the DX curve (about 0.75 dB per 1/99th), so a modulator at
+//! 0.6-0.75 gives the gentle bark of an e-piano and 0.9+ the clang of a bell.
+
+use studio_device::{
+    db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
+};
+use studio_dsp::fm_op::{level_to_gain, MAX_INDEX};
+use studio_dsp::{Adsr, FmOp, Lfo, LfoShape};
+
+macro_rules! fm4_params {
+    ($(($op:literal, $group:literal, $level:expr)),* ; $($global:expr),* $(,)?) => {
+        &[
+            $(
+                ParamInfo::new(concat!($op, "_ratio"), "Ratio", 0.5, 16.0, 1.0, Unit::Ratio)
+                    .group($group),
+                ParamInfo::new(concat!($op, "_detune"), "Detune", -50.0, 50.0, 0.0, Unit::Cents)
+                    .group($group),
+                ParamInfo::new(concat!($op, "_level"), "Level", 0.0, 1.0, $level, Unit::Normal)
+                    .group($group),
+                ParamInfo::new(concat!($op, "_attack"), "Attack", 0.0, 10.0, 0.002, Unit::Seconds)
+                    .group($group),
+                ParamInfo::new(concat!($op, "_decay"), "Decay", 0.0, 20.0, 1.0, Unit::Seconds)
+                    .group($group),
+                ParamInfo::new(concat!($op, "_sustain"), "Sustain", 0.0, 1.0, 0.6, Unit::Normal)
+                    .group($group),
+                ParamInfo::new(concat!($op, "_release"), "Release", 0.0, 20.0, 0.3, Unit::Seconds)
+                    .group($group),
+                ParamInfo::new(concat!($op, "_vel"), "Velocity", 0.0, 1.0, 0.3, Unit::Normal)
+                    .group($group),
+            )*
+            $($global),*
+        ]
+    };
+}
+
+const ALGO_NAMES: &[&str] = &[
+    "1: 4>3>2>1",
+    "2: (4+3)>2>1",
+    "3: (4 + 3>2)>1",
+    "4: (4>3 + 2)>1",
+    "5: 4>3 + 2>1",
+    "6: 4>(3, 2, 1)",
+    "7: 4>3 + 2 + 1",
+    "8: 4 + 3 + 2 + 1",
+];
+
+pub static INFO: DeviceInfo = DeviceInfo {
+    kind: "synth.fm4",
+    name: "FM4",
+    role: DeviceRole::Instrument,
+    category: "FM",
+    description: "4-operator FM in the DX100/TX81Z/Mega Drive mould: 8 algorithms, feedback, \
+                  per-op ratio/level/ADSR. E-pianos, slap basses, bells, brass, 80s leads.",
+    params: fm4_params!(
+        ("op1", "Op 1", 1.0),
+        ("op2", "Op 2", 0.7),
+        ("op3", "Op 3", 0.0),
+        ("op4", "Op 4", 0.0);
+        ParamInfo::choice("algorithm", "Algorithm", ALGO_NAMES, 0).group("Global"),
+        ParamInfo::new("feedback", "Feedback", 0.0, 1.0, 0.0, Unit::Normal).group("Global"),
+        ParamInfo::new("rate_scale", "Rate Scaling", 0.0, 1.0, 0.3, Unit::Normal).group("Global"),
+        ParamInfo::new("transpose", "Transpose", -24.0, 24.0, 0.0, Unit::Semitones)
+            .group("Global"),
+        ParamInfo::new("vib_rate", "Vibrato Rate", 0.1, 12.0, 5.5, Unit::Hz).group("Global"),
+        ParamInfo::new("vib_depth", "Vibrato Depth", 0.0, 1.0, 0.0, Unit::Normal)
+            .group("Global"),
+        ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+    ),
+};
+
+/// One algorithm: for each operator (index 0 = op 1), a bit mask of the operators that
+/// modulate it (bit j = op j+1), and the mask of carriers. Every modulator has a higher number
+/// than what it modulates, so running op 4 down to op 1 resolves each sample in one pass.
+#[derive(Debug, Clone, Copy)]
+struct Algo {
+    mods: [u8; 4],
+    carriers: u8,
+}
+
+const ALGOS: [Algo; 8] = [
+    Algo {
+        mods: [0b0010, 0b0100, 0b1000, 0],
+        carriers: 0b0001,
+    },
+    Algo {
+        mods: [0b0010, 0b1100, 0, 0],
+        carriers: 0b0001,
+    },
+    Algo {
+        mods: [0b1010, 0b0100, 0, 0],
+        carriers: 0b0001,
+    },
+    Algo {
+        mods: [0b0110, 0, 0b1000, 0],
+        carriers: 0b0001,
+    },
+    Algo {
+        mods: [0b0010, 0, 0b1000, 0],
+        carriers: 0b0101,
+    },
+    Algo {
+        mods: [0b1000, 0b1000, 0b1000, 0],
+        carriers: 0b0111,
+    },
+    Algo {
+        mods: [0, 0, 0b1000, 0],
+        carriers: 0b0111,
+    },
+    Algo {
+        mods: [0, 0, 0, 0],
+        carriers: 0b1111,
+    },
+];
+
+const VOICES: usize = 12;
+const CONTROL: usize = 16;
+/// One carrier at full level peaks at this.
+const OUT: f32 = 0.3;
+
+#[derive(Debug, Clone, Copy)]
+struct OpParams {
+    ratio: f32,
+    detune: f32,
+    /// Ratio times the detune factor.
+    factor: f32,
+    gain: f32,
+    adsr: [f32; 4],
+    vel: f32,
+}
+
+impl Default for OpParams {
+    fn default() -> Self {
+        Self {
+            ratio: 1.0,
+            detune: 0.0,
+            factor: 1.0,
+            gain: 0.0,
+            adsr: [0.002, 1.0, 0.6, 0.3],
+            vel: 0.3,
+        }
+    }
+}
+
+struct Voice {
+    pitch: u8,
+    velocity: f32,
+    age: u64,
+    held: bool,
+    /// Envelope time multiplier from rate scaling, fixed at note-on.
+    time_scale: f32,
+    ops: [FmOp; 4],
+    envs: [Adsr; 4],
+}
+
+pub struct Fm4 {
+    sr: f32,
+    voices: Vec<Voice>,
+    clock: u64,
+    ops: [OpParams; 4],
+    algo: usize,
+    feedback: f32,
+    rate_scale: f32,
+    transpose: f32,
+    vib_depth: f32,
+    vib: Lfo,
+    gain: f32,
+}
+
+impl Fm4 {
+    pub fn new(sample_rate: f32) -> Self {
+        let voices = (0..VOICES)
+            .map(|_| Voice {
+                pitch: 0,
+                velocity: 0.0,
+                age: 0,
+                held: false,
+                time_scale: 1.0,
+                ops: Default::default(),
+                envs: Default::default(),
+            })
+            .collect();
+        let mut s = Self {
+            sr: sample_rate,
+            voices,
+            clock: 0,
+            ops: [OpParams::default(); 4],
+            algo: 0,
+            feedback: 0.0,
+            rate_scale: 0.3,
+            transpose: 0.0,
+            vib_depth: 0.0,
+            vib: Lfo::new(LfoShape::Sine),
+            gain: 1.0,
+        };
+        for p in INFO.params {
+            s.set_param(p.id, p.default);
+        }
+        s
+    }
+
+    fn set_env(&mut self, op: usize, voice: usize) {
+        let [a, d, s, r] = self.ops[op].adsr;
+        let v = &mut self.voices[voice];
+        let k = v.time_scale;
+        v.envs[op].set(a * k, d * k, s, r * k, self.sr);
+    }
+
+    fn voice_active(&self, v: &Voice) -> bool {
+        let carriers = ALGOS[self.algo].carriers;
+        (0..4).any(|k| carriers & (1 << k) != 0 && v.envs[k].is_active())
+    }
+}
+
+impl Instrument for Fm4 {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        if let Some((op, field)) = id
+            .strip_prefix("op")
+            .and_then(|rest| rest.split_once('_'))
+            .and_then(|(n, field)| Some((n.parse::<usize>().ok()?.checked_sub(1)?, field)))
+        {
+            if op >= 4 {
+                return;
+            }
+            let p = &mut self.ops[op];
+            let mut env = false;
+            match field {
+                "ratio" => p.ratio = value,
+                "detune" => p.detune = value,
+                "level" => p.gain = level_to_gain(value * 99.0),
+                "attack" => (p.adsr[0], env) = (value, true),
+                "decay" => (p.adsr[1], env) = (value, true),
+                "sustain" => (p.adsr[2], env) = (value, true),
+                "release" => (p.adsr[3], env) = (value, true),
+                "vel" => p.vel = value,
+                _ => return,
+            }
+            p.factor = p.ratio * (p.detune / 1200.0).exp2();
+            if env {
+                for v in 0..VOICES {
+                    self.set_env(op, v);
+                }
+            }
+            return;
+        }
+        match id {
+            "algorithm" => self.algo = (value.round() as usize).min(ALGOS.len() - 1),
+            "feedback" => self.feedback = value * std::f32::consts::PI,
+            "rate_scale" => self.rate_scale = value,
+            "transpose" => self.transpose = value.round(),
+            "vib_rate" => self.vib.set_rate(value * CONTROL as f32, self.sr),
+            "vib_depth" => self.vib_depth = value,
+            "gain" => self.gain = db_to_gain(value),
+            _ => {}
+        }
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        let i = self
+            .voices
+            .iter()
+            .position(|v| v.pitch == pitch && self.voice_active(v))
+            .or_else(|| self.voices.iter().position(|v| !self.voice_active(v)))
+            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        let restart = !self.voice_active(&self.voices[i]);
+        let time_scale = (-self.rate_scale * (pitch as f32 - 60.0) / 24.0).exp2();
+        {
+            let v = &mut self.voices[i];
+            v.pitch = pitch;
+            v.velocity = velocity.clamp(0.0, 1.0);
+            v.age = self.clock;
+            v.held = true;
+            v.time_scale = time_scale;
+        }
+        for op in 0..4 {
+            self.set_env(op, i);
+        }
+        let v = &mut self.voices[i];
+        for k in 0..4 {
+            // Key sync for a fresh voice so attacks are consistent; a retriggered voice keeps
+            // running to avoid clicks.
+            if restart {
+                v.ops[k].reset();
+            }
+            v.envs[k].gate_on();
+        }
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.pitch == pitch && v.held)
+        {
+            v.held = false;
+            for e in &mut v.envs {
+                e.gate_off();
+            }
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        for v in &mut self.voices {
+            v.held = false;
+            for e in &mut v.envs {
+                e.gate_off();
+            }
+        }
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        let algo = ALGOS[self.algo];
+        let carrier_count = algo.carriers.count_ones() as f32;
+        let carrier_scale = OUT / carrier_count.sqrt();
+        let mut start = 0;
+        while start < n {
+            let len = (n - start).min(CONTROL);
+            let vib = self.vib.next() * self.vib_depth;
+            let mut buf = [0.0f32; CONTROL];
+            for v in self.voices.iter_mut() {
+                if !(0..4).any(|k| algo.carriers & (1 << k) != 0 && v.envs[k].is_active()) {
+                    continue;
+                }
+                let base = midi_to_hz(v.pitch as f32 + self.transpose + vib);
+                let mut gains = [0.0f32; 4];
+                for k in 0..4 {
+                    let p = &self.ops[k];
+                    v.ops[k].set_freq(base * p.factor, self.sr);
+                    let vel = 1.0 - p.vel * (1.0 - v.velocity);
+                    let scale = if algo.carriers & (1 << k) != 0 {
+                        carrier_scale
+                    } else {
+                        MAX_INDEX
+                    };
+                    gains[k] = p.gain * vel * scale;
+                }
+                v.ops[3].feedback = self.feedback;
+                for out in buf.iter_mut().take(len) {
+                    let mut o = [0.0f32; 4];
+                    let mut sum = 0.0;
+                    for k in (0..4).rev() {
+                        let mask = algo.mods[k];
+                        let mut pm = 0.0;
+                        for (j, &oj) in o.iter().enumerate() {
+                            if mask & (1 << j) != 0 {
+                                pm += oj;
+                            }
+                        }
+                        let e = v.envs[k].next();
+                        o[k] = v.ops[k].next(pm, e * gains[k]);
+                        if algo.carriers & (1 << k) != 0 {
+                            sum += o[k];
+                        }
+                    }
+                    *out += sum;
+                }
+            }
+            for (i, &x) in buf.iter().take(len).enumerate() {
+                left[start + i] += x * self.gain;
+                right[start + i] += x * self.gain;
+            }
+            start += len;
+        }
+    }
+}
+
+static PRESETS: &[Preset] = &[
+    Preset {
+        name: "Tine Piano",
+        tags: &["keys", "epiano", "80s", "dx", "soft"],
+        params: &[
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_decay", 3.5),
+            ("op1_sustain", 0.0),
+            ("op1_release", 0.5),
+            ("op1_vel", 0.3),
+            ("op2_level", 0.72),
+            ("op2_decay", 2.0),
+            ("op2_sustain", 0.0),
+            ("op2_release", 0.5),
+            ("op2_vel", 0.8),
+            ("op3_level", 0.75),
+            ("op3_detune", 3.0),
+            ("op3_decay", 1.2),
+            ("op3_sustain", 0.0),
+            ("op3_release", 0.3),
+            ("op3_vel", 0.4),
+            ("op4_ratio", 14.0),
+            ("op4_level", 0.62),
+            ("op4_decay", 0.25),
+            ("op4_sustain", 0.0),
+            ("op4_release", 0.2),
+            ("op4_vel", 0.9),
+            ("rate_scale", 0.5),
+        ],
+    },
+    Preset {
+        name: "Slap Bass",
+        tags: &["bass", "slap", "80s", "funk", "bright"],
+        params: &[
+            ("algorithm", 0.0),
+            ("op1_level", 1.0),
+            ("op1_decay", 1.2),
+            ("op1_sustain", 0.3),
+            ("op1_release", 0.1),
+            ("op2_level", 0.78),
+            ("op2_decay", 0.4),
+            ("op2_sustain", 0.2),
+            ("op2_release", 0.1),
+            ("op2_vel", 0.7),
+            ("op3_ratio", 3.0),
+            ("op3_level", 0.65),
+            ("op3_decay", 0.15),
+            ("op3_sustain", 0.0),
+            ("op3_vel", 0.8),
+            ("op4_level", 0.6),
+            ("op4_decay", 0.2),
+            ("op4_sustain", 0.0),
+            ("feedback", 0.4),
+        ],
+    },
+    Preset {
+        name: "Tubular Bells",
+        tags: &["bell", "chime", "bright", "long"],
+        params: &[
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_decay", 6.0),
+            ("op1_sustain", 0.0),
+            ("op1_release", 3.0),
+            ("op2_ratio", 3.5),
+            ("op2_level", 0.78),
+            ("op2_decay", 4.0),
+            ("op2_sustain", 0.0),
+            ("op2_release", 3.0),
+            ("op3_ratio", 2.0),
+            ("op3_detune", 4.0),
+            ("op3_level", 0.75),
+            ("op3_decay", 5.0),
+            ("op3_sustain", 0.0),
+            ("op3_release", 3.0),
+            ("op4_ratio", 7.0),
+            ("op4_level", 0.7),
+            ("op4_decay", 3.0),
+            ("op4_sustain", 0.0),
+            ("op4_release", 3.0),
+            ("rate_scale", 0.4),
+        ],
+    },
+    Preset {
+        name: "Marimba",
+        tags: &["mallet", "percussive", "wood", "pluck"],
+        params: &[
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_decay", 0.6),
+            ("op1_sustain", 0.0),
+            ("op1_release", 0.3),
+            ("op2_ratio", 4.0),
+            ("op2_level", 0.75),
+            ("op2_decay", 0.08),
+            ("op2_sustain", 0.0),
+            ("op2_vel", 0.7),
+            ("op3_ratio", 4.0),
+            ("op3_level", 0.6),
+            ("op3_decay", 0.12),
+            ("op3_sustain", 0.0),
+            ("op3_release", 0.1),
+            ("rate_scale", 0.6),
+        ],
+    },
+    Preset {
+        name: "FM Brass",
+        tags: &["brass", "80s", "stab", "bright"],
+        params: &[
+            ("algorithm", 0.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 0.05),
+            ("op1_decay", 0.8),
+            ("op1_sustain", 0.8),
+            ("op1_release", 0.2),
+            ("op2_level", 0.82),
+            ("op2_attack", 0.08),
+            ("op2_decay", 0.6),
+            ("op2_sustain", 0.7),
+            ("op2_release", 0.2),
+            ("op2_vel", 0.5),
+            ("op3_level", 0.5),
+            ("op3_sustain", 0.8),
+            ("op4_level", 0.5),
+            ("op4_sustain", 0.8),
+            ("feedback", 0.5),
+        ],
+    },
+    Preset {
+        name: "Drawbar Organ",
+        tags: &["organ", "keys", "sustained"],
+        params: &[
+            ("algorithm", 7.0),
+            ("op1_ratio", 0.5),
+            ("op1_level", 0.85),
+            ("op2_ratio", 1.0),
+            ("op2_level", 1.0),
+            ("op3_ratio", 2.0),
+            ("op3_level", 0.85),
+            ("op4_ratio", 3.0),
+            ("op4_level", 0.75),
+            ("feedback", 0.15),
+            ("op1_attack", 0.005),
+            ("op2_attack", 0.005),
+            ("op3_attack", 0.005),
+            ("op4_attack", 0.005),
+            ("op1_sustain", 1.0),
+            ("op2_sustain", 1.0),
+            ("op3_sustain", 1.0),
+            ("op4_sustain", 1.0),
+            ("op1_release", 0.05),
+            ("op2_release", 0.05),
+            ("op3_release", 0.05),
+            ("op4_release", 0.05),
+            ("op1_vel", 0.0),
+            ("op2_vel", 0.0),
+            ("op3_vel", 0.0),
+            ("op4_vel", 0.0),
+        ],
+    },
+    Preset {
+        name: "Funky Clav",
+        tags: &["keys", "clav", "funk", "percussive"],
+        params: &[
+            ("algorithm", 3.0),
+            ("op1_level", 1.0),
+            ("op1_decay", 0.6),
+            ("op1_sustain", 0.0),
+            ("op1_release", 0.05),
+            ("op2_ratio", 3.0),
+            ("op2_level", 0.78),
+            ("op2_decay", 0.3),
+            ("op2_sustain", 0.0),
+            ("op2_vel", 0.7),
+            ("op3_level", 0.8),
+            ("op3_decay", 0.4),
+            ("op3_sustain", 0.1),
+            ("op4_level", 0.7),
+            ("op4_decay", 0.2),
+            ("op4_sustain", 0.0),
+            ("feedback", 0.6),
+        ],
+    },
+    Preset {
+        name: "Digital Pluck",
+        tags: &["pluck", "80s", "bright", "short"],
+        params: &[
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_decay", 0.5),
+            ("op1_sustain", 0.0),
+            ("op1_release", 0.3),
+            ("op2_ratio", 2.0),
+            ("op2_level", 0.75),
+            ("op2_decay", 0.15),
+            ("op2_sustain", 0.0),
+            ("op3_ratio", 2.0),
+            ("op3_level", 0.7),
+            ("op3_decay", 0.3),
+            ("op3_sustain", 0.0),
+            ("op3_release", 0.2),
+            ("op4_ratio", 6.0),
+            ("op4_level", 0.5),
+            ("op4_decay", 0.05),
+            ("op4_sustain", 0.0),
+        ],
+    },
+    Preset {
+        name: "80s Lead",
+        tags: &["lead", "80s", "bright", "vibrato"],
+        params: &[
+            ("algorithm", 0.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 0.01),
+            ("op1_sustain", 0.9),
+            ("op1_release", 0.2),
+            ("op2_level", 0.8),
+            ("op2_sustain", 0.8),
+            ("op3_ratio", 2.0),
+            ("op3_level", 0.6),
+            ("op3_sustain", 0.8),
+            ("op4_level", 0.6),
+            ("op4_sustain", 0.8),
+            ("feedback", 0.6),
+            ("vib_depth", 0.25),
+            ("vib_rate", 5.5),
+        ],
+    },
+    Preset {
+        name: "Glass Pad",
+        tags: &["pad", "glassy", "bell", "airy"],
+        params: &[
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 0.8),
+            ("op1_decay", 3.0),
+            ("op1_sustain", 0.7),
+            ("op1_release", 2.0),
+            ("op2_ratio", 3.0),
+            ("op2_level", 0.6),
+            ("op2_attack", 1.2),
+            ("op2_sustain", 0.6),
+            ("op2_release", 2.0),
+            ("op3_ratio", 2.0),
+            ("op3_detune", 7.0),
+            ("op3_level", 0.85),
+            ("op3_attack", 1.0),
+            ("op3_decay", 3.0),
+            ("op3_sustain", 0.7),
+            ("op3_release", 2.0),
+            ("op4_ratio", 7.0),
+            ("op4_level", 0.55),
+            ("op4_attack", 1.5),
+            ("op4_sustain", 0.5),
+            ("op4_release", 2.0),
+            ("vib_depth", 0.05),
+        ],
+    },
+    Preset {
+        name: "Mega Bass",
+        tags: &["bass", "genesis", "16bit", "game", "punchy"],
+        params: &[
+            ("algorithm", 3.0),
+            ("op1_level", 1.0),
+            ("op1_decay", 0.8),
+            ("op1_sustain", 0.5),
+            ("op1_release", 0.08),
+            ("op2_ratio", 2.0),
+            ("op2_level", 0.72),
+            ("op2_decay", 0.25),
+            ("op2_sustain", 0.3),
+            ("op3_level", 0.68),
+            ("op3_decay", 0.3),
+            ("op3_sustain", 0.2),
+            ("op4_level", 0.62),
+            ("op4_decay", 0.4),
+            ("op4_sustain", 0.3),
+            ("feedback", 0.55),
+            ("rate_scale", 0.0),
+        ],
+    },
+    Preset {
+        name: "Breathy Flute",
+        tags: &["flute", "woodwind", "soft", "lead"],
+        params: &[
+            ("algorithm", 6.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 0.06),
+            ("op1_sustain", 0.9),
+            ("op1_release", 0.15),
+            ("op2_ratio", 2.0),
+            ("op2_level", 0.55),
+            ("op2_attack", 0.08),
+            ("op2_sustain", 0.8),
+            ("op2_release", 0.15),
+            ("op3_level", 0.6),
+            ("op3_attack", 0.03),
+            ("op3_decay", 0.2),
+            ("op3_sustain", 0.4),
+            ("op3_release", 0.1),
+            ("op4_level", 0.55),
+            ("op4_sustain", 0.6),
+            ("feedback", 0.95),
+            ("vib_depth", 0.12),
+            ("vib_rate", 5.0),
+        ],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn a_note_makes_sound_and_release_ends_it() {
+        let mut s = Fm4::new(48_000.0);
+        s.note_on(60, 1.0);
+        let (mut l, mut r) = (vec![0.0; 9_600], vec![0.0; 9_600]);
+        s.render(&mut l, &mut r);
+        let p = peak(&l);
+        assert!(l.iter().all(|x| x.is_finite()));
+        assert!(p > 0.1 && p < 0.8, "peak {p}");
+        s.note_off(60);
+        for _ in 0..10 {
+            l.fill(0.0);
+            r.fill(0.0);
+            s.render(&mut l, &mut r);
+        }
+        assert!(peak(&l) < 1e-3);
+    }
+
+    #[test]
+    fn presets_are_valid_and_a_chord_stays_in_range() {
+        assert!((10..=16).contains(&PRESETS.len()));
+        for preset in PRESETS {
+            let mut s = Fm4::new(48_000.0);
+            for &(id, value) in preset.params {
+                let p = INFO.params.iter().find(|p| p.id == id);
+                let p = p.unwrap_or_else(|| panic!("{}: unknown param {id}", preset.name));
+                assert!(value >= p.min && value <= p.max, "{}: {id}", preset.name);
+                s.set_param(id, value);
+            }
+            for pitch in [48, 55, 60, 64, 67] {
+                s.note_on(pitch, 1.0);
+            }
+            let (mut l, mut r) = (vec![0.0; 12_000], vec![0.0; 12_000]);
+            s.render(&mut l, &mut r);
+            let p = peak(&l);
+            assert!(l.iter().all(|x| x.is_finite()), "{}", preset.name);
+            assert!(p > 0.01 && p < 2.5, "{}: peak {p}", preset.name);
+        }
+    }
+
+    #[test]
+    fn every_algorithm_has_a_carrier_and_only_feeds_downwards() {
+        for a in ALGOS {
+            assert!(a.carriers & 1 != 0, "op 1 is always a carrier");
+            for (k, &m) in a.mods.iter().enumerate() {
+                assert_eq!(m & ((1 << (k + 1)) - 1), 0, "op {} fed from below", k + 1);
+                assert_eq!(m & a.carriers, 0, "carriers do not modulate here");
+            }
+        }
+    }
+}

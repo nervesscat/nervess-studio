@@ -9,7 +9,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Drift, Glide, Svf, Vco};
+use studio_dsp::{Adsr, DcBlocker, Drift, Glide, Svf, Vco};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.obx",
@@ -177,6 +177,8 @@ pub struct Obx {
     gain: f32,
     /// Bend, and the mod wheel, which adds vibrato through the LFO.
     wheels: Wheels,
+    /// The output coupling capacitors: off-centre pulses and the mix stage carry an offset.
+    dc: [DcBlocker; 2],
 
     stack: [u8; STACK],
     held: usize,
@@ -253,6 +255,7 @@ impl Obx {
             vel_filter: 0.0,
             gain: 1.0,
             wheels: Wheels::new(sample_rate),
+            dc: [DcBlocker::new(5.0, sample_rate); 2],
             stack: [0; STACK],
             held: 0,
         };
@@ -657,8 +660,8 @@ impl Instrument for Obx {
                 sr_ += s * v.pan[1];
             }
             // Pan gains are equal-power; bring a centred voice back to unity on each side.
-            *l += sl * out * std::f32::consts::SQRT_2;
-            *r += sr_ * out * std::f32::consts::SQRT_2;
+            *l += self.dc[0].process(sl * out * std::f32::consts::SQRT_2);
+            *r += self.dc[1].process(sr_ * out * std::f32::consts::SQRT_2);
         }
     }
 }

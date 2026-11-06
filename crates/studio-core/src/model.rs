@@ -1,5 +1,6 @@
 //! The project document: everything that is saved, edited by commands and rendered by the engine.
 
+pub use crate::audio_clip::AudioClipProps;
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
@@ -340,6 +341,9 @@ pub enum ClipContent {
         /// Linear fade-out to the clip's end, in beats (0 = none).
         #[serde(default)]
         fade_out_beats: Beats,
+        /// Fade curves, reverse, normalize, DC removal and the gain envelope.
+        #[serde(default, skip_serializing_if = "AudioClipProps::is_default")]
+        props: AudioClipProps,
     },
 }
 

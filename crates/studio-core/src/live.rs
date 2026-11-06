@@ -309,6 +309,7 @@ pub(crate) fn record_audio(
         gain_db: 0.0,
         fade_in_beats: 0.0,
         fade_out_beats: 0.0,
+        props: Default::default(),
     };
     let mut clip_takes = Vec::new();
     if offsets.len() > 1 {

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 45;
+const VARIANTS: usize = 47;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -72,11 +72,13 @@ fn variant_index(c: &Command) -> usize {
         SetAudioClip { .. } => 42,
         AddTempoChange { .. } => 43,
         RemoveTempoChange { .. } => 44,
+        SetTrackGroup { .. } => 45,
+        GroupTracks { .. } => 46,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -306,6 +308,7 @@ struct Ids {
     devices: Vec<Id>,
     effects: Vec<Id>,
     markers: Vec<Id>,
+    groups: Vec<Id>,
 }
 
 fn ids(p: &Project) -> Ids {
@@ -321,6 +324,12 @@ fn ids(p: &Project) -> Ids {
             .tracks
             .iter()
             .flat_map(|t| t.sends.iter().map(|s| (t.id, s.target)))
+            .collect(),
+        groups: p
+            .tracks
+            .iter()
+            .filter(|t| t.kind == TrackKind::Group)
+            .map(|t| t.id)
             .collect(),
         clips: p.clips.iter().map(|c| c.id).collect(),
         markers: p.markers.iter().map(|m| m.id).collect(),
@@ -588,6 +597,25 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 n if s.flag => p.tempo_changes[s.index % n].beat,
                 _ => b0,
             },
+        },
+        45 => SetTrackGroup {
+            track,
+            // Mostly a group track; sometimes any track or none.
+            group: opt(
+                s.some[1],
+                resolve(
+                    &s.picks[1],
+                    if s.some[3] { &ids.tracks } else { &ids.groups },
+                ),
+            ),
+        },
+        46 => GroupTracks {
+            tracks: if s.flag {
+                vec![track]
+            } else {
+                vec![track, resolve(&s.picks[1], &ids.tracks)]
+            },
+            name,
         },
         _ => unreachable!(),
     }

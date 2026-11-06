@@ -1,6 +1,6 @@
 //! Rendering, so agents can check what they made without ears.
 
-use crate::notation::beats_per_bar;
+use crate::notation::{beats_per_bar, round};
 use crate::{args, Ctx, Tool};
 use serde_json::{json, Value};
 use studio_core::{Project, Source};
@@ -59,10 +59,22 @@ fn render_and_analyze(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         Some(w) => analysis.rms_envelope_db = rms_envelope(&audio, w),
         None => {}
     }
-    let mut out = serde_json::to_value(&analysis).map_err(|e| e.to_string())?;
-    if window == Some(0) {
-        out.as_object_mut().unwrap().remove("rms_envelope_db");
-    } else {
+    // Rounded like analyze_mix: dB and LUFS to 0.1, the correlation to 0.01.
+    let db = |x: f32| round(x as f64, 1);
+    let mut out = json!({
+        "seconds": round(analysis.seconds, 2),
+        "peak_db": db(analysis.peak_db),
+        "rms_db": db(analysis.rms_db),
+        "clipped_samples": analysis.clipped_samples,
+        "stereo_correlation": round(analysis.stereo_correlation as f64, 2),
+        "loudness_lufs": analysis.loudness_lufs.map(db),
+    });
+    if window != Some(0) {
+        out["rms_envelope_db"] = json!(analysis
+            .rms_envelope_db
+            .iter()
+            .map(|&x| db(x))
+            .collect::<Vec<_>>());
         out["envelope"] = json!(envelope);
     }
     if args
@@ -109,7 +121,11 @@ mod tests {
         assert_eq!(v["rms_envelope_db"].as_array().unwrap().len(), 2);
         let v = s.ok("render_and_analyze", args("none"));
         assert!(v.get("rms_envelope_db").is_none());
-        assert!(v["peak_db"].as_f64().unwrap() > -40.0);
+        let peak = v["peak_db"].as_f64().unwrap();
+        assert!(peak > -40.0);
+        assert_eq!(peak, (peak * 10.0).round() / 10.0, "rounded to 0.1: {peak}");
+        let lufs = v["loudness_lufs"].as_f64().unwrap();
+        assert_eq!(lufs, (lufs * 10.0).round() / 10.0, "rounded to 0.1: {lufs}");
         assert!(s.call("render_and_analyze", args("2s")).is_err());
     }
 }

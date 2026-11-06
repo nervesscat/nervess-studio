@@ -2,6 +2,7 @@
 
 pub mod bounce;
 pub mod files;
+pub mod log;
 pub mod mcp;
 pub mod midi;
 pub mod peaks;
@@ -22,6 +23,7 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .merge(project::router())
         .merge(transport::router())
+        .merge(log::router())
         .merge(files::router())
         .merge(midi::router())
         .merge(bounce::router())

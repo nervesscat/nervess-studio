@@ -198,6 +198,13 @@ pub async fn run(st: AppState) {
                 eprintln!("recording: {e}");
             }
         }
+        // Controllers plugged in or out show up within two seconds; one that comes back
+        // connects again.
+        if n % 200 == 0 && st.io.live.is_hardware() {
+            if let Err(e) = st.io.live.rescan_midi() {
+                eprintln!("midi rescan: {e}");
+            }
+        }
         if n % 10 == 0 && (recording || st.io.live.status().monitoring) {
             st.broadcast(&st.io.status_msg());
         }

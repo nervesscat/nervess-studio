@@ -12,6 +12,26 @@ make is undoable by the human and visible to them.
 | [render-and-measure.md](render-and-measure.md) | You cannot hear: how to render and measure, what the numbers mean, the change-render-measure loop |
 | [`../manual/mcp/README.md`](../manual/mcp/README.md) | The generated reference: every tool's full description and input schema |
 
+## The fast path: a whole song in one call
+
+`compose_song` writes a complete arrangement for a genre as ONE undo step: section markers,
+Drums, Bass, Chords, Lead and FX tracks on presets chosen for the genre, each section's parts
+following its `energy` (fills into louder sections, crashes, snare risers, a hook that comes back
+varied) and a Space reverb return. Start there, then change what you would change by hand:
+
+```json
+{ "name": "compose_song", "arguments": { "genre": "synthwave", "key": "F# minor", "tempo": 96 } }
+{ "name": "list_clips", "arguments": { "track": "Chords" } }
+{ "name": "analyze_mix", "arguments": {} }
+{ "name": "master_chain", "arguments": { "style": "streaming" } }
+```
+
+Every clip is named after its section, so `list_clips` shows which clip plays which section;
+give its id as `clip` to a `write_*` tool to rewrite that part there. `sections` takes your own
+form (`[{"name": "Verse", "bars": 8, "energy": 0.5}, ...]`), `parts` limits the tracks made, and
+`seed` changes the hook. For control over every part, build the song up yourself as in
+[making-a-track.md](making-a-track.md).
+
 ## Connecting
 
 The studio process is `nervess-studio` (the `studio-server` crate; from a checkout,

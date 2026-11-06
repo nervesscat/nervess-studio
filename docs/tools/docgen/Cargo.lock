@@ -224,7 +224,15 @@ dependencies = [
  "studio-fx",
  "studio-host",
  "studio-log",
+ "studio-music",
  "studio-synths",
+]
+
+[[package]]
+name = "studio-music"
+version = "0.1.0"
+dependencies = [
+ "studio-core",
 ]
 
 [[package]]

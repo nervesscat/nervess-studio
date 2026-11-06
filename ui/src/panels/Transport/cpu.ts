@@ -32,6 +32,6 @@ export function describeAudio(a: AudioInfo | null, load: number): string {
     `${a.xruns} dropout${a.xruns === 1 ? "" : "s"} since the output opened`,
   ];
   if (a.stalled) lines.push("The device stopped calling back: reopening it");
-  lines.push("Click to reopen the audio output");
+  lines.push("Click to reopen the audio output; right-click for the audio settings");
   return lines.join("\n");
 }

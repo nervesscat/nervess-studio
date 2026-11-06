@@ -9,6 +9,7 @@ import { CpuMeter } from "./Cpu";
 import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
+import { AudioSettingsDialog } from "./AudioSettings";
 import { RecoverDialog } from "./RecoverDialog";
 import { FileMenu } from "./FileMenu";
 import { MetronomeControls } from "./MetronomeControls";
@@ -231,6 +232,7 @@ export function TransportBar() {
       <FileDialog />
       <SaveTemplateDialog />
       <RecoverDialog />
+      <AudioSettingsDialog />
       <ExportDialog />
     </div>
   );

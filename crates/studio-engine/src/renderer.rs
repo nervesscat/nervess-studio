@@ -1245,6 +1245,7 @@ impl Renderer {
                     continue;
                 };
                 let (rl, rr) = (&mut rl[..frames], &mut rr[..frames]);
+                crate::strip::apply_input(&track.bus, rl, rr);
                 run_chain(
                     &track.bus.effects,
                     &mut self.effects,
@@ -1255,7 +1256,9 @@ impl Renderer {
                 );
                 store_key(&mut sc.keys, key, rl, rr);
                 if !track.mute && (!solo_return || track.solo) {
-                    let (a, b) = fader_gains(&self.automation, ti, track, start, end);
+                    crate::strip::apply_width(track.bus.width, rl, rr);
+                    let law = project.pan_law;
+                    let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                     for i in 0..frames {
                         let (gl, gr) = ramp(a, b, i, frames);
                         rl[i] *= gl;
@@ -1333,8 +1336,9 @@ impl Renderer {
                     }
                 }
 
-                // A frozen track's audio already went through its effects.
+                // A frozen track's audio already went through its trim and effects.
                 if !frozen {
+                    crate::strip::apply_input(&track.bus, &mut tl[..frames], &mut tr[..frames]);
                     run_chain(
                         &track.bus.effects,
                         &mut self.effects,
@@ -1354,7 +1358,9 @@ impl Renderer {
                 add_sends(&state.sends, true, &mut self.returns, tl, tr, frames);
             }
             if audible || sending {
-                let (a, b) = fader_gains(&self.automation, ti, track, start, end);
+                crate::strip::apply_width(track.bus.width, &mut tl[..frames], &mut tr[..frames]);
+                let law = project.pan_law;
+                let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                 for i in 0..frames {
                     let (gl, gr) = ramp(a, b, i, frames);
                     tl[i] *= gl;
@@ -1444,6 +1450,7 @@ impl Tasks for TrackJob<'_> {
         let t0 = self.timed.then(std::time::Instant::now);
         render_track(
             self.project,
+            &self.project.tracks[t].bus,
             state,
             self.start,
             self.frames,
@@ -1472,8 +1479,10 @@ fn renders_early(track: &studio_core::Track) -> bool {
 
 /// Renders an early track's instrument (notes sample-exact), audio clips and effect chain into
 /// `state.buf`. Delay compensation, sends and the mix happen in the ordered pass.
+#[allow(clippy::too_many_arguments)]
 fn render_track(
     project: &Project,
+    bus: &studio_core::Bus,
     state: &mut TrackState,
     start: Option<f64>,
     frames: usize,
@@ -1546,6 +1555,7 @@ fn render_track(
             clip.render(seconds, sample_rate, &mut tl[..frames], &mut tr[..frames]);
         }
     }
+    crate::strip::apply_input(bus, &mut tl[..frames], &mut tr[..frames]);
     for fx in &state.lane.effects {
         // SAFETY: see `Lane`.
         let fx = unsafe { &mut *fx.as_ptr() };
@@ -1793,18 +1803,20 @@ fn add_sends(
 }
 
 /// A track's (left, right) fader gains at the start and the end of a block: its lane values
-/// while the transport plays (`start`/`end` given), its fader and pan otherwise.
+/// while the transport plays (`start`/`end` given), its fader and pan otherwise, by `law`.
 fn fader_gains(
     automation: &Automation,
     index: usize,
     track: &studio_core::Track,
+    law: studio_core::PanLaw,
     start: Option<f64>,
     end: Option<f64>,
 ) -> ((f32, f32), (f32, f32)) {
     let at = |beat: Option<f64>| {
         let vol = beat.and_then(|b| automation.track_volume(index, b));
         let pan = beat.and_then(|b| automation.track_pan(index, b));
-        pan_gains(
+        crate::strip::pan_law_gains(
+            law,
             pan.unwrap_or(track.bus.pan),
             db_to_gain(vol.unwrap_or(track.bus.volume_db)),
         )
@@ -1819,15 +1831,6 @@ fn ramp(a: (f32, f32), b: (f32, f32), i: usize, frames: usize) -> (f32, f32) {
     }
     let t = i as f32 / frames as f32;
     (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
-}
-
-/// Constant-power pan.
-pub(crate) fn pan_gains(pan: f32, gain: f32) -> (f32, f32) {
-    let a = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
-    (
-        a.cos() * gain * std::f32::consts::SQRT_2,
-        a.sin() * gain * std::f32::consts::SQRT_2,
-    )
 }
 
 #[cfg(test)]
@@ -2500,6 +2503,47 @@ mod tests {
         assert!(track > 0.01);
         assert!((ret - track).abs() < 1e-6, "{track} vs {ret}");
         assert!((master - 2.0 * track).abs() < 1e-5, "{track} -> {master}");
+    }
+
+    #[test]
+    fn trim_polarity_and_width_reach_the_mix() {
+        let (s, t, ret) = with_return(0.0, false);
+        let (track, _, _) = peaks(&s, t, ret);
+        // A return flipped against its source cancels it on the master.
+        let (mut s, t, ret) = with_return(0.0, false);
+        run(
+            &mut s,
+            Command::SetTrackPhase {
+                track: ret,
+                invert: true,
+            },
+        );
+        let (_, _, master) = peaks(&s, t, ret);
+        assert!(
+            master < 1e-4,
+            "{track} against its flipped return: {master}"
+        );
+        // -6 dB of trim halves the track.
+        let (mut s, t, ret) = with_return(0.0, false);
+        run(
+            &mut s,
+            Command::SetTrackTrim {
+                track: t,
+                trim_db: -6.0206,
+            },
+        );
+        let (trimmed, _, _) = peaks(&s, t, ret);
+        assert!((trimmed - track / 2.0).abs() < 1e-3, "{track} -> {trimmed}");
+        // A -6 dB pan law takes a centred track down by half.
+        let (mut s, t, ret) = with_return(0.0, false);
+        run(
+            &mut s,
+            Command::SetPanLaw {
+                law: studio_core::PanLaw::Minus6,
+            },
+        );
+        let (linear, _, _) = peaks(&s, t, ret);
+        assert!((linear - track / 2.0).abs() < 1e-3, "{track} -> {linear}");
     }
 
     #[test]

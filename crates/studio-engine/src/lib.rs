@@ -18,6 +18,7 @@ mod pool;
 pub mod realtime;
 pub mod renderer;
 pub mod samples;
+pub mod strip;
 pub mod transients;
 pub mod wav;
 

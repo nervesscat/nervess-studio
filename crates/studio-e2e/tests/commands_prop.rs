@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 80;
+const VARIANTS: usize = 84;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -107,6 +107,10 @@ fn variant_index(c: &Command) -> usize {
         AddMeterChange { .. } => 77,
         RemoveMeterChange { .. } => 78,
         SetControllerLane { .. } => 79,
+        SetTrackTrim { .. } => 80,
+        SetTrackPhase { .. } => 81,
+        SetTrackWidth { .. } => 82,
+        SetPanLaw { .. } => 83,
     }
 }
 
@@ -1010,6 +1014,27 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 _ => b0,
             },
         },
+        80 => SetTrackTrim {
+            track,
+            trim_db: s.level,
+        },
+        81 => SetTrackPhase {
+            track,
+            invert: s.flag,
+        },
+        82 => SetTrackWidth {
+            track,
+            width: s.level,
+        },
+        83 => SetPanLaw {
+            law: match s.kind % 5 {
+                0 => PanLaw::Compensated,
+                1 => PanLaw::Minus3,
+                2 => PanLaw::Minus4_5,
+                3 => PanLaw::Minus6,
+                _ => PanLaw::Balance,
+            },
+        },
         _ => unreachable!(),
     }
 }
@@ -1042,6 +1067,8 @@ fn check_project(p: &Project) -> Result<(), String> {
             && (-144.0..=24.0).contains(&b.volume_db)
             && finite_f32(b.pan)
             && (-1.0..=1.0).contains(&b.pan)
+            && (-24.0..=24.0).contains(&b.trim_db)
+            && (0.0..=2.0).contains(&b.width)
     };
     if !bus_ok(&p.master) {
         bad(format!(

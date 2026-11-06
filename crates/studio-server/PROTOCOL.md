@@ -19,6 +19,21 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 
+## Access (`src/security.rs`)
+
+- **Token**: with `auth_token` (config file), `--token` or `NERVESS_STUDIO_TOKEN`, every request
+  (API, `/ws`, `/mcp`, the UI) carries it as `Authorization: Bearer <token>`, `?token=<token>`
+  or the `nervess_token` cookie (set by any request carrying `?token=`). Otherwise 401 with
+  `WWW-Authenticate`. Binding beyond localhost (`--bind 0.0.0.0`) refuses to start without one.
+- **Host**: without a token only `localhost`, `*.localhost` and loopback `Host`s are answered
+  (403 otherwise), against DNS rebinding.
+- **Origin / CORS**: a request with an `Origin` other than the studio's own, a loopback one or
+  one in `allowed_origins` / `--allow-origin` gets 403. Allowed origins get
+  `Access-Control-Allow-Origin` (with credentials, exposing `mcp-session-id`); preflights
+  are answered with 204 before the token check.
+- **Body size**: bodies over `max_body_mb` / `--max-body-mb` (64 MB) get 413; sample uploads
+  keep their own limit.
+
 ## Project and edits
 
 | Request | Answer |

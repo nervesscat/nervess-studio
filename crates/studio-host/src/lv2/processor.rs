@@ -490,6 +490,9 @@ pub(crate) struct Processor {
     controls: Box<[f32]>,
     audio_in: Vec<Box<[f32]>>,
     audio_out: Vec<Box<[f32]>>,
+    /// Main left/right ports among `audio_in` / `audio_out` (see `PluginSpec::main_audio`).
+    main_in: [Option<usize>; 2],
+    main_out: [Option<usize>; 2],
     _other: Vec<Box<[f32]>>,
     atom_in: Vec<AtomBuf>,
     atom_out: Vec<AtomBuf>,
@@ -640,6 +643,8 @@ impl Processor {
             info,
             params,
             controls,
+            main_in: spec.main_audio(true),
+            main_out: spec.main_audio(false),
             audio_in,
             audio_out,
             _other: other,
@@ -703,20 +708,20 @@ impl Processor {
 
     fn run_chunk(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
         let n = left.len();
-        match self.audio_in.len() {
-            0 => {}
-            1 => {
-                for (o, (a, b)) in self.audio_in[0]
+        match self.main_in {
+            [Some(l), Some(r)] if l != r => {
+                self.audio_in[l][..n].copy_from_slice(left);
+                self.audio_in[r][..n].copy_from_slice(right);
+            }
+            [Some(m), _] => {
+                for (o, (a, b)) in self.audio_in[m]
                     .iter_mut()
                     .zip(left.iter().zip(right.iter()))
                 {
                     *o = 0.5 * (a + b);
                 }
             }
-            _ => {
-                self.audio_in[0][..n].copy_from_slice(left);
-                self.audio_in[1][..n].copy_from_slice(right);
-            }
+            _ => {}
         }
         for a in &mut self.atom_out {
             a.clear_output(self.chunk);
@@ -733,10 +738,10 @@ impl Processor {
                     .store(v.round() as usize, Ordering::Relaxed);
             }
         }
-        let (l, r) = match self.audio_out.len() {
-            0 => return,
-            1 => (&self.audio_out[0][..n], &self.audio_out[0][..n]),
-            _ => (&self.audio_out[0][..n], &self.audio_out[1][..n]),
+        let (l, r) = match self.main_out {
+            [Some(l), Some(r)] => (&self.audio_out[l][..n], &self.audio_out[r][..n]),
+            [Some(m), None] => (&self.audio_out[m][..n], &self.audio_out[m][..n]),
+            _ => return,
         };
         if add {
             for (o, s) in left.iter_mut().zip(l) {

@@ -71,6 +71,19 @@ pub fn all() -> Vec<Resource> {
             },
         },
         Resource {
+            uri: "studio://inbox",
+            name: "agent inbox",
+            description: "The requests the human posted to agents that are still open, oldest first, as JSON (same as the inbox tool): do them, then mark each with inbox_done.",
+            mime_type: "application/json",
+            read: |ctx| {
+                let open: Vec<_> = studio_log::inbox::read(&crate::tools::taste::log_path(ctx))
+                    .into_iter()
+                    .filter(|r| r.handled.is_none())
+                    .collect();
+                serde_json::to_string_pretty(&open).map_err(|e| e.to_string())
+            },
+        },
+        Resource {
             uri: "studio://guide/notation",
             name: "note text and step grids",
             description: "The compact note text (\"C4:1/8 E4 G4 | [C4 E4 G4]:2\") and step grid (\"x...x...\") syntax that add_notes, set_notes and the writers accept.",
@@ -171,6 +184,33 @@ fn theory_reference() -> String {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
+
+    #[test]
+    fn inbox_resource_lists_open_requests() {
+        use studio_core::{Actor, Project, Session, Source};
+        let mut s = Studio::new();
+        let path = s.data_dir.join("actions.jsonl");
+        let log = studio_log::ActionLog::open(&path).unwrap();
+        s.session = Session::new(Project::default()).with_sink(Box::new(log));
+        for text in ["make the bass darker", "add a breakdown"] {
+            studio_log::inbox::post(
+                &mut s.session,
+                &path,
+                &Actor::human(),
+                Source::Ui,
+                text,
+                None,
+            )
+            .unwrap();
+        }
+        s.ok("inbox_done", json!({ "id": 1, "reply": "Darker." }));
+        let read = s.rpc("resources/read", json!({ "uri": "studio://inbox" }));
+        let text = read["result"]["contents"][0]["text"].as_str().unwrap();
+        let open: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(open.as_array().unwrap().len(), 1, "{text}");
+        assert_eq!(open[0]["text"], "add a breakdown");
+        let _ = std::fs::remove_dir_all(&s.data_dir);
+    }
 
     #[test]
     fn every_resource_reads() {

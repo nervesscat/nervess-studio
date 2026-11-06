@@ -55,6 +55,9 @@ pub struct RenderOptions {
     pub lufs: Option<f32>,
     /// With `lufs`: the true peak (dBTP) the gain may not push the mix above.
     pub ceiling_db: f32,
+    /// A gain worked out elsewhere (dB), in place of measuring for `lufs`: sections of a song
+    /// take the whole song's.
+    pub fixed_gain_db: Option<(f32, bool)>,
 }
 
 /// What a render wrote, and the loudness gain it applied.
@@ -211,9 +214,13 @@ pub fn render(
     let chosen = stem_tracks(project, &opts.tracks)?;
 
     let mut done = Vec::new();
-    let mix = (opts.mix || opts.lufs.is_some())
+    let mix = (opts.mix || (opts.lufs.is_some() && opts.fixed_gain_db.is_none()))
         .then(|| render_audio(project, base_dir, opts.sample_rate, from, seconds));
     let (gain_db, limited) = match (opts.lufs, &mix) {
+        _ if opts.fixed_gain_db.is_some() => {
+            let (g, l) = opts.fixed_gain_db.unwrap();
+            (Some(g), l)
+        }
         (Some(target), Some(audio)) => {
             let (g, l) = loudness_gain(audio, target, opts.ceiling_db)?;
             (Some(studio_engine::analysis::round1(g)), l)
@@ -365,4 +372,82 @@ fn write_file(
         loudness_lufs: a.loudness_lufs,
         clipped_samples: a.clipped_samples,
     })
+}
+
+/// Every marker section of the project: name and beat range, in order.
+pub fn sections(project: &Project) -> Vec<(String, Beats, Beats)> {
+    let mut markers: Vec<_> = project.markers.iter().collect();
+    markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    let end = project.length_beats();
+    markers
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let to = markers.get(i + 1).map_or(end, |n| n.beat);
+            (m.name.clone(), m.beat, to)
+        })
+        .filter(|(_, a, b)| b > a)
+        .collect()
+}
+
+/// One section's report.
+#[derive(Debug, Serialize)]
+pub struct SectionReport {
+    pub section: String,
+    pub from_beats: Beats,
+    pub to_beats: Beats,
+    #[serde(flatten)]
+    pub report: Report,
+}
+
+/// Renders each marker section to `<stem> NN <section>.<ext>` next to `out` (stems of each in
+/// their own folder). With `lufs`, every section gets the whole song's gain, so they keep their
+/// balance against each other.
+pub fn render_sections(
+    project: &Project,
+    base_dir: Option<&Path>,
+    out: &Path,
+    opts: &RenderOptions,
+) -> Result<Vec<SectionReport>> {
+    let list = sections(project);
+    if list.is_empty() {
+        bail!("the project has no sections: add markers (add_marker) first");
+    }
+    let mut opts = opts.clone();
+    if let Some(target) = opts.lufs {
+        let seconds = project.beats_to_seconds(project.length_beats()) + opts.tail_seconds;
+        let song = render_audio(project, base_dir, opts.sample_rate, 0.0, seconds);
+        let (g, limited) = loudness_gain(&song, target, opts.ceiling_db)?;
+        opts.fixed_gain_db = Some((studio_engine::analysis::round1(g), limited));
+    }
+    let ext = out
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "wav".into());
+    let stem = out
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "render".into());
+    let dir = out.parent().unwrap_or(Path::new("."));
+    let mut done = Vec::new();
+    for (i, (name, from, to)) in list.into_iter().enumerate() {
+        let file = dir.join(format!(
+            "{stem} {:02} {}.{ext}",
+            i + 1,
+            studio_files::project::file_stem(&name)
+        ));
+        let o = RenderOptions {
+            from_beats: from,
+            to_beats: Some(to),
+            ..opts.clone()
+        };
+        let report = render(project, base_dir, &file, &o)?;
+        done.push(SectionReport {
+            section: name,
+            from_beats: from,
+            to_beats: to,
+            report,
+        });
+    }
+    Ok(done)
 }

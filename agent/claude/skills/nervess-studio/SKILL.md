@@ -34,7 +34,12 @@ the human likes: their action log and taste profile. Use both, every time.
    `analyze_mix` (loudness, true peak, bands, each track's level per section), `spectrum` on
    tracks that might mask each other, `render_track` for one part alone. `snapshot_render` before
    and `compare_renders` after a change tells you what it actually did.
-5. **Iterate.** Fix what the numbers say is wrong (clipping, a peak above -1 dBFS, a lost or
+5. **Iterate.** When the human talks about the sound in words ("darker", "more space",
+   "a bit punchier and wider"), use `apply_adjective` on the device or the whole track: each
+   device moves along its own musical mapping in one undo step, and the reply lists every
+   parameter that moved. `list_adjectives` with a device shows what each word would move and
+   how many steps are left; at `at_limit`, add a device that can go further. Fix what the
+   numbers say is wrong (clipping, a peak above -1 dBFS, a lost or
    dominating track, bass and kick fighting below 150 Hz), re-measure after each fix. Stop
    when it measures right; do not fiddle with matters of taste the human has not asked about.
 6. **Report.** Key, tempo, progression, sounds, structure by bar, final loudness and peak, and
@@ -62,7 +67,7 @@ or leave it open for later. Check the inbox at the start of a session and after 
 ## Ready-made jobs
 
 `prompts/list` offers whole-job instructions: `make_a_track`, `mix_check`, `continue_track`,
-`remix_this`, `sound_design`. When a request matches one, get it with `prompts/get` and follow
+`remix_this`, `sound_design`, `answer_inbox`. When a request matches one, get it with `prompts/get` and follow
 it. The plugin's commands wrap them: `/compose`, `/mix-review`, `/remix`, `/sound`, `/inbox`.
 
 ## Quick reference
@@ -74,6 +79,8 @@ it. The plugin's commands wrap them: `/compose`, `/mix-review`, `/remix`, `/soun
 - Tempo: `execute {"commands": [{"type": "set_tempo", "bpm": 92}]}`.
 - Devices by path: `"Bass"` (its instrument), `"Bass/Delay"`, `"Bass/2"`, `"master/Limiter"`.
   Kinds by short name or search words: `"fm4"`, `"tape echo"`; `find_devices` to search.
+- Sound in words: `apply_adjective {"track": "Pad", "adjective": "a bit darker and much wider"}`;
+  words: brighter, darker, warmer, punchier, wider, more_space, dirtier, softer.
 
 ## Connecting
 

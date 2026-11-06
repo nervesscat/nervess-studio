@@ -10,8 +10,9 @@ pub mod autosave;
 pub mod cli;
 pub mod config;
 pub mod console_events;
-pub mod io;
+pub mod datalock;
 pub mod info;
+pub mod io;
 pub mod logging;
 pub mod plugins;
 pub mod routes;
@@ -372,6 +373,7 @@ pub async fn run_stdio_until(
     opts: &Options,
     shutdown: impl std::future::Future<Output = ()>,
 ) -> anyhow::Result<()> {
+    let _lock = datalock::DataLock::acquire(&opts.data, "MCP over stdio")?;
     stdio::run_until(open_studio(opts)?, shutdown).await
 }
 
@@ -399,6 +401,8 @@ pub struct Running {
     task: JoinHandle<std::io::Result<()>>,
     /// The transport ticker and the autosave loop, stopped with the server.
     background: Vec<JoinHandle<()>>,
+    /// This studio's hold on its data dir, let go after the last autosave.
+    _lock: datalock::DataLock,
 }
 
 impl Running {
@@ -453,6 +457,8 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     );
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
+    let lock =
+        datalock::DataLock::acquire(&opts.data, &format!("on http://{}", listener.local_addr()?))?;
     let studio = open_studio(opts)?;
     autosave::begin_session(&opts.data);
     studio_files::recovery::set_default_settings(
@@ -522,6 +528,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         stop,
         task,
         background,
+        _lock: lock,
     })
 }
 
@@ -797,5 +804,26 @@ mod lib_tests {
             .unwrap();
         assert_eq!(mcp.status(), 401);
         running.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_second_studio_on_the_same_data_dir_is_refused() {
+        let data = std::env::temp_dir().join(format!("studio-twice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let opts = Options {
+            port: 0,
+            data: data.clone(),
+            audio: transport::AudioMode::Silent,
+            ..Default::default()
+        };
+        let first = start(&opts).await.unwrap();
+        let e = start(&opts).await.err().expect("refused").to_string();
+        assert!(e.contains("another nervess studio"), "{e}");
+        assert!(
+            e.contains(&first.addr.to_string()),
+            "names the one in the way: {e}"
+        );
+        first.shutdown().await.unwrap();
+        start(&opts).await.unwrap().shutdown().await.unwrap();
     }
 }

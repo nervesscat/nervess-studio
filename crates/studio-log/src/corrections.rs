@@ -73,11 +73,11 @@ pub fn covers(forgot: &str, key: &str) -> bool {
         return true;
     }
     if let Some(kind) = forgot.strip_prefix("device:") {
-        for area in ["param:", "preset:", "adjust:param:"] {
+        for area in ["param:", "preset:", "adjust:param:", "eq:"] {
             if key
                 .strip_prefix(area)
                 .and_then(|r| r.strip_prefix(kind))
-                .is_some_and(|r| r.starts_with('/'))
+                .is_some_and(|r| r.starts_with('/') || (area == "eq:" && r.is_empty()))
             {
                 return true;
             }
@@ -557,6 +557,7 @@ mod tests {
         assert!(!covers("said:1", "said:12"));
         assert!(!covers("tempo", "time_signature"));
         assert!(covers("device:fx.delay", "adjust:param:fx.delay/mix"));
+        assert!(covers("device:fx.eq", "eq:fx.eq") && !covers("device:fx.eq", "eq:fx.eq2"));
         assert!(covers("adjust", "adjust:mix:level"));
     }
 

@@ -95,6 +95,17 @@ pub enum LogCmd {
     },
 }
 
+/// A device parameter's default, from the device's own description.
+fn device_default(kind: &str, param: &str) -> Option<f64> {
+    studio_engine::device_infos()
+        .into_iter()
+        .find(|i| i.kind == kind)?
+        .params
+        .iter()
+        .find(|p| p.id == param)
+        .map(|p| p.default as f64)
+}
+
 /// The profile of `entries` in the scope the human's corrections give for `project` / `genre`,
 /// as learnt (forgets not yet applied), with the corrections.
 fn learn(
@@ -220,7 +231,7 @@ pub fn run(cmd: LogCmd) -> Result<()> {
         } => {
             let entries = read(&log, rotated)?;
             let (p, c) = learn(&log, &entries, project.as_deref(), genre.as_deref());
-            let b = brief::brief(&p, &c);
+            let b = brief::brief_with_devices(&p, &c, &device_default);
             match format {
                 crate::OutFormat::Json => crate::print_json(&serde_json::to_value(&b)?),
                 crate::OutFormat::Md => print!("{}", brief::to_text(&b)),
@@ -236,7 +247,7 @@ pub fn run(cmd: LogCmd) -> Result<()> {
         } => {
             let entries = read(&log, rotated)?;
             let (p, c) = learn(&log, &entries, project.as_deref(), genre.as_deref());
-            let e = brief::explain(&p, &c, key.trim());
+            let e = brief::explain_with_devices(&p, &c, key.trim(), &device_default);
             match format {
                 crate::OutFormat::Json => crate::print_json(&serde_json::to_value(&e)?),
                 crate::OutFormat::Md => {

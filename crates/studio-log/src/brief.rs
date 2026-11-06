@@ -124,6 +124,15 @@ fn pct(x: f64) -> String {
 /// The facts learnt in `p` with `c` applied (pass the profile as built: forgets are applied
 /// here).
 pub fn brief(p: &TasteProfile, c: &Corrections) -> Brief {
+    brief_with_devices(p, c, &|_, _| None)
+}
+
+/// A device parameter's default: `(kind, param)` → value, from the devices' own descriptions.
+pub type Defaults<'a> = &'a dyn Fn(&str, &str) -> Option<f64>;
+
+/// [`brief`], with the devices' defaults known: EQ moves (`eq:<kind>`) can then place a band
+/// whose gain the human set but whose frequency they left alone.
+pub fn brief_with_devices(p: &TasteProfile, c: &Corrections, defaults: Defaults) -> Brief {
     let mut p = p.clone();
     c.apply(&mut p);
     let mut facts = Vec::new();
@@ -260,6 +269,28 @@ pub fn brief(p: &TasteProfile, c: &Corrections) -> Brief {
         }
     }
 
+    for d in p.devices.iter().filter(|d| d.kept > 0).take(DEVICES) {
+        let key = format!("eq:{}", d.kind);
+        if c.is_forgotten(&key) {
+            continue;
+        }
+        let moves = eq_moves(d, defaults);
+        if moves.is_empty() {
+            continue;
+        }
+        let text: Vec<String> = moves.iter().map(EqMove::text).collect();
+        let evidence = moves.iter().map(|m| m.count).max().unwrap_or(0);
+        let weight = moves.iter().map(|m| m.weight).fold(f64::INFINITY, f64::min);
+        facts.push(Fact {
+            key,
+            value: json!(moves.len()),
+            text: text.join(", "),
+            evidence,
+            confidence: Confidence::of(weight),
+            pinned: false,
+        });
+    }
+
     for r in p.roles.iter().take(ROLES) {
         let Some(inst) = r.instruments.first() else {
             continue;
@@ -390,6 +421,67 @@ pub fn brief(p: &TasteProfile, c: &Corrections) -> Brief {
     }
 }
 
+/// Bands per EQ fact, the biggest moves first.
+const EQ_BANDS: usize = 3;
+/// Gains closer to 0 dB than this are left as they were, not a move.
+const EQ_MIN_DB: f64 = 1.0;
+
+/// One band the human keeps cut or boosted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EqMove {
+    pub freq_hz: f64,
+    pub gain_db: f64,
+    /// Kept devices it rests on, and their recency weight.
+    pub count: usize,
+    pub weight: f64,
+}
+
+impl EqMove {
+    fn text(&self) -> String {
+        let way = if self.gain_db < 0.0 { "cuts" } else { "boosts" };
+        let f = if self.freq_hz >= 1000.0 {
+            format!("{} kHz", num(self.freq_hz / 1000.0))
+        } else {
+            format!("{} Hz", num(self.freq_hz))
+        };
+        format!("{way} {} dB at {f}", num(self.gain_db.abs()))
+    }
+}
+
+/// The bands of an EQ-like device (parameters `<band>_gain` in dB beside `<band>_freq`) where
+/// the human leaves the gain away from 0 on the devices they keep. A band's frequency is where
+/// it settled, else the device's default.
+pub fn eq_moves(d: &crate::taste::DeviceTaste, defaults: Defaults) -> Vec<EqMove> {
+    let mut out: Vec<EqMove> = d
+        .params
+        .iter()
+        .filter_map(|(name, t)| {
+            let band = name.strip_suffix("_gain")?;
+            let gain = t.settled.as_ref()?;
+            if gain.recent.abs() < EQ_MIN_DB {
+                return None;
+            }
+            let freq_param = format!("{band}_freq");
+            let freq = d
+                .params
+                .get(&freq_param)
+                .and_then(|f| f.settled.as_ref())
+                .map(|f| f.recent)
+                .or_else(|| defaults(&d.kind, &freq_param))?;
+            Some(EqMove {
+                freq_hz: freq,
+                gain_db: gain.recent,
+                count: gain.count,
+                weight: gain.weight,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| b.gain_db.abs().total_cmp(&a.gain_db.abs()));
+    out.truncate(EQ_BANDS);
+    out.sort_by(|a, b| a.freq_hz.total_cmp(&b.freq_hz));
+    out
+}
+
 /// Where the human leaves the wet amount of their reverbs, if they kept any.
 fn reverb_amount(p: &TasteProfile) -> Option<(&str, &Stats)> {
     p.devices
@@ -445,10 +537,22 @@ pub struct Explanation {
 
 /// Explains `key` from `p` (as built) and `c`.
 pub fn explain(p: &TasteProfile, c: &Corrections, key: &str) -> Explanation {
-    let fact = brief(p, c).get(key).cloned();
-    let learnt = c
-        .pinned(key)
-        .and_then(|_| brief(p, &Corrections::default()).get(key).cloned());
+    explain_with_devices(p, c, key, &|_, _| None)
+}
+
+/// [`explain`] with the devices' defaults known (see [`brief_with_devices`]).
+pub fn explain_with_devices(
+    p: &TasteProfile,
+    c: &Corrections,
+    key: &str,
+    defaults: Defaults,
+) -> Explanation {
+    let fact = brief_with_devices(p, c, defaults).get(key).cloned();
+    let learnt = c.pinned(key).and_then(|_| {
+        brief_with_devices(p, &Corrections::default(), defaults)
+            .get(key)
+            .cloned()
+    });
     let mut because = Vec::new();
     let mut query = None;
     let st = |s: &Stats| {
@@ -544,6 +648,15 @@ pub fn explain(p: &TasteProfile, c: &Corrections, key: &str) -> Explanation {
                 }
             }
             query = Some(json!({ "device": kind }));
+        }
+        "eq" => {
+            if let Some(d) = p.device(rest) {
+                for m in eq_moves(d, defaults) {
+                    because.push(format!("{} on {} kept devices", m.text(), m.count));
+                }
+                because.push(format!("{} kept of {} added", d.kept, d.added));
+            }
+            query = Some(json!({ "device": rest }));
         }
         "role" => {
             if let Some(r) = p.roles.iter().find(|r| r.role == rest) {
@@ -735,6 +848,41 @@ mod tests {
         assert!(e.forgotten && e.fact.is_none());
         assert_eq!(e.query, Some(json!({ "device": "fx.chorus" })));
         assert!(e.because.iter().any(|l| l.contains("removed 3")));
+    }
+
+    #[test]
+    fn eq_moves_read_as_cuts_and_boosts() {
+        let mut p = profile();
+        let mut eq = DeviceTaste {
+            kind: "fx.eq".into(),
+            added: 3,
+            kept: 3,
+            ..Default::default()
+        };
+        let set = |v: &[f64]| ParamTaste {
+            settled: Stats::of(v),
+            human_tweaks: 1,
+        };
+        eq.params.insert("b2_gain".into(), set(&[-3.0, -3.5, -2.5]));
+        eq.params.insert("b4_gain".into(), set(&[2.0, 2.0]));
+        eq.params.insert("b4_freq".into(), set(&[8000.0, 8000.0]));
+        eq.params.insert("b1_gain".into(), set(&[0.5]));
+        eq.params.insert("output".into(), set(&[-1.0]));
+        p.devices.push(eq);
+        // Without the device's defaults, band 2's frequency is unknown: only band 4 shows.
+        let b = brief(&p, &Corrections::default());
+        assert_eq!(b.get("eq:fx.eq").unwrap().text, "boosts 2 dB at 8 kHz");
+        let defaults =
+            |kind: &str, param: &str| (kind == "fx.eq" && param == "b2_freq").then_some(400.0);
+        let b = brief_with_devices(&p, &Corrections::default(), &defaults);
+        let f = b.get("eq:fx.eq").unwrap();
+        assert_eq!(f.text, "cuts 3 dB at 400 Hz, boosts 2 dB at 8 kHz");
+        assert_eq!(f.evidence, 3);
+        let mut c = Corrections::default();
+        c.forget("device:fx.eq", 1);
+        assert!(brief_with_devices(&p, &c, &defaults)
+            .get("eq:fx.eq")
+            .is_none());
     }
 
     #[test]

@@ -27,7 +27,7 @@ or **high**.
 
 ## The Profile tab
 
-The editor area's **Profile** tab (Alt+7) lists every fact agents read, grouped by area.
+The editor area's **Profile** tab (Alt+9) lists every fact agents read, grouped by area.
 
 | Part | Use |
 | --- | --- |

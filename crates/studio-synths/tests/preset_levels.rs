@@ -15,6 +15,7 @@ const KINDS: &[&str] = &[
     "synth.sh101",
     "synth.organ",
     "synth.matrix",
+    "synth.memorymoog",
 ];
 const SR: f32 = 48_000.0;
 

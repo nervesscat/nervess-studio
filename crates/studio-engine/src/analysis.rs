@@ -100,6 +100,9 @@ pub struct Band {
     pub rms_db: f32,
     /// Relative to the loudest band (0 is the loudest, -12 is 12 dB below it).
     pub rel_db: f32,
+    /// Peak of the band-limited signal, in dB full scale. Short sounds (hats, clicks) read low in
+    /// `rms_db` but show here; `peak_db - rms_db` is the band's crest factor.
+    pub peak_db: f32,
 }
 
 /// Measures [`BANDS`]: each band is the signal through a 4th-order Butterworth high pass at the
@@ -108,10 +111,11 @@ pub fn spectrum_bands(a: &Stereo) -> Vec<Band> {
     let sr = a.sample_rate as f32;
     let q = std::f32::consts::FRAC_1_SQRT_2;
     let n = a.len().max(1) as f64;
-    let power: Vec<f64> = BANDS
+    let measured: Vec<(f64, f32)> = BANDS
         .iter()
         .map(|&(_, lo, hi)| {
             let mut sum = 0f64;
+            let mut peak = 0f32;
             for ch in [&a.left, &a.right] {
                 let mut f = [
                     Biquad::with(Shape::HighPass, lo, q, 0.0, sr),
@@ -122,16 +126,17 @@ pub fn spectrum_bands(a: &Stereo) -> Vec<Band> {
                 for &x in ch.iter() {
                     let y = f.iter_mut().fold(x, |y, b| b.process(y));
                     sum += (y * y) as f64;
+                    peak = peak.max(y.abs());
                 }
             }
-            sum / (2.0 * n)
+            (sum / (2.0 * n), peak)
         })
         .collect();
-    let loudest = power.iter().cloned().fold(0f64, f64::max);
+    let loudest = measured.iter().map(|m| m.0).fold(0f64, f64::max);
     BANDS
         .iter()
-        .zip(&power)
-        .map(|(&(name, lo_hz, hi_hz), &p)| {
+        .zip(&measured)
+        .map(|(&(name, lo_hz, hi_hz), &(p, peak))| {
             let rms_db = round1(to_db(p.sqrt() as f32));
             Band {
                 name,
@@ -139,6 +144,7 @@ pub fn spectrum_bands(a: &Stereo) -> Vec<Band> {
                 hi_hz,
                 rms_db,
                 rel_db: round1(rms_db - round1(to_db(loudest.sqrt() as f32))).min(0.0),
+                peak_db: round1(to_db(peak)),
             }
         })
         .collect()
@@ -183,6 +189,28 @@ mod tests {
 
     fn loudest(a: &Stereo) -> &'static str {
         dominant_bands(&spectrum_bands(a), 0.0)[0]
+    }
+
+    #[test]
+    fn a_short_click_reads_low_in_rms_but_shows_its_peak() {
+        let mut a = sine(8_000.0, 0.0, 1.0);
+        for i in 0..48 {
+            let x = 0.5 * (std::f32::consts::TAU * 8_000.0 * i as f32 / 48_000.0).sin();
+            a.left[24_000 + i] = x;
+            a.right[24_000 + i] = x;
+        }
+        let air = spectrum_bands(&a)
+            .into_iter()
+            .find(|b| b.name == "air")
+            .unwrap();
+        assert!(air.rms_db < -30.0, "{}", air.rms_db);
+        assert!(air.peak_db > -12.0, "{}", air.peak_db);
+        let tone = spectrum_bands(&sine(1_000.0, 0.5, 0.5));
+        let mid = tone.iter().find(|b| b.name == "mid").unwrap();
+        assert!(
+            (mid.peak_db - mid.rms_db - 3.0).abs() < 1.0,
+            "a sine's crest is 3 dB: {mid:?}"
+        );
     }
 
     #[test]

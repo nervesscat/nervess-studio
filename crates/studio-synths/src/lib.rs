@@ -19,6 +19,7 @@ pub mod factory;
 pub mod fm4;
 pub mod gameboy;
 pub mod matrix;
+pub mod memorymoog;
 pub mod mono;
 pub mod organ;
 pub mod poly;
@@ -39,6 +40,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&mono::INFO, |sr| Box::new(mono::Mono::new(sr))),
     (&acid::INFO, |sr| Box::new(acid::Acid::new(sr))),
     (&organ::INFO, |sr| Box::new(organ::Organ::new(sr))),
+    (&memorymoog::INFO, |sr| {
+        Box::new(memorymoog::Memorymoog::new(sr))
+    }),
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&cs80::INFO, |sr| Box::new(cs80::Cs80::new(sr))),

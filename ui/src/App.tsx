@@ -34,6 +34,12 @@ export function App() {
     };
   }, []);
 
+  // The window title: project name and an unsaved-changes mark.
+  const title = useStudio((s) => (s.project ? `${s.project.file?.dirty ? "● " : ""}${s.project.name} — nervess studio` : "nervess studio"));
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+
   // Errors fade after a few seconds.
   useEffect(() => {
     if (!error) return;

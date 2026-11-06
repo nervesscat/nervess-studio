@@ -1,7 +1,13 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Track } from "../../api/types";
-import { Knob, Toggle } from "../../components";
+import { meters } from "../../api/client";
+import { Knob, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
+
+/** A meter frame older than this reads as silence. */
+const STALE_MS = 300;
+const trackLevel = (id: number) =>
+  meters.latest && performance.now() - meters.at < STALE_MS ? (meters.latest.tracks[String(id)] ?? null) : null;
 
 interface Props {
   track: Track;
@@ -128,6 +134,14 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
         bipolar={false}
         onCommit={(volume_db) => void run({ type: "set_track_volume", track: track.id, volume_db })}
       />
+      {!compact && (
+        <PanKnob
+          value={track.bus.pan}
+          size={20}
+          onCommit={(pan) => void run({ type: "set_track_pan", track: track.id, pan })}
+        />
+      )}
+      <Meter getLevel={() => trackLevel(track.id)} height={Math.max(12, height - 10)} width={6} title="Level" />
     </div>
   );
 }

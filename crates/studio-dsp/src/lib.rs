@@ -11,9 +11,11 @@ pub mod delay;
 pub mod env;
 pub mod filter;
 pub mod lfo;
+pub mod lfsr;
 pub mod onepole;
 pub mod osc;
 pub mod ota;
+pub mod step_osc;
 
 pub use allpass::{Allpass, Allpass1};
 pub use bbd::{Bbd, JunoChorus, JunoChorusMode};
@@ -22,8 +24,10 @@ pub use delay::DelayLine;
 pub use env::Adsr;
 pub use filter::Svf;
 pub use lfo::{Drift, Lfo, LfoShape};
+pub use lfsr::{ChipNoise, Lfsr, LfsrKind};
 pub use onepole::{OnePole, Smoother};
 pub use osc::{PolyBlepOsc, Waveform};
 pub use ota::OtaLowpass;
+pub use step_osc::StepOsc;
 
 pub const TAU: f32 = std::f32::consts::TAU;

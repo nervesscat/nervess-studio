@@ -20,11 +20,17 @@ authoritative lists of instruments, effects and agent tools.
       effects, correlation, spectrum and BS.1770 loudness (Meters panel)
 - [x] Track freeze; silent tracks sleep; tracks render in parallel on a real-time-safe pool
 - [x] Monitor controls (mono, dim, cut), DSP load and overload count
-- [ ] **Choosing the output device and buffer size**: the studio opens the system default
-      device; there is no device list or buffer-size setting in the UI, flags or a config
-- [ ] **Automation lanes**: the project model has no automation yet, so a parameter cannot
-      change over time except by edits (sound macros, presets, knob moves)
-- [ ] Time stretching and warping audio clips to the tempo (clips play at their own speed)
+- [x] Output device and buffer size by name in the config file or `--audio-device` /
+      `--buffer-size`
+- [ ] Choosing the output device from the UI, and a device list (today: the config, or the
+      system default reopened from the CPU gauge)
+- [x] Automation lanes in the model and the engine: track volume and pan, master volume, any
+      device parameter
+- [x] Drawing automation: lanes under the playlist (selected track or master, curves, range
+      copy/paste) and in the piano roll
+- [ ] Knobs that follow their automation while playing, and a write mode that records moves
+- [x] An offline time-stretch and pitch-shift engine in `studio-dsp`
+- [ ] Warping audio clips to the tempo (clips still play at their own speed)
 - [ ] Clip pitch shift, reverse, and audio editing beyond trim, gain line and fades
 - [ ] Choosing the live sample rate (the engine follows the device; `nervess render --rate`
       sets it for offline renders)
@@ -37,22 +43,24 @@ authoritative lists of instruments, effects and agent tools.
 - [x] Recordings and takes in the project model; a split, cut or join commits the playing take
 - [x] Server routes for all of it under `/api/io`, and MCP live tools (metronome, mappings,
       takes, recordings)
-- [ ] **Recording from the UI**: the transport's record (Ctrl+R) and metronome (Ctrl+M)
-      buttons are UI toggles that do not reach `/api/io`; arming a track is stored, but the UI
-      has no input picker, input meter or take lanes
+- [x] Recording from the UI: record with count-in, mode, quantise and punch in the transport
+      bar; metronome settings; the Input tab (MIDI inputs, audio input, monitoring, level,
+      mappings); MIDI learn by right-click; the computer keyboard as piano; take badges and menus
 - [ ] Hardware ports in the shipped builds: they need the `hardware` feature, which no
       download or `make` target enables
-- [ ] Take lanes and comping in the playlist
-- [ ] Controllers unplugged and plugged back in reconnect without a rescan
+- [ ] Take lanes and comping in the playlist (takes are picked one at a time from a clip's menu)
+- [x] Controllers unplugged and plugged back in reconnect by themselves
+- [x] Mackie Control (MCU) and HUI protocol codecs
+- [ ] Control-surface support end to end (the codecs are not wired to the mixer yet)
 
 ## Built-in instruments (retro first)
 
-- [x] 27 instruments: a subtractive reference; FM (4-op, DX7-style 6-op with SysEx import, CZ
+- [x] Instruments, retro first (the [device reference](manual/devices/README.md) lists them): a subtractive reference; FM (4-op, DX7-style 6-op with SysEx import, CZ
       phase distortion); analog polys (Juno, Prophet-5, OB-X, Memorymoog, Matrix-6, CS-80,
-      Mono/Poly); monos (Minimoog, SH-101, TB-303); vector; PPG-style wavetable; additive;
+      Mono/Poly, JX-8P); monos (Minimoog, SH-101, TB-303, Taurus pedals); vector; PPG-style wavetable; additive;
       string machine and brass; tonewheel organ; chips (NES 2A03, Game Boy, SID, Amiga Paula);
       drums (808/909 synthesis, LM-style PCM kit, 16-pad sampler); WAV multisample sampler with
-      SP-1200/MPC60 modes
+      SP-1200, MPC60, S950 and Mirage modes
 - [x] Presets for every instrument, tagged, levelled and render-tested
 - [x] Arpeggiators, voice modes, portamento, unison, pitch bend and mod wheel where the
       originals had them
@@ -61,12 +69,13 @@ authoritative lists of instruments, effects and agent tools.
 
 ## Built-in effects (retro first)
 
-- [x] 54 effects. Space: spring, plate, hall, shimmer and gated reverbs, delays, tape echo, beat
-      repeat, freeze. Modulation: BBD chorus, CE-1, Dimension D, ensemble, flanger, phaser,
+- [x] Effects. Space: spring, plate, hall, shimmer and gated reverbs, delays, tape echo, beat
+      repeat, freeze. Modulation: BBD chorus, CE-1, Dimension D, multi-voice chorus, ensemble, flanger,
+      barber-pole flanger, phaser,
       vibrato, tremolo, rotary, ring mod, frequency and pitch shifters. Dynamics: VCA/FET, opto,
       glue, multiband, expander, limiters, clipper, gate, ducker, transient shaper, de-esser.
       Tone: parametric, eight-band, Pultec-style, dynamic and mid/side EQ, console and channel
-      strip, filters, formant, comb, filter sequencer, exciter, vocoder, imager, widener.
+      strip, filters (with a Moog-style ladder), formant, comb, filter sequencer, exciter, vocoder, imager, widener.
       Colour: drive, amp and cabinet, tape, lo-fi, bitcrush. And a utility.
 - [x] Presets for every effect; every effect sweeps without clicks, reports its latency and
       sounds the same at any block size
@@ -81,7 +90,7 @@ authoritative lists of instruments, effects and agent tools.
       parameters, saved state, latency, host callbacks
 - [x] Plugin editor windows (X11 on Linux, HWND on Windows) behind the `editor` feature, and a
       plugin thread that records editor edits
-- [x] Hosting on Windows
+- [x] Hosting on Windows; CLAP thread pool, wheels and transport reach plugins
 - [ ] macOS: no hosting tests, no editor embedding, no macOS build
 - [ ] AU and LV2 plugins
 - [ ] Plugin sidechain inputs and multi-output instruments
@@ -109,9 +118,12 @@ authoritative lists of instruments, effects and agent tools.
 - [x] MIDI import/export with the tempo map; WAV import; WAV bounce of the mix and stems
 - [x] `nervess`: render (loudness targets, sections, stems, watch), call MCP tools on files,
       analyse, convert, image, diff, replay, validate, log, play, serve, doctor, completions
-- [ ] Access control for exposing the studio beyond this machine (it binds to 127.0.0.1 and
-      trusts every local client: no token, no Host/Origin checks)
-- [ ] A config file for the server (port, data dir and audio come from flags and defaults)
+- [x] Access control: an auth token, Host and Origin checks, CORS and a body size limit, so the
+      studio can bind beyond 127.0.0.1 (`--bind`, `--token`)
+- [x] A config file (`config.toml`: port, bind, data dir, token, audio device and buffer,
+      plugin paths, autosave, log), overridden by flags
+- [x] Autosave on idle and on an interval, crash-safe saving, recovery of unsaved work in the UI
+- [x] Linked clips: copies that share one pattern, made unique on demand
 - [ ] MP3/OGG import and export; FLAC export from the UI (the CLI renders FLAC)
 
 ## Desktop and distribution
@@ -133,12 +145,12 @@ authoritative lists of instruments, effects and agent tools.
 - [x] Device rack: generated knobs, presets, A/B, faces for synths and drum grids, sound macros,
       parameter filter, markers for where you usually leave a knob
 - [x] Browser (devices, presets, samples), Presets, Meters, Action log with a taste view and
-      privacy controls, agent inbox, command palette, undo history, context menus
+      privacy controls, agent inbox, Agent panel (what the agent does live, accept or reject),
+      command palette, undo history, context menus
 - [x] Keyboard map with rebinding; themes (Graphite, Midnight, Ember, Daylight)
 - [ ] **First run**: no welcome screen, audio-device choice, demo or template picker, or tour
 - [ ] **Help menu** linking the manual from inside the app
-- [ ] Audio and MIDI settings panel (devices, buffer size, inputs)
-- [ ] Automation editing (needs automation in the model first)
+- [ ] Audio output settings in the UI (device and buffer size; inputs are in the Input tab)
 - [ ] Screen-reader support beyond accessible names; a UI scale setting
 
 ## Documentation

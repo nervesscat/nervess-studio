@@ -589,6 +589,7 @@ dependencies = [
 name = "studio-files"
 version = "0.1.0"
 dependencies = [
+ "hound",
  "midly",
  "serde",
  "serde_json",

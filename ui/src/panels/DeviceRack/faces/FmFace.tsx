@@ -50,32 +50,30 @@ export function FmFace({ info, value, set, setMany }: FaceProps) {
         )}
         <div className="fx-fm-globals">{fm.globals.map((p) => control(p, 24))}</div>
       </div>
-      {fm.ops.map((o) => {
-        const env = findEnvelope(o.params);
-        const covered = new Set(env ? envelopeParams(env).map((p) => p.id) : []);
-        const rest = o.params.filter((p) => !covered.has(p.id));
-        const role = algo ? (carriers.has(o.op) ? "carrier" : "mod") : "";
-        return (
-          <div
-            key={o.op}
-            className={`fx-fm-op${selected === o.op ? " is-selected" : ""}${role ? ` is-${role}` : ""}`}
-            onClick={() => setSelected(o.op)}
-          >
-            <div className="fx-fm-op-head">
-              <span className="fx-fm-op-num">{o.op}</span>
-              <span>{o.name}</span>
-              {role && <span className="fx-fm-op-role">{role === "carrier" ? "carrier" : "modulator"}</span>}
+      <div className={`fx-fm-ops${fm.ops.length > 4 ? " is-many" : ""}`}>
+        {fm.ops.map((o) => {
+          const env = findEnvelope(o.params);
+          const covered = new Set(env ? envelopeParams(env).map((p) => p.id) : []);
+          const rest = o.params.filter((p) => !covered.has(p.id));
+          const role = algo ? (carriers.has(o.op) ? "carrier" : "mod") : "";
+          return (
+            <div key={o.op} className={`fx-fm-op${selected === o.op ? " is-selected" : ""}${role ? ` is-${role}` : ""}`} onClick={() => setSelected(o.op)}>
+              <div className="fx-fm-op-head">
+                <span className="fx-fm-op-num">{o.op}</span>
+                <span>{o.name}</span>
+                {role && <span className="fx-fm-op-role">{role === "carrier" ? "carrier" : "modulator"}</span>}
+              </div>
+              {env && (
+                <>
+                  <EnvelopeEditor env={env} value={value} label={`${o.name} envelope`} onCommit={setMany} />
+                  <div className="fx-fm-env-knobs">{envelopeParams(env).map((p) => control(p, 20))}</div>
+                </>
+              )}
+              <div className="fx-fm-op-knobs">{rest.map((p) => control(p, 24))}</div>
             </div>
-            {env && (
-              <>
-                <EnvelopeEditor env={env} value={value} label={`${o.name} envelope`} onCommit={setMany} />
-                <div className="fx-fm-env-knobs">{envelopeParams(env).map((p) => control(p, 20))}</div>
-              </>
-            )}
-            <div className="fx-fm-op-knobs">{rest.map((p) => control(p, 24))}</div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }

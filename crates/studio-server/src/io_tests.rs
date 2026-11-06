@@ -428,6 +428,46 @@ async fn io_capture_turns_notes_played_while_stopped_into_a_clip() {
 }
 
 #[tokio::test]
+async fn the_midi_monitor_lists_incoming_messages_after_a_sequence_number() {
+    let (app, _st, midi, _mic, _dir) = studio_with_ports("io-monitor");
+    let (s, v) = call(&app, "GET", "/api/io/midi/monitor", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({ "messages": [], "next": 0, "dropped": 0 }));
+    call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": "Keys" })),
+    )
+    .await;
+    midi.send("Keys", &[0x91, 64, 90]);
+    midi.send("Keys", &[0xe0, 0x7f, 0x7f]);
+    midi.send("Keys", &[0xc0, 12]);
+    let (s, v) = call(&app, "GET", "/api/io/midi/monitor?since=0", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let m = &v["messages"];
+    assert_eq!(m.as_array().unwrap().len(), 3);
+    assert_eq!(m[0]["seq"], 1);
+    assert_eq!(m[0]["port"], "Keys");
+    assert_eq!(m[0]["bytes"], json!([0x91, 64, 90]));
+    assert_eq!(m[0]["kind"], "note_on");
+    assert_eq!(m[0]["channel"], 2);
+    assert_eq!(m[0]["note"], 64);
+    assert_eq!(m[0]["velocity"], 90);
+    assert!(m[0]["at_ms"].is_number());
+    assert_eq!(m[1]["kind"], "pitch_bend");
+    assert_eq!(m[1]["value"], 8191);
+    assert_eq!(m[2]["kind"], "program_change");
+    assert_eq!(m[2]["program"], 12);
+    assert_eq!(v["next"], 3);
+    let (_, v) = call(&app, "GET", "/api/io/midi/monitor?since=2", None).await;
+    assert_eq!(v["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(v["messages"][0]["seq"], 3);
+    let (s, _) = call(&app, "GET", "/api/io/midi/monitor?since=x", None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn io_lists_the_midi_outputs() {
     let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-outputs");
     let (s, v) = call(&app, "GET", "/api/io/midi/outputs", None).await;

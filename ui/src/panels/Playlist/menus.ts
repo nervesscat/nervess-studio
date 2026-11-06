@@ -114,6 +114,8 @@ export interface ClipMenuDeps {
   copy: () => void;
   /** Copies them, then deletes them. */
   cut: () => void;
+  /** Deletes clips the playlist's way (closing the gaps in ripple mode); default: remove them. */
+  remove?: (ids: number[]) => void;
 }
 
 /**
@@ -171,7 +173,8 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
       label: many ? `Delete ${targets.length} clips` : "Delete",
       keys: "Del",
       danger: true,
-      run: () => d.run(...targets.map((c): Command => ({ type: "remove_clip", clip: c.id }))),
+      run: () =>
+        d.remove ? d.remove(targets.map((c) => c.id)) : d.run(...targets.map((c): Command => ({ type: "remove_clip", clip: c.id }))),
     },
   ]);
 }

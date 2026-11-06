@@ -473,3 +473,69 @@ fn capture_lands_the_last_phrase_played_while_not_recording_as_one_undo_step() {
     r.live.stop_recording().unwrap();
     assert_eq!(r.live.status().capture_notes, 0);
 }
+
+#[test]
+fn the_midi_monitor_shows_every_input_including_what_live_input_ignores() {
+    let mut r = rig();
+    r.arm(r.keys, true);
+    r.live.connect_midi("Keystation").unwrap();
+    r.live.connect_midi("Knobs").unwrap();
+    r.midi.send("Keystation", &[0x90, 60, 100]);
+    r.midi.send("Knobs", &[0xc2, 7]);
+    r.midi.send("Knobs", &[0xd0, 40]);
+    r.midi.send("Keystation", &[0x80, 60, 0]);
+    let page = r.live.midi_monitor(0);
+    let seen: Vec<(&str, Decoded)> = page
+        .messages
+        .iter()
+        .map(|m| (m.port.as_str(), m.decoded))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (
+                "Keystation",
+                Decoded::NoteOn {
+                    channel: 1,
+                    note: 60,
+                    velocity: 100
+                }
+            ),
+            (
+                "Knobs",
+                Decoded::ProgramChange {
+                    channel: 3,
+                    program: 7
+                }
+            ),
+            (
+                "Knobs",
+                Decoded::ChannelPressure {
+                    channel: 1,
+                    value: 40
+                }
+            ),
+            (
+                "Keystation",
+                Decoded::NoteOff {
+                    channel: 1,
+                    note: 60,
+                    velocity: 0
+                }
+            ),
+        ]
+    );
+    // Monitoring changes nothing about playing: the note still sounded and stopped.
+    assert_eq!(
+        *r.played.lock().unwrap(),
+        vec![(r.keys, 60, true), (r.keys, 60, false)]
+    );
+    assert_eq!(r.live.midi_monitor(page.next).messages, vec![]);
+    // A port connected again keeps its name in the monitor.
+    r.live.disconnect_midi("Knobs");
+    r.live.connect_midi("Knobs").unwrap();
+    r.midi.send("Knobs", &[0xe0, 0, 0]);
+    let more = r.live.midi_monitor(page.next).messages;
+    assert_eq!(more.len(), 1);
+    assert_eq!(more[0].port, "Knobs");
+}

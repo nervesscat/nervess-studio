@@ -317,5 +317,6 @@ in their words so later sessions know:
 | Notes | `get_notes`, `transform_notes`, `humanize`, `quantize`, `fit_to_scale`, `transpose_in_key` |
 | Effects | `add_effect`, `get_device`, `set_params`, `apply_preset`, `edit_device` |
 | Mix | `get_mix`, `mix`, `update_track` |
+| Movement | `automate_ramp`, `automate_lfo`, `set_automation`, `list_automation` |
 | Listen | `analyze_mix`, `spectrum`, `render_and_analyze` |
 | Iterate | `undo`, `redo`, `log_feedback` |

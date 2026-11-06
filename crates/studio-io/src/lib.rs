@@ -24,6 +24,7 @@ pub mod mackie;
 pub mod metronome;
 pub mod midi;
 pub mod midi_out;
+pub mod monitor;
 pub mod quantize;
 pub mod recorder;
 
@@ -39,6 +40,7 @@ pub use live::{
 };
 pub use midi::{MidiInputs, MidiMessage, MidiPortInfo};
 pub use midi_out::{MidiOutputs, OutputPump};
+pub use monitor::{Decoded, MidiMonitor, MonitorPage, MonitoredMessage};
 pub use quantize::Quantize;
 pub use recorder::RecordSettings;
 

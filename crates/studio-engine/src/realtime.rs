@@ -32,6 +32,8 @@ enum Msg {
     /// Plays after `beats` of count-in (the position stays put meanwhile).
     PlayAfter(Beats),
     Stop,
+    /// Stops and moves back to where playback last started (or was last sought to).
+    StopAndReturn,
     Seek(Beats),
     Panic,
     NoteOn {
@@ -172,6 +174,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         playing: false,
         pre_roll: 0.0,
         position: 0.0,
+        play_start: 0.0,
         cpu_load: 0.0,
         fall: Meters::fall(BLOCK, sample_rate),
         left: vec![0.0; BLOCK],
@@ -244,6 +247,14 @@ impl Controller {
         self.send(Msg::Stop);
     }
 
+    /// Stops and moves back to where playback last started, or was last sought to while
+    /// playing: the usual stop of a DAW's transport. Stopped already, it just moves back there.
+    pub fn stop_and_return(&mut self) {
+        self.send(Msg::StopAndReturn);
+    }
+
+    /// Moves the transport (cancelling a count-in). Where it moves to is also where
+    /// [`Controller::stop_and_return`] goes back to.
     pub fn seek(&mut self, beats: Beats) {
         self.send(Msg::Seek(beats));
     }
@@ -309,6 +320,8 @@ pub struct Processor {
     /// Beats of count-in left before the position starts moving.
     pre_roll: Beats,
     position: Beats,
+    /// Where playback last started or was sought to: where [`Msg::StopAndReturn`] goes back to.
+    play_start: Beats,
     cpu_load: f32,
     fall: f32,
     left: Vec<f32>,
@@ -477,11 +490,17 @@ impl Processor {
                         let _ = self.old_hooks.push(old);
                     }
                 }
-                Msg::Play => self.playing = true,
+                Msg::Play => {
+                    if !self.playing {
+                        self.playing = true;
+                        self.play_start = self.position;
+                    }
+                }
                 Msg::PlayAfter(beats) => {
                     if !self.playing {
                         self.playing = true;
                         self.pre_roll = beats;
+                        self.play_start = self.position;
                     }
                 }
                 Msg::Stop => {
@@ -491,8 +510,17 @@ impl Processor {
                         self.renderer.release_notes();
                     }
                 }
+                Msg::StopAndReturn => {
+                    self.pre_roll = 0.0;
+                    if self.playing {
+                        self.playing = false;
+                        self.renderer.release_notes();
+                    }
+                    self.position = self.play_start;
+                }
                 Msg::Seek(beats) => {
                     self.position = beats.max(0.0);
+                    self.play_start = self.position;
                     self.pre_roll = 0.0;
                     if self.playing {
                         self.renderer.release_notes();
@@ -622,6 +650,41 @@ mod tests {
         c.seek(0.5);
         pump(&mut p, 0.05);
         assert!(c.transport().position_beats < 0.6);
+    }
+
+    #[test]
+    fn stop_and_return_goes_back_to_where_playback_started() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.seek(2.0);
+        c.play();
+        pump(&mut p, 0.5);
+        c.stop_and_return();
+        pump(&mut p, 0.05);
+        let t = c.transport();
+        assert!(!t.playing && t.position_beats == 2.0, "{t:?}");
+        // A plain stop stays put; playing again from there makes that the return point.
+        c.play();
+        pump(&mut p, 0.5);
+        c.stop();
+        pump(&mut p, 0.05);
+        let stopped_at = c.transport().position_beats;
+        assert!(stopped_at > 2.9, "{stopped_at}");
+        c.play();
+        pump(&mut p, 0.5);
+        // A seek while playing moves the return point too.
+        c.seek(8.0);
+        pump(&mut p, 0.5);
+        c.stop_and_return();
+        pump(&mut p, 0.05);
+        assert_eq!(c.transport().position_beats, 8.0);
+        // A count-in returns to the start, not to where the count-in began.
+        c.play_after(4.0);
+        pump(&mut p, 1.0);
+        c.stop_and_return();
+        pump(&mut p, 0.05);
+        assert_eq!(c.transport().position_beats, 8.0);
     }
 
     #[test]

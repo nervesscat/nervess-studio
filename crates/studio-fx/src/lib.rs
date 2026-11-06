@@ -4,6 +4,7 @@
 use studio_device::{DeviceInfo, Effect};
 
 pub mod amp;
+pub mod barberpole;
 pub mod beat_repeat;
 pub mod bitcrush;
 pub mod ce1;
@@ -40,6 +41,7 @@ pub mod limiter;
 pub mod lofi;
 pub mod master_limiter;
 pub mod ms_eq;
+pub mod multi_chorus;
 pub mod multiband;
 pub mod opto;
 pub mod phaser;
@@ -76,7 +78,13 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&dimension::INFO, |sr| {
         Box::new(dimension::Dimension::new(sr))
     }),
+    (&multi_chorus::INFO, |sr| {
+        Box::new(multi_chorus::MultiChorus::new(sr))
+    }),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
+    (&barberpole::INFO, |sr| {
+        Box::new(barberpole::BarberPole::new(sr))
+    }),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
     (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),

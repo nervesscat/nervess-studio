@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 72;
+const VARIANTS: usize = 74;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -99,6 +99,8 @@ fn variant_index(c: &Command) -> usize {
         AddAutomationPoint { .. } => 69,
         RemoveAutomationPoints { .. } => 70,
         SetAutomationEnabled { .. } => 71,
+        LinkClips { .. } => 72,
+        MakeClipUnique { .. } => 73,
     }
 }
 
@@ -872,6 +874,15 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             lane,
             enabled: s.flag,
         },
+        72 => LinkClips {
+            // Mostly two clips that exist (of either kind, so some must fail).
+            clips: if s.flag {
+                vec![clip]
+            } else {
+                vec![clip, resolve(&s.picks[1], &ids.clips)]
+            },
+        },
+        73 => MakeClipUnique { clip },
         _ => unreachable!(),
     }
 }
@@ -1024,6 +1035,23 @@ fn check_project(p: &Project) -> Result<(), String> {
                     bad(format!("audio clip {} offset/gain not finite", c.id));
                 }
             }
+        }
+    }
+
+    // Linked clips hold one content (their notes' ids aside), and a link is never of one clip.
+    let bare = |c: &Clip| match &c.content {
+        ClipContent::Midi { notes } => ClipContent::Midi {
+            notes: notes.iter().map(|n| Note { id: 0, ..n.clone() }).collect(),
+        },
+        audio => audio.clone(),
+    };
+    for c in p.clips.iter().filter(|c| c.link.is_some()) {
+        let group: Vec<&Clip> = p.clips.iter().filter(|x| x.link == c.link).collect();
+        if group.len() < 2 {
+            bad(format!("clip {} is linked alone", c.id));
+        }
+        if group.iter().any(|x| bare(x) != bare(c)) {
+            bad(format!("linked clip {} differs from its group", c.id));
         }
     }
 

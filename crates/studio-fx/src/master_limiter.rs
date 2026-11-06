@@ -6,6 +6,7 @@
 //! follows the programme, so sustained material is not pumped.
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
+use studio_dsp::Smoother;
 
 const MAX_LOOKAHEAD_MS: f32 = 10.0;
 /// Samples the true-peak interpolator delays its estimate by (half its 12-tap phases).
@@ -92,6 +93,32 @@ static PRESETS: &[Preset] = &[
             ("release", 400.0),
             ("program", 3000.0),
             ("adaptive", 0.9),
+        ],
+    },
+    Preset {
+        name: "Warm Vintage Master",
+        tags: &["master", "warm", "vintage"],
+        params: &[
+            ("input", 3.0),
+            ("ceiling", -1.5),
+            ("lookahead", 6.0),
+            ("release", 250.0),
+            ("program", 2500.0),
+            ("adaptive", 0.7),
+            ("output", -0.5),
+        ],
+    },
+    Preset {
+        name: "Punchy Drum Master",
+        tags: &["master", "drums", "loud"],
+        params: &[
+            ("input", 7.0),
+            ("ceiling", -1.0),
+            ("lookahead", 1.0),
+            ("release", 120.0),
+            ("program", 800.0),
+            ("adaptive", 0.3),
+            ("link", 0.8),
         ],
     },
 ];
@@ -277,7 +304,8 @@ struct Channel {
 
 pub struct MasterLimiter {
     sr: f32,
-    input: f32,
+    /// Linear input gain, smoothed per sample so automating it does not step per block.
+    input: Smoother,
     ceiling: f32,
     output: f32,
     true_peak: bool,
@@ -307,7 +335,7 @@ impl MasterLimiter {
         };
         let mut l = Self {
             sr: sample_rate,
-            input: 1.0,
+            input: Smoother::new(1.0, 10.0, sample_rate),
             ceiling: db_to_gain(-1.0),
             output: 1.0,
             true_peak: true,
@@ -351,7 +379,7 @@ impl Effect for MasterLimiter {
 
     fn set_param(&mut self, id: &str, value: f32) {
         match id {
-            "input" => self.input = db_to_gain(value.clamp(0.0, 24.0)),
+            "input" => self.input.target = db_to_gain(value.clamp(0.0, 24.0)),
             "ceiling" => self.ceiling = db_to_gain(value.clamp(-6.0, 0.0)),
             "output" => self.output = db_to_gain(value.clamp(-12.0, 0.0)),
             "detect" => self.true_peak = value < 0.5,
@@ -382,7 +410,8 @@ impl Effect for MasterLimiter {
         let delay = self.audio_delay();
         let (rel, prog, ad, link) = (self.release, self.program, self.adaptive, self.link);
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let x = [*l * self.input, *r * self.input];
+            let g = self.input.next();
+            let x = [*l * g, *r * g];
             // Detected level per channel, aligned with the sample TP_DELAY ago either way.
             let mut peak = [0f32; 2];
             for (i, ch) in self.ch.iter_mut().enumerate() {
@@ -440,6 +469,7 @@ impl Effect for MasterLimiter {
         self.ramp.iter_mut().for_each(|b| b.clear(la));
         self.fast = [1.0; 2];
         self.slow = [1.0; 2];
+        self.input.snap();
     }
 
     fn latency(&self) -> usize {

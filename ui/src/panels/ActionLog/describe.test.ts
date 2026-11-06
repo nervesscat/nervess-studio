@@ -50,6 +50,15 @@ suite("action log descriptions", () => {
     expect(describeCommand({ type: "brand_new_thing" }, ctx)).toBe("Brand new thing");
   });
 
+  it("describes clip and time edits in words", () => {
+    expect(describeCommand({ type: "transform_notes", clip: 3, notes: [], transform: { op: "transpose", semitones: 12 } }, ctx)).toBe(
+      "Transposed the notes of “Riff” by 12 semitones",
+    );
+    expect(describeCommand({ type: "join_clips", clips: [3, 4] }, ctx)).toBe("Joined 2 clips");
+    expect(describeCommand({ type: "link_clips", clips: [3, 4, 5] }, ctx)).toBe("Linked 3 clips");
+    expect(describeCommand({ type: "make_clip_unique", clip: 3 }, ctx)).toBe("Made “Riff” unique");
+    expect(describeCommand({ type: "split_clip", clip: 3, at: 2 }, ctx)).toMatch(/^Split “Riff” at /);
+  });
   it("describes undo, events and rejections", () => {
     expect(describe(entry(1, { action: "undo" }), ctx)).toBe("Undo");
     expect(describe(entry(2, { action: "event", what: "play", detail: { from_beats: 4 } }), ctx)).toBe("Played from bar 2");
@@ -57,6 +66,12 @@ suite("action log descriptions", () => {
     expect(describe(entry(4, { action: "event", what: "play", detail: looped }), ctx)).toBe("Played from bar 2, looping bar 2 to bar 4");
     expect(describe(entry(5, { action: "event", what: "play", detail: { position_beats: 0, loop_region: null } }), ctx)).toBe("Played from bar 1");
     expect(describe(entry(6, { action: "event", what: "metronome", detail: { enabled: false } }), ctx)).toBe("Metronome off");
+    const macro = (detail: unknown) => describe(entry(7, { action: "event", what: "macro", detail }), ctx);
+    expect(macro({ device: 7, kind: "synth.mono", adjective: "brighter", amount: 1 })).toBe("Made Mono brighter");
+    expect(macro({ device: 7, adjective: "more_space", amount: 0.5 })).toBe("Made Mono more space (half a step)");
+    expect(macro({ track: 1, adjective: "a bit warmer and wider", amount: 1 })).toMatch(/^Made .*Bass.* a bit warmer and wider$/);
+    expect(macro({ device: 7, adjective: "brighter", to: 0.7 })).toBe("Set Mono to 70% brighter");
+    expect(macro({ adjective: "dirtier", phrase: "much dirtier", amount: 2, kinds: ["synth.mono"] })).toBe("Made Mono much dirtier");
     expect(describe(entry(3, { action: "rejected", command: { type: "remove_clip", clip: 3 }, error: "no such clip" }), ctx)).toBe(
       "Rejected: Removed “Riff” (no such clip)",
     );
@@ -109,5 +124,14 @@ suite("log privacy events", () => {
     expect(ev("logging_resumed")).toBe("Resumed logging");
     expect(ev("log_forgotten", { entries: 12, since_ms: 0, until_ms: 5, project: { tracks: [] } })).toBe("Forgot 12 actions");
     expect(ev("log_forgotten", { entries: 1 })).toBe("Forgot 1 action");
+  });
+});
+
+suite("agent verdicts", () => {
+  const ev = (what: string, detail: unknown = null) => describe(entry(1, { action: "event", what, detail }), ctx);
+  it("reads the agent panel's accept and reject", () => {
+    expect(ev("agent_accepted", { agent: "claude", edits: 3 })).toBe("Accepted claude's 3 edits");
+    expect(ev("agent_rejected", { agent: "claude", edits: 1 })).toBe("Rejected claude's 1 edit");
+    expect(ev("agent_rejected")).toBe("Rejected an agent's edits");
   });
 });

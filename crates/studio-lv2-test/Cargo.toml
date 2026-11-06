@@ -1,0 +1,11 @@
+[package]
+name = "studio-lv2-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A tiny LV2 plugin bundle (gain + note-to-sine) built in-tree, for testing the studio's LV2 host."
+publish = false
+
+[lib]
+name = "nervess_test_lv2"
+crate-type = ["cdylib", "rlib"]

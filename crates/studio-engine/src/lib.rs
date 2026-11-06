@@ -5,15 +5,20 @@
 //! audio thread. Offline rendering ([`render`]) and the realtime output drive the same renderer.
 
 pub mod analysis;
+mod automation;
+pub mod clip_audio;
+pub mod crossfade;
 pub mod loudness;
 pub mod master_analysis;
 pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;
 pub mod pdc;
+mod pool;
 pub mod realtime;
 pub mod renderer;
 pub mod samples;
+pub mod transients;
 pub mod wav;
 
 pub use master_analysis::{Analyzer, MasterAnalysis};
@@ -23,7 +28,9 @@ pub use output::{AudioEngine, EngineError, OutputInfo};
 pub use realtime::{
     BlockInfo, Controller, LiveHook, Monitor, MonitorControls, Processor, TransportState, DIM_DB,
 };
-pub use renderer::{tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK};
+pub use renderer::{
+    default_threads, tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK,
+};
 pub use samples::SampleCache;
 use studio_core::Project;
 use studio_device::DeviceInfo;
@@ -155,6 +162,9 @@ pub fn render_with_progress(
     let total = (seconds * sample_rate as f64).round() as usize;
     let mut r = Renderer::new(syncer.sample_rate());
     drop(r.apply(syncer.prepare(project)));
+    r.set_threads(default_threads());
+    // Offline, nothing will be unmuted halfway: render only what can be heard.
+    r.skip_unheard(true);
     let mut out = Stereo {
         sample_rate,
         left: vec![0.0; total],
@@ -384,6 +394,111 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         assert!(quiet.is_empty(), "silent seconds: {quiet:?}");
+    }
+
+    #[test]
+    fn an_offline_render_sounds_the_same_without_the_muted_tracks() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let mut tracks = Vec::new();
+        for (i, name) in ["Kick", "Bass", "Pad"].into_iter().enumerate() {
+            let t = add(
+                &mut s,
+                Command::AddTrack {
+                    name: name.into(),
+                    kind: TrackKind::Instrument,
+                    color: None,
+                    index: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::SetInstrument {
+                    track: t,
+                    kind: "synth.basic".into(),
+                    name: None,
+                },
+            );
+            let c = add(
+                &mut s,
+                Command::AddMidiClip {
+                    track: t,
+                    start: 0.0,
+                    length: 4.0,
+                    name: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::AddNotes {
+                    clip: c,
+                    notes: (0..4)
+                        .map(|b| NoteSpec {
+                            pitch: 48 + 7 * i as u8,
+                            start: b as f64,
+                            length: 0.5,
+                            velocity: 0.8,
+                        })
+                        .collect(),
+                },
+            );
+            tracks.push(t);
+        }
+        // The bass ducks under the kick through a sidechain compressor.
+        let comp = add(
+            &mut s,
+            Command::AddEffect {
+                track: Some(tracks[1]),
+                kind: "fx.compressor".into(),
+                index: None,
+                name: None,
+            },
+        )[0];
+        s.execute(
+            &me,
+            Source::Api,
+            Command::SetSidechain {
+                device: comp,
+                source: Some(tracks[0]),
+            },
+        )
+        .unwrap();
+        // Kick and pad muted: the kick still keys the bass, the pad is left out.
+        for t in [tracks[0], tracks[2]] {
+            s.execute(
+                &me,
+                Source::Api,
+                Command::SetTrackMute {
+                    track: t,
+                    mute: true,
+                },
+            )
+            .unwrap();
+        }
+        let muted = render(s.project(), 48_000, 0.0, Some(1.0));
+        let mut live = Renderer::new(48_000.0);
+        let mut syncer = Syncer::new(48_000.0);
+        drop(live.apply(syncer.prepare(s.project())));
+        let (mut l, mut r) = (vec![0.0; 48_000], vec![0.0; 48_000]);
+        let mut pos = 0;
+        while pos < l.len() {
+            let n = BLOCK.min(l.len() - pos);
+            let beats = pos as f64 * s.project().tempo_bpm / 60.0 / 48_000.0;
+            live.render_block(beats, &mut l[pos..pos + n], &mut r[pos..pos + n]);
+            pos += n;
+        }
+        assert!(muted.left.iter().any(|x| x.abs() > 1e-3), "the bass plays");
+        let diff = muted
+            .left
+            .iter()
+            .zip(&l)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            diff < 1e-6,
+            "skipping the unheard pad changes nothing: {diff}"
+        );
     }
 
     #[test]

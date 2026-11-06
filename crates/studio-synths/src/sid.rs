@@ -11,7 +11,7 @@ use crate::chipseq::{
 };
 use studio_device::{DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::sid_osc::{NOISE, PULSE, SAW, TRI};
-use studio_dsp::{Adsr, SidOsc, Svf, TAU};
+use studio_dsp::{Adsr, DcBlocker, SidOsc, Svf, TAU};
 
 const WAVES: [&str; 8] = [
     "Off",
@@ -151,6 +151,8 @@ struct Voice {
     age: u64,
     osc: [SidOsc; 3],
     filter: Svf,
+    /// The C64's output coupling capacitor: combined waveforms and pulse carry an offset.
+    dc: DcBlocker,
     env: Adsr,
     last_env: f32,
     t: f32,
@@ -196,6 +198,7 @@ impl Sid {
                 age: 0,
                 osc: Default::default(),
                 filter: Svf::default(),
+                dc: DcBlocker::new(5.0, sample_rate),
                 env: Adsr::default(),
                 last_env: 0.0,
                 t: 0.0,
@@ -481,7 +484,7 @@ impl Instrument for Sid {
                     };
                     let e = v.env.next();
                     v.last_env = e;
-                    let s = (filtered + dry * 0.4) * e * v.vel * self.gain;
+                    let s = v.dc.process(filtered + dry * 0.4) * e * v.vel * self.gain;
                     *l += s;
                     *r += s;
                 }
@@ -508,6 +511,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 6.0),
             ("release", 2.0),
             ("voices", 1.0),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -525,6 +529,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 8.0),
             ("sustain", 5.0),
             ("release", 3.0),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -647,6 +652,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 6.0),
             ("sustain", 0.0),
             ("release", 6.0),
+            ("gain", 0.0),
         ],
     },
     Preset {
@@ -660,6 +666,7 @@ static PRESETS: &[Preset] = &[
             ("env_amount", 4.5),
             ("decay", 8.0),
             ("sustain", 4.0),
+            ("gain", 2.0),
         ],
     },
     Preset {

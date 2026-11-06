@@ -20,8 +20,13 @@ pub struct Studio {
 pub struct FakeHost {
     pub status: Option<crate::TransportStatus>,
     pub file: Option<(Option<PathBuf>, u64)>,
+    /// How many times the project was replaced (open, new).
+    pub loads: usize,
     /// Every audition asked for: (track, pitches, velocity, seconds).
     pub auditions: Vec<(u64, Vec<u8>, f32, f64)>,
+    /// What the next capture returns, and every capture asked for: (track, start).
+    pub capture: Option<crate::CapturedMidi>,
+    pub captures: Vec<(Option<u64>, Option<f64>)>,
 }
 
 impl crate::Host for FakeHost {
@@ -53,6 +58,10 @@ impl crate::Host for FakeHost {
         self.file = Some((path, revision));
     }
 
+    fn project_loaded(&mut self) {
+        self.loads += 1;
+    }
+
     /// Every track of the project at -6 dB peak, plus one the project does not have.
     fn meters(&mut self) -> Result<crate::LiveMeters, String> {
         let l = crate::MeterLevel {
@@ -77,6 +86,19 @@ impl crate::Host for FakeHost {
         self.auditions
             .push((track, pitches.to_vec(), velocity, seconds));
         Ok(())
+    }
+
+    fn capture_midi(
+        &mut self,
+        track: Option<u64>,
+        start: Option<f64>,
+    ) -> Result<Option<crate::CapturedMidi>, String> {
+        self.captures.push((track, start));
+        Ok(self.capture.take())
+    }
+
+    fn capture_notes(&mut self) -> Option<usize> {
+        Some(self.capture.as_ref().map_or(0, |c| c.commands.len()))
     }
 }
 

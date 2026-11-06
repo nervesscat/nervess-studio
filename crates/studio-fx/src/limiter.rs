@@ -6,6 +6,7 @@
 //! after a DAC or a lossy encoder's reconstruction, at a cost of 4 more samples of latency.
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
+use studio_dsp::Smoother;
 
 const MODES: &[&str] = &["Limit", "Soft Clip"];
 const MAX_LOOKAHEAD_MS: f32 = 5.0;
@@ -310,7 +311,8 @@ impl Channel {
 
 pub struct Limiter {
     sr: f32,
-    input: f32,
+    /// Linear input gain, smoothed per sample so automating it does not step per block.
+    input: Smoother,
     ceiling: f32,
     release_ms: f32,
     lookahead_ms: f32,
@@ -328,7 +330,7 @@ impl Limiter {
         let capacity = (MAX_LOOKAHEAD_MS * 0.001 * sample_rate).ceil() as usize + 2 + TP_DELAY;
         let mut l = Self {
             sr: sample_rate,
-            input: 1.0,
+            input: Smoother::new(1.0, 10.0, sample_rate),
             ceiling: db_to_gain(-0.3),
             release_ms: 100.0,
             lookahead_ms: 1.5,
@@ -368,7 +370,7 @@ impl Effect for Limiter {
 
     fn set_param(&mut self, id: &str, value: f32) {
         match id {
-            "input" => self.input = db_to_gain(value.clamp(0.0, 24.0)),
+            "input" => self.input.target = db_to_gain(value.clamp(0.0, 24.0)),
             "ceiling" => self.ceiling = db_to_gain(value.clamp(-12.0, 0.0)),
             "release" => {
                 self.release_ms = value.clamp(1.0, 1000.0);
@@ -401,7 +403,8 @@ impl Effect for Limiter {
         let (tp, w) = (self.true_peak, self.tp_weights);
         let late = if tp { TP_DELAY } else { 0 };
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let (mut xl, mut xr) = (*l * self.input, *r * self.input);
+            let g = self.input.next();
+            let (mut xl, mut xr) = (*l * g, *r * g);
             if self.clip {
                 xl = c * (xl / c).tanh();
                 xr = c * (xr / c).tanh();
@@ -430,6 +433,7 @@ impl Effect for Limiter {
     fn reset(&mut self) {
         let la = self.lookahead;
         self.ch.iter_mut().for_each(|c| c.clear(la));
+        self.input.snap();
     }
 
     fn latency(&self) -> usize {

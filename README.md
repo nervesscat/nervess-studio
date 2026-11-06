@@ -4,52 +4,75 @@ A DAW built for humans and AI agents alike. Retro synths and effects, plugin hos
 professional interface, and an MCP server through which agents compose, edit and mix. Every
 action, human or agent, is logged, so agents can learn the human's taste.
 
-- Studio: `cargo run -p studio-server` → http://127.0.0.1:7340 (MCP at `/mcp`, or `--stdio`)
-- UI: `cd ui && pnpm install && pnpm dev`
-- Command line: `cargo install --path crates/studio-cli` gives `nervess`: render (WAV/FLAC,
-  stems, sections, loudness targets), run commands or MCP tools on project files, analyse,
-  convert, validate, diff, replay the action log ([all commands](crates/studio-cli/README.md))
-- One file: `(cd ui && pnpm build) && cargo build --release -p studio-server --features embed-ui`
-  gives `target/release/nervess-studio` with the UI inside, to copy anywhere and run.
+## Install
+
+Download from the [releases](../../releases) page:
+
+- **Linux**: `nervess-studio_<v>_amd64.AppImage` (`chmod +x` it and run; no install), or the
+  `.deb` (`sudo apt install ./nervess-studio_<v>_amd64.deb`, then "nervess studio" in your
+  launcher; it opens `.nervess` projects by double-click).
+- **Windows**: the `.msi`, or the `…_x64-setup.exe` installer (no admin rights needed).
+- **Headless / agents only**: `nervess-studio-server_<v>_<os>_x86_64`, the studio and its MCP
+  server in one binary; run it and open http://127.0.0.1:7340, or give an agent
+  `nervess-studio-server --stdio`.
+
+Check a download with `sha256sum -c SHA256SUMS --ignore-missing`.
+
+## Run from source
+
+Rust stable, Node 22+ and pnpm (`corepack enable`); on Linux also
+`sudo apt-get install -y libasound2-dev pkg-config`. Then:
+
+```sh
+make dev        # studio server on :7340 + UI with hot reload on http://localhost:5173
+make desktop    # the desktop app (needs WebKitGTK on Linux: see docs/BUILDING.md)
+make bundle     # AppImage + .deb, or .msi + setup .exe on Windows
+make help       # everything else
+```
+
+Without make: `cargo run -p studio-server` → http://127.0.0.1:7340 (MCP at `/mcp`, or
+`--stdio`), and `cd ui && pnpm install && pnpm dev`. `make single-binary` (or
+`(cd ui && pnpm build) && cargo build --release -p studio-server --features embed-ui`) gives
+`target/release/nervess-studio` with the UI inside, to copy anywhere and run.
+
+Command line: `cargo install --path crates/studio-cli` gives `nervess`: render (WAV/FLAC,
+stems, sections, loudness targets), run commands or MCP tools on project files, analyse,
+convert, validate, diff, replay the action log ([all commands](crates/studio-cli/README.md)).
+
+Toolchains,
+packaging and releases:
+[docs/BUILDING.md](docs/BUILDING.md).
 
 ## Features
 
 **Sound**
-- 18 built-in instruments, retro first: DX (DX7-style 6-operator FM), FM4 (4-operator FM), Mono
-  (Minimoog-style), Poly (Juno-style), Prophet (Prophet-5-style), Vector (vector-synthesis pads),
-  Strings (string machine and brass), Organ (tonewheel with rotary), Wave (PPG-style wavetable),
-  Chip 2A03 (NES), Game Boy, SID 6581 (C64), Amiga (Paula 8-bit sampler), a synthesised 808/909
-  drum machine, LM Kit (early-80s PCM drums), a drum sampler, a WAV multisample sampler with
-  SP-1200/MPC60 modes, and a basic subtractive reference synth.
-- 44 built-in effects. Space: spring, plate, 80s digital hall, shimmer and gated reverbs; clean
-  and ping-pong delay, Space Echo-style tape echo, beat repeat. Modulation: BBD chorus, string
-  ensemble, flanger, phaser, vibrato, tremolo/autopan, ring modulator, pitch shifter,
-  Leslie-style rotary speaker, stereo widener. Dynamics: compressor (VCA/FET), opto leveler, glue
-  bus compressor, multiband, limiter, mastering limiter, clipper, gate, ducker, transient shaper,
-  de-esser. Tone: parametric, eight-band pro, Pultec-style, dynamic and mid/side EQ, console
-  channel strip, multimode filter, exciter, vocoder. Colour: drive, guitar/bass amp with
-  cabinet, tape, lo-fi, bitcrush; and a utility. The [device reference](docs/manual/devices/README.md)
-  is generated from the code, so it always lists what is there.
-- Presets for nearly every device, tagged for search.
-- CLAP and VST3 plugin hosting: scan, load, process, parameters, saved plugin state.
+- 27 built-in instruments, retro first: FM (DX7-style 6-operator with SysEx import, 4-operator,
+  CZ phase distortion), analog polys in the spirit of the Juno, Prophet-5, OB-X, Memorymoog,
+  Matrix-6, CS-80 and Mono/Poly, monos after the Minimoog, SH-101 and TB-303, vector,
+  PPG-style wavetable, additive, string machine and brass, tonewheel organ, chips (NES 2A03,
+  Game Boy, SID, Amiga), 808/909 synthesis, an LM-style PCM kit, a 16-pad drum sampler and a
+  WAV multisample sampler with SP-1200/MPC60 modes.
+- 54 built-in effects: reverbs (spring, plate, hall, shimmer, gated), delays and tape echo,
+  choruses (BBD, CE-1, Dimension D), flanger, phasers, rotary, ring mod, shifters, compressors
+  (VCA/FET, opto, glue, multiband), limiters, clipper, gate, ducker, de-esser, EQs (parametric,
+  eight-band, Pultec-style, dynamic, mid/side), console and channel strip, filters, vocoder,
+  imager, drive, amp and cabinet, tape, lo-fi and bitcrush. The
+  [device reference](docs/manual/devices/README.md) is generated from the code, so it always
+  lists exactly what is there.
+- Presets for every device, tagged for search.
+- CLAP and VST3 plugin hosting: scan, load, process, parameters, saved state, editor windows.
 
 **Editing**
-- Playlist with tracks, clips, markers and a loop region; piano roll with velocity,
-  scale lock, chords from the scale, arpeggiate and strum; mixer with faders, pan, mute/solo,
-  meters, insert slots, return buses and pre/post sends;
-  device rack with knobs generated from each device's parameters, presets, bypass and reorder;
-  browser; action log panel; command palette, a full keyboard map and four themes.
+- Playlist with tracks, groups, clips, markers, sections and a loop region; piano roll with
+  velocity, scale lock, chords and harmony tools; mixer with sends and returns; device rack with
+  knobs generated from each device's parameters, presets, A/B and sound macros (brighter,
+  warmer, more space...); browser, meters, action log, command palette and a rebindable keymap.
 - Every edit is a command: one undo history for the human and the agents alike.
-- Realtime playback through the audio device (or a silent clock with `--no-audio`), live
-  per-track and master meters, a tempo map followed sample-exactly, plugin delay compensation.
-- Offline render and bounce to WAV of the mix and stems.
-- Project files with autosave and recent projects, templates, user and chain presets; MIDI
-  import/export; WAV audio clips with offset, gain and fades; track groups; insert, remove and
-  duplicate time.
-- `nervess`, a command-line tool (`cargo run -p studio-cli -- --help`): render projects to WAV or
-  FLAC with stems and a loudness target, run command scripts, analyse audio, convert MIDI,
-  validate and diff projects, serve MCP over stdio.
-- A desktop app (Tauri 2, `src-tauri/`) that runs the studio in-process.
+- Realtime playback on the default audio device, audio clips, a tempo map, track freeze; offline
+  render and bounce of the mix and stems.
+- Project files with autosave, recovery and backups; MIDI import/export; WAV import.
+- Live MIDI and audio input, recording and MIDI learn in the studio and over MCP (recording
+  from the UI is not wired up yet: see the [roadmap](docs/ROADMAP.md)).
 
 **Agents**
 - An MCP server (HTTP and stdio) with tools for tracks, clips, notes, devices, presets and the mix,
@@ -59,14 +82,12 @@ action, human or agent, is logged, so agents can learn the human's taste.
   plus `describe_project`, a readable summary of the whole arrangement.
 - An action log of who did what, and a taste profile learnt from it: the devices, presets,
   parameter ranges and mix habits the human keeps, and how they received each agent's edits.
-- `suggest_from_taste` turns that profile into concrete starting points, and an inbox carries the
-  human's requests ("make the bass darker") to agents. A Claude Code plugin is in
-  [`agent/claude/`](agent/claude/).
 
 ## Documentation
 
 - [Instruments and effects](docs/manual/devices/README.md): every parameter and preset, generated from the code
 - [MCP reference](docs/manual/mcp/README.md): every tool with its schema and an example, generated from the server
+- [Getting started](docs/manual/getting-started.md): install, first run, a first sound
 - [User manual](docs/manual/README.md), [agent guide](docs/agents/README.md), [developer guide](docs/developer/README.md)
 - [The `nervess` command line](crates/studio-cli/README.md)
 - [Architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md)

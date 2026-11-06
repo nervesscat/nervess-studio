@@ -4,6 +4,8 @@ import type { InboxRequest } from "../../api/types";
 import { Select } from "../../components";
 import { useStudio } from "../../store";
 import { ordered } from "./order";
+import { newlyHandled, replyText } from "../../overlays/inboxReplies";
+import { toast } from "../../overlays/toasts";
 import "./inbox.css";
 
 const POLL_MS = 3000;
@@ -16,6 +18,7 @@ export function Inbox() {
   const [text, setText] = useState("");
   const [track, setTrack] = useState<number>(-1);
   const inflight = useRef(false);
+  const last = useRef<InboxRequest[] | null>(null);
 
   const refresh = useRef(() => {});
   refresh.current = () => {
@@ -23,7 +26,13 @@ export function Inbox() {
     inflight.current = true;
     api.inbox
       .list()
-      .then((l) => setList(Array.isArray(l) ? l : []))
+      .then((l) => {
+        const next = Array.isArray(l) ? l : [];
+        // An agent answered: say so, wherever the human is looking.
+        for (const r of newlyHandled(last.current, next)) toast(replyText(r), "success");
+        last.current = next;
+        setList(next);
+      })
       .catch(() => {})
       .finally(() => {
         inflight.current = false;

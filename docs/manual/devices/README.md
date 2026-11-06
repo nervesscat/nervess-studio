@@ -23,7 +23,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | [Organ](synth.organ.md) | `synth.organ` | Organ | 21 | 12 | Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker. Jazz, gospel, rock, soul. |
 | [Paula 8-bit Sampler](synth.amiga.md) | `synth.amiga` | Sampler | 24 | 14 | Amiga/ProTracker-style 8-bit sampler: data `sample` = a WAV path (else built-in chip loops), played by period with no interpolation on 4 or 8 hard-panned channels, 6-bit volume, A500 and LED filters, tracker arpeggio, portamento, vibrato, volume slide and sample offset. |
 | [Sampler](synth.sampler.md) | `synth.sampler` | Sampler | 33 | 25 | WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. |
-| [Wave](synth.wave.md) | `synth.wave` | Wavetable | 25 | 10 | PPG-style wavetable synth: 8 tables of 64 waves, position swept by envelope and LFO, stepped (PPG) or smooth, 8-bit lo-fi read, second oscillator, resonant low-pass, filter/position and amp envelopes. |
+| [Wave](synth.wave.md) | `synth.wave` | Wavetable | 26 | 14 | PPG-style wavetable synth: 8 tables of 64 waves, position swept by envelope and LFO, stepped (PPG) or smooth, 8-bit lo-fi read, second oscillator, resonant low-pass (12 dB or SSM-style 24 dB ladder), filter/position and amp envelopes. |
 
 ## Effects
 

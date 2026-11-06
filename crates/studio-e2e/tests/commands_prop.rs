@@ -746,7 +746,15 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             },
         },
         56 => RecordAudio {
-            track,
+            // An audio track most of the time (on another kind it only ever fails).
+            track: resolve(
+                &s.picks[0],
+                &p.tracks
+                    .iter()
+                    .filter(|t| t.kind == TrackKind::Audio)
+                    .map(|t| t.id)
+                    .collect::<Vec<_>>(),
+            ),
             start: b0,
             length: b1,
             source: s.text.clone(),

@@ -202,6 +202,23 @@ export interface Clip {
   active_take?: Id;
   /** Link group: clips with the same link share their content (an edit to one edits all). */
   link?: Id;
+  /** A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller. */
+  controllers?: ControllerLane[];
+}
+
+/** What a controller lane drives (studio_core::Controller). */
+export type Controller = { type: "pitch_bend" } | { type: "aftertouch" } | { type: "cc"; number: number };
+
+/** One breakpoint: beats from the clip's start; value -1..1 for pitch bend, else 0..1. */
+export interface ControlPoint {
+  beat: Beats;
+  value: number;
+}
+
+/** Straight lines between points, holding the first and last value outside them. */
+export interface ControllerLane {
+  controller: Controller;
+  points: ControlPoint[];
 }
 
 export interface Take {
@@ -522,6 +539,8 @@ export interface MidiImportOptions {
 export interface MidiImportResult {
   tracks: number;
   notes: number;
+  /** Controller messages (CC, pitch bend, channel aftertouch) brought in as clip lanes. */
+  controller_events?: number;
   tempo_bpm?: number;
   length_beats?: number;
 }

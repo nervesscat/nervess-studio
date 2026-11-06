@@ -17,6 +17,7 @@ pub mod live;
 pub mod lv2;
 pub mod scan;
 pub mod scanner;
+mod sidechain;
 pub mod state;
 pub mod vst3;
 

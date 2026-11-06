@@ -2372,3 +2372,111 @@ fn removing_the_tempo_change_at_a_beat_that_is_not_a_number_removes_nothing() {
     }
     assert_eq!(p.tempo_changes.len(), 2);
 }
+
+#[test]
+fn controller_lanes_set_replace_remove_split_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let clip = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let pt = |beat, value| ControlPoint { beat, value };
+    let bend = |points: Vec<ControlPoint>| Command::SetControllerLane {
+        clip,
+        controller: Controller::PitchBend,
+        points,
+    };
+    s.execute(&me, Source::Ui, bend(vec![pt(4.0, 1.0), pt(0.0, -1.0)]))
+        .unwrap();
+    let lanes = &s.project().clip(clip).unwrap().controllers;
+    assert_eq!(lanes.len(), 1);
+    assert_eq!(lanes[0].points[0], pt(0.0, -1.0), "points are sorted");
+    assert_eq!(lanes[0].value_at(2.0), 0.0);
+
+    // A second controller is its own lane; out-of-range values are refused.
+    let modw = Command::SetControllerLane {
+        clip,
+        controller: Controller::Cc { number: 1 },
+        points: vec![pt(0.0, 0.5)],
+    };
+    s.execute(&me, Source::Ui, modw).unwrap();
+    assert_eq!(s.project().clip(clip).unwrap().controllers.len(), 2);
+    assert!(s
+        .execute(&me, Source::Ui, bend(vec![pt(0.0, 2.0)]))
+        .is_err());
+
+    // Splitting keeps the curve where it was in the song.
+    let right = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip, at: 2.0 })
+        .unwrap()
+        .created[0];
+    let r = s.project().clip(right).unwrap();
+    let rb = r
+        .controllers
+        .iter()
+        .find(|l| l.controller == Controller::PitchBend)
+        .unwrap();
+    assert_eq!(rb.value_at(0.0), 0.0);
+    assert_eq!(rb.value_at(2.0), 1.0);
+    assert!(s.undo(&me, Source::Ui));
+
+    // No points removes the lane; one undo brings it back.
+    s.execute(&me, Source::Ui, bend(vec![])).unwrap();
+    let lanes = &s.project().clip(clip).unwrap().controllers;
+    assert!(lanes.iter().all(|l| l.controller != Controller::PitchBend));
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().clip(clip).unwrap().controllers.len(), 2);
+
+    // Joining the split parts puts the curve back together.
+    let right = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip, at: 1.0 })
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::JoinClips {
+            clips: vec![clip, right],
+        },
+    )
+    .unwrap();
+    let c = s.project().clip(clip).unwrap();
+    let jb = c
+        .controllers
+        .iter()
+        .find(|l| l.controller == Controller::PitchBend)
+        .unwrap();
+    assert!((jb.value_at(3.0) - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn controller_lanes_round_trip_as_json() {
+    let cmd = Command::SetControllerLane {
+        clip: 3,
+        controller: Controller::Cc { number: 74 },
+        points: vec![ControlPoint {
+            beat: 1.0,
+            value: 0.25,
+        }],
+    };
+    let json = serde_json::to_string(&cmd).unwrap();
+    assert!(json.contains("\"set_controller_lane\""), "{json}");
+    assert_eq!(serde_json::from_str::<Command>(&json).unwrap(), cmd);
+    // Old projects have no lanes.
+    let clip: Clip = serde_json::from_str(
+        r#"{"id":1,"track":2,"name":"p","start":0,"length":4,"content":{"type":"midi","notes":[]}}"#,
+    )
+    .unwrap();
+    assert!(clip.controllers.is_empty());
+}

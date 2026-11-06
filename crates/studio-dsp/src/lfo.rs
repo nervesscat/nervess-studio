@@ -116,26 +116,6 @@ impl Drift {
     }
 }
 
-/// White noise in -1..1 (xorshift), for drips, hiss and diffusion seeds.
-#[derive(Debug, Clone)]
-pub struct Noise(u32);
-
-impl Noise {
-    pub fn new(seed: u32) -> Self {
-        Self(seed.max(1))
-    }
-
-    #[inline]
-    pub fn next(&mut self) -> f32 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.0 = x;
-        (x as f32 / u32::MAX as f32) * 2.0 - 1.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,11 +126,9 @@ mod tests {
         l.set_rate(3.0, 48_000.0);
         let mut d = Drift::new(7);
         d.set_rate(5.0, 48_000.0);
-        let mut n = Noise::new(3);
         for _ in 0..48_000 {
             assert!(l.next().abs() <= 1.0);
             assert!(d.next().abs() <= 1.0);
-            assert!(n.next().abs() <= 1.0);
         }
     }
 }

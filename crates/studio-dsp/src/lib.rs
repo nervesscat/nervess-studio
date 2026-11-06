@@ -18,7 +18,7 @@ pub use comb::Comb;
 pub use delay::DelayLine;
 pub use env::Adsr;
 pub use filter::Svf;
-pub use lfo::{Drift, Lfo, LfoShape, Noise};
+pub use lfo::{Drift, Lfo, LfoShape};
 pub use onepole::{OnePole, Smoother};
 pub use osc::{PolyBlepOsc, Waveform};
 

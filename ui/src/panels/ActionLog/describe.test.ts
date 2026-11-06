@@ -50,6 +50,13 @@ suite("action log descriptions", () => {
     expect(describeCommand({ type: "brand_new_thing" }, ctx)).toBe("Brand new thing");
   });
 
+  it("describes clip and time edits in words", () => {
+    expect(describeCommand({ type: "transform_notes", clip: 3, notes: [], transform: { op: "transpose", semitones: 12 } }, ctx)).toBe(
+      "Transposed the notes of “Riff” by 12 semitones",
+    );
+    expect(describeCommand({ type: "join_clips", clips: [3, 4] }, ctx)).toBe("Joined 2 clips");
+    expect(describeCommand({ type: "split_clip", clip: 3, at: 2 }, ctx)).toMatch(/^Split “Riff” at /);
+  });
   it("describes undo, events and rejections", () => {
     expect(describe(entry(1, { action: "undo" }), ctx)).toBe("Undo");
     expect(describe(entry(2, { action: "event", what: "play", detail: { from_beats: 4 } }), ctx)).toBe("Played from bar 2");

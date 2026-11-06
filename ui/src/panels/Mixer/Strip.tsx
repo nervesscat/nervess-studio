@@ -226,7 +226,7 @@ function AddInsert({ devices, onPick }: { devices: DeviceInfo[]; onPick: (kind: 
   const effects = devices.filter((d) => d.role === "effect").sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
   if (!effects.length) return null;
   return (
-    <select className="mx-add" value="" title="Add an effect" onChange={(e) => e.target.value && onPick(e.target.value)} onKeyDown={(e) => e.stopPropagation()}>
+    <select className="mx-add" value="" title="Add an effect" aria-label="Add an effect" onChange={(e) => e.target.value && onPick(e.target.value)} onKeyDown={(e) => e.stopPropagation()}>
       <option value="">+</option>
       {effects.map((d) => (
         <option key={d.kind} value={d.kind}>

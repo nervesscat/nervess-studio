@@ -178,6 +178,7 @@ pub async fn run(st: AppState) {
     let mut tick = tokio::time::interval(Duration::from_millis(10));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut n = 0u64;
+    let mut seen_playing = false;
     loop {
         tick.tick().await;
         n += 1;
@@ -192,6 +193,9 @@ pub async fn run(st: AppState) {
         if dirty {
             st.broadcast(&st.io.status_msg());
         }
+        if land_if_stopped(&st, &mut seen_playing) {
+            st.broadcast(&st.io.status_msg());
+        }
         let recording = st.io.live.is_recording();
         if recording {
             if let Err(e) = st.io.live.tick() {
@@ -202,4 +206,27 @@ pub async fn run(st: AppState) {
             st.broadcast(&st.io.status_msg());
         }
     }
+}
+
+/// Lands a recording whose transport stopped some other way than through `/api/io/record/stop`
+/// or `/api/transport` (an agent's `stop`, the output going away): once the transport has been
+/// seen running during the recording and then is not, the take is kept, as with a stop button.
+/// `seen_playing` is the caller's memory between calls. Returns whether it landed one.
+pub fn land_if_stopped(st: &AppState, seen_playing: &mut bool) -> bool {
+    if !st.io.live.is_recording() {
+        *seen_playing = false;
+        return false;
+    }
+    let playing = st.audio.lock().unwrap().status().playing;
+    if playing {
+        *seen_playing = true;
+        return false;
+    }
+    if !std::mem::take(seen_playing) {
+        return false;
+    }
+    if let Err(e) = crate::routes::io::finish_recording(st) {
+        eprintln!("recording: {e}");
+    }
+    true
 }

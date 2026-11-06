@@ -1,0 +1,755 @@
+//! Minimoog Model D-style monosynth: three oscillators (osc 3 doubles as a modulation source),
+//! noise, a mixer that can be driven into the 24 dB Moog ladder, filter and loudness
+//! contours, glide, and a note stack so releasing a key falls back to the one still held.
+
+use studio_device::{
+    db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
+};
+use studio_dsp::{Adsr, Glide, Ladder, PolyBlepOsc, Waveform};
+
+const RANGES: &[&str] = &["LO", "32'", "16'", "8'", "4'", "2'"];
+const WAVES: &[&str] = &[
+    "Triangle",
+    "Tri-Saw",
+    "Saw",
+    "Square",
+    "Wide Pulse",
+    "Narrow Pulse",
+];
+
+pub static INFO: DeviceInfo = DeviceInfo {
+    kind: "synth.mono",
+    name: "Mono",
+    role: DeviceRole::Instrument,
+    category: "Analog",
+    description: "Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the \
+                  Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads.",
+    params: &[
+        ParamInfo::choice("osc1_range", "Range", RANGES, 3).group("Osc 1"),
+        ParamInfo::choice("osc1_wave", "Wave", WAVES, 2).group("Osc 1"),
+        ParamInfo::choice("osc2_range", "Range", RANGES, 3).group("Osc 2"),
+        ParamInfo::new("osc2_freq", "Frequency", -7.0, 7.0, 0.0, Unit::Semitones).group("Osc 2"),
+        ParamInfo::choice("osc2_wave", "Wave", WAVES, 2).group("Osc 2"),
+        ParamInfo::choice("osc3_range", "Range", RANGES, 3).group("Osc 3"),
+        ParamInfo::new("osc3_freq", "Frequency", -7.0, 7.0, 0.0, Unit::Semitones).group("Osc 3"),
+        ParamInfo::choice("osc3_wave", "Wave", WAVES, 3).group("Osc 3"),
+        ParamInfo::new("osc3_kbd", "Keyboard Control", 0.0, 1.0, 1.0, Unit::Toggle).group("Osc 3"),
+        ParamInfo::new("osc1_level", "Osc 1", 0.0, 1.0, 1.0, Unit::Normal).group("Mixer"),
+        ParamInfo::new("osc2_level", "Osc 2", 0.0, 1.0, 0.0, Unit::Normal).group("Mixer"),
+        ParamInfo::new("osc3_level", "Osc 3", 0.0, 1.0, 0.0, Unit::Normal).group("Mixer"),
+        ParamInfo::new("noise_level", "Noise", 0.0, 1.0, 0.0, Unit::Normal).group("Mixer"),
+        ParamInfo::choice("noise_type", "Noise Type", &["White", "Pink"], 0).group("Mixer"),
+        ParamInfo::new("drive", "Drive", 0.0, 1.0, 0.0, Unit::Normal).group("Mixer"),
+        ParamInfo::new("mod_amount", "Mod Amount", 0.0, 1.0, 0.0, Unit::Normal).group("Modulation"),
+        ParamInfo::new("mod_mix", "Osc 3 / Noise", 0.0, 1.0, 0.0, Unit::Normal).group("Modulation"),
+        ParamInfo::new("osc_mod", "Osc Mod", 0.0, 1.0, 0.0, Unit::Toggle).group("Modulation"),
+        ParamInfo::new("filter_mod", "Filter Mod", 0.0, 1.0, 0.0, Unit::Toggle).group("Modulation"),
+        ParamInfo::new("cutoff", "Cutoff", 20.0, 20_000.0, 1_500.0, Unit::Hz).group("Filter"),
+        ParamInfo::new("emphasis", "Emphasis", 0.0, 1.0, 0.2, Unit::Normal).group("Filter"),
+        ParamInfo::new("contour", "Contour Amount", 0.0, 1.0, 0.4, Unit::Normal).group("Filter"),
+        ParamInfo::choice("kbd_track", "Keyboard", &["Off", "1/3", "2/3", "Full"], 1)
+            .group("Filter"),
+        ParamInfo::new("f_attack", "Attack", 0.001, 10.0, 0.005, Unit::Seconds).group("Filter"),
+        ParamInfo::new("f_decay", "Decay", 0.004, 20.0, 0.5, Unit::Seconds).group("Filter"),
+        ParamInfo::new("f_sustain", "Sustain", 0.0, 1.0, 0.3, Unit::Normal).group("Filter"),
+        ParamInfo::new("a_attack", "Attack", 0.001, 10.0, 0.003, Unit::Seconds).group("Loudness"),
+        ParamInfo::new("a_decay", "Decay", 0.004, 20.0, 0.5, Unit::Seconds).group("Loudness"),
+        ParamInfo::new("a_sustain", "Sustain", 0.0, 1.0, 1.0, Unit::Normal).group("Loudness"),
+        ParamInfo::new("decay_sw", "Decay Switch", 0.0, 1.0, 0.0, Unit::Toggle).group("Loudness"),
+        ParamInfo::new("glide", "Glide", 0.0, 3.0, 0.0, Unit::Seconds).group("Keyboard"),
+        ParamInfo::new("legato", "Legato", 0.0, 1.0, 1.0, Unit::Toggle).group("Keyboard"),
+        ParamInfo::choice("priority", "Priority", &["Last", "Low", "High"], 0).group("Keyboard"),
+        ParamInfo::new("vel_sens", "Velocity", 0.0, 1.0, 0.0, Unit::Normal).group("Keyboard"),
+        ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+    ],
+};
+
+/// Filter coefficients are updated every this many samples.
+const CONTROL: usize = 4;
+const STACK: usize = 16;
+/// Scales the mixer so one oscillator peaks around 0.3 at the output.
+const MIX: f32 = 0.4;
+const OUT: f32 = 0.85;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wave {
+    Triangle,
+    TriSaw,
+    Saw,
+    Square,
+    Wide,
+    Narrow,
+}
+
+impl Wave {
+    fn from_index(i: f32) -> Self {
+        match i.round() as i32 {
+            0 => Wave::Triangle,
+            1 => Wave::TriSaw,
+            3 => Wave::Square,
+            4 => Wave::Wide,
+            5 => Wave::Narrow,
+            _ => Wave::Saw,
+        }
+    }
+}
+
+/// One Model D oscillator: a saw core and a pulse/triangle core at the same frequency.
+struct Osc {
+    saw: PolyBlepOsc,
+    shape: PolyBlepOsc,
+    wave: Wave,
+    /// Semitones from the 8' range plus the frequency knob.
+    offset: f32,
+    range: i32,
+    freq: f32,
+}
+
+impl Osc {
+    fn new() -> Self {
+        Self {
+            saw: PolyBlepOsc::new(Waveform::Saw),
+            shape: PolyBlepOsc::new(Waveform::Square),
+            wave: Wave::Saw,
+            offset: 0.0,
+            range: 3,
+            freq: 0.0,
+        }
+    }
+
+    fn set_wave(&mut self, wave: Wave) {
+        self.wave = wave;
+        let (form, pw) = match wave {
+            Wave::Triangle | Wave::TriSaw => (Waveform::Triangle, 0.5),
+            Wave::Wide => (Waveform::Square, 0.3),
+            Wave::Narrow => (Waveform::Square, 0.12),
+            Wave::Saw | Wave::Square => (Waveform::Square, 0.5),
+        };
+        self.shape.waveform = form;
+        self.shape.pulse_width = pw;
+    }
+
+    fn update_offset(&mut self) {
+        // LO sits three octaves under 32' for sub-audio modulation.
+        let octaves = match self.range {
+            0 => -5.0,
+            r => (r - 3) as f32,
+        };
+        self.offset = octaves * 12.0 + self.freq;
+    }
+
+    #[inline]
+    fn next(&mut self, hz: f32, sr: f32) -> f32 {
+        self.saw.set_freq(hz, sr);
+        self.shape.set_freq(hz, sr);
+        let saw = self.saw.next();
+        let shape = self.shape.next();
+        match self.wave {
+            Wave::Saw => saw,
+            Wave::TriSaw => 0.5 * (saw + shape),
+            _ => shape,
+        }
+    }
+}
+
+pub struct Mono {
+    sr: f32,
+    oscs: [Osc; 3],
+    osc3_kbd: bool,
+    levels: [f32; 3],
+    noise_level: f32,
+    pink: bool,
+    noise_state: u32,
+    pink_b: [f32; 3],
+    drive: f32,
+    mod_amount: f32,
+    mod_mix: f32,
+    osc_mod: bool,
+    filter_mod: bool,
+    cutoff: f32,
+    emphasis: f32,
+    contour: f32,
+    kbd_track: f32,
+    f_adsr: [f32; 3],
+    a_adsr: [f32; 3],
+    decay_sw: bool,
+    glide_time: f32,
+    legato: bool,
+    priority: u8,
+    vel_sens: f32,
+    gain: f32,
+
+    filter: Ladder,
+    f_env: Adsr,
+    a_env: Adsr,
+    glide: Glide,
+    stack: [u8; STACK],
+    held: usize,
+    velocity: f32,
+    last_osc3: f32,
+    f_env_value: f32,
+    counter: usize,
+}
+
+impl Mono {
+    pub fn new(sample_rate: f32) -> Self {
+        let mut s = Self {
+            sr: sample_rate,
+            oscs: [Osc::new(), Osc::new(), Osc::new()],
+            osc3_kbd: true,
+            levels: [1.0, 0.0, 0.0],
+            noise_level: 0.0,
+            pink: false,
+            noise_state: 0x1357_9BDF,
+            pink_b: [0.0; 3],
+            drive: 0.0,
+            mod_amount: 0.0,
+            mod_mix: 0.0,
+            osc_mod: false,
+            filter_mod: false,
+            cutoff: 1_500.0,
+            emphasis: 0.2,
+            contour: 0.4,
+            kbd_track: 1.0 / 3.0,
+            f_adsr: [0.005, 0.5, 0.3],
+            a_adsr: [0.003, 0.5, 1.0],
+            decay_sw: false,
+            glide_time: 0.0,
+            legato: true,
+            priority: 0,
+            vel_sens: 0.0,
+            gain: 1.0,
+            filter: Ladder::new(sample_rate),
+            f_env: Adsr::default(),
+            a_env: Adsr::default(),
+            glide: Glide::new(60.0),
+            stack: [0; STACK],
+            held: 0,
+            velocity: 1.0,
+            last_osc3: 0.0,
+            f_env_value: 0.0,
+            counter: 0,
+        };
+        for p in INFO.params {
+            s.set_param(p.id, p.default);
+        }
+        s
+    }
+
+    fn update_envs(&mut self) {
+        let release = |decay: f32| if self.decay_sw { decay } else { 0.012 };
+        let [a, d, s] = self.f_adsr;
+        self.f_env.set(a, d, s, release(d), self.sr);
+        let [a, d, s] = self.a_adsr;
+        self.a_env.set(a, d, s, release(d), self.sr);
+    }
+
+    /// The note the keyboard plays now, by the priority rule.
+    fn current_note(&self) -> Option<u8> {
+        let held = &self.stack[..self.held];
+        match self.priority {
+            1 => held.iter().copied().min(),
+            2 => held.iter().copied().max(),
+            _ => held.last().copied(),
+        }
+    }
+
+    fn remove(&mut self, pitch: u8) {
+        if let Some(i) = self.stack[..self.held].iter().position(|&p| p == pitch) {
+            self.stack.copy_within(i + 1..self.held, i);
+            self.held -= 1;
+        }
+    }
+
+    fn go_to(&mut self, pitch: u8, first: bool) {
+        if first || self.glide_time <= 0.0 {
+            self.glide.jump(pitch as f32);
+        } else {
+            self.glide.set_target(pitch as f32);
+        }
+    }
+
+    #[inline]
+    fn noise(&mut self) -> f32 {
+        let mut x = self.noise_state;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.noise_state = x;
+        let w = (x >> 8) as f32 * (2.0 / 16_777_216.0) - 1.0;
+        if !self.pink {
+            return w;
+        }
+        let b = &mut self.pink_b;
+        b[0] = 0.99765 * b[0] + w * 0.099_046;
+        b[1] = 0.96300 * b[1] + w * 0.296_516_4;
+        b[2] = 0.57000 * b[2] + w * 1.052_691_3;
+        (b[0] + b[1] + b[2] + w * 0.1848) * 0.25
+    }
+}
+
+impl Instrument for Mono {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        let osc = |id: &str| id.as_bytes().get(3).map(|b| (b - b'1') as usize);
+        match id {
+            "osc1_range" | "osc2_range" | "osc3_range" => {
+                let o = &mut self.oscs[osc(id).unwrap_or(0).min(2)];
+                o.range = value.round().clamp(0.0, 5.0) as i32;
+                o.update_offset();
+            }
+            "osc2_freq" | "osc3_freq" => {
+                let o = &mut self.oscs[osc(id).unwrap_or(1).min(2)];
+                o.freq = value;
+                o.update_offset();
+            }
+            "osc1_wave" | "osc2_wave" | "osc3_wave" => {
+                self.oscs[osc(id).unwrap_or(0).min(2)].set_wave(Wave::from_index(value))
+            }
+            "osc3_kbd" => self.osc3_kbd = value >= 0.5,
+            "osc1_level" | "osc2_level" | "osc3_level" => {
+                self.levels[osc(id).unwrap_or(0).min(2)] = value
+            }
+            "noise_level" => self.noise_level = value,
+            "noise_type" => self.pink = value >= 0.5,
+            "drive" => self.drive = value,
+            "mod_amount" => self.mod_amount = value,
+            "mod_mix" => self.mod_mix = value,
+            "osc_mod" => self.osc_mod = value >= 0.5,
+            "filter_mod" => self.filter_mod = value >= 0.5,
+            "cutoff" => self.cutoff = value,
+            "emphasis" => self.emphasis = value,
+            "contour" => self.contour = value,
+            "kbd_track" => self.kbd_track = value.round().clamp(0.0, 3.0) / 3.0,
+            "f_attack" => self.f_adsr[0] = value,
+            "f_decay" => self.f_adsr[1] = value,
+            "f_sustain" => self.f_adsr[2] = value,
+            "a_attack" => self.a_adsr[0] = value,
+            "a_decay" => self.a_adsr[1] = value,
+            "a_sustain" => self.a_adsr[2] = value,
+            "decay_sw" => self.decay_sw = value >= 0.5,
+            "glide" => {
+                self.glide_time = value;
+                self.glide.set_time(value, self.sr);
+            }
+            "legato" => self.legato = value >= 0.5,
+            "priority" => self.priority = value.round().clamp(0.0, 2.0) as u8,
+            "vel_sens" => self.vel_sens = value,
+            "gain" => self.gain = db_to_gain(value),
+            _ => return,
+        }
+        if id.starts_with("f_") || id.starts_with("a_") || id == "decay_sw" {
+            self.update_envs();
+        }
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        let was_held = self.held > 0;
+        self.remove(pitch);
+        if self.held == STACK {
+            self.stack.copy_within(1.., 0);
+            self.held -= 1;
+        }
+        self.stack[self.held] = pitch;
+        self.held += 1;
+        let Some(note) = self.current_note() else {
+            return;
+        };
+        self.go_to(note, !was_held && !self.a_env.is_active());
+        if !was_held || !self.legato {
+            self.velocity = velocity.clamp(0.0, 1.0);
+            self.f_env.gate_on();
+            self.a_env.gate_on();
+        }
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        self.remove(pitch);
+        match self.current_note() {
+            // Back to the key still held, without retriggering the contours.
+            Some(note) => self.go_to(note, false),
+            None => {
+                self.f_env.gate_off();
+                self.a_env.gate_off();
+            }
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        self.held = 0;
+        self.f_env.gate_off();
+        self.a_env.gate_off();
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        if !self.a_env.is_active() {
+            return;
+        }
+        let sr = self.sr;
+        let drive_gain = 1.0 + 5.0 * self.drive * self.drive;
+        let out_gain = OUT * self.gain * (1.0 - self.vel_sens * (1.0 - self.velocity))
+            / (1.0 + 1.5 * self.drive);
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let note = self.glide.next();
+            let noise = self.noise();
+            let modv =
+                self.mod_amount * ((1.0 - self.mod_mix) * self.last_osc3 + self.mod_mix * noise);
+
+            if self.counter == 0 {
+                let mut octaves =
+                    self.contour * self.f_env_value * 6.0 + self.kbd_track * (note - 60.0) / 12.0;
+                if self.filter_mod {
+                    octaves += modv * 4.0;
+                }
+                self.filter.set(self.cutoff * octaves.exp2(), self.emphasis);
+            }
+            self.counter = (self.counter + 1) % CONTROL;
+
+            let pitch_mod = if self.osc_mod { modv * 12.0 } else { 0.0 };
+            let o1 = midi_to_hz(note + self.oscs[0].offset + pitch_mod);
+            let o2 = midi_to_hz(note + self.oscs[1].offset + pitch_mod);
+            let base3 = if self.osc3_kbd { note } else { 60.0 };
+            let o3 = midi_to_hz(base3 + self.oscs[2].offset);
+            let s1 = self.oscs[0].next(o1, sr);
+            let s2 = self.oscs[1].next(o2, sr);
+            let s3 = self.oscs[2].next(o3, sr);
+            self.last_osc3 = s3;
+
+            let mix = (s1 * self.levels[0]
+                + s2 * self.levels[1]
+                + s3 * self.levels[2]
+                + noise * self.noise_level)
+                * MIX
+                * drive_gain;
+            self.f_env_value = self.f_env.next();
+            let y = self.filter.process(mix) * self.a_env.next() * out_gain;
+            *l += y;
+            *r += y;
+        }
+    }
+}
+
+static PRESETS: &[Preset] = &[
+    Preset {
+        name: "Classic Moog Bass",
+        tags: &["bass", "70s", "fat", "warm", "classic"],
+        params: &[
+            ("osc1_range", 2.0),
+            ("osc2_range", 2.0),
+            ("osc2_level", 0.8),
+            ("osc2_freq", 0.06),
+            ("osc3_range", 1.0),
+            ("osc3_level", 0.5),
+            ("cutoff", 280.0),
+            ("emphasis", 0.3),
+            ("contour", 0.55),
+            ("f_decay", 0.4),
+            ("f_sustain", 0.2),
+            ("a_decay", 0.3),
+            ("a_sustain", 0.85),
+        ],
+    },
+    Preset {
+        name: "Funk Bass",
+        tags: &["bass", "funk", "70s", "punchy", "resonant"],
+        params: &[
+            ("osc1_range", 2.0),
+            ("osc1_wave", 3.0),
+            ("osc2_range", 2.0),
+            ("osc2_level", 0.7),
+            ("cutoff", 300.0),
+            ("emphasis", 0.6),
+            ("contour", 0.7),
+            ("f_decay", 0.25),
+            ("f_sustain", 0.0),
+            ("a_decay", 0.4),
+            ("a_sustain", 0.6),
+            ("vel_sens", 0.4),
+        ],
+    },
+    Preset {
+        name: "Sub Bass",
+        tags: &["bass", "sub", "deep", "dark"],
+        params: &[
+            ("osc1_range", 1.0),
+            ("osc1_wave", 0.0),
+            ("osc2_range", 2.0),
+            ("osc2_wave", 3.0),
+            ("osc2_level", 0.35),
+            ("cutoff", 220.0),
+            ("emphasis", 0.0),
+            ("contour", 0.2),
+            ("kbd_track", 2.0),
+            ("a_sustain", 1.0),
+            ("decay_sw", 1.0),
+            ("a_decay", 0.15),
+        ],
+    },
+    Preset {
+        name: "Lucky Lead",
+        tags: &["lead", "70s", "glide", "prog", "vibrato"],
+        params: &[
+            ("osc2_level", 0.9),
+            ("osc2_freq", 0.08),
+            ("osc2_wave", 3.0),
+            ("osc3_range", 0.0),
+            ("osc3_wave", 0.0),
+            ("osc3_kbd", 0.0),
+            ("osc3_freq", 1.0),
+            ("mod_amount", 0.12),
+            ("osc_mod", 1.0),
+            ("glide", 0.18),
+            ("cutoff", 1_800.0),
+            ("emphasis", 0.3),
+            ("contour", 0.35),
+            ("f_attack", 0.05),
+            ("f_decay", 1.2),
+            ("f_sustain", 0.5),
+            ("kbd_track", 2.0),
+            ("decay_sw", 1.0),
+            ("a_decay", 0.4),
+        ],
+    },
+    Preset {
+        name: "P-Funk Lead",
+        tags: &["lead", "funk", "squelchy", "glide"],
+        params: &[
+            ("osc1_wave", 3.0),
+            ("osc2_level", 0.8),
+            ("osc2_freq", -0.1),
+            ("glide", 0.1),
+            ("cutoff", 700.0),
+            ("emphasis", 0.55),
+            ("contour", 0.6),
+            ("f_attack", 0.02),
+            ("f_decay", 0.6),
+            ("f_sustain", 0.3),
+            ("kbd_track", 2.0),
+        ],
+    },
+    Preset {
+        name: "Solo Lead",
+        tags: &["lead", "bright", "driven", "rock"],
+        params: &[
+            ("osc2_level", 1.0),
+            ("osc2_freq", 0.1),
+            ("osc3_level", 0.8),
+            ("osc3_freq", -0.07),
+            ("osc3_wave", 2.0),
+            ("drive", 0.45),
+            ("cutoff", 2_500.0),
+            ("emphasis", 0.25),
+            ("contour", 0.3),
+            ("kbd_track", 3.0),
+            ("glide", 0.05),
+        ],
+    },
+    Preset {
+        name: "Acid Squelch",
+        tags: &["bass", "acid", "resonant", "squelchy"],
+        params: &[
+            ("osc1_range", 2.0),
+            ("cutoff", 350.0),
+            ("emphasis", 0.85),
+            ("contour", 0.75),
+            ("f_decay", 0.18),
+            ("f_sustain", 0.0),
+            ("glide", 0.06),
+            ("drive", 0.3),
+            ("vel_sens", 0.3),
+        ],
+    },
+    Preset {
+        name: "Mono Brass",
+        tags: &["brass", "70s", "fat", "bright"],
+        params: &[
+            ("osc2_level", 1.0),
+            ("osc2_freq", 0.07),
+            ("osc3_level", 0.8),
+            ("osc3_wave", 2.0),
+            ("osc3_freq", -0.07),
+            ("cutoff", 600.0),
+            ("emphasis", 0.1),
+            ("contour", 0.55),
+            ("f_attack", 0.08),
+            ("f_decay", 0.6),
+            ("f_sustain", 0.6),
+            ("a_attack", 0.03),
+            ("decay_sw", 1.0),
+            ("a_decay", 0.25),
+        ],
+    },
+    Preset {
+        name: "Breath Flute",
+        tags: &["flute", "soft", "woodwind", "lead"],
+        params: &[
+            ("osc1_wave", 0.0),
+            ("noise_level", 0.12),
+            ("noise_type", 1.0),
+            ("osc3_range", 0.0),
+            ("osc3_wave", 0.0),
+            ("osc3_kbd", 0.0),
+            ("osc3_freq", 2.0),
+            ("mod_amount", 0.08),
+            ("osc_mod", 1.0),
+            ("cutoff", 1_800.0),
+            ("emphasis", 0.1),
+            ("contour", 0.15),
+            ("kbd_track", 3.0),
+            ("a_attack", 0.08),
+            ("decay_sw", 1.0),
+            ("a_decay", 0.2),
+        ],
+    },
+    Preset {
+        name: "Percussive Pluck",
+        tags: &["pluck", "percussive", "short"],
+        params: &[
+            ("osc1_wave", 5.0),
+            ("osc2_level", 0.6),
+            ("osc2_freq", 0.05),
+            ("cutoff", 500.0),
+            ("emphasis", 0.4),
+            ("contour", 0.65),
+            ("f_decay", 0.2),
+            ("f_sustain", 0.0),
+            ("a_decay", 0.4),
+            ("a_sustain", 0.0),
+            ("decay_sw", 1.0),
+            ("legato", 0.0),
+            ("vel_sens", 0.5),
+        ],
+    },
+    Preset {
+        name: "Laser Zap",
+        tags: &["fx", "zap", "laser", "resonant"],
+        params: &[
+            ("osc1_level", 0.3),
+            ("noise_level", 0.05),
+            ("gain", 6.0),
+            ("cutoff", 150.0),
+            ("emphasis", 1.0),
+            ("contour", 1.0),
+            ("kbd_track", 3.0),
+            ("f_decay", 0.25),
+            ("f_sustain", 0.0),
+            ("a_decay", 0.35),
+            ("a_sustain", 0.0),
+            ("decay_sw", 1.0),
+            ("legato", 0.0),
+        ],
+    },
+    Preset {
+        name: "Thick Unison",
+        tags: &["bass", "lead", "fat", "driven", "wide"],
+        params: &[
+            ("osc1_range", 2.0),
+            ("osc2_range", 2.0),
+            ("osc2_level", 1.0),
+            ("osc2_freq", 0.12),
+            ("osc3_range", 2.0),
+            ("osc3_level", 1.0),
+            ("osc3_wave", 2.0),
+            ("osc3_freq", -0.12),
+            ("drive", 0.5),
+            ("cutoff", 900.0),
+            ("emphasis", 0.2),
+            ("contour", 0.4),
+        ],
+    },
+    Preset {
+        name: "Wobble Bass",
+        tags: &["bass", "wobble", "lfo", "modern"],
+        params: &[
+            ("osc1_range", 2.0),
+            ("osc2_range", 2.0),
+            ("osc2_wave", 3.0),
+            ("osc2_level", 0.8),
+            ("osc3_range", 0.0),
+            ("osc3_wave", 0.0),
+            ("osc3_kbd", 0.0),
+            ("osc3_freq", 5.0),
+            ("mod_amount", 0.6),
+            ("filter_mod", 1.0),
+            ("cutoff", 500.0),
+            ("emphasis", 0.5),
+            ("contour", 0.0),
+            ("drive", 0.3),
+        ],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn a_note_makes_sound_and_release_ends_it() {
+        let mut s = Mono::new(48_000.0);
+        s.note_on(48, 1.0);
+        let (mut l, mut r) = (vec![0.0; 9_600], vec![0.0; 9_600]);
+        s.render(&mut l, &mut r);
+        let p = peak(&l);
+        assert!(l.iter().all(|x| x.is_finite()));
+        assert!(p > 0.1 && p < 0.8, "peak {p}");
+        s.note_off(48);
+        for _ in 0..5 {
+            l.fill(0.0);
+            r.fill(0.0);
+            s.render(&mut l, &mut r);
+        }
+        assert!(peak(&l) < 1e-3);
+    }
+
+    #[test]
+    fn legato_returns_to_the_held_note_without_retrigger() {
+        let mut s = Mono::new(48_000.0);
+        s.set_param("glide", 0.0);
+        s.note_on(60, 1.0);
+        s.note_on(67, 1.0);
+        assert_eq!(s.current_note(), Some(67));
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        s.render(&mut l, &mut r);
+        s.note_off(67);
+        assert_eq!(s.current_note(), Some(60));
+        assert_eq!(s.glide.target(), 60.0);
+        assert!(s.a_env.is_active());
+        s.render(&mut l, &mut r);
+        assert!(peak(&l) > 0.05, "still sounding");
+        // Low-note priority keeps the lowest key.
+        s.set_param("priority", 1.0);
+        s.note_on(72, 1.0);
+        assert_eq!(s.current_note(), Some(60));
+    }
+
+    #[test]
+    fn presets_are_valid_and_stay_in_range() {
+        assert!((10..=16).contains(&PRESETS.len()));
+        for preset in PRESETS {
+            let mut s = Mono::new(48_000.0);
+            for &(id, value) in preset.params {
+                let p = INFO.params.iter().find(|p| p.id == id);
+                let p = p.unwrap_or_else(|| panic!("{}: unknown param {id}", preset.name));
+                assert!(value >= p.min && value <= p.max, "{}: {id}", preset.name);
+                s.set_param(id, value);
+            }
+            s.note_on(45, 1.0);
+            let (mut l, mut r) = (vec![0.0; 12_000], vec![0.0; 12_000]);
+            s.render(&mut l, &mut r);
+            let p = peak(&l);
+            assert!(l.iter().all(|x| x.is_finite()), "{}", preset.name);
+            assert!(p > 0.01 && p < 2.0, "{}: peak {p}", preset.name);
+        }
+    }
+}

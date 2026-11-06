@@ -5,7 +5,7 @@
 //! - `POST unsaved/open {autosave}` opens one, as unsaved changes to its file (`source`), and
 //!   answers the file status; `POST unsaved/discard {autosave?}` deletes one (or all) and
 //!   answers the list; `POST unsaved/dismiss` forgets the crash, keeping the autosaves.
-//! - `GET autosave-settings` → `{enabled, interval_secs, idle_secs}`; `POST` the same (any
+//! - `GET autosave-settings` → `{enabled, interval_secs, idle_secs, backups_keep}`; `POST` the same (any
 //!   subset) to change them.
 
 use super::error;
@@ -138,6 +138,7 @@ struct SettingsBody {
     enabled: Option<bool>,
     interval_secs: Option<u64>,
     idle_secs: Option<u64>,
+    backups_keep: Option<usize>,
 }
 
 async fn post_settings(State(st): State<AppState>, Json(body): Json<SettingsBody>) -> Response {
@@ -147,6 +148,7 @@ async fn post_settings(State(st): State<AppState>, Json(body): Json<SettingsBody
         enabled: body.enabled.unwrap_or(cur.enabled),
         interval_secs: body.interval_secs.unwrap_or(cur.interval_secs),
         idle_secs: body.idle_secs.unwrap_or(cur.idle_secs),
+        backups_keep: body.backups_keep.unwrap_or(cur.backups_keep),
     };
     match autosave::save_settings(&dir, next) {
         Ok(s) => Json(json!(s)).into_response(),

@@ -104,6 +104,7 @@ mod tests {
             enabled: true,
             interval_secs: 60,
             idle_secs: 5,
+            ..Settings::default()
         };
         let t0 = Instant::now();
         let at = |secs| t0 + Duration::from_secs(secs);

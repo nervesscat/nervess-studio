@@ -1,6 +1,6 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
-import type { Clip, Id, Marker, Track } from "../../api/types";
+import type { Clip, Id, Marker, Note, Track } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
 import { beatToX, clipRect, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { flagWidth, MARKER_STRIP } from "./markers";
@@ -183,15 +183,20 @@ function drawClip(
   if (ch > 4) {
     if (d.clip.content.type === "midi") {
       const notes = d.clip.content.notes;
-      const [lo, hi] = noteRange(notes.map((n) => n.pitch));
+      const [lo, hi] = rangeOf(notes);
       const ppb = r.w / d.length;
       const span = hi - lo + 1;
       const nh = Math.max(1, Math.min(4, ch / span));
+      // Only the part of the clip on screen is painted (the rest is clipped away anyway).
+      const left = Math.max(r.x, 0);
+      const right = Math.min(r.x + r.w, ctx.canvas.width);
       ctx.fillStyle = shade(color, 0.45);
       for (const n of notes) {
         if (n.start >= d.length) continue;
         const nx = r.x + n.start * ppb;
+        if (nx > right) continue;
         const nw = Math.max(1, Math.min(n.length, d.length - n.start) * ppb - 0.5);
+        if (nx + nw < left) continue;
         const ny = top + (1 - (n.pitch - lo + 0.5) / span) * ch - nh / 2;
         ctx.fillRect(nx, ny, nw, nh);
       }
@@ -361,6 +366,23 @@ function drawMarkerStrip(ctx: CanvasRenderingContext2D, s: RulerScene, top: numb
     ctx.restore();
   });
   ctx.textBaseline = "top";
+}
+
+/** A clip's pitch range, kept per notes array (a new project brings new arrays). */
+const ranges = new WeakMap<readonly Note[], [number, number]>();
+function rangeOf(notes: readonly Note[]): [number, number] {
+  let r = ranges.get(notes);
+  if (!r) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const n of notes) {
+      if (n.pitch < lo) lo = n.pitch;
+      if (n.pitch > hi) hi = n.pitch;
+    }
+    r = noteRange(notes.length ? [lo, hi] : []);
+    ranges.set(notes, r);
+  }
+  return r;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

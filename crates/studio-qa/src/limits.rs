@@ -156,7 +156,6 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.taurus", "attack time"),
     // Ring modulator drive.
     // Plate size jumps its delay lines.
-    ("fx.plate", "zipper"),
     // Reverb tails shorter than their Decay knob.
     ("fx.spring", "rt60"),
     ("fx.shimmer", "rt60"),

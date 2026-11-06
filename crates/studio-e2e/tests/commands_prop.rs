@@ -742,10 +742,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             track,
             start: b0,
             length: b1,
-            mode: if s.flag {
-                RecordMode::Replace
-            } else {
-                RecordMode::Overdub
+            mode: match (s.flag, s.some[2]) {
+                (true, _) => RecordMode::Replace,
+                (false, true) => RecordMode::Takes,
+                (false, false) => RecordMode::Overdub,
             },
             takes: if s.some[0] {
                 vec![notes.clone(), notes]
@@ -766,10 +766,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             start: b0,
             length: b1,
             source: s.text.clone(),
-            mode: if s.flag {
-                RecordMode::Replace
-            } else {
-                RecordMode::Overdub
+            mode: match (s.flag, s.some[2]) {
+                (true, _) => RecordMode::Replace,
+                (false, true) => RecordMode::Takes,
+                (false, false) => RecordMode::Overdub,
             },
             takes: if s.some[0] {
                 vec![

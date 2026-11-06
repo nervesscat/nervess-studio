@@ -11,6 +11,7 @@ const settings = (patch: Partial<RecordSettings>) => void st().ioCall(() => api.
 const MODES: { value: RecordMode; label: string }[] = [
   { value: "overdub", label: "Overdub" },
   { value: "replace", label: "Replace" },
+  { value: "takes", label: "Takes" },
 ];
 const GRIDS = QUANTIZE_GRIDS.map((g, i) => ({ value: i, label: g.label }));
 
@@ -55,7 +56,7 @@ export function RecordOptions() {
   const punch = s.punch;
   return (
     <>
-      <Select<RecordMode> value={s.mode} options={MODES} width={74} title="Record mode: overdub adds to what is there, replace clears it first" onChange={(mode) => settings({ mode })} />
+      <Select<RecordMode> value={s.mode} options={MODES} width={74} title="Record mode: overdub adds to what is there, replace clears it first, takes keeps every pass as a take to pick or comp" onChange={(mode) => settings({ mode })} />
       <Select<number>
         value={quantizeIndex(q?.grid)}
         options={GRIDS}

@@ -290,7 +290,8 @@ export interface CompSegment {
   end: Beats;
 }
 
-export type RecordMode = "overdub" | "replace";
+/** Overdub adds, replace clears the span first, takes keeps each pass as a take of the clip. */
+export type RecordMode = "overdub" | "replace" | "takes";
 
 /** A controller CC mapped to a target (MIDI learn); `min`/`max` are 0..1 of the target's range. */
 export interface MidiMapping {

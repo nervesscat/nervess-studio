@@ -1,0 +1,9 @@
+Warehouse | 130 BPM | 4/4
+sections: Intro@0 Build@32 Drop@64 Break@128 Build 2@160 Drop 2@192 Outro@256
+master: fx.ms_eq > fx.multiband > fx.imager > fx.master_limiter @ 0 dB
+"Drums" Instrument inst=synth.drums fx=[] vol=-2 sends=0 clips=6 notes=1076 sum=24671d5eb66caf5b
+"Bass" Instrument inst=synth.acid fx=[] vol=-5 sends=0 clips=4 notes=328 sum=89839698ab2e4884
+"Chords" Instrument inst=synth.wave fx=[] vol=-11 sends=1 clips=7 notes=576 sum=a45d4e08ae255310
+"Lead" Instrument inst=synth.sh101 fx=[] vol=-3 sends=1 clips=2 notes=220 sum=9f1b395e2cb50f40
+"FX" Instrument inst=synth.drums fx=[] vol=-10 sends=1 clips=5 notes=100 sum=8b64344fc8f01240
+"Space" Return inst=- fx=[] vol=0 sends=0 clips=0 notes=0 sum=0

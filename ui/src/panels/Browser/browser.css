@@ -19,6 +19,7 @@
 .br-icon.effect { background: var(--accent-2); }
 .br-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .br-count { color: var(--dim); font: var(--fs-tiny) var(--mono); }
+.br-badge { color: var(--dim); font: var(--fs-tiny) var(--mono); border: 1px solid var(--line-2); border-radius: 2px; padding: 0 3px; margin-right: 4px; }
 /* A fixed height: the list must not shrink when a row is selected, or a double-click near its
    bottom lands on the info pane instead. */
 .br-info { flex: none; border-top: 1px solid var(--line); padding: 6px 8px; background: var(--panel-2); height: 120px; overflow: auto; }

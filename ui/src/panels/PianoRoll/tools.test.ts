@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import type { Clip, Note, Project } from "../../api/types";
+import { chordPitches, foldToScale, ghostNotes, humanise, legato, reverse } from "./tools";
+
+const note = (id: number, pitch: number, start: number, length: number): Note => ({ id, pitch, start, length, velocity: 0.5 });
+
+describe("note functions", () => {
+  it("stamps chords inside 0..127", () => {
+    expect(chordPitches(60, "Major")).toEqual([60, 64, 67]);
+    expect(chordPitches(120, "Octave")).toEqual([120]);
+  });
+
+  it("makes notes legato, chords sharing the next start", () => {
+    const out = legato([note(1, 60, 0, 0.25), note(2, 64, 0, 0.25), note(3, 62, 2, 0.5)]);
+    expect(out.map((n) => n.length)).toEqual([2, 2, 0.5]);
+  });
+
+  it("reverses within the span", () => {
+    expect(reverse([note(1, 60, 0, 1), note(2, 62, 3, 1)]).map((n) => n.start)).toEqual([3, 0]);
+  });
+
+  it("folds to the nearest scale note", () => {
+    expect(foldToScale([note(1, 61, 0, 1), note(2, 66, 0, 1)], 0, "Major").map((n) => n.pitch)).toEqual([60, 65]);
+  });
+
+  it("humanises within bounds", () => {
+    const out = humanise([note(1, 60, 0, 1)], 0.1, 0.2, () => 0);
+    expect(out[0].start).toBe(0);
+    expect(out[0].velocity).toBeCloseTo(0.3);
+  });
+
+  it("shows the track's other overlapping clips as ghosts in this clip's time", () => {
+    const clip = { id: 1, track: 1, start: 4, length: 4, content: { type: "midi", notes: [] } } as unknown as Clip;
+    const other = { id: 2, track: 1, start: 2, length: 4, content: { type: "midi", notes: [note(9, 50, 3, 1), note(8, 50, 0, 1)] } };
+    const elsewhere = { ...other, id: 3, track: 2 };
+    const project = { clips: [clip, other, elsewhere] } as unknown as Project;
+    expect(ghostNotes(project, clip)).toEqual([{ ...note(9, 50, 1, 1) }]);
+  });
+});

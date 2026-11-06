@@ -14,3 +14,7 @@
 .pr-canvas-wrap { flex: 1; position: relative; min-height: 0; overflow: hidden; }
 .pr-canvas-wrap canvas { position: absolute; inset: 0; display: block; touch-action: none; }
 .pr-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--muted); }
+.pr-subbar { height: 26px; background: var(--panel-2); }
+.pr-subbar .w-toggle.is-wide { min-width: 46px; font-weight: 500; }
+.pr-inspector { display: inline-flex; align-items: center; gap: 8px; }
+.pr-inspector.is-off { opacity: .45; }

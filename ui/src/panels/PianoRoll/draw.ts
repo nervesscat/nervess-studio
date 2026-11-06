@@ -34,6 +34,8 @@ export function readPalette(el: Element): Palette {
 export interface Scene {
   view: View;
   notes: readonly Note[];
+  /** The track's other clips' notes, drawn dimmed behind (beats in this clip's time). */
+  ghosts: readonly Note[];
   selected: ReadonlySet<Id>;
   /** Track colour for the notes. */
   color: string;
@@ -102,6 +104,19 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   if (endX < W) {
     ctx.fillStyle = "rgba(0,0,0,0.35)";
     ctx.fillRect(Math.max(KEYS_W, endX), RULER_H, W - Math.max(KEYS_W, endX), gb - RULER_H);
+  }
+
+  // ---- Ghost notes ----
+  for (const n of s.ghosts) {
+    if (n.pitch < firstPitch || n.pitch > lastPitch) continue;
+    const x0 = beatToX(n.start, v);
+    const x1 = beatToX(n.start + n.length, v);
+    if (x1 < KEYS_W || x0 > W) continue;
+    const y = pitchToY(n.pitch, v);
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fillRect(x0 + 0.5, y + 1, Math.max(2, x1 - x0 - 1), v.keyH - 2);
+    ctx.strokeStyle = "rgba(255,255,255,0.16)";
+    ctx.strokeRect(x0 + 1, y + 1.5, Math.max(1, x1 - x0 - 2), v.keyH - 3);
   }
 
   // ---- Notes ----

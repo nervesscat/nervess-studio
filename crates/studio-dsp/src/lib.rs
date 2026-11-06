@@ -20,6 +20,7 @@ pub mod glide;
 pub mod ladder;
 pub mod lfo;
 pub mod lfsr;
+pub mod math;
 pub mod noise;
 pub mod onepole;
 pub mod osc;

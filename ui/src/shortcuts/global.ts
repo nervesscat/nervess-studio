@@ -24,8 +24,8 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+ArrowLeft", label: "Playhead back one bar", group: "Transport", repeat: true, run: () => stepPlayhead(-1) },
     { keys: "Ctrl+ArrowRight", label: "Playhead forward one bar", group: "Transport", repeat: true, run: () => stepPlayhead(1) },
     { keys: "Ctrl+L", label: "Loop on / off", group: "Transport", run: () => void st().toggleLoop() },
-    { keys: "Ctrl+R", label: "Record arm", group: "Transport", run: () => st().toggleRecord() },
-    { keys: "Ctrl+M", label: "Metronome on / off", group: "Transport", run: () => st().toggleMetronome() },
+    { keys: ["Shift+R", "*", "Ctrl+R"], label: "Record / stop recording", group: "Transport", run: () => void st().toggleRecord() },
+    { keys: "Ctrl+M", label: "Metronome on / off", group: "Transport", run: () => void st().toggleMetronome() },
     { keys: "Ctrl+ArrowUp", label: "Tempo +1 BPM", group: "Transport", repeat: true, run: () => tempoBy(1) },
     { keys: "Ctrl+ArrowDown", label: "Tempo −1 BPM", group: "Transport", repeat: true, run: () => tempoBy(-1) },
     { keys: "Ctrl+Shift+ArrowUp", label: "Tempo +0.1 BPM", group: "Transport", repeat: true, run: () => tempoBy(0.1) },
@@ -63,6 +63,10 @@ export function globalShortcuts(): Shortcut[] {
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },
     { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", run: () => showTab("mixer") },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },
+    { keys: "Alt+5", label: "Agent panel", group: "View", run: showAgent },
+    { keys: "Alt+6", label: "Input (MIDI, audio, mappings)", group: "View", run: () => showTab("input") },
+    { keys: "Alt+7", label: "Controllers (scripts, test, what the knobs control)", group: "View", run: () => showTab("controllers") },
+    { keys: "Alt+8", label: "MIDI monitor", group: "View", run: () => showTab("midimon") },
     {
       keys: "Ctrl+F",
       label: "Search devices and presets",
@@ -95,6 +99,13 @@ export function globalShortcuts(): Shortcut[] {
 function showTab(tab: BottomTab) {
   st().toggleBottom(tab);
   if (st().ui.bottomOpen) requestAnimationFrame(() => focusArea(tab));
+}
+
+/** Unfolds the agent panel (opening the right pane if needed), or folds it when it shows. */
+function showAgent() {
+  const ui = st().ui;
+  if (ui.logOpen && ui.agentOpen) st().setUi({ agentOpen: false });
+  else st().setUi({ logOpen: true, agentOpen: true });
 }
 
 function applyLayout(preset: LayoutPreset) {

@@ -8,9 +8,16 @@ import { useStudio } from "../../store";
 import { CpuMeter } from "./Cpu";
 import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
-import { FileMenu } from "./FileMenu";
+import { SaveTemplateDialog } from "./SaveTemplateDialog";
+import { RecoverDialog } from "./RecoverDialog";
+import { ImportInput } from "./ImportInput";
+import { VersionsDialog } from "./VersionsDialog";
+import { StartPage } from "../StartPage";
+import { ProjectInfoDialog } from "./ProjectInfoDialog";
+import { MetronomeControls } from "./MetronomeControls";
+import { PianoKeys } from "./PianoKeys";
 import { Position } from "./Position";
-import { ViewMenu } from "./ViewMenu";
+import { RecordButton, RecordOptions } from "./RecordControls";
 import { DENOMINATORS, parseTempo, pushTap, tapBpm } from "./tap";
 import "./transport.css";
 
@@ -29,9 +36,7 @@ const run = (cmd: Command) => void st().run(cmd);
 export function TransportBar() {
   const project = useStudio((s) => s.project);
   const playing = useStudio((s) => s.transport.playing);
-  const recording = useStudio((s) => s.transport.recording);
   const snap = useStudio((s) => s.ui.snap);
-  const metronome = useStudio((s) => s.ui.metronome);
   const connected = useStudio((s) => s.connected);
   const [taps, setTaps] = useState<number[]>([]);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -65,8 +70,7 @@ export function TransportBar() {
         <span className="tp-logo" title="nervess studio">
           N
         </span>
-        <FileMenu />
-        <ViewMenu />
+        <ImportInput />
         {renaming !== null ? (
           <input
             className="tp-name-input"
@@ -134,13 +138,7 @@ export function TransportBar() {
         <button className="tp-btn" title="Stop; again: back to start" disabled={!connected} onClick={() => void st().stop()}>
           ■
         </button>
-        <button
-          className={`tp-btn tp-rec${recording ? " on" : ""}`}
-          title={`Record arm (${formatCombo("Ctrl+R")})`}
-          onClick={() => st().toggleRecord()}
-        >
-          ●
-        </button>
+        <RecordButton />
         <button
           className={`tp-btn${loop ? " on" : ""}`}
           title={`Loop (${formatCombo("Ctrl+L")})${loop ? `: beats ${loop[0]}–${loop[1]}` : ""}`}
@@ -152,6 +150,12 @@ export function TransportBar() {
       </div>
 
       <Position sig={sig} bpm={bpm} />
+
+      <div className="tp-group" data-testid="record-options">
+        <MetronomeControls />
+        <RecordOptions />
+        <PianoKeys />
+      </div>
 
       <div className="tp-group">
         <div className="tp-field" title={`Tempo: drag, wheel or double-click to type; ${formatCombo("Ctrl+ArrowUp")} / ${formatCombo("Ctrl+ArrowDown")} ±1, with Shift ±0.1`}>
@@ -193,14 +197,11 @@ export function TransportBar() {
         </div>
       </div>
 
-      <div className="tp-group">
+      <div className="tp-group tp-snap">
         <div className="tp-field" title="Snap grid (Alt while dragging bypasses it)">
           <span className="tp-unit">SNAP</span>
           <Select<SnapId> value={snap} options={SNAPS} width={96} onChange={(s) => st().setUi({ snap: s })} />
         </div>
-        <button className={`tp-btn${metronome ? " on" : ""}`} title={`Metronome (${formatCombo("Ctrl+M")})`} onClick={() => st().toggleMetronome()}>
-          ♩
-        </button>
       </div>
 
       <span className="tp-fill" />
@@ -229,6 +230,11 @@ export function TransportBar() {
         ?
       </button>
       <FileDialog />
+      <SaveTemplateDialog />
+      <RecoverDialog />
+      <VersionsDialog />
+      <StartPage />
+      <ProjectInfoDialog />
       <ExportDialog />
     </div>
   );

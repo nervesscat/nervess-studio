@@ -2,6 +2,7 @@
 
 pub mod bounce;
 pub mod demos;
+pub mod controllers;
 pub mod errors;
 pub mod files;
 pub mod inbox;
@@ -37,6 +38,7 @@ pub fn app(state: AppState) -> Router {
         .merge(demos::router())
         .merge(recovery::router())
         .merge(io::router())
+        .merge(controllers::router())
         .merge(midi::router())
         .merge(bounce::router())
         .merge(samples::router())

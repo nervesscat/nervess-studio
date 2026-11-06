@@ -275,6 +275,14 @@ pub enum Command {
         fade_in_beats: Option<Beats>,
         fade_out_beats: Option<Beats>,
     },
+    /// Cuts a clip in two at song beat `at` (strictly inside it): the clip keeps the part before
+    /// and a new clip (the one created) takes the rest. MIDI notes go with the part they start
+    /// in, shortened to its end; audio keeps sounding the same, the right part starting that
+    /// much later in its sample; a fade stays with the edge it belongs to.
+    SplitClip {
+        clip: Id,
+        at: Beats,
+    },
 }
 
 /// A note without an id, as given in commands; ids are allocated when it is added.
@@ -997,6 +1005,22 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             if let Some(v) = fade_out_beats {
                 *fo = *v;
             }
+        }
+        SplitClip { clip, at } => {
+            let c = p.clip(*clip).ok_or(CommandError::NoClip(*clip))?.clone();
+            let end = c.start + c.length;
+            if !(at.is_finite() && *at > c.start + CUT_EPS && *at < end - CUT_EPS) {
+                return Err(CommandError::Invalid(format!(
+                    "split point {at} is not inside the clip ({}..{end})",
+                    c.start
+                )));
+            }
+            let left = slice(p, &c, c.start, *at, Some(c.id));
+            let right = slice(p, &c, *at, end, None);
+            out.created.push(right.id);
+            let i = p.clips.iter().position(|x| x.id == c.id).unwrap_or(0);
+            p.clips[i] = left;
+            p.clips.insert(i + 1, right);
         }
     }
     Ok(out)

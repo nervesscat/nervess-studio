@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "../../api/types";
-import { canSplit, splitPlan } from "./edit";
+import { canSplit, splitCommand } from "./edit";
 
 const clip: Clip = {
   id: 7,
@@ -24,13 +24,8 @@ describe("split", () => {
     expect(canSplit(clip, 4)).toBe(false);
     expect(canSplit(clip, 12)).toBe(false);
   });
-  it("duplicates at the cut, then trims both halves and their notes", () => {
-    const p = splitPlan(clip, 7);
-    expect(p.first).toEqual({ type: "duplicate_clip", clip: 7, start: 7 });
-    const [l, r, ln, rn] = p.second(99);
-    expect(l).toEqual({ type: "resize_clip", clip: 7, length: 3 });
-    expect(r).toEqual({ type: "resize_clip", clip: 99, length: 5 });
-    expect(ln).toMatchObject({ clip: 7, notes: [{ pitch: 40, length: 1 }, { pitch: 42, start: 1.5, length: 1.5 }] });
-    expect(rn).toMatchObject({ clip: 99, notes: [{ pitch: 43, start: 1 }] });
+  it("is one split_clip at the cut, on the grid's rounding", () => {
+    expect(splitCommand(clip, 7)).toEqual({ type: "split_clip", clip: 7, at: 7 });
+    expect(splitCommand(clip, 7.0000000001)).toEqual({ type: "split_clip", clip: 7, at: 7 });
   });
 });

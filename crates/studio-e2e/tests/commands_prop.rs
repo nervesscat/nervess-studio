@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 51;
+const VARIANTS: usize = 52;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -78,11 +78,12 @@ fn variant_index(c: &Command) -> usize {
         InsertTime { .. } => 48,
         RemoveTime { .. } => 49,
         DuplicateTime { .. } => 50,
+        SplitClip { .. } => 51,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 51];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -584,7 +585,15 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
         },
         42 => SetAudioClip {
-            clip,
+            // An audio clip: on a MIDI clip it only ever fails.
+            clip: resolve(
+                &s.picks[0],
+                &p.clips
+                    .iter()
+                    .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+                    .map(|c| c.id)
+                    .collect::<Vec<_>>(),
+            ),
             offset_seconds: opt(s.some[0], b0),
             gain_db: opt(s.some[1], s.level),
             fade_in_beats: opt(s.some[2], b1),
@@ -628,6 +637,14 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         48 => InsertTime { at: b0, length: b1 },
         49 => RemoveTime { start: b0, end: b1 },
         50 => DuplicateTime { start: b0, end: b1 },
+        51 => SplitClip {
+            clip,
+            // Mostly inside the clip, so the split happens; sometimes anywhere.
+            at: match p.clips.iter().find(|c| c.id == clip) {
+                Some(c) if s.flag => c.start + c.length * 0.5,
+                _ => b0,
+            },
+        },
         _ => unreachable!(),
     }
 }

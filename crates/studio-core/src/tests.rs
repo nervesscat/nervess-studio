@@ -1316,3 +1316,103 @@ fn time_edits_carry_the_tempo_map() {
         vec![(8.0, 90.0), (10.0, 120.0), (14.0, 90.0), (18.0, 140.0)]
     );
 }
+
+#[test]
+fn splitting_a_clip_cuts_notes_and_audio_in_one_undo_step() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let run = |s: &mut Session, c: Command| s.execute(&me, Source::Ui, c).unwrap().created;
+    let c = run(
+        &mut s,
+        Command::AddMidiClip {
+            track: t,
+            start: 4.0,
+            length: 8.0,
+            name: None,
+        },
+    )[0];
+    let note = |pitch, start, length| NoteSpec {
+        pitch,
+        start,
+        length,
+        velocity: 0.8,
+    };
+    run(
+        &mut s,
+        Command::AddNotes {
+            clip: c,
+            notes: vec![note(40, 0.0, 1.0), note(42, 2.0, 2.0), note(43, 4.0, 1.0)],
+        },
+    );
+    let before = s.project().clone();
+    // Not on an edge, nor outside.
+    for at in [4.0, 12.0, 20.0, f64::NAN] {
+        assert!(s
+            .execute(&me, Source::Ui, Command::SplitClip { clip: c, at })
+            .is_err());
+    }
+    let r = run(&mut s, Command::SplitClip { clip: c, at: 7.0 })[0];
+    let p = s.project();
+    let (l, rc) = (p.clip(c).unwrap(), p.clip(r).unwrap());
+    assert_eq!(
+        (l.start, l.length, rc.start, rc.length),
+        (4.0, 3.0, 7.0, 5.0)
+    );
+    let notes = |c: &Clip| match &c.content {
+        ClipContent::Midi { notes } => notes
+            .iter()
+            .map(|n| (n.pitch, n.start, n.length))
+            .collect::<Vec<_>>(),
+        _ => vec![],
+    };
+    // The note across the cut is shortened to it; the one after moves to the right part.
+    assert_eq!(notes(l), vec![(40, 0.0, 1.0), (42, 2.0, 1.0)]);
+    assert_eq!(notes(rc), vec![(43, 1.0, 1.0)]);
+    s.undo(&me, Source::Ui);
+    assert_eq!(s.project(), &before);
+
+    // Audio: the right part starts later in the sample (120 BPM: 2 beats = 1 s), fades stay
+    // at their edges.
+    let a = run(
+        &mut s,
+        Command::AddTrack {
+            name: "Audio".into(),
+            kind: TrackKind::Audio,
+            color: None,
+            index: None,
+        },
+    )[0];
+    let ac = run(
+        &mut s,
+        Command::AddAudioClip {
+            track: a,
+            start: 0.0,
+            length: 8.0,
+            source: "loop.wav".into(),
+            name: None,
+        },
+    )[0];
+    run(
+        &mut s,
+        Command::SetAudioClip {
+            clip: ac,
+            offset_seconds: Some(0.5),
+            gain_db: None,
+            fade_in_beats: Some(1.0),
+            fade_out_beats: Some(1.0),
+        },
+    );
+    let ar = run(&mut s, Command::SplitClip { clip: ac, at: 2.0 })[0];
+    let audio = |id| match &s.project().clip(id).unwrap().content {
+        ClipContent::Audio {
+            offset_seconds,
+            fade_in_beats,
+            fade_out_beats,
+            ..
+        } => (*offset_seconds, *fade_in_beats, *fade_out_beats),
+        _ => unreachable!(),
+    };
+    assert_eq!(audio(ac), (0.5, 1.0, 0.0));
+    assert_eq!(audio(ar), (1.5, 0.0, 1.0));
+}

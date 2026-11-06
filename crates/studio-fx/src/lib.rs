@@ -14,6 +14,7 @@ pub mod eq;
 pub mod filter;
 pub mod flanger;
 pub mod gate;
+pub mod hall;
 pub mod limiter;
 pub mod lofi;
 pub mod multiband;
@@ -52,6 +53,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&multiband::INFO, |sr| {
         Box::new(multiband::Multiband::new(sr))
     }),
+    (&hall::INFO, |sr| Box::new(hall::Hall::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

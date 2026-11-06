@@ -14,6 +14,7 @@ studio-log.workspace = true
 studio-mcp.workspace = true
 studio-files.workspace = true
 studio-host.workspace = true
+studio-semantic.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

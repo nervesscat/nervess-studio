@@ -100,12 +100,9 @@ impl SampleCache {
         self.base = dir;
     }
 
+    /// Where `source` is, read portably (see [`crate::sample_paths`]).
     pub fn resolve(&self, source: &str) -> PathBuf {
-        let p = Path::new(source);
-        match &self.base {
-            Some(base) if p.is_relative() => base.join(p),
-            _ => p.to_path_buf(),
-        }
+        crate::sample_paths::resolve(self.base.as_deref(), source)
     }
 
     /// The decoded sample, loading it on first use: in place (blocking on file I/O, so never

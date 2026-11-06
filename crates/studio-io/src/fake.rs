@@ -175,3 +175,61 @@ impl AudioInputs for FakeAudio {
         }))
     }
 }
+
+/// MIDI outputs that exist only in memory: what was sent where, and when.
+#[derive(Clone, Default)]
+pub struct FakeMidiOut {
+    ports: Arc<Mutex<Vec<MidiPortInfo>>>,
+    #[allow(clippy::type_complexity)]
+    sent: Arc<Mutex<Vec<(String, Vec<u8>, std::time::Instant)>>>,
+}
+
+impl FakeMidiOut {
+    pub fn new(names: &[&str]) -> Self {
+        let f = Self::default();
+        for n in names {
+            f.ports.lock().unwrap().push(MidiPortInfo {
+                id: n.to_string(),
+                name: n.to_string(),
+            });
+        }
+        f
+    }
+
+    /// Every message sent so far: (port, bytes, when it left).
+    pub fn sent(&self) -> Vec<(String, Vec<u8>, std::time::Instant)> {
+        self.sent.lock().unwrap().clone()
+    }
+}
+
+struct FakeSender {
+    port: String,
+    sent: Arc<Mutex<Vec<(String, Vec<u8>, std::time::Instant)>>>,
+}
+
+impl crate::midi_out::MidiSender for FakeSender {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), IoError> {
+        self.sent.lock().unwrap().push((
+            self.port.clone(),
+            bytes.to_vec(),
+            std::time::Instant::now(),
+        ));
+        Ok(())
+    }
+}
+
+impl crate::midi_out::MidiOutputs for FakeMidiOut {
+    fn ports(&mut self) -> Result<Vec<MidiPortInfo>, IoError> {
+        Ok(self.ports.lock().unwrap().clone())
+    }
+
+    fn open(&mut self, port: &str) -> Result<Box<dyn crate::midi_out::MidiSender>, IoError> {
+        if !self.ports.lock().unwrap().iter().any(|p| p.id == port) {
+            return Err(IoError::NoSuchPort(port.into()));
+        }
+        Ok(Box::new(FakeSender {
+            port: port.into(),
+            sent: self.sent.clone(),
+        }))
+    }
+}

@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Hand-built from Project.xsd (DAWproject 1.0), after the scenarios of the official
+     DawProjectTest generator: plugins, cue markers, clips, alias clips, automation, warped and
+     raw-seconds audio, fades, loops, groups, returns and sends, generic devices. -->
+<Project version="1.0">
+  <Application name="Test" version="1.0"/>
+  <Transport>
+    <Tempo unit="bpm" value="155.0" id="tempo" name="Tempo"/>
+    <TimeSignature numerator="3" denominator="4" id="ts"/>
+  </Transport>
+  <Structure>
+    <Track contentType="" loaded="true" id="master" name="Master">
+      <Channel role="master" audioChannels="2" id="masterch">
+        <Devices>
+          <Vst3Plugin deviceName="Limiter" deviceRole="audioFX" id="lim">
+            <State path="plugin-states/12323545.vstpreset"/>
+          </Vst3Plugin>
+        </Devices>
+        <Volume unit="linear" value="0.5" min="0" max="2" id="mv"/>
+      </Channel>
+    </Track>
+    <Track contentType="notes" loaded="true" id="t1" name="Track 1" color="#111111">
+      <Channel role="regular" destination="masterch" audioChannels="2" id="t1ch" solo="true">
+        <Mute value="true" id="t1m"/>
+        <Pan unit="normalized" value="0.25" min="0" max="1" id="t1p"/>
+        <Volume unit="linear" value="0.5" min="0" max="2" id="t1v"/>
+        <Sends>
+          <Send destination="revch" type="pre" id="s1">
+            <Volume unit="linear" value="0.25" min="0" max="2" id="s1v"/>
+          </Send>
+        </Sends>
+      </Channel>
+    </Track>
+    <Track contentType="notes" loaded="true" id="lead" name="Lead">
+      <Channel role="regular" destination="masterch" id="leadch">
+        <Devices>
+          <Vst3Plugin deviceID="ABCDEF0123456789ABCDEF0123456789" deviceName="Big Synth" deviceRole="instrument" deviceVendor="Acme" id="bigsynth">
+            <Enabled value="false" id="bse"/>
+            <State path="plugins/bigsynth.vstpreset"/>
+          </Vst3Plugin>
+          <BuiltinDevice deviceID="com.other.chorus" deviceName="Other Chorus" deviceRole="audioFX" id="och"/>
+          <Device deviceID="arp" deviceName="Arpeggiator" deviceRole="noteFX" id="arp"/>
+        </Devices>
+      </Channel>
+    </Track>
+    <Track contentType="tracks" loaded="true" id="drums" name="Drums" color="#ff0000">
+      <Channel role="submix" destination="masterch" id="drumsch">
+        <Volume unit="decibel" value="-6.0" id="dv"/>
+      </Channel>
+      <Track contentType="notes" loaded="true" id="kick" name="Kick">
+        <Channel role="regular" destination="drumsch" id="kickch"/>
+      </Track>
+      <Track contentType="audio" loaded="true" id="loop" name="Loop">
+        <Channel role="regular" destination="drumsch" id="loopch"/>
+      </Track>
+    </Track>
+    <Track contentType="audio" loaded="true" id="rev" name="Reverb">
+      <Channel role="effect" destination="masterch" id="revch">
+        <Devices>
+          <Compressor deviceName="Comp" deviceRole="audioFX" id="comp">
+            <Attack unit="seconds" value="0.005" id="ca"/>
+            <Ratio unit="linear" value="3.0" id="cr"/>
+            <Release unit="seconds" value="0.2" id="crel"/>
+            <Threshold unit="decibel" value="-20.0" id="cth"/>
+          </Compressor>
+        </Devices>
+      </Channel>
+    </Track>
+  </Structure>
+  <Arrangement id="arr">
+    <Lanes timeUnit="beats" id="lanes">
+      <Lanes track="t1" id="t1lanes">
+        <Clips id="t1clips">
+          <Clip time="0.0" duration="4.0" name="Clip 0">
+            <Notes id="notes0">
+              <Note time="0.0" duration="0.5" channel="0" key="36" vel="0.8" rel="0.5"/>
+              <Note time="0.5" duration="0.5" channel="0" key="48" vel="0.8" rel="0.5">
+                <Points id="nexpr">
+                  <Target expression="pitchBend"/>
+                  <RealPoint time="0.0" value="0.0"/>
+                  <RealPoint time="0.5" value="1.0"/>
+                </Points>
+              </Note>
+              <Note time="3.5" duration="1.0" channel="0" key="40" vel="0.8" rel="0.5"/>
+              <Note time="4.5" duration="0.5" channel="0" key="41" vel="0.8" rel="0.5"/>
+            </Notes>
+          </Clip>
+          <Clip time="8.0" duration="8.0" playStart="0.0" loopStart="0.0" loopEnd="2.0" name="Looped">
+            <Notes id="notesloop">
+              <Note time="0.0" duration="0.5" channel="0" key="60" vel="1.0"/>
+              <Note time="1.0" duration="0.5" channel="0" key="62" vel="0.5"/>
+            </Notes>
+          </Clip>
+          <Clip time="32.0" duration="4.0" name="Alias Clip 0" reference="notes0"/>
+        </Clips>
+        <Points id="volauto">
+          <Target parameter="t1v"/>
+          <RealPoint time="0.0" value="0.0" interpolation="linear"/>
+          <RealPoint time="8.0" value="1.0" interpolation="linear"/>
+        </Points>
+      </Lanes>
+      <Lanes track="loop" id="looplanes">
+        <Clips id="loopclips">
+          <Clip time="4.0" duration="8.0" contentTimeUnit="beats" playStart="1.0" fadeTimeUnit="beats" fadeInTime="0.25" fadeOutTime="0.25">
+            <Warps contentTimeUnit="seconds" timeUnit="beats" id="w">
+              <Audio channels="2" sampleRate="44100" duration="3.097" id="a1">
+                <File path="audio/white-glasses.wav"/>
+              </Audio>
+              <Warp time="0.0" contentTime="0.0"/>
+              <Warp time="8.0" contentTime="3.097"/>
+            </Warps>
+          </Clip>
+        </Clips>
+      </Lanes>
+      <Lanes timeUnit="seconds" track="loop" id="secondslanes">
+        <Clips id="secclips">
+          <Clip time="12.0" duration="3.097" contentTimeUnit="seconds" playStart="0.5" playStop="3.097" fadeTimeUnit="seconds" fadeInTime="0.1" fadeOutTime="0.1" name="Raw">
+            <Audio channels="2" sampleRate="44100" duration="3.097" id="a2">
+              <File path="audio/white-glasses.wav"/>
+            </Audio>
+          </Clip>
+        </Clips>
+      </Lanes>
+      <Lanes track="lead" id="leadlanes">
+        <Notes id="loose">
+          <Note time="16.0" duration="2.0" channel="0" key="72" vel="0.6"/>
+          <Note time="18.0" duration="2.0" channel="0" key="74" vel="0.6"/>
+        </Notes>
+      </Lanes>
+    </Lanes>
+    <Markers id="cues">
+      <Marker time="0.0" name="Verse"/>
+      <Marker time="24.0" name="Chorus" color="#00ff00"/>
+    </Markers>
+    <TempoAutomation unit="bpm" id="tauto">
+      <Target parameter="tempo"/>
+      <RealPoint time="0.0" value="155.0" interpolation="hold"/>
+      <RealPoint time="48.0" value="140.0" interpolation="hold"/>
+    </TempoAutomation>
+  </Arrangement>
+  <Scenes/>
+</Project>

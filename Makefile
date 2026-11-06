@@ -3,7 +3,7 @@
 
 TAURI ?= npx --yes @tauri-apps/cli@2
 
-.PHONY: help dev server ui ui-deps ui-build check test fmt desktop bundle bundle-linux single-binary clean
+.PHONY: help dev server ui ui-deps ui-build check test soak fmt desktop bundle bundle-linux single-binary clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -39,6 +39,15 @@ check: ui-deps ## What CI checks: fmt, clippy, tests, typecheck, UI tests
 test: ## Rust and UI tests
 	cargo test --workspace
 	cd ui && pnpm test
+
+# Ten minutes by default; SOAK_SECONDS=3600 for an hour, SOAK_SEED=<n> to replay a run.
+SOAK_SECONDS ?= 600
+# Then the server under eight concurrent clients for this long.
+SERVER_STRESS_SECONDS ?= 120
+
+soak: ## Realtime engine soak, then the server under concurrent clients (SOAK_SECONDS, SOAK_SEED)
+	SOAK_SECONDS=$(SOAK_SECONDS) cargo test -p studio-bench --test soak -- --nocapture
+	SERVER_STRESS_SECONDS=$(SERVER_STRESS_SECONDS) cargo test -p studio-e2e --test server_stress -- --nocapture
 
 desktop: ui-build ## Run the desktop app (debug build)
 	cd src-tauri && cargo run

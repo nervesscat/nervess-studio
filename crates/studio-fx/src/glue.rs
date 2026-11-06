@@ -8,7 +8,7 @@ use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Prese
 use studio_dsp::follower::{db_to_lin, lin_to_db, time_coeff, GainComputer};
 use studio_dsp::oversample::Oversampler;
 use studio_dsp::saturate::tanh_fast;
-use studio_dsp::{OnePole, Svf};
+use studio_dsp::{OnePole, Smoother, Svf};
 
 const RATIOS: &[&str] = &["2:1", "4:1", "10:1"];
 const RATIO_VALUES: [f32; 3] = [2.0, 4.0, 10.0];
@@ -250,7 +250,8 @@ pub struct Glue {
     /// Index into [`RELEASE_MS`], or past it for Auto.
     release: usize,
     sc_hpf: usize,
-    makeup: f32,
+    /// Linear makeup gain, smoothed per sample so automating it does not step per block.
+    makeup: Smoother,
     drive: f32,
     mix: f32,
     ball: Ballistics,
@@ -267,7 +268,7 @@ impl Glue {
             attack: 4,
             release: 4,
             sc_hpf: 0,
-            makeup: 1.0,
+            makeup: Smoother::new(1.0, 10.0, sample_rate),
             drive: 0.0,
             mix: 1.0,
             ball: Ballistics::default(),
@@ -316,7 +317,7 @@ impl Glue {
     /// The compressor, detecting on `key` when given (a sidechain) or on the input.
     fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
         let b = self.ball;
-        let (mix, makeup, drive) = (self.mix, self.makeup, self.drive);
+        let (mix, drive) = (self.mix, self.drive);
         let hpf = self.sc_hpf > 0;
         let lat = self.ch[0].os.latency();
         let [cl, cr] = &mut self.ch;
@@ -334,7 +335,7 @@ impl Glue {
             } else {
                 (kl, kr)
             };
-            let g = db_to_lin(-self.det.step(&b, kl.abs().max(kr.abs()))) * makeup;
+            let g = db_to_lin(-self.det.step(&b, kl.abs().max(kr.abs()))) * self.makeup.next();
             for (c, x, out) in [(&mut *cl, xl, &mut *l), (&mut *cr, xr, &mut *r)] {
                 c.dry[c.pos] = x;
                 let dry = c.dry[(c.pos + DRY_LEN - lat) % DRY_LEN];
@@ -367,7 +368,7 @@ impl Effect for Glue {
             "attack" => self.attack = index(value, ATTACKS.len()),
             "release" => self.release = index(value, RELEASES.len()),
             "sc_hpf" => self.sc_hpf = index(value, SC_HPF.len()),
-            "makeup" => self.makeup = db_to_gain(value.clamp(0.0, 24.0)),
+            "makeup" => self.makeup.target = db_to_gain(value.clamp(0.0, 24.0)),
             "drive" => self.drive = value.clamp(0.0, 1.0),
             "mix" => self.mix = value.clamp(0.0, 1.0),
             _ => return,
@@ -396,6 +397,7 @@ impl Effect for Glue {
     fn reset(&mut self) {
         self.det = Detector::default();
         self.ch.iter_mut().for_each(Channel::reset);
+        self.makeup.snap();
     }
 
     fn latency(&self) -> usize {

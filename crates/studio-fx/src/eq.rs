@@ -3,6 +3,7 @@
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::biquad::{Biquad, Shape};
+use studio_dsp::Smoother;
 
 const SLOPES: &[&str] = &["12 dB/oct", "24 dB/oct"];
 const BAND_SHAPES: &[&str] = &["Bell", "Shelf"];
@@ -179,6 +180,10 @@ static PRESETS: &[Preset] = &[
 /// Butterworth Qs: one section for 12 dB/oct, two for 24 dB/oct.
 const Q_12: f32 = std::f32::consts::FRAC_1_SQRT_2;
 const Q_24: [f32; 2] = [0.541_196_1, 1.306_563];
+/// Band gains glide and their coefficients are recomputed every this many samples.
+const SUB: usize = 16;
+/// Gain and band gain glide time, ms.
+const GLIDE_MS: f32 = 10.0;
 
 #[derive(Clone, Copy, Default)]
 struct Band {
@@ -186,6 +191,8 @@ struct Band {
     freq: f32,
     gain: f32,
     q: f32,
+    /// The gain the filters are computed for (dB), gliding to `gain` at the SUB rate.
+    glide: f32,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -204,7 +211,12 @@ pub struct Eq {
     hc_freq: f32,
     hc_steep: bool,
     bands: [Band; 4],
-    output: f32,
+    /// Glide coefficient per SUB samples.
+    glide_a: f32,
+    /// Samples until the next band gain step, counted across blocks.
+    countdown: usize,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     chains: [Chain; 2],
 }
 
@@ -219,12 +231,15 @@ impl Eq {
             hc_freq: 16_000.0,
             hc_steep: false,
             bands: [Band::default(); 4],
-            output: 1.0,
+            glide_a: (-(SUB as f32) / (GLIDE_MS * 0.001 * sample_rate)).exp(),
+            countdown: 0,
+            output: Smoother::new(1.0, GLIDE_MS, sample_rate),
             chains: [Chain::default(); 2],
         };
         for p in INFO.params {
             eq.set_param(p.id, p.default);
         }
+        eq.snap();
         eq
     }
 
@@ -245,15 +260,51 @@ impl Eq {
             };
             ch.hc[0].set_lowpass(self.hc_freq, q0, sr);
             ch.hc[1].set_lowpass(self.hc_freq, q1, sr);
-            for (i, (f, b)) in ch.bands.iter_mut().zip(self.bands.iter()).enumerate() {
-                let shape = match (i, b.shelf) {
-                    (0, true) => Shape::LowShelf,
-                    (3, true) => Shape::HighShelf,
-                    _ => Shape::Peak,
-                };
-                f.set(shape, b.freq, b.q, b.gain, sr);
-            }
         }
+        for i in 0..4 {
+            self.set_band(i);
+        }
+    }
+
+    /// Band `i`'s coefficients at its gliding gain.
+    fn set_band(&mut self, i: usize) {
+        let b = self.bands[i];
+        let shape = match (i, b.shelf) {
+            (0, true) => Shape::LowShelf,
+            (3, true) => Shape::HighShelf,
+            _ => Shape::Peak,
+        };
+        for ch in &mut self.chains {
+            ch.bands[i].set(shape, b.freq, b.q, b.glide, self.sr);
+        }
+    }
+
+    /// Moves every gliding band gain one SUB step towards its knob.
+    fn step_glides(&mut self) {
+        for i in 0..4 {
+            let b = &mut self.bands[i];
+            if b.glide == b.gain {
+                continue;
+            }
+            if b.glide == 0.0 {
+                // Back in circuit: start from the clean state of a flat filter.
+                self.chains.iter_mut().for_each(|c| c.bands[i].reset());
+            }
+            b.glide = b.gain + (b.glide - b.gain) * self.glide_a;
+            if (b.glide - b.gain).abs() < 1e-3 {
+                b.glide = b.gain;
+            }
+            self.set_band(i);
+        }
+    }
+
+    /// Settles every glide on its target.
+    fn snap(&mut self) {
+        for b in &mut self.bands {
+            b.glide = b.gain;
+        }
+        self.output.snap();
+        self.update();
     }
 
     #[inline]
@@ -265,7 +316,7 @@ impl Eq {
             }
         }
         for (f, b) in ch.bands.iter_mut().zip(self.bands.iter()) {
-            if b.gain != 0.0 {
+            if b.glide != 0.0 {
                 x = f.process(x);
             }
         }
@@ -275,7 +326,7 @@ impl Eq {
                 x = ch.hc[1].process(x);
             }
         }
-        x * self.output
+        x
     }
 }
 
@@ -299,7 +350,10 @@ impl Effect for Eq {
             "hc_on" => self.hc_on = value >= 0.5,
             "hc_freq" => self.hc_freq = value.clamp(1000.0, 20_000.0),
             "hc_slope" => self.hc_steep = value >= 0.5,
-            "output" => self.output = db_to_gain(value.clamp(-18.0, 18.0)),
+            "output" => {
+                self.output.target = db_to_gain(value.clamp(-18.0, 18.0));
+                return;
+            }
             _ => match band_param(id) {
                 Some((i, "shape")) => self.bands[i].shelf = value >= 0.5,
                 Some((i, "freq")) => self.bands[i].freq = value.clamp(20.0, 20_000.0),
@@ -312,12 +366,24 @@ impl Effect for Eq {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let [mut cl, mut cr] = self.chains;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            *l = self.run(&mut cl, *l);
-            *r = self.run(&mut cr, *r);
+        let n = left.len().min(right.len());
+        let mut start = 0;
+        while start < n {
+            if self.countdown == 0 {
+                self.step_glides();
+                self.countdown = SUB;
+            }
+            let end = (start + self.countdown).min(n);
+            self.countdown -= end - start;
+            let [mut cl, mut cr] = self.chains;
+            for i in start..end {
+                let g = self.output.next();
+                left[i] = self.run(&mut cl, left[i]) * g;
+                right[i] = self.run(&mut cr, right[i]) * g;
+            }
+            self.chains = [cl, cr];
+            start = end;
         }
-        self.chains = [cl, cr];
     }
 
     fn reset(&mut self) {
@@ -328,6 +394,8 @@ impl Effect for Eq {
                 .chain(ch.hc.iter_mut())
                 .for_each(Biquad::reset);
         }
+        self.countdown = 0;
+        self.snap();
     }
 
     fn presets(&self) -> &'static [Preset] {

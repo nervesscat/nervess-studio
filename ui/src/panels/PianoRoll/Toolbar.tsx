@@ -50,6 +50,8 @@ export interface ToolbarProps {
   ghostSource?: string;
   ghostSources?: { value: string; label: string }[];
   setGhostSource?: (s: string) => void;
+  chords?: boolean;
+  setChords?: (on: boolean) => void;
   follow: boolean;
   setFollow: (on: boolean) => void;
   onFunction: (fn: NoteFunction) => void;
@@ -110,6 +112,7 @@ function SubBar(p: ToolbarProps) {
           {p.rowName ?? ""}
         </span>
       )}
+      {p.setChords && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
       <span className="pr-sep" />
       <span className="pr-chord" title="The chord the selection spells" aria-live="polite">

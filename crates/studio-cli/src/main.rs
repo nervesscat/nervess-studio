@@ -8,6 +8,7 @@
 
 mod analyse;
 mod call;
+mod convert;
 mod devices;
 mod diff;
 mod flac;
@@ -133,6 +134,30 @@ enum Cmd {
         /// Check that no sample clips.
         #[arg(long)]
         no_clip: bool,
+    },
+    /// Convert an audio file between WAV and FLAC, bit depths and sample rates.
+    Convert {
+        input: PathBuf,
+        /// The output file; its extension (.wav or .flac) sets the format.
+        output: PathBuf,
+        /// Resample to this rate (Hz).
+        #[arg(long)]
+        rate: Option<u32>,
+        /// 16, 24 or 32f (default 32f for WAV, 24 for FLAC).
+        #[arg(long)]
+        bits: Option<String>,
+        /// Gain in dB.
+        #[arg(long, allow_hyphen_values = true, default_value_t = 0.0)]
+        gain: f32,
+        /// Normalise the peak to this level (dBFS), after the gain.
+        #[arg(long, allow_hyphen_values = true)]
+        normalize: Option<f32>,
+        /// Fold to mono (both channels the same).
+        #[arg(long)]
+        mono: bool,
+        /// Replace an existing output file.
+        #[arg(long)]
+        force: bool,
     },
     /// Convert a standard MIDI file into a project (or add it to one with --into).
     Midi(MidiArgs),
@@ -581,6 +606,29 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             return Ok(failed as i32);
         }
         Cmd::Midi(a) => return cmd_midi(a),
+        Cmd::Convert {
+            input,
+            output,
+            rate,
+            bits,
+            gain,
+            normalize,
+            mono,
+            force,
+        } => {
+            if output.exists() && !force {
+                bail!("{} exists (--force to replace it)", output.display());
+            }
+            let opts = convert::Options {
+                rate,
+                bits,
+                gain_db: gain,
+                normalize_db: normalize,
+                mono,
+            };
+            let file = convert::convert(&input, &output, &opts)?;
+            print_json(&serde_json::to_value(&file)?);
+        }
         Cmd::ExportMidi { project, out } => {
             let p = open(&project)?;
             let out = out.unwrap_or_else(|| project.with_extension("mid"));

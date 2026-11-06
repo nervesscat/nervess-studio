@@ -71,6 +71,10 @@ const ARPS: [&[f32]; 5] = [
 const VOICES: usize = 8;
 const CHUNK: usize = 64;
 
+/// Voices are full-scale squares; this keeps a chord at the default gain clear of full scale
+/// (−8 dB), in line with the other instruments.
+const MIX_HEADROOM: f32 = 0.4;
+
 /// One wave-RAM table: 32 samples quantised to 4 bits, as levels 0..1.
 fn wave_table(i: usize) -> [f32; 32] {
     let raw: [f32; 32] = std::array::from_fn(|n| {
@@ -423,7 +427,7 @@ impl Instrument for Gameboy {
                 }
             }
             for ((x, l), r) in buf.iter().zip(l).zip(r.iter_mut()) {
-                let y = self.lpf.lowpass(self.hpf.highpass(*x)) * self.gain;
+                let y = self.lpf.lowpass(self.hpf.highpass(*x)) * self.gain * MIX_HEADROOM;
                 *l += y * gl;
                 *r += y * gr;
             }
@@ -572,6 +576,21 @@ mod tests {
             s.note_off(60);
             peak(&mut s, 5);
             assert!(peak(&mut s, 1) < 1e-3, "mode {mode} still sounding");
+        }
+    }
+
+    #[test]
+    fn a_full_velocity_chord_stays_below_full_scale_in_every_preset() {
+        for p in PRESETS {
+            let mut s = Gameboy::new(48_000.0);
+            for (id, v) in p.params {
+                s.set_param(id, *v);
+            }
+            for n in [60, 64, 67] {
+                s.note_on(n, 1.0);
+            }
+            let peak = peak(&mut s, 10);
+            assert!(peak < 1.0, "{}: chord peaks at {peak}", p.name);
         }
     }
 

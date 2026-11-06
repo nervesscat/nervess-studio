@@ -9,7 +9,8 @@
 //!   [`Garbage`], to be dropped on the control side.
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
-use std::collections::{BTreeMap, HashMap};
+use crate::pdc::{DelayLine, MAX_COMPENSATION};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use studio_core::{ClipContent, Device, Id, Project, TrackKind};
 use studio_device::{db_to_gain, DeviceInfo, Effect, Instrument};
@@ -68,6 +69,9 @@ struct TrackState {
     clips: Vec<ClipIndex>,
     /// The longest of those clips, which bounds how far back a still-playing clip can start.
     max_clip_len: f64,
+    /// Delays the track's output to line it up with the slowest effect chain. Allocated by the
+    /// syncer when the track first appears; kept across snapshots.
+    compensation: DelayLine,
 }
 
 /// One MIDI clip of a track: where it is in `Project::clips` and its notes ordered by start.
@@ -109,6 +113,7 @@ impl TrackState {
             level: Level::default(),
             clips: Vec::new(),
             max_clip_len: 0.0,
+            compensation: DelayLine::default(),
         }
     }
 
@@ -182,6 +187,8 @@ pub struct Syncer {
     instruments: HashMap<Id, Mirror>,
     effects: HashMap<Id, Mirror>,
     tempo: f64,
+    /// Tracks the renderer already holds a delay line for.
+    tracks: HashSet<Id>,
 }
 
 impl Syncer {
@@ -191,6 +198,7 @@ impl Syncer {
             instruments: HashMap::new(),
             effects: HashMap::new(),
             tempo: 0.0,
+            tracks: HashSet::new(),
         }
     }
 
@@ -219,6 +227,13 @@ impl Syncer {
             tempo: tempo_changed.then_some(bpm),
             tracks: TrackState::for_project(project),
         };
+        // New tracks get their delay line here; the renderer moves existing ones over.
+        for t in &mut p.tracks {
+            if !self.tracks.contains(&t.id) {
+                t.compensation = DelayLine::new();
+            }
+        }
+        self.tracks = project.tracks.iter().map(|t| t.id).collect();
         let sr = self.sample_rate;
 
         let mut mirror = HashMap::with_capacity(inst_devices.len());
@@ -359,6 +374,8 @@ pub struct Renderer {
     events: Vec<Event>,
     scratch: [Vec<f32>; 2],
     master_level: Level,
+    /// Latency of the slowest track chain in the last block, in frames.
+    latency: usize,
 }
 
 impl Renderer {
@@ -372,11 +389,19 @@ impl Renderer {
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             master_level: Level::default(),
+            latency: 0,
         }
     }
 
     pub fn sample_rate(&self) -> f32 {
         self.sample_rate
+    }
+
+    /// The latency of the slowest track chain in the last block, in frames: every other track is
+    /// held back to line up with it, so what is heard trails the transport by this much (plus
+    /// the master chain's own latency).
+    pub fn latency(&self) -> usize {
+        self.latency
     }
 
     /// The project snapshot being rendered.
@@ -411,6 +436,9 @@ impl Renderer {
         for new in &mut p.tracks {
             if let Some(old) = self.tracks.iter_mut().find(|o| o.id == new.id) {
                 std::mem::swap(&mut new.sounding, &mut old.sounding);
+                if new.compensation.is_unallocated() {
+                    std::mem::swap(&mut new.compensation, &mut old.compensation);
+                }
                 new.level = old.level;
             }
         }
@@ -435,6 +463,7 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.compensation.clear();
         }
     }
 
@@ -497,6 +526,25 @@ impl Renderer {
         let project = Arc::clone(&self.project);
         let beats_per_frame = project.tempo_bpm / 60.0 / self.sample_rate as f64;
         let any_solo = project.tracks.iter().any(|t| t.solo);
+        // Delay compensation: every track lines up with the slowest effect chain.
+        let chain_latency = |track: &studio_core::Track, effects: &HashMap<Id, Box<dyn Effect>>| {
+            track
+                .bus
+                .effects
+                .iter()
+                .filter(|d| !d.bypass)
+                .filter_map(|d| effects.get(&d.id))
+                .map(|e| e.latency())
+                .sum::<usize>()
+        };
+        let max_latency = project
+            .tracks
+            .iter()
+            .map(|t| chain_latency(t, &self.effects))
+            .max()
+            .unwrap_or(0)
+            .min(MAX_COMPENSATION - 1);
+        self.latency = max_latency;
 
         for (track, state) in project.tracks.iter().zip(self.tracks.iter_mut()) {
             let audible = !track.mute && (!any_solo || track.solo);
@@ -541,6 +589,10 @@ impl Renderer {
                     fx.process(&mut tl[..frames], &mut tr[..frames]);
                 }
             }
+            let delay = max_latency.saturating_sub(chain_latency(track, &self.effects));
+            state
+                .compensation
+                .process(delay, &mut tl[..frames], &mut tr[..frames]);
             if audible {
                 let (gl, gr) = pan_gains(track.bus.pan, db_to_gain(track.bus.volume_db));
                 for i in 0..frames {

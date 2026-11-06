@@ -1,6 +1,6 @@
 //! The taste profile as markdown: what an agent (or the human) reads before a session.
 
-use crate::taste::{DeviceTaste, Fates, Stats, TasteProfile};
+use crate::taste::{DeviceTaste, Fates, NoteRange, RoleTaste, Stats, TasteProfile};
 use std::fmt::Write;
 
 /// The whole profile, short enough to read at the start of a session.
@@ -63,23 +63,42 @@ pub fn to_markdown(p: &TasteProfile) -> String {
         if let Some(k) = &n.overall_key {
             line(
                 &mut s,
-                format!("Key overall: {} (fit {})", k.name, num(k.confidence)),
+                format!(
+                    "Key overall: {} (fit {}, {} of note time in the scale)",
+                    k.name,
+                    num(k.confidence),
+                    pct(k.in_key)
+                ),
             );
         }
         if !n.keys.is_empty() {
             line(&mut s, format!("Keys of projects: {}", counts(&n.keys)));
+        }
+        for r in n.by_instrument.iter().take(8) {
+            if let Some(range) = note_range(r) {
+                line(&mut s, format!("On `{}`: {range}", r.name));
+            }
+        }
+    }
+
+    if !p.roles.is_empty() {
+        s.push_str("\n## Parts\n\n");
+        for r in &p.roles {
+            line(&mut s, role_markdown(r));
         }
     }
 
     let used: Vec<&DeviceTaste> = p.devices.iter().filter(|d| d.added > 0).collect();
     if !used.is_empty() {
         s.push_str("\n## Devices\n\n");
-        s.push_str("| kind | added (human/agent) | kept | removed | undone | kept |\n");
-        s.push_str("|---|---|---|---|---|---|\n");
+        s.push_str(
+            "| kind | added (human/agent) | kept | removed | undone | kept | lately | last |\n",
+        );
+        s.push_str("|---|---|---|---|---|---|---|---|\n");
         for d in &used {
             let _ = writeln!(
                 s,
-                "| `{}` | {} ({}/{}) | {} | {} | {} | {} |",
+                "| `{}` | {} ({}/{}) | {} | {} | {} | {} | {} | {} |",
                 d.kind,
                 d.added,
                 d.added_by_human,
@@ -87,7 +106,9 @@ pub fn to_markdown(p: &TasteProfile) -> String {
                 d.kept,
                 d.removed,
                 d.undone,
-                pct(d.kept_ratio)
+                pct(d.kept_ratio),
+                pct(d.recent_kept_ratio),
+                date(d.last_used_ms)
             );
         }
         s.push('\n');
@@ -132,20 +153,24 @@ pub fn to_markdown(p: &TasteProfile) -> String {
 
     if !p.agents.is_empty() {
         s.push_str("\n## Agent edits\n\n");
-        s.push_str("| agent | steps | kept | adjusted | reverted | undone | accepted |\n");
-        s.push_str("|---|---|---|---|---|---|---|\n");
+        s.push_str(
+            "| agent | steps | kept | adjusted | reverted | undone | accepted | lately | last |\n",
+        );
+        s.push_str("|---|---|---|---|---|---|---|---|---|\n");
         for a in &p.agents {
             let f = &a.fates;
             let _ = writeln!(
                 s,
-                "| {} | {} | {} | {} | {} | {} | {} |",
+                "| {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 a.agent,
                 f.steps,
                 f.kept,
                 f.adjusted,
                 f.reverted,
                 f.undone,
-                pct(a.acceptance)
+                pct(a.acceptance),
+                pct(a.recent_acceptance),
+                date(a.last_ms)
             );
         }
         let mut rejected: Vec<(&str, &str, &Fates)> = p
@@ -242,7 +267,7 @@ fn device_detail(d: &DeviceTaste) -> String {
         .filter_map(|(name, p)| {
             p.settled
                 .as_ref()
-                .map(|st| format!("{name} ≈ {} ({})", num(st.median), range(st)))
+                .map(|st| format!("{name} ≈ {} ({}{})", num(st.median), range(st), lately(st)))
         })
         .collect();
     if !settled.is_empty() {
@@ -289,6 +314,43 @@ fn device_detail(d: &DeviceTaste) -> String {
     out
 }
 
+/// `E1 to G2, centred on A1 (120 notes), velocity 0.8`.
+fn note_range(r: &NoteRange) -> Option<String> {
+    let (lo, hi, pitch) = (r.lowest.as_ref()?, r.highest.as_ref()?, r.pitch.as_ref()?);
+    let mut out = format!(
+        "{lo} to {hi}, centred on {} ({} notes)",
+        crate::taste::note_name(pitch.recent.round().clamp(0.0, 127.0) as u8),
+        r.notes
+    );
+    if let Some(v) = &r.velocity {
+        let _ = write!(out, ", velocity ≈ {}", num(v.recent));
+    }
+    Some(out)
+}
+
+/// One part: `bass` (3 tracks): `synth.mono` ×2; chains `fx.eq` ×1; level -6 dB; E1 to G2.
+pub fn role_markdown(r: &RoleTaste) -> String {
+    let mut parts = vec![format!(
+        "**{}** ({} track{})",
+        r.role,
+        r.tracks,
+        if r.tracks == 1 { "" } else { "s" }
+    )];
+    if !r.instruments.is_empty() {
+        parts.push(format!("on {}", code_counts(&r.instruments)));
+    }
+    if !r.chains.is_empty() {
+        parts.push(format!("chains {}", code_counts(&r.chains)));
+    }
+    if let Some(v) = &r.volume_db {
+        parts.push(format!("level {}", stats(v, " dB")));
+    }
+    if let Some(range) = note_range(&r.notes) {
+        parts.push(range);
+    }
+    parts.join("; ")
+}
+
 fn line(s: &mut String, text: String) {
     let _ = writeln!(s, "- {text}");
 }
@@ -298,11 +360,21 @@ fn stats(st: &Stats, unit: &str) -> String {
         return format!("{}{unit}", num(st.median));
     }
     format!(
-        "median {}{unit} ({}, {} values)",
+        "median {}{unit} ({}, {} values{})",
         num(st.median),
         range(st),
-        st.count
+        st.count,
+        lately(st)
     )
+}
+
+/// `; lately 0.4` when recent values sit elsewhere than the median of all of them.
+fn lately(st: &Stats) -> String {
+    let spread = (st.max - st.min).abs();
+    if st.count < 2 || spread == 0.0 || (st.recent - st.median).abs() < 0.1 * spread {
+        return String::new();
+    }
+    format!("; lately {}", num(st.recent))
 }
 
 fn range(st: &Stats) -> String {
@@ -421,6 +493,14 @@ mod tests {
             md.contains("| `synth.basic` | 2 (2/0) | 1 | 1 | 0 | 50% |"),
             "{md}"
         );
+        let mut recent = Stats::weighted(&[(0.2, 0.1), (0.25, 0.1), (0.8, 1.0)]).unwrap();
+        assert!(
+            stats(&recent, "").contains("lately 0.8"),
+            "{}",
+            stats(&recent, "")
+        );
+        recent.recent = recent.median;
+        assert!(!stats(&recent, "").contains("lately"));
         assert!(md.contains("cutoff ≈ 0.35 (0.35)"), "{md}");
         assert!(md.contains("the human turns cutoff (4)"), "{md}");
         assert!(md.contains("Edits most: set_param ×5"), "{md}");

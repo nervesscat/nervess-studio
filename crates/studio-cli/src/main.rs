@@ -11,6 +11,7 @@ mod devices;
 mod diff;
 mod flac;
 mod render;
+mod replay;
 mod run;
 mod validate;
 
@@ -106,6 +107,27 @@ enum Cmd {
         b: PathBuf,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
+    },
+    /// Rebuild a project from an action log (up to a point) and save it.
+    Replay {
+        log: PathBuf,
+        /// The project file to write.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Stop after the entry with this seq.
+        #[arg(long)]
+        until_seq: Option<u64>,
+        /// Stop at this time (Unix milliseconds).
+        #[arg(long)]
+        until_ms: Option<u64>,
+        /// Start from the log's last session_start.
+        #[arg(long)]
+        last_session: bool,
+        /// Read the rotated logs (actions.N.jsonl) too.
+        #[arg(long)]
+        rotated: bool,
+        #[arg(long)]
+        force: bool,
     },
     /// Check project files: devices, parameters, ids and references. Exits 1 on errors.
     Validate {
@@ -383,6 +405,29 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 OutFormat::Md => print!("{}", diff::markdown(&changes)),
             }
             return Ok(!changes.is_empty() as i32);
+        }
+        Cmd::Replay {
+            log,
+            out,
+            until_seq,
+            until_ms,
+            last_session,
+            rotated,
+            force,
+        } => {
+            let out = studio_files::project::with_extension(&out);
+            if out.exists() && !force {
+                bail!("{} exists (--force to replace it)", out.display());
+            }
+            let entries = replay::read(&log, rotated)?;
+            let until = replay::Until {
+                seq: until_seq,
+                ms: until_ms,
+                last_session,
+            };
+            let (r, summary) = replay::replay(&entries, &until);
+            let saved = studio_files::project::save(&out, r.project())?;
+            print_json(&json!({ "saved": saved, "replay": summary }));
         }
         Cmd::Validate {
             projects,

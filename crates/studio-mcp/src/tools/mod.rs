@@ -33,6 +33,7 @@ pub mod taste;
 pub mod tempo;
 pub mod tempo_map;
 pub mod tracks;
+pub mod translation;
 pub mod transport;
 
 use crate::Tool;
@@ -64,6 +65,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(analysis::tools());
+    v.extend(translation::tools());
     v.extend(master_chain::tools());
     v.extend(reference::tools());
     v.extend(resonance::tools());

@@ -6,7 +6,7 @@ import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers" | "midimon";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 62;
+const VARIANTS: usize = 68;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -89,6 +89,12 @@ fn variant_index(c: &Command) -> usize {
         AddMidiMapping { .. } => 59,
         RemoveMidiMapping { .. } => 60,
         SetMetronome { .. } => 61,
+        AddAutomationLane { .. } => 62,
+        RemoveAutomationLane { .. } => 63,
+        SetAutomationPoints { .. } => 64,
+        AddAutomationPoint { .. } => 65,
+        RemoveAutomationPoints { .. } => 66,
+        SetAutomationEnabled { .. } => 67,
     }
 }
 
@@ -329,6 +335,18 @@ struct Ids {
     mappings: Vec<Id>,
 }
 
+/// Points for an automation lane from a seed: some valid, some out of order or not finite.
+fn auto_points(s: &Seed) -> Vec<AutomationPoint> {
+    s.notes
+        .iter()
+        .map(|n| AutomationPoint {
+            beat: n.start,
+            value: n.velocity * 12.0 - 6.0,
+            curve: 0.0,
+        })
+        .collect()
+}
+
 fn ids(p: &Project) -> Ids {
     let mut ids = Ids {
         tracks: p.tracks.iter().map(|t| t.id).collect(),
@@ -403,6 +421,8 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
     let device = resolve(&s.picks[0], &ids.devices);
     let effect = resolve(&s.picks[0], &ids.effects);
     let marker = resolve(&s.picks[0], &ids.markers);
+    let lanes: Vec<Id> = p.automation.iter().map(|l| l.id).collect();
+    let lane = resolve(&s.picks[1], &lanes);
     let kind = kinds[s.kind % kinds.len()].clone();
     let name = opt(s.some[0], s.text.clone());
     let [b0, b1] = s.beats;
@@ -755,6 +775,40 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 ..Metronome::default()
             },
         },
+        62 => AddAutomationLane {
+            target: match s.index % 4 {
+                0 => AutomationTarget::TrackVolume { track },
+                1 => AutomationTarget::TrackPan { track },
+                2 => AutomationTarget::MasterVolume,
+                _ => AutomationTarget::DeviceParam {
+                    device,
+                    param: s.text.clone(),
+                },
+            },
+            points: auto_points(s),
+        },
+        63 => RemoveAutomationLane { lane },
+        64 => SetAutomationPoints {
+            lane,
+            points: auto_points(s),
+        },
+        65 => AddAutomationPoint {
+            lane,
+            point: AutomationPoint {
+                beat: b0,
+                value: s.level,
+                curve: if s.flag { 0.0 } else { s.level / 100.0 },
+            },
+        },
+        66 => RemoveAutomationPoints {
+            lane,
+            from: b0.min(b1),
+            to: b0.max(b1),
+        },
+        67 => SetAutomationEnabled {
+            lane,
+            enabled: s.flag,
+        },
         _ => unreachable!(),
     }
 }
@@ -1075,6 +1129,24 @@ fn furnished() -> Project {
         SetSidechain {
             device: limiter,
             source: Some(lead),
+        },
+    );
+    run(
+        &mut s,
+        AddAutomationLane {
+            target: AutomationTarget::TrackVolume { track: lead },
+            points: vec![
+                AutomationPoint {
+                    beat: 0.0,
+                    value: -12.0,
+                    curve: 0.0,
+                },
+                AutomationPoint {
+                    beat: 4.0,
+                    value: 0.0,
+                    curve: 0.0,
+                },
+            ],
         },
     );
     let take = |pitch| {
@@ -1476,6 +1548,7 @@ fn outcomes_and_errors_round_trip_through_json() {
             CommandError::NoNote(id),
             CommandError::NoDevice(id),
             CommandError::NoMarker(id),
+            CommandError::NoAutomationLane(id),
             CommandError::Invalid(msg.clone()),
         ] {
             let json = serde_json::to_string(&e).unwrap();
@@ -1488,6 +1561,7 @@ fn outcomes_and_errors_round_trip_through_json() {
                 | CommandError::NoNote(_)
                 | CommandError::NoDevice(_)
                 | CommandError::NoMarker(_)
+                | CommandError::NoAutomationLane(_)
                 | CommandError::Invalid(_) => {}
             }
         }

@@ -1,0 +1,16 @@
+.pianoroll { outline: none; }
+.pr-toolbar { flex: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap; overflow: hidden; }
+.pr-chip { flex: none; width: 10px; height: 10px; border-radius: 2px; }
+.pr-clip { font-weight: 600; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.pr-sep { width: 1px; height: 16px; background: var(--line); }
+.pr-tools { display: flex; gap: 1px; }
+.pr-tool { width: 24px; height: 20px; padding: 0; font-size: 12px; line-height: 18px; color: var(--muted); }
+.pr-tool.is-on { background: var(--accent-2); border-color: var(--accent-2); color: #111; }
+.pr-field { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.pr-field .w-select, .pr-field .w-number { text-transform: none; letter-spacing: 0; }
+.pr-btn { height: 20px; padding: 0 7px; font-size: 11px; }
+.pr-fill { flex: 1; }
+.pr-count { font: 10px var(--mono); color: var(--muted); }
+.pr-canvas-wrap { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+.pr-canvas-wrap canvas { position: absolute; inset: 0; display: block; touch-action: none; }
+.pr-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--muted); }

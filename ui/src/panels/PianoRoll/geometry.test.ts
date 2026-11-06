@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import type { Note } from "../../api/types";
+import {
+  beatToX, clampShift, clampTranspose, gridOf, hitNote, inScale, KEYS_W, notesInRect, pitchName, pitchToY,
+  quantise, RULER_H, snapFloor, snapRound, xToBeat, yToPitch, clampView, noteUpdates, type View,
+} from "./geometry";
+
+const view: View = { beatPx: 40, keyH: 10, scrollBeat: 0, topPitch: 72, width: 800, height: 400 };
+const note = (id: number, pitch: number, start: number, length: number): Note => ({ id, pitch, start, length, velocity: 0.8 });
+
+describe("coordinates", () => {
+  it("maps beats and pitches to pixels and back", () => {
+    expect(beatToX(2, view)).toBe(KEYS_W + 80);
+    expect(xToBeat(beatToX(3.25, view), view)).toBeCloseTo(3.25);
+    expect(pitchToY(72, view)).toBe(RULER_H);
+    expect(yToPitch(RULER_H + 1, view)).toBe(72);
+    expect(yToPitch(RULER_H + 10.5, view)).toBe(71);
+    const scrolled = { ...view, topPitch: 71.5 };
+    expect(yToPitch(pitchToY(60, scrolled) + 5, scrolled)).toBe(60);
+  });
+});
+
+describe("hit-testing", () => {
+  const notes = [note(1, 70, 0, 1), note(2, 70, 2, 0.25)];
+  const y = pitchToY(70, view) + 5;
+
+  it("finds the body and the resize edge", () => {
+    expect(hitNote(notes, beatToX(0.5, view), y, view)).toMatchObject({ note: { id: 1 }, zone: "body" });
+    expect(hitNote(notes, beatToX(1, view) - 2, y, view)).toMatchObject({ note: { id: 1 }, zone: "end" });
+    expect(hitNote(notes, beatToX(1.5, view), y, view)).toBeNull();
+    expect(hitNote(notes, beatToX(0.5, view), y + 10, view)).toBeNull();
+  });
+
+  it("keeps a body zone on short notes", () => {
+    // 0.25 beats = 10 px: the edge zone shrinks to a third.
+    expect(hitNote(notes, beatToX(2, view) + 2, y, view)?.zone).toBe("body");
+    expect(hitNote(notes, beatToX(2.25, view) - 1, y, view)?.zone).toBe("end");
+  });
+
+  it("selects with a marquee in any direction", () => {
+    const r = { x0: beatToX(2.5, view), y0: pitchToY(69, view), x1: beatToX(0.5, view), y1: pitchToY(71, view) };
+    expect(notesInRect(notes, r, view)).toEqual([1, 2]);
+    expect(notesInRect(notes, { ...r, x1: beatToX(1.5, view) }, view)).toEqual([2]);
+  });
+});
+
+describe("snapping and edits", () => {
+  it("snaps to the grid, a bar from the time signature, or not at all", () => {
+    expect(snapRound(1.13, 0.25)).toBe(1.25);
+    expect(snapFloor(1.24, 0.25)).toBe(1);
+    expect(snapRound(1.13, 0)).toBe(1.13);
+    expect(snapRound(0.34, 1 / 3)).toBeCloseTo(1 / 3, 5);
+    expect(gridOf(-1, [3, 4])).toBe(3);
+    expect(gridOf(-1, [6, 8])).toBe(3);
+    expect(gridOf(0.5, [4, 4])).toBe(0.5);
+  });
+
+  it("quantises starts (and ends if asked), returning only what moves", () => {
+    const q = quantise([note(1, 60, 0.1, 0.9), note(2, 60, 1, 1)], 0.5, true);
+    expect(q).toEqual([{ ...note(1, 60, 0, 1), velocity: 0.8 }]);
+    expect(quantise([note(1, 60, 0.1, 1)], 0)).toEqual([]);
+  });
+
+  it("clamps transposition and shifts so the group stays in range", () => {
+    const group = [note(1, 120, 1, 1), note(2, 124, 2, 1)];
+    expect(clampTranspose(group, 12)).toBe(3);
+    expect(clampTranspose([note(1, 2, 0, 1)], -12)).toBe(-2);
+    expect(clampShift(group, -4)).toBe(-1);
+  });
+
+  it("names keys and knows scales", () => {
+    expect(pitchName(60)).toBe("C4");
+    expect(pitchName(69)).toBe("A4");
+    expect(inScale(61, 0, "Major")).toBe(false);
+    expect(inScale(62, 2, "Minor")).toBe(true);
+    expect(inScale(61, 0, "Chromatic")).toBe(true);
+  });
+});
+
+describe("view and commands", () => {
+  it("keeps the view in range", () => {
+    const v = clampView({ ...view, topPitch: 200, scrollBeat: -3 });
+    expect(v.topPitch).toBe(127);
+    expect(v.scrollBeat).toBe(0);
+    // 400 px - ruler - velocity lane = 316 px of 10 px rows: the top cannot go below ~30.6.
+    expect(clampView({ ...view, topPitch: 2 }).topPitch).toBeCloseTo(30.6, 1);
+  });
+
+  it("sends only the fields that changed", () => {
+    const before = [note(1, 60, 0, 1), note(2, 62, 1, 1)];
+    const after = [{ ...before[0], pitch: 61 }, before[1]];
+    expect(noteUpdates(5, before, after)).toEqual([{ type: "update_note", clip: 5, note: 1, pitch: 61 }]);
+  });
+});

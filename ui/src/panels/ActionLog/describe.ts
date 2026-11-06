@@ -177,6 +177,14 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `${onOff(f.mute, "Muted", "Unmuted")} a VCA`;
     case "set_track_vca":
       return typeof f.vca === "number" ? `Assigned ${track()} to a VCA` : `Took ${track()} off its VCA`;
+    case "save_mixer_scene":
+      return f.scene == null ? `Saved mixer scene ${quote(str(f.name) ?? "")}`.trimEnd() : `Updated a mixer scene`;
+    case "recall_mixer_scene":
+      return `Recalled a mixer scene`;
+    case "rename_mixer_scene":
+      return `Renamed a mixer scene to ${quote(str(f.name) ?? "")}`;
+    case "remove_mixer_scene":
+      return `Removed a mixer scene`;
     case "set_track_trim":
       return `${track()} trim → ${formatDb(num(f.trim_db) ?? 0)}`;
     case "set_track_phase":

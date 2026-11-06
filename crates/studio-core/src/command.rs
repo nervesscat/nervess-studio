@@ -179,6 +179,24 @@ pub enum Command {
         track: Id,
         vca: Option<Id>,
     },
+    /// Keeps the mixer as a scene: a new one (named "Scene <n>" without a name, creating its
+    /// id), or over `scene`, which keeps its name unless one is given.
+    SaveMixerScene {
+        name: Option<String>,
+        scene: Option<Id>,
+    },
+    /// Sets the mixer back to a scene: levels, pans, mutes, solos, trims, widths, polarity,
+    /// sends, VCAs and the master level. Tracks made since keep what they have.
+    RecallMixerScene {
+        scene: Id,
+    },
+    RenameMixerScene {
+        scene: Id,
+        name: String,
+    },
+    RemoveMixerScene {
+        scene: Id,
+    },
     /// Puts a track into fader link group `link` (0-25, A-Z), or out of any with none.
     SetTrackLink {
         track: Id,
@@ -1065,6 +1083,97 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetVcaMute { vca, mute } => {
             let i = vca_index(p, *vca)?;
             p.vcas[i].mute = *mute;
+        }
+        SaveMixerScene { name, scene } => {
+            let snap = |p: &Project, id: Id, name: String| MixerScene {
+                id,
+                name,
+                master_db: p.master.volume_db,
+                strips: p
+                    .tracks
+                    .iter()
+                    .map(|t| SceneStrip {
+                        track: t.id,
+                        volume_db: t.bus.volume_db,
+                        pan: t.bus.pan,
+                        mute: t.mute,
+                        solo: t.solo,
+                        trim_db: t.bus.trim_db,
+                        phase_invert: t.bus.phase_invert,
+                        width: t.bus.width,
+                        sends: t.sends.clone(),
+                    })
+                    .collect(),
+                vcas: p
+                    .vcas
+                    .iter()
+                    .map(|v| SceneVca {
+                        vca: v.id,
+                        volume_db: v.volume_db,
+                        mute: v.mute,
+                    })
+                    .collect(),
+            };
+            match scene {
+                Some(id) => {
+                    let i = scene_index(p, *id)?;
+                    let name = name.clone().unwrap_or_else(|| p.scenes[i].name.clone());
+                    p.scenes[i] = snap(p, *id, name);
+                }
+                None => {
+                    let id = p.alloc_id();
+                    let name = name
+                        .clone()
+                        .unwrap_or_else(|| format!("Scene {}", p.scenes.len() + 1));
+                    let s = snap(p, id, name);
+                    p.scenes.push(s);
+                    out.created.push(id);
+                }
+            }
+        }
+        RecallMixerScene { scene } => {
+            let s = p.scenes[scene_index(p, *scene)?].clone();
+            p.master.volume_db = s.master_db;
+            let returns: Vec<Id> = p
+                .tracks
+                .iter()
+                .filter(|t| t.kind == TrackKind::Return)
+                .map(|t| t.id)
+                .collect();
+            for st in &s.strips {
+                let Some(t) = p.track_mut(st.track) else {
+                    continue;
+                };
+                t.bus.volume_db = st.volume_db;
+                t.bus.pan = st.pan;
+                t.mute = st.mute;
+                t.solo = st.solo;
+                t.bus.trim_db = st.trim_db;
+                t.bus.phase_invert = st.phase_invert;
+                t.bus.width = st.width;
+                if t.kind != TrackKind::Return {
+                    t.sends = st
+                        .sends
+                        .iter()
+                        .filter(|x| returns.contains(&x.target))
+                        .cloned()
+                        .collect();
+                }
+            }
+            for sv in &s.vcas {
+                if let Some(v) = p.vcas.iter_mut().find(|v| v.id == sv.vca) {
+                    v.volume_db = sv.volume_db;
+                    v.mute = sv.mute;
+                }
+            }
+        }
+        RenameMixerScene { scene, name } => {
+            let i = scene_index(p, *scene)?;
+            p.scenes[i].name = name.clone();
+        }
+        RemoveMixerScene { scene } => {
+            let i = scene_index(p, *scene)?;
+            p.scenes.remove(i);
         }
         SetTrackVca { track, vca } => {
             if let Some(v) = vca {
@@ -2150,6 +2259,13 @@ fn track_index(p: &Project, id: Id) -> Result<usize, CommandError> {
         .iter()
         .position(|t| t.id == id)
         .ok_or(CommandError::NoTrack(id))
+}
+
+fn scene_index(p: &Project, id: Id) -> Result<usize, CommandError> {
+    p.scenes
+        .iter()
+        .position(|s| s.id == id)
+        .ok_or_else(|| CommandError::Invalid(format!("no mixer scene {id}")))
 }
 
 fn vca_index(p: &Project, id: Id) -> Result<usize, CommandError> {

@@ -54,6 +54,46 @@ pub struct Project {
     /// VCA faders: each moves the level of the tracks assigned to it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vcas: Vec<Vca>,
+    /// Mixer scenes: snapshots of the console to recall.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<MixerScene>,
+}
+
+/// A mixer scene: every strip's settings (not its effects) at one moment, recalled in one step.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MixerScene {
+    pub id: Id,
+    pub name: String,
+    pub master_db: f32,
+    pub strips: Vec<SceneStrip>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vcas: Vec<SceneVca>,
+}
+
+/// One track's strip in a [`MixerScene`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SceneStrip {
+    pub track: Id,
+    pub volume_db: f32,
+    pub pan: f32,
+    pub mute: bool,
+    pub solo: bool,
+    #[serde(default)]
+    pub trim_db: f32,
+    #[serde(default)]
+    pub phase_invert: bool,
+    #[serde(default = "unity")]
+    pub width: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sends: Vec<Send>,
+}
+
+/// One VCA fader in a [`MixerScene`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SceneVca {
+    pub vca: Id,
+    pub volume_db: f32,
+    pub mute: bool,
 }
 
 /// What the human says about the song: credits, its key and genre, free notes and tags. The
@@ -119,6 +159,7 @@ impl Default for Project {
             meter_changes: Vec::new(),
             info: ProjectInfo::default(),
             vcas: Vec::new(),
+            scenes: Vec::new(),
         }
     }
 }

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 93;
+const VARIANTS: usize = 97;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -120,11 +120,17 @@ fn variant_index(c: &Command) -> usize {
         SetVcaVolume { .. } => 90,
         SetVcaMute { .. } => 91,
         SetTrackVca { .. } => 92,
+        SaveMixerScene { .. } => 93,
+        RecallMixerScene { .. } => 94,
+        RenameMixerScene { .. } => 95,
+        RemoveMixerScene { .. } => 96,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59, 87];
+const CREATING: &[usize] = &[
+    4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59, 87, 93,
+];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -451,6 +457,8 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
     let marker = resolve(&s.picks[0], &ids.markers);
     let vcas: Vec<Id> = p.vcas.iter().map(|v| v.id).collect();
     let vca = resolve(&s.picks[1], &vcas);
+    let scenes: Vec<Id> = p.scenes.iter().map(|v| v.id).collect();
+    let scene = resolve(&s.picks[1], &scenes);
     let lanes: Vec<Id> = p.automation.iter().map(|l| l.id).collect();
     let lane = resolve(&s.picks[1], &lanes);
     let kind = kinds[s.kind % kinds.len()].clone();
@@ -1079,6 +1087,16 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             track,
             vca: opt(s.some[0], vca),
         },
+        93 => SaveMixerScene {
+            name,
+            scene: opt(s.some[1], scene),
+        },
+        94 => RecallMixerScene { scene },
+        95 => RenameMixerScene {
+            scene,
+            name: s.text.clone(),
+        },
+        96 => RemoveMixerScene { scene },
         _ => unreachable!(),
     }
 }
@@ -1130,6 +1148,9 @@ fn check_project(p: &Project) -> Result<(), String> {
             bad(format!("{what} id {id} >= next_id {}", p.next_id));
         }
     };
+    for sc in &p.scenes {
+        id("scene", sc.id, &mut bad);
+    }
     for v in &p.vcas {
         id("vca", v.id, &mut bad);
         if !(v.volume_db.is_finite() && (-144.0..=24.0).contains(&v.volume_db)) {
@@ -1513,6 +1534,13 @@ fn furnished() -> Project {
             tracks: vec![lead],
         },
     );
+    run(
+        &mut s,
+        SaveMixerScene {
+            name: None,
+            scene: None,
+        },
+    );
     s.project().clone()
 }
 
@@ -1854,7 +1882,7 @@ fn run(runner: &mut TestRunner, strategy: impl Strategy<Value = (bool, Vec<Op>)>
 
 #[test]
 fn random_command_sequences_keep_every_property() {
-    let mut r = runner(256);
+    let mut r = runner(384);
     run(
         &mut r,
         (

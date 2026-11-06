@@ -2750,3 +2750,95 @@ fn vcas_assign_level_mute_and_go_without_moving_faders() {
     }
     assert_eq!(s.project(), &before);
 }
+
+#[test]
+fn a_mixer_scene_recalls_the_console_in_one_undo_step() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let ret = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Verb".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let send = |level_db| Command::SetSend {
+        track: t,
+        target: ret,
+        level_db,
+        pre_fader: false,
+    };
+    s.execute(&me, Source::Ui, send(-10.0)).unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: -3.0,
+        },
+    )
+    .unwrap();
+    let scene = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SaveMixerScene {
+                name: None,
+                scene: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let saved = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: -20.0,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackMute {
+            track: t,
+            mute: true,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveSend {
+            track: t,
+            target: ret,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetMasterVolume { volume_db: -6.0 },
+    )
+    .unwrap();
+    let changed = s.project().clone();
+    s.execute(&me, Source::Ui, Command::RecallMixerScene { scene })
+        .unwrap();
+    assert_eq!(s.project().tracks, saved.tracks);
+    assert_eq!(s.project().master, saved.master);
+    assert_eq!(s.project().scenes[0].name, "Scene 1");
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &changed);
+    assert!(s
+        .execute(&me, Source::Ui, Command::RecallMixerScene { scene: 4242 })
+        .is_err());
+}

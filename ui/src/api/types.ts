@@ -29,6 +29,8 @@ export interface Project {
   info?: ProjectInfo;
   /** VCA faders; absent when there are none. */
   vcas?: Vca[];
+  /** Mixer scenes to recall; absent when there are none. */
+  scenes?: MixerScene[];
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -248,6 +250,27 @@ export interface Vca {
   color: string;
   volume_db: number;
   mute: boolean;
+}
+
+/** A mixer scene: every strip's settings at one moment (studio-core `MixerScene`). */
+export interface MixerScene {
+  id: Id;
+  name: string;
+  master_db: number;
+  strips: SceneStrip[];
+  vcas?: { vca: Id; volume_db: number; mute: boolean }[];
+}
+
+export interface SceneStrip {
+  track: Id;
+  volume_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  trim_db: number;
+  phase_invert: boolean;
+  width: number;
+  sends?: Send[];
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */

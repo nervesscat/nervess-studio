@@ -1,13 +1,13 @@
-//! The hosted plugins' main thread: one thread that services running CLAP/VST3 instances
-//! ([`studio_host::live`]) and turns what happens inside them into project commands.
+//! Hosted plugins in the running studio: their main thread, and what happens inside them
+//! turned into project commands.
 //!
-//! About 30 times a second it runs the plugins' callbacks and requested restarts, and turns
-//! parameters the user moved in a plugin's own editor into `SetParams` commands: a sweep of
-//! one plugin's knobs makes one undo step (a gesture), logged as the human's edit from the UI
-//! like any other. Every couple of seconds (and on [`flush_states`], before a save) plugin state
-//! that changed is stored in the device's data with `SetDeviceData`, so projects reopen with
-//! the sound the user dialled in. Plugins expect "the main thread" to be one thread, so all of
-//! this runs on the same thread for the life of the studio.
+//! [`spawn`] starts the plugins' own main thread ([`live::start_main_thread`]: callbacks,
+//! restarts, timers and editor windows, all on one thread as plugins expect) and a recorder
+//! thread. About 30 times a second the recorder turns parameters the user moved in a plugin's
+//! own editor into `SetParams` commands: a sweep of one plugin's knobs makes one undo step (a
+//! gesture), logged as the human's edit from the UI like any other. Every couple of seconds
+//! (and on [`flush_states`], before a save) plugin state that changed is stored in the
+//! device's data with `SetDeviceData`, so projects reopen with the sound the user dialled in.
 
 use crate::state::{AppState, Shared, Studio};
 use std::collections::BTreeMap;
@@ -16,20 +16,22 @@ use std::time::{Duration, Instant};
 use studio_core::{Actor, Command, Id, Source};
 use studio_host::live::{self, ParamEdit};
 
-/// How often plugins are serviced.
+/// How often editor edits are collected.
 const TICK: Duration = Duration::from_millis(33);
 /// How often plugin states are checked for changes (saving a state can be slow).
 const STATE_EVERY: Duration = Duration::from_secs(2);
 
-/// Starts the plugin thread. It stops by itself once the studio is gone.
+/// Starts the plugins' main thread and the recorder. The recorder stops by itself once the
+/// studio is gone.
 pub fn spawn(state: &AppState) -> std::thread::JoinHandle<()> {
+    live::start_main_thread();
     let studio = Arc::downgrade(&state.studio);
     let audio = Arc::downgrade(&state.audio);
     let changes = state.changes.clone();
     let live_tx = state.live.clone();
     let ui_dir = state.ui_dir.clone();
     std::thread::Builder::new()
-        .name("plugins".into())
+        .name("plugin-edits".into())
         .spawn(move || {
             let mut states_at = Instant::now();
             loop {
@@ -44,7 +46,6 @@ pub fn spawn(state: &AppState) -> std::thread::JoinHandle<()> {
                     live: live_tx.clone(),
                     ui_dir: ui_dir.clone(),
                 };
-                live::idle();
                 let mut changed = apply_edits(&st.studio, live::take_param_edits());
                 if states_at.elapsed() >= STATE_EVERY {
                     states_at = Instant::now();
@@ -55,7 +56,7 @@ pub fn spawn(state: &AppState) -> std::thread::JoinHandle<()> {
                 }
             }
         })
-        .expect("spawn the plugin thread")
+        .expect("spawn the plugin edit recorder")
 }
 
 /// Stores plugin states that changed (call before saving the project). Returns whether the

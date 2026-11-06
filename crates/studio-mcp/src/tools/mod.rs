@@ -11,6 +11,7 @@ pub mod gainstage;
 pub mod groups;
 pub mod hints;
 pub mod inbox;
+pub mod links;
 pub mod live;
 pub mod log;
 pub mod master_chain;
@@ -50,6 +51,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(clips::tools());
     v.extend(sections::tools());
     v.extend(edit_ops::tools());
+    v.extend(links::tools());
     v.extend(notes::tools());
     v.extend(music::tools());
     v.extend(music_gen::tools());

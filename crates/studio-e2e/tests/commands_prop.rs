@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 84;
+const VARIANTS: usize = 85;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -111,6 +111,7 @@ fn variant_index(c: &Command) -> usize {
         SetTrackPhase { .. } => 81,
         SetTrackWidth { .. } => 82,
         SetPanLaw { .. } => 83,
+        SetProjectInfo { .. } => 84,
     }
 }
 
@@ -742,10 +743,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             track,
             start: b0,
             length: b1,
-            mode: if s.flag {
-                RecordMode::Replace
-            } else {
-                RecordMode::Overdub
+            mode: match (s.flag, s.some[2]) {
+                (true, _) => RecordMode::Replace,
+                (false, true) => RecordMode::Takes,
+                (false, false) => RecordMode::Overdub,
             },
             takes: if s.some[0] {
                 vec![notes.clone(), notes]
@@ -766,10 +767,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             start: b0,
             length: b1,
             source: s.text.clone(),
-            mode: if s.flag {
-                RecordMode::Replace
-            } else {
-                RecordMode::Overdub
+            mode: match (s.flag, s.some[2]) {
+                (true, _) => RecordMode::Replace,
+                (false, true) => RecordMode::Takes,
+                (false, false) => RecordMode::Overdub,
             },
             takes: if s.some[0] {
                 vec![
@@ -1034,6 +1035,13 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 3 => PanLaw::Minus6,
                 _ => PanLaw::Balance,
             },
+        },
+        84 => SetProjectInfo {
+            artist: s.flag.then(|| s.text.clone()),
+            genre: None,
+            key: Some("F minor".into()),
+            notes: Some(s.text.clone()),
+            tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
         },
         _ => unreachable!(),
     }

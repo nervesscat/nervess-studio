@@ -169,6 +169,25 @@ const GRAIN: [f32; 2] = [0.061, 0.073];
 /// Largest per-pass loop gain outside freeze: the loop always loses energy.
 const MAX_GAIN: f32 = 0.98;
 const OUT_GAIN: f32 = 0.5;
+/// Frequency at which the Decay knob is an RT60.
+const DECAY_REF_HZ: f32 = 1_000.0;
+
+/// |H| at `f` of [`OnePole::lowpass`] set to `fc`.
+fn one_pole_low_mag(fc: f32, f: f32, sr: f32) -> f32 {
+    let a = (-studio_dsp::TAU * fc.clamp(1.0, sr * 0.49) / sr).exp();
+    let w = studio_dsp::TAU * f / sr;
+    let (re, im) = (1.0 - a * w.cos(), a * w.sin());
+    (1.0 - a) / (re * re + im * im).sqrt()
+}
+
+/// |H| at `f` of [`OnePole::highpass`] set to `fc`.
+fn one_pole_high_mag(fc: f32, f: f32, sr: f32) -> f32 {
+    let a = (-studio_dsp::TAU * fc.clamp(1.0, sr * 0.49) / sr).exp();
+    let w = studio_dsp::TAU * f / sr;
+    let (re, im) = (1.0 - a * w.cos(), a * w.sin());
+    let (nr, ni) = (1.0 - w.cos(), w.sin());
+    a * (nr * nr + ni * ni).sqrt() / (re * re + im * im).sqrt()
+}
 const MAX_PREDELAY: f32 = 0.5;
 
 fn size_scale(size: f32) -> f32 {
@@ -305,10 +324,15 @@ impl Shimmer {
         // (its two delays and allpasses, plus half the shifter's average grain delay).
         let half: f32 = TANK.iter().flatten().sum::<f32>() * 0.25 * self.scale.target
             + 0.25 * (GRAIN[0] + GRAIN[1]) * 0.5 * sr;
+        // The damping and low-cut filters take their own share each branch pass; at the
+        // mid-band reference frequency that share is made up here (split over the gain's two
+        // applications), so the tank's measured RT60 follows the Decay knob.
+        let filters = one_pole_low_mag(self.damping, DECAY_REF_HZ, sr)
+            * one_pole_high_mag(self.low_cut, DECAY_REF_HZ, sr);
         self.gain = if self.freeze {
             1.0
         } else {
-            10f32.powf(-3.0 * half / (self.decay * sr)).min(MAX_GAIN)
+            (10f32.powf(-3.0 * half / (self.decay * sr)) / filters.max(0.5).sqrt()).min(MAX_GAIN)
         };
     }
 }

@@ -148,6 +148,18 @@ impl studio_mcp::Host for Host<'_> {
         Ok(super::transport::audio_json(self.st))
     }
 
+    fn record_settings(&mut self, patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let live = &self.st.io.live;
+        let s = live.settings().patched(patch)?;
+        if patch.as_object().is_some_and(|o| !o.is_empty()) {
+            live.set_settings(s);
+            self.st.broadcast(&self.st.io.status_msg());
+        }
+        let st = live.status();
+        serde_json::to_value(serde_json::json!({ "settings": s, "monitoring": st.monitoring }))
+            .map_err(|e| e.to_string())
+    }
+
     fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {
         let monitor = self.st.audio.lock().unwrap().monitor();
         Ok(crate::transport::live_meters(&monitor))

@@ -289,6 +289,22 @@ enum Cmd {
         #[arg(long)]
         strict: bool,
     },
+    /// Run the studio server: the UI's HTTP API, live updates and MCP over HTTP (the same as
+    /// `nervess-studio`).
+    Serve {
+        /// Port (0 picks a free one).
+        #[arg(long, default_value_t = 7340)]
+        port: u16,
+        #[arg(long)]
+        data: Option<PathBuf>,
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// The built UI's folder.
+        #[arg(long)]
+        ui: Option<PathBuf>,
+        #[arg(long)]
+        no_audio: bool,
+    },
     /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
     Mcp {
         /// Data dir for the action log, autosaves and samples.
@@ -903,6 +919,34 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 }
             }
             return Ok(failed as i32);
+        }
+        Cmd::Serve {
+            port,
+            data,
+            project,
+            ui,
+            no_audio,
+        } => {
+            let mut opts = studio_server::Options {
+                port,
+                project,
+                ui,
+                ..Default::default()
+            };
+            if let Some(d) = data {
+                opts.data = d;
+            }
+            if no_audio {
+                opts.audio = studio_server::transport::AudioMode::Silent;
+            }
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?
+                .block_on(studio_server::run(
+                    &opts,
+                    |_| {},
+                    studio_server::shutdown_signal(),
+                ))?;
         }
         Cmd::Mcp {
             data,

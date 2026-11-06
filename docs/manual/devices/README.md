@@ -8,6 +8,7 @@ Every device that ships with nervess-studio, generated from its own description 
 
 | Device | Kind | Category | Params | Presets | What it is |
 | --- | --- | --- | ---: | ---: | --- |
+| [Additive](synth.additive.md) | `synth.additive` | Additive | 30 | 14 | K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs. |
 | [Basic](synth.basic.md) | `synth.basic` | Analog | 8 | 0 | Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR. |
 | [Mono](synth.mono.md) | `synth.mono` | Analog | 38 | 13 | Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads. |
 | [Poly](synth.poly.md) | `synth.poly` | Analog | 39 | 16 | Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II. |

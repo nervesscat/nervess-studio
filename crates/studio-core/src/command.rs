@@ -1,0 +1,606 @@
+//! Commands: the only way the project changes. The UI, the MCP server and scripts all send these,
+//! so every edit is undoable and lands in the action log the same way, whoever made it.
+//!
+//! Adding a command: add a variant here, handle it in [`apply`], add a test. Keep variants
+//! serialisable and self-describing: they are the action log's records and the MCP tools' inputs.
+
+use crate::model::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Command {
+    // Project and transport settings
+    SetProjectName {
+        name: String,
+    },
+    SetTempo {
+        bpm: f64,
+    },
+    SetTimeSignature {
+        numerator: u8,
+        denominator: u8,
+    },
+    SetLoopRegion {
+        region: Option<(Beats, Beats)>,
+    },
+
+    // Tracks
+    AddTrack {
+        name: String,
+        kind: TrackKind,
+        color: Option<String>,
+        index: Option<usize>,
+    },
+    RemoveTrack {
+        track: Id,
+    },
+    RenameTrack {
+        track: Id,
+        name: String,
+    },
+    SetTrackColor {
+        track: Id,
+        color: String,
+    },
+    MoveTrack {
+        track: Id,
+        index: usize,
+    },
+    SetTrackVolume {
+        track: Id,
+        volume_db: f32,
+    },
+    SetTrackPan {
+        track: Id,
+        pan: f32,
+    },
+    SetTrackMute {
+        track: Id,
+        mute: bool,
+    },
+    SetTrackSolo {
+        track: Id,
+        solo: bool,
+    },
+    SetTrackArmed {
+        track: Id,
+        armed: bool,
+    },
+    SetMasterVolume {
+        volume_db: f32,
+    },
+
+    // Devices (instruments and effects)
+    /// Puts an instrument on an instrument track, replacing the one there.
+    SetInstrument {
+        track: Id,
+        kind: String,
+        name: Option<String>,
+    },
+    /// Inserts an effect into a chain. `track: None` means the master bus.
+    AddEffect {
+        track: Option<Id>,
+        kind: String,
+        name: Option<String>,
+        index: Option<usize>,
+    },
+    /// Removes an effect, or clears an instrument.
+    RemoveDevice {
+        device: Id,
+    },
+    /// Moves an effect within its chain.
+    MoveEffect {
+        device: Id,
+        index: usize,
+    },
+    SetParam {
+        device: Id,
+        param: String,
+        value: f32,
+    },
+    /// Sets several parameters at once (a preset, a tweak of many knobs).
+    SetParams {
+        device: Id,
+        params: BTreeMap<String, f32>,
+    },
+    SetBypass {
+        device: Id,
+        bypass: bool,
+    },
+
+    // Clips
+    AddMidiClip {
+        track: Id,
+        start: Beats,
+        length: Beats,
+        name: Option<String>,
+    },
+    AddAudioClip {
+        track: Id,
+        start: Beats,
+        length: Beats,
+        source: String,
+        name: Option<String>,
+    },
+    MoveClip {
+        clip: Id,
+        start: Beats,
+        track: Option<Id>,
+    },
+    ResizeClip {
+        clip: Id,
+        length: Beats,
+    },
+    RenameClip {
+        clip: Id,
+        name: String,
+    },
+    DuplicateClip {
+        clip: Id,
+        start: Option<Beats>,
+    },
+    RemoveClip {
+        clip: Id,
+    },
+
+    // Notes
+    AddNotes {
+        clip: Id,
+        notes: Vec<NoteSpec>,
+    },
+    UpdateNote {
+        clip: Id,
+        note: Id,
+        pitch: Option<u8>,
+        start: Option<Beats>,
+        length: Option<Beats>,
+        velocity: Option<f32>,
+    },
+    RemoveNotes {
+        clip: Id,
+        notes: Vec<Id>,
+    },
+    /// Replaces every note of a clip.
+    SetNotes {
+        clip: Id,
+        notes: Vec<NoteSpec>,
+    },
+}
+
+/// A note without an id, as given in commands; ids are allocated when it is added.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteSpec {
+    pub pitch: u8,
+    pub start: Beats,
+    pub length: Beats,
+    #[serde(default = "default_velocity")]
+    pub velocity: f32,
+}
+
+fn default_velocity() -> f32 {
+    0.8
+}
+
+/// What a command did, beyond changing the project: the ids it created.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Outcome {
+    pub created: Vec<Id>,
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
+pub enum CommandError {
+    #[error("no track {0}")]
+    NoTrack(Id),
+    #[error("no clip {0}")]
+    NoClip(Id),
+    #[error("no note {0}")]
+    NoNote(Id),
+    #[error("no device {0}")]
+    NoDevice(Id),
+    #[error("invalid: {0}")]
+    Invalid(String),
+}
+
+const TRACK_COLORS: &[&str] = &[
+    "#e0a030", "#d0563b", "#4ea1d3", "#7bc47f", "#b07cd8", "#e57aa3", "#56c2b5", "#c9c36a",
+];
+
+/// Applies a command to the project. On error the project is left unchanged.
+pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
+    use Command::*;
+    let mut out = Outcome::default();
+    match cmd {
+        SetProjectName { name } => p.name = name.clone(),
+        SetTempo { bpm } => {
+            if !(20.0..=999.0).contains(bpm) {
+                return Err(CommandError::Invalid(format!(
+                    "tempo {bpm} outside 20..999"
+                )));
+            }
+            p.tempo_bpm = *bpm;
+        }
+        SetTimeSignature {
+            numerator,
+            denominator,
+        } => {
+            if *numerator == 0 || !denominator.is_power_of_two() {
+                return Err(CommandError::Invalid("bad time signature".into()));
+            }
+            p.time_signature = (*numerator, *denominator);
+        }
+        SetLoopRegion { region } => {
+            if let Some((a, b)) = region {
+                if b <= a || *a < 0.0 {
+                    return Err(CommandError::Invalid("loop end must be after start".into()));
+                }
+            }
+            p.loop_region = *region;
+        }
+
+        AddTrack {
+            name,
+            kind,
+            color,
+            index,
+        } => {
+            let id = p.alloc_id();
+            let color = color
+                .clone()
+                .unwrap_or_else(|| TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into());
+            let track = Track {
+                id,
+                name: name.clone(),
+                kind: *kind,
+                color,
+                instrument: None,
+                bus: Bus::default(),
+                mute: false,
+                solo: false,
+                armed: false,
+            };
+            let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
+            p.tracks.insert(at, track);
+            out.created.push(id);
+        }
+        RemoveTrack { track } => {
+            let i = track_index(p, *track)?;
+            p.tracks.remove(i);
+            p.clips.retain(|c| c.track != *track);
+        }
+        RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
+        SetTrackColor { track, color } => track_mut(p, *track)?.color = color.clone(),
+        MoveTrack { track, index } => {
+            let i = track_index(p, *track)?;
+            let t = p.tracks.remove(i);
+            let at = (*index).min(p.tracks.len());
+            p.tracks.insert(at, t);
+        }
+        SetTrackVolume { track, volume_db } => {
+            track_mut(p, *track)?.bus.volume_db = volume_db.clamp(-144.0, 24.0)
+        }
+        SetTrackPan { track, pan } => track_mut(p, *track)?.bus.pan = pan.clamp(-1.0, 1.0),
+        SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
+        SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
+        SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
+        SetMasterVolume { volume_db } => p.master.volume_db = volume_db.clamp(-144.0, 24.0),
+
+        SetInstrument { track, kind, name } => {
+            let t = track_mut(p, *track)?;
+            if t.kind != TrackKind::Instrument {
+                return Err(CommandError::Invalid(
+                    "audio tracks have no instrument".into(),
+                ));
+            }
+            let id = p.alloc_id();
+            let device = new_device(id, kind, name);
+            track_mut(p, *track)?.instrument = Some(device);
+            out.created.push(id);
+        }
+        AddEffect {
+            track,
+            kind,
+            name,
+            index,
+        } => {
+            if let Some(t) = track {
+                track_index(p, *t)?;
+            }
+            let id = p.alloc_id();
+            let device = new_device(id, kind, name);
+            let chain = match track {
+                Some(t) => &mut track_mut(p, *t)?.bus.effects,
+                None => &mut p.master.effects,
+            };
+            let at = index.unwrap_or(chain.len()).min(chain.len());
+            chain.insert(at, device);
+            out.created.push(id);
+        }
+        RemoveDevice { device } => {
+            let mut found = false;
+            for t in &mut p.tracks {
+                if t.instrument.as_ref().is_some_and(|d| d.id == *device) {
+                    t.instrument = None;
+                    found = true;
+                }
+                let before = t.bus.effects.len();
+                t.bus.effects.retain(|d| d.id != *device);
+                found |= t.bus.effects.len() != before;
+            }
+            let before = p.master.effects.len();
+            p.master.effects.retain(|d| d.id != *device);
+            found |= p.master.effects.len() != before;
+            if !found {
+                return Err(CommandError::NoDevice(*device));
+            }
+        }
+        MoveEffect { device, index } => {
+            let chain = p
+                .tracks
+                .iter_mut()
+                .map(|t| &mut t.bus.effects)
+                .chain(std::iter::once(&mut p.master.effects))
+                .find(|c| c.iter().any(|d| d.id == *device))
+                .ok_or(CommandError::NoDevice(*device))?;
+            let i = chain.iter().position(|d| d.id == *device).unwrap();
+            let d = chain.remove(i);
+            let at = (*index).min(chain.len());
+            chain.insert(at, d);
+        }
+        SetParam {
+            device,
+            param,
+            value,
+        } => {
+            check_finite(*value)?;
+            device_mut(p, *device)?.params.insert(param.clone(), *value);
+        }
+        SetParams { device, params } => {
+            for v in params.values() {
+                check_finite(*v)?;
+            }
+            let d = device_mut(p, *device)?;
+            for (k, v) in params {
+                d.params.insert(k.clone(), *v);
+            }
+        }
+        SetBypass { device, bypass } => device_mut(p, *device)?.bypass = *bypass,
+
+        AddMidiClip {
+            track,
+            start,
+            length,
+            name,
+        } => {
+            let t = track_mut(p, *track)?;
+            if t.kind != TrackKind::Instrument {
+                return Err(CommandError::Invalid(
+                    "MIDI clips go on instrument tracks".into(),
+                ));
+            }
+            check_span(*start, *length)?;
+            let id = p.alloc_id();
+            p.clips.push(Clip {
+                id,
+                track: *track,
+                name: name.clone().unwrap_or_else(|| "Pattern".into()),
+                start: *start,
+                length: *length,
+                content: ClipContent::Midi { notes: Vec::new() },
+            });
+            out.created.push(id);
+        }
+        AddAudioClip {
+            track,
+            start,
+            length,
+            source,
+            name,
+        } => {
+            let t = track_mut(p, *track)?;
+            if t.kind != TrackKind::Audio {
+                return Err(CommandError::Invalid(
+                    "audio clips go on audio tracks".into(),
+                ));
+            }
+            check_span(*start, *length)?;
+            let id = p.alloc_id();
+            p.clips.push(Clip {
+                id,
+                track: *track,
+                name: name.clone().unwrap_or_else(|| file_stem(source)),
+                start: *start,
+                length: *length,
+                content: ClipContent::Audio {
+                    source: source.clone(),
+                    offset_seconds: 0.0,
+                    gain_db: 0.0,
+                },
+            });
+            out.created.push(id);
+        }
+        MoveClip { clip, start, track } => {
+            check_span(*start, 1.0)?;
+            if let Some(t) = track {
+                let kind = track_mut(p, *t)?.kind;
+                let c = clip_mut(p, *clip)?;
+                let clip_kind = match c.content {
+                    ClipContent::Midi { .. } => TrackKind::Instrument,
+                    ClipContent::Audio { .. } => TrackKind::Audio,
+                };
+                if kind != clip_kind {
+                    return Err(CommandError::Invalid("clip does not fit that track".into()));
+                }
+                c.track = *t;
+            }
+            clip_mut(p, *clip)?.start = *start;
+        }
+        ResizeClip { clip, length } => {
+            check_span(0.0, *length)?;
+            clip_mut(p, *clip)?.length = *length;
+        }
+        RenameClip { clip, name } => clip_mut(p, *clip)?.name = name.clone(),
+        DuplicateClip { clip, start } => {
+            let src = clip_mut(p, *clip)?.clone();
+            let id = p.alloc_id();
+            let mut copy = src.clone();
+            copy.id = id;
+            copy.start = start.unwrap_or(src.start + src.length);
+            if let ClipContent::Midi { notes } = &mut copy.content {
+                for n in notes.iter_mut() {
+                    n.id = p.alloc_id();
+                }
+            }
+            p.clips.push(copy);
+            out.created.push(id);
+        }
+        RemoveClip { clip } => {
+            let before = p.clips.len();
+            p.clips.retain(|c| c.id != *clip);
+            if p.clips.len() == before {
+                return Err(CommandError::NoClip(*clip));
+            }
+        }
+
+        AddNotes { clip, notes } => {
+            validate_notes(notes)?;
+            midi_notes(p, *clip)?;
+            let new: Vec<Note> = notes
+                .iter()
+                .map(|n| spec_to_note(p.alloc_id(), n))
+                .collect();
+            out.created.extend(new.iter().map(|n| n.id));
+            midi_notes(p, *clip)?.extend(new);
+        }
+        UpdateNote {
+            clip,
+            note,
+            pitch,
+            start,
+            length,
+            velocity,
+        } => {
+            let n = midi_notes(p, *clip)?
+                .iter_mut()
+                .find(|n| n.id == *note)
+                .ok_or(CommandError::NoNote(*note))?;
+            let mut updated = n.clone();
+            if let Some(v) = pitch {
+                updated.pitch = *v;
+            }
+            if let Some(v) = start {
+                updated.start = *v;
+            }
+            if let Some(v) = length {
+                updated.length = *v;
+            }
+            if let Some(v) = velocity {
+                updated.velocity = *v;
+            }
+            validate_notes(&[NoteSpec {
+                pitch: updated.pitch,
+                start: updated.start,
+                length: updated.length,
+                velocity: updated.velocity,
+            }])?;
+            *n = updated;
+        }
+        RemoveNotes { clip, notes } => {
+            midi_notes(p, *clip)?.retain(|n| !notes.contains(&n.id));
+        }
+        SetNotes { clip, notes } => {
+            validate_notes(notes)?;
+            midi_notes(p, *clip)?;
+            let new: Vec<Note> = notes
+                .iter()
+                .map(|n| spec_to_note(p.alloc_id(), n))
+                .collect();
+            out.created.extend(new.iter().map(|n| n.id));
+            *midi_notes(p, *clip)? = new;
+        }
+    }
+    Ok(out)
+}
+
+fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
+    Device {
+        id,
+        kind: kind.to_string(),
+        name: name.clone().unwrap_or_else(|| kind.to_string()),
+        params: BTreeMap::new(),
+        bypass: false,
+    }
+}
+
+fn spec_to_note(id: Id, n: &NoteSpec) -> Note {
+    Note {
+        id,
+        pitch: n.pitch,
+        start: n.start,
+        length: n.length,
+        velocity: n.velocity,
+    }
+}
+
+fn track_index(p: &Project, id: Id) -> Result<usize, CommandError> {
+    p.tracks
+        .iter()
+        .position(|t| t.id == id)
+        .ok_or(CommandError::NoTrack(id))
+}
+
+fn track_mut(p: &mut Project, id: Id) -> Result<&mut Track, CommandError> {
+    p.track_mut(id).ok_or(CommandError::NoTrack(id))
+}
+
+fn clip_mut(p: &mut Project, id: Id) -> Result<&mut Clip, CommandError> {
+    p.clip_mut(id).ok_or(CommandError::NoClip(id))
+}
+
+fn device_mut(p: &mut Project, id: Id) -> Result<&mut Device, CommandError> {
+    p.device_mut(id).ok_or(CommandError::NoDevice(id))
+}
+
+fn midi_notes(p: &mut Project, clip: Id) -> Result<&mut Vec<Note>, CommandError> {
+    match &mut clip_mut(p, clip)?.content {
+        ClipContent::Midi { notes } => Ok(notes),
+        ClipContent::Audio { .. } => Err(CommandError::Invalid("not a MIDI clip".into())),
+    }
+}
+
+fn check_finite(v: f32) -> Result<(), CommandError> {
+    if v.is_finite() {
+        Ok(())
+    } else {
+        Err(CommandError::Invalid("value must be finite".into()))
+    }
+}
+
+fn check_span(start: Beats, length: Beats) -> Result<(), CommandError> {
+    if start.is_finite() && length.is_finite() && start >= 0.0 && length > 0.0 {
+        Ok(())
+    } else {
+        Err(CommandError::Invalid(
+            "start must be >= 0 and length > 0".into(),
+        ))
+    }
+}
+
+fn validate_notes(notes: &[NoteSpec]) -> Result<(), CommandError> {
+    for n in notes {
+        if n.pitch > 127 {
+            return Err(CommandError::Invalid(format!("pitch {} > 127", n.pitch)));
+        }
+        if !(0.0..=1.0).contains(&n.velocity) {
+            return Err(CommandError::Invalid("velocity must be 0..1".into()));
+        }
+        check_span(n.start, n.length)?;
+    }
+    Ok(())
+}
+
+fn file_stem(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    name.rsplit_once('.').map_or(name, |(s, _)| s).to_string()
+}

@@ -1,0 +1,33 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+anyhow = "1"
+studio-core = { path = "crates/studio-core" }
+studio-device = { path = "crates/studio-device" }
+studio-dsp = { path = "crates/studio-dsp" }
+studio-synths = { path = "crates/studio-synths" }
+studio-fx = { path = "crates/studio-fx" }
+studio-engine = { path = "crates/studio-engine" }
+studio-log = { path = "crates/studio-log" }
+studio-mcp = { path = "crates/studio-mcp" }
+
+# Light debug builds: this project is built on a slow laptop.
+[profile.dev]
+debug = 0
+
+# DSP is unusably slow unoptimised, even in tests.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 1

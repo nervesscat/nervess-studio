@@ -1,0 +1,21 @@
+//! Built-in instruments. One module per instrument; each exposes `INFO` and a type implementing
+//! [`Instrument`]. Register new ones in [`REGISTRY`].
+
+use studio_device::{DeviceInfo, Instrument};
+
+pub mod basic;
+
+/// Every built-in instrument: its info and a constructor taking the sample rate.
+pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] =
+    &[(&basic::INFO, |sr| Box::new(basic::Basic::new(sr)))];
+
+pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {
+    REGISTRY.iter().map(|(i, _)| *i)
+}
+
+pub fn create(kind: &str, sample_rate: f32) -> Option<Box<dyn Instrument>> {
+    REGISTRY
+        .iter()
+        .find(|(i, _)| i.kind == kind)
+        .map(|(_, make)| make(sample_rate))
+}

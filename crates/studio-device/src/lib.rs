@@ -1,0 +1,159 @@
+//! The device interface: what every instrument and effect implements, built-in or hosted.
+//!
+//! Devices run on the audio thread: `render`/`process` must not allocate, lock or block.
+//! Parameters are plain `f32`s in the units their [`ParamInfo`] gives (Hz, dB, ms, 0..1, or an
+//! index for a choice), so the UI and the MCP server can show and set them without device code.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ParamInfo {
+    /// Stable id used in commands and saved projects, e.g. "cutoff".
+    pub id: &'static str,
+    pub name: &'static str,
+    pub min: f32,
+    pub max: f32,
+    pub default: f32,
+    pub unit: Unit,
+    /// For [`Unit::Choice`]: the labels of indices 0, 1, ...
+    pub choices: &'static [&'static str],
+    /// Group shown together in the UI, e.g. "Filter", "Env 1".
+    pub group: &'static str,
+}
+
+impl ParamInfo {
+    pub const fn new(
+        id: &'static str,
+        name: &'static str,
+        min: f32,
+        max: f32,
+        default: f32,
+        unit: Unit,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            min,
+            max,
+            default,
+            unit,
+            choices: &[],
+            group: "",
+        }
+    }
+
+    pub const fn choice(
+        id: &'static str,
+        name: &'static str,
+        choices: &'static [&'static str],
+        default: usize,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            min: 0.0,
+            max: (choices.len() - 1) as f32,
+            default: default as f32,
+            unit: Unit::Choice,
+            choices,
+            group: "",
+        }
+    }
+
+    pub const fn group(mut self, group: &'static str) -> Self {
+        self.group = group;
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    /// 0..1, shown as a percentage.
+    Normal,
+    Hz,
+    Db,
+    Ms,
+    Seconds,
+    Semitones,
+    Cents,
+    Ratio,
+    Bpm,
+    Choice,
+    Toggle,
+    Generic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceRole {
+    Instrument,
+    Effect,
+}
+
+/// Static description of a device type, for the browser, the UI and the MCP server.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeviceInfo {
+    /// Registry key, e.g. "synth.fm4".
+    pub kind: &'static str,
+    pub name: &'static str,
+    pub role: DeviceRole,
+    /// Browser category, e.g. "FM", "Analog", "Chip", "Drums", "Reverb", "Modulation".
+    pub category: &'static str,
+    /// One line on what it is and what it sounds like, for humans and agents choosing a sound.
+    pub description: &'static str,
+    pub params: &'static [ParamInfo],
+}
+
+/// A named set of parameter values that ships with a device.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Preset {
+    pub name: &'static str,
+    /// Words agents and humans search by: "bass", "pad", "bright", "80s", ...
+    pub tags: &'static [&'static str],
+    pub params: &'static [(&'static str, f32)],
+}
+
+pub trait Instrument: Send {
+    fn info(&self) -> &'static DeviceInfo;
+    fn set_param(&mut self, id: &str, value: f32);
+    /// `velocity` is 0..1.
+    fn note_on(&mut self, pitch: u8, velocity: f32);
+    fn note_off(&mut self, pitch: u8);
+    fn all_notes_off(&mut self);
+    /// Adds this block's output into `left`/`right` (both the same length).
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]);
+    fn presets(&self) -> &'static [Preset] {
+        &[]
+    }
+}
+
+pub trait Effect: Send {
+    fn info(&self) -> &'static DeviceInfo;
+    fn set_param(&mut self, id: &str, value: f32);
+    /// Processes the block in place.
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]);
+    /// Clears delay lines and other state (on transport stop / seek).
+    fn reset(&mut self);
+    /// Samples of latency it adds, for delay compensation.
+    fn latency(&self) -> usize {
+        0
+    }
+    fn presets(&self) -> &'static [Preset] {
+        &[]
+    }
+}
+
+/// Default value of a parameter, by id.
+pub fn default_of(info: &DeviceInfo, id: &str) -> Option<f32> {
+    info.params.iter().find(|p| p.id == id).map(|p| p.default)
+}
+
+/// MIDI note number to frequency (A4 = 69 = 440 Hz).
+pub fn midi_to_hz(pitch: f32) -> f32 {
+    440.0 * 2f32.powf((pitch - 69.0) / 12.0)
+}
+
+pub fn db_to_gain(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}

@@ -1,0 +1,190 @@
+//! The project document: everything that is saved, edited by commands and rendered by the engine.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Stable id of a track, clip, note or device. Allocated by [`Project::alloc_id`], never reused.
+pub type Id = u64;
+
+/// Musical time in beats (quarter notes).
+pub type Beats = f64;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub name: String,
+    pub tempo_bpm: f64,
+    pub time_signature: (u8, u8),
+    pub tracks: Vec<Track>,
+    pub clips: Vec<Clip>,
+    pub master: Bus,
+    /// Loop region of the transport, if enabled.
+    pub loop_region: Option<(Beats, Beats)>,
+    pub next_id: Id,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            name: "Untitled".into(),
+            tempo_bpm: 120.0,
+            time_signature: (4, 4),
+            tracks: Vec::new(),
+            clips: Vec::new(),
+            master: Bus::default(),
+            loop_region: None,
+            next_id: 1,
+        }
+    }
+}
+
+impl Project {
+    pub fn alloc_id(&mut self) -> Id {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
+    pub fn track(&self, id: Id) -> Option<&Track> {
+        self.tracks.iter().find(|t| t.id == id)
+    }
+
+    pub fn track_mut(&mut self, id: Id) -> Option<&mut Track> {
+        self.tracks.iter_mut().find(|t| t.id == id)
+    }
+
+    pub fn clip(&self, id: Id) -> Option<&Clip> {
+        self.clips.iter().find(|c| c.id == id)
+    }
+
+    pub fn clip_mut(&mut self, id: Id) -> Option<&mut Clip> {
+        self.clips.iter_mut().find(|c| c.id == id)
+    }
+
+    /// Finds a device anywhere: a track's instrument, a track's effect chain or the master chain.
+    pub fn device_mut(&mut self, id: Id) -> Option<&mut Device> {
+        for t in &mut self.tracks {
+            if let Some(d) = t.instrument.as_mut().filter(|d| d.id == id) {
+                return Some(d);
+            }
+            if let Some(d) = t.bus.effects.iter_mut().find(|d| d.id == id) {
+                return Some(d);
+            }
+        }
+        self.master.effects.iter_mut().find(|d| d.id == id)
+    }
+
+    pub fn device(&self, id: Id) -> Option<&Device> {
+        for t in &self.tracks {
+            if let Some(d) = t.instrument.as_ref().filter(|d| d.id == id) {
+                return Some(d);
+            }
+            if let Some(d) = t.bus.effects.iter().find(|d| d.id == id) {
+                return Some(d);
+            }
+        }
+        self.master.effects.iter().find(|d| d.id == id)
+    }
+
+    /// Length of the arrangement in beats: the end of the last clip.
+    pub fn length_beats(&self) -> Beats {
+        self.clips
+            .iter()
+            .map(|c| c.start + c.length)
+            .fold(0.0, f64::max)
+    }
+
+    pub fn beats_to_seconds(&self, beats: Beats) -> f64 {
+        beats * 60.0 / self.tempo_bpm
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackKind {
+    /// Plays MIDI clips through its instrument.
+    Instrument,
+    /// Plays audio clips.
+    Audio,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    pub id: Id,
+    pub name: String,
+    pub kind: TrackKind,
+    /// Hex colour for the UI, e.g. "#e0a030".
+    pub color: String,
+    pub instrument: Option<Device>,
+    pub bus: Bus,
+    pub mute: bool,
+    pub solo: bool,
+    pub armed: bool,
+}
+
+/// A mixer channel strip: gain, pan and an effect chain.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bus {
+    pub volume_db: f32,
+    /// -1 (left) to 1 (right).
+    pub pan: f32,
+    pub effects: Vec<Device>,
+}
+
+impl Default for Bus {
+    fn default() -> Self {
+        Self {
+            volume_db: 0.0,
+            pan: 0.0,
+            effects: Vec::new(),
+        }
+    }
+}
+
+/// An instrument or effect instance. `kind` names the device type in the device registry
+/// (e.g. `synth.fm4`, `fx.chorus`, later `clap:<id>` / `vst3:<id>`); `params` holds only the
+/// values that differ from the device's defaults.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: Id,
+    pub kind: String,
+    pub name: String,
+    pub params: BTreeMap<String, f32>,
+    pub bypass: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Clip {
+    pub id: Id,
+    pub track: Id,
+    pub name: String,
+    pub start: Beats,
+    pub length: Beats,
+    pub content: ClipContent,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClipContent {
+    Midi {
+        notes: Vec<Note>,
+    },
+    Audio {
+        /// Path of the sample, relative to the project's folder or absolute.
+        source: String,
+        /// Where in the sample playback starts, in seconds.
+        offset_seconds: f64,
+        gain_db: f32,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    pub id: Id,
+    /// MIDI note number, 60 = C4.
+    pub pitch: u8,
+    /// Start relative to the clip's start.
+    pub start: Beats,
+    pub length: Beats,
+    /// 0 to 1.
+    pub velocity: f32,
+}

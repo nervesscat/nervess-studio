@@ -1,0 +1,21 @@
+//! Built-in effects. One module per effect; each exposes `INFO` and a type implementing
+//! [`Effect`]. Register new ones in [`REGISTRY`].
+
+use studio_device::{DeviceInfo, Effect};
+
+pub mod bitcrush;
+
+/// Every built-in effect: its info and a constructor taking the sample rate.
+pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] =
+    &[(&bitcrush::INFO, |sr| Box::new(bitcrush::Bitcrush::new(sr)))];
+
+pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {
+    REGISTRY.iter().map(|(i, _)| *i)
+}
+
+pub fn create(kind: &str, sample_rate: f32) -> Option<Box<dyn Effect>> {
+    REGISTRY
+        .iter()
+        .find(|(i, _)| i.kind == kind)
+        .map(|(_, make)| make(sample_rate))
+}

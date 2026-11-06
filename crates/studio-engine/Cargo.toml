@@ -1,0 +1,13 @@
+[package]
+name = "studio-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+studio-core.workspace = true
+studio-device.workspace = true
+studio-synths.workspace = true
+studio-fx.workspace = true
+hound = "3"
+serde.workspace = true

@@ -1,0 +1,45 @@
+# Architecture
+
+```
+            ┌────────────── nervess-studio (studio-server) ──────────────┐
+  UI ──HTTP /api, WS /ws──►│  Session (studio-core)  ──►  ActionLog (studio-log)  │
+  agents ──MCP /mcp, stdio─►│    project + undo/redo      actions.jsonl            │
+                           │        │                                            │
+                           │        ▼                                            │
+                           │  Renderer (studio-engine) ─► offline WAV / analysis │
+                           │    devices: studio-synths, studio-fx (studio-device)│
+                           │    realtime output (cpal), plugin hosts (planned)   │
+                           └─────────────────────────────────────────────────────┘
+```
+
+## Crates
+
+| Crate | What it is |
+| --- | --- |
+| `studio-core` | Project model (tracks, clips, notes, devices, buses), `Command` + `apply`, `Session` (atomic execute, batches, undo/redo, action sink). No audio. |
+| `studio-device` | The `Instrument` / `Effect` traits and self-description (`DeviceInfo`, `ParamInfo`, `Preset`). |
+| `studio-dsp` | DSP building blocks: oscillators, filters, envelopes, ... |
+| `studio-synths` | Built-in instruments + `REGISTRY`. |
+| `studio-fx` | Built-in effects + `REGISTRY`. |
+| `studio-engine` | `Renderer` (device instances synced to the project, block rendering with sample-accurate notes, mixer), offline `render`, `analysis`, `wav`. |
+| `studio-log` | The action log: JSONL, one entry per action with actor and source. |
+| `studio-mcp` | MCP over JSON-RPC: `handle(ctx, msg)`, tools per area under `tools/`. |
+| `studio-server` | The `nervess-studio` binary: HTTP API, WebSocket updates, MCP over HTTP and stdio. |
+| `ui/` | React + TypeScript + Vite. Talks to the server only through `/api` and `/ws`. |
+
+## Flows
+
+- **Edit**: UI or agent → `Command`(s) → `Session::execute_batch` (applied to a copy, swapped in
+  on success, one undo step) → action log → WebSocket broadcast of the new project → UI.
+- **Listen (agent)**: `render_and_analyze` renders offline and measures levels and loudness over
+  time; agents cannot hear, so analysis is how they check their work.
+- **Taste**: the action log keeps who did what. `read_actions` exposes it; planned tools
+  summarise it into preferences (devices and presets the human keeps, parameter ranges they
+  settle on, agent edits they undo).
+
+## Running
+
+- Studio: `cargo run -p studio-server` (port 7340, data in `~/.local/share/nervess-studio`).
+- UI: `cd ui && pnpm dev` (proxies `/api`, `/ws`, `/mcp` to the studio).
+- MCP for an agent: HTTP at `http://127.0.0.1:7340/mcp`, or stdio:
+  `nervess-studio --stdio`.

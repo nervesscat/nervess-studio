@@ -1,0 +1,9 @@
+[package]
+name = "studio-synths"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+studio-device.workspace = true
+studio-dsp.workspace = true

@@ -234,13 +234,18 @@ fn svf(hz: f32, res: f32) -> Svf {
 
 impl Bank {
     fn build() -> Self {
-        let mut rng = 0x1234_5678u32;
-        let mut r = move || noise(&mut rng);
+        // Each recording gets its own noise sequence.
+        let mut seed = 0x1234_5678u32;
+        let mut source = move || {
+            seed = seed.wrapping_mul(0x9e37_79b9).wrapping_add(0x7f4a_7c15);
+            let mut state = seed | 1;
+            move || noise(&mut state)
+        };
         let e = |t: f32, tau: f32| (-t / tau).exp();
 
         let kick = {
             let (mut o, mut click_lp) = (Sine(0.0), svf(4_000.0, 0.0));
-            let mut r = r.clone();
+            let mut r = source();
             record(0.5, move |t| {
                 let hz = 52.0 + 115.0 * e(t, 0.022);
                 let body = (1.5 * o.next(hz)).tanh() / 1.5f32.tanh() * e(t, 0.13);
@@ -251,7 +256,7 @@ impl Bank {
         let snare = {
             let (mut a, mut b) = (Sine(0.0), Sine(0.0));
             let (mut hp, mut lp) = (svf(1_800.0, 0.0), svf(9_500.0, 0.0));
-            let mut r = r.clone();
+            let mut r = source();
             record(0.42, move |t| {
                 let bend = 1.0 + 0.15 * e(t, 0.01);
                 let tone = (a.next(185.0 * bend) + 0.6 * b.next(330.0 * bend)) * e(t, 0.045);
@@ -262,7 +267,7 @@ impl Bank {
         };
         let rim = {
             let (mut a, mut b, mut hp) = (Sine(0.0), Sine(0.0), svf(3_000.0, 0.0));
-            let mut r = r.clone();
+            let mut r = source();
             record(0.1, move |t| {
                 a.next(1_650.0) * e(t, 0.008)
                     + 0.6 * b.next(520.0) * e(t, 0.013)
@@ -271,7 +276,7 @@ impl Bank {
         };
         let clap = {
             let (mut bp, mut hp) = (svf(1_150.0, 0.5), svf(600.0, 0.0));
-            let mut r = r.clone();
+            let mut r = source();
             record(0.36, move |t| {
                 let bursts = [0.0, 0.0095, 0.019, 0.0305];
                 let mut env = 0f32;
@@ -288,7 +293,7 @@ impl Bank {
         };
         let tom = {
             let (mut a, mut b, mut lp) = (Sine(0.0), Sine(0.0), svf(2_500.0, 0.0));
-            let mut r = r.clone();
+            let mut r = source();
             record(0.7, move |t| {
                 let hz = 110.0 * (1.0 + 0.35 * e(t, 0.06));
                 a.next(hz) * e(t, 0.14)
@@ -296,10 +301,10 @@ impl Bank {
                     + 0.4 * lp.process(r()).low * e(t, 0.004)
             })
         };
-        let hat = |seconds: f32, tau: f32, bright: f32| {
+        let mut hat = |seconds: f32, tau: f32, bright: f32| {
             let mut m = Metal([0.0; 6], 1.0);
             let (mut hp, mut bp) = (svf(7_000.0, 0.0), svf(10_500.0, 0.3));
-            let mut r = r.clone();
+            let mut r = source();
             record(seconds, move |t| {
                 let src = 0.5 * m.next() + 0.6 * r();
                 let y = hp
@@ -313,7 +318,7 @@ impl Bank {
         let crash = {
             let mut m = Metal([0.0; 6], 1.63);
             let (mut hp, mut lp) = (svf(3_800.0, 0.1), svf(11_000.0, 0.0));
-            let mut r = r.clone();
+            let mut r = source();
             record(1.5, move |t| {
                 let src = 0.45 * m.next() + 0.7 * r();
                 let y = lp.process(hp.process(src).high).low;
@@ -334,7 +339,7 @@ impl Bank {
             ];
             let mut osc: [Sine; 9] = std::array::from_fn(|i| Sine(i as f32 * 0.13));
             let mut hp = svf(6_000.0, 0.0);
-            let mut r = r.clone();
+            let mut r = source();
             record(1.4, move |t| {
                 let mut s = 0.0;
                 for (o, (hz, a, tau)) in osc.iter_mut().zip(P) {
@@ -356,7 +361,7 @@ impl Bank {
         let tambourine = {
             let mut j: [Sine; 4] = std::array::from_fn(|i| Sine(i as f32 * 0.21));
             let mut hp = svf(6_000.0, 0.2);
-            let mut r = r.clone();
+            let mut r = source();
             record(0.36, move |t| {
                 let mut jingle = 0.0;
                 for (o, hz) in j.iter_mut().zip([6_500.0, 8_200.0, 9_700.0, 11_100.0]) {
@@ -373,6 +378,7 @@ impl Bank {
         };
         let conga = {
             let (mut a, mut bp) = (Sine(0.0), svf(2_000.0, 0.3));
+            let mut r = source();
             record(0.36, move |t| {
                 let hz = 330.0 * (1.0 + 0.08 * e(t, 0.01));
                 a.next(hz) * e(t, 0.075) + 0.5 * bp.process(r()).band * e(t, 0.004)
@@ -518,7 +524,7 @@ impl Voice {
             }
             CLAP => {
                 let burst = (0.0105 * sr) as u32;
-                if self.t > 0 && self.t < 3 * burst && self.t % burst == 0 {
+                if self.t > 0 && self.t < 3 * burst && self.t.is_multiple_of(burst) {
                     self.amp = 1.0;
                 }
                 let n = self.f1.process(noise(&mut self.rng)).band;

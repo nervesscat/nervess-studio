@@ -17,11 +17,13 @@ use crate::audio::{
     InputMonitor,
 };
 use crate::capture::{self, CaptureBuffer};
+use crate::controllers::{self, Library, Outcome, Surface, SurfaceView, TransportAction};
 use crate::hook::{live_audio, LiveAudioControl};
 use crate::learn::{self, DeviceLookup};
 use crate::metronome::ClickControl;
 use crate::midi::{MidiConnection, MidiInputs, MidiMessage, MidiPortInfo};
-use crate::recorder::{MidiRecorder, RecordSettings};
+use crate::monitor::{MidiMonitor, MonitorPage};
+use crate::recorder::{MidiRecorder, MonitorMode, RecordSettings};
 use crate::IoError;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -81,6 +83,8 @@ pub enum LiveEvent {
     Learned { command: Command },
     /// Incoming MIDI, for activity lights.
     Midi { port: String, message: MidiMessage },
+    /// A controller's transport or editing button: the studio carries it out.
+    Transport(TransportAction),
     /// The status changed (a port came or went, a recording started or stopped).
     Status,
 }
@@ -125,6 +129,24 @@ pub struct IoStatus {
     pub learn: Option<MappingTarget>,
     /// Notes in the last phrase played while not recording: what `capture` would take.
     pub capture_notes: usize,
+}
+
+/// One connected controller.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ControllerStatus {
+    pub port: String,
+    /// The script it uses (`None`: plain MIDI).
+    pub script: Option<String>,
+    /// Whether the script was chosen by hand rather than detected.
+    pub assigned: bool,
+    pub view: Option<SurfaceView>,
+}
+
+/// The connected controllers and what they control.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ControllersStatus {
+    pub focus: controllers::Focus,
+    pub controllers: Vec<ControllerStatus>,
 }
 
 /// What a started recording needs from the transport.
@@ -186,12 +208,20 @@ struct Inner {
     sustained: Vec<u8>,
     last_cc: HashMap<(u8, u8), u8>,
     learn: Option<MappingTarget>,
+    /// Controller scripts, the connected controllers by port id, and what they control.
+    library: Library,
+    surfaces: HashMap<String, Surface>,
+    /// Scripts chosen by hand, by port id (`None`: no script, plain MIDI).
+    assigned: HashMap<String, Option<String>>,
+    surface_focus: controllers::Focus,
     settings: RecordSettings,
     recording: Option<Recording>,
     /// Notes played while not recording, for capture MIDI.
     heard: CaptureBuffer,
     recordings_dir: PathBuf,
     peaks: [f32; 2],
+    /// The last messages from every input, for the MIDI monitor.
+    monitor: MidiMonitor,
 }
 
 /// The studio's live input. Cheap to clone; every clone is the same input.
@@ -240,11 +270,16 @@ impl Live {
             sustained: Vec::new(),
             last_cc: HashMap::new(),
             learn: None,
+            library: Library::default(),
+            surfaces: HashMap::new(),
+            assigned: HashMap::new(),
+            surface_focus: controllers::Focus::default(),
             settings: RecordSettings::default(),
             recording: None,
             heard: CaptureBuffer::default(),
             recordings_dir: cfg.recordings_dir,
             peaks: [0.0; 2],
+            monitor: MidiMonitor::new(),
         })));
         let _ = live.rescan();
         (live, rx)
@@ -274,6 +309,8 @@ impl Live {
                 i.learn = None;
             }
         }
+        i.surface_focus.follow(project);
+        // The monitoring mode follows the armed tracks on the next `tick`.
         i.project = Arc::new(project.clone());
     }
 
@@ -357,16 +394,16 @@ impl Live {
             .cloned()
             .ok_or_else(|| IoError::NoSuchPort(port.into()))?;
         let id = info.id.clone();
+        let slot = i.monitor.port_index(&id);
         let conn = i.midi.connect(
             port,
             Box::new(move |_micros, bytes| {
                 if let Some(inner) = weak.upgrade() {
-                    if let Some(msg) = MidiMessage::parse(bytes) {
-                        Live(inner).on_midi(&id, msg);
-                    }
+                    Live(inner).on_midi_bytes(&id, slot, bytes);
                 }
             }),
         )?;
+        i.attach_surface(&info);
         i.connections.push((info, conn));
         let _ = i.tx.send(LiveEvent::Status);
         Ok(())
@@ -378,6 +415,7 @@ impl Live {
             i.unplugged.retain(|id| id != port);
             let at = i.connections.iter().position(|(p, _)| p.id == port);
             let conn = at.map(|at| i.connections.remove(at));
+            i.surfaces.remove(port);
             let _ = i.tx.send(LiveEvent::Status);
             conn
         };
@@ -430,14 +468,15 @@ impl Live {
         Ok(())
     }
 
-    /// Hear the selected input live (through the engine's hook).
+    /// Hear the selected input live (through the engine's hook): monitoring `On` or `Off`.
     pub fn set_monitoring(&self, on: bool) {
-        let mut i = self.lock();
-        i.monitoring = on;
-        if let Some(h) = &i.hook {
-            h.set_monitor_gain(if on { 1.0 } else { 0.0 });
-        }
-        let _ = i.tx.send(LiveEvent::Status);
+        let mut s = self.settings();
+        s.monitor = if on {
+            MonitorMode::On
+        } else {
+            MonitorMode::Off
+        };
+        self.set_settings(s);
     }
 
     pub fn settings(&self) -> RecordSettings {
@@ -447,6 +486,10 @@ impl Live {
     pub fn set_settings(&self, settings: RecordSettings) {
         let mut i = self.lock();
         i.settings = settings;
+        // Off and On apply now; Auto (which reads the transport) on the next `tick`.
+        if settings.monitor != MonitorMode::Auto {
+            i.follow_monitoring();
+        }
         let _ = i.tx.send(LiveEvent::Status);
     }
 
@@ -461,6 +504,76 @@ impl Live {
         i.learn = target;
         let _ = i.tx.send(LiveEvent::Status);
         Ok(())
+    }
+
+    /// Adds the user's controller scripts (`*.json` in `dir`); returns what could not be read.
+    /// Connected controllers pick their scripts again.
+    pub fn load_controller_scripts(&self, dir: &std::path::Path) -> Vec<String> {
+        let mut i = self.lock();
+        let errors = i.library.load_dir(dir);
+        i.reattach_surfaces();
+        errors
+    }
+
+    /// The controller scripts known.
+    pub fn controller_scripts(&self) -> Vec<controllers::ProfileSummary> {
+        self.lock().library.summaries()
+    }
+
+    /// Chooses the script for a port by hand: `Some(Some(id))` that script, `Some(None)` none
+    /// (plain MIDI), `None` back to detecting it by name.
+    pub fn assign_controller(
+        &self,
+        port: &str,
+        script: Option<Option<String>>,
+    ) -> Result<(), IoError> {
+        let mut i = self.lock();
+        if let Some(Some(id)) = &script {
+            if i.library.get(id).is_none() {
+                return Err(IoError::Invalid(format!("no controller script {id:?}")));
+            }
+        }
+        match script {
+            Some(s) => i.assigned.insert(port.into(), s),
+            None => i.assigned.remove(port),
+        };
+        i.reattach_surfaces();
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
+    }
+
+    /// Points the controllers' knobs at a device (the UI's selection) or a track's first one.
+    pub fn set_focus(&self, track: Option<Id>, device: Option<Id>) {
+        let mut i = self.lock();
+        let project = i.project.clone();
+        i.surface_focus.select(&project, track, device);
+        if let Some(t) = i.surface_focus.track {
+            i.focus = Some(t);
+        }
+    }
+
+    /// The connected controllers: port, script, and what they control now.
+    pub fn controllers(&self) -> ControllersStatus {
+        let i = self.lock();
+        let lookup = i.lookup();
+        let mut surfaces: Vec<ControllerStatus> = i
+            .connections
+            .iter()
+            .map(|(p, _)| {
+                let s = i.surfaces.get(&p.id);
+                ControllerStatus {
+                    port: p.id.clone(),
+                    script: s.map(|s| s.profile.id.clone()),
+                    assigned: i.assigned.contains_key(&p.id),
+                    view: s.map(|s| s.view(&i.surface_focus, &i.project, &lookup)),
+                }
+            })
+            .collect();
+        surfaces.sort_by(|a, b| a.port.cmp(&b.port));
+        ControllersStatus {
+            focus: i.surface_focus.clone(),
+            controllers: surfaces,
+        }
     }
 
     /// A live note from the UI (the computer keyboard as piano). With `track` it plays there
@@ -482,21 +595,24 @@ impl Live {
         self.lock().release_all();
     }
 
-    /// Handles one incoming MIDI message, as a MIDI callback does.
+    /// Handles one incoming MIDI message, as a MIDI callback does (without the monitor).
     pub fn on_midi(&self, port: &str, msg: MidiMessage) {
+        self.lock().on_midi(port, msg);
+    }
+
+    /// What a port's callback does with its bytes: keeps them for the monitor (`slot` from
+    /// `MidiMonitor::port_index`) and acts on what parses, under one lock.
+    fn on_midi_bytes(&self, port: &str, slot: u16, bytes: &[u8]) {
         let mut i = self.lock();
-        let _ = i.tx.send(LiveEvent::Midi {
-            port: port.into(),
-            message: msg,
-        });
-        match msg {
-            MidiMessage::NoteOn {
-                pitch, velocity, ..
-            } => i.note_on(pitch, velocity as f32 / 127.0, None),
-            MidiMessage::NoteOff { pitch, .. } => i.note_off(pitch),
-            MidiMessage::ControlChange { channel, cc, value } => i.control(channel, cc, value),
-            _ => {}
+        i.monitor.record(slot, bytes);
+        if let Some(msg) = MidiMessage::parse(bytes) {
+            i.on_midi(port, msg);
         }
+    }
+
+    /// The MIDI monitor: messages from every connected input after sequence number `since`.
+    pub fn midi_monitor(&self, since: u64) -> MonitorPage {
+        self.lock().monitor.since(since)
     }
 
     /// Starts recording on every armed track: instrument tracks record MIDI, audio tracks the
@@ -549,7 +665,13 @@ impl Live {
                     .track(audio_tracks[0])
                     .map(|t| file_stem(&t.name))
                     .unwrap_or_default();
-                let path = i.recordings_dir.join(format!("{name}-{stamp}.wav"));
+                // Two recordings in one millisecond (two studios, tests) must not share a file.
+                static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let mut path = i.recordings_dir.join(format!("{name}-{stamp}.wav"));
+                if seq > 0 || path.exists() {
+                    path = i.recordings_dir.join(format!("{name}-{stamp}-{seq}.wav"));
+                }
                 let rec = AudioRecording::start(
                     &open.input,
                     audio_tracks[0],
@@ -565,6 +687,7 @@ impl Live {
         }
         i.recording = Some(Recording { start, midi, audio });
         i.click.set_recording(true);
+        i.follow_monitoring();
         let _ = i.tx.send(LiveEvent::Status);
         Ok(RecordStart {
             start,
@@ -573,9 +696,11 @@ impl Live {
         })
     }
 
-    /// Call every few milliseconds while recording: writes captured audio, notices loop wraps.
+    /// Call every few milliseconds: applies the monitoring mode (armed tracks, transport) and,
+    /// while recording, writes captured audio and notices loop wraps.
     pub fn tick(&self) -> Result<(), IoError> {
         let mut i = self.lock();
+        i.follow_monitoring();
         let now = i.clock.now();
         if let Some(open) = i.input.as_ref() {
             let p = open.input.take_peaks();
@@ -618,6 +743,7 @@ impl Live {
             });
         };
         i.click.set_recording(false);
+        i.follow_monitoring();
         let _ = i.tx.send(LiveEvent::Status);
         let now = i.clock.now();
         let end = if now.counting_in {
@@ -799,8 +925,122 @@ impl Live {
 }
 
 impl Inner {
+    /// The transport position a live note was played at: now, less the MIDI latency
+    /// compensation (the player heard the music that much late).
+    fn played_at_beat(&self, pos: Beats) -> Beats {
+        let off = self.settings.midi_offset_seconds();
+        if off == 0.0 {
+            return pos;
+        }
+        let p = &self.project;
+        p.seconds_to_beats(p.beats_to_seconds(pos) - off)
+    }
+
+    /// Whether the selected input should be heard now, by the monitoring mode.
+    fn hears_input(&self) -> bool {
+        match self.settings.monitor {
+            MonitorMode::Off => false,
+            MonitorMode::On => true,
+            MonitorMode::Auto => {
+                let armed = self
+                    .project
+                    .tracks
+                    .iter()
+                    .any(|t| t.armed && t.kind == TrackKind::Audio);
+                armed && (self.recording.is_some() || !self.clock.now().playing)
+            }
+        }
+    }
+
+    /// Applies the monitoring mode to the hook; says so when what is heard changes.
+    fn follow_monitoring(&mut self) {
+        let on = self.hears_input();
+        if let Some(h) = &self.hook {
+            h.set_monitor_gain(if on { 1.0 } else { 0.0 });
+        }
+        if on != self.monitoring {
+            self.monitoring = on;
+            let _ = self.tx.send(LiveEvent::Status);
+        }
+    }
+
     fn lookup(&self) -> impl Fn(&str) -> Option<&'static studio_device::DeviceInfo> + '_ {
         |k| (self.devices)(k)
+    }
+
+    /// Gives a newly connected port its controller script.
+    fn attach_surface(&mut self, port: &MidiPortInfo) {
+        let profile = match self.assigned.get(&port.id) {
+            Some(Some(id)) => self.library.get(id),
+            Some(None) => None,
+            None => self.library.detect(&port.name),
+        };
+        match profile {
+            Some(p) => {
+                self.surfaces
+                    .insert(port.id.clone(), Surface::new(p.clone()));
+            }
+            None => {
+                self.surfaces.remove(&port.id);
+            }
+        }
+    }
+
+    fn reattach_surfaces(&mut self) {
+        let ports: Vec<MidiPortInfo> = self.connections.iter().map(|(p, _)| p.clone()).collect();
+        for p in ports {
+            self.attach_surface(&p);
+        }
+    }
+
+    /// Lets the port's controller script handle `msg`; returns whether it did. MIDI learn and
+    /// learned mappings come first: a mapped CC does what it was mapped to.
+    fn surface(&mut self, port: &str, msg: MidiMessage) -> bool {
+        if let MidiMessage::ControlChange { channel, cc, .. } = msg {
+            let mapped = self
+                .project
+                .midi_mappings
+                .iter()
+                .any(|m| learn::matches(m, channel, cc));
+            if self.learn.is_some() || mapped {
+                return false;
+            }
+        }
+        let Some(surface) = self.surfaces.get_mut(port) else {
+            return false;
+        };
+        let Some(action) = surface.profile.interpret(&msg) else {
+            return false;
+        };
+        let project = self.project.clone();
+        let devices = &self.devices;
+        let lookup = |k: &str| devices(k);
+        let outcomes = surface.handle(action, &mut self.surface_focus, &project, &lookup);
+        for o in outcomes {
+            match o {
+                Outcome::Command { command, gesture } => {
+                    let _ = self.tx.send(LiveEvent::Control { command, gesture });
+                }
+                Outcome::Transport(t) => {
+                    let _ = self.tx.send(LiveEvent::Transport(t));
+                }
+                Outcome::Note {
+                    pitch, velocity: 0, ..
+                } => self.note_off(pitch),
+                Outcome::Note {
+                    track,
+                    pitch,
+                    velocity,
+                } => self.note_on(pitch, velocity as f32 / 127.0, Some(track)),
+                Outcome::Focus => {
+                    if let Some(t) = self.surface_focus.track {
+                        self.focus = Some(t);
+                    }
+                    let _ = self.tx.send(LiveEvent::Status);
+                }
+            }
+        }
+        true
     }
 
     fn armed_instruments(&self) -> Vec<Id> {
@@ -824,6 +1064,25 @@ impl Inner {
             .collect()
     }
 
+    fn on_midi(&mut self, port: &str, msg: MidiMessage) {
+        let _ = self.tx.send(LiveEvent::Midi {
+            port: port.into(),
+            message: msg,
+        });
+        // A control surface script may take the message (transport buttons, pads).
+        if self.surface(port, msg) {
+            return;
+        }
+        match msg {
+            MidiMessage::NoteOn {
+                pitch, velocity, ..
+            } => self.note_on(pitch, velocity as f32 / 127.0, None),
+            MidiMessage::NoteOff { pitch, .. } => self.note_off(pitch),
+            MidiMessage::ControlChange { channel, cc, value } => self.control(channel, cc, value),
+            _ => {}
+        }
+    }
+
     fn note_on(&mut self, pitch: u8, velocity: f32, track: Option<Id>) {
         let velocity = velocity.clamp(0.0, 1.0);
         let tracks = match track {
@@ -838,10 +1097,11 @@ impl Inner {
         }
         self.held.push((pitch, tracks));
         let now = self.clock.now();
+        let played = self.played_at_beat(now.position_beats);
         match self.recording.as_mut() {
             Some(r) => {
                 if let Some(m) = r.midi.as_mut() {
-                    m.note_on(pitch, velocity, now.position_beats);
+                    m.note_on(pitch, velocity, played);
                 }
             }
             None => {
@@ -868,10 +1128,11 @@ impl Inner {
                 self.notes.note_off(t, pitch);
             }
             let now = self.clock.now();
+            let played = self.played_at_beat(now.position_beats);
             match self.recording.as_mut() {
                 Some(r) => {
                     if let Some(m) = r.midi.as_mut() {
-                        m.note_off(pitch, now.position_beats);
+                        m.note_off(pitch, played);
                     }
                 }
                 None => {

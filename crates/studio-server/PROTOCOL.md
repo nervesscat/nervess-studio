@@ -92,6 +92,9 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `GET /api/files/recent`, `GET /api/files/autosaves` | `[{path, name, at}]`, newest first |
 | `POST /api/files/recent/forget {path?}` | the recent list after taking `path` off it (the file stays), or after clearing it without `path` |
 | `GET /api/files/backups` | the open project's backups, `[{path, name, at}]` newest first: each save keeps the version it replaces in `Backup/` next to the file (the last 10); open one with `POST /api/files/open` |
+| `GET /api/files/versions` | the open project's previous versions with what each holds, `[{path, at, summary}]` newest first (`summary`: `{name, tempo_bpm, time_signature, tracks, clips, length_beats, duration_secs, thumbnail}`, null when unreadable) |
+| `POST /api/files/versions/restore {path}` | opens that previous version as unsaved changes to the open file (unsaved changes are autosaved first); the file status; 404 for anything but a version of the open file |
+| `GET /api/start` | the start page: `{recent: [{path, name, at, summary}]}` (`summary` as for versions; null for an unreadable file) |
 | `POST /api/files/new {name?}` | the file status; unsaved changes are autosaved first |
 | `POST /api/files/open {path}` | the file status |
 | `POST /api/files/recover` | opens the newer autosave, keeping the file it belongs to, unsaved |
@@ -100,7 +103,7 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `POST /api/files/unsaved/open {autosave}` | opens that autosave as unsaved changes to its `source` file; the file status |
 | `POST /api/files/unsaved/discard {autosave?}` | deletes that autosave (all of them without `autosave`); the unsaved list |
 | `POST /api/files/unsaved/dismiss` | forgets the crash, keeping the autosaves; the unsaved list |
-| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); a POST changes any of them and keeps them for later sessions |
+| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs, backups_keep}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); each save keeps `backups_keep` previous versions (0-100, 0: none); a POST changes any of them and keeps them for later sessions |
 | `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
 
 ## Import and export

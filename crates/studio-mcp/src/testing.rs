@@ -30,6 +30,8 @@ pub struct FakeHost {
     /// What [`crate::Host::cpu`] reports: shares by device id and by track id.
     pub cpu: Vec<(u64, f64)>,
     pub track_cpu: Vec<(u64, f64)>,
+    /// The record settings patches merged so far.
+    pub record_settings: serde_json::Map<String, serde_json::Value>,
 }
 
 impl crate::Host for FakeHost {
@@ -63,6 +65,13 @@ impl crate::Host for FakeHost {
 
     fn project_loaded(&mut self) {
         self.loads += 1;
+    }
+
+    fn record_settings(&mut self, patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let obj = patch.as_object().ok_or("not an object")?;
+        self.record_settings
+            .extend(obj.iter().map(|(k, v)| (k.clone(), v.clone())));
+        Ok(serde_json::json!({ "settings": self.record_settings }))
     }
 
     /// Every track of the project at -6 dB peak, plus one the project does not have.

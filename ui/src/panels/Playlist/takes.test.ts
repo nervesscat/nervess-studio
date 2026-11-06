@@ -36,4 +36,13 @@ describe("takes", () => {
     pick("Delete take").run();
     expect(run.mock.calls).toEqual([[{ type: "select_take", clip: 7, take: 20 }], [{ type: "remove_take", clip: 7, take: 21 }]]);
   });
+
+  it("shows and hides the take lanes", () => {
+    const toggle = vi.fn();
+    const items = takeMenu(clip, 1, () => {}, { shown: false, toggle });
+    const item = items.find((i) => typeof i === "object" && "label" in i && i.label === "Show take lanes") as { run: () => void };
+    item.run();
+    expect(toggle).toHaveBeenCalled();
+    expect(takeMenu(clip, 1, () => {}).some((i) => typeof i === "object" && "label" in i && i.label.includes("take lanes"))).toBe(false);
+  });
 });

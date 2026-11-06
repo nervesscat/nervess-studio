@@ -11,6 +11,11 @@ take is logged next to the human's, and the human's taste is learnt from it: tas
 undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) \
 before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; \
 log_feedback records what they tell you they like or dislike. \
+Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; \
+set_clip_gain_envelope draws clip gain over time; trim_audio_clip trims to zero crossings and slips; \
+detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; \
+strip_silence removes the silence between phrases; \
+consolidate_clips and bounce_selection print audio to new files. \
 The human may leave you requests in the inbox tool: do them and mark each with inbox_done. \
 The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and \
 studio://guide/theory list the note text syntax and every scale, progression and drum genre.";

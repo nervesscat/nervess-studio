@@ -8,7 +8,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Glide, OnePole, Vco};
+use studio_dsp::{Glide, OnePole, Oversampler, Vco, BLEP_LATENCY};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.acid",
@@ -48,6 +48,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
 };
 
 /// Samples per control period.
+/// Room for the VCA delay ([`BLEP_LATENCY`] plus the 2x oversampler's latency).
+const VCA_DELAY_MAX: usize = 32;
 const CONTROL: usize = 8;
 const STACK: usize = 16;
 const OUT: f32 = 0.5;
@@ -117,6 +119,13 @@ pub struct Acid {
     sr: f32,
     vco: Vco,
     filter: AcidFilter,
+    /// The filter (its loop saturates) and the overdrive run 2x oversampled, so the harmonics
+    /// they add above Nyquist do not fold back.
+    os: Oversampler,
+    /// The VCA gain, delayed by the VCO's and the oversampler's latency so the envelope meets
+    /// the sound it was meant for.
+    vca_delay: [f32; VCA_DELAY_MAX],
+    vca_pos: usize,
     /// DC-blocking high-pass after the drive, as the 303's output coupling.
     dc: OnePole,
     glide: Glide,
@@ -164,6 +173,9 @@ impl Acid {
             sr: sample_rate,
             vco: Vco::default(),
             filter: AcidFilter::new(),
+            os: Oversampler::new(2),
+            vca_delay: [0.0; VCA_DELAY_MAX],
+            vca_pos: 0,
             dc: OnePole::new(25.0, sample_rate),
             glide: Glide::new(36.0),
             wheels: Wheels::new(control_rate),
@@ -211,6 +223,7 @@ impl Acid {
         }
         if !self.gate && self.amp < 1e-3 {
             self.filter.reset();
+            self.os.reset();
         }
         self.glide.jump(pitch as f32);
         self.fenv = 1.0;
@@ -332,8 +345,9 @@ impl Instrument for Acid {
                 + self.sweep * accent * SWEEP_OCT
                 + (pitch - 36.0) / 48.0;
             let res = (self.resonance * (0.92 + 0.06 * accent)).min(0.98);
-            self.filter
-                .set(self.cutoff * oct.clamp(-8.0, 8.0).exp2(), res, sr);
+            // At the oversampled rate, with the cutoff still capped as at the base rate.
+            let fc = (self.cutoff * oct.clamp(-8.0, 8.0).exp2()).min(sr * 0.45);
+            self.filter.set(fc, res, 2.0 * sr);
             let vel = 1.0 - self.vel_sens * (1.0 - self.velocity);
             let level = OUT * self.gain * vel * (1.0 + accent * 0.6) * makeup;
             if !self.gate && self.amp < 1e-5 {
@@ -356,9 +370,15 @@ impl Instrument for Acid {
                 }
                 let o = self.vco.next();
                 let w = if self.square { o.pulse } else { o.saw };
-                let y = self.filter.process(w * 0.5);
-                let d = soft_clip(y * drive);
-                let s = self.dc.highpass(d) * self.amp * level;
+                let filter = &mut self.filter;
+                let d = self
+                    .os
+                    .process(w * 0.5, |x| soft_clip(filter.process(x) * drive));
+                // The gain from `latency` samples ago, in time with `d`.
+                let latency = (BLEP_LATENCY + self.os.latency()).min(VCA_DELAY_MAX);
+                self.vca_delay[self.vca_pos] = self.amp;
+                self.vca_pos = (self.vca_pos + 1) % latency;
+                let s = self.dc.highpass(d) * self.vca_delay[self.vca_pos] * level;
                 left[i] += s;
                 right[i] += s;
             }

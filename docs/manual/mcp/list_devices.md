@@ -66,6 +66,14 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "role": "instrument"
   },
   {
+    "category": "External",
+    "description": "Plays a hardware synth over MIDI: notes, wheels, program and bank on a port and channel, with a delay to line it up. Makes no sound itself; record or monitor the synth through an audio input.",
+    "kind": "synth.external",
+    "name": "External Instrument",
+    "presets": 0,
+    "role": "instrument"
+  },
+  {
     "category": "Analog",
     "description": "Mono/Poly-style four-VCO synth: Mono (four VCOs stacked), Poly (each VCO a voice), Unison/Share; Sync and X-Mod effects with an envelope sweep, 24 dB filter. Fat leads, sync sweeps, x-mod bells, four-voice pads, arps.",
     "kind": "synth.monopoly",
@@ -108,14 +116,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   {
     "category": "Analog",
     "description": "ARP Odyssey-style duophonic synth: VCO-1 takes the low key and VCO-2 the high one, hard sync, ring mod, noise, sample & hold, high-pass into a choice of Rev 1/2/3 low-pass, ADSR and AR. Sync leads, duo lines, bells, S/H bubbles.",
-    "kind": "synth.odyssey",
-    "name": "Odyssey",
-    "presets": 14,
-    "role": "instrument"
-  },
-  {
-    "category": "Organ",
-    "description": "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker, with an optional pedal-bass split (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.",
-… (190 more lines)
+… (230 more lines)
 ```
 

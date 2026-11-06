@@ -16,6 +16,20 @@ pub enum Command {
     SetProjectName {
         name: String,
     },
+    /// Changes the song's credits and notes: each field given replaces that field (trimmed;
+    /// `tags` replaces the list, blanks and repeats dropped); fields left out stay.
+    SetProjectInfo {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artist: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        genre: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notes: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tags: Option<Vec<String>>,
+    },
     SetTempo {
         bpm: f64,
     },
@@ -135,6 +149,25 @@ pub enum Command {
     },
     SetMasterVolume {
         volume_db: f32,
+    },
+    /// A track's input trim in dB, before its effects (clamped to -24..+24).
+    SetTrackTrim {
+        track: Id,
+        trim_db: f32,
+    },
+    /// Flips (or restores) a track's input polarity, before its effects.
+    SetTrackPhase {
+        track: Id,
+        invert: bool,
+    },
+    /// A track's stereo width after its effects: 0 mono, 1 as is, up to 2 (clamped).
+    SetTrackWidth {
+        track: Id,
+        width: f32,
+    },
+    /// The mixer's pan law, for every pan knob.
+    SetPanLaw {
+        law: PanLaw,
     },
     /// Adds a send from a track to a return track, or updates the one there.
     SetSend {
@@ -344,6 +377,15 @@ pub enum Command {
         transform: NoteTransform,
     },
 
+    /// Sets a MIDI clip's curve for one controller (pitch bend, aftertouch, a CC), replacing the
+    /// lane it had; no points removes the lane. Points are in beats from the clip's start.
+    SetControllerLane {
+        clip: Id,
+        controller: Controller,
+        #[serde(default)]
+        points: Vec<ControlPoint>,
+    },
+
     // Audio clips
     /// Changes how an audio clip plays its sample; fields left out stay as they are.
     SetAudioClip {
@@ -549,6 +591,60 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     let mut out = Outcome::default();
     match cmd {
         SetProjectName { name } => p.name = name.clone(),
+        SetProjectInfo {
+            artist,
+            genre,
+            key,
+            notes,
+            tags,
+        } => {
+            let field = |v: &str, what: &str| -> Result<String, CommandError> {
+                let v = v.trim();
+                if v.chars().count() > ProjectInfo::MAX_FIELD {
+                    return Err(CommandError::Invalid(format!(
+                        "{what} is longer than {} characters",
+                        ProjectInfo::MAX_FIELD
+                    )));
+                }
+                Ok(v.to_string())
+            };
+            let mut info = p.info.clone();
+            if let Some(v) = artist {
+                info.artist = field(v, "artist")?;
+            }
+            if let Some(v) = genre {
+                info.genre = field(v, "genre")?;
+            }
+            if let Some(v) = key {
+                info.key = field(v, "key")?;
+            }
+            if let Some(v) = notes {
+                if v.len() > ProjectInfo::MAX_NOTES {
+                    return Err(CommandError::Invalid(format!(
+                        "notes are longer than {} KB",
+                        ProjectInfo::MAX_NOTES / 1024
+                    )));
+                }
+                info.notes = v.trim_end().to_string();
+            }
+            if let Some(list) = tags {
+                let mut kept: Vec<String> = Vec::new();
+                for t in list {
+                    let t = field(t, "a tag")?;
+                    if !t.is_empty() && !kept.iter().any(|k| k.eq_ignore_ascii_case(&t)) {
+                        kept.push(t);
+                    }
+                }
+                if kept.len() > ProjectInfo::MAX_TAGS {
+                    return Err(CommandError::Invalid(format!(
+                        "more than {} tags",
+                        ProjectInfo::MAX_TAGS
+                    )));
+                }
+                info.tags = kept;
+            }
+            p.info = info;
+        }
         SetTempo { bpm } => {
             if !(20.0..=999.0).contains(bpm) {
                 return Err(CommandError::Invalid(format!(
@@ -897,6 +993,16 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)
         }
+        SetTrackTrim { track, trim_db } => {
+            check_finite(*trim_db)?;
+            track_mut(p, *track)?.bus.trim_db = trim_db.clamp(-24.0, 24.0)
+        }
+        SetTrackPhase { track, invert } => track_mut(p, *track)?.bus.phase_invert = *invert,
+        SetTrackWidth { track, width } => {
+            check_finite(*width)?;
+            track_mut(p, *track)?.bus.width = width.clamp(0.0, 2.0)
+        }
+        SetPanLaw { law } => p.pan_law = *law,
         SetSend {
             track,
             target,
@@ -1079,6 +1185,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 takes: Vec::new(),
                 active_take: None,
                 link: None,
+                controllers: Vec::new(),
             });
             out.created.push(id);
         }
@@ -1114,6 +1221,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 takes: Vec::new(),
                 active_take: None,
                 link: None,
+                controllers: Vec::new(),
             });
             out.created.push(id);
         }
@@ -1156,6 +1264,15 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     *offset_seconds = (*offset_seconds + shift).max(0.0);
                 }
             }
+            c.controllers = if d > 0.0 {
+                crate::controllers::slice_lanes(&c.controllers, d, end - start)
+            } else {
+                let mut lanes = std::mem::take(&mut c.controllers);
+                for p in lanes.iter_mut().flat_map(|l| l.points.iter_mut()) {
+                    p.beat -= d;
+                }
+                lanes
+            };
             c.start = start;
             c.length = end - start;
         }
@@ -1250,12 +1367,22 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 }
             }
             notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let lane_parts: Vec<_> = parts
+                .iter()
+                .map(|c| (c.start - start, c.length, &c.controllers[..]))
+                .collect();
+            let controllers = if parts.iter().all(|c| c.controllers.is_empty()) {
+                Vec::new()
+            } else {
+                crate::controllers::join_lanes(&lane_parts)
+            };
             let keep = parts[0].id;
             p.clips
                 .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
             let c = clip_mut(p, keep)?;
             c.length = end - start;
             c.content = ClipContent::Midi { notes };
+            c.controllers = controllers;
             // The joined clip is a new whole: the first part's takes no longer fit it.
             c.takes.clear();
             c.active_take = None;
@@ -1471,6 +1598,32 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 .collect();
             out.created.extend(new.iter().map(|n| n.id));
             *midi_notes(p, *clip)? = new;
+        }
+
+        SetControllerLane {
+            clip,
+            controller,
+            points,
+        } => {
+            let points = crate::controllers::validate_points(*controller, points)
+                .map_err(CommandError::Invalid)?;
+            midi_notes(p, *clip)?;
+            let lanes = &mut clip_mut(p, *clip)?.controllers;
+            let at = lanes.iter().position(|l| l.controller == *controller);
+            match (at, points.is_empty()) {
+                (Some(i), true) => {
+                    lanes.remove(i);
+                }
+                (Some(i), false) => lanes[i].points = points,
+                (None, true) => {}
+                (None, false) => {
+                    lanes.push(ControllerLane {
+                        controller: *controller,
+                        points,
+                    });
+                    lanes.sort_by_key(|l| l.controller);
+                }
+            }
         }
 
         TransformNotes {
@@ -2013,11 +2166,13 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
             && to >= c.start + c.length - CUT_EPS
             && crate::links::same_content(&content, &c.content)
     });
+    let controllers = crate::controllers::slice_lanes(&c.controllers, cut, length);
     Clip {
         id,
         start: from,
         length,
         content,
+        controllers,
         // A cut commits the take that plays: the other takes are of the whole recording and
         // would not fit the part (and must not share ids between parts).
         takes: Vec::new(),

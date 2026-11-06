@@ -35,6 +35,9 @@ pub struct Ctx<'a> {
     /// The studio around the session (transport, the open file), when there is one. `None` in
     /// tests and offline tools: the transport tools then answer an error.
     pub host: Option<&'a mut dyn Host>,
+    /// Where the edits come from in the action log: the MCP, or the UI when the studio runs a
+    /// tool for the human (the audio clip actions).
+    pub source: studio_core::Source,
 }
 
 impl<'a> Ctx<'a> {
@@ -45,6 +48,7 @@ impl<'a> Ctx<'a> {
             actor,
             data_dir,
             host: None,
+            source: studio_core::Source::Mcp,
         }
     }
 }
@@ -89,6 +93,12 @@ pub trait Host {
     /// the UI opens a file.
     fn project_loaded(&mut self) {}
 
+    /// The live input's record settings (mode, quantize, punch, count-in, input monitoring,
+    /// latency compensation) after changing the fields of `patch` (an object; `{}` reads them).
+    fn record_settings(&mut self, _patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        Err("no live input here: this MCP server is not running inside the studio".into())
+    }
+
     /// The realtime engine's meters right now; reading them clears the master's clip flag.
     fn meters(&mut self) -> Result<LiveMeters, String> {
         Err("no live meters here: this MCP server is not running inside the studio".into())
@@ -97,6 +107,12 @@ pub trait Host {
     /// What the realtime engine's devices and tracks cost right now.
     fn cpu(&mut self) -> Result<LiveCpu, String> {
         Err("no live CPU meters here: this MCP server is not running inside the studio".into())
+    }
+
+    /// The audio output as `GET /api/audio` reports it: device, sample rate, DSP load, dropouts,
+    /// and whatever else the studio measures (latency, realtime scheduling).
+    fn audio_status(&mut self) -> Result<Value, String> {
+        Err("no audio output here: this MCP server is not running inside the studio".into())
     }
 
     /// Plays `pitches` on `track`'s instrument now, released after `seconds`. The tool has

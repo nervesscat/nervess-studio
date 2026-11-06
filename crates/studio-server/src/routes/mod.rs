@@ -1,6 +1,9 @@
 //! HTTP routes, one module per area. Each module exposes `router()`; add one line in [`app`].
 
+pub mod audio_tools;
 pub mod bounce;
+pub mod controllers;
+pub mod dawproject;
 pub mod demos;
 pub mod errors;
 pub mod files;
@@ -10,15 +13,18 @@ pub mod log;
 pub mod mcp;
 pub mod midi;
 pub mod peaks;
+pub mod plugins;
 pub mod presets;
 pub mod project;
 pub mod recovery;
 pub mod samples;
 pub mod semantic;
+pub mod start;
 pub mod status;
 pub mod taste;
 pub mod transport;
 pub mod ui;
+pub mod versions;
 pub mod ws;
 
 use crate::state::AppState;
@@ -36,9 +42,14 @@ pub fn app(state: AppState) -> Router {
         .merge(files::router())
         .merge(demos::router())
         .merge(recovery::router())
+        .merge(versions::router())
+        .merge(start::router())
         .merge(io::router())
+        .merge(controllers::router())
         .merge(midi::router())
+        .merge(dawproject::router())
         .merge(bounce::router())
+        .merge(audio_tools::router())
         .merge(samples::router())
         .merge(presets::router())
         .merge(peaks::router())
@@ -46,6 +57,7 @@ pub fn app(state: AppState) -> Router {
         .merge(semantic::router())
         .merge(status::router())
         .merge(inbox::router())
+        .merge(plugins::router())
         .merge(ws::router())
         .merge(mcp::router())
         .fallback(ui::serve)

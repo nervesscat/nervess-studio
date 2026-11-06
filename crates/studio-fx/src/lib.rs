@@ -4,6 +4,7 @@
 use studio_device::{DeviceInfo, Effect};
 
 pub mod amp;
+pub mod barberpole;
 pub mod beat_repeat;
 pub mod bitcrush;
 pub mod channel_strip;
@@ -71,6 +72,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(dimension::Dimension::new(sr))
     }),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
+    (&barberpole::INFO, |sr| {
+        Box::new(barberpole::BarberPole::new(sr))
+    }),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
     (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),

@@ -1,0 +1,1290 @@
+//! Multisampler: a zone-based sampler for sampled instrument libraries, loaded from SFZ.
+//!
+//! Every zone (an SFZ region) carries its own key and velocity range, root key and pitch
+//! tracking, tune, volume and pan, start offset and end, loop (continuous or while held, with
+//! a crossfade), trigger (attack, release, first or legato), round-robin position, random
+//! layer range, choke group (`group`/`off_by`), amp envelope (delay, attack, hold, decay,
+//! sustain, release), filter (low/high/band-pass or notch, cutoff, resonance, key and velocity
+//! tracking) with its own envelope, and amp, filter and pitch LFOs. See [`crate::sfz`] for the
+//! opcodes read.
+//!
+//! Zones come from the project's `Device::data`:
+//! - `sfz` = the path of an `.sfz` file (sample paths resolve against its folder);
+//! - `region.<name>` = one zone as inline SFZ opcodes, e.g.
+//!   `"sample=/kits/kick.wav key=36 loop_mode=one_shot"`; `sample` may be `factory:<name>`
+//!   or a generator (`*sine`, `*saw`, `*square`, `*triangle`, `*noise`, `*silence`).
+//!
+//! With no zones, the factory tone plays across the keyboard. Device params scale what every
+//! zone does: the amp envelope and filter used by zones that set none of their own, a
+//! brightness offset for every cutoff, the release-sample level, round-robin mode, tune, pitch
+//! bend range, mod-wheel vibrato, interpolation and a vintage sampler character.
+//!
+//! Samples are decoded when the data is set (off the audio thread) and shared between zones
+//! that use the same file; nothing on the audio thread allocates, locks or does I/O.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
+use studio_dsp::Svf;
+
+use crate::factory;
+use crate::retro::{self, Retro};
+use crate::sampler::{load_source, Interp, SampleBuf, Sampler};
+use crate::sfz::{self, FilterType, LoopMode, Region, Trigger};
+
+pub static INFO: DeviceInfo = DeviceInfo {
+    kind: "synth.multisampler",
+    name: "Multisampler",
+    role: DeviceRole::Instrument,
+    category: "Sampler",
+    description: "Zone-based sampler for multisampled libraries. Data `sfz` = an .sfz file \
+                  path; `region.<name>` = one zone as SFZ opcodes (\"sample=<path|factory:name|\
+                  *sine> lokey= hikey= pitch_keycenter= lovel= hivel= ...\"). Per zone: key/\
+                  velocity ranges, round robin (seq_length/seq_position), random layers \
+                  (lorand/hirand), loops with crossfade (loop_mode/loop_start/loop_end/\
+                  loop_crossfade), release samples (trigger=release, rt_decay), choke groups \
+                  (group/off_by), amp DAHDSR (ampeg_*), filter with envelope (fil_type, cutoff, \
+                  resonance, fileg_*), amp/filter/pitch LFOs. Device params set the envelope and \
+                  filter for zones without their own, brightness, release-sample level, \
+                  round-robin mode, tune, bend range, mod-wheel vibrato and retro character. \
+                  With no zones the factory tone plays.",
+    params: &[
+        ParamInfo::new("tune", "Tune", -24.0, 24.0, 0.0, Unit::Semitones).group("Pitch"),
+        ParamInfo::new("fine", "Fine", -100.0, 100.0, 0.0, Unit::Cents).group("Pitch"),
+        ParamInfo::new("bend", "Bend Range", 0.0, 24.0, 2.0, Unit::Semitones).group("Pitch"),
+        ParamInfo::new("vibrato", "Mod Vibrato", 0.0, 100.0, 30.0, Unit::Cents).group("Pitch"),
+        ParamInfo::new("attack", "Attack", 0.0, 10.0, 0.001, Unit::Seconds).group("Amp"),
+        ParamInfo::new("decay", "Decay", 0.0, 20.0, 0.0, Unit::Seconds).group("Amp"),
+        ParamInfo::new("sustain", "Sustain", 0.0, 1.0, 1.0, Unit::Normal).group("Amp"),
+        ParamInfo::new("release", "Release", 0.001, 20.0, 0.15, Unit::Seconds).group("Amp"),
+        ParamInfo::new("vel_sens", "Velocity", 0.0, 1.0, 1.0, Unit::Normal).group("Amp"),
+        ParamInfo::choice(
+            "filter",
+            "Filter",
+            &["Zones", "Low-pass", "Band-pass", "High-pass", "Off"],
+            0,
+        )
+        .group("Filter"),
+        ParamInfo::new("cutoff", "Cutoff", 20.0, 20_000.0, 20_000.0, Unit::Hz).group("Filter"),
+        ParamInfo::new("resonance", "Resonance", 0.0, 1.0, 0.0, Unit::Normal).group("Filter"),
+        ParamInfo::new("bright", "Brightness", -48.0, 48.0, 0.0, Unit::Semitones).group("Filter"),
+        ParamInfo::choice("round_robin", "Round Robin", &["Zones", "Random", "Off"], 0)
+            .group("Zones"),
+        ParamInfo::new("rel_level", "Release Samples", -48.0, 12.0, 0.0, Unit::Db).group("Zones"),
+        ParamInfo::choice("interp", "Interpolation", &["Cubic", "Linear", "Drop"], 0)
+            .group("Sample"),
+        ParamInfo::choice("retro", "Retro", retro::LABELS, 0).group("Character"),
+        ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
+    ],
+};
+
+const VOICES: usize = 64;
+/// Pitch, filter and LFOs are updated every this many samples.
+const CONTROL: usize = 16;
+/// Choke and voice-steal fade, in seconds.
+const FADE: f32 = 0.005;
+const CHUNK: usize = 1024;
+/// The shortest amp attack and release, so the fastest settings do not click (seconds).
+const MIN_ATTACK: f32 = 0.002;
+const MIN_RELEASE: f32 = 0.02;
+/// Time constant of the envelopes' declick smoother (seconds).
+const DECLICK: f32 = 0.0007;
+
+/// A zone, ready to play: its region and everything derived from it and its sample.
+struct Zone {
+    /// The data key it came from (`sfz` or `region.<name>`).
+    key: String,
+    region: Region,
+    buf: Arc<SampleBuf>,
+    root: f32,
+    gain: f32,
+    pan: (f32, f32),
+    loop_mode: LoopMode,
+    /// `[start, end)` in frames.
+    lp: Option<(f64, f64)>,
+    xfade: f64,
+    /// Exclusive end of playback, frames.
+    end: f64,
+    /// Resonance as the state-variable filter's 0..1.
+    res: f32,
+    /// How many note-ons matched it, for round robin.
+    seq_count: u32,
+}
+
+impl Zone {
+    fn new(key: &str, region: Region, buf: Arc<SampleBuf>) -> Self {
+        let len = buf.len() as f64;
+        let root = region.keycenter.or(buf.file_root).unwrap_or(60) as f32;
+        let has_loop =
+            buf.file_loop.is_some() || region.loop_start.is_some() || region.loop_end.is_some();
+        let loop_mode = region.loop_mode.unwrap_or(if has_loop {
+            LoopMode::Continuous
+        } else {
+            LoopMode::NoLoop
+        });
+        let (fs, fe) = buf.file_loop.unwrap_or((0, buf.len()));
+        let s = region.loop_start.map_or(fs, |s| s as usize) as f64;
+        let e = region.loop_end.map_or(fe, |e| e as usize + 1) as f64;
+        let e = e.min(len);
+        let lp = (e > s + 1.0).then_some((s, e));
+        let xfade = lp.map_or(0.0, |(s, e)| {
+            (region.loop_crossfade as f64 * buf.rate as f64)
+                .min(s)
+                .min(e - s)
+        });
+        let end = region.end.map_or(len, |e| (e as f64 + 1.0).min(len));
+        let p = region.pan / 100.0;
+        // Resonance in dB as the filter's Q (0 dB = Butterworth).
+        let q = std::f32::consts::FRAC_1_SQRT_2 * db_to_gain(region.resonance);
+        let res = ((2.0 - 1.0 / q) / 1.98).clamp(0.0, 0.98);
+        Self {
+            key: key.to_string(),
+            gain: db_to_gain(region.volume),
+            pan: ((1.0 - p).min(1.0), (1.0 + p).min(1.0)),
+            root,
+            loop_mode,
+            lp,
+            xfade,
+            end,
+            res,
+            seq_count: 0,
+            region,
+            buf,
+        }
+    }
+
+    fn matches(&self, note: u8, vel: u8) -> bool {
+        let r = &self.region;
+        (r.lokey..=r.hikey).contains(&note) && (r.lovel..=r.hivel).contains(&vel)
+    }
+}
+
+/// Delay-attack-hold-decay-sustain-release envelope: linear attack, exponential decay and
+/// release (to -80 dB in the given time).
+#[derive(Debug, Clone, Copy, Default)]
+struct Env {
+    stage: Stage,
+    value: f32,
+    counter: u32,
+    delay: u32,
+    attack_step: f32,
+    hold: u32,
+    decay_k: f32,
+    sustain: f32,
+    release_k: f32,
+    /// The output after the declick one-pole (`k` its coefficient), so stage corners and
+    /// retriggers ramp instead of stepping, like an analog VCA's slew.
+    out: f32,
+    k: f32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Stage {
+    #[default]
+    Idle,
+    Delay,
+    Attack,
+    Hold,
+    Decay,
+    Sustain,
+    Release,
+}
+
+fn coef(seconds: f32, sr: f32) -> f32 {
+    if seconds <= 0.0 {
+        0.0
+    } else {
+        (-9.21 / (seconds * sr)).exp()
+    }
+}
+
+impl Env {
+    /// `[delay, attack, hold, decay, sustain 0..1, release]`, seconds.
+    fn start(&mut self, t: [f32; 6], sr: f32) {
+        self.delay = (t[0].max(0.0) * sr) as u32;
+        // Floors keep the shortest settings from clicking: 2 ms attack, 20 ms release.
+        self.attack_step = 1.0 / (t[1].max(MIN_ATTACK) * sr).max(1.0);
+        self.hold = (t[2].max(0.0) * sr) as u32;
+        self.decay_k = coef(t[3], sr);
+        self.sustain = t[4].clamp(0.0, 1.0);
+        self.release_k = coef(t[5].max(MIN_RELEASE), sr);
+        self.value = 0.0;
+        self.k = 1.0 - (-1.0 / (DECLICK * sr)).exp();
+        self.counter = 0;
+        self.stage = if self.delay > 0 {
+            Stage::Delay
+        } else {
+            Stage::Attack
+        };
+    }
+
+    fn release(&mut self) {
+        if self.stage != Stage::Idle {
+            self.stage = Stage::Release;
+        }
+    }
+
+    fn active(&self) -> bool {
+        self.stage != Stage::Idle
+    }
+
+    #[inline]
+    fn next(&mut self) -> f32 {
+        match self.stage {
+            Stage::Idle => {}
+            Stage::Delay => {
+                self.counter += 1;
+                if self.counter >= self.delay {
+                    self.stage = Stage::Attack;
+                }
+            }
+            Stage::Attack => {
+                self.value += self.attack_step;
+                if self.value >= 1.0 {
+                    self.value = 1.0;
+                    self.counter = 0;
+                    self.stage = if self.hold > 0 {
+                        Stage::Hold
+                    } else {
+                        Stage::Decay
+                    };
+                }
+            }
+            Stage::Hold => {
+                self.counter += 1;
+                if self.counter >= self.hold {
+                    self.stage = Stage::Decay;
+                }
+            }
+            Stage::Decay => {
+                self.value = self.sustain + (self.value - self.sustain) * self.decay_k;
+                if (self.value - self.sustain).abs() < 1e-4 {
+                    self.value = self.sustain;
+                    self.stage = Stage::Sustain;
+                }
+            }
+            Stage::Sustain => self.value = self.sustain,
+            Stage::Release => {
+                self.value *= self.release_k;
+                if self.value < 1e-4 {
+                    self.value = 0.0;
+                    if self.out < 1e-4 {
+                        self.stage = Stage::Idle;
+                    }
+                }
+            }
+        }
+        self.out += (self.value - self.out) * self.k;
+        if self.stage == Stage::Idle {
+            self.out = 0.0;
+        }
+        self.out
+    }
+}
+
+#[derive(Clone)]
+struct Voice {
+    active: bool,
+    note: u8,
+    velocity: f32,
+    zone: usize,
+    age: u64,
+    /// The key was let go (or the zone is a release sample).
+    released: bool,
+    pos: f64,
+    inc: f64,
+    /// Frames of silence before the sample starts (`delay`).
+    wait: u32,
+    /// Extra level: release samples' `rt_decay` and the release-sample level.
+    level: f32,
+    /// Choke/steal fade: 1 while playing, falling to 0 once `fading`.
+    fade: f32,
+    fading: bool,
+    amp: Env,
+    fenv: Env,
+    svf: [Svf; 2],
+    /// Amp, filter and pitch LFO phases, 0..1.
+    lfo: [f32; 3],
+    tick: usize,
+    /// Control-rate values.
+    cut: f32,
+    lfo_gain: f32,
+}
+
+impl Voice {
+    fn new() -> Self {
+        Self {
+            active: false,
+            note: 0,
+            velocity: 0.0,
+            zone: 0,
+            age: 0,
+            released: false,
+            pos: 0.0,
+            inc: 1.0,
+            wait: 0,
+            level: 1.0,
+            fade: 1.0,
+            fading: false,
+            amp: Env::default(),
+            fenv: Env::default(),
+            svf: [Svf::default(), Svf::default()],
+            lfo: [0.0; 3],
+            tick: 0,
+            cut: 20_000.0,
+            lfo_gain: 1.0,
+        }
+    }
+}
+
+pub struct Multisampler {
+    sr: f32,
+    zones: Vec<Zone>,
+    /// The factory tone, played when there are no zones.
+    fallback: Vec<Zone>,
+    voices: Vec<Voice>,
+    clock: u64,
+    /// Frames rendered, for how long keys were held.
+    frames: u64,
+    rng: u32,
+    /// Per key: when it went down (in frames) and its velocity, for release samples.
+    key_down: [u64; 128],
+    key_vel: [f32; 128],
+    held: [bool; 128],
+    held_count: usize,
+
+    tune: f32,
+    fine: f32,
+    bend_range: f32,
+    bend: f32,
+    vibrato: f32,
+    mod_wheel: f32,
+    amp_env: [f32; 4],
+    vel_sens: f32,
+    filter: u8,
+    cutoff: f32,
+    resonance: f32,
+    bright: f32,
+    round_robin: u8,
+    rel_level: f32,
+    interp: Interp,
+    gain: f32,
+    retro: Retro,
+    scratch: [Vec<f32>; 2],
+}
+
+impl Multisampler {
+    pub fn new(sample_rate: f32) -> Self {
+        let fallback = factory::get("tone")
+            .map(|buf| {
+                vec![Zone::new(
+                    "",
+                    Region {
+                        sample: "factory:tone".into(),
+                        ..Region::default()
+                    },
+                    buf,
+                )]
+            })
+            .unwrap_or_default();
+        let mut s = Self {
+            sr: sample_rate,
+            zones: Vec::new(),
+            fallback,
+            voices: (0..VOICES).map(|_| Voice::new()).collect(),
+            clock: 0,
+            frames: 0,
+            rng: 0x2545_f491,
+            key_down: [0; 128],
+            key_vel: [0.0; 128],
+            held: [false; 128],
+            held_count: 0,
+            tune: 0.0,
+            fine: 0.0,
+            bend_range: 2.0,
+            bend: 0.0,
+            vibrato: 30.0,
+            mod_wheel: 0.0,
+            amp_env: [0.001, 0.0, 1.0, 0.15],
+            vel_sens: 1.0,
+            filter: 0,
+            cutoff: 20_000.0,
+            resonance: 0.0,
+            bright: 0.0,
+            round_robin: 0,
+            rel_level: 1.0,
+            interp: Interp::Cubic,
+            gain: db_to_gain(-6.0),
+            retro: Retro::new(sample_rate),
+            scratch: [vec![0.0; CHUNK], vec![0.0; CHUNK]],
+        };
+        for p in INFO.params {
+            s.set_param(p.id, p.default);
+        }
+        s
+    }
+
+    /// How many zones are loaded.
+    pub fn zone_count(&self) -> usize {
+        self.zones.len()
+    }
+
+    fn zones(&self) -> &[Zone] {
+        if self.zones.is_empty() {
+            &self.fallback
+        } else {
+            &self.zones
+        }
+    }
+
+    fn zones_mut(&mut self) -> &mut [Zone] {
+        if self.zones.is_empty() {
+            &mut self.fallback
+        } else {
+            &mut self.zones
+        }
+    }
+
+    fn random(&mut self) -> f32 {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng = x;
+        (x >> 8) as f32 / (1u32 << 24) as f32
+    }
+
+    fn kill_all(&mut self) {
+        for v in &mut self.voices {
+            v.active = false;
+        }
+    }
+
+    /// Fades out every voice whose zone is cut off by a new note in `group`.
+    fn choke(&mut self, group: i64) {
+        let zones = if self.zones.is_empty() {
+            &self.fallback
+        } else {
+            &self.zones
+        };
+        for v in self.voices.iter_mut().filter(|v| v.active) {
+            if zones[v.zone].region.off_by == Some(group) {
+                v.fading = true;
+            }
+        }
+    }
+
+    /// Round robin and random-layer selection for a zone that matched by key and velocity.
+    fn passes(&mut self, zi: usize, rand: f32, rr_rand: f32) -> bool {
+        let mode = self.round_robin;
+        let z = &mut self.zones_mut()[zi];
+        z.seq_count = z.seq_count.wrapping_add(1);
+        let r = &z.region;
+        let len = r.seq_length.max(1) as u32;
+        let pos = r.seq_position.max(1) as u32 - 1;
+        let seq_ok = len == 1
+            || match mode {
+                0 => (z.seq_count - 1) % len == pos,
+                1 => ((rr_rand * len as f32) as u32).min(len - 1) == pos,
+                _ => pos == 0,
+            };
+        let rand_ok = rand >= r.lorand && (rand < r.hirand || r.hirand >= 1.0);
+        seq_ok && rand_ok
+    }
+
+    fn free_voice(&mut self) -> usize {
+        if let Some(i) = self.voices.iter().position(|v| !v.active) {
+            return i;
+        }
+        // Steal the oldest released voice, else the oldest.
+        let oldest = |released: bool| {
+            self.voices
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.released == released)
+                .min_by_key(|(_, v)| v.age)
+                .map(|(i, _)| i)
+        };
+        oldest(true).or_else(|| oldest(false)).unwrap_or(0)
+    }
+
+    fn start_voice(&mut self, zi: usize, note: u8, velocity: f32, level: f32, released: bool) {
+        let vi = self.free_voice();
+        self.clock += 1;
+        let sr = self.sr;
+        let (amp_t, fil_t, offset, wait) = {
+            let z = &self.zones()[zi];
+            let r = &z.region;
+            let d = self.amp_env;
+            let amp_t = [
+                r.ampeg[0].unwrap_or(0.0),
+                r.ampeg[1].unwrap_or(d[0]),
+                r.ampeg[2].unwrap_or(0.0),
+                r.ampeg[3].unwrap_or(d[1]),
+                r.ampeg[4].map_or(d[2], |s| s / 100.0),
+                r.ampeg[5].unwrap_or(d[3]),
+            ];
+            let f = r.fileg;
+            let fil_t = [0.0, f[0], f[1], f[2], f[3] / 100.0, f[4]];
+            let offset = (r.offset as f64).min((z.end - 1.0).max(0.0));
+            (amp_t, fil_t, offset, (r.delay * sr) as u32)
+        };
+        let v = &mut self.voices[vi];
+        v.active = true;
+        v.note = note;
+        v.velocity = velocity;
+        v.zone = zi;
+        v.age = self.clock;
+        v.released = released;
+        v.pos = offset;
+        v.wait = wait;
+        v.level = level;
+        v.fade = 1.0;
+        v.fading = false;
+        v.amp.start(amp_t, sr);
+        v.fenv.start(fil_t, sr);
+        v.svf = [Svf::default(), Svf::default()];
+        v.lfo = [0.0; 3];
+        v.tick = 0;
+    }
+
+    /// Starts every zone `trigger`ing on this note: attack-type zones on note-on, release
+    /// zones on note-off.
+    fn trigger(&mut self, note: u8, velocity: f32, release: Option<f32>) {
+        let vel = ((velocity * 127.0).round() as u8).clamp(1, 127);
+        let rand = self.random();
+        let rr_rand = self.random();
+        let held_others = self.held_count > usize::from(self.held[note as usize]);
+        let count = self.zones().len();
+        // Chokes first, so this note's own zones are not cut by its group.
+        if release.is_none() {
+            for zi in 0..count {
+                let z = &self.zones()[zi];
+                if z.region.trigger != Trigger::Release && z.matches(note, vel) {
+                    let g = z.region.group;
+                    if self.voices.iter().any(|v| v.active) {
+                        self.choke(g);
+                    }
+                }
+            }
+        }
+        for zi in 0..count {
+            let z = &self.zones()[zi];
+            let wanted = match (z.region.trigger, release) {
+                (Trigger::Release, Some(_)) => true,
+                (Trigger::Release, None) | (_, Some(_)) => false,
+                (Trigger::Attack, None) => true,
+                (Trigger::First, None) => !held_others,
+                (Trigger::Legato, None) => held_others,
+            };
+            if !wanted || !z.matches(note, vel) || !self.passes(zi, rand, rr_rand) {
+                continue;
+            }
+            let level = match release {
+                Some(held_secs) => {
+                    let rt = self.zones()[zi].region.rt_decay;
+                    db_to_gain(-rt * held_secs) * self.rel_level
+                }
+                None => 1.0,
+            };
+            self.start_voice(zi, note, velocity, level, release.is_some());
+        }
+    }
+
+    /// Adds every voice into `left`/`right` (the same length).
+    fn render_voices(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        let sr = self.sr;
+        let interp = if self.retro.mode() == retro::Mode::Off {
+            self.interp
+        } else {
+            Interp::Drop
+        };
+        let fade_step = 1.0 / (FADE * sr);
+        let lfo_step = CONTROL as f32 / sr;
+        let bend = self.bend * self.bend_range;
+        let tune = self.tune + self.fine / 100.0 + bend;
+        let vib_cents = self.vibrato * self.mod_wheel;
+        let bright = 2f32.powf(self.bright / 12.0);
+        let (forced, dev_cut, dev_res) = (self.filter, self.cutoff, self.resonance);
+        let gain = self.gain;
+        let vel_sens = self.vel_sens;
+        let zones = if self.zones.is_empty() {
+            &self.fallback
+        } else {
+            &self.zones
+        };
+        for v in self.voices.iter_mut().filter(|v| v.active) {
+            let z = &zones[v.zone];
+            let r = &z.region;
+            let (buf_l, buf_r) = (&z.buf.left[..], &z.buf.right[..]);
+            let stereo = !buf_r.is_empty();
+            let ratio = z.buf.rate as f64 / sr as f64;
+            let ftype = match forced {
+                0 => r.fil_type.or(r.cutoff.map(|_| FilterType::LowPass)),
+                1 => Some(FilterType::LowPass),
+                2 => Some(FilterType::BandPass),
+                3 => Some(FilterType::HighPass),
+                _ => None,
+            };
+            let (base_cut, res) = match (forced, r.cutoff) {
+                (0, Some(c)) => (c, z.res),
+                _ => (dev_cut, dev_res),
+            };
+            let vt = r.amp_veltrack / 100.0 * vel_sens;
+            let vel_curve = v.velocity * v.velocity;
+            let vel_gain = if vt >= 0.0 {
+                1.0 - vt + vt * vel_curve
+            } else {
+                1.0 + vt * vel_curve
+            };
+            let base = gain * z.gain * vel_gain * v.level;
+            let (pl, pr) = z.pan;
+            let key_cents = r.fil_keytrack * (v.note as f32 - r.fil_keycenter as f32)
+                + r.fil_veltrack * v.velocity;
+            for j in 0..n {
+                if v.wait > 0 {
+                    v.wait -= 1;
+                    continue;
+                }
+                if v.tick == 0 {
+                    let tri = |p: f32| (p * std::f32::consts::TAU).sin();
+                    let plfo = tri(v.lfo[2]) * r.pitchlfo.1 + tri(v.lfo[2]) * vib_cents;
+                    let semis = (v.note as f32 - z.root) * r.keytrack / 100.0
+                        + r.tune
+                        + tune
+                        + plfo / 100.0;
+                    v.inc = ratio * 2f64.powf(semis as f64 / 12.0);
+                    let fenv = v.fenv.value;
+                    let cents = key_cents + r.fileg_depth * fenv + tri(v.lfo[1]) * r.fillfo.1;
+                    v.cut = base_cut * bright * 2f32.powf(cents / 1200.0);
+                    if ftype.is_some() {
+                        v.svf[0].set(v.cut, res, sr);
+                        v.svf[1].set(v.cut, res, sr);
+                    }
+                    v.lfo_gain = if r.amplfo.1 != 0.0 {
+                        db_to_gain(tri(v.lfo[0]) * r.amplfo.1)
+                    } else {
+                        1.0
+                    };
+                    v.lfo[0] = (v.lfo[0] + r.amplfo.0 * lfo_step).fract();
+                    v.lfo[1] = (v.lfo[1] + r.fillfo.0 * lfo_step).fract();
+                    let pf = if r.pitchlfo.0 > 0.0 {
+                        r.pitchlfo.0
+                    } else {
+                        5.5
+                    };
+                    v.lfo[2] = (v.lfo[2] + pf * lfo_step).fract();
+                }
+                v.tick = (v.tick + 1) % CONTROL;
+                v.fenv.next();
+
+                let mut l = Sampler::read(buf_l, v.pos, false, interp);
+                let mut rr = if stereo {
+                    Sampler::read(buf_r, v.pos, false, interp)
+                } else {
+                    l
+                };
+                let looping = z.lp.is_some()
+                    && match z.loop_mode {
+                        LoopMode::Continuous => true,
+                        LoopMode::Sustain => !v.released,
+                        _ => false,
+                    };
+                if looping && z.xfade > 0.0 {
+                    if let Some((s, e)) = z.lp {
+                        let from = e - z.xfade;
+                        if v.pos >= from {
+                            let t = ((v.pos - from) / z.xfade) as f32;
+                            let back = v.pos - (e - s);
+                            let bl = Sampler::read(buf_l, back, false, interp);
+                            let br = if stereo {
+                                Sampler::read(buf_r, back, false, interp)
+                            } else {
+                                bl
+                            };
+                            l = l * (1.0 - t) + bl * t;
+                            rr = rr * (1.0 - t) + br * t;
+                        }
+                    }
+                }
+                if let Some(ft) = ftype {
+                    let (a, b) = (v.svf[0].process(l), v.svf[1].process(rr));
+                    (l, rr) = match ft {
+                        FilterType::LowPass => (a.low, b.low),
+                        FilterType::BandPass => (a.band, b.band),
+                        FilterType::HighPass => (a.high, b.high),
+                        FilterType::Notch => (a.low + a.high, b.low + b.high),
+                    };
+                }
+                if v.fading {
+                    v.fade -= fade_step;
+                }
+                let amp = v.amp.next() * base * v.lfo_gain * v.fade.max(0.0);
+                left[j] += l * amp * pl;
+                right[j] += rr * amp * pr;
+
+                v.pos += v.inc;
+                if looping {
+                    if let Some((s, e)) = z.lp {
+                        if v.pos >= e {
+                            v.pos = s + (v.pos - e) % (e - s);
+                        }
+                    }
+                }
+                if v.pos >= z.end || !v.amp.active() || v.fade <= 0.0 {
+                    v.active = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Loads zones for a data key, decoding each distinct sample once (reusing ones already
+    /// loaded).
+    fn load(&mut self, key: &str, regions: Vec<Region>) -> Result<(), String> {
+        let mut pool: HashMap<String, Arc<SampleBuf>> = self
+            .zones
+            .iter()
+            .map(|z| (z.region.sample.clone(), Arc::clone(&z.buf)))
+            .collect();
+        let mut errors = Vec::new();
+        for r in regions {
+            let buf = match pool.get(&r.sample) {
+                Some(b) => Arc::clone(b),
+                None => match load_sample(&r.sample) {
+                    Ok(b) => {
+                        pool.insert(r.sample.clone(), Arc::clone(&b));
+                        b
+                    }
+                    Err(e) => {
+                        errors.push(format!("{}: {e}", r.sample));
+                        continue;
+                    }
+                },
+            };
+            self.zones.push(Zone::new(key, r, buf));
+        }
+        match errors.len() {
+            0 => Ok(()),
+            n => Err(format!("{n} sample(s) not loaded, first: {}", errors[0])),
+        }
+    }
+}
+
+/// A sample path, `factory:<name>`, or an SFZ generator (`*sine`, `*saw`, `*square`,
+/// `*triangle`, `*noise`, `*silence`), as a looping single cycle (or a second of noise) at C4.
+pub fn load_sample(value: &str) -> Result<Arc<SampleBuf>, String> {
+    let Some(gen) = value.strip_prefix('*') else {
+        return load_source(value);
+    };
+    const CYCLE: usize = 1024;
+    let f = |shape: fn(f32) -> f32| -> Vec<f32> {
+        (0..CYCLE).map(|i| shape(i as f32 / CYCLE as f32)).collect()
+    };
+    let left = match gen {
+        "sine" => f(|t| (t * std::f32::consts::TAU).sin()),
+        "saw" => f(|t| 1.0 - 2.0 * t),
+        "square" => f(|t| if t < 0.5 { 1.0 } else { -1.0 }),
+        "triangle" => f(|t| 1.0 - 4.0 * (t - 0.5).abs()),
+        "silence" => vec![0.0; CYCLE],
+        "noise" => {
+            let mut x = 0x1234_5678u32;
+            (0..48_000)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 17;
+                    x ^= x << 5;
+                    (x as f32 / u32::MAX as f32) * 2.0 - 1.0
+                })
+                .collect()
+        }
+        other => return Err(format!("no generator *{other}")),
+    };
+    let len = left.len();
+    let rate = if gen == "noise" {
+        48_000.0
+    } else {
+        CYCLE as f32 * studio_device::midi_to_hz(60.0)
+    };
+    Ok(Arc::new(SampleBuf {
+        left,
+        right: Vec::new(),
+        rate,
+        file_loop: Some((0, len)),
+        file_root: Some(60),
+    }))
+}
+
+impl Instrument for Multisampler {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "tune" => self.tune = value.clamp(-48.0, 48.0),
+            "fine" => self.fine = value.clamp(-100.0, 100.0),
+            "bend" => self.bend_range = value.clamp(0.0, 48.0),
+            "vibrato" => self.vibrato = value.clamp(0.0, 1200.0),
+            "attack" => self.amp_env[0] = value.max(0.0),
+            "decay" => self.amp_env[1] = value.max(0.0),
+            "sustain" => self.amp_env[2] = value.clamp(0.0, 1.0),
+            "release" => self.amp_env[3] = value.max(0.001),
+            "vel_sens" => self.vel_sens = value.clamp(0.0, 1.0),
+            "filter" => self.filter = value.round().clamp(0.0, 4.0) as u8,
+            "cutoff" => self.cutoff = value.clamp(20.0, 20_000.0),
+            "resonance" => self.resonance = value.clamp(0.0, 1.0),
+            "bright" => self.bright = value.clamp(-48.0, 48.0),
+            "round_robin" => self.round_robin = value.round().clamp(0.0, 2.0) as u8,
+            "rel_level" => self.rel_level = db_to_gain(value),
+            "interp" => {
+                self.interp = match value.round() as i32 {
+                    1 => Interp::Linear,
+                    2 => Interp::Drop,
+                    _ => Interp::Cubic,
+                }
+            }
+            "retro" => {
+                let mode = retro::Mode::from_param(value);
+                if mode != self.retro.mode() {
+                    self.retro.set_mode(mode);
+                    self.retro.reset();
+                }
+            }
+            "gain" => self.gain = db_to_gain(value),
+            _ => {}
+        }
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        let pitch = pitch.min(127);
+        if velocity <= 0.0 {
+            self.note_off(pitch);
+            return;
+        }
+        let velocity = velocity.clamp(0.0, 1.0);
+        self.trigger(pitch, velocity, None);
+        let k = pitch as usize;
+        if !self.held[k] {
+            self.held[k] = true;
+            self.held_count += 1;
+        }
+        self.key_down[k] = self.frames;
+        self.key_vel[k] = velocity;
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        let pitch = pitch.min(127);
+        let k = pitch as usize;
+        if !self.held[k] {
+            return;
+        }
+        self.held[k] = false;
+        self.held_count -= 1;
+        let zones = if self.zones.is_empty() {
+            &self.fallback
+        } else {
+            &self.zones
+        };
+        for v in self.voices.iter_mut() {
+            if v.active && v.note == pitch && !v.released {
+                v.released = true;
+                if zones[v.zone].loop_mode != LoopMode::OneShot {
+                    v.amp.release();
+                    v.fenv.release();
+                }
+            }
+        }
+        let held_secs = (self.frames - self.key_down[k]) as f32 / self.sr;
+        let vel = self.key_vel[k];
+        self.trigger(pitch, vel, Some(held_secs));
+    }
+
+    fn all_notes_off(&mut self) {
+        self.kill_all();
+        self.held = [false; 128];
+        self.held_count = 0;
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        self.frames += n as u64;
+        if self.retro.mode() == retro::Mode::Off {
+            self.render_voices(&mut left[..n], &mut right[..n]);
+            return;
+        }
+        let [mut sl, mut sr] = std::mem::take(&mut self.scratch);
+        for start in (0..n).step_by(CHUNK) {
+            let m = (n - start).min(CHUNK);
+            let (a, b) = (&mut sl[..m], &mut sr[..m]);
+            a.fill(0.0);
+            b.fill(0.0);
+            self.render_voices(a, b);
+            self.retro.process(a, b);
+            for j in 0..m {
+                left[start + j] += a[j];
+                right[start + j] += b[j];
+            }
+        }
+        self.scratch = [sl, sr];
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+
+    fn pitch_bend(&mut self, bend: f32) {
+        self.bend = bend.clamp(-1.0, 1.0);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.mod_wheel = amount.clamp(0.0, 1.0);
+    }
+
+    fn set_data(&mut self, key: &str, value: &str) {
+        if key != "sfz" && !key.starts_with("region.") {
+            return;
+        }
+        self.kill_all();
+        self.zones.retain(|z| z.key != key);
+        let value = value.trim();
+        if value.is_empty() {
+            return;
+        }
+        let regions = if key == "sfz" {
+            sfz::load(Path::new(value)).map(|p| p.regions)
+        } else {
+            let dir = std::env::current_dir().unwrap_or_default();
+            sfz::parse_region(value, &dir).map(|r| vec![r])
+        };
+        let loaded = regions.and_then(|r| self.load(key, r));
+        if let Err(e) = loaded {
+            eprintln!("synth.multisampler: {key}: {e}");
+        }
+    }
+}
+
+static PRESETS: &[Preset] = &[
+    Preset {
+        name: "Init",
+        tags: &["init", "clean"],
+        params: &[],
+    },
+    Preset {
+        name: "Soft Keys",
+        tags: &["keys", "soft", "warm", "mellow"],
+        params: &[
+            ("filter", 1.0),
+            ("cutoff", 3_000.0),
+            ("vel_sens", 0.8),
+            ("release", 0.6),
+        ],
+    },
+    Preset {
+        name: "Pad Swell",
+        tags: &["pad", "slow", "ambient", "swell"],
+        params: &[("attack", 0.8), ("release", 2.5), ("bright", -12.0)],
+    },
+    Preset {
+        name: "Dry Staccato",
+        tags: &["short", "staccato", "tight", "percussive"],
+        params: &[
+            ("decay", 0.3),
+            ("sustain", 0.0),
+            ("release", 0.05),
+            ("rel_level", -12.0),
+        ],
+    },
+    Preset {
+        name: "Bright Keys",
+        tags: &["keys", "bright", "open", "present"],
+        params: &[("bright", 12.0), ("vel_sens", 0.6), ("release", 0.4)],
+    },
+    Preset {
+        name: "Long Release",
+        tags: &["sustain", "long", "release", "ambient"],
+        params: &[("release", 3.0), ("vel_sens", 0.7)],
+    },
+    Preset {
+        name: "Muted Felt",
+        tags: &["muted", "felt", "dark", "soft", "intimate"],
+        params: &[
+            ("filter", 1.0),
+            ("cutoff", 900.0),
+            ("resonance", 0.1),
+            ("vel_sens", 0.5),
+            ("gain", -4.0),
+        ],
+    },
+    Preset {
+        name: "MPC Grit",
+        tags: &["lofi", "retro", "mpc60", "gritty", "hip-hop"],
+        params: &[("retro", 2.0), ("decay", 1.5), ("sustain", 0.6)],
+    },
+    Preset {
+        name: "Dusty 12-bit",
+        tags: &["lofi", "retro", "crunchy", "sp-1200", "dusty"],
+        params: &[("retro", 1.0), ("bright", -6.0), ("gain", -8.0)],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: f32 = 48_000.0;
+
+    fn render(s: &mut Multisampler, frames: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+        for (a, b) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+            s.render(a, b);
+        }
+        (l, r)
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
+    }
+
+    fn crossings(x: &[f32]) -> usize {
+        x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
+    }
+
+    fn with(regions: &[(&str, &str)]) -> Multisampler {
+        let mut s = Multisampler::new(SR);
+        for (k, v) in regions {
+            s.set_data(&format!("region.{k}"), v);
+        }
+        s
+    }
+
+    #[test]
+    fn plays_the_factory_tone_with_no_zones() {
+        let mut s = Multisampler::new(SR);
+        s.note_on(60, 0.8);
+        let (l, r) = render(&mut s, 9_600);
+        assert!(rms(&l) > 0.01 && rms(&r) > 0.01);
+        assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn pitch_follows_the_key_centre() {
+        let mut s = with(&[("a", "sample=*sine pitch_keycenter=60")]);
+        s.note_on(60, 1.0);
+        let (l, _) = render(&mut s, 48_000);
+        let c = crossings(&l[4_800..]) as f32 / 0.9;
+        assert!((c - 261.6).abs() < 3.0, "{c} Hz");
+        s.all_notes_off();
+        s.note_on(72, 1.0);
+        let (l, _) = render(&mut s, 48_000);
+        let c = crossings(&l[4_800..]) as f32 / 0.9;
+        assert!((c - 523.3).abs() < 5.0, "{c} Hz");
+    }
+
+    #[test]
+    fn key_and_velocity_zones() {
+        let mut s = with(&[
+            ("soft", "sample=*sine lokey=48 hikey=72 hivel=64 volume=-30"),
+            ("hard", "sample=*sine lokey=48 hikey=72 lovel=65"),
+        ]);
+        s.note_on(60, 0.3);
+        let soft = rms(&render(&mut s, 4_800).0);
+        s.all_notes_off();
+        s.note_on(60, 1.0);
+        let hard = rms(&render(&mut s, 4_800).0);
+        assert!(hard > soft * 5.0, "{hard} vs {soft}");
+        s.all_notes_off();
+        s.note_on(30, 1.0);
+        assert_eq!(rms(&render(&mut s, 4_800).0), 0.0, "outside every zone");
+    }
+
+    #[test]
+    fn round_robin_takes_turns() {
+        let mut s = with(&[
+            ("a", "sample=*sine seq_length=3 seq_position=1"),
+            ("b", "sample=*sine seq_length=3 seq_position=2"),
+            ("c", "sample=*sine seq_length=3 seq_position=3"),
+        ]);
+        let mut order = Vec::new();
+        for _ in 0..6 {
+            s.all_notes_off();
+            s.note_on(60, 1.0);
+            let v = s.voices.iter().find(|v| v.active).unwrap();
+            order.push(s.zones[v.zone].key.clone());
+            assert_eq!(s.voices.iter().filter(|v| v.active).count(), 1);
+        }
+        let keys: Vec<&str> = order.iter().map(|k| &k["region.".len()..]).collect();
+        assert_eq!(keys, ["a", "b", "c", "a", "b", "c"]);
+    }
+
+    #[test]
+    fn release_samples_play_on_note_off_and_decay_with_hold_time() {
+        let mut s = with(&[
+            ("body", "sample=*sine ampeg_release=0.01"),
+            (
+                "rel",
+                "sample=*noise trigger=release rt_decay=20 loop_mode=no_loop end=4799 pitch_keytrack=0",
+            ),
+        ]);
+        s.note_on(60, 1.0);
+        assert_eq!(s.voices.iter().filter(|v| v.active).count(), 1);
+        render(&mut s, 4_800);
+        s.note_off(60);
+        let rel = s.voices.iter().find(|v| v.active && v.zone == 1).unwrap();
+        let short_level = rel.level;
+        let (l, _) = render(&mut s, 4_800);
+        assert!(rms(&l[1_000..]) > 0.01, "the release sample sounds");
+        s.note_on(60, 1.0);
+        render(&mut s, 48_000);
+        s.note_off(60);
+        let rel = s
+            .voices
+            .iter()
+            .filter(|v| v.active && v.zone == 1)
+            .last()
+            .unwrap();
+        assert!(rel.level < short_level * 0.2, "held 1 s: 20 dB quieter");
+    }
+
+    #[test]
+    fn sustain_loops_hold_while_the_key_is_down() {
+        // A 0.1 s burst of noise looping its middle while held.
+        let mut s = with(&[(
+            "a",
+            "sample=*noise pitch_keytrack=0 end=4799 loop_mode=loop_sustain loop_start=1000 loop_end=3000 \
+             loop_crossfade=0.005 ampeg_release=5",
+        )]);
+        s.note_on(60, 1.0);
+        let (l, _) = render(&mut s, 24_000);
+        assert!(rms(&l[19_200..]) > 0.05, "still sounding after 0.4 s");
+        s.note_off(60);
+        render(&mut s, 9_600);
+        assert!(
+            s.voices.iter().all(|v| !v.active),
+            "plays out to the end, then stops"
+        );
+    }
+
+    #[test]
+    fn one_shots_ignore_note_off_and_end_with_the_sample() {
+        let mut s = with(&[(
+            "a",
+            "sample=*noise end=9599 loop_mode=one_shot pitch_keytrack=0",
+        )]);
+        s.note_on(36, 1.0);
+        s.note_off(36);
+        let (l, _) = render(&mut s, 12_000);
+        assert!(rms(&l[4_000..9_000]) > 0.05);
+        assert_eq!(rms(&l[9_700..]), 0.0);
+    }
+
+    #[test]
+    fn off_by_chokes_a_group() {
+        let mut s = with(&[
+            ("open", "sample=*noise key=46 group=1 off_by=2"),
+            ("closed", "sample=*noise key=42 group=2"),
+        ]);
+        s.note_on(46, 1.0);
+        render(&mut s, 2_400);
+        s.note_on(42, 1.0);
+        render(&mut s, 2_400);
+        let open: Vec<_> = s
+            .voices
+            .iter()
+            .filter(|v| v.active && v.note == 46)
+            .collect();
+        assert!(open.is_empty(), "the open hat was cut");
+        assert!(s.voices.iter().any(|v| v.active && v.note == 42));
+    }
+
+    #[test]
+    fn first_and_legato_triggers() {
+        let mut s = with(&[
+            ("first", "sample=*sine trigger=first"),
+            ("legato", "sample=*saw trigger=legato"),
+        ]);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        let zones: Vec<usize> = s
+            .voices
+            .iter()
+            .filter(|v| v.active)
+            .map(|v| v.zone)
+            .collect();
+        assert_eq!(zones.len(), 2);
+        assert!(zones.contains(&0) && zones.contains(&1));
+        let first = s.voices.iter().find(|v| v.active && v.zone == 0).unwrap();
+        assert_eq!(first.note, 60);
+    }
+
+    #[test]
+    fn zone_filters_darken() {
+        let mut open = with(&[("a", "sample=*saw")]);
+        let mut dark = with(&[("a", "sample=*saw fil_type=lpf_2p cutoff=300")]);
+        let hf = |s: &mut Multisampler| {
+            s.note_on(60, 1.0);
+            let (l, _) = render(s, 9_600);
+            let d: Vec<f32> = l.windows(2).map(|w| w[1] - w[0]).collect();
+            rms(&d[2_400..]) / rms(&l[2_400..])
+        };
+        assert!(hf(&mut dark) < hf(&mut open) * 0.5);
+    }
+
+    #[test]
+    fn loads_an_sfz_file_with_wavs() {
+        let dir = std::env::temp_dir().join(format!("msamp-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("smp")).unwrap();
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 44_100,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(dir.join("smp/a3.wav"), spec).unwrap();
+        for i in 0..44_100 {
+            let x = (i as f32 * 220.0 / 44_100.0 * std::f32::consts::TAU).sin();
+            w.write_sample((x * 20_000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        std::fs::write(
+            dir.join("inst.sfz"),
+            "<control> default_path=smp/\n<group> ampeg_release=0.2\n\
+             <region> sample=a3.wav lokey=40 hikey=60 pitch_keycenter=a3\n\
+             <region> sample=a3.wav lokey=61 hikey=80 pitch_keycenter=a3 transpose=12\n\
+             <region> sample=missing.wav key=100\n",
+        )
+        .unwrap();
+        let mut s = Multisampler::new(SR);
+        s.set_data("sfz", dir.join("inst.sfz").to_str().unwrap());
+        assert_eq!(s.zone_count(), 2, "the missing sample is skipped");
+        assert!(Arc::ptr_eq(&s.zones[0].buf, &s.zones[1].buf), "shared");
+        s.note_on(57, 1.0);
+        let (l, _) = render(&mut s, 24_000);
+        let c = crossings(&l[2_400..]) as f32 / 0.45;
+        assert!((c - 220.0).abs() < 4.0, "{c} Hz");
+        s.set_data("sfz", "");
+        assert_eq!(s.zone_count(), 0);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn stays_finite_under_load_and_with_retro() {
+        let mut s = with(&[(
+            "a",
+            "sample=*saw fil_type=lpf_2p cutoff=2000 resonance=20 fileg_depth=4800 \
+             fileg_decay=0.2 amplfo_freq=6 amplfo_depth=3 pitchlfo_freq=5 pitchlfo_depth=50",
+        )]);
+        s.set_param("retro", 1.0);
+        s.mod_wheel(1.0);
+        s.pitch_bend(1.0);
+        for n in 0..80 {
+            s.note_on(20 + n, 1.0);
+        }
+        let (l, r) = render(&mut s, 9_600);
+        assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() < 64.0));
+        assert!(rms(&l) > 0.01);
+    }
+}

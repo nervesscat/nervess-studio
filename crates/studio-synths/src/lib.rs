@@ -28,6 +28,7 @@ pub mod matrix;
 pub mod memorymoog;
 pub mod mono;
 pub mod monopoly;
+pub mod multisampler;
 pub mod obx;
 pub mod odyssey;
 pub mod organ;
@@ -38,6 +39,7 @@ pub mod prophet;
 pub mod retro;
 pub mod sampler;
 pub mod sem;
+pub mod sfz;
 pub mod sh101;
 pub mod sid;
 pub mod slicer;
@@ -95,6 +97,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&additive::INFO, |sr| Box::new(additive::Additive::new(sr))),
     (&cz::INFO, |sr| Box::new(cz::Cz::new(sr))),
     (&slicer::INFO, |sr| Box::new(slicer::Slicer::new(sr))),
+    (&multisampler::INFO, |sr| {
+        Box::new(multisampler::Multisampler::new(sr))
+    }),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.sampler` · category Sampler
 
-WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. Overlaps: zones that cover the same key and velocity layer, take turns (round robin) or alternate at random.
+WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] [tune=st] [gain=dB] [pan=-1..1] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. Overlaps: zones that cover the same key and velocity layer, take turns (round robin) or alternate at random. Pitch Env: a decaying pitch offset per note (drum drops, zaps); Vel > Start: soft notes start later in the sample, skipping the attack.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (34)
+## Parameters (37)
 
 ### Sample
 
@@ -31,6 +31,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `reverse` | Reverse | off / on | off | on/off |
 | `one_shot` | One Shot | off / on | off | on/off |
 | `builtin` | Built-in | 0 Tone · 1 Piano · 2 Strings · 3 Organ · 4 Pad · 5 Vox · 6 Bell · 7 Pluck · 8 Sub · 9 Brass | Tone | choice |
+| `vel_start` | Vel > Start | 0–100 % | 0 % | % (0..1) |
 
 ### Loop
 
@@ -95,7 +96,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `layers` | Overlaps | 0 Layer · 1 Round robin · 2 Random | Layer | choice |
 
-## Presets (25)
+### Pitch Env
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `pitch_env` | Pitch Env | -48 – 48 | 0 | semitones |
+| `pitch_decay` | Pitch Decay | 0.001 – 5 | 0.1 | s |
+
+## Presets (26)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -125,4 +133,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Brass Section | brass, stab, horns, factory, bright | builtin Brass, loop_mode From file, attack 0.04 s, release 0.25 s, filter Low-pass, cutoff 900 Hz, env_amt 30 semitones, f_attack 0.05 s, f_decay 0.4 s, f_sustain 50 %, vel_cutoff 50 % |
 | SP-1200 Keys | retro, sp-1200, lofi, hip-hop, keys, gritty | builtin Piano, retro SP-1200, decay 3 s, sustain 0 %, release 0.3 s, vel_sens 60 % |
 | MPC60 Strings | retro, mpc60, strings, boom-bap, warm | builtin Strings, retro MPC60, loop_mode From file, attack 0.2 s, release 0.8 s, filter Low-pass, cutoff 6000 Hz |
+| Zap Drop | fx, zap, laser, pitch, drop | builtin Sub, loop_mode From file, pitch_env 36 semitones, pitch_decay 0.06 s, decay 0.3 s, sustain 0 %, release 0.05 s |
 | 8-bit Choir | retro, 8-bit, choir, 80s, lofi | builtin Vox, retro 8-bit, loop_mode From file, attack 0.15 s, release 0.8 s |

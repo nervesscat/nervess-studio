@@ -438,3 +438,46 @@ async fn malformed_requests_answer_json_errors() {
     let (s, e, _) = raw("POST", "/api/files/save", "").await;
     assert_eq!(s, StatusCode::CONFLICT, "{e}");
 }
+
+#[tokio::test]
+async fn inbox_posts_lists_and_shows_replies() {
+    let (app, dir) = studio("inbox");
+    let (s, r) = call(
+        &app,
+        "POST",
+        "/api/inbox",
+        Some(json!({ "text": "make the bass darker" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r["id"], 1);
+    let (s, _) = call(&app, "POST", "/api/inbox", Some(json!({ "text": " " }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let bad_track = json!({ "text": "louder", "track": 42 });
+    let (s, _) = call(&app, "POST", "/api/inbox", Some(bad_track)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // An agent answers over MCP.
+    let mcp = |id: u64, name: &str, args: Value| {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": { "name": name, "arguments": args } })
+    };
+    let (_, open) = call(&app, "POST", "/mcp", Some(mcp(1, "inbox", json!({})))).await;
+    assert_eq!(
+        open["result"]["structuredContent"][0]["text"],
+        "make the bass darker"
+    );
+    let done = mcp(2, "inbox_done", json!({ "id": 1, "reply": "Cutoff down." }));
+    let (_, d) = call(&app, "POST", "/mcp", Some(done)).await;
+    assert_eq!(
+        d["result"]["structuredContent"]["handled"]["by"], "mcp",
+        "{d}"
+    );
+
+    let (_, list) = call(&app, "GET", "/api/inbox", None).await;
+    assert_eq!(list[0]["handled"]["reply"], "Cutoff down.");
+    assert_eq!(
+        logged_events(&dir),
+        ["agent_request", "agent_request_handled"]
+    );
+}

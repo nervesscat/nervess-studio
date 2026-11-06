@@ -3,6 +3,7 @@
 pub mod bounce;
 pub mod errors;
 pub mod files;
+pub mod inbox;
 pub mod log;
 pub mod mcp;
 pub mod midi;
@@ -32,6 +33,7 @@ pub fn app(state: AppState) -> Router {
         .merge(samples::router())
         .merge(peaks::router())
         .merge(taste::router())
+        .merge(inbox::router())
         .merge(ws::router())
         .merge(mcp::router())
         .fallback(ui::serve)

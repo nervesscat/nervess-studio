@@ -7,6 +7,7 @@ pub mod describe;
 pub mod devices;
 pub mod files;
 pub mod hints;
+pub mod inbox;
 pub mod live;
 pub mod log;
 pub mod mixer;
@@ -47,5 +48,6 @@ pub fn all() -> Vec<Tool> {
     v.extend(hints::tools());
     v.extend(log::tools());
     v.extend(taste::tools());
+    v.extend(inbox::tools());
     v
 }

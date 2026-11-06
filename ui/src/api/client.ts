@@ -7,6 +7,7 @@ import type {
   PresetInfo,
   Project,
   FileEntry,
+  InboxRequest,
   FileStatus,
   BounceOptions,
   BounceResult,
@@ -64,6 +65,10 @@ export const api = {
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  inbox: {
+    list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
+    post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
+  },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),

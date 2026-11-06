@@ -193,6 +193,17 @@ export interface ActionEntry {
   tempo_bpm: number;
 }
 
+/** A request the human posted to agents (studio-log `inbox::Request`), with its reply once handled. */
+export interface InboxRequest {
+  id: number;
+  text: string;
+  track?: Id;
+  /** Who posted it: "human" or an agent's name. */
+  by: string;
+  at_ms: number;
+  handled?: { reply: string; by: string; at_ms: number };
+}
+
 /** A preset as a device ships it (studio-device `Preset`); params arrive as [id, value] pairs. */
 export interface PresetInfo {
   name: string;

@@ -2553,4 +2553,64 @@ fn controller_lanes_round_trip_as_json() {
     )
     .unwrap();
     assert!(clip.controllers.is_empty());
+fn project_info_sets_given_fields_and_undoes() {
+    let mut s = Session::new(Project::default());
+    let h = Actor::human();
+    s.execute(
+        &h,
+        Source::Ui,
+        Command::SetProjectInfo {
+            artist: Some("  Nerve  ".into()),
+            genre: Some("Lo-fi".into()),
+            key: None,
+            notes: Some("bridge needs work\n\n".into()),
+            tags: Some(vec![
+                "chill".into(),
+                " ".into(),
+                "Chill".into(),
+                "rain".into(),
+            ]),
+        },
+    )
+    .unwrap();
+    let info = &s.project().info;
+    assert_eq!(info.artist, "Nerve");
+    assert_eq!(info.genre, "Lo-fi");
+    assert_eq!(info.notes, "bridge needs work");
+    assert_eq!(info.tags, ["chill", "rain"]);
+    // Only the fields given change.
+    s.execute(
+        &h,
+        Source::Ui,
+        Command::SetProjectInfo {
+            artist: None,
+            genre: None,
+            key: Some("F minor".into()),
+            notes: None,
+            tags: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.project().info.artist, "Nerve");
+    assert_eq!(s.project().info.key, "F minor");
+    // Too long is refused and changes nothing.
+    assert!(s
+        .execute(
+            &h,
+            Source::Ui,
+            Command::SetProjectInfo {
+                artist: Some("x".repeat(ProjectInfo::MAX_FIELD + 1)),
+                genre: None,
+                key: None,
+                notes: None,
+                tags: None,
+            },
+        )
+        .is_err());
+    assert!(s.undo(&h, Source::Ui));
+    assert!(s.undo(&h, Source::Ui));
+    assert!(s.project().info.is_empty());
+    // An empty info is left out of the saved project, and old projects load without it.
+    let v = serde_json::to_value(s.project()).unwrap();
+    assert!(v.get("info").is_none());
 }

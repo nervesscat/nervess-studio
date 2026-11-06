@@ -13,6 +13,8 @@ import { RecoverDialog } from "./RecoverDialog";
 import { ImportInput } from "./ImportInput";
 import { VersionsDialog } from "./VersionsDialog";
 import { StartPage } from "../StartPage";
+import { ProjectInfoDialog } from "./ProjectInfoDialog";
+import { FileMenu } from "./FileMenu";
 import { MetronomeControls } from "./MetronomeControls";
 import { PianoKeys } from "./PianoKeys";
 import { Position } from "./Position";
@@ -233,6 +235,7 @@ export function TransportBar() {
       <RecoverDialog />
       <VersionsDialog />
       <StartPage />
+      <ProjectInfoDialog />
       <ExportDialog />
     </div>
   );

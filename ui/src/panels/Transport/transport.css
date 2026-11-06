@@ -94,3 +94,8 @@
 .vd-list { max-height: 320px; }
 .vd-item { grid-template-columns: auto 1fr 2fr; height: 34px; align-items: center; }
 .project-thumb { display: block; border-radius: 2px; }
+/* Project info */
+.pi-row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; }
+.pi-notes { display: flex; flex-direction: column; gap: 4px; }
+.pi-notes textarea { width: 100%; resize: vertical; font: inherit; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; box-sizing: border-box; }
+.pi-meta { font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -16,6 +16,20 @@ pub enum Command {
     SetProjectName {
         name: String,
     },
+    /// Changes the song's credits and notes: each field given replaces that field (trimmed;
+    /// `tags` replaces the list, blanks and repeats dropped); fields left out stay.
+    SetProjectInfo {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artist: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        genre: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notes: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tags: Option<Vec<String>>,
+    },
     SetTempo {
         bpm: f64,
     },
@@ -577,6 +591,60 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     let mut out = Outcome::default();
     match cmd {
         SetProjectName { name } => p.name = name.clone(),
+        SetProjectInfo {
+            artist,
+            genre,
+            key,
+            notes,
+            tags,
+        } => {
+            let field = |v: &str, what: &str| -> Result<String, CommandError> {
+                let v = v.trim();
+                if v.chars().count() > ProjectInfo::MAX_FIELD {
+                    return Err(CommandError::Invalid(format!(
+                        "{what} is longer than {} characters",
+                        ProjectInfo::MAX_FIELD
+                    )));
+                }
+                Ok(v.to_string())
+            };
+            let mut info = p.info.clone();
+            if let Some(v) = artist {
+                info.artist = field(v, "artist")?;
+            }
+            if let Some(v) = genre {
+                info.genre = field(v, "genre")?;
+            }
+            if let Some(v) = key {
+                info.key = field(v, "key")?;
+            }
+            if let Some(v) = notes {
+                if v.len() > ProjectInfo::MAX_NOTES {
+                    return Err(CommandError::Invalid(format!(
+                        "notes are longer than {} KB",
+                        ProjectInfo::MAX_NOTES / 1024
+                    )));
+                }
+                info.notes = v.trim_end().to_string();
+            }
+            if let Some(list) = tags {
+                let mut kept: Vec<String> = Vec::new();
+                for t in list {
+                    let t = field(t, "a tag")?;
+                    if !t.is_empty() && !kept.iter().any(|k| k.eq_ignore_ascii_case(&t)) {
+                        kept.push(t);
+                    }
+                }
+                if kept.len() > ProjectInfo::MAX_TAGS {
+                    return Err(CommandError::Invalid(format!(
+                        "more than {} tags",
+                        ProjectInfo::MAX_TAGS
+                    )));
+                }
+                info.tags = kept;
+            }
+            p.info = info;
+        }
         SetTempo { bpm } => {
             if !(20.0..=999.0).contains(bpm) {
                 return Err(CommandError::Invalid(format!(

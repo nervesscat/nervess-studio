@@ -5,6 +5,7 @@ pub mod arrange;
 pub mod clips;
 pub mod describe;
 pub mod devices;
+pub mod edit_ops;
 pub mod files;
 pub mod hints;
 pub mod inbox;
@@ -35,6 +36,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(tracks::tools());
     v.extend(clips::tools());
     v.extend(sections::tools());
+    v.extend(edit_ops::tools());
     v.extend(notes::tools());
     v.extend(music::tools());
     v.extend(music_gen::tools());

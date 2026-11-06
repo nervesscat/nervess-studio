@@ -14,6 +14,7 @@ pub mod project;
 pub mod samples;
 pub mod semantic;
 pub mod taste;
+pub mod taste_corrections;
 pub mod transport;
 pub mod ui;
 pub mod ws;
@@ -38,6 +39,7 @@ pub fn app(state: AppState) -> Router {
         .merge(presets::router())
         .merge(peaks::router())
         .merge(taste::router())
+        .merge(taste_corrections::router())
         .merge(semantic::router())
         .merge(inbox::router())
         .merge(ws::router())

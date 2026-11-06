@@ -9,6 +9,7 @@ const KINDS: &[&str] = &[
     "synth.poly",
     "synth.prophet",
     "synth.mono",
+    "synth.acid",
     "synth.strings",
     "synth.organ",
 ];

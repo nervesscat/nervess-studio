@@ -399,6 +399,52 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.acid",
+        &[
+            (
+                Brighter,
+                &[
+                    mul("cutoff", 1.6, 300.0, 6000.0),
+                    add("env_mod", 0.08, 0.0, 0.9),
+                ],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 60.0, 6000.0),
+                    add("env_mod", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 100.0, 6000.0),
+                    add("resonance", -0.1, 0.2, 1.0),
+                ],
+            ),
+            (
+                Punchier,
+                &[add("accent", 0.15, 0.0, 1.0), mul("decay", 0.75, 0.05, 3.0)],
+            ),
+            (MoreSpace, &[mul("release", 1.5, 0.005, 0.3)]),
+            (
+                Dirtier,
+                &[
+                    add("drive", 0.2, 0.0, 1.0),
+                    add("resonance", 0.08, 0.0, 0.95),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("resonance", -0.1, 0.0, 1.0),
+                    mul("cutoff", 0.8, 100.0, 6000.0),
+                    add("drive", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "synth.strings",
         &[
             (

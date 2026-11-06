@@ -50,7 +50,7 @@ export function Strip(p: StripProps) {
           onChange={(e) => setRenaming(e.target.value)}
           onFocus={(e) => e.target.select()}
           onBlur={() => {
-            if (renaming.trim() && renaming !== p.name && p.track !== null) void run({ type: "RenameTrack", track: p.track, name: renaming.trim() });
+            if (renaming.trim() && renaming !== p.name && p.track !== null) void run({ type: "rename_track", track: p.track, name: renaming.trim() });
             setRenaming(null);
           }}
           onKeyDown={(e) => {
@@ -87,20 +87,20 @@ export function Strip(p: StripProps) {
               title={d.bypass ? "Enable" : "Bypass"}
               onClick={(e) => {
                 e.stopPropagation();
-                void run({ type: "SetBypass", device: d.id, bypass: !d.bypass });
+                void run({ type: "set_bypass", device: d.id, bypass: !d.bypass });
               }}
             />
             {d.name}
           </div>
         ))}
-        <AddInsert devices={devices} onPick={(kind) => void run({ type: "AddEffect", track: p.track, kind, name: null, index: null })} />
+        <AddInsert devices={devices} onPick={(kind) => void run({ type: "add_effect", track: p.track, kind, name: null, index: null })} />
       </div>
 
       <div className="mx-pan">
         {isMaster ? (
           <div className="mx-pan-spacer" />
         ) : (
-          <PanKnob value={p.bus.pan} onCommit={(pan) => p.track !== null && void run({ type: "SetTrackPan", track: p.track, pan })} />
+          <PanKnob value={p.bus.pan} onCommit={(pan) => p.track !== null && void run({ type: "set_track_pan", track: p.track, pan })} />
         )}
       </div>
 
@@ -114,7 +114,7 @@ export function Strip(p: StripProps) {
               label="●"
               color="var(--danger)"
               title="Arm for recording"
-              onChange={(armed) => p.track !== null && void run({ type: "SetTrackArmed", track: p.track, armed })}
+              onChange={(armed) => p.track !== null && void run({ type: "set_track_armed", track: p.track, armed })}
             />
           </>
         )}
@@ -126,7 +126,7 @@ export function Strip(p: StripProps) {
           height={p.faderHeight}
           label={p.name}
           onCommit={(volume_db) =>
-            void run(isMaster ? { type: "SetMasterVolume", volume_db } : { type: "SetTrackVolume", track: p.track, volume_db })
+            void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db })
           }
         />
         <Meter height={p.faderHeight} width={10} getLevel={() => levelFrom(meters.latest, meters.at, performance.now(), key)} />

@@ -1,9 +1,9 @@
 // Pure helpers for the device rack: where a device lives, grouped params, presets as commands.
 
-import type { Command, Device, DeviceInfo, Id, ParamInfo, Project } from "../../api/types";
+import type { Command, Device, DeviceInfo, DeviceInfoWithPresets, Id, ParamInfo, Project } from "../../api/types";
 
-/** A device preset as /api/devices lists it (when the studio exposes them). */
-export interface PresetInfo {
+/** A preset with its params as a map (the API may send `[id, value]` pairs). */
+export interface Preset {
   name: string;
   tags: string[];
   params: Record<string, number>;
@@ -64,12 +64,16 @@ export function groupParams(params: readonly ParamInfo[]): ParamGroup[] {
 
 export const paramValue = (device: Device, p: ParamInfo): number => device.params[p.id] ?? p.default;
 
-export function presetsOf(info: DeviceInfo | undefined): PresetInfo[] {
-  return (info as (DeviceInfo & { presets?: PresetInfo[] }) | undefined)?.presets ?? [];
+export function presetsOf(info: DeviceInfo | undefined): Preset[] {
+  return ((info as DeviceInfoWithPresets | undefined)?.presets ?? []).map((p) => ({
+    name: p.name,
+    tags: p.tags ?? [],
+    params: Array.isArray(p.params) ? Object.fromEntries(p.params) : p.params,
+  }));
 }
 
 /** Every param's value once `preset` is applied: the preset's, or the default for the rest. */
-export function presetValues(info: DeviceInfo, preset: PresetInfo | null): Record<string, number> {
+export function presetValues(info: DeviceInfo, preset: Preset | null): Record<string, number> {
   const out: Record<string, number> = {};
   for (const p of info.params) out[p.id] = preset?.params[p.id] ?? p.default;
   return out;
@@ -84,7 +88,7 @@ export function setParamsCommand(device: Device, info: DeviceInfo, target: Recor
     const v = target[p.id];
     if (v !== undefined && !same(v, paramValue(device, p))) params[p.id] = v;
   }
-  return Object.keys(params).length ? { type: "SetParams", device: device.id, params } : null;
+  return Object.keys(params).length ? { type: "set_params", device: device.id, params } : null;
 }
 
 /** The preset the device's params match exactly, if any ("" when edited or none). */

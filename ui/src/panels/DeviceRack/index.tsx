@@ -46,7 +46,7 @@ export function DeviceRack() {
     const from = chain.effects.findIndex((d) => d.id === dragged);
     if (from < 0) return;
     const to = from < index ? index - 1 : index;
-    if (to !== from) void run({ type: "MoveEffect", device: dragged, index: to });
+    if (to !== from) void run({ type: "move_effect", device: dragged, index: to });
   };
 
   return (
@@ -58,7 +58,7 @@ export function DeviceRack() {
           const inChain = chain.instrument?.id === selectedDevice || chain.effects.some((d) => d.id === selectedDevice);
           if (inChain) {
             e.preventDefault();
-            void run({ type: "RemoveDevice", device: selectedDevice });
+            void run({ type: "remove_device", device: selectedDevice });
           }
         }
       }}
@@ -104,7 +104,7 @@ export function DeviceRack() {
                 label="+ Instrument"
                 devices={devices}
                 role="instrument"
-                onPick={(kind) => chain.track !== null && void run({ type: "SetInstrument", track: chain.track, kind, name: null })}
+                onPick={(kind) => chain.track !== null && void run({ type: "set_instrument", track: chain.track, kind, name: null })}
               />
             ))}
           {chain.effects.map((d, i) => (
@@ -123,7 +123,7 @@ export function DeviceRack() {
             label="+ Effect"
             devices={devices}
             role="effect"
-            onPick={(kind) => void run({ type: "AddEffect", track: chain.track, kind, name: null, index: null })}
+            onPick={(kind) => void run({ type: "add_effect", track: chain.track, kind, name: null, index: null })}
           />
         </div>
       )}

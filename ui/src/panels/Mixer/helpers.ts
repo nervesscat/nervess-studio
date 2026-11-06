@@ -23,21 +23,21 @@ export function isAudible(track: Track, anySolo: boolean): boolean {
 export function soloCommands(project: Project, track: Id, exclusive: boolean): Command[] {
   const t = project.tracks.find((x) => x.id === track);
   if (!t) return [];
-  if (!exclusive) return [{ type: "SetTrackSolo", track, solo: !t.solo }];
+  if (!exclusive) return [{ type: "set_track_solo", track, solo: !t.solo }];
   const onlyThis = t.solo && project.tracks.every((x) => x.id === track || !x.solo);
   return project.tracks
     .map((x) => ({ x, solo: onlyThis ? false : x.id === track }))
     .filter(({ x, solo }) => x.solo !== solo)
-    .map(({ x, solo }) => ({ type: "SetTrackSolo", track: x.id, solo }));
+    .map(({ x, solo }) => ({ type: "set_track_solo", track: x.id, solo }));
 }
 
 /** Mute as commands; exclusive mutes every other track and unmutes this one. */
 export function muteCommands(project: Project, track: Id, exclusive: boolean): Command[] {
   const t = project.tracks.find((x) => x.id === track);
   if (!t) return [];
-  if (!exclusive) return [{ type: "SetTrackMute", track, mute: !t.mute }];
+  if (!exclusive) return [{ type: "set_track_mute", track, mute: !t.mute }];
   return project.tracks
     .map((x) => ({ x, mute: x.id !== track }))
     .filter(({ x, mute }) => x.mute !== mute)
-    .map(({ x, mute }) => ({ type: "SetTrackMute", track: x.id, mute }));
+    .map(({ x, mute }) => ({ type: "set_track_mute", track: x.id, mute }));
 }

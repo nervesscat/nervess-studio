@@ -11,7 +11,7 @@ const info = {
   category: "Dynamics",
   description: "",
   params: [param("a", "Osc"), param("b", "Filter"), param("c", "Osc", 0)],
-  presets: [{ name: "Wide", tags: [], params: { a: 1 } }],
+  presets: [{ name: "Wide", tags: [], params: [["a", 1]] }],
 } as DeviceInfo;
 
 const device = (params: Record<string, number>): Device => ({ id: 9, kind: "fx.test", name: "Test", params, data: {}, bypass: false });
@@ -26,7 +26,7 @@ describe("device rack helpers", () => {
   it("applies a preset as one SetParams listing only what changes", () => {
     const d = device({ a: 0.5, b: 0.9, c: 0 });
     const target = presetValues(info, { name: "Wide", tags: [], params: { a: 1 } });
-    expect(setParamsCommand(d, info, target)).toEqual({ type: "SetParams", device: 9, params: { a: 1, b: 0.5 } });
+    expect(setParamsCommand(d, info, target)).toEqual({ type: "set_params", device: 9, params: { a: 1, b: 0.5 } });
     expect(setParamsCommand(device({}), info, presetValues(info, null))).toBeNull();
   });
 

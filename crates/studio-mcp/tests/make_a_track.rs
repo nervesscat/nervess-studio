@@ -20,8 +20,10 @@ struct Client {
 }
 
 impl Client {
-    fn new() -> Self {
-        let data_dir = std::env::temp_dir().join(format!("studio-mcp-e2e-{}", std::process::id()));
+    /// A fresh studio; `tag` keeps the data dirs of tests running at once apart.
+    fn new(tag: &str) -> Self {
+        let data_dir =
+            std::env::temp_dir().join(format!("studio-mcp-e2e-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data_dir);
         // As the server does: every action goes to the log in the data dir.
         let log = studio_log::ActionLog::open(data_dir.join("actions.jsonl")).expect("action log");
@@ -133,7 +135,7 @@ fn param_name(device: &Value, param_id: &str) -> String {
 
 #[test]
 fn an_agent_makes_a_16_bar_track() {
-    let mut c = Client::new();
+    let mut c = Client::new("track");
 
     // Handshake, as a client does it.
     let init = c.request(
@@ -382,4 +384,73 @@ fn an_agent_makes_a_16_bar_track() {
     let actions = actions.as_array().unwrap();
     assert!(!actions.is_empty());
     assert!(actions.iter().all(|a| a["actor"]["name"] == "e2e-agent"));
+}
+
+/// The flow the make_a_track prompt suggests: set the song, write 4-bar loops, then lay them out
+/// as sections with arrange, and check every section sounds and the structure reads back.
+#[test]
+fn an_agent_arranges_loops_into_a_song() {
+    let mut c = Client::new("arrange");
+    c.request(
+        "initialize",
+        json!({ "clientInfo": { "name": "e2e-arranger" } }),
+    );
+    c.notify("notifications/initialized");
+
+    let song = c.call("set_song", json!({ "name": "Loop Song", "tempo": 122 }));
+    assert_eq!(num(&song["tempo"], "tempo"), 122.0);
+
+    c.call(
+        "write_drums",
+        json!({ "genre": "house", "bars": 4, "track": "Drums", "instrument": "synth.drums" }),
+    );
+    let prog = json!({ "key": "A minor", "progression": "i VI III VII", "start": 0 });
+    let mut bass = prog.clone();
+    bass["track"] = json!("Bass");
+    bass["instrument"] = json!("synth.mono");
+    bass["style"] = json!("octave");
+    c.call("write_bassline", bass);
+    let mut chords = prog.clone();
+    chords["track"] = json!("Chords");
+    chords["instrument"] = json!("synth.poly");
+    c.call("write_chords", chords);
+
+    let a = c.call(
+        "arrange",
+        json!({ "sections": [
+            { "name": "Intro", "bars": 4, "tracks": ["Chords"] },
+            { "name": "Groove", "bars": 8, "tracks": "all" },
+            { "name": "Outro", "bars": 4, "tracks": ["Drums", { "track": "Chords", "velocity": 0.6 }] }
+        ] }),
+    );
+    assert_eq!(a["song_bars"], "16", "{a}");
+    assert_eq!(a["source"]["bars"], "4");
+    assert_eq!(a["sections"][2]["start"], "13.1");
+
+    // The summary shows the structure: the bass only plays the middle 8 bars.
+    let d = c.call("describe_project", json!({}));
+    let text = d["text"].as_str().unwrap();
+    assert!(
+        text.contains("Sections: Intro @ bar 1, Groove @ bar 5, Outro @ bar 13"),
+        "{text}"
+    );
+    assert!(text.contains("bars: ....|####|####|...."), "{text}");
+
+    // Every section sounds, and the sections follow the markers.
+    let m = c.call("analyze_mix", json!({}));
+    assert_eq!(num(&m["master"]["clipped_samples"], "clipped"), 0.0);
+    let sections = m["sections"].as_array().unwrap();
+    let names: Vec<&str> = sections
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(&names[..3], ["Intro", "Groove", "Outro"], "{m}");
+    for s in &sections[..3] {
+        assert!(num(&s["loudness_lufs"], "section loudness") > -45.0, "{s}");
+    }
+
+    // One undo takes the whole arrangement back to the loops.
+    c.call("undo", json!({}));
+    let d = c.call("describe_project", json!({}));
+    assert!(!d["text"].as_str().unwrap().contains("Sections:"));
 }

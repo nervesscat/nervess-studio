@@ -86,3 +86,8 @@
 .w-seg-btn { height: 18px; min-width: 20px; padding: 0 4px; border: 0; border-radius: 0; border-right: 1px solid var(--line); background: var(--bg); color: var(--muted); font-size: 10px; }
 .w-seg-btn:last-child { border-right: 0; }
 .w-seg-btn.is-on { background: var(--w-seg-on, var(--accent-dim)); color: var(--text-bright); }
+/* A control driven by an automation lane: a ring and a dot in the automation colour. */
+.w-knob.is-automated .w-knob-face { stroke: var(--marker); stroke-width: 1.5; }
+.w-knob.is-automated .w-knob-value { stroke: var(--marker); }
+.w-knob.is-automated .w-knob-label::before,
+.w-param.is-automated .w-param-label::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 3px; border-radius: 50%; background: var(--marker); vertical-align: 1px; }

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Device, DeviceInfo, Id } from "../../api/types";
-import { DevicePicker, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
+import { DevicePicker, NumberDrag, Toggle, noteEvent } from "../../components";
 import { useStudio } from "../../store";
+import { AutoParam } from "./AutoParam";
 import { DeviceFace, faceFor } from "./faces";
 import { groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
@@ -207,6 +208,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               value={(p) => paramValue(device, p)}
               set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
               setMany={moveTo}
+              control={(p, size) => <AutoParam key={p.id} device={device} info={info} param={p} size={size} />}
             />
           )}
           {info &&
@@ -216,12 +218,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
                 {g.name && <div className="rack-group-name">{g.name}</div>}
                 <div className="rack-group-params">
                   {g.params.map((p) => (
-                    <ParamControl
-                      key={p.id}
-                      param={p}
-                      value={paramValue(device, p)}
-                      onCommit={(value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
-                    />
+                    <AutoParam key={p.id} device={device} info={info} param={p} />
                   ))}
                 </div>
               </div>

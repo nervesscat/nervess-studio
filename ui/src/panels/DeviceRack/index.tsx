@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { DeviceInfo, Id } from "../../api/types";
-import { DevicePicker, noteEvent } from "../../components";
+import { DevicePicker, noteEvent, Toggle } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
+import { useAutomationWrite } from "../../automation/live";
 import { useStudio } from "../../store";
 import { DeviceCard } from "./DeviceCard";
 import { chainOf, ownerOf } from "./helpers";
@@ -119,6 +120,8 @@ export function DeviceRack() {
           <option value="master">Master</option>
         </select>
         {chain && <span className="rack-chip" style={{ background: chain.color }} />}
+        <span className="rack-spacer" />
+        <WriteToggle />
       </div>
       {!chain ? (
         <div className="muted">Select a track (or Master) to see its devices.</div>
@@ -176,5 +179,25 @@ function AddSlot({ label, devices, role, onPick }: { label: string; devices: Dev
         onPick={onPick}
       />
     </div>
+  );
+}
+
+/** Arms automation "write": knob moves during playback record into lanes. */
+function WriteToggle() {
+  const armed = useAutomationWrite((s) => s.armed);
+  const setArmed = useAutomationWrite((s) => s.setArmed);
+  return (
+    <Toggle
+      on={armed}
+      label="Write"
+      wide
+      color="var(--arm)"
+      title={
+        armed
+          ? "Automation write armed: knob moves while playing are recorded into their lanes (one undo step per move). Click to disarm."
+          : "Automation write: when armed, moving a knob while playing records it into its automation lane instead of setting the device"
+      }
+      onChange={setArmed}
+    />
   );
 }

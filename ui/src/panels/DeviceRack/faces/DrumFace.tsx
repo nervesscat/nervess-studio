@@ -28,7 +28,7 @@ function usePlayStep(clip: Clip | null): number {
  * writes or clears it (one command), Shift-click or A accents it. Arrow keys move between
  * steps, Space/Enter toggles. Without a pattern clip the grid offers to make one.
  */
-export function DrumFace({ device, info, value, set, pads: padNotes = {} }: FaceProps & { pads?: FaceHint["pads"] }) {
+export function DrumFace({ device, info, value, set, control: rackControl, pads: padNotes = {} }: FaceProps & { pads?: FaceHint["pads"] }) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const project = useStudio((s) => s.project);
@@ -50,7 +50,7 @@ export function DrumFace({ device, info, value, set, pads: padNotes = {} }: Face
     if (playing >= 0) setPage(Math.floor(playing / PAGE));
   }, [playing]);
 
-  const control = (p: ParamInfo) => (
+  const control = (p: ParamInfo) => rackControl?.(p, 24) ?? (
     <ParamControl key={p.id} param={p} value={value(p)} size={24} onCommit={(v) => set(p, v)} />
   );
 

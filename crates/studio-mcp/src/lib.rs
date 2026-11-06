@@ -85,6 +85,10 @@ pub trait Host {
     /// The project now belongs to `path` (or to no file), saved at `revision`.
     fn set_project_file(&mut self, _path: Option<PathBuf>, _revision: u64) {}
 
+    /// The session's project was replaced (open, new): the studio stops and rewinds, as when
+    /// the UI opens a file.
+    fn project_loaded(&mut self) {}
+
     /// The realtime engine's meters right now; reading them clears the master's clip flag.
     fn meters(&mut self) -> Result<LiveMeters, String> {
         Err("no live meters here: this MCP server is not running inside the studio".into())

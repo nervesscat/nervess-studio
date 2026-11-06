@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Project, Track } from "../../api/types";
-import { clickMode, dropIndex, isAudible, isClip, levelFrom, loadNarrow, meterTicks, muteCommands, NARROW_KEY, peakText, saveNarrow, soloCommands, tickLabel } from "./helpers";
+import type { Device, Project, Track } from "../../api/types";
+import { clickMode, insertDropCommands, dropIndex, isAudible, isClip, levelFrom, loadNarrow, meterTicks, muteCommands, NARROW_KEY, peakText, saveNarrow, soloCommands, tickLabel } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -128,5 +128,39 @@ describe("sends", () => {
     expect(loadNarrow(broken)).toBe(false);
     expect(() => saveNarrow(true, broken)).not.toThrow();
     expect(loadNarrow(undefined)).toBe(false);
+  });
+});
+
+describe("dragging inserts between strips", () => {
+  const fx = (id: number, extra: Partial<Device> = {}) => ({ id, kind: "fx.delay", name: "Delay", params: { time: 0.25 }, data: {}, bypass: false, ...extra }) as Device;
+  const p = {
+    next_id: 50,
+    tracks: [
+      { id: 1, bus: { effects: [fx(10), fx(11, { bypass: true, sidechain: 2, data: { mode: "ping" } })] } },
+      { id: 2, bus: { effects: [fx(20)] } },
+    ],
+    master: { effects: [fx(30)] },
+  } as unknown as Project;
+
+  it("moves to another chain, or reorders within its own", () => {
+    expect(insertDropCommands(p, 11, 2, 0, false)).toEqual([{ type: "move_effect_to_track", device: 11, track: 2, index: 0 }]);
+    expect(insertDropCommands(p, 30, 1, 2, false)).toEqual([{ type: "move_effect_to_track", device: 30, track: 1, index: 2 }]);
+    expect(insertDropCommands(p, 10, null, 1, false)).toEqual([{ type: "move_effect_to_track", device: 10, track: null, index: 1 }]);
+    expect(insertDropCommands(p, 10, 1, 2, false)).toEqual([{ type: "move_effect", device: 10, index: 1 }]);
+    expect(insertDropCommands(p, 10, 1, 1, false)).toEqual([]);
+    expect(insertDropCommands(p, 99, 2, 0, false)).toEqual([]);
+    expect(insertDropCommands(p, 10, 77, 0, false)).toEqual([]);
+  });
+
+  it("copies with Alt as one batch that gives the copy the original's settings", () => {
+    expect(insertDropCommands(p, 11, 2, 1, true)).toEqual([
+      { type: "add_effect", track: 2, kind: "fx.delay", name: "Delay", index: 1 },
+      { type: "set_params", device: 50, params: { time: 0.25 } },
+      { type: "set_device_data", device: 50, key: "mode", value: "ping" },
+      { type: "set_bypass", device: 50, bypass: true },
+    ]);
+    const toMaster = insertDropCommands(p, 11, null, 0, true);
+    expect(toMaster[0]).toMatchObject({ type: "add_effect", track: null });
+    expect(toMaster).toContainEqual({ type: "set_sidechain", device: 50, source: 2 });
   });
 });

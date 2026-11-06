@@ -382,8 +382,11 @@ pub(crate) fn add_mapping(
     if channel.is_some_and(|c| c > 15) {
         return Err(CommandError::Invalid("MIDI channel must be 0..15".into()));
     }
-    if cc > 127 {
-        return Err(CommandError::Invalid("CC must be 0..127".into()));
+    // 120..127 are channel mode messages (All Notes Off and the like), not controls.
+    if cc > 119 {
+        return Err(CommandError::Invalid(
+            "CC must be 0..119 (120..127 are channel mode messages)".into(),
+        ));
     }
     if !(0.0..=1.0).contains(&min) || !(0.0..=1.0).contains(&max) {
         return Err(CommandError::Invalid("mapping range must be 0..1".into()));
@@ -740,6 +743,15 @@ mod tests {
         s.execute(&me, Source::Ui, map(7, MappingTarget::MasterVolume))
             .unwrap();
         assert_eq!(s.project().midi_mappings.len(), 3);
+        // Channel mode messages and out-of-range CCs are not controls.
+        for cc in [120, 123, 127, 200] {
+            assert!(s
+                .execute(&me, Source::Ui, map(cc, MappingTarget::MasterVolume))
+                .is_err());
+        }
+        s.execute(&me, Source::Ui, map(119, MappingTarget::Tempo))
+            .unwrap();
+        assert!(s.undo(&me, Source::Ui));
         assert!(s
             .execute(
                 &me,

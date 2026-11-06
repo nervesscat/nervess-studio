@@ -323,6 +323,21 @@ pub fn add_recent(data_dir: &Path, path: &Path, name: &str) -> Result<()> {
     write_atomic(&recent_file(data_dir), text.as_bytes())
 }
 
+/// Takes `path` off the recent projects (the file itself stays), or clears the list when
+/// `path` is `None`.
+pub fn forget_recent(data_dir: &Path, path: Option<&Path>) -> Result<()> {
+    let mut list = recent(data_dir);
+    match path {
+        Some(p) => {
+            let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            list.retain(|e| e.path != p);
+        }
+        None => list.clear(),
+    }
+    let text = serde_json::to_string_pretty(&list).unwrap_or_default();
+    write_atomic(&recent_file(data_dir), text.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +365,23 @@ mod tests {
         p.name = "Song".into();
         p.tempo_bpm = 97.0;
         p
+    }
+
+    #[test]
+    fn recent_projects_can_be_forgotten() {
+        let dir = tmp_dir("forget-recent");
+        let (a, b) = (dir.join("a.nervess"), dir.join("b.nervess"));
+        for f in [&a, &b] {
+            save(f, &sample()).unwrap();
+            add_recent(&dir, f, "x").unwrap();
+        }
+        assert_eq!(recent(&dir).len(), 2);
+        forget_recent(&dir, Some(&a)).unwrap();
+        let left: Vec<_> = recent(&dir).into_iter().map(|e| e.path).collect();
+        assert_eq!(left, [std::fs::canonicalize(&b).unwrap()]);
+        assert!(a.is_file(), "the file itself stays");
+        forget_recent(&dir, None).unwrap();
+        assert!(recent(&dir).is_empty());
     }
 
     #[test]

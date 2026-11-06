@@ -95,6 +95,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. Undoable.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
+                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
                 "timing": { "type": "number" },
                 "velocity": { "type": "number" },
                 "seed": { "type": "integer" },
@@ -106,6 +107,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. Undoable.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
+                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
                 "grid": { "type": ["number", "string"], "description": concat!("Grid step; ", notation::lengths_doc!()) },
                 "strength": { "type": "number" },
                 "swing": { "type": "number" },
@@ -118,6 +120,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Move every note of a clip that is outside `key`'s scale to the nearest scale note. Undoable.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
+                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
                 "key": { "type": "string" },
             }, "required": ["clip", "key"] }),
             call: fit_to_scale,
@@ -127,6 +130,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a third up is steps 2), keeping chromatic notes' offsets. Undoable.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
+                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
                 "key": { "type": "string" },
                 "steps": { "type": "integer" },
             }, "required": ["clip", "key", "steps"] }),
@@ -459,25 +463,39 @@ fn write_drums(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 pub(crate) fn rewrite(
     ctx: &mut Ctx,
     a: &Value,
-    f: impl FnOnce(&mut Vec<NoteSpec>) -> Result<(), String>,
+    mut f: impl FnMut(&mut Vec<NoteSpec>) -> Result<(), String>,
 ) -> Result<Value, String> {
     let p = ctx.session.project();
-    let clip = resolve::clip_arg(p, a, "clip")?;
-    let mut notes = specs(midi_notes(p, clip)?);
-    if notes.is_empty() {
-        return Err("the clip has no notes".into());
+    let clips = resolve::clips_arg(p, a, "clip")?;
+    let mut edits = Vec::with_capacity(clips.len());
+    for &clip in &clips {
+        let mut notes = specs(midi_notes(p, clip)?);
+        if notes.is_empty() {
+            if clips.len() == 1 {
+                return Err("the clip has no notes".into());
+            }
+            continue;
+        }
+        f(&mut notes)?;
+        edits.push((clip, notes));
     }
-    f(&mut notes)?;
+    if edits.is_empty() {
+        return Err("none of the clips has notes".into());
+    }
     let mut plan = Plan::new(ctx);
-    plan.push(Command::SetNotes {
-        clip,
-        notes: notes.clone(),
-    })?;
+    for (clip, notes) in &edits {
+        plan.push(Command::SetNotes {
+            clip: *clip,
+            notes: notes.clone(),
+        })?;
+    }
     plan.commit(ctx)?;
-    Ok(reply(
-        ctx,
-        json!({ "clip": clip, "notes": notes.len(), "text": format_notes(&notes) }),
-    ))
+    let (first, notes) = &edits[0];
+    let mut out = json!({ "clip": first, "notes": notes.len(), "text": format_notes(notes) });
+    if clips.len() > 1 {
+        out["clips"] = json!(edits.iter().map(|(c, _)| *c).collect::<Vec<_>>());
+    }
+    Ok(reply(ctx, out))
 }
 
 fn humanize(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {

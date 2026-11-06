@@ -18,7 +18,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "query_actions",
-            description: "Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.",
+            description: "Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window (or the last few minutes), session (-1 for the latest), track, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -33,6 +33,9 @@ pub fn tools() -> Vec<Tool> {
                         "until_ms": { "type": "integer", "description": "Unix ms, inclusive" },
                         "device": { "type": ["integer", "string"], "description": "A device id, a kind (synth.basic) or a namespace (fx)" },
                         "project": { "type": "string", "description": "Project name" },
+                        "track": { "type": "integer", "description": "A track id: commands on it, its devices and clips, events about them" },
+                        "session": { "type": "integer", "description": "A session index from list_sessions; -1 is the latest, -2 the one before" },
+                        "last_minutes": { "type": "number", "description": "Only the last this many minutes" },
                         "limit": { "type": "integer", "description": "Newest this many, default 200" }
                     }
                 })
@@ -498,6 +501,17 @@ mod tests {
         let sessions = list_sessions(&mut ctx, &json!({})).unwrap();
         assert_eq!(sessions.as_array().unwrap().len(), 1);
         assert_eq!(sessions[0]["entries"], 3);
+        let latest = json!({ "session": -1, "last_minutes": 5, "track": 7 });
+        assert_eq!(query_actions(&mut ctx, &latest).unwrap(), json!([]));
+        let latest = json!({ "session": -1, "last_minutes": 5 });
+        assert_eq!(
+            query_actions(&mut ctx, &latest)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

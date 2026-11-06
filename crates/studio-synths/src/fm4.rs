@@ -15,7 +15,7 @@ use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::fm_op::{level_to_gain, MAX_INDEX};
-use studio_dsp::{Adsr, FmOp, Glide, Lfo, LfoShape};
+use studio_dsp::{Adsr, DcBlocker, FmOp, Glide, Lfo, LfoShape};
 
 macro_rules! fm4_params {
     ($(($op:literal, $group:literal, $level:expr)),* ; $($global:expr),* $(,)?) => {
@@ -187,6 +187,8 @@ struct Voice {
 
 pub struct Fm4 {
     sr: f32,
+    /// Output coupling: feedback and some algorithms leave an offset.
+    dc: [DcBlocker; 2],
     voices: Vec<Voice>,
     clock: u64,
     ops: [OpParams; 4],
@@ -233,6 +235,7 @@ impl Fm4 {
             .collect();
         let mut s = Self {
             sr: sample_rate,
+            dc: [DcBlocker::new(5.0, sample_rate); 2],
             voices,
             clock: 0,
             ops: [OpParams::default(); 4],
@@ -366,13 +369,23 @@ impl Fm4 {
             return;
         }
         self.clock += 1;
-        for v in self.voices.iter_mut().filter(|v| v.held) {
+        let time_scale = (-self.rate_scale * (pitch as f32 - 60.0) / 24.0).exp2();
+        for i in 0..VOICES {
+            if !self.voices[i].held {
+                continue;
+            }
+            let v = &mut self.voices[i];
             v.pitch = pitch;
             v.glide.set_target(pitch as f32);
             v.age = self.clock;
             if retrigger {
+                // A retriggered note takes its own key's rate scaling, as a fresh one would.
                 v.velocity = velocity.clamp(0.0, 1.0);
-                for e in &mut v.envs {
+                v.time_scale = time_scale;
+                for op in 0..4 {
+                    self.set_env(op, i);
+                }
+                for e in &mut self.voices[i].envs {
                     e.gate_on();
                 }
             }
@@ -622,8 +635,8 @@ impl Instrument for Fm4 {
                 }
             }
             for i in 0..len {
-                left[start + i] += buf_l[i] * self.gain;
-                right[start + i] += buf_r[i] * self.gain;
+                left[start + i] += self.dc[0].process(buf_l[i]) * self.gain;
+                right[start + i] += self.dc[1].process(buf_r[i]) * self.gain;
             }
             start += len;
         }
@@ -1367,5 +1380,26 @@ mod tests {
             s.voices.iter().find(|v| v.held).unwrap().glide.value(),
             72.0
         );
+    }
+
+    #[test]
+    fn mono_retrigger_takes_the_new_keys_rate_scaling() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("voice_mode", 1.0);
+        s.set_param("rate_scale", 1.0);
+        s.note_on(36, 1.0);
+        let low = s.voices.iter().find(|v| v.held).unwrap().time_scale;
+        s.note_on(84, 1.0);
+        let high = s.voices.iter().find(|v| v.held).unwrap().time_scale;
+        // Two octaves above middle C runs the envelopes twice as fast, two below half as fast.
+        assert!(
+            (low - 2.0).abs() < 1e-4 && (high - 0.5).abs() < 1e-4,
+            "{low} {high}"
+        );
+        // Legato keeps the first key's envelope timing.
+        s.set_param("voice_mode", 2.0);
+        s.note_on(36, 1.0);
+        s.note_on(84, 1.0);
+        assert!((s.voices.iter().find(|v| v.held).unwrap().time_scale - 2.0).abs() < 1e-4);
     }
 }

@@ -10,6 +10,7 @@ Move every note of a clip that is outside `key`'s scale to the nearest scale not
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `all_named` | boolean |  | Every clip with this name (copies share it) |
 | `clip` | integer or string | yes |  |
 | `key` | string | yes |  |
 
@@ -18,6 +19,10 @@ Move every note of a clip that is outside `key`'s scale to the nearest scale not
 ```json
 {
   "properties": {
+    "all_named": {
+      "description": "Every clip with this name (copies share it)",
+      "type": "boolean"
+    },
     "clip": {
       "type": [
         "integer",

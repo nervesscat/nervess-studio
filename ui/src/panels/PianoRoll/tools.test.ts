@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, Note, Project } from "../../api/types";
-import { chordPitches, foldToScale, ghostNotes, humanise, invertSelection, legato, reverse, selectPitch, velocityRamp } from "./tools";
+import { chop, chordPitches, foldToScale, glue, ghostNotes, humanise, invertSelection, legato, reverse, selectPitch, velocityRamp } from "./tools";
 
 const note = (id: number, pitch: number, start: number, length: number): Note => ({ id, pitch, start, length, velocity: 0.5 });
 
@@ -66,5 +66,27 @@ describe("selection and velocity ramps", () => {
       [4, 0.9],
     ]);
     expect(velocityRamp(ns, 0, 0.5, 4, 0.5)).toEqual([]);
+  });
+});
+
+describe("glue and chop", () => {
+  it("glues touching and overlapping notes of a pitch, keeping the first velocity", () => {
+    const loud = { ...note(2, 60, 1, 1), velocity: 0.9 };
+    const ns = [note(3, 60, 1.5, 1), loud, note(1, 60, 0, 1), note(4, 60, 4, 1), note(5, 62, 2.5, 1)];
+    expect(glue(ns)).toEqual({ update: [note(1, 60, 0, 2.5)], remove: [2, 3], add: [] });
+  });
+
+  it("leaves apart notes and other pitches alone", () => {
+    expect(glue([note(1, 60, 0, 1), note(2, 61, 1, 1), note(3, 60, 1.5, 1)])).toEqual({ update: [], remove: [], add: [] });
+  });
+
+  it("chops into grid-length pieces, the last keeping the remainder", () => {
+    const out = chop([{ ...note(1, 60, 1, 1.1), velocity: 0.7 }, note(2, 64, 0, 0.5)], 0.5);
+    expect(out.update).toEqual([{ ...note(1, 60, 1, 0.5), velocity: 0.7 }]);
+    expect(out.remove).toEqual([]);
+    expect(out.add).toEqual([
+      { pitch: 60, start: 1.5, length: 0.5, velocity: 0.7 },
+      { pitch: 60, start: 2, length: 0.1, velocity: 0.7 },
+    ]);
   });
 });

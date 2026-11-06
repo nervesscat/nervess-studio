@@ -19,6 +19,7 @@ mod qc;
 mod render;
 mod replay;
 mod run;
+mod stems;
 mod validate;
 
 use anyhow::{bail, Context, Result};
@@ -180,6 +181,22 @@ enum Cmd {
         #[arg(long, default_value_t = 400)]
         height: usize,
     },
+    /// Import stems (WAV/FLAC files or folders of them) as audio tracks of a new project.
+    Stems {
+        #[arg(required = true)]
+        stems: Vec<PathBuf>,
+        /// The project to write.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// The song's tempo, so clips are the right length in beats.
+        #[arg(long, default_value_t = 120.0)]
+        tempo: f64,
+        /// Project name (default: the file name).
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        force: bool,
+    },
     /// Convert a standard MIDI file into a project (or add it to one with --into).
     Midi(MidiArgs),
     /// Export a project's MIDI clips to a standard MIDI file.
@@ -271,6 +288,22 @@ enum Cmd {
         /// Warnings fail too.
         #[arg(long)]
         strict: bool,
+    },
+    /// Run the studio server: the UI's HTTP API, live updates and MCP over HTTP (the same as
+    /// `nervess-studio`).
+    Serve {
+        /// Port (0 picks a free one).
+        #[arg(long, default_value_t = 7340)]
+        port: u16,
+        #[arg(long)]
+        data: Option<PathBuf>,
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// The built UI's folder.
+        #[arg(long)]
+        ui: Option<PathBuf>,
+        #[arg(long)]
+        no_audio: bool,
     },
     /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
     Mcp {
@@ -645,6 +678,26 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             return Ok(failed as i32);
         }
         Cmd::Midi(a) => return cmd_midi(a),
+        Cmd::Stems {
+            stems: inputs,
+            out,
+            tempo,
+            name,
+            force,
+        } => {
+            let out = studio_files::project::with_extension(&out);
+            if out.exists() && !force {
+                bail!("{} exists (--force to replace it)", out.display());
+            }
+            let files = expand_audio(&inputs)?;
+            let name = name.unwrap_or_else(|| {
+                out.file_stem()
+                    .map_or("Stems".into(), |s| s.to_string_lossy().into_owned())
+            });
+            let (project, imported) = stems::import(&files, &out, &name, tempo)?;
+            let saved = studio_files::project::save(&out, &project)?;
+            print_json(&json!({ "saved": saved, "tracks": imported }));
+        }
         Cmd::Image {
             input,
             out,
@@ -866,6 +919,34 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 }
             }
             return Ok(failed as i32);
+        }
+        Cmd::Serve {
+            port,
+            data,
+            project,
+            ui,
+            no_audio,
+        } => {
+            let mut opts = studio_server::Options {
+                port,
+                project,
+                ui,
+                ..Default::default()
+            };
+            if let Some(d) = data {
+                opts.data = d;
+            }
+            if no_audio {
+                opts.audio = studio_server::transport::AudioMode::Silent;
+            }
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?
+                .block_on(studio_server::run(
+                    &opts,
+                    |_| {},
+                    studio_server::shutdown_signal(),
+                ))?;
         }
         Cmd::Mcp {
             data,

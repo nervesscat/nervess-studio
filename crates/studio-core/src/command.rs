@@ -297,6 +297,13 @@ pub enum Command {
         clip: Id,
         notes: Vec<NoteSpec>,
     },
+    /// Transforms notes of a MIDI clip: the ones listed, or every note if `notes` is empty.
+    TransformNotes {
+        clip: Id,
+        #[serde(default)]
+        notes: Vec<Id>,
+        transform: NoteTransform,
+    },
 
     // Audio clips
     /// Changes how an audio clip plays its sample; fields left out stay as they are.
@@ -362,6 +369,39 @@ pub enum Command {
     SetMetronome {
         metronome: Metronome,
     },
+}
+
+/// What [`Command::TransformNotes`] does to the notes it is given.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum NoteTransform {
+    /// Moves pitches by `semitones`; notes pushed outside 0..127 are an error.
+    Transpose { semitones: i32 },
+    /// Pulls starts toward the nearest multiple of `grid` beats by `strength` (0..1, 1 = fully);
+    /// with `ends`, note ends too (a note never shrinks below a tenth of the grid).
+    Quantize {
+        grid: Beats,
+        #[serde(default = "full")]
+        strength: f64,
+        #[serde(default)]
+        ends: bool,
+    },
+    /// Each note runs to the start of the next later note (the last keeps its length).
+    Legato,
+    /// velocity * factor + offset, kept within 0.01..1.
+    ScaleVelocity {
+        factor: f32,
+        #[serde(default)]
+        offset: f32,
+    },
+    /// Mirrors the notes in time within the span they cover (first start to last end).
+    Reverse,
+    /// Scales starts (from the first note's start) and lengths by `factor`.
+    Stretch { factor: f64 },
+}
+
+fn full() -> f64 {
+    1.0
 }
 
 /// A note without an id, as given in commands; ids are allocated when it is added.
@@ -1151,6 +1191,24 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             *midi_notes(p, *clip)? = new;
         }
 
+        TransformNotes {
+            clip,
+            notes,
+            transform,
+        } => {
+            let all = midi_notes(p, *clip)?;
+            for id in notes {
+                if !all.iter().any(|n| n.id == *id) {
+                    return Err(CommandError::NoNote(*id));
+                }
+            }
+            let mut changed = all.clone();
+            let chosen: Vec<usize> = (0..changed.len())
+                .filter(|&i| notes.is_empty() || notes.contains(&changed[i].id))
+                .collect();
+            transform_notes(&mut changed, &chosen, transform)?;
+            *midi_notes(p, *clip)? = changed;
+        }
         SetAudioClip {
             clip,
             offset_seconds,
@@ -1265,6 +1323,101 @@ fn copy_name(p: &Project, name: &str) -> String {
         .map(|n| format!("{base} {n}"))
         .find(|c| p.tracks.iter().all(|t| &t.name != c))
         .unwrap_or_else(|| format!("{base} copy"))
+}
+
+/// Applies a note transform to `notes[i]` for each `i` in `chosen`; on error nothing is kept.
+fn transform_notes(
+    notes: &mut [Note],
+    chosen: &[usize],
+    t: &NoteTransform,
+) -> Result<(), CommandError> {
+    let invalid = |m: &str| Err(CommandError::Invalid(m.into()));
+    match t {
+        NoteTransform::Transpose { semitones } => {
+            for &i in chosen {
+                let pitch = notes[i].pitch as i32 + semitones;
+                if !(0..=127).contains(&pitch) {
+                    return invalid("transposing takes a note outside 0..127");
+                }
+                notes[i].pitch = pitch as u8;
+            }
+        }
+        NoteTransform::Quantize {
+            grid,
+            strength,
+            ends,
+        } => {
+            if !(grid.is_finite() && *grid >= 1.0 / 64.0) {
+                return invalid("quantize grid must be at least 1/64 beat");
+            }
+            if !(0.0..=1.0).contains(strength) {
+                return invalid("quantize strength must be 0..1");
+            }
+            let snap = |x: Beats| x + ((x / grid).round() * grid - x) * strength;
+            for &i in chosen {
+                let n = &mut notes[i];
+                let end = n.start + n.length;
+                n.start = snap(n.start).max(0.0);
+                let end = if *ends { snap(end) } else { end };
+                n.length = (end - n.start).max(grid / 10.0);
+            }
+        }
+        NoteTransform::Legato => {
+            for &i in chosen {
+                let start = notes[i].start;
+                let next = chosen
+                    .iter()
+                    .map(|&j| notes[j].start)
+                    .filter(|&s| s > start + 1e-9)
+                    .fold(f64::INFINITY, f64::min);
+                if next.is_finite() {
+                    notes[i].length = next - start;
+                }
+            }
+        }
+        NoteTransform::ScaleVelocity { factor, offset } => {
+            if !(factor.is_finite() && offset.is_finite() && *factor >= 0.0) {
+                return invalid("velocity factor must be >= 0 and finite");
+            }
+            for &i in chosen {
+                notes[i].velocity = (notes[i].velocity * factor + offset).clamp(0.01, 1.0);
+            }
+        }
+        NoteTransform::Reverse => {
+            let from = chosen
+                .iter()
+                .map(|&i| notes[i].start)
+                .fold(f64::INFINITY, f64::min);
+            let to = chosen
+                .iter()
+                .map(|&i| notes[i].start + notes[i].length)
+                .fold(f64::NEG_INFINITY, f64::max);
+            for &i in chosen {
+                let n = &mut notes[i];
+                n.start = (from + to - (n.start + n.length)).max(0.0);
+            }
+        }
+        NoteTransform::Stretch { factor } => {
+            if !(factor.is_finite() && (1.0 / 64.0..=64.0).contains(factor)) {
+                return invalid("stretch factor must be 1/64..64");
+            }
+            let from = chosen
+                .iter()
+                .map(|&i| notes[i].start)
+                .fold(f64::INFINITY, f64::min);
+            for &i in chosen {
+                let n = &mut notes[i];
+                n.start = from + (n.start - from) * factor;
+                n.length *= factor;
+            }
+        }
+    }
+    // Starts and lengths stay valid whatever the transform did.
+    for &i in chosen {
+        check_span(notes[i].start, notes[i].length)?;
+    }
+    notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+    Ok(())
 }
 
 fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {

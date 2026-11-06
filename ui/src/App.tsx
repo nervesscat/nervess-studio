@@ -19,6 +19,7 @@ import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
 import { Toasts } from "./overlays/Toasts";
 import { Presets } from "./panels/Presets";
+import { Taste } from "./panels/Taste";
 
 /** The studio window: transport on top, browser left, arrangement centre, editors below, agent inbox and log right. */
 export function App() {
@@ -57,7 +58,7 @@ export function App() {
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, taste: <Taste /> }}
         log={
           <div className="side-stack">
             <Inbox />

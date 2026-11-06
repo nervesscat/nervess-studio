@@ -3187,13 +3187,12 @@ mod tests {
                 index: None,
             },
         )[0];
-        run(
-            &mut s,
-            Command::SetSidechain {
-                device: back,
-                source: Some(b),
-            },
-        );
+        // Commands refuse to close a loop; a project saved before they did may still hold one.
+        let mut p = s.project().clone();
+        let d = p.track_mut(a).unwrap().bus.effects.iter_mut();
+        d.filter(|d| d.id == back)
+            .for_each(|d| d.sidechain = Some(b));
+        let s = Session::new(p);
         let sc = Sidechains::for_project(s.project());
         assert_eq!(sc.order, vec![0, 1], "loop: project order");
         assert_eq!(sc.keys.len(), 2);

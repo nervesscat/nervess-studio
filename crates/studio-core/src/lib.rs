@@ -12,6 +12,7 @@ pub mod history;
 pub mod links;
 pub mod live;
 pub mod model;
+pub mod routing;
 pub mod session;
 
 pub use audio_clip::{AudioClipProps, AudioClipPropsChange, FadeCurve, GainPoint};
@@ -24,3 +25,6 @@ pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};
 mod meter_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod routing_tests;

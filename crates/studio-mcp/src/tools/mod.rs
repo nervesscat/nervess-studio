@@ -6,6 +6,7 @@ pub mod describe;
 pub mod devices;
 pub mod hints;
 pub mod log;
+pub mod master_chain;
 pub mod mixer;
 pub mod music;
 pub mod notes;
@@ -28,6 +29,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(mixer::tools());
     v.extend(render::tools());
     v.extend(analysis::tools());
+    v.extend(master_chain::tools());
     v.extend(hints::tools());
     v.extend(log::tools());
     v.extend(taste::tools());

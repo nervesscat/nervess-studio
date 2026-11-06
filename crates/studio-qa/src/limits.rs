@@ -135,12 +135,6 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.monopoly", "attack time"),
     ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),
-    // Saturation and distortion: output gain steps per block.
-    ("fx.drive", "zipper"),
-    ("fx.tape", "zipper"),
-    ("fx.exciter", "zipper"),
-    ("fx.amp", "zipper"),
-    ("fx.console", "zipper"),
     // Ring modulator drive.
     ("fx.ringmod", "zipper"),
     // Plate size jumps its delay lines.

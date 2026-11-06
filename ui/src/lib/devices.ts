@@ -1,7 +1,7 @@
 // Adding a device from the browser (double-click, Enter or drag and drop), shared by every
 // panel that accepts a drop (playlist, mixer, rack).
 
-import type { Command, DeviceInfo, Id } from "../api/types";
+import type { Command, DeviceInfo, Id, TrackKind } from "../api/types";
 import { useStudio } from "../store";
 
 /** Drag type of a new device dragged from the browser (moving an existing one uses another). */
@@ -51,14 +51,14 @@ export function presetParams(info: DeviceInfo | undefined, preset: string | unde
  * The first command for adding `p` at `target`; null when it cannot go there (an instrument on
  * an audio track or the master). An instrument on a new track starts with `add_track`.
  */
-export function firstCommand(p: DevicePayload, target: DeviceTarget, trackKind?: "instrument" | "audio"): Command | null {
+export function firstCommand(p: DevicePayload, target: DeviceTarget, trackKind?: TrackKind): Command | null {
   if (p.role === "effect") {
     if ("master" in target) return { type: "add_effect", track: null, kind: p.kind, name: null, index: null };
     if ("track" in target) return { type: "add_effect", track: target.track, kind: p.kind, name: null, index: null };
     return null;
   }
   if ("track" in target) {
-    return trackKind === "audio" ? null : { type: "set_instrument", track: target.track, kind: p.kind, name: null };
+    return trackKind && trackKind !== "instrument" ? null : { type: "set_instrument", track: target.track, kind: p.kind, name: null };
   }
   if ("newTrack" in target) return { type: "add_track", name: "", kind: "instrument", color: null, index: null };
   return null;

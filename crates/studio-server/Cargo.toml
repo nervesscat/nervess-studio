@@ -23,6 +23,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 axum = { version = "0.8", features = ["ws"] }
 futures-util = "0.3"
 include_dir = { version = "0.7", optional = true }
+toml = "0.8"
+
+[target.'cfg(unix)'.dependencies]
+# Free space on the projects drive (the status bar), without unsafe code.
+rustix = { version = "1", features = ["fs"] }
 
 [features]
 default = ["audio"]

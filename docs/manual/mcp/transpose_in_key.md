@@ -4,14 +4,14 @@
 
 [MCP reference](README.md) › Music helpers · `crates/studio-mcp/src/tools/music.rs`
 
-Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a third up is steps 2), keeping chromatic notes' offsets. Undoable.
+Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a third up is steps 2), keeping chromatic notes' offsets. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `all_named` | boolean |  | Every clip with this name (copies share it) |
-| `clip` | integer or string | yes |  |
+| `all_named` | boolean |  | With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step |
+| `clip` | one of several | yes | Clip id or name, or a list of them |
 | `key` | string | yes |  |
 | `steps` | integer | yes |  |
 
@@ -21,14 +21,28 @@ Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a
 {
   "properties": {
     "all_named": {
-      "description": "Every clip with this name (copies share it)",
+      "description": "With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step",
       "type": "boolean"
     },
     "clip": {
-      "type": [
-        "integer",
-        "string"
-      ]
+      "anyOf": [
+        {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        {
+          "items": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "type": "array"
+        }
+      ],
+      "description": "Clip id or name, or a list of them"
     },
     "key": {
       "type": "string"

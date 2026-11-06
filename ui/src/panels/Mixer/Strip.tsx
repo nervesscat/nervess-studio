@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
-import type { Bus, Device, DeviceInfo, Id, Send } from "../../api/types";
-import { Fader, Meter, PanKnob, Toggle } from "../../components";
+import type { Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
+import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
+import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
 import { Words } from "./Words";
@@ -36,6 +37,8 @@ export interface StripProps {
   peakReset: number;
   onMute?: (mode: ClickMode) => void;
   onSolo?: (mode: ClickMode) => void;
+  /** The track, for its input monitor switch (shown on armed audio tracks). */
+  monitorTrack?: Track;
   /** Strip drag-and-drop: `after` = dropped on the right half. */
   onDropStrip?: (dragged: Id, after: boolean) => void;
 }
@@ -44,7 +47,10 @@ const STRIP_TYPE = "application/x-nervess-strip";
 const INSERT_TYPE = "application/x-nervess-insert";
 
 /** One channel strip: name, inserts, pan, mute/solo/arm, peak, fader and meter. */
-export function Strip(p: StripProps) {
+/** Re-renders only when its data changes (memoLatest): an edit on another track skips it. */
+export const Strip = memoLatest(StripView, "Strip");
+
+function StripView(p: StripProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const setUi = useStudio((s) => s.setUi);
@@ -215,7 +221,9 @@ export function Strip(p: StripProps) {
         {isMaster ? (
           <div className="mx-pan-spacer" />
         ) : (
-          <PanKnob value={p.bus.pan} ariaLabel={`${p.name} pan`} onCommit={(pan) => p.track !== null && void run({ type: "set_track_pan", track: p.track, pan })} />
+          <Learnable target={{ type: "track_pan", track: p.track! }}>
+            <PanKnob value={p.bus.pan} ariaLabel={`${p.name} pan`} onCommit={(pan) => p.track !== null && void run({ type: "set_track_pan", track: p.track, pan })} />
+          </Learnable>
         )}
       </div>
 
@@ -226,19 +234,26 @@ export function Strip(p: StripProps) {
       )}
 
       <div className="mx-buttons">
-        {!isMaster && (
+        {p.track !== null && (
           <>
-            <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
-            <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)" onChange={(_, e) => p.onSolo?.(clickMode(e))} />
+            <Learnable target={{ type: "track_mute", track: p.track }} altClick={false}>
+              <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
+            </Learnable>
+            <Learnable target={{ type: "track_solo", track: p.track }} altClick={false}>
+              <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)" onChange={(_, e) => p.onSolo?.(clickMode(e))} />
+            </Learnable>
             {!p.isReturn && (
-            <Toggle
-              on={!!p.armed}
-              label="●"
-              color="var(--danger)"
-              title="Arm for recording"
-              onChange={(armed) => p.track !== null && void run({ type: "set_track_armed", track: p.track, armed })}
-            />
+              <Learnable target={{ type: "track_armed", track: p.track }} altClick={false}>
+                <Toggle
+                  on={!!p.armed}
+                  label="●"
+                  color="var(--danger)"
+                  title="Arm for recording"
+                  onChange={(armed) => p.track !== null && void run({ type: "set_track_armed", track: p.track, armed })}
+                />
+              </Learnable>
             )}
+            {p.monitorTrack && <Monitor track={p.monitorTrack} />}
           </>
         )}
       </div>
@@ -248,14 +263,16 @@ export function Strip(p: StripProps) {
         {isMaster && <Clip resetToken={p.peakReset} />}
       </div>
       <div className="mx-fader">
-        <Fader
-          value={p.bus.volume_db}
-          height={p.faderHeight}
-          label={p.name}
-          onCommit={(volume_db) =>
-            void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db })
-          }
-        />
+        <Learnable target={p.track === null ? { type: "master_volume" } : { type: "track_volume", track: p.track }}>
+          <Fader
+            value={p.bus.volume_db}
+            height={p.faderHeight}
+            label={p.name}
+            onCommit={(volume_db) =>
+              void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db })
+            }
+          />
+        </Learnable>
         <Meter height={p.faderHeight} width={isMaster ? 14 : 10} getLevel={() => levelFrom(meters.latest, meters.at, performance.now(), key)} />
         <MeterScale height={p.faderHeight} labels={!p.narrow} />
       </div>

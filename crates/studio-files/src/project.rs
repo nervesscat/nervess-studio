@@ -20,8 +20,23 @@ pub const EXTENSION: &str = "nervess";
 pub const RECENT_LIMIT: usize = 10;
 /// The folder next to a project file that keeps its previous versions.
 pub const BACKUP_DIR: &str = "Backup";
-/// How many previous versions of each project are kept there.
+/// How many previous versions of each project are kept there, unless [`set_backup_limit`] says
+/// otherwise.
 pub const BACKUP_LIMIT: usize = 10;
+/// The most versions a project may keep.
+pub const BACKUP_MAX: usize = 100;
+
+static KEEP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(BACKUP_LIMIT);
+
+/// How many previous versions [`save`] keeps (0: none), at most [`BACKUP_MAX`]. The studio sets
+/// it from its settings.
+pub fn set_backup_limit(n: usize) {
+    KEEP.store(n.min(BACKUP_MAX), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn backup_limit() -> usize {
+    KEEP.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// The project file as JSON text.
 pub fn to_json(project: &Project) -> String {
@@ -73,20 +88,35 @@ fn migrate(project: Value, version: u32) -> Value {
 /// Saves a project to `path` (atomically). Returns the path written.
 ///
 /// The version it replaces is kept first in [`BACKUP_DIR`] next to it, as
-/// `<name> [YYYY-MM-DD HHMMSS].nervess` (UTC), the last [`BACKUP_LIMIT`] of them. A backup that
+/// `<name> [YYYY-MM-DD HHMMSS].nervess` (UTC), the last [`backup_limit`] of them. A backup that
 /// cannot be written does not stop the save.
 pub fn save(path: &Path, project: &Project) -> Result<PathBuf> {
+    save_keeping(path, project, backup_limit())
+}
+
+/// [`save`], keeping the last `keep` versions (0: no backup; older ones beyond stay until a
+/// save that keeps some).
+pub fn save_keeping(path: &Path, project: &Project, keep: usize) -> Result<PathBuf> {
     let path = with_extension(path);
     let text = to_json(project);
-    if let Err(e) = backup(&path, &text) {
+    if let Err(e) = backup(&path, &text, keep) {
         eprintln!("no backup of {}: {e}", path.display());
     }
     write_atomic(&path, text.as_bytes())?;
+    // Temporary files of saves that were killed before their rename.
+    crate::atomic::clean_leftovers(&path, LEFTOVER_AGE);
     Ok(path)
 }
 
+/// How old a temporary file of an earlier save must be before a save deletes it: a save of the
+/// same file running right now (another window, the CLI) keeps its own.
+const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(600);
+
 /// Copies the file at `path` into its backup folder, unless it is missing or already `text`.
-fn backup(path: &Path, text: &str) -> Result<()> {
+fn backup(path: &Path, text: &str, keep: usize) -> Result<()> {
+    if keep == 0 {
+        return Ok(());
+    }
     let Ok(old) = std::fs::read(path) else {
         return Ok(());
     };
@@ -102,7 +132,7 @@ fn backup(path: &Path, text: &str) -> Result<()> {
     write_atomic(&to, &old)?;
     let mut kept = backup_paths(path);
     kept.reverse(); // oldest first
-    while kept.len() > BACKUP_LIMIT {
+    while kept.len() > keep {
         let _ = std::fs::remove_file(kept.remove(0));
     }
     Ok(())
@@ -229,8 +259,29 @@ pub fn autosave_path(data_dir: &Path, path: Option<&Path>, project: &Project) ->
 }
 
 pub fn autosave(data_dir: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
-    let to = autosave_path(data_dir, path, project);
+    autosave_at(&autosave_path(data_dir, path, project), path, project)
+}
+
+/// An autosave path for a project with no file that no other autosave has:
+/// `<data>/autosave/<name>.nervess`, else `<name> 2.nervess`, `<name> 3.nervess`, ... So two
+/// untitled projects in a row never write over each other's unsaved work.
+pub fn free_autosave_path(data_dir: &Path, project: &Project) -> PathBuf {
+    let stem = file_stem(&project.name);
+    let dir = data_dir.join("autosave");
+    let mut to = dir.join(format!("{stem}.{EXTENSION}"));
+    let mut n = 2;
+    while to.exists() {
+        to = dir.join(format!("{stem} {n}.{EXTENSION}"));
+        n += 1;
+    }
+    to
+}
+
+/// Writes the autosave of `project` (from the file `path`, if any) to `to`, with its sidecar.
+pub fn autosave_at(to: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
+    let to = to.to_path_buf();
     write_atomic(&to, to_json(project).as_bytes())?;
+    crate::recovery::write_meta(&to, path, project)?;
     Ok(to)
 }
 
@@ -382,6 +433,31 @@ mod tests {
         assert!(a.is_file(), "the file itself stays");
         forget_recent(&dir, None).unwrap();
         assert!(recent(&dir).is_empty());
+    }
+
+    #[test]
+    fn the_number_of_versions_kept_is_a_setting() {
+        let dir = tmp_dir("keep");
+        let path = dir.join("Kept.nervess");
+        let mut p = sample();
+        save_keeping(&path, &p, 2).unwrap();
+        let bdir = dir.join(BACKUP_DIR);
+        std::fs::create_dir_all(&bdir).unwrap();
+        for i in 0..5 {
+            std::fs::write(
+                bdir.join(format!("Kept [2000-01-01 0000{i:02}].nervess")),
+                "{}",
+            )
+            .unwrap();
+        }
+        p.tempo_bpm = 101.0;
+        save_keeping(&path, &p, 2).unwrap();
+        assert_eq!(backups(&path).len(), 2, "the newest two");
+        p.tempo_bpm = 104.0;
+        save_keeping(&path, &p, 0).unwrap();
+        assert_eq!(backups(&path).len(), 2, "0 makes no new backup");
+        assert_eq!(open(&path).unwrap().tempo_bpm, 104.0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

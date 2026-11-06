@@ -72,7 +72,24 @@ fn main() {
         studio_engine::BLOCK as f64 / SAMPLE_RATE as f64 * 1e3,
         whole.as_secs_f64() * 1e6 / (seconds * SAMPLE_RATE as f64 / studio_engine::BLOCK as f64)
     );
-    println!("| Output peak | {peak:.3} |\n");
+    println!("| Output peak | {peak:.3} |");
+    let threads = studio_engine::default_threads();
+    if threads > 1 {
+        let par = best(runs, || {
+            let mut r = renderer_with_threads(&project, threads);
+            time_render(&mut r, &project, seconds).0
+        });
+        println!(
+            "| Real-time factor, {threads} threads | {:.1}x ({:.2}x faster) |",
+            seconds / par.as_secs_f64(),
+            whole.as_secs_f64() / par.as_secs_f64()
+        );
+        println!(
+            "| Per block, {threads} threads | {:.1} µs |",
+            par.as_secs_f64() * 1e6 / (seconds * SAMPLE_RATE as f64 / studio_engine::BLOCK as f64)
+        );
+    }
+    println!();
 
     let song = arrangement_project();
     let song_notes: usize = song

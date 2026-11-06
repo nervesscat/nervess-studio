@@ -3,6 +3,8 @@
 //! - `GET /api/io` → the IO status (ports, selected input, record settings and state, learn).
 //! - `GET /api/io/midi/outputs` → `{ports: [{id, name}], open: [id]}`: the MIDI outputs an
 //!   external instrument (`synth.external`, its `port` data) can play, and those in use.
+//! - `POST /api/io/midi/clock-out {port|null}`: send MIDI clock, Start / Stop / Song Position
+//!   to an output port (the studio as clock master), or stop sending.
 //! - `POST /api/io/midi/connect {id}`, `/midi/disconnect {id}`, `/midi/rescan {}`.
 //! - `POST /api/io/audio-input {device|null, first_channel?, stereo?}`, `/monitoring {on}`.
 //! - `POST /api/io/settings` (part of the record settings: mode, quantize, punch, count_in,
@@ -39,6 +41,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/io", get(status))
         .route("/api/io/midi/outputs", get(midi_outputs))
+        .route("/api/io/midi/clock-out", post(clock_out))
         .route("/api/io/midi/connect", post(connect))
         .route("/api/io/midi/disconnect", post(disconnect))
         .route("/api/io/midi/rescan", post(rescan))
@@ -75,6 +78,22 @@ async fn midi_outputs(State(st): State<AppState>) -> Response {
         "open": st.io.midi_out.open_ports(),
     }))
     .into_response()
+}
+
+#[derive(Deserialize)]
+struct ClockOutBody {
+    port: Option<String>,
+}
+
+async fn clock_out(State(st): State<AppState>, Json(b): Json<ClockOutBody>) -> Response {
+    let port = b.port.filter(|p| !p.is_empty());
+    if let Some(p) = &port {
+        if !st.io.midi_out.ports().iter().any(|o| &o.id == p) {
+            return error(StatusCode::NOT_FOUND, format!("no MIDI output {p:?}"));
+        }
+    }
+    st.io.live.set_clock_out(port);
+    Json(st.io.live.status()).into_response()
 }
 
 #[derive(Deserialize)]

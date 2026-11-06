@@ -12,6 +12,7 @@
 
 pub mod audio;
 pub mod capture;
+pub mod clock_out;
 pub mod controllers;
 pub mod fake;
 #[cfg(feature = "hardware")]
@@ -27,6 +28,7 @@ pub mod midi_out;
 pub mod monitor;
 pub mod quantize;
 pub mod recorder;
+pub mod sync;
 
 #[cfg(test)]
 mod controller_tests;

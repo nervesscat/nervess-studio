@@ -10,6 +10,7 @@
 //!   live hook: metronome and monitoring). Neither allocates, locks or blocks.
 
 pub mod audio;
+pub mod controllers;
 pub mod fake;
 #[cfg(feature = "hardware")]
 pub mod hardware;

@@ -7,7 +7,7 @@ test("adds a track, then a synth on it from the browser", async ({ studio: page,
   await expect(header).toContainText("No instrument");
 
   // The new track is selected: double-clicking an instrument puts it there.
-  await page.locator(".br-row.br-device", { hasText: "Poly" }).dblclick();
+  await page.locator(".br-row.br-device").filter({ has: page.getByText("Poly", { exact: true }) }).dblclick();
   const p = await expectProject(request, (p) => p.tracks[0].instrument?.kind === "synth.poly", "Poly on the track");
   expect(p.tracks).toHaveLength(1);
   await expect(header).not.toContainText("No instrument");

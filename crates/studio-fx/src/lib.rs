@@ -23,6 +23,7 @@ pub mod eq;
 pub mod exciter;
 pub mod expander;
 pub mod filter;
+pub mod filter_seq;
 pub mod flanger;
 pub mod freeze;
 pub mod freqshift;
@@ -99,6 +100,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
     (&comb_filter::INFO, |sr| {
         Box::new(comb_filter::CombFilter::new(sr))
+    }),
+    (&filter_seq::INFO, |sr| {
+        Box::new(filter_seq::FilterSeq::new(sr))
     }),
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))

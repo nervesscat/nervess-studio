@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 76;
+const VARIANTS: usize = 78;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -103,6 +103,8 @@ fn variant_index(c: &Command) -> usize {
         MakeClipUnique { .. } => 73,
         SetAudioClipProps { .. } => 74,
         SetClipGainEnvelope { .. } => 75,
+        AddMeterChange { .. } => 76,
+        RemoveMeterChange { .. } => 77,
     }
 }
 
@@ -936,6 +938,22 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 }
             }
         }
+        76 => AddMeterChange {
+            beat: b0,
+            numerator: s.u8s[0] % 17,
+            denominator: if s.flag {
+                [1, 2, 4, 8, 16, 32][s.u8s[1] as usize % 6]
+            } else {
+                s.u8s[1] % 33
+            },
+        },
+        77 => RemoveMeterChange {
+            beat: match p.meter_changes.len() {
+                0 => b0,
+                n if s.flag => p.meter_changes[s.index % n].beat,
+                _ => b0,
+            },
+        },
         _ => unreachable!(),
     }
 }

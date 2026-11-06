@@ -39,6 +39,10 @@ pub struct Project {
     pub midi_mappings: Vec<MidiMapping>,
     #[serde(default)]
     pub metronome: Metronome,
+    /// Time signature changes after the start, sorted by beat, all after beat 0.
+    /// `time_signature` is the meter at the start; each change holds until the next.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meter_changes: Vec<MeterChange>,
 }
 
 impl Default for Project {
@@ -57,6 +61,7 @@ impl Default for Project {
             next_id: 1,
             midi_mappings: Vec::new(),
             metronome: Metronome::default(),
+            meter_changes: Vec::new(),
         }
     }
 }
@@ -154,6 +159,64 @@ impl Project {
     }
 
     /// The tempo at `beat`, following the tempo changes.
+    /// The time signature in force at `beat`.
+    pub fn meter_at(&self, beat: Beats) -> (u8, u8) {
+        self.meter_changes
+            .iter()
+            .take_while(|c| c.beat <= beat)
+            .last()
+            .map_or(self.time_signature, |c| (c.numerator, c.denominator))
+    }
+
+    /// The bars of the song as (start beat, beats per bar) runs: the start meter from 0, then
+    /// each meter change. A change that falls inside a bar starts a new bar where it is.
+    fn meter_runs(&self) -> impl Iterator<Item = (Beats, f64)> + '_ {
+        let len = |(n, d): (u8, u8)| (n.max(1) as f64 * 4.0 / d.max(1) as f64).max(1e-6);
+        std::iter::once((0.0, len(self.time_signature))).chain(
+            self.meter_changes
+                .iter()
+                .map(move |c| (c.beat, len((c.numerator, c.denominator)))),
+        )
+    }
+
+    /// The beat where 1-based `bar` starts, through the meter changes.
+    pub fn bar_start(&self, bar: u32) -> Beats {
+        let mut first_bar = 1u32;
+        let mut start = 0.0;
+        let runs: Vec<(Beats, f64)> = self.meter_runs().collect();
+        for (i, &(at, len)) in runs.iter().enumerate() {
+            let bars = match runs.get(i + 1) {
+                Some(&(next, _)) => ((next - at) / len - 1e-9).ceil().max(0.0) as u32,
+                None => u32::MAX,
+            };
+            if bar < first_bar.saturating_add(bars) {
+                return at + (bar.saturating_sub(first_bar)) as f64 * len;
+            }
+            first_bar = first_bar.saturating_add(bars);
+            start = at;
+        }
+        start
+    }
+
+    /// The 1-based bar `beat` falls in, and the beat it is into that bar.
+    pub fn bar_at(&self, beat: Beats) -> (u32, Beats) {
+        let mut first_bar = 1u32;
+        let runs: Vec<(Beats, f64)> = self.meter_runs().collect();
+        for (i, &(at, len)) in runs.iter().enumerate() {
+            match runs.get(i + 1) {
+                Some(&(next, _)) if beat >= next => {
+                    first_bar += ((next - at) / len - 1e-9).ceil().max(0.0) as u32;
+                }
+                _ => {
+                    let into = (beat - at).max(0.0);
+                    let n = (into / len + 1e-9).floor();
+                    return (first_bar + n as u32, (into - n * len).max(0.0));
+                }
+            }
+        }
+        (first_bar, 0.0)
+    }
+
     pub fn tempo_at(&self, beat: Beats) -> f64 {
         let i = self.tempo_changes.partition_point(|c| c.beat <= beat);
         match i {
@@ -203,6 +266,14 @@ impl Project {
 pub struct TempoChange {
     pub beat: Beats,
     pub bpm: f64,
+}
+
+/// From `beat` on, the meter is `numerator`/`denominator` (until the next change).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MeterChange {
+    pub beat: Beats,
+    pub numerator: u8,
+    pub denominator: u8,
 }
 
 /// A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section.

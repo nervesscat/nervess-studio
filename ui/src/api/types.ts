@@ -15,6 +15,8 @@ export interface Project {
   markers: Marker[];
   /** Tempo changes after the start, sorted by beat; `tempo_bpm` is the tempo at the start. Absent when there are none. */
   tempo_changes?: TempoChange[];
+  /** Time signature changes after the start, sorted by beat; `time_signature` is the meter at the start. Absent when there are none. */
+  meter_changes?: MeterChange[];
   /** Automation lanes (at most one per target). Left out of the JSON when there are none. */
   automation?: AutomationLane[];
   next_id: Id;
@@ -88,6 +90,13 @@ export interface AutosaveSettings {
 export interface TempoChange {
   beat: Beats;
   bpm: number;
+}
+
+/** From `beat` on, the meter is `numerator`/`denominator` (until the next change). */
+export interface MeterChange {
+  beat: Beats;
+  numerator: number;
+  denominator: number;
 }
 
 /** A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section. */

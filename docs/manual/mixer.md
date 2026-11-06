@@ -12,6 +12,7 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | **Solo clear** | Lit while anything is soloed; clears every solo (solo-safe tracks stay safe). |
 | **Store** / scene / **Recall** / **Update** / **×** | Mixer scenes: *Store* keeps every level, pan, mute, solo, trim, width, polarity, send, VCA and the master level as a new scene; *Recall* sets the console back to the chosen scene in one undo step (its tooltip says how many strips change); *Update* overwrites it with the console as it is; *×* removes it. |
 | Pan law | How every pan knob shares a channel: *0 dB (comp.)* (the default: centre at unity, hard sides +3 dB), *−3 dB*, *−4.5 dB*, *−6 dB* (linear) or *Balance* (centre at unity on both sides, turning only turns the other side down). |
+| **Trk** / **Grp** / **Ret** / **VCA** | Which strips the mixer shows: instrument and audio tracks, groups, returns, VCA faders (remembered; outlined while something is hidden). Sends still reach hidden returns. |
 | **Narrow** | Narrow strips, to fit more tracks (the width knob hides). |
 | **Reset peaks** | Clear every strip's peak readout. |
 

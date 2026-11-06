@@ -8,6 +8,7 @@ import { addVcaCommand, clearSoloCommands, spillTracks, isHeard, linkedMuteComma
 import { Scenes } from "./Scenes";
 import { Strip } from "./Strip";
 import { VcaStrip } from "./VcaStrip";
+import { hiddenCount, loadView, saveView, viewTracks, type MixerView } from "./views";
 import "./mixer.css";
 import { Connecting } from "../../components/EmptyState";
 
@@ -52,8 +53,16 @@ export function Mixer() {
   // Spill: the mixer shows only one VCA's tracks (and the returns), until clicked again.
   const [spill, setSpill] = useState<Id | null>(null);
   const spilled = spill !== null && project?.vcas?.some((v) => v.id === spill) ? spill : null;
-  const split = splitReturns(spillTracks(project?.tracks ?? [], spilled));
-  const returnList = useShared(split.returns.map((r) => ({ id: r.id, name: r.name })));
+  const [view, setViewState] = useState<MixerView>(loadView);
+  const setView = (patch: Partial<MixerView>) => {
+    const v = { ...view, ...patch };
+    setViewState(v);
+    saveView(v);
+  };
+  const split = splitReturns(viewTracks(spillTracks(project?.tracks ?? [], spilled), view));
+  const hidden = project ? hiddenCount(project.tracks, project.vcas?.length ?? 0, view) : 0;
+  // Sends reach every return, shown or not.
+  const returnList = useShared(splitReturns(project?.tracks ?? []).returns.map((r) => ({ id: r.id, name: r.name })));
   const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (returnList.length ? SENDS_H : 0)));
 
   const anySolo = !!project?.tracks.some((t) => t.solo);
@@ -113,6 +122,12 @@ export function Mixer() {
           + VCA
         </button>
         <span className="mx-fill" />
+        <span className={`mx-views${hidden ? " is-filtered" : ""}`} role="group" aria-label="Show strips" title={hidden ? `${hidden} strip${hidden === 1 ? "" : "s"} hidden` : "Which strips the mixer shows"}>
+          <Toggle on={view.tracks} label="Trk" wide title="Show instrument and audio tracks" onChange={(tracks) => setView({ tracks })} />
+          <Toggle on={view.groups} label="Grp" wide title="Show group tracks" onChange={(groups) => setView({ groups })} />
+          <Toggle on={view.returns} label="Ret" wide title="Show return tracks" onChange={(returns) => setView({ returns })} />
+          <Toggle on={view.vcas} label="VCA" wide title="Show VCA faders" onChange={(vcas) => setView({ vcas })} />
+        </span>
         <button
           className={`mx-head-btn mx-solo-clear${anySolo ? " is-lit" : ""}`}
           disabled={!anySolo}
@@ -182,7 +197,7 @@ export function Mixer() {
                   }}
                 />
               ))}
-              {(project.vcas ?? []).map((v, i) => (
+              {(view.vcas ? (project.vcas ?? []) : []).map((v, i) => (
                 <VcaStrip
                   key={v.id}
                   vca={v}

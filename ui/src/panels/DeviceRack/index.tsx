@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { DeviceInfo, Id } from "../../api/types";
+import { DevicePicker } from "../../components";
 import { useStudio } from "../../store";
 import { DeviceCard } from "./DeviceCard";
-import { byCategory, chainOf, ownerOf } from "./helpers";
+import { chainOf, ownerOf } from "./helpers";
 import "./rack.css";
 
 /** The selected track's (or master's) instrument and effect chain, as a rack of device cards. */
@@ -98,6 +99,7 @@ export function DeviceRack() {
                 info={info(chain.instrument.kind)}
                 role="instrument"
                 selected={selectedDevice === chain.instrument.id}
+                onSwap={(kind) => chain.track !== null && void run({ type: "set_instrument", track: chain.track, kind, name: null })}
               />
             ) : (
               <AddSlot
@@ -132,28 +134,15 @@ export function DeviceRack() {
 }
 
 function AddSlot({ label, devices, role, onPick }: { label: string; devices: DeviceInfo[]; role: DeviceInfo["role"]; onPick: (kind: string) => void }) {
-  const groups = byCategory(devices, role);
   return (
     <div className="rack-add">
-      <select
-        className="w-select"
-        value=""
+      <DevicePicker
+        devices={devices}
+        role={role}
+        label={label}
         title={role === "effect" ? "Add an effect at the end of the chain" : "Choose an instrument"}
-        onChange={(e) => e.target.value && onPick(e.target.value)}
-        onKeyDown={(e) => e.stopPropagation()}
-        disabled={groups.length === 0}
-      >
-        <option value="">{label}</option>
-        {groups.map(([cat, ds]) => (
-          <optgroup key={cat} label={cat}>
-            {ds.map((d) => (
-              <option key={d.kind} value={d.kind} title={d.description}>
-                {d.name}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
+        onPick={onPick}
+      />
     </div>
   );
 }

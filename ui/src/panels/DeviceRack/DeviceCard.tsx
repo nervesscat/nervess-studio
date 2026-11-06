@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { Device, DeviceInfo, Id } from "../../api/types";
-import { ParamControl, Toggle, noteEvent } from "../../components";
+import { DevicePicker, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
 import { useStudio } from "../../store";
-import { byCategory, groupParams, matchingPreset, paramValue, presetsOf, presetValues, setParamsCommand } from "./helpers";
+import { groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
   device: Device;
@@ -14,28 +14,38 @@ export interface DeviceCardProps {
   selected: boolean;
   /** Effects: drag-and-drop reorder. */
   onDropDevice?: (dragged: Id, index: number) => void;
+  /** Instruments: swap for another kind. */
+  onSwap?: (kind: string) => void;
 }
 
 const DRAG_TYPE = "application/x-nervess-device";
 
-/** One device in the rack: header (power, name, presets, order, reset, remove) and its params. */
-export function DeviceCard({ device, info, role, index = 0, count = 0, selected, onDropDevice }: DeviceCardProps) {
+/** Copied device settings; paste works on a device of the same kind. */
+let copied: { kind: string; params: Record<string, number> } | null = null;
+
+/** One device in the rack: header (power, name, presets, tools, order, remove) and its params. */
+export function DeviceCard({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const devices = useStudio((s) => s.devices);
   const [folded, setFolded] = useState(false);
   const [dropSide, setDropSide] = useState<"before" | "after" | null>(null);
+  const [, setCopiedTick] = useState(0);
 
   const presets = presetsOf(info);
   const current = info ? matchingPreset(device, info) : "";
   const isEffect = role === "effect";
 
-  const applyPreset = (name: string) => {
+  const moveTo = (target: Record<string, number>) => {
+    const cmd = info && setParamsCommand(device, info, target);
+    if (cmd) void run(cmd);
+  };
+
+  const applyPreset = (name: string, how: "preset_load" | "preset_browse" = "preset_load") => {
     if (!info) return;
     const preset = name === "" ? null : presets.find((p) => p.name === name) ?? null;
-    const cmd = setParamsCommand(device, info, presetValues(info, preset));
-    if (cmd) void run(cmd);
-    if (preset) noteEvent("preset_load", { device: device.id, kind: device.kind, preset: preset.name });
+    moveTo(presetValues(info, preset));
+    if (preset) noteEvent(how, how === "preset_load" ? { device: device.id, kind: device.kind, preset: preset.name } : { kind: device.kind, preset: preset.name });
   };
 
   return (
@@ -80,28 +90,57 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
         <span className="rack-card-name">{device.name}</span>
         {info && info.name !== device.name && <span className="rack-card-kind">{info.name}</span>}
         <span className="rack-spacer" />
-        {role === "instrument" && (
-          <InstrumentSwap current={device.kind} devices={devices} onPick={(kind) => {
-            const track = useStudio.getState().project?.tracks.find((t) => t.instrument?.id === device.id);
-            if (track) void run({ type: "set_instrument", track: track.id, kind, name: null });
-          }} />
+        {role === "instrument" && onSwap && (
+          <DevicePicker devices={devices} role="instrument" label="⇄" title="Replace the instrument" current={device.kind} className="rack-swap" onPick={(k) => k !== device.kind && onSwap(k)} />
         )}
         {presets.length > 0 && (
-          <select
-            className="w-select rack-presets"
-            value={current}
-            title="Presets"
-            onChange={(e) => applyPreset(e.target.value)}
-            onKeyDown={(e) => e.stopPropagation()}
-            onFocus={() => noteEvent("preset_browse", { kind: device.kind, preset: current })}
-          >
-            <option value="">{current ? "Init" : "— edited —"}</option>
-            {presets.map((p) => (
-              <option key={p.name} value={p.name}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <span className="rack-presets">
+            <button className="rack-btn" title="Previous preset" onClick={() => applyPreset(stepPreset(presets, current, -1)?.name ?? "", "preset_browse")}>
+              ‹
+            </button>
+            <select
+              className="w-select"
+              value={current}
+              title="Presets"
+              onChange={(e) => applyPreset(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+            >
+              <option value="">{current ? "Init" : "— edited —"}</option>
+              {presets.map((p) => (
+                <option key={p.name} value={p.name}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <button className="rack-btn" title="Next preset" onClick={() => applyPreset(stepPreset(presets, current, 1)?.name ?? "", "preset_browse")}>
+              ›
+            </button>
+          </span>
+        )}
+        {info && (
+          <>
+            <button className="rack-btn" title="Randomise (keeps output levels)" onClick={() => moveTo(randomValues(info, device))}>
+              ⚄
+            </button>
+            <button
+              className="rack-btn"
+              title="Copy settings"
+              onClick={() => {
+                copied = { kind: device.kind, params: Object.fromEntries(info.params.map((p) => [p.id, paramValue(device, p)])) };
+                setCopiedTick((n) => n + 1);
+              }}
+            >
+              ⧉
+            </button>
+            <button
+              className="rack-btn"
+              title={copied?.kind === device.kind ? "Paste settings" : "Paste settings (copy from a device of this kind first)"}
+              disabled={copied?.kind !== device.kind}
+              onClick={() => copied && moveTo(copied.params)}
+            >
+              ⎘
+            </button>
+          </>
         )}
         {isEffect && (
           <>
@@ -113,15 +152,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
             </button>
           </>
         )}
-        <button
-          className="rack-btn"
-          title="Reset to defaults"
-          disabled={!info}
-          onClick={() => {
-            const cmd = info && setParamsCommand(device, info, presetValues(info, null));
-            if (cmd) void run(cmd);
-          }}
-        >
+        <button className="rack-btn" title="Reset to defaults" disabled={!info} onClick={() => info && moveTo(presetValues(info, null))}>
           ↺
         </button>
         <button className="rack-btn rack-remove" title={isEffect ? "Remove effect" : "Remove instrument"} onClick={() => void run({ type: "remove_device", device: device.id })}>
@@ -130,8 +161,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
       </div>
       {!folded && (
         <div className="rack-card-body">
-          {!info && <div className="muted">Unknown device kind “{device.kind}”.</div>}
-          {info && info.params.length === 0 && <div className="muted">No parameters.</div>}
+          {info && info.params.length === 0 && Object.keys(device.data ?? {}).length === 0 && <div className="muted">No parameters.</div>}
           {info &&
             groupParams(info.params).map((g) => (
               <div className="rack-group" key={g.name}>
@@ -148,31 +178,57 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
                 </div>
               </div>
             ))}
+          {!info && <UnknownParams device={device} />}
+          <DataFields device={device} />
         </div>
       )}
     </div>
   );
 }
 
-function InstrumentSwap({ current, devices, onPick }: { current: string; devices: DeviceInfo[]; onPick: (kind: string) => void }) {
+/** A device whose kind the studio does not describe (a missing plugin): its stored values. */
+function UnknownParams({ device }: { device: Device }) {
+  const run = useStudio((s) => s.run);
+  const entries = Object.entries(device.params);
   return (
-    <select
-      className="w-select rack-swap"
-      value={current}
-      title="Replace the instrument"
-      onChange={(e) => e.target.value !== current && onPick(e.target.value)}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      {!devices.some((d) => d.kind === current) && <option value={current}>{current}</option>}
-      {byCategory(devices, "instrument").map(([cat, ds]) => (
-        <optgroup key={cat} label={cat}>
-          {ds.map((d) => (
-            <option key={d.kind} value={d.kind}>
-              {d.name}
-            </option>
-          ))}
-        </optgroup>
+    <div className="rack-group">
+      <div className="rack-group-name">Unknown kind “{device.kind}”</div>
+      {entries.length === 0 && <div className="muted">No stored parameters.</div>}
+      <div className="rack-unknown">
+        {entries.map(([id, v]) => (
+          <label key={id} className="rack-unknown-row">
+            <span>{id}</span>
+            <NumberDrag value={v} step={0.01} pixelsPerStep={2} width={64} onCommit={(value) => void run({ type: "set_param", device: device.id, param: id, value })} />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** String values a device keeps (a sampler's sample path): editable as text. */
+function DataFields({ device }: { device: Device }) {
+  const run = useStudio((s) => s.run);
+  const entries = Object.entries(device.data ?? {});
+  if (!entries.length) return null;
+  return (
+    <div className="rack-group">
+      <div className="rack-group-name">Data</div>
+      {entries.map(([key, value]) => (
+        <label key={key} className="rack-data-row" title={value}>
+          <span>{key}</span>
+          <input
+            className="rack-data"
+            defaultValue={value}
+            key={value}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            }}
+            onBlur={(e) => e.target.value !== value && void run({ type: "set_device_data", device: device.id, key, value: e.target.value })}
+          />
+        </label>
       ))}
-    </select>
+    </div>
   );
 }

@@ -101,6 +101,52 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.cs80",
+        &[
+            (Brighter, &[add("brilliance", 0.25, -1.0, 1.0)]),
+            (Darker, &[add("brilliance", -0.25, -1.0, 1.0)]),
+            (
+                Warmer,
+                &[
+                    mul("i_lpf", 0.8, 400.0, 18000.0),
+                    add("slop", 0.15, 0.0, 0.7),
+                    add("detune", 0.1, 0.0, 0.6),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("i_attack", 0.4, 0.001, 10.0),
+                    mul("i_f_decay", 0.75, 0.05, 10.0),
+                    add("i_env_amt", 0.1, 0.0, 0.85),
+                ],
+            ),
+            (Wider, &[add("stereo", 0.3, 0.0, 1.0)]),
+            (
+                MoreSpace,
+                &[
+                    mul("i_release", 1.5, 0.1, 4.0),
+                    mul("ii_release", 1.5, 0.1, 4.0),
+                ],
+            ),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("i_noise", 0.05, 0.0, 0.3),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("i_attack", 3.0, 0.01, 1.0),
+                    mul("i_release", 1.5, 0.1, 3.0),
+                    add("brilliance", -0.15, -1.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "synth.mono",
         &[
             (

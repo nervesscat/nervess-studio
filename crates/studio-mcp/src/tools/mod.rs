@@ -32,6 +32,7 @@ pub mod mastering;
 pub mod meter_map;
 pub mod midi_io;
 pub mod media;
+pub mod meter_map;
 pub mod mixer;
 pub mod mixfix;
 pub mod music;

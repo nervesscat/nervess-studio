@@ -81,7 +81,7 @@ test("transport: tempo, loop and metronome; undo takes tempo back", async ({ stu
   expect(p.loop_region).toEqual(region);
 
   // Metronome: a UI toggle, shown on the button.
-  const metro = tp.getByTitle(/^Metronome/);
+  const metro = tp.getByTitle(/^Metronome \(/);
   const wasOn = await metro.evaluate((b) => b.classList.contains("on"));
   await page.keyboard.press("Control+m");
   await expect(metro).toHaveClass(wasOn ? /^(?!.*\bon\b)/ : /\bon\b/);

@@ -12,6 +12,7 @@ pub mod midi;
 pub mod peaks;
 pub mod presets;
 pub mod project;
+pub mod recovery;
 pub mod samples;
 pub mod semantic;
 pub mod taste;
@@ -32,6 +33,7 @@ pub fn app(state: AppState) -> Router {
         .merge(transport::router())
         .merge(log::router())
         .merge(files::router())
+        .merge(recovery::router())
         .merge(io::router())
         .merge(midi::router())
         .merge(bounce::router())

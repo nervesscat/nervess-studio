@@ -16,7 +16,7 @@
 //!
 //! Zones from `zone.*` and `folder` win over `sample`; with neither, the factory sample picked
 //! by the `builtin` param plays, so the instrument (and its presets) sound with no files. The
-//! `retro` param gives the output an SP-1200, MPC60 or 8-bit sampler's character.
+//! `retro` param gives the output an SP-1200, MPC60, 8-bit, S950 or Mirage sampler's character.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -38,7 +38,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
                   of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, \
                   reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may \
                   be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in \
-                  factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. Overlaps: zones \
+                  factory sample plays. Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character. Overlaps: zones \
                   that cover the same key and velocity layer, take turns (round robin) or \
                   alternate at random. Pitch Env: a decaying pitch offset per note (drum drops, \
                   zaps); Vel > Start: soft notes start later in the sample, skipping the attack.",
@@ -1537,6 +1537,28 @@ static PRESETS: &[Preset] = &[
             ("loop_mode", 3.0),
             ("attack", 0.15),
             ("release", 0.8),
+        ],
+    },
+    Preset {
+        name: "S950 Strings",
+        tags: &["retro", "s950", "strings", "house", "smooth"],
+        params: &[
+            ("builtin", 2.0),
+            ("retro", 4.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.25),
+            ("release", 1.0),
+        ],
+    },
+    Preset {
+        name: "Mirage Keys",
+        tags: &["retro", "mirage", "keys", "80s", "grainy"],
+        params: &[
+            ("builtin", 1.0),
+            ("retro", 5.0),
+            ("decay", 2.5),
+            ("sustain", 0.2),
+            ("release", 0.4),
         ],
     },
 ];

@@ -37,13 +37,26 @@ fn env_paths(var: &str) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Where plugins of a format are looked for, in order: the format's environment variable
-/// (`CLAP_PATH`, `VST3_PATH`) first, then the user's and the system's standard folders.
+static EXTRA_PATHS: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+/// Folders looked in before every other, for every format: the studio's configured plugin
+/// paths (`plugins.paths` in its config file, `--plugin-path`).
+pub fn set_extra_paths(paths: Vec<PathBuf>) {
+    *EXTRA_PATHS.write().unwrap_or_else(|e| e.into_inner()) = paths;
+}
+
+/// Where plugins of a format are looked for, in order: the configured extra paths
+/// ([`set_extra_paths`]), the format's environment variable (`CLAP_PATH`, `VST3_PATH`), then
+/// the user's and the system's standard folders.
 pub fn search_paths(format: Format) -> Vec<PathBuf> {
-    let mut out = env_paths(match format {
+    let mut out = EXTRA_PATHS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    out.extend(env_paths(match format {
         Format::Clap => "CLAP_PATH",
         Format::Vst3 => "VST3_PATH",
-    });
+    }));
     let home = home();
     #[cfg(target_os = "linux")]
     {
@@ -637,5 +650,13 @@ mod tests {
             let common = std::env::var_os("COMMONPROGRAMFILES").unwrap();
             assert!(vst3.contains(&PathBuf::from(common).join("VST3")));
         }
+        // Configured paths come before everything, for every format.
+        set_extra_paths(vec![PathBuf::from("/my/plugins")]);
+        let clap = search_paths(Format::Clap);
+        let vst3 = search_paths(Format::Vst3);
+        set_extra_paths(Vec::new());
+        assert_eq!(clap.first(), Some(&PathBuf::from("/my/plugins")));
+        assert_eq!(vst3.first(), Some(&PathBuf::from("/my/plugins")));
+        assert_eq!(&clap[1..], &paths[..]);
     }
 }

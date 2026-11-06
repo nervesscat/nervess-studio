@@ -7,6 +7,7 @@
 //! Each meter also holds its highest peak since the last [`Meters::reset_held`]: the number a
 //! mixer shows above a fader, which turns red once it went over 0 dBFS.
 
+use crate::master_analysis::{MasterAnalysis, BANDS};
 use crate::renderer::Level;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -66,15 +67,57 @@ impl AtomicLevel {
     }
 }
 
+/// [`MasterAnalysis`] as atomics.
+struct AtomicAnalysis {
+    correlation: AtomicU32,
+    balance: AtomicU32,
+    width: AtomicU32,
+    bands: [AtomicU32; BANDS],
+}
+
+impl Default for AtomicAnalysis {
+    fn default() -> Self {
+        Self {
+            correlation: AtomicU32::new(0),
+            balance: AtomicU32::new(0),
+            width: AtomicU32::new(0),
+            bands: std::array::from_fn(|_| AtomicU32::new(0)),
+        }
+    }
+}
+
+impl AtomicAnalysis {
+    fn publish(&self, a: &MasterAnalysis) {
+        self.correlation.store(a.correlation.to_bits(), Relaxed);
+        self.balance.store(a.balance.to_bits(), Relaxed);
+        self.width.store(a.width.to_bits(), Relaxed);
+        for (slot, v) in self.bands.iter().zip(&a.bands) {
+            slot.store(v.to_bits(), Relaxed);
+        }
+    }
+
+    fn read(&self) -> MasterAnalysis {
+        let get = |a: &AtomicU32| f32::from_bits(a.load(Relaxed));
+        MasterAnalysis {
+            correlation: get(&self.correlation),
+            balance: get(&self.balance),
+            width: get(&self.width),
+            bands: std::array::from_fn(|i| get(&self.bands[i])),
+        }
+    }
+}
+
 #[derive(Default)]
 struct TrackSlot {
     id: AtomicU64,
     level: AtomicLevel,
 }
 
-/// Per-track and master meters, plus a clip indicator for the master.
+/// Per-track and master meters, plus a clip indicator and the stereo/spectrum analysis of the
+/// master.
 pub struct Meters {
     master: AtomicLevel,
+    analysis: AtomicAnalysis,
     tracks: Box<[TrackSlot]>,
     count: AtomicUsize,
     clipped: AtomicBool,
@@ -84,6 +127,7 @@ impl Default for Meters {
     fn default() -> Self {
         Self {
             master: AtomicLevel::default(),
+            analysis: AtomicAnalysis::default(),
             tracks: (0..MAX_TRACKS).map(|_| TrackSlot::default()).collect(),
             count: AtomicUsize::new(0),
             clipped: AtomicBool::new(false),
@@ -97,6 +141,9 @@ pub struct MeterFrame {
     /// Peak (left, right) per track, by track id.
     pub tracks: BTreeMap<Id, [f32; 2]>,
     pub master: [f32; 2],
+    /// RMS (left, right) of the master.
+    pub master_rms: [f32; 2],
+    pub master_analysis: MasterAnalysis,
 }
 
 /// The highest peak of a meter since the last [`Meters::reset_held`], linear per channel.
@@ -133,6 +180,7 @@ pub struct HeldPeaks {
 pub struct MeterLevels {
     pub tracks: Vec<(Id, Level)>,
     pub master: Level,
+    pub master_analysis: MasterAnalysis,
     /// The master went over 0 dBFS since the last [`Meters::reset_clip`].
     pub clipped: bool,
 }
@@ -167,23 +215,32 @@ impl Meters {
         }
     }
 
+    /// Audio thread: publishes the master's latest analysis. Does not allocate.
+    pub(crate) fn publish_analysis(&self, analysis: &MasterAnalysis) {
+        self.analysis.publish(analysis);
+    }
+
     /// Audio thread: lets every meter fall (transport stopped, nothing rendered).
     pub(crate) fn clear(&self) {
         for slot in self.tracks.iter() {
             slot.level.clear();
         }
         self.master.clear();
+        self.analysis.publish(&MasterAnalysis::default());
     }
 
-    /// Peaks, as streamed to the UI.
+    /// Peaks, plus the master's RMS and analysis, as streamed to the UI.
     pub fn frame(&self) -> MeterFrame {
         let n = self.count.load(Relaxed).min(MAX_TRACKS);
+        let master = self.master.read();
         MeterFrame {
             tracks: self.tracks[..n]
                 .iter()
                 .map(|s| (s.id.load(Relaxed), s.level.read().peak))
                 .collect(),
-            master: self.master.read().peak,
+            master: master.peak,
+            master_rms: master.rms,
+            master_analysis: self.analysis.read(),
         }
     }
 
@@ -195,6 +252,7 @@ impl Meters {
                 .map(|s| (s.id.load(Relaxed), s.level.read()))
                 .collect(),
             master: self.master.read(),
+            master_analysis: self.analysis.read(),
             clipped: self.clipped.load(Relaxed),
         }
     }
@@ -326,5 +384,22 @@ mod tests {
         m.publish([(1, loud)].into_iter(), loud, fall);
         m.publish([(2, Level::default())].into_iter(), loud, fall);
         assert_eq!(m.held().tracks[&2].peak, [0.0, 0.0]);
+    }
+
+    #[test]
+    fn analysis_round_trips_and_clears() {
+        let m = Meters::default();
+        let mut a = MasterAnalysis {
+            correlation: -0.5,
+            balance: 0.25,
+            width: 0.75,
+            ..MasterAnalysis::default()
+        };
+        a.bands[17] = 0.5;
+        m.publish_analysis(&a);
+        assert_eq!(m.frame().master_analysis, a);
+        assert_eq!(m.levels().master_analysis, a);
+        m.clear();
+        assert_eq!(m.frame().master_analysis, MasterAnalysis::default());
     }
 }

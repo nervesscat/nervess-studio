@@ -6,6 +6,7 @@
 
 pub mod analysis;
 pub mod loudness;
+pub mod master_analysis;
 pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;
@@ -15,6 +16,7 @@ pub mod renderer;
 pub mod samples;
 pub mod wav;
 
+pub use master_analysis::{Analyzer, MasterAnalysis};
 pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};
@@ -473,5 +475,72 @@ mod tests {
         let later = render(s.project(), sr, 6.0, Some(3.0));
         let onset = later.left.iter().position(|x| x.abs() > 1e-4).unwrap();
         assert!((2000..2010).contains(&onset), "onset at frame {onset}");
+    }
+
+    #[test]
+    fn a_new_effect_starts_at_its_parameters() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let c = add(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )[0];
+        let notes = vec![NoteSpec {
+            pitch: 60,
+            start: 0.0,
+            length: 4.0,
+            velocity: 1.0,
+        }];
+        add(&mut s, Command::AddNotes { clip: c, notes });
+        let peak = |a: &Stereo, from: usize, to: usize| {
+            a.left[from..to].iter().fold(0f32, |m, x| m.max(x.abs()))
+        };
+        let dry = render(s.project(), 48_000, 0.0, Some(1.0));
+        let fx = add(
+            &mut s,
+            Command::AddEffect {
+                track: None,
+                kind: "fx.utility".into(),
+                name: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetParam {
+                device: fx,
+                param: "gain".into(),
+                value: -20.0,
+            },
+        );
+        let wet = render(s.project(), 48_000, 0.0, Some(1.0));
+        // The first 20 ms are already 20 dB down, as is the rest.
+        for (from, to) in [(0, 960), (24_000, 48_000)] {
+            let ratio = peak(&wet, from, to) / peak(&dry, from, to);
+            assert!((ratio - 0.1).abs() < 0.01, "{from}..{to}: {ratio}");
+        }
     }
 }

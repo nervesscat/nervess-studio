@@ -62,7 +62,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `output` | Output | -12 – 12 | 0 | dB |
 | `mix` | Mix | 0–100 % | 100 % | % (0..1) |
 
-## Presets (7)
+## Presets (10)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -75,3 +75,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Broadcast Loud | loud, broadcast, master, radio | lo_threshold -28 dB, lo_ratio 6, lo_gain 6 dB, mid_threshold -26 dB, mid_ratio 5, mid_gain 6 dB, hi_threshold -28 dB, hi_ratio 6, hi_gain 6 dB, hi_attack 2 ms |
 | De-Harsh | harsh, mix, smooth, guitar | low_freq 400 Hz, high_freq 2500 Hz, lo_ratio 1, mid_ratio 1, hi_threshold -30 dB, hi_ratio 4, hi_attack 0.5 ms, hi_release 80 ms |
 | Bass Guitar Even | bass, even, control | low_freq 100 Hz, high_freq 1500 Hz, lo_threshold -22 dB, lo_ratio 4, mid_threshold -20 dB, mid_ratio 3, hi_threshold -24 dB, hi_ratio 2 |
+| Transparent Master | master, transparent, subtle | lo_threshold -14 dB, lo_ratio 1.5, lo_attack 40 ms, lo_release 250 ms, mid_threshold -12 dB, mid_ratio 1.3, hi_threshold -14 dB, hi_ratio 1.5, hi_attack 10 ms, hi_release 120 ms, output 0.5 dB |
+| Synth Bus Tighten | synth, bus, glue | low_freq 180 Hz, high_freq 6000 Hz, lo_threshold -22 dB, lo_ratio 3, lo_attack 15 ms, mid_threshold -18 dB, mid_ratio 2, mid_attack 8 ms, mid_release 100 ms, hi_threshold -24 dB, hi_ratio 3, hi_attack 2 ms, hi_gain -1 dB, output 1 dB |
+| Warm Dark Master | master, warm, dark | lo_gain 1.5 dB, mid_ratio 1.5, hi_threshold -30 dB, hi_ratio 3, hi_attack 3 ms, hi_gain -3 dB, output 1 dB |

@@ -44,7 +44,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `spread` | Spread | 0–100 % | 100 % | % (0..1) |
 | `mix` | Mix | 0–100 % | 80 % | % (0..1) |
 
-## Presets (7)
+## Presets (10)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -57,3 +57,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Subtle Thickener | subtle, mix, thick | slow_depth 35 %, fast_depth 15 %, tone 12000 Hz, mix 35 % |
 | Crystal Shimmer | bright, shimmer, pad | slow_rate 1.2 Hz, fast_rate 9 Hz, fast_depth 30 %, tone 15000 Hz, delay 3 ms |
 | Dark Tape Choir | dark, choir, lofi | slow_rate 0.3 Hz, slow_depth 100 %, fast_depth 25 %, delay 10 ms, tone 3500 Hz, mix 100 % |
+| Wide Keys Chorus | keys, wide, subtle | slow_rate 0.5 Hz, slow_depth 40 %, fast_rate 4 Hz, fast_depth 20 %, delay 6 ms, tone 12000 Hz, spread 100 %, mix 50 % |
+| 80s Poly Chorus | 80s, synth, bright, wide | slow_rate 0.9 Hz, slow_depth 50 %, fast_depth 10 %, delay 4 ms, tone 14000 Hz, mix 60 % |
+| Mono Tape Warble | vintage, warm, guitar, fx | slow_rate 1.6 Hz, slow_depth 80 %, fast_rate 3.5 Hz, fast_depth 50 %, delay 9 ms, tone 4500 Hz, spread 0 %, mix 40 % |

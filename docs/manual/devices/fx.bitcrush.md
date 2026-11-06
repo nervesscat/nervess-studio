@@ -11,7 +11,7 @@ Reduces bit depth and sample rate for gritty 8-bit and early-sampler textures.
 In the UI, drag it from the browser onto a track's device rack or a mixer insert slot. From an agent:
 
 ```json
-{ "name": "add_effect", "arguments": { "track": "Bass", "effect": "fx.bitcrush" } }
+{ "name": "add_effect", "arguments": { "track": "Bass", "effect": "fx.bitcrush", "preset": "8-Bit Console" } }
 ```
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
@@ -24,6 +24,19 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `rate` | Rate | 500 – 48000 | 11025 | Hz |
 | `mix` | Mix | 0–100 % | 100 % | % (0..1) |
 
-## Presets (0)
+## Presets (10)
 
-None yet.
+Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
+
+| Preset | Tags | Sets |
+| --- | --- | --- |
+| 8-Bit Console | chiptune, lofi, synth | bits 8, rate 16000 Hz, mix 100 % |
+| NES Crunch | chiptune, aggressive, synth | bits 4, rate 11025 Hz, mix 100 % |
+| 12-Bit Drum Sampler | drums, vintage, 80s, lofi | bits 12, rate 26040 Hz, mix 100 % |
+| Drum Bus Grit | drums, bus, lofi | bits 10, rate 18000 Hz, mix 50 % |
+| Telephone Crush | vocal, lofi, dark, fx | bits 6, rate 6000 Hz, mix 100 % |
+| Gentle Dust | subtle, lofi, warm, mix | bits 12, rate 32000 Hz, mix 35 % |
+| Total Destroyer | aggressive, fx, lofi | bits 3, rate 2500 Hz, mix 100 % |
+| Parallel Fizz | bright, aggressive, drums, bus | bits 5, rate 48000 Hz, mix 40 % |
+| Aliased Bass | bass, dark, aggressive | bits 7, rate 4000 Hz, mix 60 % |
+| Handheld Voice | chiptune, vocal, lofi | bits 4, rate 8192 Hz, mix 100 % |

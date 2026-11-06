@@ -539,6 +539,8 @@ export interface MidiImportOptions {
 export interface MidiImportResult {
   tracks: number;
   notes: number;
+  /** Controller messages (CC, pitch bend, channel aftertouch) brought in as clip lanes. */
+  controller_events?: number;
   tempo_bpm?: number;
   length_beats?: number;
 }
@@ -704,11 +706,89 @@ export interface RecordStopResult {
 
 /** Activity from a hardware controller (WS `midi_in`, throttled). */
 export interface MidiInEvent {
+  /** The MIDI input it came from (`MidiPort.id`); older studios leave it out. */
+  port?: string;
   kind: "note_on" | "note_off" | "cc";
   channel: number;
   number: number;
   value: number;
 }
+
+// Hardware controller scripts (studio-io `controllers`): `GET /api/io/controllers`.
+
+/** How a controller speaks (studio_io::controllers::Protocol). */
+export type Protocol = "midi" | "mackie" | "hui";
+
+/** A transport or navigation button a script maps (studio_io::controllers::Button). */
+export type ControllerButton =
+  | "play" | "stop" | "record" | "loop" | "rewind" | "forward" | "metronome" | "undo" | "redo"
+  | "track_prev" | "track_next" | "device_prev" | "device_next" | "page_prev" | "page_next"
+  | "bank_prev" | "bank_next" | "marker_set" | "marker_prev" | "marker_next";
+
+/** A controller script in brief (studio_io::controllers::ProfileSummary). */
+export interface ProfileSummary {
+  id: string;
+  name: string;
+  vendor: string;
+  protocol: Protocol;
+  knobs: number;
+  faders: number;
+  pads: number;
+  buttons: ControllerButton[];
+  notes: string;
+}
+
+/** What every connected controller works now (studio_io::controllers::Focus). */
+export interface ControllerFocus {
+  track: Id | null;
+  device: Id | null;
+  /** The page of the focused device's params the knobs are on (0-based). */
+  page: number;
+  /** The index of the first track the faders work. */
+  bank: number;
+}
+
+/** One knob and what it controls (studio_io::controllers::KnobView). */
+export interface KnobView {
+  index: number;
+  label: string;
+  /** Where the value sits, 0..1. */
+  position: number;
+}
+
+/** What a controller controls now (studio_io::controllers::SurfaceView). */
+export interface SurfaceView {
+  /** The script's id. */
+  profile: string;
+  /** The focused device's name; null when the knobs work track pans. */
+  device: string | null;
+  /** 0-based. */
+  page: number;
+  pages: number;
+  knobs: KnobView[];
+  /** Track names under the faders. */
+  faders: string[];
+}
+
+/** A connected controller (studio_io::ControllerStatus). */
+export interface ControllerStatus {
+  port: string;
+  /** The script it uses; null for plain MIDI. */
+  script: string | null;
+  /** Chosen by hand rather than detected by the port's name. */
+  assigned: boolean;
+  view: SurfaceView | null;
+}
+
+/** `GET /api/io/controllers` (studio_io::ControllersStatus plus the scripts known). */
+export interface ControllersStatus {
+  scripts: ProfileSummary[];
+  focus: ControllerFocus;
+  controllers: ControllerStatus[];
+}
+
+/** `POST /api/io/controllers/assign`: a script id, null for none (plain MIDI), or "auto". */
+export type ControllerScriptChoice = string | null;
 
 /** Messages the studio sends over /ws. */
 export type ServerMessage =

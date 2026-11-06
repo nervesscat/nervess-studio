@@ -78,7 +78,7 @@ original moves. Every placement and load is one undoable step.
 Agents use the same browser through MCP: [`search_samples`](mcp/search_samples.md),
 [`preview_sample`](mcp/preview_sample.md), [`place_sample`](mcp/place_sample.md),
 [`similar_samples`](mcp/similar_samples.md), [`tag_sample`](mcp/tag_sample.md) and
-[`load_kit`](mcp/load_kit.md).
+[`load_kit`](mcp/load_kit.md) and [`sample_places`](mcp/sample_places.md).
 
 ## HTTP
 

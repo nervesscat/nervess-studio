@@ -1,8 +1,8 @@
 Tidal | 174 BPM | 4/4
 sections: Intro@0 Drop@32 Breakdown@96 Drop 2@128 Outro@192
 master: fx.ms_eq > fx.multiband > fx.exciter > fx.imager > fx.master_limiter @ 0 dB
-"Drums" Instrument inst=synth.drums fx=[] vol=-2 pan=0 sends=0 clips=3 notes=275 sum=d206a302cea89ac6
-"Bass" Instrument inst=synth.mono fx=[] vol=-6 pan=0 sends=0 clips=2 notes=128 sum=673aae6d7b6bc8c0
-"Pad" Instrument inst=synth.poly fx=[] vol=-12 pan=0 sends=1 clips=5 notes=84 sum=5f2548aab4500720
-"Arp" Instrument inst=synth.poly fx=[] vol=-14 pan=-0.3 sends=1 clips=4 notes=768 sum=8826a3aad2e5c2cc
-"Verb" Return inst=- fx=[fx.hall] vol=0 pan=0 sends=0 clips=0 notes=0 sum=0
+"Drums" Instrument inst=synth.drums fx=[] vol=-2 sends=0 clips=3 notes=275 sum=d206a302cea89ac6
+"Bass" Instrument inst=synth.mono fx=[] vol=-6 sends=0 clips=2 notes=128 sum=673aae6d7b6bc8c0
+"Pad" Instrument inst=synth.poly fx=[] vol=-12 sends=1 clips=5 notes=84 sum=5f2548aab4500720
+"Arp" Instrument inst=synth.poly fx=[] vol=-14 sends=1 clips=4 notes=768 sum=8826a3aad2e5c2cc
+"Verb" Return inst=- fx=[fx.hall] vol=0 sends=0 clips=0 notes=0 sum=0

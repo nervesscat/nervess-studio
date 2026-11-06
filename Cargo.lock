@@ -1642,6 +1642,7 @@ dependencies = [
  "serde_json",
  "studio-core",
  "studio-device",
+ "studio-dsp",
  "studio-engine",
  "studio-files",
  "studio-fx",
@@ -1749,6 +1750,7 @@ dependencies = [
 name = "studio-synths"
 version = "0.1.0"
 dependencies = [
+ "hound",
  "studio-device",
  "studio-dsp",
 ]

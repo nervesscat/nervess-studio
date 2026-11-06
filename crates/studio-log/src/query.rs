@@ -196,7 +196,9 @@ pub fn devices_of(c: &Command) -> Vec<Id> {
 /// event's `detail.device`.
 pub fn devices_of_entry(e: &Entry) -> Vec<Id> {
     match &e.action {
-        Action::Command { command, outcome } => {
+        Action::Command {
+            command, outcome, ..
+        } => {
             let mut ids = devices_of(command);
             if matches!(
                 command,
@@ -227,7 +229,10 @@ pub fn device_kinds(entries: &[Entry]) -> DeviceKinds {
 
 /// Ids created by a command that names a track (its clips and devices) belong to that track.
 fn learn_owners(owners: &mut HashMap<Id, Id>, e: &Entry) {
-    if let Action::Command { command, outcome } = &e.action {
+    if let Action::Command {
+        command, outcome, ..
+    } = &e.action
+    {
         if let Some(t) = field_id(&serde_json::to_value(command).unwrap_or_default(), "track") {
             for &id in &outcome.created {
                 owners.insert(id, t);
@@ -260,6 +265,7 @@ fn learn_kinds(kinds: &mut DeviceKinds, e: &Entry) {
     if let Action::Command {
         command: Command::SetInstrument { kind, .. } | Command::AddEffect { kind, .. },
         outcome,
+        ..
     } = &e.action
     {
         if let Some(&id) = outcome.created.first() {
@@ -360,6 +366,7 @@ mod tests {
         Action::Command {
             command,
             outcome: Outcome { created },
+            joins: None,
         }
     }
 

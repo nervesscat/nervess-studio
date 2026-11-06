@@ -7,7 +7,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Glide, Ladder, PolyBlepOsc, Waveform};
+use studio_dsp::{Adsr, DcBlocker, Glide, Ladder, PolyBlepOsc, Waveform};
 
 const RANGES: &[&str] = &["LO", "32'", "16'", "8'", "4'", "2'"];
 const WAVES: &[&str] = &[
@@ -204,6 +204,9 @@ pub struct Mono {
     gain: f32,
 
     filter: Ladder,
+    /// AC coupling after the filter, as the hardware's: a narrow pulse through a closed filter
+    /// is mostly DC otherwise.
+    dc: DcBlocker,
     f_env: Adsr,
     a_env: Adsr,
     glide: Glide,
@@ -247,6 +250,7 @@ impl Mono {
             vel_filter: 0.0,
             gain: 1.0,
             filter: Ladder::new(sample_rate),
+            dc: DcBlocker::new(5.0, sample_rate),
             f_env: Adsr::default(),
             a_env: Adsr::default(),
             glide: Glide::new(60.0),
@@ -400,7 +404,7 @@ impl Mono {
                 * MIX
                 * drive_gain;
             self.f_env_value = self.f_env.next();
-            let y = self.filter.process(mix) * self.a_env.next() * out_gain;
+            let y = self.dc.process(self.filter.process(mix)) * self.a_env.next() * out_gain;
             *l += y;
             *r += y;
         }
@@ -989,5 +993,22 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 9_600], vec![0.0; 9_600]);
         s.render(&mut l, &mut r);
         assert!(!s.a_env.is_active());
+    }
+
+    #[test]
+    fn a_narrow_pulse_through_a_closed_filter_has_no_dc_offset() {
+        let mut s = Mono::new(48_000.0);
+        for (id, v) in [("osc1_wave", 5.0), ("cutoff", 300.0), ("a_sustain", 1.0)] {
+            s.set_param(id, v);
+        }
+        s.note_on(48, 1.0);
+        let (mut l, mut r) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+        s.render(&mut l, &mut r);
+        // After the blocker settles (a few of its 32 ms time constants).
+        let tail = &l[9_600..];
+        let mean = tail.iter().sum::<f32>() / tail.len() as f32;
+        let rms = (tail.iter().map(|x| x * x).sum::<f32>() / tail.len() as f32).sqrt();
+        assert!(rms > 0.01, "silent");
+        assert!(mean.abs() < 0.05 * rms, "DC {mean} with RMS {rms}");
     }
 }

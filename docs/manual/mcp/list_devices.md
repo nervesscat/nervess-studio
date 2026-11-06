@@ -66,11 +66,27 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "role": "instrument"
   },
   {
+    "category": "Analog",
+    "description": "Mono/Poly-style four-VCO synth: Mono (four VCOs stacked), Poly (each VCO a voice), Unison/Share; Sync and X-Mod effects with an envelope sweep, 24 dB filter. Fat leads, sync sweeps, x-mod bells, four-voice pads, arps.",
+    "kind": "synth.monopoly",
+    "name": "MonoPoly",
+    "presets": 12,
+    "role": "instrument"
+  },
+  {
     "category": "Chip",
     "description": "NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, 16-level volume, arpeggio (chord shapes or held keys), period-stepped portamento, mono/legato, sweep and vibrato. Noise pitch follows the tracker convention (16 periods, repeating every 16 semitones).",
     "kind": "synth.chip",
     "name": "Chip 2A03",
     "presets": 16,
+    "role": "instrument"
+  },
+  {
+    "category": "Analog",
+    "description": "Pro-One-style monosynth: two VCOs with sync, a low-freq Osc B, noise, 24 dB filter, two ADSRs and the Pro-One mod panel (filter env, Osc B and LFO, direct or by wheel, into osc pitch, PW and filter), glide, arpeggiator.",
+    "kind": "synth.proone",
+    "name": "Pro-One",
+    "presets": 10,
     "role": "instrument"
   },
   {
@@ -90,32 +106,16 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "role": "instrument"
   },
   {
+    "category": "Analog",
+    "description": "ARP Odyssey-style duophonic synth: VCO-1 takes the low key and VCO-2 the high one, hard sync, ring mod, noise, sample & hold, high-pass into a choice of Rev 1/2/3 low-pass, ADSR and AR. Sync leads, duo lines, bells, S/H bubbles.",
+    "kind": "synth.odyssey",
+    "name": "Odyssey",
+    "presets": 14,
+    "role": "instrument"
+  },
+  {
     "category": "Organ",
     "description": "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker, with an optional pedal-bass split (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.",
-    "kind": "synth.organ",
-    "name": "Organ",
-    "presets": 18,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
-    "kind": "synth.poly",
-    "name": "Poly",
-    "presets": 18,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "Prophet-5-style 10-voice poly: two VCOs with sync, Poly-Mod (filter env and osc B into osc A and the filter), 4-pole filter, unison. Brass, sync leads, bells, pads.",
-    "kind": "synth.prophet",
-    "name": "Prophet",
-    "presets": 17,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "CS-80-style 8-voice poly with two full layers per voice: VCO (saw, square with PWM, sine, noise), resonant high-pass into low-pass, IL/AL filter envelope and ADSR per layer; sub-osc LFO, sweeping ring modulator, touch brilliance. Brass, pads, bells, expressive leads.",
-… (110 more lines)
+… (214 more lines)
 ```
 

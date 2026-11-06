@@ -1,0 +1,64 @@
+# Everyday commands. `make dev` is the one to remember: the studio server plus the UI with hot
+# reload. See docs/BUILDING.md for toolchains and system packages.
+
+TAURI ?= npx --yes @tauri-apps/cli@2
+
+.PHONY: help dev server ui ui-deps ui-build check test soak fmt desktop bundle bundle-linux single-binary clean
+
+help: ## List the targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
+
+# `make dev PROFILE=--release` builds the server optimised for heavy projects (dev builds are
+# already optimised enough for real-time audio; see Cargo.toml's [profile.dev]).
+PROFILE ?=
+
+dev: ## Studio server + Vite dev server (UI at http://localhost:5173); PROFILE=--release for speed
+	@PROFILE="$(PROFILE)" scripts/dev.sh
+
+server: ## Just the studio server on 7340, serving ui/dist if built (PROFILE=--release)
+	cargo run -p studio-server $(PROFILE)
+
+ui-deps:
+	cd ui && pnpm install --frozen-lockfile
+
+ui: ui-deps ## Just the UI dev server (expects a studio on 7340)
+	cd ui && pnpm dev
+
+ui-build: ui-deps ## Build the UI into ui/dist
+	cd ui && pnpm build
+
+fmt: ## Format Rust
+	cargo fmt --all
+
+check: ui-deps ## What CI checks: fmt, clippy, tests, typecheck, UI tests
+	cargo fmt --all --check
+	cargo clippy --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious
+	cargo test --workspace
+	cd ui && pnpm typecheck && pnpm test
+
+test: ## Rust and UI tests
+	cargo test --workspace
+	cd ui && pnpm test
+
+# Ten minutes by default; SOAK_SECONDS=3600 for an hour, SOAK_SEED=<n> to replay a run.
+SOAK_SECONDS ?= 600
+
+soak: ## Random transport and edits against the realtime engine (SOAK_SECONDS, SOAK_SEED)
+	SOAK_SECONDS=$(SOAK_SECONDS) cargo test -p studio-bench --test soak -- --nocapture
+
+desktop: ui-build ## Run the desktop app (debug build)
+	cd src-tauri && cargo run
+
+bundle: ui-build ## Desktop bundles for this platform (src-tauri/target/release/bundle)
+	cd src-tauri && $(TAURI) build
+
+bundle-linux: ui-build ## AppImage and .deb only
+	cd src-tauri && $(TAURI) build --bundles appimage,deb
+
+single-binary: ui-build ## Release server binary with the UI inside (target/release/nervess-studio)
+	cargo build --release -p studio-server --features embed-ui
+
+clean: ## Remove build outputs
+	cargo clean
+	cd src-tauri && cargo clean
+	rm -rf ui/dist

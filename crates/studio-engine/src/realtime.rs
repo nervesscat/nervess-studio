@@ -69,6 +69,8 @@ struct Shared {
     overloads: AtomicU64,
     xruns: AtomicU64,
     non_finite: AtomicU64,
+    /// Frames the output asked for in its last callback (its buffer size; 0 before the first).
+    block_frames: AtomicU32,
     /// The [`MonitorControls`] in effect, as bits (mono, dim, cut).
     monitoring: AtomicU32,
     meters: Meters,
@@ -146,6 +148,11 @@ impl Monitor {
 
     pub fn meters(&self) -> &Meters {
         &self.0.meters
+    }
+
+    /// Frames per callback the output last asked for: its buffer size, 0 before it ran.
+    pub fn block_frames(&self) -> u32 {
+        self.0.block_frames.load(Relaxed)
     }
 
     /// The highest load of a single callback since [`Monitor::reset_dsp_peak`] (1.0 = it took
@@ -247,6 +254,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
         non_finite: AtomicU64::new(0),
+        block_frames: AtomicU32::new(0),
         monitoring: AtomicU32::new(0),
         meters: Meters::default(),
     });
@@ -262,8 +270,10 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     };
     // Edits never wait on a sample file: it is decoded on the cache's own thread.
     *controller.syncer.samples() = crate::SampleCache::background();
+    let mut renderer = Renderer::new(sample_rate);
+    renderer.set_realtime_threads(crate::renderer::default_threads());
     let processor = Processor {
-        renderer: Renderer::new(sample_rate),
+        renderer,
         rx,
         garbage: gtx,
         old_hooks: htx,
@@ -618,6 +628,9 @@ impl Processor {
             .position
             .store((self.position - self.pre_roll).to_bits(), Relaxed);
         self.shared.cpu_load.store(self.cpu_load.to_bits(), Relaxed);
+        self.shared
+            .block_frames
+            .store(u32::try_from(frames).unwrap_or(u32::MAX), Relaxed);
     }
 
     fn receive(&mut self) {
@@ -931,6 +944,20 @@ mod tests {
             // A test hook; blocking here is the point.
             std::thread::sleep(std::time::Duration::from_millis(15));
         }
+    }
+
+    #[test]
+    fn the_monitor_reports_the_outputs_block_size() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        assert_eq!(c.monitor().block_frames(), 0);
+        let mut buf = vec![0f32; 2 * 128];
+        p.process(&mut buf, 2);
+        assert_eq!(c.monitor().block_frames(), 128);
+        let mut buf = vec![0f32; 2 * 512];
+        p.process(&mut buf, 2);
+        assert_eq!(c.monitor().block_frames(), 512);
     }
 
     #[test]

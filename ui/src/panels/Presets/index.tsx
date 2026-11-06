@@ -411,7 +411,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   return (
     <div className="panel ps">
       <div className="ps-bar">
-        <Segmented value={TABS.indexOf(tab)} options={TAB_LABELS} label="Preset type" onChange={(i) => switchTab(TABS[i])} />
+        <Segmented value={TABS.indexOf(tab)} options={TAB_LABELS} label="Preset type" showLabel={false} onChange={(i) => switchTab(TABS[i])} />
         <input
           className="ps-search"
           type="search"

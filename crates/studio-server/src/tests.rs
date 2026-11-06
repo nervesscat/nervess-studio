@@ -713,6 +713,34 @@ async fn templates_list_save_and_start_a_project() {
 }
 
 #[tokio::test]
+async fn plugin_editor_routes_take_plugin_devices_only() {
+    let (app, dir) = studio("plugin-editor");
+    let add = json!({ "commands": [
+        { "type": "add_track", "name": "Keys", "kind": "instrument", "color": null, "index": null },
+    ] });
+    call(&app, "POST", "/api/commands", Some(add)).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let track = p["tracks"][0]["id"].as_u64().unwrap();
+    let set = json!({ "commands": [
+        { "type": "set_instrument", "track": track, "kind": "synth.basic", "name": null },
+    ] });
+    let (s, _) = call(&app, "POST", "/api/commands", Some(set)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let device = p["tracks"][0]["instrument"]["id"].as_u64().unwrap();
+
+    let open = |device: u64| json!({ "device": device, "open": true });
+    let (s, e) = call(&app, "POST", "/api/plugins/editor", Some(open(device))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, _) = call(&app, "POST", "/api/plugins/editor", Some(open(987_654))).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = call(&app, "GET", "/api/plugins/running", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["running"].is_array());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn recent_projects_can_be_forgotten() {
     let (app, _) = studio("forget-recent");
     for name in ["one", "two"] {

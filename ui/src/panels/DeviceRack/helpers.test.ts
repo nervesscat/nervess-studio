@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, DeviceInfo, ParamInfo, Project } from "../../api/types";
-import { abCopyAToB, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isChanged, matchingPreset, ownerOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { abCopyAToB, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, ownerOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 const param = (id: string, group: string, def = 0.5): ParamInfo => ({ id, name: id, min: 0, max: 1, default: def, unit: "normal", choices: [], group });
 
@@ -112,5 +112,14 @@ describe("param ergonomics", () => {
     const osc = groupParams(info.params)[0].params;
     expect(setParamsCommand(d, info, defaultsOf(osc))).toEqual({ type: "set_params", device: 9, params: { a: 0.5, c: 0 } });
     expect(setParamsCommand(device({}), info, defaultsOf(info.params))).toBeNull();
+  });
+});
+
+describe("isHostedKind", () => {
+  it("tells plugin devices from built-in ones", () => {
+    expect(isHostedKind("clap:org.surge-synth-team.surge-xt")).toBe(true);
+    expect(isHostedKind("vst3:0123456789ABCDEF0123456789ABCDEF")).toBe(true);
+    expect(isHostedKind("synth.basic")).toBe(false);
+    expect(isHostedKind("clap:")).toBe(false);
   });
 });

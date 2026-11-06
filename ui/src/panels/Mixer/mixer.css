@@ -1,6 +1,9 @@
 .mx-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
-.mx-tracks { flex: 1; display: flex; gap: 1px; overflow-x: auto; overflow-y: hidden; background: var(--line); min-width: 0; }
-.mx-tracks > .muted { background: var(--panel); flex: 1; }
+.mx-tracks { flex: 1; display: flex; align-items: flex-start; gap: 1px; overflow-x: auto; overflow-y: auto; background: var(--line); min-width: 0; }
+.mx-tracks > .muted { background: var(--panel); flex: 1; align-self: stretch; }
+/* A short panel scrolls the strips instead of squashing their names and boxes to nothing. */
+.mx-strip > * { flex-shrink: 0; }
+.mx-strip { min-height: 100%; }
 
 .mx-strip { flex: none; width: 78px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0 4px 4px; background: var(--panel); }
 .mx-strip.is-selected { background: var(--panel-2); }

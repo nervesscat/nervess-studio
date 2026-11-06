@@ -896,7 +896,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.0),
             ("release", 0.2),
             ("chorus", 2.0),
-            ("gain", 7.0),
+            ("gain", 5.5),
         ],
     },
     Preset {

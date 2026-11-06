@@ -11,6 +11,7 @@ mod call;
 mod devices;
 mod diff;
 mod flac;
+mod play;
 mod qc;
 mod render;
 mod replay;
@@ -46,6 +47,28 @@ enum OutFormat {
 enum Cmd {
     /// Render a project's mix (and stems) to WAV or FLAC.
     Render(RenderArgs),
+    /// Play a project on the default audio device (Ctrl-C stops).
+    Play {
+        project: PathBuf,
+        /// Start, in beats.
+        #[arg(long, default_value_t = 0.0)]
+        from: f64,
+        /// End, in beats (default: the last clip plus the tail).
+        #[arg(long)]
+        to: Option<f64>,
+        /// Seconds after the last clip.
+        #[arg(long, default_value_t = 2.0)]
+        tail: f64,
+        /// One section: a marker's name (or number) to the next marker.
+        #[arg(long, conflicts_with_all = ["from", "to"])]
+        section: Option<String>,
+        /// Loop the range (the project's loop region with --loop alone) until stopped.
+        #[arg(long = "loop")]
+        looped: bool,
+        /// Stop after this many seconds.
+        #[arg(long)]
+        seconds: Option<f64>,
+    },
     /// Run a JSON list of commands against a project file and save it.
     Run(RunArgs),
     /// Create an empty project file.
@@ -404,6 +427,30 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             print_json(&serde_json::to_value(&report)?);
         }
         Cmd::Run(a) => return cmd_run(a),
+        Cmd::Play {
+            project,
+            from,
+            to,
+            tail,
+            section,
+            looped,
+            seconds,
+        } => {
+            let p = open(&project)?;
+            let only_loop = looped && section.is_none() && to.is_none() && from == 0.0;
+            let (from, to) = match render::range_of(&p, section.as_deref(), only_loop)? {
+                Some((f, t)) => (f, Some(t)),
+                None => (from, to),
+            };
+            let range = play::Range {
+                from,
+                to,
+                tail_seconds: tail,
+                looped,
+                max_seconds: seconds,
+            };
+            play::play(&p, base_dir(&project).as_deref(), &range)?;
+        }
         Cmd::New {
             project,
             name,

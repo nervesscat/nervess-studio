@@ -4,7 +4,7 @@ import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus } from "..
 import { beatsPerBar, snapTo } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
 import { placeSample, setSamplePayload } from "../Browser/samples";
-import { ALL_KEYS, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
+import { ALL_KEYS, tempoRange, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
 import { onPreview, preview, previewProgress, stopPreview } from "./preview";
 import { Thumb } from "./Thumb";
 import { KIT_KINDS, folderPath, loadIntoSelected, loadKit, loadMultisample, selectedSampler } from "./actions";
@@ -43,6 +43,7 @@ export function SampleBrowser() {
   const [allTags, setAllTags] = useState<{ tag: string; count: number }[]>([]);
   const [loops, setLoops] = useState<boolean | undefined>(undefined);
   const [keyFilter, setKeyFilter] = useState("");
+  const [nearTempo, setNearTempo] = useState(false);
   const [sort, setSort] = useState<BrowserQuery["sort"]>("name");
   const [entries, setEntries] = useState<BrowserEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -102,8 +103,8 @@ export function SampleBrowser() {
   }, [revision]);
 
   const query = useMemo(
-    () => queryFor(view, text, { tags, loops, key: keyFilter || undefined, sort }),
-    [view, text, tags, loops, keyFilter, sort],
+    () => queryFor(view, text, { tags, loops, key: keyFilter || undefined, sort, bpm: nearTempo ? tempoRange(bpm) : null }),
+    [view, text, tags, loops, keyFilter, sort, nearTempo, bpm],
   );
 
   useEffect(() => {
@@ -396,6 +397,9 @@ export function SampleBrowser() {
         <button className={`sb-tag${sort === "taste" ? " on" : ""}`} onClick={() => setSort(sort === "taste" ? "name" : "taste")} title="For you: samples most like your favourites and recently used ones first">
           ✦ For you
         </button>
+        <label className="sb-toggle" title={`Only samples within 6% of the project tempo (${Math.round(bpm)} BPM)`}>
+          <input type="checkbox" checked={nearTempo} onChange={(e) => setNearTempo(e.target.checked)} /> ≈BPM
+        </label>
         <label className="sb-toggle" title="Previews of loops follow the project tempo (time-stretched, pitch kept)">
           <input type="checkbox" checked={settings.sync} onChange={(e) => setSettings({ sync: e.target.checked })} /> Sync
         </label>

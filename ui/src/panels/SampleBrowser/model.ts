@@ -127,3 +127,6 @@ export function secondsToNextBar(beat: number, bpm: number, beatsPerBar: number)
   const next = Math.ceil(beat / beatsPerBar - 1e-6) * beatsPerBar;
   return Math.max(0, ((next - beat) * 60) / bpm);
 }
+
+/** The tempos within 6% of `bpm`, for the "near the project tempo" filter. */
+export const tempoRange = (bpm: number): [number, number] => [Math.round(bpm * 0.94 * 10) / 10, Math.round(bpm * 1.06 * 10) / 10];

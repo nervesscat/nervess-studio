@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Clip, Command, Id, Marker } from "../../api/types";
 import { onFrame } from "../../components";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { importFiles, isFileDrag } from "../../lib/files";
+import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks";
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -115,6 +116,9 @@ export function Playlist() {
   const tracks = project?.tracks ?? [];
   const clips = project?.clips ?? [];
   const sig = project?.time_signature ?? [4, 4];
+  const bpm = project?.tempo_bpm ?? 120;
+  // Repaint when an audio clip's peaks arrive.
+  const peaksVersion = useSyncExternalStore(subscribePeaks, peaksVersionNow);
   const bar = beatsPerBar(sig);
   const loop = project?.loop_region ?? null;
   const markers = useMemo(() => project?.markers ?? [], [project?.markers]);
@@ -183,8 +187,9 @@ export function Playlist() {
     const c = lanesRef.current;
     if (!c || size.w === 0) return;
     const dpr = window.devicePixelRatio || 1;
-    c.width = Math.round(size.w * dpr);
-    c.height = Math.round(size.h * dpr);
+    // Resizing reallocates the canvas: only when the size changes (drawLanes paints it all).
+    if (c.width !== Math.round(size.w * dpr)) c.width = Math.round(size.w * dpr);
+    if (c.height !== Math.round(size.h * dpr)) c.height = Math.round(size.h * dpr);
     const ctx = c.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -193,6 +198,7 @@ export function Playlist() {
       height: size.h,
       view,
       sig,
+      bpm,
       tracks,
       clips: drawn,
       selected,
@@ -202,15 +208,15 @@ export function Playlist() {
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
       markers: shownMarkers,
     });
-  }, [drawn, size, view, sig, tracks, selected, selectedTrack, loop, preview, shownMarkers]);
+  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion]);
 
   // Paint the ruler
   useEffect(() => {
     const c = rulerRef.current;
     if (!c || size.w === 0) return;
     const dpr = window.devicePixelRatio || 1;
-    c.width = Math.round(size.w * dpr);
-    c.height = Math.round(RULER_H * dpr);
+    if (c.width !== Math.round(size.w * dpr)) c.width = Math.round(size.w * dpr);
+    if (c.height !== Math.round(RULER_H * dpr)) c.height = Math.round(RULER_H * dpr);
     const ctx = c.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -685,7 +691,10 @@ export function Playlist() {
     const t = tracks.find((x) => x.id === selectedTrack);
     if (!t) return;
     if (field === "mute") void run({ type: "set_track_mute", track: t.id, mute: !t.mute });
-    else void run({ type: "set_track_solo", track: t.id, solo: !t.solo });
+    else {
+      void run({ type: "set_track_solo", track: t.id, solo: !t.solo });
+      if (!t.solo) useStudio.getState().note("solo_listen", { track: t.id });
+    }
   };
 
   const zoomBy = (f: number) => setView((v) => clampView(zoomAt(v, f, size.w / 2)));

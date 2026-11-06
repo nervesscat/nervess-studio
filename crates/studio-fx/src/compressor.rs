@@ -1,14 +1,19 @@
 //! Compressor with two characters: a clean feed-forward VCA (bus glue, leveling) and a FET
 //! mode in the spirit of the 1176 (feedback detection, program-dependent release, stepped
-//! ratios with "all buttons in" at the top, a little output-stage grit).
+//! ratios with "all buttons in" at the top, a little output-stage grit, oversampled; VCA mode
+//! has no grit and no latency).
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{db_to_lin, lin_to_db, time_coeff, GainComputer};
+use studio_dsp::oversample::Oversampler;
 use studio_dsp::Svf;
 
 const MODES: &[&str] = &["VCA", "FET"];
 /// The 1176's ratio buttons; FET mode snaps the ratio to the nearest.
 const FET_RATIOS: [f32; 4] = [4.0, 8.0, 12.0, 20.0];
+const OVERSAMPLING: &[&str] = &["1x", "2x", "4x"];
+/// Longest oversampler latency (4x) plus room: the dry path's delay buffer.
+const DRY_LEN: usize = 32;
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "fx.compressor",
@@ -28,6 +33,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("makeup", "Makeup", 0.0, 24.0, 0.0, Unit::Db).group("Output"),
         ParamInfo::new("auto_makeup", "Auto Makeup", 0.0, 1.0, 0.0, Unit::Toggle).group("Output"),
         ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Output"),
+        ParamInfo::choice("oversampling", "Oversampling", OVERSAMPLING, 1).group("Output"),
     ],
 };
 
@@ -213,6 +219,10 @@ pub struct Compressor {
     sc: [Svf; 2],
     /// Last output (pre makeup), the FET mode's detector input.
     fb: [f32; 2],
+    /// FET output-stage oversamplers and the dry path's delay to match them.
+    os: [Oversampler; 2],
+    dry: [[f32; DRY_LEN]; 2],
+    pos: usize,
 }
 
 impl Compressor {
@@ -236,6 +246,9 @@ impl Compressor {
             det: [Detector::default(); 2],
             sc: [Svf::default(), Svf::default()],
             fb: [0.0; 2],
+            os: [Oversampler::new(2), Oversampler::new(2)],
+            dry: [[0.0; DRY_LEN]; 2],
+            pos: 0,
         };
         c.update();
         c
@@ -311,6 +324,11 @@ impl Effect for Compressor {
             "mix" => self.mix = value.clamp(0.0, 1.0),
             "link" => self.link = value >= 0.5,
             "sc_hpf" => self.sc_hpf = value.clamp(20.0, 500.0),
+            "oversampling" => {
+                let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
+                self.os.iter_mut().for_each(|o| o.set_factor(f));
+                return;
+            }
             _ => return,
         }
         self.update();
@@ -319,6 +337,7 @@ impl Effect for Compressor {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let b = self.ball;
         let (mix, makeup, sat) = (self.mix, self.makeup, self.saturation);
+        let lat = self.latency();
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let (dl, dr) = if self.fet {
                 (self.fb[0], self.fb[1])
@@ -335,13 +354,23 @@ impl Effect for Compressor {
             };
             let (wl, wr) = (*l * gl, *r * gr);
             self.fb = [wl, wr];
+            let (mut dl, mut dr) = (*l, *r);
             let (wl, wr) = if sat > 0.0 {
-                (Self::saturate(sat, wl), Self::saturate(sat, wr))
+                let (pos, back) = (self.pos, (self.pos + DRY_LEN - lat) % DRY_LEN);
+                self.dry[0][pos] = dl;
+                self.dry[1][pos] = dr;
+                dl = self.dry[0][back];
+                dr = self.dry[1][back];
+                self.pos = (pos + 1) % DRY_LEN;
+                (
+                    self.os[0].process(wl, |v| Self::saturate(sat, v)),
+                    self.os[1].process(wr, |v| Self::saturate(sat, v)),
+                )
             } else {
                 (wl, wr)
             };
-            *l += (wl * makeup - *l) * mix;
-            *r += (wr * makeup - *r) * mix;
+            *l = dl + (wl * makeup - dl) * mix;
+            *r = dr + (wr * makeup - dr) * mix;
         }
     }
 
@@ -349,6 +378,16 @@ impl Effect for Compressor {
         self.det = [Detector::default(); 2];
         self.sc.iter_mut().for_each(Svf::reset);
         self.fb = [0.0; 2];
+        self.os.iter_mut().for_each(Oversampler::reset);
+        self.dry = [[0.0; DRY_LEN]; 2];
+    }
+
+    fn latency(&self) -> usize {
+        if self.saturation > 0.0 {
+            self.os[0].latency()
+        } else {
+            0
+        }
     }
 
     fn presets(&self) -> &'static [Preset] {
@@ -394,6 +433,26 @@ mod tests {
         c.set_param("makeup", 24.0);
         let gr = change_db(&mut c, 1.0);
         assert!(gr < 0.0 + 24.0 - 6.0, "{gr}");
+    }
+
+    #[test]
+    fn fet_grit_is_oversampled_and_vca_has_no_latency() {
+        let mut c = Compressor::new(SR);
+        assert_eq!(c.latency(), 0);
+        c.set_param("mode", 1.0);
+        assert_eq!(c.latency(), 16);
+        c.set_param("oversampling", 2.0);
+        assert_eq!(c.latency(), 20);
+        // Parallel at zero mix while gritty: the input, delayed by the reported latency.
+        c.set_param("mix", 0.0);
+        let x: Vec<f32> = (0..4800)
+            .map(|i| 0.5 * (studio_dsp::TAU * 440.0 * i as f32 / SR).sin())
+            .collect();
+        let (mut l, mut r) = (x.clone(), x.clone());
+        c.reset();
+        c.process(&mut l, &mut r);
+        let lat = c.latency();
+        assert!((lat..x.len()).all(|i| (l[i] - x[i - lat]).abs() < 1e-6));
     }
 
     #[test]

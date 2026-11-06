@@ -1,0 +1,62 @@
+# Device rack
+
+The instrument and effect chain of one track, or of the master bus, as a row of device cards.
+F6 (or Alt+3) shows it. Selecting a track anywhere shows its chain; clicking an instrument or
+insert in the playlist or mixer opens that device here.
+
+## Header
+
+- The track menu chooses whose chain is shown: any track, or **Master** (effects only).
+- A colour chip shows the track colour.
+
+## The chain
+
+- Instrument tracks start with the instrument card, or a **+ Instrument** slot when there is
+  none. Audio tracks and the master have effects only.
+- Effects follow in signal order. **+ Effect** (a searchable list) appends one.
+- Drag an effect card by its header onto the left or right half of another card to reorder;
+  or use the ‹ › move buttons.
+- Delete / Backspace (rack focused) removes the selected device.
+
+## A device card
+
+Header, left to right:
+
+| Control | What it does |
+| --- | --- |
+| Power | Bypass / enable the device. |
+| Fold | Collapse / expand the card. |
+| Name | Hover for the device's description. |
+| ⇄ (instruments) | Replace the instrument with another kind. |
+| ‹ preset menu › | Step to the previous / next preset, or pick one. The menu shows the preset the current settings match, if any. |
+| Randomise | Random settings (output levels are kept). |
+| Copy / Paste settings | Paste works on a device of the same kind. |
+| Move left / right | Reorder effects. |
+| Face / knobs | Switch between the device's editor face and plain knob rows (remembered per device kind in this browser). |
+| Reset | All parameters to their defaults. |
+| Remove | Remove the device. |
+
+Body: every parameter the device describes, grouped as the device groups them. Continuous
+parameters are knobs, on/off parameters toggles, choices menus. Knob gestures are on the
+[transport page](transport.md#knobs-faders-and-number-fields). Applying a preset, randomising,
+pasting and resetting each change many parameters as one undo step.
+
+### Faces
+
+Some instruments get an editor face instead of knob rows, built from their own parameters:
+
+- **Panel**: a hardware-style front panel (one section per parameter group, sliders, switch
+  buttons, an envelope drawn over each ADSR section), coloured after the instrument it is
+  styled on. Used by Poly, Strings (Juno look), Mono (Moog look), Prophet, and the chip synths
+  (Chip, Game Boy, SID).
+- **FM**: an operator algorithm diagram plus per-operator sections, for devices with operator
+  groups and an *Algorithm* choice (such as FM4).
+
+Envelope curves can be dragged directly: drag a handle (Shift: fine), or focus it and use the
+arrows; double-click a handle to reset it.
+
+A device whose kind the studio does not know (for example a missing plugin) shows its stored
+values as editable numbers. Devices that keep text values (such as a sample path) show them as
+text fields.
+
+For each built-in device's parameters and presets, see [Instruments and effects](devices/README.md).

@@ -24,7 +24,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+ArrowRight", label: "Playhead forward one bar", group: "Transport", repeat: true, run: () => stepPlayhead(1) },
     { keys: "Ctrl+L", label: "Loop on / off", group: "Transport", run: () => void st().toggleLoop() },
     { keys: "Ctrl+R", label: "Record arm", group: "Transport", run: () => st().toggleRecord() },
-    { keys: "Ctrl+M", label: "Metronome on / off", group: "Transport", run: () => st().setUi({ metronome: !st().ui.metronome }) },
+    { keys: "Ctrl+M", label: "Metronome on / off", group: "Transport", run: () => st().toggleMetronome() },
     { keys: "Ctrl+ArrowUp", label: "Tempo +1 BPM", group: "Transport", repeat: true, run: () => tempoBy(1) },
     { keys: "Ctrl+ArrowDown", label: "Tempo −1 BPM", group: "Transport", repeat: true, run: () => tempoBy(-1) },
     { keys: "Ctrl+Shift+ArrowUp", label: "Tempo +0.1 BPM", group: "Transport", repeat: true, run: () => tempoBy(0.1) },

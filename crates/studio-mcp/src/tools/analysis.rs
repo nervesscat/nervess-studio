@@ -15,9 +15,11 @@ use studio_engine::analysis::{
 use studio_engine::Stereo;
 
 /// Bands within this many dB of a track's loudest band are its dominant ones.
-const DOMINANT_WITHIN_DB: f32 = 6.0;
+pub(crate) const DOMINANT_WITHIN_DB: f32 = 6.0;
 /// Bars per section when the project has no markers.
 const SECTION_BARS: usize = 8;
+/// Most sections one analysis lists (600 s at 999 bpm is about 300).
+const MAX_SECTIONS: usize = 1000;
 
 fn range_props() -> Value {
     json!({
@@ -52,7 +54,7 @@ pub fn tools() -> Vec<Tool> {
 }
 
 /// A clone of `p` in which only `track` is audible (unmuted even if it was muted).
-fn solo(p: &Project, track: Id) -> Project {
+pub(crate) fn solo(p: &Project, track: Id) -> Project {
     let mut p = p.clone();
     for t in &mut p.tracks {
         t.solo = false;
@@ -62,15 +64,15 @@ fn solo(p: &Project, track: Id) -> Project {
 }
 
 /// A level in dB as JSON, rounded to 0.1 (via f64, so it prints as `-12.3`, not `-12.300000190734863`).
-fn db(x: f32) -> f64 {
+pub(crate) fn db(x: f32) -> f64 {
     (x as f64 * 10.0).round() / 10.0
 }
 
-fn lufs(x: Option<f32>) -> Option<f64> {
+pub(crate) fn lufs(x: Option<f32>) -> Option<f64> {
     x.map(db)
 }
 
-fn bands_json(bands: &[Band]) -> Value {
+pub(crate) fn bands_json(bands: &[Band]) -> Value {
     Value::Array(
         bands
             .iter()
@@ -89,7 +91,7 @@ fn slice(a: &Stereo, from: usize, to: usize) -> Stereo {
     }
 }
 
-fn peak_rms(a: &Stereo) -> (f64, f64) {
+pub(crate) fn peak_rms(a: &Stereo) -> (f64, f64) {
     let mut peak = 0f32;
     let mut sum = 0f64;
     for (&l, &r) in a.left.iter().zip(&a.right) {
@@ -106,13 +108,17 @@ fn sections(p: &Project, audio: &Stereo, from: f64) -> Vec<Value> {
     let bpb = beats_per_bar(p.time_signature);
     let end = from + audio.seconds() * p.tempo_bpm / 60.0;
     let mut starts: Vec<(String, f64)> = if p.markers.is_empty() {
+        // From the section the range starts in, not from beat 0: a start far into the song
+        // would otherwise list every section before it (billions for `from_beats: 1e12`).
         let len = bpb * SECTION_BARS as f64;
-        (0..)
-            .map(|i| i as f64 * len)
+        let first = (from / len).floor();
+        (0..MAX_SECTIONS)
+            .map(|i| (first + i as f64) * len)
             .take_while(|&b| b < end)
             .map(|b| {
-                let bar = (b / bpb).round() as usize + 1;
-                (format!("bars {}-{}", bar, bar + SECTION_BARS - 1), b)
+                let bar = ((b / bpb).round() as usize).saturating_add(1);
+                let last = bar.saturating_add(SECTION_BARS - 1);
+                (format!("bars {bar}-{last}"), b)
             })
             .collect()
     } else {
@@ -294,6 +300,29 @@ mod tests {
         assert_eq!(sections[1]["name"], "Drop");
         assert_eq!(sections[1]["start"], "2.1");
         assert!(v["tracks"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn sections_start_where_the_range_does() {
+        let mut s = studio();
+        let v = s.ok(
+            "analyze_mix",
+            json!({ "from_beats": 64.0, "seconds": 1.0, "tracks": false }),
+        );
+        let sections = v["sections"].as_array().unwrap();
+        assert_eq!(sections.len(), 1, "{v}");
+        assert_eq!(sections[0]["name"], "bars 17-24");
+        // Far past the end used to list every section from bar 1: billions, aborting the studio.
+        let v = s.ok(
+            "analyze_mix",
+            json!({ "from_beats": 1e12, "seconds": 0.1, "tracks": false }),
+        );
+        assert!(v["sections"].as_array().unwrap().len() <= 1, "{v}");
+        let v = s.ok(
+            "analyze_mix",
+            json!({ "from_beats": 1e300, "seconds": 0.1, "tracks": false }),
+        );
+        assert!(v["sections"].is_array());
     }
 
     #[test]

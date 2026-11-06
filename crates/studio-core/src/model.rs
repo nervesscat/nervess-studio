@@ -181,6 +181,10 @@ pub struct Device {
     #[serde(default)]
     pub data: BTreeMap<String, String>,
     pub bypass: bool,
+    /// For an effect: the track whose signal keys it (its sidechain), taken after that track's
+    /// effects and before its fader. `None` means the effect listens to its own input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidechain: Option<Id>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

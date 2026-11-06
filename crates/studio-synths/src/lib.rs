@@ -7,12 +7,14 @@ pub mod amiga;
 pub mod basic;
 pub mod chip;
 pub mod drums;
+pub mod dx;
 pub mod fm4;
 pub mod gameboy;
 pub mod mono;
 pub mod organ;
 pub mod poly;
 pub mod prophet;
+pub mod sampler;
 pub mod sid;
 pub mod strings;
 pub mod wave;
@@ -26,12 +28,14 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
+    (&dx::INFO, |sr| Box::new(dx::Dx::new(sr))),
     (&fm4::INFO, |sr| Box::new(fm4::Fm4::new(sr))),
     (&strings::INFO, |sr| Box::new(strings::Strings::new(sr))),
     (&sid::INFO, |sr| Box::new(sid::Sid::new(sr))),
     (&wave::INFO, |sr| Box::new(wave::Wave::new(sr))),
     (&gameboy::INFO, |sr| Box::new(gameboy::Gameboy::new(sr))),
     (&amiga::INFO, |sr| Box::new(amiga::Amiga::new(sr))),
+    (&sampler::INFO, |sr| Box::new(sampler::Sampler::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

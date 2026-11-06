@@ -403,6 +403,8 @@ export type ClipContent =
       fade_out_beats: number;
       /** Left out when every property is at its default. */
       props?: AudioClipProps;
+      /** Tempo-following, warp markers and pitch; absent for a plain clip. */
+      warp?: Warp;
     };
 
 /** Mirrors `studio_core::NormalizeMode`. */
@@ -432,6 +434,33 @@ export interface AudioClipProps {
   normalize_loudness_db?: number;
   remove_dc: boolean;
   gain_envelope?: GainPoint[];
+}
+
+/** How a warped clip is stretched (`studio_core::WarpMode`). */
+export type WarpMode = "tonal" | "beats" | "repitch";
+
+/** Pins a moment of the sample to a beat of the clip (`studio_core::WarpMarker`). */
+export interface WarpMarker {
+  id: Id;
+  /** Seconds into the sample file. */
+  sample_seconds: number;
+  /** Beats from the clip's start in the arrangement. */
+  beat: Beats;
+}
+
+/** An audio clip's stretch and pitch settings (`studio_core::Warp`). */
+export interface Warp {
+  /** Follow the project's tempo. */
+  enabled: boolean;
+  original_bpm?: number;
+  mode: WarpMode;
+  /** Sorted by sample time; beats rise with it. */
+  markers?: WarpMarker[];
+  /** Semitones, -48..48. */
+  transpose: number;
+  /** -100..100. */
+  cents: number;
+  preserve_formants: boolean;
 }
 
 export interface Note {

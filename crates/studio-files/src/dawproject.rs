@@ -627,7 +627,14 @@ impl Exporter<'_> {
                         fade_in_beats,
                         fade_out_beats,
                         props,
+                        warp,
                     } => {
+                        if !warp.is_plain() {
+                            self.report.warnings.push(format!(
+                                "clip {:?}: its warp (tempo-following, warp markers) and pitch are not written; it plays at its sample's own speed and pitch",
+                                c.name
+                            ));
+                        }
                         if !props.is_default() {
                             self.report.warnings.push(format!(
                                 "clip {:?}: its fade curves, reverse, normalize and gain envelope are not written (DAWproject has no place for them)",

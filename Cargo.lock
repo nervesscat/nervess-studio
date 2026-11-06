@@ -2225,6 +2225,7 @@ dependencies = [
 name = "studio-device"
 version = "0.1.0"
 dependencies = [
+ "rtrb",
  "serde",
 ]
 
@@ -2414,6 +2415,7 @@ dependencies = [
  "tokio-tungstenite",
  "toml",
  "tower",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -102,7 +102,7 @@ describe("live input in the store", () => {
     audio_input: null,
     monitoring: false,
     input_peak: [0, 0],
-    settings: { mode: "overdub", quantize: null, punch: null, count_in: true },
+    settings: { mode: "overdub", quantize: null, punch: null, count_in: true, monitor: "off", audio_offset_ms: 0, midi_offset_ms: 0, pre_roll_bars: 0 },
     state: "idle",
     record_start: null,
     learn: null,

@@ -1,4 +1,5 @@
 import type {
+  TrackPreset,
   ActionEntry,
   Analysis,
   ChainPreset,
@@ -19,9 +20,11 @@ import type {
   MeterFrame,
   PresetInfo,
   Project,
+  RunningPlugin,
   AutosaveSettings,
   DemoEntry,
   FileEntry,
+  FolderListing,
   UnsavedWork,
   ProjectVersion,
   StartPageData,
@@ -47,15 +50,16 @@ import type {
   TransportAction,
   TransportState,
   AudioInputRequest,
+  MidiMonitorPage,
   IoStatus,
   LiveNote,
   MappingTarget,
   MidiInEvent,
   RecordSettings,
-  RecordStopResult,
-} from "./types";
+  RecordStopResult, MidiOutputs } from "./types";
 
-async function json<T>(res: Response): Promise<T> {
+/** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
+export async function json<T>(res: Response): Promise<T> {
   const text = await res.text();
   let body: unknown = null;
   try {
@@ -82,6 +86,8 @@ export const api = {
   /** Runs commands as one undo step. */
   execute: (commands: Command[]) =>
     post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
+  /** Runs one of the studio's music tools (the MCP's) on the project as the human: one undo step. */
+  music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
   adjectives: (device?: Id) =>
@@ -116,6 +122,10 @@ export const api = {
   },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
+    /** A folder's subfolders and projects (default: the studio's projects folder). */
+    browse: (dir?: string) =>
+      fetch(`/api/files/browse${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`).then((r) => json<FolderListing>(r)),
+    makeFolder: (path: string) => post("/api/files/folder", { path }).then((r) => json<FolderListing>(r)),
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
     recent: () => fetch("/api/files/recent").then((r) => json<FileEntry[]>(r)),
     /** Takes a project off the recent list (the file stays), or clears the list without a path. */
@@ -136,6 +146,10 @@ export const api = {
     /** Saves to the project's file; fails (409) while it has none: use `saveAs`. */
     save: () => post("/api/files/save").then((r) => json<FileStatus>(r)),
     saveAs: (path: string) => post("/api/files/save-as", { path }).then((r) => json<FileStatus>(r)),
+    /** Writes the project to another file and stays on the open one. */
+    saveCopy: (path: string) => post("/api/files/save-copy", { path }).then((r) => json<{ path: string }>(r)),
+    /** Opens the project's file again, dropping the unsaved changes (autosaved first). */
+    revert: () => post("/api/files/revert").then((r) => json<FileStatus>(r)),
     /** Autosaves newer than their file, and whether the last session crashed. */
     unsaved: () => fetch("/api/files/unsaved").then((r) => json<UnsavedWork>(r)),
     /** Opens an autosave as unsaved changes to the file it came from. */
@@ -201,6 +215,12 @@ export const api = {
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
+  plugins: {
+    running: () => fetch("/api/plugins/running").then((r) => json<{ running: RunningPlugin[] }>(r)),
+    /** Opens (or closes) a hosted plugin device's own editor window. */
+    editor: (device: number, open: boolean) =>
+      post("/api/plugins/editor", { device, open }).then((r) => json<{ device: number; editor_open: boolean }>(r)),
+  },
 
   /** Device presets the user saved, and every favourite. */
   presets: {
@@ -226,6 +246,16 @@ export const api = {
     /** Replaces the track's instrument and effects with the chain's (one undo step). */
     apply: (track: Id, name: string) => post("/api/chains/apply", { track, name }).then((r) => json<unknown>(r)),
   },
+  /** Whole tracks the user saved: chain, mixer, sends and, as a template, clips. */
+  trackPresets: {
+    list: () => fetch("/api/track-presets").then((r) => json<{ presets: TrackPreset[] }>(r)).then((v) => v.presets),
+    save: (body: { track: Id; name: string; keep_clips?: boolean; tags?: string[]; category?: string; overwrite?: boolean }) =>
+      post("/api/track-presets", body).then((r) => json<TrackPreset>(r)),
+    delete: (name: string) => post("/api/track-presets/delete", { name }).then((r) => json<unknown>(r)),
+    /** Adds a new track from a preset at `index` (one undo step); its clips from beat `at`. */
+    add: (name: string, index?: number, at = 0) =>
+      post("/api/track-presets/add", { name, index, at }).then((r) => json<{ track: Id }>(r)),
+  },
   /** Project templates, built in and the user's. */
   templates: {
     list: () =>
@@ -250,6 +280,10 @@ export const api = {
   /** Live input and recording (studio-io). An older studio has no `/api/io` (404). */
   io: {
     status: () => fetch("/api/io").then((r) => json<IoStatus>(r)),
+    /** The MIDI outputs an external instrument can play, and those in use. */
+    midiOutputs: () => fetch("/api/io/midi/outputs").then((r) => json<MidiOutputs>(r)),
+    /** Sends MIDI clock to an output port, or stops (`null`). */
+    setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     disconnectMidi: (id: string) => post("/api/io/midi/disconnect", { id }).then((r) => json<IoStatus>(r)),
     rescanMidi: () => post("/api/io/midi/rescan").then((r) => json<IoStatus>(r)),
@@ -273,6 +307,8 @@ export const api = {
     /** Points the controllers' knobs at a device (the UI's selection); a track alone, its first device. */
     focus: (track: Id | null, device: Id | null) =>
       post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
+    /** The MIDI monitor: messages from every connected input after sequence number `since`. */
+    midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
   },
 };
 

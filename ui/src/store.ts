@@ -3,8 +3,9 @@ import { api } from "./api/client";
 import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
+import { share } from "./lib/share";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers" | "midimon";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {
@@ -107,7 +108,7 @@ export interface StudioState {
   ioAvailable: boolean | null;
   pianoKeys: PianoKeysState;
   /** The modal file dialog, if one is open. */
-  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | null;
+  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | "info" | null;
 
   setProject: (p: Project) => void;
   setDevices: (d: DeviceInfoWithPresets[]) => void;
@@ -207,6 +208,8 @@ export const useStudio = create<StudioState>((set, get) => {
       // Drop selections that no longer exist.
       const clipIds = new Set(project.clips.map((c) => c.id));
       const trackIds = new Set(project.tracks.map((t) => t.id));
+      // Unchanged tracks, clips and devices keep their objects: memoized rows skip their render.
+      project = share(s.project, project);
       set({
         project,
         lastLoop: project.loop_region ?? s.lastLoop,

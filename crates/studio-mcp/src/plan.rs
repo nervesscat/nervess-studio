@@ -9,7 +9,7 @@
 
 use crate::Ctx;
 use serde_json::{json, Value};
-use studio_core::{apply, Command, Id, Outcome, Project, Source};
+use studio_core::{apply, Command, Id, Outcome, Project};
 
 pub struct Plan {
     scratch: Project,
@@ -60,7 +60,7 @@ impl Plan {
         }
         let actor = ctx.actor.clone();
         ctx.session
-            .execute_batch(&actor, Source::Mcp, self.commands)
+            .execute_batch(&actor, ctx.source, self.commands)
             .map_err(|e| e.to_string())
     }
 }

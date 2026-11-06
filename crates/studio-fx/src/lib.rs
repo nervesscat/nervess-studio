@@ -9,6 +9,7 @@ pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
 pub mod clipper;
+pub mod comb_filter;
 pub mod compressor;
 pub mod console;
 pub mod deesser;
@@ -91,6 +92,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
+    (&comb_filter::INFO, |sr| {
+        Box::new(comb_filter::CombFilter::new(sr))
+    }),
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))
     }),

@@ -34,6 +34,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/export", post(start))
         .route("/api/export/formats", get(formats))
+        .route("/api/export/presets", get(presets))
         .route("/api/export/jobs", get(jobs))
         .route("/api/export/{job}/cancel", post(cancel))
 }
@@ -56,6 +57,8 @@ enum Kind {
     #[default]
     Mix,
     Stems,
+    /// One file per marker section.
+    Sections,
 }
 
 #[derive(Deserialize, Default)]
@@ -67,6 +70,12 @@ struct Body {
     stems: StemOptions,
     #[serde(flatten)]
     opts: ExportOptions,
+}
+
+/// `{presets:[{id, name, description, kind, options, stems?}]}`: complete option sets to start
+/// the dialog from (send `options` back, with `kind` and `stems`, to `POST /api/export`).
+async fn presets() -> Json<Value> {
+    Json(json!({ "presets": studio_export::presets::presets() }))
 }
 
 async fn formats() -> Json<Value> {
@@ -133,6 +142,7 @@ async fn start(State(st): State<AppState>, body: Option<Json<Body>>) -> Response
     let path = match body.kind {
         Kind::Mix => given.unwrap_or_else(|| bounces.join(format!("{stem}.{}", opts.format.ext()))),
         Kind::Stems => given.unwrap_or_else(|| bounces.join(format!("{stem} stems"))),
+        Kind::Sections => given.unwrap_or_else(|| bounces.join(format!("{stem} sections"))),
     };
 
     let job = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -159,7 +169,11 @@ async fn start(State(st): State<AppState>, body: Option<Json<Body>>) -> Response
         );
     }
     let detail = json!({
-        "kind": if body.kind == Kind::Stems { "export_stems" } else { "export_mix" },
+        "kind": match body.kind {
+            Kind::Mix => "export_mix",
+            Kind::Stems => "export_stems",
+            Kind::Sections => "export_sections",
+        },
         "path": path,
         "format": opts.format,
         "bit_depth": opts.bit_depth,
@@ -196,11 +210,18 @@ async fn start(State(st): State<AppState>, body: Option<Json<Body>>) -> Response
                 Some(sample_dir),
                 &mut progress,
             ),
+            Kind::Sections => studio_export::export_sections(
+                &project,
+                &path,
+                &opts,
+                Some(sample_dir),
+                &mut progress,
+            ),
         };
         let status = match done {
             Ok(files) => {
                 worker.studio.lock().unwrap().session.note_event(
-                    &&Actor::human(),
+                    &Actor::human(),
                     Source::Ui,
                     "render",
                     detail,
@@ -411,6 +432,60 @@ mod tests {
         assert_eq!(s, StatusCode::OK);
         let (done, _) = finish(&mut rx, job).await;
         assert_eq!(done["state"], "cancelled", "{done}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn presets_list_and_sections_export_one_file_per_marker() {
+        let (app, st, dir) = app("sections");
+        let (s, v) = call(&app, "GET", "/api/export/presets", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let cd = v["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == "cd")
+            .unwrap()
+            .clone();
+        // Without markers a sections export fails as a job.
+        let mut rx = st.live.subscribe();
+        let (_, v) = call(
+            &app,
+            "POST",
+            "/api/export",
+            Some(json!({ "kind": "sections" })),
+        )
+        .await;
+        let (done, _) = finish(&mut rx, v["job"].as_u64().unwrap()).await;
+        assert_eq!(done["state"], "failed", "{done}");
+        for (beat, name) in [(0.0, "Verse"), (1.0, "Chorus")] {
+            st.studio
+                .lock()
+                .unwrap()
+                .session
+                .execute(
+                    &Actor::human(),
+                    Source::Ui,
+                    Command::AddMarker {
+                        beat,
+                        name: Some(name.into()),
+                        color: None,
+                    },
+                )
+                .unwrap();
+        }
+        let mut body = cd["options"].clone();
+        body["kind"] = json!("sections");
+        body["tail_seconds"] = json!(0);
+        let (s, v) = call(&app, "POST", "/api/export", Some(body)).await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        let (done, _) = finish(&mut rx, v["job"].as_u64().unwrap()).await;
+        assert_eq!(done["state"], "done", "{done}");
+        let files = done["files"].as_array().unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0]["bit_depth"], "16");
+        let path = std::path::PathBuf::from(files[1]["path"].as_str().unwrap());
+        assert_eq!(path, dir.join("bounces/Song sections/02 Chorus.wav"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

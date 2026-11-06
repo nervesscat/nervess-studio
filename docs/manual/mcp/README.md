@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (118)
+## Tools (120)
 
 ### Project, commands, undo
 
@@ -147,6 +147,8 @@ Sent with `initialize`; what an agent reads first:
 | [`insert_time`](insert_time.md) | Open a gap of `length` (beats or "2 bars") at `at` (beats or "bar.beat") across every track: clips, markers and the loop region after it move later; a clip across `at` is cut around the gap. |
 | [`remove_time`](remove_time.md) | Take out `start`..`end` (beats or "bar.beat") across every track: what lies inside goes, clips are cut at the edges, and the rest of the song moves earlier to close the gap. |
 | [`duplicate_time`](duplicate_time.md) | Repeat `start`..`end` (beats or "bar.beat") right after itself, `times` times (default 1), across every track: the song after it moves later and the clips and markers inside are copied into the gap. |
+| [`move_section`](move_section.md) | Move a section (marker name like "Chorus" or marker id; it runs to the next marker) to start where `before` (another section) starts, or at `to` (beats or "bar.beat"), or to the end with `to: "end"`. |
+| [`duplicate_section`](duplicate_section.md) | Repeat a section (marker name or id) right after itself `times` times (default 1), with its clips and marker; the rest of the song moves later. |
 | [`write_euclid`](write_euclid.md) | Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. |
 | [`write_melody`](write_melody.md) | Generate a melody in `key` (default C major) that follows a `contour` (arch, valley, rise, fall, wave, flat, random; default arch), steps more than it leaps (`max_leap` scale steps, default 4), repeats its first bar's rhythm as a motif, and ends on the tonic. |
 | [`melodic_transform`](melodic_transform.md) | Rework a clip's line in one undoable step (the clip grows if the line does). |
@@ -214,7 +216,7 @@ Read with `resources/read`.
 | `studio://actions/recent` | application/json | The human's last 50 actions from the action log, oldest first, as JSON (same as read_actions with actor "human"): what they just did, so you can follow on from it. |
 | `studio://inbox` | application/json | The requests the human posted to agents that are still open, oldest first, as JSON (same as the inbox tool): do them, then mark each with inbox_done. |
 | `studio://guide/notation` | text/markdown | The compact note text ("C4:1/8 E4 G4 \| [C4 E4 G4]:2") and step grid ("x...x...") syntax that add_notes, set_notes and the writers accept. |
-| `studio://guide/theory` | text/markdown | Every scale, chord symbol, named progression, chord rhythm, bass style, arpeggio mode and drum genre the music tools know. |
+| `studio://guide/theory` | text/markdown | Every scale, chord symbol, named progression, chord rhythm, bass style, arpeggio mode, drum genre, euclidean pattern, melody contour and groove the music tools know. |
 
 ## Prompts
 
@@ -227,4 +229,5 @@ Listed by `prompts/list`, filled in by `prompts/get`.
 | `continue_track` | `section?` | Extend the current project in the style the human has set up: read it and their recent actions, then add the next section. |
 | `remix_this` | `style`, `keep?`, `tempo?` | Remix the current project into another style: keep its hook and harmony, change tempo, groove, sounds and arrangement, on new tracks so the original stays intact. |
 | `sound_design` | `sound`, `track?` | Design one sound from a description ("warm detuned pad", "808 that cuts through"): pick an instrument and preset, shape its parameters and effects, and check it by rendering the track alone. |
+| `tweak_sound` | `track`, `change` | Change how a track sounds in words ("warmer and a bit wider", "drier", "punchier kick"): audition the change with apply_adjective, apply it in one undo step, check it by measurement and go further with another device where the mapping runs out. |
 | `answer_inbox` | `limit?` | Work through the requests the human left in the agent inbox: do each one in undoable steps, check it, and reply with inbox_done. |

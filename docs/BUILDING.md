@@ -43,6 +43,15 @@ xdotool openssl`.
 - The `.msi` is built with WiX and the setup `.exe` with NSIS; the Tauri CLI downloads both on
   first use.
 
+Checking that the shell still compiles for Windows from Linux, without a Windows machine (the
+icon/manifest resource step needs mingw's `windres`):
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+sudo apt-get install -y binutils-mingw-w64-x86-64
+cd src-tauri && cargo clippy --target x86_64-pc-windows-gnu --all-targets
+```
+
 ## The studio server and the UI (any platform)
 
 ```sh

@@ -345,6 +345,31 @@ pub fn transport_msg(s: TransportStatus) -> Value {
 const SILENT: f32 = 1e-4;
 
 /// `{type:"meters", tracks:{id:[l,r]}, master:[l,r]}` (linear peaks), and whether any is lit.
+/// The engine's meters as the MCP's `get_meters` reads them (dBFS, the louder channel; `None`
+/// below the silence floor). Clears the master's clip flag.
+pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
+    let levels = monitor.meters().levels();
+    monitor.meters().reset_clip();
+    let db = |x: [f32; 2]| {
+        let x = x[0].max(x[1]);
+        (x >= SILENT).then(|| f64::from(studio_engine::analysis::to_db(x)))
+    };
+    let level = |l: &studio_engine::renderer::Level| studio_mcp::MeterLevel {
+        peak_db: db(l.peak),
+        rms_db: db(l.rms),
+    };
+    studio_mcp::LiveMeters {
+        playing: monitor.transport().playing,
+        tracks: levels
+            .tracks
+            .iter()
+            .map(|(id, l)| (*id, level(l)))
+            .collect(),
+        master: level(&levels.master),
+        clipped: levels.clipped,
+    }
+}
+
 pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
     let frame = monitor.meters().frame();
     let lit = |p: &[f32; 2]| p[0].max(p[1]) >= SILENT;

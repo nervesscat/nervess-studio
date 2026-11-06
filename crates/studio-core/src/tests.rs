@@ -1587,3 +1587,62 @@ fn duplicating_a_track_copies_its_automation() {
     assert!(s.undo(&me, Source::Ui));
     assert_eq!(s.project().automation.len(), 3);
 }
+
+#[test]
+fn time_edits_move_automation_with_the_song() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let lane = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAutomationLane {
+                target: AutomationTarget::TrackPan { track: t },
+                points: vec![pt(0.0, -1.0), pt(8.0, 1.0)],
+            },
+        )
+        .unwrap()
+        .created[0];
+    let points = |s: &Session| -> Vec<(f64, f32)> {
+        s.project()
+            .automation_lane(lane)
+            .unwrap()
+            .points
+            .iter()
+            .map(|q| (q.beat, q.value))
+            .collect()
+    };
+    // Inserting 4 beats at 4 holds the value there (0) across the gap.
+    let ins = Command::InsertTime {
+        at: 4.0,
+        length: 4.0,
+    };
+    s.execute(&me, Source::Ui, ins).unwrap();
+    assert_eq!(
+        points(&s),
+        [(0.0, -1.0), (4.0, 0.0), (8.0, 0.0), (12.0, 1.0)]
+    );
+    // Removing that time again leaves the original ramp (with a point where it was cut).
+    let rem = Command::RemoveTime {
+        start: 4.0,
+        end: 8.0,
+    };
+    s.execute(&me, Source::Ui, rem).unwrap();
+    assert_eq!(points(&s), [(0.0, -1.0), (4.0, 0.0), (8.0, 1.0)]);
+    // Duplicating 0..4 plays the first half of the ramp again at 4.
+    let dup = Command::DuplicateTime {
+        start: 0.0,
+        end: 4.0,
+    };
+    s.execute(&me, Source::Ui, dup).unwrap();
+    let p = points(&s);
+    assert_eq!(p.first(), Some(&(0.0, -1.0)));
+    assert_eq!(p.last(), Some(&(12.0, 1.0)));
+    assert!(p.contains(&(4.0, -1.0)), "{p:?}");
+    assert!(p.windows(2).all(|w| w[0].0 <= w[1].0));
+    for _ in 0..3 {
+        assert!(s.undo(&me, Source::Ui));
+    }
+    assert_eq!(points(&s), [(0.0, -1.0), (8.0, 1.0)]);
+}

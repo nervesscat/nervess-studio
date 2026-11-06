@@ -19,7 +19,7 @@ use super::taste::{log_entries, log_path};
 const SCOPE_PROPS: fn() -> Value = || {
     json!({
         "project": { "type": "string", "description": "Learn only from this project (by name)" },
-        "genre": { "type": "string", "description": "Learn only from the projects the human tagged with this genre" }
+        "genre": { "type": "string", "description": "Learn only from the projects of this genre: tagged by the human, or started from a template of that genre" }
     })
 };
 
@@ -128,7 +128,10 @@ fn str_arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {
 /// The corrections, the scope the arguments ask for, and the profile learnt in it (forgets not
 /// yet applied: the brief applies them).
 fn learn(ctx: &Ctx, args: &Value) -> (Corrections, Scope, TasteProfile) {
-    let c = Corrections::load(&log_path(ctx));
+    let mut c = Corrections::load(&log_path(ctx));
+    if str_arg(args, "genre").is_some() {
+        c.infer_genres(&log_entries(ctx));
+    }
     let scope = c.scope(str_arg(args, "project"), str_arg(args, "genre"));
     let p = scoped_profile(ctx, &scope);
     (c, scope, p)
@@ -227,6 +230,9 @@ fn correct_taste(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let change: Change = serde_json::from_value(args.clone()).map_err(|e| {
         format!("action: pin (key, value), forget (key), unset (key), reset, tag_genre (genre) or list: {e}")
     })?;
+    if matches!(change, Change::TagGenre { .. }) {
+        c.infer_genres(&log_entries(ctx));
+    }
     let open = ctx.session.project().name.clone();
     let detail = c.change(&change, &open, now_ms())?;
     c.save(&path).map_err(|e| e.to_string())?;
@@ -357,6 +363,34 @@ mod tests {
                 .iter()
                 .all(|f| f["pinned"] == true),
             "an untagged genre learns nothing: {none}"
+        );
+
+        // A project started from a genre template is of that genre, no tag needed.
+        let call = |ctx: &mut Ctx, name: &str, a: Value| {
+            let tool = crate::tools::all()
+                .into_iter()
+                .find(|t| t.name == name)
+                .unwrap();
+            (tool.call)(ctx, &a)
+        };
+        let started = call(&mut ctx, "list_templates", json!({ "genre": "techno" })).unwrap();
+        let name = started["templates"][0]["name"].as_str().unwrap().to_owned();
+        call(&mut ctx, "new_from_template", json!({ "template": name })).unwrap();
+        ctx.session
+            .execute(
+                &Actor::human(),
+                Source::Ui,
+                Command::SetTempo { bpm: 133.0 },
+            )
+            .unwrap();
+        let techno = get_taste(&mut ctx, &json!({ "genre": "Techno", "format": "json" })).unwrap();
+        assert!(
+            techno["scope"]["projects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p == &json!(ctx.session.project().name)),
+            "{techno}"
         );
 
         let ex = taste_data(&mut ctx, &json!({ "action": "export" })).unwrap();

@@ -37,9 +37,14 @@ pub struct Corrections {
     /// Facts the human told the profile to drop, newest last.
     #[serde(default)]
     pub forgotten: Vec<Forgot>,
-    /// Project name → genre (`"techno"`), lower case.
+    /// Project name → genre (`"techno"`), lower case, as the human tagged it; an empty genre
+    /// says the project has none (over one read from the log).
     #[serde(default)]
     pub genres: BTreeMap<String, String>,
+    /// Genres read from the log ([`Corrections::infer_genres`]): the projects started from a
+    /// genre template. Never saved; the human's tags win.
+    #[serde(skip)]
+    pub inferred_genres: BTreeMap<String, String>,
 }
 
 /// A fact the human set: it replaces what was learnt under its key.
@@ -142,24 +147,70 @@ impl Corrections {
         self.forgotten.clear();
     }
 
-    /// Tags a project with a genre; an empty genre removes the tag.
+    /// Tags a project with a genre; an empty genre removes the tag (and says the project has
+    /// none when the log says otherwise).
     pub fn tag_genre(&mut self, project: &str, genre: &str) {
         let g = genre.trim().to_lowercase();
-        if g.is_empty() {
-            self.genres.remove(project);
-        } else {
+        if !g.is_empty() || self.inferred_genres.contains_key(project) {
             self.genres.insert(project.to_owned(), g);
+        } else {
+            self.genres.remove(project);
         }
     }
 
-    /// Genres in use, with their projects.
+    /// A project's genre: the human's tag, else the one read from the log.
+    pub fn genre_of(&self, project: &str) -> Option<&str> {
+        self.genres
+            .get(project)
+            .or_else(|| self.inferred_genres.get(project))
+            .map(String::as_str)
+            .filter(|g| !g.is_empty())
+    }
+
+    /// Every project with a genre, the human's tags over the ones read from the log.
+    pub fn all_genres(&self) -> BTreeMap<String, String> {
+        self.inferred_genres
+            .keys()
+            .chain(self.genres.keys())
+            .filter_map(|p| Some((p.clone(), self.genre_of(p)?.to_owned())))
+            .collect()
+    }
+
+    /// The projects of a genre.
     pub fn genre_projects(&self, genre: &str) -> Vec<String> {
         let g = genre.trim().to_lowercase();
-        self.genres
-            .iter()
-            .filter(|(_, v)| **v == g)
-            .map(|(p, _)| p.clone())
+        self.all_genres()
+            .into_iter()
+            .filter(|(_, v)| *v == g)
+            .map(|(p, _)| p)
             .collect()
+    }
+
+    /// Reads genres from the log: a project started from a template (`template_new` with a
+    /// `genre`) is of that genre, and so is what it is renamed or saved as until another
+    /// project is opened.
+    pub fn infer_genres(&mut self, entries: &[Entry]) {
+        let mut current: Option<String> = None;
+        for e in entries {
+            if let studio_core::Action::Event { what, detail } = &e.action {
+                match what.as_str() {
+                    "template_new" => {
+                        current = detail
+                            .get("genre")
+                            .and_then(Value::as_str)
+                            .map(|g| g.trim().to_lowercase())
+                            .filter(|g| !g.is_empty());
+                    }
+                    "project_loaded" | "project_open" | "project_new" => current = None,
+                    _ => {}
+                }
+            }
+            if let Some(g) = &current {
+                self.inferred_genres
+                    .entry(e.project.clone())
+                    .or_insert_with(|| g.clone());
+            }
+        }
     }
 
     pub fn pinned(&self, key: &str) -> Option<&Pin> {
@@ -543,6 +594,7 @@ mod tests {
         c.tag_genre("Warehouse", "techno");
         c.tag_genre("Clouds", "ambient");
         let s = c.scope(None, Some("TECHNO"));
+        assert_eq!(c.genre_of("Warehouse"), Some("techno"));
         assert_eq!(s.projects, ["Night Drive", "Warehouse"]);
         assert_eq!(c.scope(Some("Clouds"), None).projects, ["Clouds"]);
         assert_eq!(
@@ -558,6 +610,67 @@ mod tests {
         assert!(c.genre_projects("ambient").is_empty());
         c.reset(9);
         assert_eq!(c.scope(None, None).since_ms, Some(9));
+    }
+
+    #[test]
+    fn genres_are_read_from_templates_and_the_human_tags_win() {
+        let ev = |seq: u64, project: &str, what: &str, detail: Value| Entry {
+            seq,
+            at_ms: seq,
+            actor: Actor::human(),
+            source: Source::Ui,
+            action: studio_core::Action::Event {
+                what: what.into(),
+                detail,
+            },
+            project: project.into(),
+            tempo_bpm: 120.0,
+        };
+        let entries = [
+            ev(
+                1,
+                "House Starter",
+                "template_new",
+                json!({ "template": "House", "genre": "House" }),
+            ),
+            ev(2, "My Track", "project_saved", json!({})),
+            ev(3, "Other", "project_open", json!({})),
+            ev(
+                4,
+                "Lofi Starter",
+                "template_new",
+                json!({ "template": "Lofi" }),
+            ),
+        ];
+        let mut c = Corrections::default();
+        c.infer_genres(&entries);
+        assert_eq!(c.genre_of("House Starter"), Some("house"));
+        assert_eq!(
+            c.genre_of("My Track"),
+            Some("house"),
+            "saved under another name"
+        );
+        assert_eq!(c.genre_of("Other"), None);
+        assert_eq!(
+            c.genre_of("Lofi Starter"),
+            None,
+            "a template without a genre"
+        );
+        assert_eq!(
+            c.scope(None, Some("house")).projects,
+            ["House Starter", "My Track"]
+        );
+        // The human's word wins: a tag, or taking one away.
+        c.tag_genre("My Track", "garage");
+        c.tag_genre("House Starter", "");
+        assert_eq!(c.genre_projects("house"), Vec::<String>::new());
+        assert_eq!(c.genre_of("My Track"), Some("garage"));
+        assert_eq!(c.genres["House Starter"], "", "kept as untagged");
+        let saved: Corrections = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+        assert!(
+            saved.inferred_genres.is_empty(),
+            "inferred genres are not saved"
+        );
     }
 
     #[test]

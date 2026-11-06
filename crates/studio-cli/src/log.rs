@@ -103,7 +103,8 @@ fn learn(
     project: Option<&str>,
     genre: Option<&str>,
 ) -> (studio_log::taste::TasteProfile, Corrections) {
-    let c = Corrections::load(log);
+    let mut c = Corrections::load(log);
+    c.infer_genres(entries);
     let mut b = studio_log::taste::TasteBuilder::scoped(c.scope(project, genre));
     b.catch_up(entries);
     (b.profile(), c)

@@ -11,7 +11,7 @@ Why the taste profile says what it says under one key from get_taste (tempo, dev
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `entries` | integer |  | Log entries to list, default 10 |
-| `genre` | string |  | Learn only from the projects the human tagged with this genre |
+| `genre` | string |  | Learn only from the projects of this genre: tagged by the human, or started from a template of that genre |
 | `key` | string | yes | A fact's key from get_taste |
 | `project` | string |  | Learn only from this project (by name) |
 
@@ -25,7 +25,7 @@ Why the taste profile says what it says under one key from get_taste (tempo, dev
       "type": "integer"
     },
     "genre": {
-      "description": "Learn only from the projects the human tagged with this genre",
+      "description": "Learn only from the projects of this genre: tagged by the human, or started from a template of that genre",
       "type": "string"
     },
     "key": {

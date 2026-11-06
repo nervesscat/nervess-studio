@@ -25,7 +25,7 @@ use crate::factory::{self, Kind};
 use crate::retro::{self, Retro};
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
-use studio_dsp::{Adsr, Glide, Svf};
+use studio_dsp::{Adsr, Glide, StealFade, Svf};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.sampler",
@@ -100,6 +100,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
 };
 
 const VOICES: usize = 16;
+/// Spare slots where stolen and retriggered voices fade out (see [`StealFade`]).
+const TAILS: usize = 2;
 /// Pitch and filter modulation are updated every this many samples.
 const CONTROL: usize = 32;
 /// The largest WAV file accepted.
@@ -352,6 +354,17 @@ struct Voice {
     penv: f32,
     svf: [Svf; 2],
     tick: usize,
+    /// Fading out after being stolen (only in a tail slot).
+    fade: StealFade,
+}
+
+/// Which tail slot a newly stolen voice takes: a silent one, else the one furthest faded.
+fn tail_rank(v: &Voice) -> f32 {
+    if v.active {
+        v.fade.progress()
+    } else {
+        2.0
+    }
 }
 
 impl Voice {
@@ -372,6 +385,7 @@ impl Voice {
             svf: [Svf::default(), Svf::default()],
             tick: 0,
             penv: 0.0,
+            fade: StealFade::default(),
         }
     }
 }
@@ -449,7 +463,7 @@ impl Sampler {
                 gain: 1.0,
                 pan: (1.0, 1.0),
             }],
-            voices: (0..VOICES).map(|_| Voice::new()).collect(),
+            voices: (0..VOICES + TAILS).map(|_| Voice::new()).collect(),
             clock: 0,
             held: [0; 16],
             held_len: 0,
@@ -719,12 +733,26 @@ impl Sampler {
         // Up to a quarter of the sample later for the softest notes.
         let at = (self.start + self.vel_start * (1.0 - velocity) * 0.25).min(0.99);
         let pos = at as f64 * (len - 1.0).max(0.0);
-        let v = &mut self.voices[i];
-        let from = if v.active {
-            v.pitch.value()
+        let from = if self.voices[i].active {
+            self.voices[i].pitch.value()
         } else {
             note as f32
         };
+        if self.voices[i].active {
+            // Stealing or retriggering a sounding voice: restarting it in place would jump
+            // the playback position under a held level. It fades out in a tail slot (a free
+            // one, else the one furthest along) and this note starts afresh where it was.
+            let t = (VOICES..VOICES + TAILS)
+                .max_by(|&a, &b| tail_rank(&self.voices[a]).total_cmp(&tail_rank(&self.voices[b])))
+                .unwrap_or(VOICES);
+            self.voices.swap(i, t);
+            self.voices[t].fade.start(self.sr);
+            let v = &mut self.voices[i];
+            v.amp.reset();
+            v.fenv.reset();
+        }
+        let v = &mut self.voices[i];
+        v.fade.clear();
         v.active = true;
         v.held = true;
         v.note = note;
@@ -748,7 +776,7 @@ impl Sampler {
     }
 
     fn free_voice(&self) -> usize {
-        self.voices
+        self.voices[..VOICES]
             .iter()
             .position(|v| !v.active)
             .unwrap_or_else(|| {
@@ -816,7 +844,7 @@ impl Sampler {
         let gain = self.gain;
         let (pl, pr) = self.pan;
         let penv_k = (-(CONTROL as f32) / (self.pitch_decay * self.sr)).exp();
-        for vi in 0..VOICES {
+        for vi in 0..self.voices.len() {
             if !self.voices[vi].active {
                 continue;
             }
@@ -890,7 +918,7 @@ impl Sampler {
                         _ => (a.high, b.high),
                     };
                 }
-                let amp = v.amp.next() * vel_gain * gain * zgain;
+                let amp = v.amp.next() * v.fade.next() * vel_gain * gain * zgain;
                 left[j] += l * amp * pl;
                 right[j] += r * amp * pr;
 
@@ -912,9 +940,12 @@ impl Sampler {
                     }
                     None => {}
                 }
-                if v.pos >= len || !v.amp.is_active() {
+                if v.pos >= len || !v.amp.is_active() || v.fade.is_done() {
                     v.active = false;
                     v.held = false;
+                    v.amp.reset();
+                    v.fenv.reset();
+                    v.fade.clear();
                     break;
                 }
             }
@@ -1036,7 +1067,6 @@ impl Instrument for Sampler {
                 let (zones, n) = self.pick_zones(pitch, vel);
                 for &z in &zones[..n] {
                     let i = self.free_voice();
-                    self.voices[i].active = false;
                     self.start_voice(i, pitch, z, velocity);
                 }
             }
@@ -1566,6 +1596,27 @@ mod tests {
         render(&mut s, 24_000);
         let (l, _) = render(&mut s, 1_000);
         assert_eq!(peak(&l), 0.0);
+    }
+
+    #[test]
+    fn a_mono_retrigger_crossfades_instead_of_jumping_back_to_the_start() {
+        let mut s = Sampler::new(48_000.0);
+        s.set_param("voices", 1.0);
+        s.note_on(48, 0.8);
+        render(&mut s, 4_800);
+        s.note_on(50, 0.8);
+        // The old note fades out in a tail slot while the new one starts from silence.
+        let tail = (VOICES..VOICES + TAILS)
+            .find(|&t| s.voices[t].active && s.voices[t].fade.is_fading())
+            .expect("a fading tail");
+        assert_eq!((s.voices[tail].note, s.voices[0].note), (48, 50));
+        let (l, _) = render(&mut s, 480);
+        let step = l
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(step < 0.05, "{step}");
+        assert!(!s.voices[tail].active && s.voices[0].active);
     }
 
     #[test]

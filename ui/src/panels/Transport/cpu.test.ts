@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AudioInfo } from "../../api/types";
 import { cpuBand, describeAudio, formatCpu, smoothLoad } from "./cpu";
 
-const info: AudioInfo = { device: "Built-in", sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.3, xruns: 1, stalled: false };
+const info: AudioInfo = { device: "Built-in", sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.3, xruns: 1, stalled: false, block_frames: 256 };
 
 describe("transport CPU gauge", () => {
   it("bands the load", () => {

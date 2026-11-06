@@ -15,7 +15,7 @@ pub mod ttl;
 mod urid;
 mod worker;
 
-use crate::{Format, ParamDesc, PluginDesc};
+use crate::{Format, ParamDesc, PluginDesc, PresetDesc};
 use std::path::{Path, PathBuf};
 use studio_device::{DeviceInfo, DeviceRole, Effect, Instrument, Unit};
 use ttl::{file_iri, iri_path, Graph, Node, RDF_TYPE};
@@ -28,6 +28,8 @@ const FOAF: &str = "http://xmlns.com/foaf/0.1/";
 const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 const UNITS: &str = "http://lv2plug.in/ns/extensions/units#";
 const PORT_PROPS: &str = "http://lv2plug.in/ns/ext/port-props#";
+const PSET: &str = "http://lv2plug.in/ns/ext/presets#";
+const PORT_GROUPS: &str = "http://lv2plug.in/ns/ext/port-groups#";
 
 /// Features a plugin may require: what the host gives, plus properties that ask nothing of it.
 const SUPPORTED_FEATURES: &[&str] = &[
@@ -112,6 +114,8 @@ pub(crate) struct PortSpec {
     pub designation: Option<String>,
     /// Smallest atom buffer the port wants, in bytes.
     pub min_size: usize,
+    /// An audio input that is not signal: a sidechain or a CV input (by property or name).
+    pub side: bool,
 }
 
 impl PortSpec {
@@ -158,6 +162,21 @@ impl PortSpec {
         }
     }
 
+    /// The studio value for a port value (the inverse of [`PortSpec::port_value`]).
+    pub fn studio_value(&self, port: f32) -> f32 {
+        if self.toggled {
+            (port > 0.0) as u8 as f32
+        } else if self.choices.len() >= 2 {
+            self.choices
+                .iter()
+                .enumerate()
+                .min_by(|a, b| (a.1 .0 - port).abs().total_cmp(&(b.1 .0 - port).abs()))
+                .map_or(0.0, |(i, _)| i as f32)
+        } else {
+            port.clamp(self.min, self.max)
+        }
+    }
+
     /// The port value for a studio value: an enumeration's index becomes its scale point.
     pub fn port_value(&self, studio: f32) -> f32 {
         if self.toggled {
@@ -189,9 +208,47 @@ pub(crate) struct PluginSpec {
     pub ports: Vec<PortSpec>,
     /// Required features the host does not have.
     pub missing: Vec<String>,
+    /// The bundle's presets for this plugin, sorted by name.
+    pub presets: Vec<PresetDesc>,
 }
 
 impl PluginSpec {
+    /// The left and right main audio ports of one direction, as positions among that
+    /// direction's audio ports: port-group designations when given, else the first two that are
+    /// not sidechain or CV inputs. One port means mono (`[Some(i), None]`).
+    pub fn main_audio(&self, input: bool) -> [Option<usize>; 2] {
+        let ports: Vec<&PortSpec> = self.audio(input).collect();
+        let designated = |d: &str| {
+            ports
+                .iter()
+                .position(|p| p.designation.as_deref() == Some(&format!("{PORT_GROUPS}{d}")))
+        };
+        if let Some(l) = designated("left") {
+            return [Some(l), designated("right")];
+        }
+        if let Some(c) = designated("center") {
+            return [Some(c), None];
+        }
+        let mut main = ports
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !p.side)
+            .map(|(i, _)| i);
+        [main.next(), main.next()]
+    }
+
+    /// Sidechain inputs (left, then right if there is one), as positions among the audio
+    /// inputs: inputs marked as sidechains or named so, that are not main inputs.
+    pub fn sidechain(&self) -> Vec<usize> {
+        let main = self.main_audio(true);
+        self.audio(true)
+            .enumerate()
+            .filter(|(i, p)| p.side && !main.contains(&Some(*i)))
+            .map(|(i, _)| i)
+            .take(2)
+            .collect()
+    }
+
     pub fn audio(&self, input: bool) -> impl Iterator<Item = &PortSpec> {
         self.ports
             .iter()
@@ -215,6 +272,7 @@ impl PluginSpec {
                 .filter(|p| p.is_param())
                 .map(PortSpec::param)
                 .collect(),
+            presets: self.presets.clone(),
         })
     }
 }
@@ -227,25 +285,25 @@ fn read_bundle(bundle: &Path) -> Result<Graph, String> {
     let mut g = Graph::default();
     g.parse(&text, &file_iri(&manifest))
         .map_err(|e| format!("manifest.ttl: {e}"))?;
-    let mut read = vec![manifest.clone()];
-    let mut i = 0;
-    // Files named by `rdfs:seeAlso` in the manifest (and in those files) inside the bundle.
+    let see_also = format!("{RDFS}seeAlso");
+    let mut read = std::collections::HashSet::from([manifest.clone()]);
+    // Files named by `rdfs:seeAlso` in the manifest (and in those files) inside the bundle,
+    // looking only at the triples each pass added.
+    let mut from = 0;
     loop {
-        let more: Vec<PathBuf> = g
-            .triples
+        let more: Vec<PathBuf> = g.triples[from..]
             .iter()
-            .filter(|t| t.predicate == format!("{RDFS}seeAlso"))
+            .filter(|t| t.predicate == see_also)
             .filter_map(|t| t.object.iri().and_then(iri_path))
-            .filter(|p| p.starts_with(bundle) && !read.contains(p))
+            .filter(|p| p.starts_with(bundle))
             .collect();
-        if more.is_empty() || i > 32 {
-            break;
-        }
+        from = g.triples.len();
+        let mut any = false;
         for path in more {
-            if read.contains(&path) {
+            if !read.insert(path.clone()) {
                 continue;
             }
-            read.push(path.clone());
+            any = true;
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
@@ -253,7 +311,9 @@ fn read_bundle(bundle: &Path) -> Result<Graph, String> {
             g.parse(&text, &file_iri(&path))
                 .map_err(|e| format!("{name}: {e}"))?;
         }
-        i += 1;
+        if !any {
+            break;
+        }
     }
     Ok(g)
 }
@@ -337,7 +397,16 @@ fn port(g: &Graph, node: &Node) -> Option<PortSpec> {
         .object(node, "http://lv2plug.in/ns/ext/resize-port#minimumSize")
         .and_then(Node::number)
         .map_or(0, |v| v.max(0.0) as usize);
+    let side = input
+        && kind == PortKind::Audio
+        && (has_prop(&lv2("isSideChain"))
+            || [&symbol, &name].iter().any(|t| {
+                t.to_ascii_lowercase()
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|w| matches!(w, "cv" | "sidechain" | "sc"))
+            }));
     Some(PortSpec {
+        side,
         index,
         symbol,
         name,
@@ -369,6 +438,34 @@ fn vendor(g: &Graph, plugin: &Node) -> String {
         }
     }
     String::new()
+}
+
+/// The `pset:Preset`s that apply to `plugin`, as studio parameter values.
+fn presets(g: &Graph, plugin: &Node, ports: &[PortSpec]) -> Vec<PresetDesc> {
+    let preset_class = Node::Iri(format!("{PSET}Preset"));
+    let mut out: Vec<PresetDesc> = g
+        .subjects(&format!("{LV2}appliesTo"), plugin)
+        .filter(|p| g.has(p, RDF_TYPE, &preset_class))
+        .filter_map(|p| {
+            let name = g.text(p, &format!("{RDFS}label")).or_else(|| {
+                p.iri()
+                    .map(|i| i.rsplit(['/', '#']).next().unwrap_or(i).into())
+            })?;
+            let params: Vec<(String, f32)> = g
+                .objects(p, &format!("{LV2}port"))
+                .filter_map(|port| {
+                    let symbol = g.text(port, &format!("{LV2}symbol"))?;
+                    let value = g.object(port, &format!("{PSET}value"))?.number()? as f32;
+                    let spec = ports.iter().find(|s| s.symbol == symbol && s.is_param())?;
+                    Some((symbol, spec.studio_value(value)))
+                })
+                .collect();
+            (!params.is_empty()).then_some(PresetDesc { name, params })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out.dedup_by(|a, b| a.name == b.name);
+    out
 }
 
 fn spec(g: &Graph, plugin: &Node, bundle: &Path) -> Result<PluginSpec, String> {
@@ -427,6 +524,7 @@ fn spec(g: &Graph, plugin: &Node, bundle: &Path) -> Result<PluginSpec, String> {
         _ => String::new(),
     };
     Ok(PluginSpec {
+        presets: presets(g, plugin, &ports),
         description: g
             .text(plugin, &format!("{RDFS}comment"))
             .unwrap_or_default(),
@@ -478,10 +576,29 @@ pub fn describe(bundle: &Path) -> Result<Vec<PluginDesc>, String> {
     Ok(out)
 }
 
+/// Bundles read for instantiation, by path, with the bundle's modification time: big bundles
+/// (lsp-plugins holds 32 MB of Turtle) take a second to read, and every new device needs its
+/// plugin's ports.
+static SPECS: std::sync::Mutex<Vec<(PathBuf, u64, std::sync::Arc<Vec<PluginSpec>>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn bundle_specs(bundle: &Path) -> Result<std::sync::Arc<Vec<PluginSpec>>, String> {
+    let modified = crate::scan::modified_ms(bundle);
+    let mut cache = SPECS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, _, s)) = cache.iter().find(|(p, m, _)| p == bundle && *m == modified) {
+        return Ok(s.clone());
+    }
+    let s = std::sync::Arc::new(specs(bundle)?);
+    cache.retain(|(p, _, _)| p != bundle);
+    cache.push((bundle.to_path_buf(), modified, s.clone()));
+    Ok(s)
+}
+
 fn find_spec(desc: &PluginDesc) -> Result<PluginSpec, String> {
-    specs(&desc.path)?
-        .into_iter()
+    bundle_specs(&desc.path)?
+        .iter()
         .find(|s| s.uri == desc.id)
+        .cloned()
         .ok_or_else(|| format!("{} is no longer in {}", desc.id, desc.path.display()))
 }
 
@@ -615,6 +732,62 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["out_l", "out_r"]
         );
+    }
+
+    #[test]
+    fn main_audio_skips_cv_inputs_and_follows_port_groups() {
+        let port = |i: u32, symbol: &str, input: bool, designation: Option<&str>| {
+            let mut g = Graph::default();
+            let kind = if input { "InputPort" } else { "OutputPort" };
+            let d = designation.map_or(String::new(), |d| {
+                format!(" ; lv2:designation <{PORT_GROUPS}{d}>")
+            });
+            g.parse(
+                &format!(
+                    "@prefix lv2: <{LV2}> . <urn:p> lv2:port [ a lv2:AudioPort , lv2:{kind} ; \
+                     lv2:index {i} ; lv2:symbol \"{symbol}\" {d} ] ."
+                ),
+                "file:///x.ttl",
+            )
+            .unwrap();
+            let node = g
+                .object(&Node::Iri("urn:p".into()), &format!("{LV2}port"))
+                .unwrap();
+            port(&g, node).unwrap()
+        };
+        let mut s = specs(&bundle("main")).unwrap().remove(0);
+        s.ports = vec![
+            port(0, "input", true, None),
+            port(1, "shift_cv", true, None),
+            port(2, "out", false, None),
+        ];
+        assert_eq!(
+            s.main_audio(true),
+            [Some(0), None],
+            "the CV input is not the right channel"
+        );
+        assert_eq!(s.main_audio(false), [Some(0), None]);
+        s.ports = vec![
+            port(0, "sc_l", true, None),
+            port(1, "in_r", true, Some("right")),
+            port(2, "in_l", true, Some("left")),
+        ];
+        assert_eq!(s.main_audio(true), [Some(2), Some(1)]);
+    }
+
+    #[test]
+    fn instantiation_reads_a_bundle_once_until_it_changes() {
+        let d = bundle("cache");
+        let a = bundle_specs(&d).unwrap();
+        let b = bundle_specs(&d).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&a, &b), "read once");
+        // A change to the bundle (a newer file) reads it again.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let text = std::fs::read_to_string(d.join("synth.ttl")).unwrap();
+        std::fs::write(d.join("synth.ttl"), text.replace("Test Synth", "Renamed")).unwrap();
+        let c = bundle_specs(&d).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&a, &c));
+        assert!(c.iter().any(|s| s.name == "Renamed"));
     }
 
     #[test]

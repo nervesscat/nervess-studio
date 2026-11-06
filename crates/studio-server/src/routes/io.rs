@@ -1,9 +1,16 @@
 //! Live input and recording, `/api/io/*` (`studio-io`):
 //!
 //! - `GET /api/io` → the IO status (ports, selected input, record settings and state, learn).
+//! - `GET /api/io/midi/outputs` → `{ports: [{id, name}], open: [id]}`: the MIDI outputs an
+//!   external instrument (`synth.external`, its `port` data) can play, and those in use.
+//! - `POST /api/io/midi/clock-out {port|null}`: send MIDI clock, Start / Stop / Song Position
+//!   to an output port (the studio as clock master), or stop sending.
+//! - `POST /api/io/midi/route {id, route: {channels, block, channel, transpose, thru}}`: what an
+//!   input lets through (channel filter, kinds dropped, remap, transpose, MIDI thru).
 //! - `POST /api/io/midi/connect {id}`, `/midi/disconnect {id}`, `/midi/rescan {}`.
 //! - `POST /api/io/audio-input {device|null, first_channel?, stereo?}`, `/monitoring {on}`.
-//! - `POST /api/io/settings` (part of the record settings: mode, quantize, punch, count_in).
+//! - `POST /api/io/settings` (part of the record settings: mode, quantize, punch, count_in,
+//!   monitor `off|auto|on`, audio_offset_ms and midi_offset_ms for latency compensation).
 //! - `POST /api/io/record {}` records on every armed track and starts the transport (after the
 //!   count-in); `POST /api/io/record/stop {}` → `{status, created}` lands it as one undo step and
 //!   logs a `recording` event. Stopping the transport also stops a recording.
@@ -12,29 +19,39 @@
 //!   recording becomes a clip (on `track`, else the armed instrument tracks), as one undo
 //!   step, logged as a `recording` event with `capture: true`. → `{status, created, notes}`;
 //!   400 when nothing was played. `status.capture_notes` says how many notes it would take.
+//! - `POST /api/io/step {clip, cursor?, step?, gate?}` turns step input on (notes and chords
+//!   played while not recording land in the clip at the cursor, which moves on by a step),
+//!   `{clip: null}` turns it off; `POST /api/io/step/advance {steps}` rests (1) or goes back (-1).
 //! - `POST /api/io/learn {target}`, `/learn/cancel {}`: MIDI learn.
+//! - `GET /api/io/midi/monitor?since=<seq>` → `{messages, next, dropped}`: the MIDI monitor, the
+//!   last messages from every connected input after `since` (oldest first), each
+//!   `{seq, at_ms, port, bytes, length, kind, channel?, ...}`; ask again with `since=next`.
 //!
 //! Every change answers the new status and pushes `{type:"io"}` to the sockets.
 
 use super::error;
 use crate::state::AppState;
 use crate::transport::transport_msg;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use studio_core::{Actor, Beats, Id, MappingTarget, RecordMode, Source};
-use studio_io::{AudioInputChoice, Quantize, RecordSettings};
+use studio_core::{Actor, Beats, Id, MappingTarget, Source};
+use studio_io::AudioInputChoice;
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/io", get(status))
+        .route("/api/io/midi/outputs", get(midi_outputs))
+        .route("/api/io/midi/clock-out", post(clock_out))
         .route("/api/io/midi/connect", post(connect))
+        .route("/api/io/midi/route", post(midi_route))
         .route("/api/io/midi/disconnect", post(disconnect))
         .route("/api/io/midi/rescan", post(rescan))
+        .route("/api/io/midi/monitor", get(midi_monitor))
         .route("/api/io/audio-input", post(audio_input))
         .route("/api/io/monitoring", post(monitoring))
         .route("/api/io/settings", post(settings))
@@ -42,6 +59,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/io/record/stop", post(record_stop))
         .route("/api/io/note", post(note))
         .route("/api/io/capture", post(capture))
+        .route("/api/io/step", post(step))
+        .route("/api/io/step/advance", post(step_advance))
         .route("/api/io/learn", post(learn))
         .route("/api/io/learn/cancel", post(learn_cancel))
 }
@@ -59,6 +78,44 @@ fn answer(st: &AppState) -> Response {
 
 async fn status(State(st): State<AppState>) -> Response {
     Json(st.io.live.status()).into_response()
+}
+
+async fn midi_outputs(State(st): State<AppState>) -> Response {
+    Json(json!({
+        "ports": st.io.midi_out.ports(),
+        "open": st.io.midi_out.open_ports(),
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct ClockOutBody {
+    port: Option<String>,
+}
+
+async fn clock_out(State(st): State<AppState>, Json(b): Json<ClockOutBody>) -> Response {
+    let port = b.port.filter(|p| !p.is_empty());
+    if let Some(p) = &port {
+        if !st.io.midi_out.ports().iter().any(|o| &o.id == p) {
+            return error(StatusCode::NOT_FOUND, format!("no MIDI output {p:?}"));
+        }
+    }
+    st.io.live.set_clock_out(port);
+    Json(st.io.live.status()).into_response()
+}
+
+#[derive(Deserialize)]
+struct RouteBody {
+    id: String,
+    #[serde(default)]
+    route: studio_io::input_route::InputRoute,
+}
+
+async fn midi_route(State(st): State<AppState>, Json(b): Json<RouteBody>) -> Response {
+    match st.io.live.set_input_route(&b.id, b.route) {
+        Ok(()) => Json(st.io.live.status()).into_response(),
+        Err(e) => error(StatusCode::BAD_REQUEST, e),
+    }
 }
 
 #[derive(Deserialize)]
@@ -91,6 +148,16 @@ async fn rescan(State(st): State<AppState>) -> Response {
         Ok(()) => answer(&st),
         Err(e) => bad(e),
     }
+}
+
+#[derive(Deserialize)]
+struct MonitorQuery {
+    #[serde(default)]
+    since: u64,
+}
+
+async fn midi_monitor(State(st): State<AppState>, Query(q): Query<MonitorQuery>) -> Response {
+    Json(st.io.live.midi_monitor(q.since)).into_response()
 }
 
 #[derive(Deserialize)]
@@ -129,44 +196,14 @@ async fn monitoring(State(st): State<AppState>, Json(b): Json<OnBody>) -> Respon
 }
 
 /// A partial update of the record settings: absent fields stay, `null` clears.
-#[derive(Deserialize)]
-struct SettingsBody {
-    mode: Option<RecordMode>,
-    #[serde(default, deserialize_with = "some")]
-    quantize: Option<Option<Quantize>>,
-    #[serde(default, deserialize_with = "some")]
-    punch: Option<Option<(Beats, Beats)>>,
-    count_in: Option<bool>,
-}
-
-fn some<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
-}
-
-async fn settings(State(st): State<AppState>, Json(b): Json<SettingsBody>) -> Response {
-    let mut s: RecordSettings = st.io.live.settings();
-    if let Some(m) = b.mode {
-        s.mode = m;
-    }
-    if let Some(q) = b.quantize {
-        if q.is_some_and(|q| !q.valid()) {
-            return bad("quantize needs a grid > 0");
+async fn settings(State(st): State<AppState>, Json(b): Json<Value>) -> Response {
+    match st.io.live.settings().patched(&b) {
+        Ok(s) => {
+            st.io.live.set_settings(s);
+            answer(&st)
         }
-        s.quantize = q;
+        Err(e) => bad(e),
     }
-    if let Some(p) = b.punch {
-        if p.is_some_and(|(a, b)| !(a.is_finite() && b.is_finite() && b > a && a >= 0.0)) {
-            return bad("punch needs 0 <= in < out");
-        }
-        s.punch = p;
-    }
-    if let Some(c) = b.count_in {
-        s.count_in = c;
-    }
-    st.io.live.set_settings(s);
-    answer(&st)
 }
 
 async fn record(State(st): State<AppState>) -> Response {
@@ -178,6 +215,9 @@ async fn record(State(st): State<AppState>) -> Response {
         let mut a = st.audio.lock().unwrap();
         if start.was_playing {
             a.status()
+        } else if let Some(from) = start.play_from {
+            a.seek(from);
+            a.play()
         } else {
             a.play_after(start.count_in_beats)
         }
@@ -186,7 +226,7 @@ async fn record(State(st): State<AppState>) -> Response {
         &Actor::human(),
         Source::Ui,
         "record_start",
-        json!({ "start": start.start, "count_in_beats": start.count_in_beats }),
+        json!({ "start": start.start, "count_in_beats": start.count_in_beats, "pre_roll_from": start.play_from }),
     );
     st.broadcast(&transport_msg(t));
     answer(&st)
@@ -301,4 +341,41 @@ async fn learn(State(st): State<AppState>, Json(b): Json<LearnBody>) -> Response
 async fn learn_cancel(State(st): State<AppState>, _: Option<Json<Value>>) -> Response {
     let _ = st.io.live.learn(None);
     answer(&st)
+}
+
+#[derive(Deserialize)]
+struct StepBody {
+    clip: Option<Id>,
+    cursor: Option<Beats>,
+    step: Option<Beats>,
+    gate: Option<f64>,
+}
+
+async fn step(State(st): State<AppState>, Json(b): Json<StepBody>) -> Response {
+    let was = st.io.live.status().step_input;
+    let input = b.clip.map(|clip| studio_io::StepInput {
+        clip,
+        cursor: b
+            .cursor
+            .or(was.filter(|w| w.clip == clip).map(|w| w.cursor))
+            .unwrap_or(0.0),
+        step: b.step.or(was.map(|w| w.step)).unwrap_or(0.25),
+        gate: b.gate.or(was.map(|w| w.gate)).unwrap_or(1.0),
+    });
+    match st.io.live.set_step_input(input) {
+        Ok(()) => answer(&st),
+        Err(e) => bad(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct StepsBody {
+    steps: i32,
+}
+
+async fn step_advance(State(st): State<AppState>, Json(b): Json<StepsBody>) -> Response {
+    match st.io.live.step_advance(b.steps) {
+        Ok(()) => answer(&st),
+        Err(e) => bad(e),
+    }
 }

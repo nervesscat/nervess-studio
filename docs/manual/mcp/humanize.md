@@ -4,14 +4,14 @@
 
 [MCP reference](README.md) › Music helpers · `crates/studio-mcp/src/tools/music.rs`
 
-Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. Undoable.
+Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. `clip` may also be a list, or a name with `all_named: true` for a pattern and all its copies. Undoable (one step for all the clips).
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `all_named` | boolean |  | Every clip with this name (copies share it) |
-| `clip` | integer or string | yes |  |
+| `all_named` | boolean |  | With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step |
+| `clip` | one of several | yes | Clip id or name, or a list of them |
 | `seed` | integer |  |  |
 | `timing` | number |  |  |
 | `velocity` | number |  |  |
@@ -22,14 +22,28 @@ Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and ve
 {
   "properties": {
     "all_named": {
-      "description": "Every clip with this name (copies share it)",
+      "description": "With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step",
       "type": "boolean"
     },
     "clip": {
-      "type": [
-        "integer",
-        "string"
-      ]
+      "anyOf": [
+        {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        {
+          "items": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "type": "array"
+        }
+      ],
+      "description": "Clip id or name, or a list of them"
     },
     "seed": {
       "type": "integer"

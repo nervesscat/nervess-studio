@@ -10,6 +10,31 @@ describe("store", () => {
   });
 });
 
+describe("controller focus", () => {
+  it("points the controllers at the selected device, only when it changes", () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      useStudio.setState({ ioAvailable: true, selectedTrack: null, selectedDevice: null });
+      useStudio.getState().select({ selectedTrack: 1, selectedDevice: 5 });
+      useStudio.getState().select({ selectedClip: 9 });
+      useStudio.getState().select({ selectedDevice: 5 });
+      useStudio.getState().select({ selectedTrack: 2 });
+      const calls = fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(String(init?.body))]);
+      expect(calls).toEqual([
+        ["/api/io/focus", { track: 1, device: 5 }],
+        ["/api/io/focus", { track: 2, device: 5 }],
+      ]);
+      useStudio.setState({ ioAvailable: false });
+      useStudio.getState().select({ selectedDevice: 6 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      useStudio.setState({ ioAvailable: null, selectedTrack: null, selectedDevice: null, selectedClip: null });
+    }
+  });
+});
+
 describe("withDeviceNames", () => {
   const devices = [
     { kind: "synth.poly", name: "Poly" },
@@ -77,7 +102,7 @@ describe("live input in the store", () => {
     audio_input: null,
     monitoring: false,
     input_peak: [0, 0],
-    settings: { mode: "overdub", quantize: null, punch: null, count_in: true },
+    settings: { mode: "overdub", quantize: null, punch: null, count_in: true, monitor: "off", audio_offset_ms: 0, midi_offset_ms: 0, pre_roll_bars: 0 },
     state: "idle",
     record_start: null,
     learn: null,

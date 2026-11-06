@@ -56,6 +56,7 @@ const actions: MenuActions = {
   unsavedWork: () => st().setDialog("unsaved"),
   previousVersions: () => st().setDialog("versions"),
   startPage: () => st().setDialog("start"),
+  projectInfo: () => st().setDialog("info"),
   exportMidi: async () => {
     try {
       download(await api.exportMidi(), `${fileSafe(st().project?.name ?? "")}.mid`);

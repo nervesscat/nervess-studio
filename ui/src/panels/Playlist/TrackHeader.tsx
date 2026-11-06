@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Track } from "../../api/types";
 import { meters } from "../../api/client";
-import { Knob, Meter, PanKnob, Toggle } from "../../components";
+import { Knob, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
 import { colorByType } from "./colors";
 import { openContextMenu } from "../../overlays/ContextMenu";
@@ -33,7 +33,10 @@ interface Props {
 const INDENT = 12;
 
 /** One row of the playlist's track list: colour, name, instrument, mute/solo/arm, volume. */
-export function TrackHeader({
+/** Re-renders only when its data changes (memoLatest): an edit elsewhere skips the row. */
+export const TrackHeader = memoLatest(TrackHeaderView, "TrackHeader");
+
+function TrackHeaderView({
   track,
   index,
   height,

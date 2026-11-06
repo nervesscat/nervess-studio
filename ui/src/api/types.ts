@@ -25,6 +25,8 @@ export interface Project {
   metronome: Metronome;
   /** The mixer's pan law; absent means "compensated". */
   pan_law?: PanLaw;
+  /** Credits and notes; left out while empty. */
+  info?: ProjectInfo;
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -94,6 +96,8 @@ export interface AutosaveSettings {
   interval_secs: number;
   /** Autosave this long after the last edit (0: only on the interval). */
   idle_secs: number;
+  /** How many previous versions each save keeps next to the project (0: none). */
+  backups_keep: number;
 }
 
 /** A project at a glance (`studio_files::summary`): for lists of files. */
@@ -381,6 +385,27 @@ export interface NoteSpec {
 
 /** A command as the studio takes it: `type` plus its fields (see command.rs). */
 export type Command = { type: string; [field: string]: unknown };
+
+/** What the human says about the song (`studio_core::ProjectInfo`); not used for sound. */
+export interface ProjectInfo {
+  artist: string;
+  genre: string;
+  /** As written, e.g. "F minor". */
+  key: string;
+  /** Free text: ideas, lyrics, to-dos. */
+  notes: string;
+  tags: string[];
+}
+
+/** Each field given replaces that field; fields left out stay. */
+export type SetProjectInfoCommand = {
+  type: "set_project_info";
+  artist?: string;
+  genre?: string;
+  key?: string;
+  notes?: string;
+  tags?: string[];
+};
 
 /** Adds a send to a return track, or updates the one there. */
 export type SetSendCommand = { type: "set_send"; track: Id; target: Id; level_db: number; pre_fader: boolean };
@@ -722,6 +747,12 @@ export interface RecordSettings {
   punch: [Beats, Beats] | null;
   /** Count in (the project's `metronome.count_in_bars`) before recording. */
   count_in: boolean;
+}
+
+/** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */
+export interface MidiOutputs {
+  ports: { id: string; name: string }[];
+  open: string[];
 }
 
 export interface IoStatus {

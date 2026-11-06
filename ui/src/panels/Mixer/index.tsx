@@ -4,7 +4,7 @@ import { Select, Toggle, useShared } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { type ClickMode, dropIndex, loadNarrow, muteCommands, saveNarrow, splitReturns } from "./helpers";
-import { addVcaCommand, clearSoloCommands, isHeard, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS } from "./console";
+import { addVcaCommand, clearSoloCommands, spillTracks, isHeard, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS } from "./console";
 import { Scenes } from "./Scenes";
 import { Strip } from "./Strip";
 import { VcaStrip } from "./VcaStrip";
@@ -49,7 +49,10 @@ export function Mixer() {
     saveNarrow(on);
   };
   const [peakReset, setPeakReset] = useState(0);
-  const split = splitReturns(project?.tracks ?? []);
+  // Spill: the mixer shows only one VCA's tracks (and the returns), until clicked again.
+  const [spill, setSpill] = useState<Id | null>(null);
+  const spilled = spill !== null && project?.vcas?.some((v) => v.id === spill) ? spill : null;
+  const split = splitReturns(spillTracks(project?.tracks ?? [], spilled));
   const returnList = useShared(split.returns.map((r) => ({ id: r.id, name: r.name })));
   const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (returnList.length ? SENDS_H : 0)));
 
@@ -180,7 +183,15 @@ export function Mixer() {
                 />
               ))}
               {(project.vcas ?? []).map((v, i) => (
-                <VcaStrip key={v.id} vca={v} project={project} faderHeight={faderHeight} first={i === 0} />
+                <VcaStrip
+                  key={v.id}
+                  vca={v}
+                  project={project}
+                  faderHeight={faderHeight}
+                  first={i === 0}
+                  spilled={spilled === v.id}
+                  onSpill={() => setSpill(spilled === v.id ? null : v.id)}
+                />
               ))}
             </div>
             <Strip

@@ -35,7 +35,8 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 **VCA strips** sit after the returns: a VCA's fader adds its level to every track on it and
 its **M** mutes them, without moving their own faders, so their balance stays. Its list shows
 the tracks on it; *+ sel* / *− sel* puts the selected track on it or takes it off. Double-click
-its name to rename, right-click to remove (its tracks keep their faders).
+its name to rename, right-click to remove (its tracks keep their faders). *spill* shows only its tracks
+(with the groups they sit in and the returns) until clicked again (*all*).
 
 Strips of tracks that cannot be heard (muted, or silenced by another track's solo) are dimmed.
 Every change is a command: undoable and in the action log. Turning a solo on is also logged

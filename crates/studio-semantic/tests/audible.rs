@@ -83,7 +83,18 @@ fn brighter_and_darker_move_the_spectrum_of_every_synth() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// The left channel only: summing to mono would cancel a chorus's or ensemble's wet signal
+/// against itself and hide what its tone does.
+fn process_fx_left(kind: &str, params: &BTreeMap<String, f32>) -> Vec<f32> {
+    process_fx_stereo(kind, params).0
+}
+
 fn process_fx(kind: &str, params: &BTreeMap<String, f32>) -> Vec<f32> {
+    let (l, r) = process_fx_stereo(kind, params);
+    l.iter().zip(&r).map(|(a, b)| 0.5 * (a + b)).collect()
+}
+
+fn process_fx_stereo(kind: &str, params: &BTreeMap<String, f32>) -> (Vec<f32>, Vec<f32>) {
     let mut fx = studio_fx::create(kind, SR).unwrap();
     for (k, v) in params {
         fx.set_param(k, *v);
@@ -103,7 +114,7 @@ fn process_fx(kind: &str, params: &BTreeMap<String, f32>) -> Vec<f32> {
         let e = (c + 256).min(frames);
         fx.process(&mut l[c..e], &mut r[c..e]);
     }
-    l.iter().zip(&r).map(|(a, b)| 0.5 * (a + b)).collect()
+    (l, r)
 }
 
 #[test]
@@ -351,6 +362,59 @@ fn warmer_never_brightens_a_synth_or_an_effect() {
         let (b0, b1) = (run(&base), run(&after));
         if b0 > 0.0 && b1 > b0 * 1.02 {
             failures.push(format!("{}: {b0:.4} -> {b1:.4}", info.kind));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Energy above about 2 kHz over energy below it (a one-pole split): how bright the ear finds
+/// it, unlike `brightness`, which white noise's top octave dominates.
+fn presence(x: &[f32]) -> f32 {
+    let k = 1.0 - (-std::f32::consts::TAU * 2000.0 / SR).exp();
+    let (mut lp, mut lo, mut hi) = (0.0f32, 0.0f32, 0.0f32);
+    for &v in x {
+        lp += k * (v - lp);
+        lo += lp * lp;
+        hi += (v - lp) * (v - lp);
+    }
+    if lo < 1e-12 {
+        0.0
+    } else {
+        hi / lo
+    }
+}
+
+#[test]
+fn brighter_and_darker_move_the_spectrum_through_every_effect() {
+    let mut failures = Vec::new();
+    for info in effects() {
+        let base = BTreeMap::new();
+        // Only effects without a tail: a reverb's, delay's or chorus's wet signal mixes "more wet"
+        // with "brighter" in this measure, and its dispersion and modulation move it besides.
+        let dry = process_fx_left(info.kind, &base);
+        let e = |x: &[f32]| x.iter().map(|v| v * v).sum::<f32>();
+        if e(&dry[2600..9600]) > 0.01 * e(&dry[..9600]) {
+            continue;
+        }
+        let run =
+            |params: &BTreeMap<String, f32>| presence(&process_fx_left(info.kind, params)[..9600]);
+        let b0 = run(&base);
+        if b0 == 0.0 {
+            continue;
+        }
+        for (adj, up) in [(Adjective::Brighter, true), (Adjective::Darker, false)] {
+            let p = plan(info, &base, adj, 1.0);
+            if p.changes.is_empty() {
+                continue;
+            }
+            let mut after = base.clone();
+            p.apply_to(&mut after);
+            let b1 = run(&after);
+            // Never the other way (a small move on a subtle effect may barely show).
+            let wrong = if up { b1 < b0 * 0.99 } else { b1 > b0 * 1.01 };
+            if wrong {
+                failures.push(format!("{} {adj:?}: {b0:.4} -> {b1:.4}", info.kind));
+            }
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");

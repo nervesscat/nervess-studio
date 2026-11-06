@@ -1552,8 +1552,6 @@ static TABLES: &[(&str, Table)] = &[
     (
         "fx.ringmod",
         &[
-            (Brighter, &[mul("frequency", 1.5, 50.0, 4000.0)]),
-            (Darker, &[mul("frequency", 0.66, 20.0, 5000.0)]),
             (Wider, &[add("stereo", 0.2, 0.0, 1.0)]),
             (
                 Dirtier,
@@ -2058,8 +2056,6 @@ static TABLES: &[(&str, Table)] = &[
     (
         "fx.formant",
         &[
-            (Brighter, &[add("shift", 2.0, -12.0, 9.0)]),
-            (Darker, &[add("shift", -2.0, -9.0, 12.0)]),
             (Warmer, &[add("resonance", 0.1, 0.0, 0.9)]),
             (Punchier, &[add("env_amount", 0.2, -1.0, 0.9)]),
             (

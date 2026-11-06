@@ -5,6 +5,7 @@ import { useStudio } from "../../store";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
+import { MacroStrip } from "./MacroStrip";
 import { type AbState, abCopyAToB, abSwitch, emptyAb, groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
@@ -229,6 +230,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
           ✕
         </button>
       </div>
+      {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
         <div className="rack-card-body">
           {info && info.params.length === 0 && Object.keys(device.data ?? {}).length === 0 && <div className="muted">No parameters.</div>}

@@ -84,9 +84,26 @@ enum Cmd {
         name: Option<String>,
         #[arg(long)]
         tempo: Option<f64>,
+        /// Start from a template: a built-in genre starter (House, Hip Hop, ...) or one saved
+        /// in the data folder (see `nervess templates`).
+        #[arg(long)]
+        template: Option<String>,
+        /// The data folder user templates are saved in.
+        #[arg(long)]
+        data: Option<PathBuf>,
         /// Replace an existing file.
         #[arg(long)]
         force: bool,
+    },
+    /// List the project templates `nervess new --template` starts from.
+    Templates {
+        /// Only this genre.
+        #[arg(long)]
+        genre: Option<String>,
+        #[arg(long)]
+        data: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
     },
     /// Summarise a project: tempo, length, tracks with their devices and clips.
     Info {
@@ -593,6 +610,8 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             project,
             name,
             tempo,
+            template,
+            data,
             force,
         } => {
             let path = studio_files::project::with_extension(&project);
@@ -600,6 +619,15 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 bail!("{} exists (--force to replace it)", path.display());
             }
             let mut session = Session::new(Project::default());
+            if let Some(t) = &template {
+                let data = data.unwrap_or_else(studio_server::default_data_dir);
+                let mut host = call::CliHost { file: None };
+                let calls = [call::Call {
+                    tool: "new_from_template".into(),
+                    arguments: json!({ "template": t }),
+                }];
+                call::run(&mut session, Actor::human(), &data, &mut host, &calls)?;
+            }
             let name = name.unwrap_or_else(|| {
                 path.file_stem()
                     .map_or("Untitled".into(), |s| s.to_string_lossy().into_owned())
@@ -613,6 +641,56 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             let saved = studio_files::project::save(&path, session.project())?;
             print_json(&json!({ "saved": saved }));
+        }
+        Cmd::Templates {
+            genre,
+            data,
+            format,
+        } => {
+            let data = data.unwrap_or_else(studio_server::default_data_dir);
+            let mut session = Session::new(Project::default());
+            let mut host = call::CliHost { file: None };
+            let mut args = json!({});
+            if let Some(g) = genre {
+                args["genre"] = json!(g);
+            }
+            let calls = [call::Call {
+                tool: "list_templates".into(),
+                arguments: args,
+            }];
+            let r = call::run(&mut session, Actor::human(), &data, &mut host, &calls)?
+                .pop()
+                .unwrap_or_default();
+            match format {
+                OutFormat::Json => print_json(&r),
+                OutFormat::Md => {
+                    let mut s = String::from(
+                        "| Template | Genre | BPM | Tracks | Description |\n|---|---|---|---|---|\n",
+                    );
+                    for t in r["templates"].as_array().into_iter().flatten() {
+                        let tracks: Vec<&str> = t["tracks"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|x| x.as_str())
+                            .collect();
+                        s.push_str(&format!(
+                            "| {}{} | {} | {} | {} | {} |\n",
+                            t["name"].as_str().unwrap_or(""),
+                            if t["builtin"] == false {
+                                " (yours)"
+                            } else {
+                                ""
+                            },
+                            t["genre"].as_str().unwrap_or(""),
+                            t["tempo_bpm"],
+                            tracks.join(", "),
+                            t["description"].as_str().unwrap_or("")
+                        ));
+                    }
+                    print!("{s}");
+                }
+            }
         }
         Cmd::Info { project, format } => {
             let p = open(&project)?;

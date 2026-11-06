@@ -61,17 +61,17 @@ test("device card tools: presets, randomise, reset, copy/paste settings, fold, d
   }, "B has A's settings");
 
   // Reset to defaults on B: every param back to the device's default.
-  await cardB.getByTitle("Reset to defaults").click();
+  await cardB.getByTitle("Reset all to defaults").click();
   await expectProject(request, (p) => {
     const pb = inst(p, b).params;
     return info.params.every((q) => Math.abs(value(pb, q.id) - q.default) < 1e-3 * Math.max(1, Math.abs(q.default)));
   }, "B reset to defaults");
 
   // Fold and unfold B's card.
-  await cardB.getByTitle("Collapse").click();
-  await expect(cardB.getByTitle("Expand")).toBeVisible();
+  await cardB.getByTitle("Collapse", { exact: true }).click();
+  await expect(cardB.getByTitle("Expand", { exact: true })).toBeVisible();
   await expect(cardB.getByRole("slider")).toHaveCount(0);
-  await cardB.getByTitle("Expand").click();
+  await cardB.getByTitle("Expand", { exact: true }).click();
   await expect(cardB.getByRole("slider").first()).toBeVisible();
 
   // Back on A: select the drive and press Delete.

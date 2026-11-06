@@ -3,8 +3,6 @@
 //! its defaults: fed quiet noise (below every default threshold, so dynamics stay linear), the
 //! output must line up best with the input delayed by exactly the reported latency.
 
-use studio_device::Effect;
-
 const SR: f32 = 48_000.0;
 const BLOCK: usize = 256;
 const LEN: usize = 24_000;

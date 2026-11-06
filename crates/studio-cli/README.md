@@ -22,7 +22,7 @@ failure exits with 1.
 | `nervess diff a.nervess b.nervess [--format json]` | What changed, by id: project settings, tracks, devices and parameters, mixer, clips, notes, markers. Exits 1 when they differ. |
 | `nervess replay actions.jsonl -o song.nervess [--until-seq N] [--until-ms T] [--last-session] [--rotated]` | Rebuilds the project an action log describes, up to a point (undo and redo followed), and reports steps, undone steps and drift. |
 | `nervess log show|sessions|taste actions.jsonl [--actor agent] [--agent name] [--type set_param] [--event play] [--limit N]` | Reads an action log: filtered entries as lines or JSON, its sessions as a table, and the taste profile agents learn from. |
-| `nervess info song.nervess` | Tempo, length, tracks, devices and clips at a glance. |
+| `nervess info song.nervess` | Tempo, length, tracks, devices and clips at a glance, with the sections (bar, length, start time) and totals. |
 | `nervess call song.nervess create_track '{"instrument": "fm4", "notes": "C4:1 E4:1"}' [--new] [--dry-run] [--batch calls.json]` | Runs any of the studio's MCP tools on a project file, without a server, and saves it when the tool changed it. |
 | `nervess tools [query] [--format md]` | The MCP tools with their argument schemas. |
 | `nervess completions bash|zsh|fish|powershell`, `nervess man [dir]` | Shell completions on stdout; man pages (`nervess.1` and one per subcommand). |

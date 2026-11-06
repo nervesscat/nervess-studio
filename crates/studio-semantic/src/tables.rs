@@ -1597,9 +1597,11 @@ static TABLES: &[(&str, Table)] = &[
             (
                 Brighter,
                 &[
-                    add("closed_hat_tune", 2.0, -12.0, 12.0),
-                    add("open_hat_tune", 2.0, -12.0, 12.0),
+                    add("closed_hat_tune", 3.0, -12.0, 12.0),
+                    add("open_hat_tune", 3.0, -12.0, 12.0),
                     add("ride_tune", 1.0, -12.0, 12.0),
+                    add("snare_tune", 1.0, -12.0, 12.0),
+                    add("closed_hat_level", 1.0, -48.0, 3.0),
                     mul("rate", 1.3, 8000.0, 32_000.0),
                 ],
             ),
@@ -1781,6 +1783,210 @@ static TABLES: &[(&str, Table)] = &[
                 &[
                     mul("release", 1.6, 5.0, 300.0),
                     add("mix", -0.05, 0.05, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.console",
+        &[
+            (
+                Warmer,
+                &[add("iron", 0.15, 0.0, 1.0), add("even", 0.1, 0.0, 0.8)],
+            ),
+            (
+                Dirtier,
+                &[add("drive", 6.0, 0.0, 24.0), add("even", 0.15, 0.0, 1.0)],
+            ),
+            (
+                Punchier,
+                &[add("drive", 2.0, 0.0, 15.0), add("iron", -0.1, 0.2, 1.0)],
+            ),
+            (
+                Softer,
+                &[add("drive", -4.0, 0.0, 24.0), add("even", -0.1, 0.0, 1.0)],
+            ),
+            (Wider, &[add("crosstalk", -0.15, 0.0, 1.0)]),
+        ],
+    ),
+    (
+        "fx.dimension",
+        &[
+            (Brighter, &[mul("tone", 1.25, 4000.0, 16_000.0)]),
+            (Darker, &[mul("tone", 0.8, 3000.0, 16_000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("low_cut", 0.75, 20.0, 500.0),
+                    mul("tone", 0.9, 3000.0, 16_000.0),
+                ],
+            ),
+            (
+                Wider,
+                &[add("mix", 0.12, 0.0, 0.9), steps("mode", 1.0, 0.0, 3.0)],
+            ),
+            (MoreSpace, &[add("mix", 0.1, 0.0, 0.9)]),
+            (Softer, &[add("mix", -0.1, 0.1, 1.0)]),
+        ],
+    ),
+    (
+        "fx.expander",
+        &[
+            (
+                Punchier,
+                &[
+                    add("threshold", 3.0, -60.0, -10.0),
+                    mul("ratio", 1.3, 1.5, 6.0),
+                    mul("release", 0.75, 20.0, 2000.0),
+                ],
+            ),
+            (
+                Softer,
+                &[add("range", -8.0, 6.0, 60.0), add("knee", 4.0, 0.0, 24.0)],
+            ),
+            (
+                MoreSpace,
+                &[
+                    mul("release", 1.5, 20.0, 800.0),
+                    add("range", -6.0, 6.0, 60.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.freeze",
+        &[
+            (Wider, &[add("spread", 0.2, 0.0, 1.0)]),
+            (
+                MoreSpace,
+                &[add("mix", 0.1, 0.0, 0.8), mul("size", 1.3, 40.0, 500.0)],
+            ),
+            (
+                Dirtier,
+                &[
+                    mul("spray", 1.5, 20.0, 600.0),
+                    add("density", -0.1, 0.1, 1.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("density", 0.15, 0.0, 1.0),
+                    mul("size", 1.3, 40.0, 500.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.freqshift",
+        &[
+            (Brighter, &[mul("tone", 1.3, 3000.0, 20_000.0)]),
+            (Darker, &[mul("tone", 0.7, 2000.0, 20_000.0)]),
+            (Wider, &[add("spread", 0.2, 0.0, 1.0)]),
+            (MoreSpace, &[add("feedback", 0.1, -0.95, 0.7)]),
+            (
+                Dirtier,
+                &[mul("feedback", 1.3, -0.9, 0.9), add("mix", 0.1, 0.0, 1.0)],
+            ),
+            (
+                Softer,
+                &[
+                    add("mix", -0.15, 0.1, 1.0),
+                    mul("feedback", 0.7, -0.95, 0.95),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.comb_filter",
+        &[
+            (
+                Brighter,
+                &[
+                    mul("freq", 1.4, 60.0, 5000.0),
+                    add("damping", -0.1, 0.0, 1.0),
+                ],
+            ),
+            (
+                Darker,
+                &[
+                    mul("freq", 0.7, 30.0, 5000.0),
+                    add("damping", 0.1, 0.0, 1.0),
+                ],
+            ),
+            (Warmer, &[add("damping", 0.15, 0.0, 0.9)]),
+            (Wider, &[mul("spread", 1.5, 5.0, 60.0)]),
+            (MoreSpace, &[add("feedback", 0.06, 0.0, 0.95)]),
+            (
+                Dirtier,
+                &[
+                    add("feedback", 0.08, 0.0, 0.97),
+                    add("damping", -0.1, 0.0, 1.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("feedback", -0.1, 0.1, 0.98),
+                    add("damping", 0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.filter_seq",
+        &[
+            (Brighter, &[mul("cutoff", 1.5, 300.0, 16_000.0)]),
+            (Darker, &[mul("cutoff", 0.66, 150.0, 20_000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.85, 300.0, 20_000.0),
+                    add("resonance", -0.05, 0.05, 1.0),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("glide", 0.6, 0.5, 500.0),
+                    add("resonance", 0.05, 0.0, 0.8),
+                ],
+            ),
+            (Dirtier, &[add("resonance", 0.15, 0.0, 0.85)]),
+            (
+                Softer,
+                &[
+                    mul("glide", 2.0, 1.0, 200.0),
+                    add("resonance", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.formant",
+        &[
+            (Brighter, &[add("shift", 2.0, -12.0, 9.0)]),
+            (Darker, &[add("shift", -2.0, -9.0, 12.0)]),
+            (
+                Warmer,
+                &[
+                    add("shift", -1.0, -7.0, 12.0),
+                    add("resonance", -0.1, 0.2, 1.0),
+                ],
+            ),
+            (Punchier, &[add("env_amount", 0.2, -1.0, 0.9)]),
+            (
+                Dirtier,
+                &[
+                    add("drive", 0.2, 0.0, 1.0),
+                    add("resonance", 0.1, 0.0, 0.95),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("resonance", -0.15, 0.1, 1.0),
+                    add("mix", -0.1, 0.2, 1.0),
                 ],
             ),
         ],
@@ -2066,7 +2272,10 @@ fn fm_moves(
     };
     // Levels: the DX's are 0..99 steps, the FM4's 0..1.
     let level = |d: f32| -> Box<dyn Fn(&'static str) -> Move> {
-        if dx {
+        if dx && d > 0.0 {
+            // DX levels are logarithmic: a silent modulator comes in from 50.
+            Box::new(move |id| steps(id, d * 6.0, 50.0, 99.0))
+        } else if dx {
             Box::new(move |id| steps(id, d * 6.0, 0.0, 99.0))
         } else {
             Box::new(move |id| add(id, d * 0.08, 0.0, 1.0))

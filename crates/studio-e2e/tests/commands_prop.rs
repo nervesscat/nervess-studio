@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 68;
+const VARIANTS: usize = 71;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -89,12 +89,15 @@ fn variant_index(c: &Command) -> usize {
         AddMidiMapping { .. } => 59,
         RemoveMidiMapping { .. } => 60,
         SetMetronome { .. } => 61,
-        AddAutomationLane { .. } => 62,
-        RemoveAutomationLane { .. } => 63,
-        SetAutomationPoints { .. } => 64,
-        AddAutomationPoint { .. } => 65,
-        RemoveAutomationPoints { .. } => 66,
-        SetAutomationEnabled { .. } => 67,
+        MoveEffectToTrack { .. } => 62,
+        TransformNotes { .. } => 63,
+        MoveTime { .. } => 64,
+        AddAutomationLane { .. } => 65,
+        RemoveAutomationLane { .. } => 66,
+        SetAutomationPoints { .. } => 67,
+        AddAutomationPoint { .. } => 68,
+        RemoveAutomationPoints { .. } => 69,
+        SetAutomationEnabled { .. } => 70,
     }
 }
 
@@ -457,7 +460,12 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         },
         2 => SetTimeSignature {
             numerator: s.u8s[0] % 17,
-            denominator: s.u8s[1] % 33,
+            // Mostly a power of two, so the change is exercised and not only its rejection.
+            denominator: if s.flag {
+                [1, 2, 4, 8, 16, 32][s.u8s[1] as usize % 6]
+            } else {
+                s.u8s[1] % 33
+            },
         },
         3 => SetLoopRegion {
             region: opt(s.some[0], (b0, if s.flag { b0 + b1 } else { b1 })),
@@ -775,7 +783,38 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 ..Metronome::default()
             },
         },
-        62 => AddAutomationLane {
+        62 => MoveEffectToTrack {
+            device: if s.flag { effect } else { device },
+            track: opt(s.some[1], track),
+            index: s.index,
+        },
+        63 => TransformNotes {
+            clip: note_clip,
+            notes: if s.flag { vec![note] } else { vec![] },
+            transform: match s.kind % 6 {
+                0 => NoteTransform::Transpose {
+                    semitones: s.u8s[0] as i32 - 128,
+                },
+                1 => NoteTransform::Quantize {
+                    grid: b0,
+                    strength: b1 / 64.0,
+                    ends: s.some[0],
+                },
+                2 => NoteTransform::Legato,
+                3 => NoteTransform::ScaleVelocity {
+                    factor: s.level,
+                    offset: s.level / 10.0,
+                },
+                4 => NoteTransform::Reverse,
+                _ => NoteTransform::Stretch { factor: b0 / 8.0 },
+            },
+        },
+        64 => MoveTime {
+            start: b0,
+            end: b1,
+            to: if s.flag { 0.0 } else { b1 + b0 },
+        },
+        65 => AddAutomationLane {
             target: match s.index % 4 {
                 0 => AutomationTarget::TrackVolume { track },
                 1 => AutomationTarget::TrackPan { track },
@@ -787,12 +826,12 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             },
             points: auto_points(s),
         },
-        63 => RemoveAutomationLane { lane },
-        64 => SetAutomationPoints {
+        66 => RemoveAutomationLane { lane },
+        67 => SetAutomationPoints {
             lane,
             points: auto_points(s),
         },
-        65 => AddAutomationPoint {
+        68 => AddAutomationPoint {
             lane,
             point: AutomationPoint {
                 beat: b0,
@@ -800,12 +839,12 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 curve: if s.flag { 0.0 } else { s.level / 100.0 },
             },
         },
-        66 => RemoveAutomationPoints {
+        69 => RemoveAutomationPoints {
             lane,
             from: b0.min(b1),
             to: b0.max(b1),
         },
-        67 => SetAutomationEnabled {
+        70 => SetAutomationEnabled {
             lane,
             enabled: s.flag,
         },

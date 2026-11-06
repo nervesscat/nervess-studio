@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParamInfo } from "../../api/types";
-import { MACROS, describeChanges, dragAmount, formatAmount, macroAmount, macroTitle, summarizeResult } from "./macros";
+import { MACROS, describeChanges, dragAmount, formatAmount, macroAmount, macroTitle, soundWords, summarizeResult } from "./macros";
 
 describe("macro strip", () => {
   it("lists the eight adjectives", () => {
@@ -29,6 +29,7 @@ describe("macro strip", () => {
     const info = { id: "brighter" as const, label: "Brighter", description: "More top end.", available: true, steps_left: 1 };
     expect(macroTitle(info, true)).toContain("(1 more step)");
     expect(macroTitle({ ...info, steps_left: 8 }, true)).not.toContain("more step");
+    expect(macroTitle({ ...info, position: 0.42 }, true)).toContain("Now at 42% of its range");
   });
 });
 
@@ -61,5 +62,13 @@ describe("macro drag", () => {
     expect(Object.is(dragAmount(-1), 0)).toBe(true);
     expect(formatAmount(1.25)).toBe("+1.25");
     expect(formatAmount(-0.5)).toBe("−0.5");
+  });
+});
+
+describe("sound words", () => {
+  it("names the ends a device sits near, skipping the middle and what it cannot do", () => {
+    const a = (id: string, position?: number, available = true) => ({ id, label: id, description: "", position, available }) as never;
+    expect(soundWords([a("brighter", 0.8), a("more_space", 0.1), a("warmer", 0.5), a("wider", 0.9, false), a("darker", 0.2)])).toEqual(["bright", "dry"]);
+    expect(soundWords([])).toEqual([]);
   });
 });

@@ -9,10 +9,12 @@ pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
 pub mod clipper;
+pub mod comb_filter;
 pub mod compressor;
 pub mod console;
 pub mod deesser;
 pub mod delay;
+pub mod dimension;
 pub mod drive;
 pub mod ducker;
 pub mod dynamic_eq;
@@ -21,8 +23,11 @@ pub mod eq;
 pub mod exciter;
 pub mod expander;
 pub mod filter;
+pub mod filter_seq;
 pub mod flanger;
+pub mod formant;
 pub mod freeze;
+pub mod freqshift;
 pub mod gate;
 pub mod gated_verb;
 pub mod glue;
@@ -61,6 +66,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),
     (&drive::INFO, |sr| Box::new(drive::Drive::new(sr))),
+    (&dimension::INFO, |sr| {
+        Box::new(dimension::Dimension::new(sr))
+    }),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
@@ -91,6 +99,12 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
+    (&comb_filter::INFO, |sr| {
+        Box::new(comb_filter::CombFilter::new(sr))
+    }),
+    (&filter_seq::INFO, |sr| {
+        Box::new(filter_seq::FilterSeq::new(sr))
+    }),
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))
     }),
@@ -120,6 +134,10 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&console::INFO, |sr| Box::new(console::Console::new(sr))),
     (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),
     (&widener::INFO, |sr| Box::new(widener::Widener::new(sr))),
+    (&freqshift::INFO, |sr| {
+        Box::new(freqshift::FreqShift::new(sr))
+    }),
+    (&formant::INFO, |sr| Box::new(formant::Formant::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

@@ -15,7 +15,7 @@ use crate::samples::{AudioClipPlan, FrozenPlan, SampleCache};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use studio_core::{ClipContent, Device, Id, Project, TrackKind};
-use studio_device::{db_to_gain, DeviceInfo, Effect, Instrument};
+use studio_device::{db_to_gain, DeviceInfo, Effect, Instrument, ParamInfo};
 
 /// The largest block [`Renderer::render_block`] renders in one call.
 pub const BLOCK: usize = 256;
@@ -607,7 +607,7 @@ fn diff_params(
             out.push(ParamChange {
                 device,
                 param: p.id,
-                value: now.copied().unwrap_or(p.default),
+                value: now.map_or(p.default, |v| in_range(p, *v)),
             });
         }
     }
@@ -617,9 +617,16 @@ fn diff_params(
 fn set_all(info: &DeviceInfo, params: &BTreeMap<String, f32>, mut set: impl FnMut(&str, f32)) {
     for p in info.params {
         if let Some(v) = params.get(p.id) {
-            set(p.id, *v);
+            set(p.id, in_range(p, *v));
         }
     }
+}
+
+/// A value the device says it takes. The project stores what a command gave (a raw HTTP
+/// command, an old or hand-edited file), and devices assume their own range: past it, synths
+/// blow up to hundreds of dB or NaN.
+fn in_range(p: &ParamInfo, v: f32) -> f32 {
+    v.clamp(p.min.min(p.max), p.max.max(p.min))
 }
 
 #[derive(Clone, Copy)]
@@ -1405,6 +1412,44 @@ mod tests {
             },
         );
         (s, t, d)
+    }
+
+    #[test]
+    fn params_past_their_range_are_clamped() {
+        let info = studio_synths::create("synth.basic", 48_000.0)
+            .unwrap()
+            .info();
+        let past = |s: &mut Session, d: Id, scale: f32| {
+            let params = info
+                .params
+                .iter()
+                .map(|p| {
+                    (
+                        p.id.to_string(),
+                        p.max + (p.max - p.min).abs() * scale + 10.0,
+                    )
+                })
+                .collect();
+            run(s, Command::SetParams { device: d, params });
+        };
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        let peak = |r: &mut Renderer| {
+            (0..40)
+                .map(|i| block(r, (i * BLOCK) as f64 * bpf))
+                .fold(0f32, f32::max)
+        };
+        // Set before the device is made, and changed on a device that plays.
+        let (mut s, _, d) = held_note();
+        past(&mut s, d, 10.0);
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        let first = peak(&mut r);
+        assert!(first.is_finite() && first < 4.0, "{first}");
+        past(&mut s, d, 100.0);
+        drop(r.apply(sy.prepare(s.project())));
+        let live = peak(&mut r);
+        assert!(live.is_finite() && live < 4.0, "{live}");
     }
 
     fn block(r: &mut Renderer, beats: f64) -> f32 {

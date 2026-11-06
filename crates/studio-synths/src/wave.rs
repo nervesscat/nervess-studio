@@ -745,6 +745,72 @@ static PRESETS: &[Preset] = &[
             ("release", 0.2),
         ],
     },
+    Preset {
+        name: "Dark Drone Pad",
+        tags: &["pad", "dark", "ambient"],
+        params: &[
+            ("table", 7.0),
+            ("position", 0.3),
+            ("lfo_position", 0.3),
+            ("lfo_rate", 0.1),
+            ("interpolate", 1.0),
+            ("osc2_mix", 0.6),
+            ("osc2_semi", -12.0),
+            ("osc2_detune", 5.0),
+            ("cutoff", 1_500.0),
+            ("resonance", 0.3),
+            ("attack", 1.5),
+            ("release", 2.5),
+            ("gain", -3.0),
+        ],
+    },
+    Preset {
+        name: "Vocal Lead",
+        tags: &["lead", "vocal", "80s"],
+        params: &[
+            ("table", 2.0),
+            ("position", 0.6),
+            ("lfo_position", 0.15),
+            ("lfo_rate", 5.0),
+            ("interpolate", 1.0),
+            ("osc2_mix", 0.3),
+            ("osc2_detune", 6.0),
+            ("attack", 0.02),
+            ("release", 0.25),
+            ("gain", -10.0),
+        ],
+    },
+    Preset {
+        name: "Lo-fi PWM Lead",
+        tags: &["lead", "lofi", "chiptune"],
+        params: &[
+            ("table", 1.0),
+            ("position", 0.5),
+            ("lofi", 1.0),
+            ("lfo_position", 0.2),
+            ("lfo_rate", 6.0),
+            ("release", 0.1),
+            ("gain", -15.0),
+        ],
+    },
+    Preset {
+        name: "Drifting Organ Pad",
+        tags: &["pad", "organ", "soft", "ambient"],
+        params: &[
+            ("table", 4.0),
+            ("position", 0.4),
+            ("interpolate", 1.0),
+            ("lfo_position", 0.6),
+            ("lfo_rate", 0.15),
+            ("osc2_mix", 0.5),
+            ("osc2_semi", 12.0),
+            ("osc2_offset", 0.25),
+            ("cutoff", 3_500.0),
+            ("attack", 0.5),
+            ("release", 1.2),
+            ("gain", -10.0),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -848,6 +914,6 @@ mod tests {
                 assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
             }
         }
-        assert!((8..=16).contains(&PRESETS.len()));
+        assert!((8..=32).contains(&PRESETS.len()));
     }
 }

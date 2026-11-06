@@ -30,16 +30,11 @@ pub fn drumsampler(
         };
         match adjective {
             Brighter => {
+                // Retuning a sample up also shortens it, which reads darker: only the filter.
                 push("cutoff", &|id| mul(id, 1.5, 300.0, 20_000.0));
-                if metal(sound) {
-                    push("tune", &|id| add(id, 1.0, -24.0, 12.0));
-                }
             }
             Darker => {
                 push("cutoff", &|id| mul(id, 0.66, 800.0, 20_000.0));
-                if metal(sound) {
-                    push("tune", &|id| add(id, -1.0, -12.0, 24.0));
-                }
             }
             Warmer => {
                 if metal(sound) {

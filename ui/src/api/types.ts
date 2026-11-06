@@ -615,6 +615,8 @@ export interface AdjectiveInfo {
   available?: boolean;
   /** With `?device=`: how many more steps would still change something (counted up to 8). */
   steps_left?: number;
+  /** With `?device=`: where the device sits along the word's axis, 0 (as little) to 1 (as much). */
+  position?: number;
 }
 
 /** One parameter an adjective moved (`studio_semantic::Change`). */

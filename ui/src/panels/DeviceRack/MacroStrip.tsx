@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AdjectiveInfo, Device, DeviceInfo } from "../../api/types";
 import { noteEvent } from "../../components";
-import { MACROS, describeChanges, formatAmount, macroAmount, macroTitle } from "./macros";
+import { MACROS, describeChanges, formatAmount, macroAmount, macroTitle, soundWords } from "./macros";
 import { useMacroDrag } from "./useMacroDrag";
 import "./macros.css";
 
@@ -67,9 +67,15 @@ export function MacroStrip({ device, info }: { device: Device; info: DeviceInfo 
             }}
           >
             {dragging ? formatAmount(drag.amount) : m.short}
+            {a?.position !== undefined && available && <span className="rack-macro-pos" style={{ width: `${Math.round(a.position * 100)}%` }} />}
           </button>
         );
       })}
+      {!status && soundWords(adjectives).length > 0 && (
+        <span className="rack-macro-words-now" title="Where this device sits along the macros now">
+          {soundWords(adjectives).join(" · ")}
+        </span>
+      )}
       {status && (
         <span className="rack-macro-status" title={status}>
           {status}

@@ -698,6 +698,86 @@ static PRESETS: &[Preset] = &[
             ("arp_frames", 2.0),
         ],
     },
+    Preset {
+        name: "Tri Sub Bass",
+        tags: &["bass", "chiptune", "soft", "mono"],
+        params: &[
+            ("gain", -2.0),
+            ("osc1_wave", 1.0),
+            ("osc1_coarse", -12.0),
+            ("osc2_wave", 3.0),
+            ("osc2_pw", 0.5),
+            ("osc2_coarse", -12.0),
+            ("osc2_level", 0.25),
+            ("cutoff", 1_500.0),
+            ("resonance", 0.1),
+            ("decay", 6.0),
+            ("sustain", 11.0),
+            ("release", 3.0),
+            ("voices", 1.0),
+        ],
+    },
+    Preset {
+        name: "Maj7 Shimmer",
+        tags: &["pad", "arp", "chiptune", "ambient"],
+        params: &[
+            ("gain", -8.0),
+            ("osc1_wave", 3.0),
+            ("osc1_pw", 0.5),
+            ("pwm_depth", 0.3),
+            ("pwm_rate", 0.7),
+            ("arp", 4.0),
+            ("arp_rate", 12.0),
+            ("model", 1.0),
+            ("cutoff", 2_500.0),
+            ("resonance", 0.4),
+            ("attack", 9.0),
+            ("decay", 10.0),
+            ("sustain", 10.0),
+            ("release", 11.0),
+            ("vib_depth", 0.1),
+            ("voices", 2.0),
+        ],
+    },
+    Preset {
+        name: "Rez Zap",
+        tags: &["fx", "chiptune", "aggressive"],
+        params: &[
+            ("gain", -3.0),
+            ("osc1_wave", 2.0),
+            ("osc1_ring", 1.0),
+            ("osc3_wave", 2.0),
+            ("osc3_coarse", 17.0),
+            ("filter_mode", 0.0),
+            ("cutoff", 800.0),
+            ("resonance", 0.7),
+            ("env_amount", 4.0),
+            ("decay", 8.0),
+            ("sustain", 6.0),
+            ("release", 7.0),
+            ("vib_depth", 2.0),
+            ("vib_rate", 12.0),
+        ],
+    },
+    Preset {
+        name: "Sync Bass",
+        tags: &["bass", "chiptune", "aggressive", "mono"],
+        params: &[
+            ("gain", 2.0),
+            ("osc1_wave", 2.0),
+            ("osc1_sync", 1.0),
+            ("osc1_coarse", 5.0),
+            ("osc3_wave", 1.0),
+            ("osc3_coarse", -12.0),
+            ("cutoff", 1_400.0),
+            ("resonance", 0.55),
+            ("env_amount", 3.0),
+            ("decay", 7.0),
+            ("sustain", 7.0),
+            ("release", 2.0),
+            ("voices", 1.0),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -751,7 +831,7 @@ mod tests {
                 assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
             }
         }
-        assert!((12..=16).contains(&PRESETS.len()));
+        assert!((12..=32).contains(&PRESETS.len()));
     }
 
     /// The pitch voice `i` plays now, in Hz (before arp, vibrato and tuning).

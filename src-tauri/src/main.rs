@@ -12,6 +12,7 @@
 mod api;
 mod args;
 mod audio;
+mod close;
 mod menu;
 
 use std::path::{Path, PathBuf};
@@ -67,6 +68,7 @@ fn main() {
             Ok(())
         })
         .on_menu_event(menu::on_event)
+        .on_window_event(close::on_window_event)
         .build(tauri::generate_context!())
         .expect("failed to build the nervess studio app")
         .run(|app, event| match event {

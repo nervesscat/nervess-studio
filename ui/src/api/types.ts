@@ -444,6 +444,16 @@ export interface AudioInfo {
   xruns: number;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
+  /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
+  block_frames: number;
+}
+
+/** `GET /api/status/disk`: room on the drive that holds the projects folder. */
+export interface DiskInfo {
+  path: string;
+  /** Null where the platform does not say. */
+  free_bytes: number | null;
+  total_bytes: number | null;
 }
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */

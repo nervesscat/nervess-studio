@@ -10,19 +10,22 @@ export interface SelectProps<T extends string | number> {
   options: readonly SelectOption<T>[];
   onChange: (value: T) => void;
   title?: string;
+  /** Its accessible name; the title when not given. */
+  label?: string;
   disabled?: boolean;
   /** Fixed width in px. */
   width?: number;
 }
 
 /** A compact themed dropdown. */
-export function Select<T extends string | number>({ value, options, onChange, title, disabled, width }: SelectProps<T>) {
+export function Select<T extends string | number>({ value, options, onChange, title, label, disabled, width }: SelectProps<T>) {
   const index = options.findIndex((o) => o.value === value);
   return (
     <select
       className="w-select"
       value={index}
       title={title}
+      aria-label={label ?? title}
       disabled={disabled}
       style={width ? { width } : undefined}
       onChange={(e) => {

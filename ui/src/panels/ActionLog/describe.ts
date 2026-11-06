@@ -189,8 +189,14 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
   const d = (detail && typeof detail === "object" ? detail : {}) as Record<string, unknown>;
   const beats = num(d.from_beats) ?? num(d.at_beats) ?? num(d.beats) ?? num(d.position_beats);
   switch (what) {
-    case "play":
-      return beats !== undefined ? `Played from ${where(beats, ctx)}` : "Played";
+    case "play": {
+      const loop = Array.isArray(d.loop_region) ? d.loop_region.map(num) : [];
+      const looped = loop.length === 2 && loop[0] !== undefined && loop[1] !== undefined;
+      const from = beats !== undefined ? `Played from ${where(beats, ctx)}` : "Played";
+      return looped ? `${from}, looping ${where(loop[0]!, ctx)} to ${where(loop[1]!, ctx)}` : from;
+    }
+    case "metronome":
+      return d.enabled === false ? "Metronome off" : "Metronome on";
     case "stop":
       return beats !== undefined ? `Stopped at ${where(beats, ctx)}` : "Stopped";
     case "seek":
@@ -299,7 +305,7 @@ export function matches(e: ActionEntry, line: string, f: Filter): boolean {
 export function repeatKey(e: ActionEntry): string {
   const c = (e.command ?? {}) as Record<string, unknown>;
   const params = e.command?.type === "set_params" ? Object.keys((c.params ?? {}) as object).sort().join(",") : "";
-  return [e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.note, params].join("|");
+  return [e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.note, c.kind, c.name, params].join("|");
 }
 
 export interface Row {

@@ -4,6 +4,7 @@ pub mod bounce;
 pub mod files;
 pub mod mcp;
 pub mod midi;
+pub mod peaks;
 pub mod project;
 pub mod samples;
 pub mod transport;
@@ -25,6 +26,7 @@ pub fn app(state: AppState) -> Router {
         .merge(midi::router())
         .merge(bounce::router())
         .merge(samples::router())
+        .merge(peaks::router())
         .merge(ws::router())
         .merge(mcp::router())
         .fallback(ui::serve)

@@ -61,11 +61,22 @@ pub fn fuzz(x: f32, gate: f32) -> f32 {
 /// Triangle wavefolder: anything past ±1 folds back down instead of clipping.
 #[inline]
 pub fn foldback(x: f32) -> f32 {
-    1.0 - (((x + 1.0).rem_euclid(4.0)) - 2.0).abs()
+    // `y.rem_euclid(4.0)`, exactly (4 is a power of two), without a call to `fmodf`.
+    let y = x + 1.0;
+    1.0 - ((y - 4.0 * crate::math::floor(y * 0.25)) - 2.0).abs()
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn foldback_matches_rem_euclid() {
+        for i in -40_000..40_000 {
+            let x = i as f32 * 0.000_37 * (1.0 + (i % 7) as f32);
+            let want = 1.0 - (((x + 1.0).rem_euclid(4.0)) - 2.0).abs();
+            assert_eq!(super::foldback(x), want, "{x}");
+        }
+    }
+
     use super::*;
 
     #[test]

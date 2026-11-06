@@ -2,6 +2,7 @@
 // layout hint. Faces never list a device's params themselves: they arrange what it describes.
 
 import type { DeviceInfo, ParamInfo } from "../../../api/types";
+import { drumLayout } from "./steps";
 
 export interface FmOperator {
   op: number;
@@ -42,13 +43,18 @@ export function fmLayout(params: readonly ParamInfo[]): FmLayout | null {
   return { algorithm, feedback, ops: [...ops.values()].sort((a, b) => a.op - b.op), globals };
 }
 
-export type FaceKind = "fm" | "panel";
+export type FaceKind = "fm" | "panel" | "drums";
 
 /** Optional hints a device kind can carry: which face, and a panel's look. */
 export interface FaceHint {
   face?: FaceKind | "none";
   /** A panel's colour scheme, after the instrument it is styled on. */
   theme?: "juno" | "moog" | "prophet" | "chip";
+  /**
+   * Drum faces: the notes that play each sound, keyed by the sound's param group. The first is
+   * what a new step writes; the rest are aliases a step also shows (GM 35 and 36 are both kick).
+   */
+  pads?: Record<string, number[]>;
 }
 
 /**
@@ -63,12 +69,23 @@ export const FACE_HINTS: Record<string, FaceHint> = {
   "synth.chip": { face: "panel", theme: "chip" },
   "synth.gameboy": { face: "panel", theme: "chip" },
   "synth.sid": { face: "panel", theme: "chip" },
+  "synth.drums": {
+    face: "drums",
+    pads: {
+      Kick: [36, 35], Rim: [37], Snare: [38, 40], Clap: [39], "Closed Hat": [42, 44], "Open Hat": [46],
+      "Low Tom": [43, 41], "Mid Tom": [47, 45], "High Tom": [48, 50], Cowbell: [56], Crash: [49, 57],
+    },
+  },
 };
 
 /** The face for a device: its hint, else FM when it looks like one, else none. */
-export function faceFor(info: DeviceInfo, hints: Record<string, FaceHint> = FACE_HINTS): { face: FaceKind; theme?: FaceHint["theme"] } | null {
+export function faceFor(
+  info: DeviceInfo,
+  hints: Record<string, FaceHint> = FACE_HINTS,
+): { face: FaceKind; theme?: FaceHint["theme"]; pads?: FaceHint["pads"] } | null {
   const hint = hints[info.kind];
   if (hint?.face === "none") return null;
+  if (hint?.face === "drums") return drumLayout(info.params, hint.pads).pads.some((p) => p.note !== null) ? { face: "drums", pads: hint.pads } : null;
   if (hint?.face === "fm" || (!hint?.face && fmLayout(info.params))) return fmLayout(info.params) ? { face: "fm" } : null;
   if (hint?.face === "panel") return { face: "panel", theme: hint.theme };
   return null;

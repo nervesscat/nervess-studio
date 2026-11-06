@@ -4,7 +4,7 @@
 .rack-chip { width: 10px; height: 10px; border-radius: 2px; }
 .rack-chain { flex: 1; display: flex; align-items: stretch; gap: 6px; padding: 6px; overflow-x: auto; overflow-y: hidden; min-height: 0; }
 
-.rack-card { position: relative; flex: none; display: flex; flex-direction: column; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; min-width: 150px; max-height: 100%; }
+.rack-card { position: relative; flex: none; display: flex; flex-direction: column; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; min-width: 150px; max-height: 100%; max-width: 100%; }
 .rack-card.is-selected { border-color: var(--accent-2); }
 .rack-card.is-bypassed .rack-card-body { opacity: .45; }
 .rack-card.drop-before::before, .rack-card.drop-after::after { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-2); }
@@ -23,7 +23,9 @@
 .rack-presets { max-width: 130px; }
 .rack-swap { max-width: 110px; }
 
-.rack-card-body { display: flex; gap: 10px; padding: 6px 8px 8px; overflow-y: auto; min-height: 0; }
+.rack-card-body { display: flex; gap: 10px; padding: 6px 8px 8px; overflow: auto; min-height: 0; }
+/* A card wider than the rack scrolls inside, so its header (presets, tools) stays in view. */
+.rack-card-head { min-width: 0; overflow: hidden; }
 .rack-group { display: flex; flex-direction: column; gap: 4px; padding-right: 10px; border-right: 1px solid var(--line); }
 .rack-group:last-child { border-right: 0; padding-right: 0; }
 .rack-group-name { font-size: 9px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }

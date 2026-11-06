@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 47;
+const VARIANTS: usize = 53;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -74,11 +74,17 @@ fn variant_index(c: &Command) -> usize {
         RemoveTempoChange { .. } => 44,
         SetTrackGroup { .. } => 45,
         GroupTracks { .. } => 46,
+        AddAutomationLane { .. } => 47,
+        RemoveAutomationLane { .. } => 48,
+        SetAutomationPoints { .. } => 49,
+        AddAutomationPoint { .. } => 50,
+        RemoveAutomationPoints { .. } => 51,
+        SetAutomationEnabled { .. } => 52,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -309,6 +315,7 @@ struct Ids {
     effects: Vec<Id>,
     markers: Vec<Id>,
     groups: Vec<Id>,
+    lanes: Vec<Id>,
 }
 
 fn ids(p: &Project) -> Ids {
@@ -333,6 +340,7 @@ fn ids(p: &Project) -> Ids {
             .collect(),
         clips: p.clips.iter().map(|c| c.id).collect(),
         markers: p.markers.iter().map(|m| m.id).collect(),
+        lanes: p.automation.iter().map(|l| l.id).collect(),
         ..Default::default()
     };
     for c in &p.clips {
@@ -379,6 +387,27 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
     let device = resolve(&s.picks[0], &ids.devices);
     let effect = resolve(&s.picks[0], &ids.effects);
     let marker = resolve(&s.picks[0], &ids.markers);
+    let lane = resolve(&s.picks[0], &ids.lanes);
+    // Points from the seed's beats, levels and params (some unsorted, some out of range).
+    let auto_points = || -> Vec<AutomationPoint> {
+        s.params
+            .iter()
+            .enumerate()
+            .map(|(i, (n, v))| AutomationPoint {
+                beat: if s.flag {
+                    *n as f64 * 0.5
+                } else {
+                    s.beats[i % 2]
+                },
+                value: *v,
+                curve: if s.some[2] {
+                    (*v).clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                },
+            })
+            .collect()
+    };
     let kind = kinds[s.kind % kinds.len()].clone();
     let name = opt(s.some[0], s.text.clone());
     let [b0, b1] = s.beats;
@@ -559,7 +588,19 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         },
         38 => SetNotes { clip, notes },
         39 => SetSend {
-            track,
+            // Mostly a track that can send (not a return); sometimes any track.
+            track: match &s.picks[0] {
+                Pick::Existing(n) if !s.some[3] => {
+                    let sources: Vec<Id> = p
+                        .tracks
+                        .iter()
+                        .filter(|t| t.kind != TrackKind::Return)
+                        .map(|t| t.id)
+                        .collect();
+                    resolve(&Pick::Existing(*n), &sources)
+                }
+                _ => track,
+            },
             // Mostly a return track; sometimes any track, which must fail.
             target: resolve(
                 &s.picks[1],
@@ -616,6 +657,40 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 vec![track, resolve(&s.picks[1], &ids.tracks)]
             },
             name,
+        },
+        47 => AddAutomationLane {
+            target: match s.index % 4 {
+                0 => AutomationTarget::TrackVolume { track },
+                1 => AutomationTarget::TrackPan { track },
+                2 => AutomationTarget::MasterVolume,
+                _ => AutomationTarget::DeviceParam {
+                    device,
+                    param: param_name(s.kind),
+                },
+            },
+            points: auto_points(),
+        },
+        48 => RemoveAutomationLane { lane },
+        49 => SetAutomationPoints {
+            lane,
+            points: auto_points(),
+        },
+        50 => AddAutomationPoint {
+            lane,
+            point: AutomationPoint {
+                beat: b0,
+                value: s.level,
+                curve: if s.flag { b1 as f32 } else { 0.0 },
+            },
+        },
+        51 => RemoveAutomationPoints {
+            lane,
+            from: b0,
+            to: b1,
+        },
+        52 => SetAutomationEnabled {
+            lane,
+            enabled: s.flag,
         },
         _ => unreachable!(),
     }
@@ -725,6 +800,26 @@ fn check_project(p: &Project) -> Result<(), String> {
     }
     if p.markers.windows(2).any(|w| w[0].beat > w[1].beat) {
         bad("markers out of order".into());
+    }
+    for l in &p.automation {
+        if l.points.windows(2).any(|w| w[0].beat > w[1].beat) {
+            bad(format!("automation lane {} out of order", l.id));
+        }
+        if l.points.iter().any(|q| {
+            !(q.beat.is_finite() && q.beat >= 0.0 && q.value.is_finite() && q.curve.is_finite())
+        }) {
+            bad(format!("automation lane {} has a bad point", l.id));
+        }
+        let target_exists = match &l.target {
+            AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
+                p.track(*track).is_some()
+            }
+            AutomationTarget::MasterVolume => true,
+            AutomationTarget::DeviceParam { device, .. } => p.device(*device).is_some(),
+        };
+        if !target_exists {
+            bad(format!("automation lane {} targets what is gone", l.id));
+        }
     }
     for c in &p.clips {
         id("clip", c.id, &mut bad);
@@ -928,6 +1023,24 @@ fn furnished() -> Project {
         SetSidechain {
             device: limiter,
             source: Some(lead),
+        },
+    );
+    run(
+        &mut s,
+        AddAutomationLane {
+            target: AutomationTarget::TrackVolume { track: lead },
+            points: vec![
+                AutomationPoint {
+                    beat: 0.0,
+                    value: -12.0,
+                    curve: 0.0,
+                },
+                AutomationPoint {
+                    beat: 4.0,
+                    value: 0.0,
+                    curve: 0.5,
+                },
+            ],
         },
     );
     s.project().clone()
@@ -1300,6 +1413,7 @@ fn outcomes_and_errors_round_trip_through_json() {
             CommandError::NoNote(id),
             CommandError::NoDevice(id),
             CommandError::NoMarker(id),
+            CommandError::NoAutomationLane(id),
             CommandError::Invalid(msg.clone()),
         ] {
             let json = serde_json::to_string(&e).unwrap();
@@ -1312,6 +1426,7 @@ fn outcomes_and_errors_round_trip_through_json() {
                 | CommandError::NoNote(_)
                 | CommandError::NoDevice(_)
                 | CommandError::NoMarker(_)
+                | CommandError::NoAutomationLane(_)
                 | CommandError::Invalid(_) => {}
             }
         }

@@ -58,7 +58,7 @@ pub use onepole::{OnePole, Smoother};
 pub use osc::{PolyBlepOsc, Waveform};
 pub use ota::OtaLowpass;
 pub use oversample::Oversampler;
-pub use rotary::Rotary;
+pub use rotary::{Rotary, RotarySpeed};
 pub use sid_osc::SidOsc;
 pub use step_osc::StepOsc;
 pub use vco::{Vco, VcoOut};

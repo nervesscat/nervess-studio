@@ -205,6 +205,12 @@ enum Cmd {
         project: PathBuf,
         #[arg(short, long)]
         out: Option<PathBuf>,
+        /// Only these tracks (id or name; repeatable).
+        #[arg(long = "track")]
+        tracks: Vec<String>,
+        /// One file per track: `<out> NN <track>.mid`.
+        #[arg(long)]
+        split: bool,
     },
     /// What changed between two project files. Exits 1 when they differ.
     Diff {
@@ -764,11 +770,65 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let file = convert::convert(&input, &output, &opts)?;
             print_json(&serde_json::to_value(&file)?);
         }
-        Cmd::ExportMidi { project, out } => {
+        Cmd::ExportMidi {
+            project,
+            out,
+            tracks,
+            split,
+        } => {
             let p = open(&project)?;
             let out = out.unwrap_or_else(|| project.with_extension("mid"));
-            studio_files::midi::export_file(&p, None, &out)?;
-            print_json(&json!({ "saved": out }));
+            // The tracks with notes to export: those named, else every one that has MIDI clips.
+            let chosen: Vec<&studio_core::Track> = if tracks.is_empty() {
+                p.tracks
+                    .iter()
+                    .filter(|t| {
+                        p.clips.iter().any(|c| {
+                            c.track == t.id
+                                && matches!(c.content, studio_core::ClipContent::Midi { .. })
+                        })
+                    })
+                    .collect()
+            } else {
+                tracks
+                    .iter()
+                    .map(|w| {
+                        p.tracks
+                            .iter()
+                            .find(|t| {
+                                w.parse::<studio_core::Id>().ok() == Some(t.id)
+                                    || t.name.eq_ignore_ascii_case(w)
+                            })
+                            .with_context(|| format!("no track {w:?}"))
+                    })
+                    .collect::<Result<_>>()?
+            };
+            if chosen.is_empty() {
+                bail!("no MIDI to export");
+            }
+            if split {
+                let stem = out
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "midi".into());
+                let dir = out.parent().unwrap_or(Path::new("."));
+                let mut saved = Vec::new();
+                for (i, t) in chosen.iter().enumerate() {
+                    let file = dir.join(format!(
+                        "{stem} {:02} {}.mid",
+                        i + 1,
+                        studio_files::project::file_stem(&t.name)
+                    ));
+                    studio_files::midi::export_file(&p, Some(&[t.id]), &file)?;
+                    saved.push(json!({ "track": t.id, "name": t.name, "saved": file }));
+                }
+                print_json(&json!({ "files": saved }));
+            } else {
+                let ids: Vec<studio_core::Id> = chosen.iter().map(|t| t.id).collect();
+                let only = (!tracks.is_empty()).then_some(ids.as_slice());
+                studio_files::midi::export_file(&p, only, &out)?;
+                print_json(&json!({ "saved": out, "tracks": ids }));
+            }
         }
         Cmd::Diff { a, b, format } => {
             let changes = diff::diff(&open(&a)?, &open(&b)?);

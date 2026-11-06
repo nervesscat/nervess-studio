@@ -364,7 +364,9 @@ mod tests {
             "execute",
             json!({ "commands": [
                 { "type": "add_marker", "beat": 0, "name": "Intro" },
-                { "type": "add_marker", "beat": 4, "name": "Drop" },
+                { "type": "add_marker", "beat": 2, "name": "Drop" },
+                // At the end of the song: no section, no file.
+                { "type": "add_marker", "beat": 4, "name": "End" },
             ] }),
         );
         let out = s.ok(

@@ -679,6 +679,12 @@ pub fn export_sections(
             range: Range::Marker { id: m.id },
             ..opts.clone()
         };
+        // A marker at or past the end of the song starts nothing.
+        let (from, to) = project.section(m.id).expect("a marker of the project");
+        if to.unwrap_or_else(|| project.length_beats()) <= from {
+            run.count -= 1;
+            continue;
+        }
         let name = if m.name.trim().is_empty() {
             format!("Section {}", i + 1)
         } else {
@@ -707,6 +713,9 @@ pub fn export_sections(
         };
         out.push(each.write(&job)?);
         run.index += 1;
+    }
+    if out.is_empty() {
+        return Err(invalid("every marker is at or past the end of the song"));
     }
     Ok(out)
 }

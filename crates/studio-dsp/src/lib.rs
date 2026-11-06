@@ -26,6 +26,7 @@ pub mod oversample;
 pub mod saturate;
 pub mod sid_osc;
 pub mod step_osc;
+pub mod wavetable;
 
 pub use allpass::{Allpass, Allpass1};
 pub use bbd::{Bbd, JunoChorus, JunoChorusMode};
@@ -48,5 +49,6 @@ pub use ota::OtaLowpass;
 pub use oversample::Oversampler;
 pub use sid_osc::SidOsc;
 pub use step_osc::StepOsc;
+pub use wavetable::Wavetable;
 
 pub const TAU: f32 = std::f32::consts::TAU;

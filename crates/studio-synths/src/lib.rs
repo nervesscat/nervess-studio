@@ -11,6 +11,7 @@ pub mod mono;
 pub mod poly;
 pub mod sid;
 pub mod strings;
+pub mod wave;
 
 /// Every built-in instrument: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
@@ -22,6 +23,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&fm4::INFO, |sr| Box::new(fm4::Fm4::new(sr))),
     (&strings::INFO, |sr| Box::new(strings::Strings::new(sr))),
     (&sid::INFO, |sr| Box::new(sid::Sid::new(sr))),
+    (&wave::INFO, |sr| Box::new(wave::Wave::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

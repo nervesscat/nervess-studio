@@ -139,6 +139,10 @@ pub trait Effect: Send {
     fn latency(&self) -> usize {
         0
     }
+    /// The project tempo, for tempo-synced effects (delays, LFOs). Called by the engine before
+    /// processing whenever the tempo changes, and once after the effect is created. Must not
+    /// allocate (it may be called on the audio thread).
+    fn set_tempo(&mut self, _bpm: f32) {}
     fn presets(&self) -> &'static [Preset] {
         &[]
     }

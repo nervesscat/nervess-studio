@@ -15,6 +15,21 @@ export interface Project {
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
+  /** The file the project is saved in (server-side), and whether it has unsaved changes. */
+  file?: ProjectFileStatus;
+}
+
+export interface ProjectFileStatus {
+  path: string | null;
+  dirty: boolean;
+}
+
+/** A recent project or an autosave, from `/api/files/recent` and `/api/files/autosaves`. */
+export interface FileEntry {
+  path: string;
+  name: string;
+  /** Unix time in seconds. */
+  at: number;
 }
 
 export type TrackKind = "instrument" | "audio";

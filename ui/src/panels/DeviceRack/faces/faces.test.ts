@@ -111,6 +111,7 @@ describe("face detection", () => {
     expect(faceFor(plain)).toBeNull();
     expect(faceFor({ ...plain, kind: "synth.poly" })).toEqual({ face: "panel", theme: "juno" });
     expect(faceFor({ ...plain, kind: "synth.obx" })).toEqual({ face: "panel", theme: "oberheim" });
+    expect(faceFor({ ...plain, kind: "synth.cs80" })).toEqual({ face: "panel", theme: "yamaha" });
     expect(faceFor(fm, { "synth.fm4": { face: "none" } })).toBeNull();
   });
 });

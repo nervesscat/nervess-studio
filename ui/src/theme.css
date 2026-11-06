@@ -19,6 +19,8 @@
   --accent-dim: #8a6420;
   --accent-2: #4ea1d3;
   --sel: rgba(78, 161, 211, 0.28);
+  /* The frame of the panel with keyboard focus (layout/focus.css). */
+  --focus-area: color-mix(in srgb, var(--accent-2) 60%, transparent);
   --danger: #d0563b;
   --warn: #e3b341;
   --ok: #7bc47f;

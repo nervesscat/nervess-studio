@@ -1738,6 +1738,7 @@ dependencies = [
  "studio-engine",
  "studio-files",
  "studio-fx",
+ "studio-host",
  "studio-log",
  "studio-mcp",
  "studio-synths",

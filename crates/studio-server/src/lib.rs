@@ -123,6 +123,8 @@ pub struct Running {
     pub state: AppState,
     stop: oneshot::Sender<()>,
     task: JoinHandle<std::io::Result<()>>,
+    /// The transport ticker and the autosave loop, stopped with the server.
+    background: Vec<JoinHandle<()>>,
 }
 
 impl Running {
@@ -134,6 +136,9 @@ impl Running {
     pub async fn shutdown(self) -> anyhow::Result<()> {
         let _ = self.stop.send(());
         let served = self.task.await;
+        for t in &self.background {
+            t.abort();
+        }
         let mut s = self.state.studio.lock().unwrap();
         routes::files::autosave_if_dirty(&mut s);
         s.session
@@ -151,8 +156,10 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let listener =
         tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], opts.port))).await?;
     let addr = listener.local_addr()?;
-    tokio::spawn(transport::run(state.clone()));
-    tokio::spawn(routes::files::autosave_loop(state.clone()));
+    let background = vec![
+        tokio::spawn(transport::run(state.clone())),
+        tokio::spawn(routes::files::autosave_loop(state.clone())),
+    ];
     let app = routes::app(state.clone());
     let (stop, stopped) = oneshot::channel::<()>();
     let task = tokio::spawn(async move {
@@ -172,6 +179,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         state,
         stop,
         task,
+        background,
     })
 }
 

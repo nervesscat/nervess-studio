@@ -76,6 +76,8 @@ export function Playlist() {
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const snap = useStudio((s) => s.ui.snap);
   const setUi = useStudio((s) => s.setUi);
+  // Canvases repaint with the new colours when the theme changes.
+  const theme = useStudio((s) => s.ui.theme);
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
 
@@ -208,7 +210,7 @@ export function Playlist() {
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
       markers: shownMarkers,
     });
-  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion]);
+  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme]);
 
   // Paint the ruler
   useEffect(() => {
@@ -231,7 +233,7 @@ export function Playlist() {
       activeMarker: preview?.kind === "marker" ? preview.id : hoverMarker,
       section: hoverBeat !== null ? (sectionAt(markers, hoverBeat, songEnd(clips, loop))?.region ?? null) : null,
     });
-  }, [size.w, view, sig, loop, preview, hoverBeat, shownMarkers, hoverMarker, markers, clips]);
+  }, [size.w, view, sig, loop, preview, hoverBeat, shownMarkers, hoverMarker, markers, clips, theme]);
 
   // Playhead (moved every frame without a React render) and follow
   useEffect(

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 76;
+const VARIANTS: usize = 79;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -103,6 +103,9 @@ fn variant_index(c: &Command) -> usize {
         MakeClipUnique { .. } => 73,
         SetAudioClipProps { .. } => 74,
         SetClipGainEnvelope { .. } => 75,
+        ClearRange { .. } => 76,
+        RemoveRange { .. } => 77,
+        CopyRange { .. } => 78,
     }
 }
 
@@ -886,10 +889,25 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         },
         72 => LinkClips {
             // Mostly two clips that exist (of either kind, so some must fail).
-            clips: if s.flag {
-                vec![clip]
-            } else {
-                vec![clip, resolve(&s.picks[1], &ids.clips)]
+            clips: {
+                // Mostly another clip of the same kind, which links.
+                let kind = |c: &Clip| matches!(c.content, ClipContent::Midi { .. });
+                let same: Vec<Id> = match p.clip(clip) {
+                    Some(c) => p
+                        .clips
+                        .iter()
+                        .filter(|x| x.id != clip && kind(x) == kind(c))
+                        .map(|x| x.id)
+                        .collect(),
+                    None => Vec::new(),
+                };
+                if s.flag {
+                    vec![clip, resolve(&s.picks[1], &ids.clips)]
+                } else if same.is_empty() {
+                    vec![clip]
+                } else {
+                    vec![clip, same[s.index % same.len()]]
+                }
             },
         },
         73 => MakeClipUnique { clip },
@@ -934,6 +952,35 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                         Vec::new()
                     },
                 }
+            }
+        }
+        // Mostly a valid span on one existing track (sometimes two, a bogus one, one listed
+        // twice, or a hostile span).
+        76..=78 => {
+            let (start, end) = if s.some[1] {
+                (b0.min(b1), b0.max(b1).max(b0.min(b1) + 1.0))
+            } else {
+                (b0, b1)
+            };
+            let tracks = if s.some[2] {
+                vec![track, resolve(&s.picks[1], &ids.tracks)]
+            } else {
+                vec![track]
+            };
+            match s.variant {
+                76 => ClearRange { start, end, tracks },
+                77 => RemoveRange { start, end, tracks },
+                _ => CopyRange {
+                    start,
+                    end,
+                    tracks: vec![track],
+                    to: if s.some[0] { end } else { b0 + b1 },
+                    to_tracks: if s.flag {
+                        vec![]
+                    } else {
+                        vec![resolve(&s.picks[1], &ids.tracks)]
+                    },
+                },
             }
         }
         _ => unreachable!(),
@@ -1088,6 +1135,19 @@ fn check_project(p: &Project) -> Result<(), String> {
                     bad(format!("audio clip {} offset/gain not finite", c.id));
                 }
             }
+        }
+    }
+
+    for l in &p.automation {
+        id("automation lane", l.id, &mut bad);
+        if l.points.windows(2).any(|w| w[0].beat > w[1].beat) {
+            bad(format!("automation lane {} out of order", l.id));
+        }
+        if l.points
+            .iter()
+            .any(|q| !(q.beat.is_finite() && q.beat >= 0.0 && q.value.is_finite()))
+        {
+            bad(format!("automation lane {} has a bad point", l.id));
         }
     }
 

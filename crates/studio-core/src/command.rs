@@ -293,6 +293,35 @@ pub enum Command {
         start: Beats,
         end: Beats,
     },
+    /// Range (razor) edits: `start..end` on the tracks listed only. A range holds the parts of
+    /// the tracks' clips inside it (clips are cut at its edges) and their automation (volume,
+    /// pan and the params of their devices); markers, tempo and other tracks stay as they are.
+    /// Clears the range: what it holds goes, nothing moves; automation keeps its values at the
+    /// edges.
+    ClearRange {
+        start: Beats,
+        end: Beats,
+        tracks: Vec<Id>,
+    },
+    /// Ripple delete: clears the range, then what follows on those tracks moves earlier to
+    /// close the gap.
+    RemoveRange {
+        start: Beats,
+        end: Beats,
+        tracks: Vec<Id>,
+    },
+    /// Copies the range so it starts at `to`, replacing what was there for as long: onto the
+    /// same tracks, or one for one onto `to_tracks` (each of its source's kind). Device
+    /// automation follows to the device in the same place when it is the same kind of device.
+    /// Copy-and-clear is a cut and paste; a copy right after the range duplicates it.
+    CopyRange {
+        start: Beats,
+        end: Beats,
+        tracks: Vec<Id>,
+        to: Beats,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to_tracks: Vec<Id>,
+    },
     /// Moves `start..end` (a section: "swap the verse and the chorus") so it begins where `to`
     /// is in the song as it stands; `to` lies outside the stretch. The gap it leaves closes, the
     /// song opens up where it lands, and its clips and markers go with it. Tempo changes stay
@@ -1303,6 +1332,19 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             sort_markers(p);
         }
+        ClearRange { start, end, tracks } => {
+            crate::range::clear(p, *start, *end, tracks, &mut out.created)?
+        }
+        RemoveRange { start, end, tracks } => {
+            crate::range::remove(p, *start, *end, tracks, &mut out.created)?
+        }
+        CopyRange {
+            start,
+            end,
+            tracks,
+            to,
+            to_tracks,
+        } => crate::range::copy(p, *start, *end, tracks, *to, to_tracks, &mut out.created)?,
         MoveTime { start, end, to } => {
             check_time(*start, end - start)?;
             check_time(*to, end - start)?;
@@ -1898,12 +1940,12 @@ fn sort_markers(p: &mut Project) {
 }
 
 /// Clips closer than this to a cut are not cut (no sliver clips from rounding).
-const CUT_EPS: Beats = 1e-6;
+pub(crate) const CUT_EPS: Beats = 1e-6;
 
 /// The part of `c` between song beats `from` and `to` as a clip of its own (the same id if
 /// given, else a new one): MIDI keeps the notes starting inside, shortened to the end; audio
 /// starts that much later in its sample.
-fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> Clip {
+pub(crate) fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> Clip {
     let id = id.unwrap_or_else(|| p.alloc_id());
     let cut = from - c.start;
     let length = to - from;
@@ -2177,7 +2219,7 @@ fn tempo_from(p: &mut Project, beat: Beats, bpm: f64) {
 /// moving by it keeps every beat distinct in f64.
 const MAX_SONG_BEATS: Beats = 1e7;
 
-fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
+pub(crate) fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
     check_span(start, length)?;
     if start + length > MAX_SONG_BEATS {
         return Err(CommandError::Invalid(format!(

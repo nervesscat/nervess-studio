@@ -29,6 +29,7 @@ pub mod placement;
 pub mod plugins;
 pub mod presets;
 pub mod project;
+pub mod range;
 pub mod recording;
 pub mod recovery;
 pub mod reference;
@@ -58,6 +59,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(audio_clips::tools());
     v.extend(sections::tools());
     v.extend(edit_ops::tools());
+    v.extend(range::tools());
     v.extend(links::tools());
     v.extend(notes::tools());
     v.extend(music::tools());

@@ -29,6 +29,7 @@ pub mod log;
 pub mod master_chain;
 pub mod mastering;
 pub mod meter_map;
+pub mod midi_io;
 pub mod mixer;
 pub mod mixfix;
 pub mod music;
@@ -125,6 +126,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(comping::tools());
     v.extend(record_settings::tools());
     v.extend(inputs::tools());
+    v.extend(midi_io::tools());
     v.extend(analysis::tools());
     v.extend(snapshots::tools());
     v.extend(translation::tools());

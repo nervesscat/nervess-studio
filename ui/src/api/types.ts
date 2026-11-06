@@ -238,6 +238,11 @@ export interface ActionEntry {
   command?: Command;
   /** What a `command` action created (ids), as studio-core's `Outcome`. */
   outcome?: { created: Id[] };
+  /**
+   * Whether a `command` joined the undo step of the command before it (a batch's later commands,
+   * a gesture's further steps). Missing in logs written before the session recorded it.
+   */
+  joins?: boolean;
   error?: string;
   what?: string;
   /** A taste `event`'s free-form detail. */

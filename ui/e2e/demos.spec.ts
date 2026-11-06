@@ -3,8 +3,8 @@ import { expect, expectProject, shot, test } from "./fixtures";
 // A first-time user's first move: File ▸ Open, pick a demo song, play it. Before, the dialog only
 // took a typed path, and nothing said where the demos were.
 test("the Open dialog lists the demo songs and opens one unsaved", async ({ studio: page, request }, testInfo) => {
-  await page.getByRole("button", { name: "File" }).click();
-  await page.getByText("Open…").first().click();
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+  await page.locator(".cm-label", { hasText: /^Open project…$/ }).click();
   const demos = page.getByRole("group", { name: "Demo songs" });
   await expect(demos.getByRole("button")).toHaveCount(6);
   await shot(page, testInfo, "open-dialog");

@@ -24,18 +24,18 @@ describe("mixer helpers", () => {
 
   it("solos exclusively and clears it on a second exclusive click", () => {
     const p = project(track(1, true), track(2), track(3));
-    expect(soloCommands(p, 2, false)).toEqual([{ type: "SetTrackSolo", track: 2, solo: true }]);
+    expect(soloCommands(p, 2, false)).toEqual([{ type: "set_track_solo", track: 2, solo: true }]);
     expect(soloCommands(p, 2, true)).toEqual([
-      { type: "SetTrackSolo", track: 1, solo: false },
-      { type: "SetTrackSolo", track: 2, solo: true },
+      { type: "set_track_solo", track: 1, solo: false },
+      { type: "set_track_solo", track: 2, solo: true },
     ]);
-    expect(soloCommands(project(track(1, true), track(2)), 1, true)).toEqual([{ type: "SetTrackSolo", track: 1, solo: false }]);
+    expect(soloCommands(project(track(1, true), track(2)), 1, true)).toEqual([{ type: "set_track_solo", track: 1, solo: false }]);
   });
 
   it("mutes every other track exclusively", () => {
     expect(muteCommands(project(track(1), track(2, false, true)), 2, true)).toEqual([
-      { type: "SetTrackMute", track: 1, mute: true },
-      { type: "SetTrackMute", track: 2, mute: false },
+      { type: "set_track_mute", track: 1, mute: true },
+      { type: "set_track_mute", track: 2, mute: false },
     ]);
   });
 });

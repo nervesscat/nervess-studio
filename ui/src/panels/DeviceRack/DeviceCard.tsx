@@ -72,7 +72,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
           label="⏻"
           color="var(--ok)"
           title={device.bypass ? "Bypassed: click to enable" : "On: click to bypass"}
-          onChange={(on) => void run({ type: "SetBypass", device: device.id, bypass: !on })}
+          onChange={(on) => void run({ type: "set_bypass", device: device.id, bypass: !on })}
         />
         <button className="rack-fold" title={folded ? "Expand" : "Collapse"} onClick={() => setFolded(!folded)}>
           {folded ? "▸" : "▾"}
@@ -83,7 +83,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
         {role === "instrument" && (
           <InstrumentSwap current={device.kind} devices={devices} onPick={(kind) => {
             const track = useStudio.getState().project?.tracks.find((t) => t.instrument?.id === device.id);
-            if (track) void run({ type: "SetInstrument", track: track.id, kind, name: null });
+            if (track) void run({ type: "set_instrument", track: track.id, kind, name: null });
           }} />
         )}
         {presets.length > 0 && (
@@ -105,10 +105,10 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
         )}
         {isEffect && (
           <>
-            <button className="rack-btn" title="Move left" disabled={index === 0} onClick={() => void run({ type: "MoveEffect", device: device.id, index: index - 1 })}>
+            <button className="rack-btn" title="Move left" disabled={index === 0} onClick={() => void run({ type: "move_effect", device: device.id, index: index - 1 })}>
               ◂
             </button>
-            <button className="rack-btn" title="Move right" disabled={index >= count - 1} onClick={() => void run({ type: "MoveEffect", device: device.id, index: index + 1 })}>
+            <button className="rack-btn" title="Move right" disabled={index >= count - 1} onClick={() => void run({ type: "move_effect", device: device.id, index: index + 1 })}>
               ▸
             </button>
           </>
@@ -124,7 +124,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
         >
           ↺
         </button>
-        <button className="rack-btn rack-remove" title={isEffect ? "Remove effect" : "Remove instrument"} onClick={() => void run({ type: "RemoveDevice", device: device.id })}>
+        <button className="rack-btn rack-remove" title={isEffect ? "Remove effect" : "Remove instrument"} onClick={() => void run({ type: "remove_device", device: device.id })}>
           ✕
         </button>
       </div>
@@ -142,7 +142,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
                       key={p.id}
                       param={p}
                       value={paramValue(device, p)}
-                      onCommit={(value) => void run({ type: "SetParam", device: device.id, param: p.id, value })}
+                      onCommit={(value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
                     />
                   ))}
                 </div>

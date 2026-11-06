@@ -790,3 +790,38 @@ async fn mcp_file_tools_move_the_studio_open_file() {
         (json!(false), json!(0.0))
     );
 }
+
+/// Saving an "Untitled" project as "My Song" names it "My Song" (the title bar and the
+/// export's file name follow); a project with a name of its own keeps it.
+#[tokio::test]
+async fn save_as_names_an_untitled_project_after_its_file() {
+    let (app, _dir) = studio("save-as-name");
+    let (s, saved) = call(
+        &app,
+        "POST",
+        "/api/files/save-as",
+        Some(json!({ "path": "My Song" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(saved["name"], json!("My Song"));
+    assert_eq!(saved["dirty"], json!(false), "the rename is saved with it");
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["name"], json!("My Song"));
+
+    // Named on purpose: a later Save as keeps the name.
+    call(
+        &app,
+        "POST",
+        "/api/files/save-as",
+        Some(json!({ "path": "copy.nervess" })),
+    )
+    .await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["name"], json!("My Song"));
+
+    // The rename is one undo step.
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["name"], json!("Untitled"));
+}

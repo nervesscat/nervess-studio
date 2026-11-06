@@ -49,6 +49,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | [Vintage EQ](fx.vintage_eq.md) | `fx.vintage_eq` | EQ | 11 | 8 | Pultec-style passive EQ: fat broad low boost with the dip-boost trick, silky high boost, tube warmth. |
 | [Exciter](fx.exciter.md) | `fx.exciter` | Enhancer | 9 | 9 | Aural exciter: generates new upper harmonics of the highs (tube, tape or transistor character) and psychoacoustic bass harmonics of the sub, mixed in under the dry signal. |
 | [Filter](fx.filter.md) | `fx.filter` | Filter | 17 | 9 | Resonant multimode filter with drive, synced LFO and envelope follower: DJ sweeps, auto-wah and wobble. |
+| [Beat Repeat](fx.beat_repeat.md) | `fx.beat_repeat` | Glitch | 13 | 9 | Tempo-synced beat repeat: grabs a slice on the beat grid and stutters it, with chance, gate length, falling pitch, fading level and a band-pass on the repeats. Rolls, glitches and tape-stop stutters. |
 | [Bitcrush](fx.bitcrush.md) | `fx.bitcrush` | Lo-fi | 3 | 10 | Reduces bit depth and sample rate for gritty 8-bit and early-sampler textures. |
 | [Lo-Fi](fx.lofi.md) | `fx.lofi` | Lo-fi | 13 | 9 | Vinyl crackle, hiss and hum, radio band-limit, wow and flutter, warm saturation: instant old-record and dusty-sampler character. |
 | [Mastering Limiter](fx.master_limiter.md) | `fx.master_limiter` | Mastering | 9 | 6 | Final-stage mastering limiter: true-peak (4x oversampled) ceiling in dBTP, lookahead, two-stage programme release, stereo link and output trim for loudness targets. |

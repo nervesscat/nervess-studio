@@ -1,7 +1,8 @@
 //! What the chip instruments (`synth.chip`, `synth.gameboy`) share, the way a sound driver does
 //! it: a fixed-size held-note stack for mono/legato last-note priority, portamento in the chip's
 //! own period-register domain, and the tracker arpeggio sequencer (shape or held notes, octave
-//! range, direction, a rate in Hz or in 60 Hz frames). Nothing here allocates.
+//! range, direction, a rate in Hz or in 60 Hz frames) and the duty macro that steps a pulse
+//! channel's duty every few frames. Nothing here allocates.
 
 use studio_device::{ParamInfo, Unit};
 
@@ -38,6 +39,81 @@ pub(crate) const P_ARP_RETRIG: ParamInfo =
 
 /// The frame rate a console sound driver ticks at (NTSC vblank).
 pub(crate) const FRAME_HZ: f32 = 60.0;
+
+/// Duty sequences over the four pulse duties (12.5, 25, 50, 75%): duty indices stepped every
+/// `duty_frames` frames from the note's start. One-shot sequences hold their last step; looping
+/// ones repeat.
+const DUTY_SEQ_NAMES: &[&str] = &[
+    "Off",
+    "Pluck 12.5-25-50",
+    "Pluck 25-50",
+    "Swell 50-25-12.5",
+    "Wobble 25/50",
+    "Shimmer 12.5/25",
+    "Cycle 12.5-25-50-25",
+];
+const DUTY_SEQS: [(&[usize], bool); 7] = [
+    (&[], false),
+    (&[0, 1, 2], false),
+    (&[1, 2], false),
+    (&[2, 1, 0], false),
+    (&[1, 2], true),
+    (&[0, 1], true),
+    (&[0, 1, 2, 1], true),
+];
+pub(crate) const P_DUTY_SEQ: ParamInfo =
+    ParamInfo::choice("duty_seq", "Duty Sequence", DUTY_SEQ_NAMES, 0).group("Pulse");
+pub(crate) const P_DUTY_FRAMES: ParamInfo = ParamInfo::new(
+    "duty_frames",
+    "Duty Frames/Step",
+    1.0,
+    8.0,
+    2.0,
+    Unit::Generic,
+)
+.group("Pulse");
+
+/// The duty macro's settings, shared by every voice of an instrument.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DutySeq {
+    seq: usize,
+    frames: f32,
+}
+
+impl Default for DutySeq {
+    fn default() -> Self {
+        Self {
+            seq: 0,
+            frames: 2.0,
+        }
+    }
+}
+
+impl DutySeq {
+    /// Handles `duty_seq` and `duty_frames`; returns false for any other id.
+    pub(crate) fn set_param(&mut self, id: &str, value: f32) -> bool {
+        match id {
+            "duty_seq" => self.seq = (value.round().max(0.0) as usize).min(DUTY_SEQS.len() - 1),
+            "duty_frames" => self.frames = value.round().clamp(1.0, 8.0),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The duty index a voice plays `t` seconds after its note started; `base` when off.
+    pub(crate) fn duty_at(&self, base: usize, t: f32) -> usize {
+        let (steps, looped) = DUTY_SEQS[self.seq];
+        if steps.is_empty() {
+            return base;
+        }
+        let k = (t * FRAME_HZ / self.frames) as usize;
+        steps[if looped {
+            k % steps.len()
+        } else {
+            k.min(steps.len() - 1)
+        }]
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VoiceMode {

@@ -24,6 +24,7 @@ pub mod hall;
 pub mod limiter;
 pub mod lofi;
 pub mod multiband;
+pub mod opto;
 pub mod phaser;
 pub mod plate;
 pub mod rotary;
@@ -51,6 +52,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(compressor::Compressor::new(sr))
     }),
     (&ducker::INFO, |sr| Box::new(ducker::Ducker::new(sr))),
+    (&opto::INFO, |sr| Box::new(opto::Opto::new(sr))),
     (&gate::INFO, |sr| Box::new(gate::Gate::new(sr))),
     (&eq::INFO, |sr| Box::new(eq::Eq::new(sr))),
     (&vintage_eq::INFO, |sr| {

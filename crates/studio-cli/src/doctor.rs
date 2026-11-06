@@ -47,8 +47,15 @@ fn audio() -> Value {
     let outputs = studio_engine::output::output_device_names();
     match studio_engine::AudioEngine::start() {
         Ok(e) => {
+            // Let it run a moment (silent: no project plays) so the device reports its latency
+            // and any dropouts show.
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let m = e.monitor();
+            let t = m.transport();
             json!({ "ok": true, "device": e.info().device, "sample_rate": e.info().sample_rate,
-            "channels": e.info().channels, "outputs": outputs })
+            "channels": e.info().channels, "outputs": outputs,
+            "output_latency_ms": m.output_latency_ms(e.info().sample_rate),
+            "dsp_load": t.cpu_load, "xruns": t.xruns })
         }
         Err(e) => json!({ "ok": false, "error": e.to_string(), "outputs": outputs }),
     }
@@ -85,6 +92,7 @@ pub fn report(data: &Path, check_audio: bool) -> Value {
 
     let audio = if check_audio {
         let a = audio();
+        found.extend(audio_problems(&a).into_iter().map(|m| ("audio-output", m)));
         if a["ok"] != true {
             found.push((
                 "audio-output",
@@ -195,8 +203,16 @@ pub fn markdown(r: &Value) -> String {
     let audio = if a["checked"] == false {
         "not checked".to_string()
     } else if a["ok"] == true {
+        let latency = a["output_latency_ms"]
+            .as_f64()
+            .map(|ms| format!(", {ms:.1} ms output latency"))
+            .unwrap_or_default();
+        let xruns = match a["xruns"].as_u64() {
+            Some(n) if n > 0 => format!(", {n} dropouts while idle"),
+            _ => String::new(),
+        };
         format!(
-            "{} at {} Hz",
+            "{} at {} Hz{latency}{xruns}",
             a["device"].as_str().unwrap_or("?"),
             a["sample_rate"]
         )
@@ -325,5 +341,42 @@ mod tests {
         );
         assert!(markdown(&r).contains("(see docs/manual/troubleshooting.md#doctor-action-logging)"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// What a short run of the output says needs attention: dropouts while idle, a long latency.
+fn audio_problems(a: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if a["xruns"].as_u64().is_some_and(|n| n > 0) {
+        out.push(format!(
+            "the audio output dropped out {} times in half a second of silence: try a larger \
+             buffer (--buffer-size) or check that the audio thread runs realtime",
+            a["xruns"]
+        ));
+    }
+    if a["output_latency_ms"].as_f64().is_some_and(|ms| ms > 50.0) {
+        out.push(format!(
+            "the output latency is {:.0} ms, too much to play live: a smaller buffer, or \
+             PipeWire's JACK (`[audio] host = \"jack\"`), plays sooner",
+            a["output_latency_ms"].as_f64().unwrap_or(0.0)
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+
+    #[test]
+    fn idle_dropouts_and_long_latency_are_problems() {
+        assert!(
+            audio_problems(&json!({ "ok": true, "xruns": 0, "output_latency_ms": 10.0 }))
+                .is_empty()
+        );
+        assert!(audio_problems(&json!({ "ok": false })).is_empty());
+        let p = audio_problems(&json!({ "ok": true, "xruns": 3, "output_latency_ms": 85.0 }));
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert!(p[0].contains("3 times") && p[1].contains("85 ms"), "{p:?}");
     }
 }

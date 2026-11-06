@@ -11,6 +11,7 @@ pub mod consolidate;
 pub mod controllers;
 pub mod describe;
 pub mod devices;
+pub mod drums;
 pub mod edit_ops;
 pub mod fades;
 pub mod files;
@@ -111,6 +112,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(versions::tools());
     v.extend(interchange::tools());
     v.extend(samples::tools());
+    v.extend(drums::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(audio::tools());

@@ -538,6 +538,9 @@ struct RunArgs {
 #[derive(Args)]
 struct MidiArgs {
     midi: PathBuf,
+    /// Only show what the file holds (tracks, notes, ranges, tempo, length); write nothing.
+    #[arg(long, conflicts_with_all = ["out", "into", "force"])]
+    info: bool,
     /// The project to write (default: next to the MIDI file, `<name>.nervess`).
     #[arg(short, long)]
     out: Option<PathBuf>,
@@ -1583,7 +1586,7 @@ fn cmd_midi(a: MidiArgs) -> Result<i32> {
         (None, Some(b)) => b.clone(),
         (None, None) => a.midi.with_extension(studio_files::project::EXTENSION),
     };
-    if base.as_ref() != Some(&out) && out.exists() && !a.force {
+    if !a.info && base.as_ref() != Some(&out) && out.exists() && !a.force {
         bail!("{} exists (--force to replace it)", out.display());
     }
     let opts = studio_files::midi::ImportOptions {
@@ -1601,6 +1604,46 @@ fn cmd_midi(a: MidiArgs) -> Result<i32> {
         }
     }
     let import = studio_files::midi::import_file(&project, &a.midi, &opts)?;
+    if a.info {
+        // The import applied to a scratch copy: what each part would become.
+        let mut scratch = project.clone();
+        for c in &import.commands {
+            studio_core::apply(&mut scratch, c).map_err(|e| anyhow::anyhow!("{e}"))?;
+        }
+        let parts: Vec<serde_json::Value> = scratch
+            .tracks
+            .iter()
+            .filter(|t| !project.tracks.iter().any(|x| x.id == t.id))
+            .map(|t| {
+                let notes: Vec<&studio_core::Note> = scratch
+                    .clips
+                    .iter()
+                    .filter(|c| c.track == t.id)
+                    .flat_map(|c| match &c.content {
+                        studio_core::ClipContent::Midi { notes } => notes.iter().collect(),
+                        _ => Vec::new(),
+                    })
+                    .collect();
+                let lo = notes.iter().map(|n| n.pitch).min();
+                let hi = notes.iter().map(|n| n.pitch).max();
+                json!({
+                    "name": t.name,
+                    "instrument": t.instrument.as_ref().map(|d| d.kind.clone()),
+                    "notes": notes.len(),
+                    "lowest": lo,
+                    "highest": hi,
+                })
+            })
+            .collect();
+        print_json(&json!({
+            "file": a.midi,
+            "tracks": parts,
+            "notes": import.notes,
+            "tempo_bpm": import.tempo_bpm,
+            "length_beats": import.length_beats,
+        }));
+        return Ok(0);
+    }
     let mut session = Session::new(project);
     let mut commands = Vec::new();
     if base.is_none() {

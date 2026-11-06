@@ -2617,3 +2617,76 @@ fn project_info_sets_given_fields_and_undoes() {
     let v = serde_json::to_value(s.project()).unwrap();
     assert!(v.get("info").is_none());
 }
+
+/// Duplicating a group copies the tracks inside it, nested groups too, into the copy and after
+/// the group's last track; it used to make an empty group wedged between the original group
+/// and its first track. One undo takes it all back.
+#[test]
+fn duplicating_a_group_copies_the_tracks_inside_it() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let after = add_synth_track(&mut s);
+    let inner = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![b],
+                name: Some("Inner".into()),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let outer = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![a, inner],
+                name: Some("Outer".into()),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let before = s.project().clone();
+    let order = |p: &Project| p.tracks.iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(order(&before), vec![outer, a, inner, b, after]);
+
+    let out = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: outer,
+                name: None,
+            },
+        )
+        .unwrap();
+    let p = s.project();
+    assert_eq!(p.tracks.len(), 9);
+    let copies = &p.tracks[5..8];
+    let outer2 = &p.tracks[4];
+    assert_eq!(outer2.id, out.created[0]);
+    assert_eq!(
+        (outer2.name.as_str(), outer2.kind),
+        ("Outer 2", TrackKind::Group)
+    );
+    assert_eq!(
+        p.tracks[8].id, after,
+        "the copies come before the next track"
+    );
+    // Each copy is in the copy of its own group.
+    assert_eq!(copies[0].group, Some(outer2.id));
+    assert_eq!(
+        (copies[1].kind, copies[1].group),
+        (TrackKind::Group, Some(outer2.id))
+    );
+    assert_eq!(copies[2].group, Some(copies[1].id));
+    // The originals are untouched.
+    assert_eq!(&p.tracks[..4], &before.tracks[..4]);
+
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}

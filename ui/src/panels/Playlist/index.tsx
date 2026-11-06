@@ -615,6 +615,7 @@ export function Playlist() {
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
         remove: (ids: Id[]) => removeClips(ids),
+        nextId: project?.next_id,
         audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
       };
       const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
@@ -1136,10 +1137,7 @@ export function Playlist() {
           {hoverBeat !== null ? formatPositionIn(meterRuns(sig, meters), hoverBeat) : ""}
         </span>
         <span className="tabbar-fill" />
-        <span className="pl-hint">
-          {selectedClips.length > 0 ? `${selectedClips.length} selected · ` : ""}
-          dbl-click lane: new clip · ctrl-drag: copy · right-click: delete · shift+right-click: menu
-        </span>
+        {selectedClips.length > 0 && <span className="pl-hint">{selectedClips.length} selected</span>}
       </div>
       <div className="pl-body" ref={bodyRef} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <div className="pl-headers" style={{ width: HEADER_W }}>
@@ -1236,7 +1234,11 @@ export function Playlist() {
             width={size.w}
             run={run}
           />
-          <div className="pl-lanes" ref={wrapRef}>
+          <div
+            className="pl-lanes"
+            ref={wrapRef}
+            data-hint="Double-click a lane: new clip · Drag: move · Ctrl-drag: copy · Right-click: delete · Shift+right-click: menu"
+          >
             <canvas
               ref={lanesRef}
               style={{ width: size.w, height: size.h }}

@@ -267,6 +267,8 @@ export const api = {
     status: () => fetch("/api/io").then((r) => json<IoStatus>(r)),
     /** The MIDI outputs an external instrument can play, and those in use. */
     midiOutputs: () => fetch("/api/io/midi/outputs").then((r) => json<MidiOutputs>(r)),
+    /** Sends MIDI clock to an output port, or stops (`null`). */
+    setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     disconnectMidi: (id: string) => post("/api/io/midi/disconnect", { id }).then((r) => json<IoStatus>(r)),
     rescanMidi: () => post("/api/io/midi/rescan").then((r) => json<IoStatus>(r)),

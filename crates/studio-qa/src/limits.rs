@@ -45,6 +45,10 @@ pub const CLICK_SETUP: &[(&str, &[(&str, f32)])] = &[
     ("synth.organ", &[("click", 0.0)]),
     ("synth.sh101", OPEN_STILL_FILTER),
     ("synth.monopoly", OPEN_STILL_FILTER),
+    // The Pro-One's Multiple trigger and the Odyssey's duophonic retrigger do the same: with
+    // the filter envelope at zero their steal reads 1.4 and 1.7 dB (13.7 and 7.3 with it).
+    ("synth.proone", OPEN_STILL_FILTER),
+    ("synth.odyssey", &[("f_env", 0.0), ("cutoff", 8_000.0)]),
 ];
 
 /// Parameters set before the envelope timing measurements, so a slow level swing that is not
@@ -57,6 +61,8 @@ pub const ENVELOPE_SETUP: &[(&str, &[(&str, f32)])] = &[
         &[("v2_detune", 0.0), ("v3_detune", 0.0), ("v4_detune", 0.0)],
     ),
     ("synth.poly", &[("chorus", 0.0)]),
+    // The Taurus's second VCO beats against the first (`beat`).
+    ("synth.taurus", &[("beat", 0.0)]),
 ];
 
 /// Instruments not measured for clicks at all: drum voices are all transient.
@@ -148,12 +154,8 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.alphajuno", "aliasing"),
     ("synth.polysix", "aliasing"),
     // Instrument envelopes click on note off, note on or voice steal.
-    ("synth.proone", "steal click"),
-    ("synth.odyssey", "steal click"),
-    ("synth.odyssey", "steal click"),
     // Amp attack slower than its knob says.
     ("synth.polysix", "attack time"),
-    ("synth.taurus", "attack time"),
     // Ring modulator drive.
     // Plate size jumps its delay lines.
     // Reverb tails shorter than their Decay knob.

@@ -157,4 +157,30 @@ describe("live input in the store", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("a quick second record press stops what the first one started", async () => {
+    let release: () => void = () => {};
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/io/record") {
+        // The start answers late, after the second press.
+        await new Promise<void>((r) => (release = r));
+        return Response.json(status({ state: "count_in" }));
+      }
+      if (url === "/api/io/record/stop") return Response.json({ status: status(), created: [] });
+      return new Response("?", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      useStudio.getState().setIo(status());
+      const first = useStudio.getState().toggleRecord();
+      const second = useStudio.getState().toggleRecord();
+      await new Promise((r) => setTimeout(r, 0));
+      release();
+      await Promise.all([first, second]);
+      expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/io/record", "/api/io/record/stop"]);
+      expect(useStudio.getState().io?.state).toBe("idle");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

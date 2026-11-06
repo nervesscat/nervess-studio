@@ -157,8 +157,6 @@ pub const OPEN: &[(&str, &str)] = &[
     // Ring modulator drive.
     // Plate size jumps its delay lines.
     // Reverb tails shorter than their Decay knob.
-    ("fx.spring", "rt60"),
-    ("fx.shimmer", "rt60"),
 ];
 
 pub fn exempt<'a>(list: &'a [(&str, &str)], kind: &str) -> Option<&'a str> {

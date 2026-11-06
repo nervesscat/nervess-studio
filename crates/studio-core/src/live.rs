@@ -507,7 +507,11 @@ mod tests {
         s.execute(
             &me,
             Source::Ui,
-            Command::DuplicateClip { clip, start: None },
+            Command::DuplicateClip {
+                clip,
+                start: None,
+                track: None,
+            },
         )
         .unwrap();
         s.execute(

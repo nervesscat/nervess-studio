@@ -2,6 +2,7 @@
 
 pub use crate::audio_clip::AudioClipProps;
 pub use crate::comp::CompSegment;
+pub use crate::controllers::{ControlPoint, Controller, ControllerLane};
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
@@ -393,6 +394,9 @@ pub struct Clip {
     /// edit to one is an edit to all (see [`crate::links`]). `None`: the clip is unique.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Id>,
+    /// A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<ControllerLane>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

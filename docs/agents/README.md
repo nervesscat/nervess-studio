@@ -95,6 +95,7 @@ Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_ch
 | Mixer | `get_mix`, `mix` |
 | Listening | `render_and_analyze`, `analyze_mix`, `spectrum` |
 | Taste | `read_actions`, `query_actions`, `list_sessions`, `taste_profile`, `taste_for_device`, `recent_feedback`, `log_feedback` |
+| Inbox | `inbox`, `inbox_done` |
 
 There is no dedicated tempo tool: set the tempo with
 `execute {"commands": [{"type": "set_tempo", "bpm": 92}]}`. The same goes for the time signature,
@@ -104,6 +105,15 @@ the `execute` description lists with their fields.
 `undo` and `redo` act on the session's single history, the human's edits included: `undo` takes
 back the last change *whoever* made it. Check `read_actions` (or the `revision` your last edit
 returned) before undoing if the human may have edited since.
+
+## The agent inbox
+
+The human can post requests to agents from the UI's *Agent inbox* panel ("make the bass darker",
+"add a breakdown at bar 33"), optionally about one track. `inbox` lists the open ones
+(`include_handled` for the rest); do what one asks, then `inbox_done {id, reply}` with a short
+reply, which the UI shows next to the request. Requests and replies are taste events in the
+action log (`agent_request`, `agent_request_handled`), so the inbox survives restarts; while logging is paused
+nothing can be posted or marked handled.
 
 ## Naming things
 

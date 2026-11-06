@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  dbToFader, faderToDb, parseDb, formatDb, formatPan, formatValue, fromNorm, isLogParam, meterNorm, snapStep, toNorm,
+  dbToFader, faderToDb, parseDb, parsePan, parseValue, formatDb, formatPan, formatValue, fromNorm, isLogParam, meterNorm, snapStep, toNorm,
 } from "./scale";
 
 const cutoff = { min: 20, max: 20000, default: 1000, unit: "hz" as const };
@@ -91,5 +91,23 @@ describe("typed dB", () => {
     expect(parseDb(" +3 dB")).toBe(3);
     expect(parseDb("-inf")).toBe(-144);
     expect(parseDb("loud")).toBeNull();
+  });
+});
+
+describe("typed values", () => {
+  it("reads values in each unit and clamps them", () => {
+    expect(parseValue("2.4k", cutoff)).toBe(2400);
+    expect(parseValue("440 Hz", cutoff)).toBe(440);
+    expect(parseValue("5", cutoff)).toBe(20);
+    expect(parseValue("50%", linear)).toBe(0.5);
+    expect(parseValue("0.25", linear)).toBe(0.25);
+    expect(parseValue("tri", choice)).toBe(2);
+    expect(parseValue("1", choice)).toBe(1);
+    expect(parseValue("1.5 s", { min: 1, max: 5000, default: 10, unit: "ms" })).toBe(1500);
+    expect(parseValue("-6", { min: -60, max: 6, default: 0, unit: "db" })).toBe(-6);
+    expect(parseValue("loud", linear)).toBeNull();
+    expect(parsePan("L 32")).toBe(-0.32);
+    expect(parsePan("r100")).toBe(1);
+    expect(parsePan("C")).toBe(0);
   });
 });

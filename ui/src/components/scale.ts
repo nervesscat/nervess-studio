@@ -96,6 +96,37 @@ export function parseDb(text: string): number | null {
   return Number.isFinite(v) ? Math.max(SILENT_DB, v) : null;
 }
 
+/**
+ * Typed text → a value in the param's unit, clamped to its range: "2.4k" / "2400 Hz" for Hz,
+ * "50%" for normal, "250ms" or "1.5 s", a choice by its label or number, "on"/"off".
+ * Null when unreadable.
+ */
+export function parseValue(text: string, p: ScaleParam): number | null {
+  const t = text.trim().toLowerCase();
+  if (!t) return null;
+  const fit = (v: number) => (Number.isFinite(v) ? clamp(isStepped(p) ? Math.round(v) : v, p.min, p.max) : null);
+  if (p.unit === "choice") {
+    const i = (p.choices ?? []).findIndex((c) => c.toLowerCase() === t);
+    if (i >= 0) return fit(i);
+    const j = (p.choices ?? []).findIndex((c) => c.toLowerCase().startsWith(t));
+    if (j >= 0) return fit(j);
+  }
+  if (p.unit === "toggle") {
+    if (["on", "yes", "true"].includes(t)) return p.max;
+    if (["off", "no", "false"].includes(t)) return p.min;
+  }
+  if (p.unit === "db") return parseDb(t) === null ? null : fit(parseDb(t)!);
+  const m = /^([+-]?\d*\.?\d+(?:e[+-]?\d+)?)\s*([a-z%:]*)/.exec(t);
+  if (!m) return null;
+  let v = parseFloat(m[1]);
+  const suffix = m[2];
+  if (p.unit === "hz" && (suffix.startsWith("k") || suffix === "khz")) v *= 1000;
+  if (p.unit === "normal" && (suffix === "%" || (!suffix && Math.abs(v) > 1))) v /= 100;
+  if (p.unit === "ms" && suffix === "s") v *= 1000;
+  if (p.unit === "seconds" && suffix === "ms") v /= 1000;
+  return fit(v);
+}
+
 export const dbToGain = (db: number): number => (Number.isFinite(db) ? Math.pow(10, db / 20) : 0);
 export const gainToDb = (gain: number): number => (gain > 0 ? 20 * Math.log10(gain) : -Infinity);
 
@@ -146,6 +177,16 @@ export function faderToDb(pos: number): number {
     }
   }
   return FADER_MAX_DB;
+}
+
+/** Typed pan → -1..1: "C", "L 32", "R100", or -100..100. Null when unreadable. */
+export function parsePan(text: string): number | null {
+  const t = text.trim().toLowerCase();
+  if (t === "c" || t === "center" || t === "centre") return 0;
+  const m = /^([lr])?\s*([+-]?\d*\.?\d+)$/.exec(t);
+  if (!m) return null;
+  const v = parseFloat(m[2]) * (m[1] === "l" ? -1 : 1);
+  return Number.isFinite(v) ? clamp(v / 100, -1, 1) : null;
 }
 
 /** Pan -1..1 → "C", "L 32", "R 100". */

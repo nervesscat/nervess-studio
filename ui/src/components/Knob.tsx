@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Unit } from "../api/types";
-import { formatValue, fromNorm, isStepped, toNorm, type ScaleParam } from "./scale";
+import { formatValue, fromNorm, isStepped, parseValue, toNorm, type ScaleParam } from "./scale";
 import { useDragValue } from "./useDragValue";
 import "./widgets.css";
 
@@ -16,8 +16,10 @@ export interface KnobProps {
   size?: number;
   /** Arc from the centre value instead of from the minimum (default: when min < 0 < max). */
   bipolar?: boolean;
-  /** Overrides the unit's readout. */
+  /** Overrides the unit's readout… */
   format?: (value: number) => string;
+  /** …and how typed text reads back. */
+  parse?: (text: string) => number | null;
   disabled?: boolean;
   title?: string;
   onChange?: (value: number) => void;
@@ -41,7 +43,10 @@ function arc(c: number, r: number, from: number, to: number): string {
   return `M${x0} ${y0}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${x1} ${y1}`;
 }
 
-/** A rotary control: drag vertically (Shift fine), wheel, arrows, double-click to default. */
+/**
+ * A rotary control: drag vertically (Shift fine), wheel, arrows, double-click to default;
+ * Ctrl-click (or Enter while focused) to type a value.
+ */
 export function Knob(props: KnobProps) {
   const { min, max, unit, choices, label, size = 34, disabled } = props;
   const p: ScaleParam = { min, max, default: props.default, unit, choices };
@@ -58,6 +63,7 @@ export function Knob(props: KnobProps) {
     disabled,
   });
   const [hover, setHover] = useState(false);
+  const [typing, setTyping] = useState<string | null>(null);
 
   const bipolar = props.bipolar ?? (min < 0 && max > 0);
   const n = toNorm(shown, p);
@@ -86,13 +92,47 @@ export function Knob(props: KnobProps) {
         aria-valuenow={shown}
         aria-valuetext={text}
         {...bind}
+        onPointerDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && !disabled) {
+            e.preventDefault();
+            setTyping(text);
+            return;
+          }
+          bind.onPointerDown(e);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !disabled) {
+            e.preventDefault();
+            setTyping(text);
+            return;
+          }
+          bind.onKeyDown(e);
+        }}
       >
         <circle className="w-knob-face" cx={c} cy={c} r={r - 2} />
         <path className="w-knob-track" d={arc(c, r, START, START + SWEEP)} />
         <path className="w-knob-value" d={arc(c, r, START + zero * SWEEP, angle)} />
         <line className="w-knob-hand" x1={c} y1={c} x2={hx} y2={hy} />
       </svg>
-      {label !== undefined && (
+      {typing !== null ? (
+        <input
+          className="w-knob-input"
+          autoFocus
+          value={typing}
+          onChange={(e) => setTyping(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => setTyping(null)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Escape") setTyping(null);
+            if (e.key === "Enter") {
+              const v = props.parse ? props.parse(typing) : parseValue(typing, p);
+              if (v !== null && Number.isFinite(v)) props.onCommit(Math.min(max, Math.max(min, v)));
+              setTyping(null);
+            }
+          }}
+        />
+      ) : label !== undefined && (
         <div className={`w-knob-label${active || hover ? " is-value" : ""}`}>
           {active || hover ? text : label}
         </div>

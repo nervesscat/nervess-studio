@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { Analysis, ChainPreset, FavKey, ListedUserPreset, Template } from "../../api/types";
 import { Segmented } from "../../components";
+import { useVirtualRows } from "../../components/useVirtualRows";
 import { presetParams } from "../../lib/devices";
 import { beatsPerBar } from "../../lib/time";
 import { useStudio } from "../../store";
@@ -30,6 +31,8 @@ const TABS: PresetTab[] = ["devices", "chains", "templates"];
 const TAB_LABELS = ["Devices", "Chains", "Templates"];
 
 /** Bars an audition renders, and the note it plays on the track. */
+/** A preset row's height (presets.css `.ps-row`), for the virtual list. */
+const ROW_H = 20;
 const AUDITION_BARS = 2;
 const AUDITION_PITCH = 60;
 const AUDITION_NOTE_MS = 600;
@@ -407,6 +410,20 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   ));
 
   const rows = tab === "devices" ? deviceRows : tab === "chains" ? chainRows : templateRows;
+  // The device list runs to thousands of rows (every factory preset): only a window of them is
+  // in the page. Chains and templates are short (and grouped), so they render whole.
+  const list = useRef<HTMLDivElement>(null);
+  const win = useVirtualRows(list, tab === "devices" ? rows.length : 0, ROW_H);
+  const shownRows =
+    tab === "devices" ? (
+      <>
+        {win.before > 0 && <div className="ps-spacer-row" style={{ height: win.before }} aria-hidden />}
+        {rows.slice(win.start, win.end)}
+        {win.after > 0 && <div className="ps-spacer-row" style={{ height: win.after }} aria-hidden />}
+      </>
+    ) : (
+      rows
+    );
 
   return (
     <div className="panel ps">
@@ -453,8 +470,8 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
 
       {offline && <div className="ps-offline">{offline}</div>}
 
-      <div className="ps-list" role="listbox" aria-label={TAB_LABELS[TABS.indexOf(tab)]}>
-        {rows.length ? rows : <div className="muted">Nothing matches.</div>}
+      <div className="ps-list" role="listbox" aria-label={TAB_LABELS[TABS.indexOf(tab)]} ref={list}>
+        {rows.length ? shownRows : <div className="muted">Nothing matches.</div>}
       </div>
 
       {audition && (

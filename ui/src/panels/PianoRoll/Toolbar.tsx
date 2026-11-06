@@ -1,7 +1,7 @@
 import type { Note } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
-import { CHORDS, FUNCTIONS, type NoteFunction } from "./tools";
+import { CHORD_NAMES, FUNCTIONS, type NoteFunction } from "./tools";
 
 export type Tool = "draw" | "select";
 
@@ -17,6 +17,11 @@ export interface ToolbarProps {
   setRoot: (r: number) => void;
   scale: string;
   setScale: (s: string) => void;
+  /** Drawing, dragging and arrow keys stay on the scale. */
+  lock: boolean;
+  setLock: (on: boolean) => void;
+  /** The selection's chord name(s), when it spells any. */
+  chordName: string | null;
   clipLength: number;
   bar: number;
   onLength: (beats: number) => void;
@@ -59,7 +64,7 @@ function SubBar(p: ToolbarProps) {
     <div className="pr-toolbar pr-subbar">
       <label className="pr-field" title="What the draw tool stamps">
         Chord
-        <Select value={p.chord} options={Object.keys(CHORDS).map((c) => ({ value: c, label: c }))} onChange={p.setChord} />
+        <Select value={p.chord} options={CHORD_NAMES.map((c) => ({ value: c, label: c }))} onChange={p.setChord} />
       </label>
       <select
         className="w-select"
@@ -78,6 +83,9 @@ function SubBar(p: ToolbarProps) {
       <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show the track's other clips behind" />
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
       <span className="pr-sep" />
+      <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
+        {p.chordName ?? ""}
+      </span>
       <div className={`pr-inspector${off ? " is-off" : ""}`} title={off ? "Select notes to edit them here" : "Selected notes"}>
         <label className="pr-field">
           Pitch
@@ -136,6 +144,14 @@ function MainBar(p: ToolbarProps) {
         <Select value={p.root} options={NOTE_NAMES.map((n, i) => ({ value: i, label: n }))} onChange={p.setRoot} width={46} />
         <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} />
       </label>
+      <Toggle
+        on={p.lock && p.scale !== "Chromatic"}
+        onChange={p.setLock}
+        label="Lock"
+        wide
+        disabled={p.scale === "Chromatic"}
+        title="Keep drawn and moved notes on the scale; arrow keys move by scale steps"
+      />
       <label className="pr-field" title="Clip length (drag the orange marker on the ruler too)">
         Length
         <NumberDrag value={p.clipLength} min={0.25} max={4096} step={0.25} pixelsPerStep={2} format={fmtBeats(p.bar)} width={64} onCommit={p.onLength} />

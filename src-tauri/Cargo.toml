@@ -1,0 +1,39 @@
+[package]
+name = "nervess-studio-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+description = "nervess studio: the desktop app (Tauri shell around the studio server)"
+default-run = "nervess-studio-desktop"
+
+# Not a member of the root workspace, so ordinary `cargo build` / `cargo test` stay light and
+# need no WebKit/GTK. Build it from here: `cargo tauri build` (see docs/BUILDING.md).
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+studio-server = { path = "../crates/studio-server" }
+studio-files = { path = "../crates/studio-files" }
+studio-core = { path = "../crates/studio-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde_json = "1"
+anyhow = "1"
+axum = "0.8"
+tokio = { version = "1", features = ["sync", "signal"] }
+tower = { version = "0.5", features = ["util"] }
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

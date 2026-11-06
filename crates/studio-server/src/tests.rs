@@ -3,7 +3,7 @@
 
 use crate::routes;
 use crate::state::{AppState, Studio};
-use crate::transport::Transport;
+use crate::transport::{Audio, AudioMode};
 use axum::body::{to_bytes, Body};
 use axum::http::{header, Request, StatusCode};
 use axum::Router;
@@ -18,7 +18,11 @@ fn studio(tag: &str) -> (Router, PathBuf) {
     let _ = std::fs::remove_dir_all(&dir);
     let log = ActionLog::open(dir.join("actions.jsonl")).unwrap();
     let session = Session::new(Project::default()).with_sink(Box::new(log));
-    let state = AppState::new(Studio::new(session, dir.clone()), Transport::new(), None);
+    let state = AppState::new(
+        Studio::new(session, dir.clone()),
+        Audio::open(AudioMode::Silent),
+        None,
+    );
     (routes::app(state), dir)
 }
 
@@ -308,4 +312,88 @@ async fn sample_peaks() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn a_render_is_logged() {
+    let (app, dir) = studio("render-event");
+    let (s, _) = call(&app, "POST", "/api/render", Some(json!({ "seconds": 0.2 }))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(logged_events(&dir), ["render"]);
+}
+
+#[tokio::test]
+async fn mcp_transport_tools_drive_the_studio_transport() {
+    let (app, dir) = studio("mcp-transport");
+    let play = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "play", "arguments": { "from": "2.1" } } });
+    let (s, r) = call(&app, "POST", "/mcp", Some(play)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r["result"]["structuredContent"]["playing"], true, "{r}");
+    let (_, t) = call(&app, "GET", "/api/transport", None).await;
+    assert_eq!(t["playing"], true);
+    assert!(t["position_beats"].as_f64().unwrap() >= 4.0);
+    let stop = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": "stop", "arguments": {} } });
+    call(&app, "POST", "/mcp", Some(stop)).await;
+    let (_, t) = call(&app, "GET", "/api/transport", None).await;
+    assert_eq!(t["playing"], false);
+    assert_eq!(logged_events(&dir), ["play", "stop"]);
+}
+
+#[tokio::test]
+async fn pause_resume_and_forget_the_log() {
+    let (app, dir) = studio("privacy");
+    let (_, v) = call(&app, "GET", "/api/log/privacy", None).await;
+    assert_eq!(v["paused"], false);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/log/privacy",
+        Some(json!({ "paused": true })),
+    )
+    .await;
+    assert_eq!((s, v["paused"].clone()), (StatusCode::OK, json!(true)));
+    let tempo = json!({ "commands": [{ "type": "set_tempo", "bpm": 101.0 }] });
+    call(&app, "POST", "/api/commands", Some(tempo)).await;
+    call(
+        &app,
+        "POST",
+        "/api/log/privacy",
+        Some(json!({ "paused": false })),
+    )
+    .await;
+    assert_eq!(logged_events(&dir), ["logging_paused", "logging_resumed"]);
+    let commands = |dir: &std::path::Path| {
+        studio_log::read_all(&dir.join("actions.jsonl"))
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e.action, studio_core::Action::Command { .. }))
+            .count()
+    };
+    assert_eq!(commands(&dir), 0, "nothing logged while paused");
+
+    let (_, v) = call(
+        &app,
+        "POST",
+        "/api/log/forget",
+        Some(json!({ "since_ms": 0 })),
+    )
+    .await;
+    assert_eq!(
+        (v["preview"].clone(), v["entries"].clone()),
+        (json!(true), json!(2))
+    );
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/log/forget",
+        Some(json!({ "since_ms": 5, "until_ms": 1 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let all = json!({ "since_ms": 0, "confirm": true });
+    let (_, v) = call(&app, "POST", "/api/log/forget", Some(all)).await;
+    assert_eq!(v["forgotten"]["entries"], 2);
+    assert_eq!(logged_events(&dir), ["log_forgotten"]);
 }

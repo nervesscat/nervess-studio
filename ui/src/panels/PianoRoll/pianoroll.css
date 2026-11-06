@@ -18,3 +18,4 @@
 .pr-subbar .w-toggle.is-wide { min-width: 46px; font-weight: 500; }
 .pr-inspector { display: inline-flex; align-items: center; gap: 8px; }
 .pr-inspector.is-off { opacity: .45; }
+.pr-chord { min-width: 48px; font: 600 11px var(--mono); color: var(--accent); white-space: nowrap; }

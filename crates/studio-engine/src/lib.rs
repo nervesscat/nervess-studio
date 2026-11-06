@@ -14,11 +14,11 @@ pub mod renderer;
 pub mod samples;
 pub mod wav;
 
-pub use meters::{MeterFrame, MeterLevels, Meters};
+pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};
 pub use realtime::{BlockInfo, Controller, LiveHook, Monitor, Processor, TransportState};
-pub use renderer::{Garbage, Level, Prepared, Renderer, Syncer, BLOCK};
+pub use renderer::{tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK};
 pub use samples::SampleCache;
 use studio_core::Project;
 use studio_device::DeviceInfo;
@@ -93,7 +93,9 @@ pub fn render_with(
         0.0
     };
     let seconds = seconds.unwrap_or_else(|| {
-        (project.beats_to_seconds(project.length_beats() - from_beats)).max(0.0) + 2.0
+        (project.beats_to_seconds(project.length_beats()) - project.beats_to_seconds(from_beats))
+            .max(0.0)
+            + 2.0
     });
     let seconds = if seconds.is_finite() {
         seconds.clamp(0.0, MAX_RENDER_SECONDS)
@@ -108,14 +110,13 @@ pub fn render_with(
         left: vec![0.0; total],
         right: vec![0.0; total],
     };
-    let beats_per_frame = project.tempo_bpm / 60.0 / sample_rate as f64;
-    let mut pos = 0;
+    let (mut pos, mut beats) = (0, from_beats);
     while pos < total {
-        let n = BLOCK.min(total - pos);
-        let beats = from_beats + pos as f64 * beats_per_frame;
+        let (n, bpf) = tempo_span(project, beats, BLOCK.min(total - pos), sample_rate as f64);
         let (l, rr) = (&mut out.left[pos..pos + n], &mut out.right[pos..pos + n]);
         r.render_block(beats, l, rr);
         pos += n;
+        beats += n as f64 * bpf;
     }
     out
 }
@@ -379,5 +380,69 @@ mod tests {
         );
         assert!(audio.left[72_100..].iter().all(|x| *x == 0.0));
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn tempo_changes_move_notes_in_time() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let c = add(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 12.0,
+                name: None,
+            },
+        )[0];
+        let note = |start| NoteSpec {
+            pitch: 69,
+            start,
+            length: 0.25,
+            velocity: 1.0,
+        };
+        add(
+            &mut s,
+            Command::AddNotes {
+                clip: c,
+                notes: vec![note(8.0)],
+            },
+        );
+        // 120 bpm for 4 beats (2 s), then 60 bpm: beat 8 is at 6 s.
+        add(
+            &mut s,
+            Command::AddTempoChange {
+                beat: 4.0,
+                bpm: 60.0,
+            },
+        );
+        let sr = 1000;
+        let audio = render(s.project(), sr, 0.0, None);
+        // 12 beats = 2 s + 8 s, plus the 2 s tail.
+        assert_eq!(audio.len(), 12 * sr as usize);
+        let onset = audio.left.iter().position(|x| x.abs() > 1e-4).unwrap();
+        assert!((6000..6010).contains(&onset), "onset at frame {onset}");
+        // From beat 6 (4 s), the note is 2 s in.
+        let later = render(s.project(), sr, 6.0, Some(3.0));
+        let onset = later.left.iter().position(|x| x.abs() > 1e-4).unwrap();
+        assert!((2000..2010).contains(&onset), "onset at frame {onset}");
     }
 }

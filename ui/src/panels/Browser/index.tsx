@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceInfoWithPresets } from "../../api/types";
-import { addDevice, presetParams, setDevicePayload, type DevicePayload, type DeviceTarget } from "../../lib/devices";
+import { addDevice, defaultTarget, presetParams, setDevicePayload, type DevicePayload } from "../../lib/devices";
 import { useStudio } from "../../store";
 import { buildRows, parentRow, stepRow, type Row } from "./tree";
 import "./browser.css";
@@ -13,15 +13,6 @@ function browseNote(what: string, detail: Record<string, unknown>, key: string) 
   if (now - (lastBrowse.get(key) ?? -Infinity) < BROWSE_MS) return;
   lastBrowse.set(key, now);
   useStudio.getState().note(what, detail);
-}
-
-/** Where Enter / double-click puts a device; Shift puts an instrument on the selected track. */
-function defaultTarget(role: Row["role"], replace: boolean): DeviceTarget {
-  const { project, selectedTrack } = useStudio.getState();
-  const track = project?.tracks.find((t) => t.id === selectedTrack);
-  if (role === "effect") return track ? { track: track.id } : { master: true };
-  if (track && track.kind === "instrument" && (replace || !track.instrument)) return { track: track.id };
-  return { newTrack: true };
 }
 
 /** The device browser: instruments and effects by category, presets, search, drag to add. */

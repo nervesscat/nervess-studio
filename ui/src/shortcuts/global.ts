@@ -33,6 +33,13 @@ export function globalShortcuts(): Shortcut[] {
     },
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },
+    {
+      keys: ["Ctrl+K", "Ctrl+Shift+P"],
+      label: "Command palette",
+      group: "View",
+      inInputs: true,
+      run: () => st().setDialog(st().dialog === "palette" ? null : "palette"),
+    },
     { keys: ["F1", "?"], label: "Shortcut sheet", group: "View", run: () => st().setUi({ helpOpen: !st().ui.helpOpen }) },
     {
       keys: "Escape",

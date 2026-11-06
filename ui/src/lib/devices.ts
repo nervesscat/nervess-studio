@@ -97,3 +97,12 @@ export async function addDevice(p: DevicePayload, target: DeviceTarget): Promise
   st.select({ selectedDevice: device, ...(trackId !== null ? { selectedTrack: trackId } : {}) });
   return device;
 }
+
+/** Where Enter / double-click puts a device; `replace` puts an instrument on the selected track. */
+export function defaultTarget(role: DeviceInfo["role"], replace = false): DeviceTarget {
+  const { project, selectedTrack } = useStudio.getState();
+  const track = project?.tracks.find((t) => t.id === selectedTrack);
+  if (role === "effect") return track ? { track: track.id } : { master: true };
+  if (track && track.kind === "instrument" && (replace || !track.instrument)) return { track: track.id };
+  return { newTrack: true };
+}

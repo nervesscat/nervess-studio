@@ -10,6 +10,10 @@ describe("time", () => {
     expect(snapStep("1/4", [4, 4])).toBe(0.25);
     expect(snapStep("beat", [6, 8])).toBe(0.5);
     expect(snapStep("none")).toBe(0);
+    expect(snapStep("auto", [4, 4], 100)).toBe(0.125);
+    expect(snapStep("auto", [4, 4], 20)).toBe(1);
+    expect(snapStep("auto", [4, 4], 1)).toBe(16);
+    expect(snapStep("auto", [4, 4])).toBe(1);
   });
   it("snaps without float noise", () => {
     expect(snapTo(1.3, 0.25)).toBe(1.25);

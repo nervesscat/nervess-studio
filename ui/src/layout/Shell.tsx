@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { useStudio, type BottomTab, type UiState } from "../store";
 import { BottomArea } from "./BottomArea";
+import { CommandPalette } from "./CommandPalette";
 import { HelpOverlay } from "./HelpOverlay";
 import { SidePane } from "./SidePane";
 import { Splitter } from "./Splitter";
@@ -100,6 +101,7 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
       </div>
       <StatusBar />
       <HelpOverlay />
+      <CommandPalette />
     </div>
   );
 }

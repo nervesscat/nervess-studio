@@ -14,6 +14,7 @@ use clap_sys::ext::params::{
     CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
 };
 use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
+use clap_sys::ext::tail::{clap_plugin_tail, CLAP_EXT_TAIL};
 use clap_sys::ext::thread_pool::{clap_plugin_thread_pool, CLAP_EXT_THREAD_POOL};
 use clap_sys::id::clap_id;
 use clap_sys::plugin::clap_plugin;
@@ -263,6 +264,13 @@ impl Plugin {
 
     pub fn host(&self) -> &Host {
         &self.host
+    }
+
+    /// How many samples the plugin rings on after silence (`clap.tail`): `None` without the
+    /// extension, `u32::MAX` for ever. Main or audio thread.
+    pub fn tail(&self) -> Option<u32> {
+        let get = self.ext::<clap_plugin_tail>(CLAP_EXT_TAIL)?.get?;
+        Some(unsafe { get(self.raw) })
     }
 
     /// A parameter's current value (`clap.params` get_value). Main thread.

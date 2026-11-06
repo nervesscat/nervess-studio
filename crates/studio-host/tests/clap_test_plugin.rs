@@ -178,6 +178,12 @@ fn gain_scales_and_its_latency_change_restarts_it() {
         fx.process(&mut l, &mut r);
     }
     assert_eq!(fx.latency(), 100);
+    let tails: Vec<Option<usize>> = live::running()
+        .into_iter()
+        .filter(|r| r.kind == "clap:nervess.test.gain")
+        .map(|r| r.tail)
+        .collect();
+    assert_eq!(tails, [Some(100)], "the delay rings on for its length");
     let mut l: Vec<f32> = (0..512).map(|i| if i == 0 { 1.0 } else { 0.0 }).collect();
     let mut r = l.clone();
     fx.process(&mut l, &mut r);

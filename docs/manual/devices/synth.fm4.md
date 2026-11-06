@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (49)
+## Parameters (51)
 
 ### Op 1
 
@@ -88,6 +88,13 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `unison` | Unison | 1 – 4 | 1 |  |
 | `detune` | Detune | 0 – 50 | 12 | cents |
 | `spread` | Spread | 0–100 % | 70 % | % (0..1) |
+
+### Voice
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `voice_mode` | Mode | 0 Poly · 1 Mono · 2 Legato | Poly | choice |
+| `portamento` | Portamento | 0 – 2 | 0 | s |
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |

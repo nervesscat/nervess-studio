@@ -199,6 +199,15 @@ export interface Take {
   id: Id;
   name: string;
   content: ClipContent;
+  /** For a comp take: which take plays where (beats from the clip's start). */
+  comp?: CompSegment[];
+}
+
+/** One part of a comp (`studio_core::CompSegment`). */
+export interface CompSegment {
+  take: Id;
+  start: Beats;
+  end: Beats;
 }
 
 export type RecordMode = "overdub" | "replace";

@@ -4,7 +4,8 @@
 //! Renders every song under `demos/` (or the ones named) from the start, in [`BLOCK`]-frame
 //! blocks as the realtime engine would, and prints its CPU as a share of one core in real time,
 //! with a hash of the output's bits: two builds that print the same hash rendered bit-identical
-//! audio, so a performance change can show it did not change the sound.
+//! audio, so a performance change can show it did not change the sound. A change that is
+//! meant to move the sound a little can `--dump DIR` both builds' output and compare them.
 //!
 //! `--realtime` instead plays each demo through the realtime engine (`realtime::channel`, its
 //! worker pool, meters and analysis) in 256-frame callbacks paced at real time, for `--seconds`
@@ -16,6 +17,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use studio_bench::{renderer_with_threads, SAMPLE_RATE};
 use studio_engine::BLOCK;
+
+/// `--dump DIR`: each render's output is also written there as raw little-endian `f32`,
+/// left and right blocks interleaved, `<project name>.f32`.
+static DUMP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// FNV-1a over the bits of every sample.
 fn hash(h: &mut u64, x: &[f32]) {
@@ -43,6 +48,12 @@ fn render(project: &studio_core::Project, threads: usize, limit: Option<f64>) ->
     let mut peak = 0f32;
     let mut spent = Duration::ZERO;
     let mut pos = 0;
+    let mut dump = DUMP.get().map(|d| {
+        let path = Path::new(d).join(format!("{}.f32", project.name));
+        std::io::BufWriter::new(
+            std::fs::File::create(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())),
+        )
+    });
     while pos < total {
         l.fill(0.0);
         rr.fill(0.0);
@@ -53,6 +64,12 @@ fn render(project: &studio_core::Project, threads: usize, limit: Option<f64>) ->
         peak = l.iter().chain(&rr).fold(peak, |m, x| m.max(x.abs()));
         hash(&mut h, &l);
         hash(&mut h, &rr);
+        if let Some(f) = dump.as_mut() {
+            use std::io::Write;
+            for x in l.iter().chain(&rr) {
+                f.write_all(&x.to_le_bytes()).unwrap();
+            }
+        }
         pos += BLOCK;
     }
     Run {
@@ -145,10 +162,15 @@ fn main() {
             "--threads" => threads = args.next().and_then(|v| v.parse().ok()).unwrap_or(threads),
             "--runs" => runs = args.next().and_then(|v| v.parse().ok()).unwrap_or(runs),
             "--realtime" => realtime = true,
+            "--dump" => {
+                if let Some(d) = args.next() {
+                    let _ = DUMP.set(d);
+                }
+            }
             "--from" => from = args.next().and_then(|v| v.parse().ok()).unwrap_or(from),
             "--seconds" => limit = args.next().and_then(|v| v.parse().ok()),
             "-h" | "--help" => {
-                eprintln!("usage: demos [--realtime [--from S]] [--threads N] [--runs N] [--seconds S] [demo ...]");
+                eprintln!("usage: demos [--realtime [--from S]] [--dump DIR] [--threads N] [--runs N] [--seconds S] [demo ...]");
                 return;
             }
             name => only.push(name.to_string()),

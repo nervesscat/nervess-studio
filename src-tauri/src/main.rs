@@ -50,6 +50,9 @@ fn main() {
             focus(app);
             if let Some(path) = args::project_arg(argv.iter().skip(1).cloned(), Path::new(&cwd)) {
                 api::open_project(app, path);
+            } else if args::wants_new(&argv) {
+                // As File › New Project: the UI asks first if there are unsaved changes.
+                menu::ui_action(app, "New project");
             }
         }))
         .plugin(tauri_plugin_dialog::init())

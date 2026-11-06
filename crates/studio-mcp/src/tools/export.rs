@@ -1,4 +1,4 @@
-//! Export: the mix or stems to WAV or FLAC through `studio-export`, with sample-rate
+//! Export: the mix, stems or marker sections to WAV, FLAC, MP3, Ogg Vorbis or Opus through `studio-export`, with sample-rate
 //! conversion, dither, peak or loudness normalisation under a true-peak ceiling, tags, and a
 //! loudness report against the streaming platforms' targets. Not edits; logged as `render`.
 
@@ -41,7 +41,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "export_mix",
-            description: "Export the mix to a WAV (16/24-bit or 32-bit float) or FLAC (16/24) file: render offline, optionally convert the sample rate, normalise to a peak or to a LUFS target under a true-peak ceiling (with a true-peak limiter), dither, tag (title, artist, album, ISRC, cover...). `path` is absolute or relative to the data directory, a file or a folder; the format's extension is added; default <data>/bounces/<project name>.<ext>. Not an edit. Returns the file (path, format, bit_depth, sample_rate, channels, seconds, bytes, gain_db, limited_db) and its loudness report: integrated_lufs, short_term_max_lufs, momentary_max_lufs, lra, true_peak_db, sample_peak_db, plr_db, short_term_lufs (once a second) and platforms (Spotify, Apple Music, YouTube, Amazon, Tidal, Deezer, SoundCloud, podcast, EBU R128, ATSC: the gain each applies and a verdict).",
+            description: "Export the mix to a WAV (16/24-bit or 32-bit float), FLAC (16/24), MP3, Ogg Vorbis or Opus file, optionally starting from a `preset`: render offline, optionally convert the sample rate, normalise to a peak or to a LUFS target under a true-peak ceiling (with a true-peak limiter), dither, tag (title, artist, album, ISRC, cover...). `path` is absolute or relative to the data directory, a file or a folder; the format's extension is added; default <data>/bounces/<project name>.<ext>. Not an edit. Returns the file (path, format, bit_depth, sample_rate, channels, seconds, bytes, gain_db, limited_db) and its loudness report: integrated_lufs, short_term_max_lufs, momentary_max_lufs, lra, true_peak_db, sample_peak_db, plr_db, short_term_lufs (once a second) and platforms (Spotify, Apple Music, YouTube, Amazon, Tidal, Deezer, SoundCloud, podcast, EBU R128, ATSC: the gain each applies and a verdict).",
             input_schema: || {
                 let mut p = common_schema();
                 p.insert("path".into(), json!({ "type": "string", "description": "File or folder; default <data>/bounces/<project name>.<ext>" }));

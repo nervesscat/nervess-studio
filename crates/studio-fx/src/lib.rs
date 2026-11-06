@@ -37,6 +37,7 @@ pub mod limiter;
 pub mod lofi;
 pub mod master_limiter;
 pub mod ms_eq;
+pub mod multi_chorus;
 pub mod multiband;
 pub mod opto;
 pub mod phaser;
@@ -69,6 +70,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&drive::INFO, |sr| Box::new(drive::Drive::new(sr))),
     (&dimension::INFO, |sr| {
         Box::new(dimension::Dimension::new(sr))
+    }),
+    (&multi_chorus::INFO, |sr| {
+        Box::new(multi_chorus::MultiChorus::new(sr))
     }),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),

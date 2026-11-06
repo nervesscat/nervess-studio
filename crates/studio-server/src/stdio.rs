@@ -81,6 +81,11 @@ impl studio_mcp::Host for Host<'_> {
         *self.path = path;
         *self.saved_revision = revision;
     }
+
+    /// The silent clock's meters: real levels while it plays, though nothing is heard.
+    fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {
+        Ok(crate::transport::live_meters(&self.transport.monitor()))
+    }
 }
 
 #[cfg(test)]

@@ -100,6 +100,36 @@ impl studio_mcp::Host for Host<'_> {
         *self.path = path;
         *self.saved_revision = revision;
     }
+
+    fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {
+        let monitor = self.st.audio.lock().unwrap().monitor();
+        Ok(crate::transport::live_meters(&monitor))
+    }
+
+    fn audition(
+        &mut self,
+        track: studio_core::Id,
+        pitches: &[u8],
+        velocity: f32,
+        seconds: f64,
+    ) -> Result<(), String> {
+        {
+            let mut a = self.st.audio.lock().unwrap();
+            for &p in pitches {
+                a.note_on(track, p, velocity);
+            }
+        }
+        let st = self.st.clone();
+        let release = pitches.to_vec();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs_f64(seconds)).await;
+            let mut a = st.audio.lock().unwrap();
+            for p in release {
+                a.note_off(track, p);
+            }
+        });
+        Ok(())
+    }
 }
 
 /// Applies an MCP transport action to the studio's transport.

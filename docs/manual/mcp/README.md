@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; fade_clips fades many at once, crossfade_clips makes a crossfade at an edit point; set_clip_gain_envelope draws clip gain over time; trim_audio_clip trims to zero crossings and slips; detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; strip_silence removes the silence between phrases; consolidate_clips and bounce_selection print audio to new files. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (202)
+## Tools (204)
 
 ### Project, commands, undo
 
@@ -20,8 +20,6 @@ Sent with `initialize`; what an agent reads first:
 | [`execute`](execute.md) | Apply commands to the project, as one undoable step (all or nothing). |
 | [`undo`](undo.md) | Undo the last change (yours or the human's). |
 | [`redo`](redo.md) | Redo the last undone change. |
-| [`undo_history`](undo_history.md) | The undo history: every step that can be undone or redone (oldest first), each with a label, who made it (the human or an agent) and how many commands it holds, and `position`, how many steps are applied. |
-| [`jump_history`](jump_history.md) | Undoes or redoes until `position` steps of undo_history are applied: 0 undoes everything, a number past the end redoes everything. |
 
 ### Reading the arrangement
 
@@ -221,6 +219,8 @@ Sent with `initialize`; what an agent reads first:
 | [`automate_ramp`](automate_ramp.md) | A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `to` (or after `length`), with `curve` -1..1 (0 straight, >0 starts slow, <0 starts fast). |
 | [`get_project_info`](get_project_info.md) | The song's name, credits and notes: {name, artist, genre, key, notes, tags, tempo_bpm, time_signature}. |
 | [`set_project_info`](set_project_info.md) | Change the song's credits and notes in one undo step: each field given replaces that field (trimmed; "" clears it), fields left out stay. |
+| [`undo_history`](undo_history.md) | The undo history: every step that can be undone or redone (oldest first), each with a label, who made it (the human or an agent) and how many commands it holds, and `position`, how many steps are applied. |
+| [`jump_history`](jump_history.md) | Undoes or redoes until `position` steps of undo_history are applied: 0 undoes everything, a number past the end redoes everything. |
 | [`group_tracks`](group_tracks.md) | Put tracks into a new group (folder) track in one undoable step: the group's bus (effects, fader, pan, mute, solo) then mixes them before the master, e.g. |
 | [`set_track_group`](set_track_group.md) | Move `tracks` (ids or names) into the group track `group` (id or name), or out of any group with `group: null` (they then go straight to the master). |
 | [`ungroup`](ungroup.md) | Dissolve a group track in one undoable step: its tracks move to the group's own parent (or the master) and the group track is removed with its effects, unless `keep: true` keeps the empty group. |
@@ -275,7 +275,7 @@ Sent with `initialize`; what an agent reads first:
 | [`rescan_plugins`](rescan_plugins.md) | Scan the plugin folders again (after installing or removing a plugin). |
 | [`block_plugin`](block_plugin.md) | Block a plugin file or bundle (path as list_plugins shows it): its plugins disappear from the device list and it is never loaded until unblocked. |
 | [`unblock_plugin`](unblock_plugin.md) | Lift a block on a plugin file (one the user blocked, or one that crashed the scanner) and scan it again. |
-| [`running_plugins`](running_plugins.md) | Hosted plugin devices running in the project now: device id, kind, latency in samples, whether the plugin has an editor that can be shown here, and whether it is open. |
+| [`running_plugins`](running_plugins.md) | Hosted plugin devices running in the project now: device id, kind, latency in samples, tail (samples it rings on after silence; null: for ever), whether the plugin has an editor that can be shown here, and whether it is open. |
 | [`open_plugin_editor`](open_plugin_editor.md) | Open a hosted plugin device's own editor window on the user's screen (to show them a sound, or let them tweak it). |
 | [`close_plugin_editor`](close_plugin_editor.md) | Close a hosted plugin device's editor window. |
 | [`list_user_presets`](list_user_presets.md) | The device presets the human (or you) saved, with tags, category and whether they are favourites, newest sounds included; these are often the sounds the human likes best, so look here before the factory presets. |

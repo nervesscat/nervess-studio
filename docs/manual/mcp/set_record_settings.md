@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Read or change how live recordings are made (only the fields given change; `{}` reads them). `mode`: "overdub" adds to what is there, "replace" clears the recorded span first, "takes" keeps each pass as a take of the clip (to pick or comp). `quantize`: {grid (beats, 0.25 = 1/16), strength 0..1, ends} or null. `punch`: [in, out] in beats or null (only that span is recorded). `count_in`: count in with the metronome before recording from a stop. `monitor`: "off" | "auto" (hear the audio input while an audio track is armed, except during plain playback) | "on". `audio_offset_ms` / `midi_offset_ms` (0..1000): latency compensation, recorded material lands that much earlier.
+Read or change how live recordings are made (only the fields given change; `{}` reads them). `mode`: "overdub" adds to what is there, "replace" clears the recorded span first, "takes" keeps each pass as a take of the clip (to pick or comp). `quantize`: {grid (beats, 0.25 = 1/16), strength 0..1, ends} or null. `punch`: [in, out] in beats or null (only that span is recorded). `count_in`: count in with the metronome before recording from a stop. `pre_roll_bars` (0..16): instead, play that many bars of the song before the record point. `monitor`: "off" | "auto" (hear the audio input while an audio track is armed, except during plain playback) | "on". `audio_offset_ms` / `midi_offset_ms` (0..1000): latency compensation, recorded material lands that much earlier.
 
 ## Arguments
 
@@ -15,6 +15,7 @@ Read or change how live recordings are made (only the fields given change; `{}` 
 | `midi_offset_ms` | number |  |  |
 | `mode` | any: "overdub", "replace", "takes" |  |  |
 | `monitor` | any: "off", "auto", "on" |  |  |
+| `pre_roll_bars` | integer |  |  |
 | `punch` | array or null |  |  |
 | `quantize` | object or null |  |  |
 
@@ -45,6 +46,9 @@ Read or change how live recordings are made (only the fields given change; `{}` 
         "auto",
         "on"
       ]
+    },
+    "pre_roll_bars": {
+      "type": "integer"
     },
     "punch": {
       "items": {

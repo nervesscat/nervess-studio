@@ -24,7 +24,7 @@ import {
   type Rect,
   type View,
 } from "./geometry";
-import { canSplit, splitPlan } from "./edit";
+import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
@@ -732,11 +732,8 @@ export function Playlist() {
       useStudio.getState().setError("Put the playhead inside a selected clip to split it");
       return;
     }
-    const plans = sel.map((c) => splitPlan(c, at));
-    const ids = firstIds(await run(...plans.map((p) => p.first)));
-    if (ids.length !== plans.length) return;
-    await run(...plans.flatMap((p, i) => p.second(ids[i])));
-    select({ selectedClips: ids, selectedClip: ids[0] });
+    const ids = firstIds(await run(...sel.map((c) => splitCommand(c, at))));
+    if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
   };
   const renameClip = () => {
     const c = clips.find((x) => x.id === useStudio.getState().selectedClip);

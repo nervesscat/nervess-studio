@@ -57,6 +57,7 @@ pub mod swell;
 pub mod tape;
 pub mod tape_echo;
 pub mod tape_stop;
+pub mod trance_gate;
 pub mod transient;
 pub mod tremolo;
 pub mod univibe;
@@ -135,6 +136,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&swell::INFO, |sr| Box::new(swell::Swell::new(sr))),
     (&tape_stop::INFO, |sr| {
         Box::new(tape_stop::TapeStop::new(sr))
+    }),
+    (&trance_gate::INFO, |sr| {
+        Box::new(trance_gate::TranceGate::new(sr))
     }),
     (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),

@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Command, Id, Project } from "../../api/types";
 import { Toggle, useShared } from "../../components";
-import { useShortcuts, type Shortcut } from "../../shortcuts";
+import { useShortcuts } from "../../shortcuts";
+import { bindKeys, MIXER_KEYS } from "../../shortcuts/keymap";
 import { useStudio } from "../../store";
 import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
 import { Strip } from "./Strip";
@@ -75,15 +76,15 @@ export function Mixer() {
     select({ selectedTrack: next.id });
   };
 
-  const shortcuts: Shortcut[] = (
-    [
-      { keys: "M", label: "Mute the selected track", run: () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, "single")) },
-      { keys: "S", label: "Solo the selected track", run: () => project && selectedTrack !== null && solo(project, selectedTrack, "single") },
-      { keys: "ArrowLeft", label: "Previous track", repeat: true, run: () => step(-1) },
-      { keys: "ArrowRight", label: "Next track", repeat: true, run: () => step(1) },
-    ] as Shortcut[]
-  ).map((s) => ({ ...s, group: "Mixer" }));
-  useShortcuts("mixer", shortcuts);
+  useShortcuts(
+    "mixer",
+    bindKeys(MIXER_KEYS, {
+      "Mute the selected track": () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, "single")),
+      "Solo the selected track": () => project && selectedTrack !== null && solo(project, selectedTrack, "single"),
+      "Previous track": () => step(-1),
+      "Next track": () => step(1),
+    }),
+  );
 
   return (
     <div className="panel mixer" tabIndex={0}>

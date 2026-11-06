@@ -1,5 +1,8 @@
 # Keyboard shortcuts
 
+<!-- Generated from the keymap (ui/src/shortcuts/keymap.ts); do not edit. Regenerate with
+     `UPDATE_DOCS=1 pnpm vitest run src/shortcuts/keymapDoc.test.ts` in ui/. -->
+
 Every binding in the studio. The live, searchable version is the keyboard map: **F1** or `?`
 ([The window](window.md#keyboard-map)).
 
@@ -21,12 +24,15 @@ How keys resolve:
 | Space | Play / stop |
 | Home | Go to start |
 | End | Go to the song end |
-| Ctrl+← / Ctrl+→ | Playhead back / forward one bar (*repeat*) |
+| Ctrl+← | Playhead back one bar (*repeat*) |
+| Ctrl+→ | Playhead forward one bar (*repeat*) |
 | Ctrl+L | Loop on / off |
-| Ctrl+R | Record arm (UI only, see [Recording](recording.md)) |
-| Ctrl+M | Metronome on / off (UI only) |
-| Ctrl+↑ / Ctrl+↓ | Tempo +1 / −1 BPM (*repeat*) |
-| Ctrl+Shift+↑ / Ctrl+Shift+↓ | Tempo +0.1 / −0.1 BPM (*repeat*) |
+| Shift+R, \*, Ctrl+R | Record / stop recording (see [Recording](recording.md)) |
+| Ctrl+M | Metronome on / off |
+| Ctrl+↑ | Tempo +1 BPM (*repeat*) |
+| Ctrl+↓ | Tempo −1 BPM (*repeat*) |
+| Ctrl+Shift+↑ | Tempo +0.1 BPM (*repeat*) |
+| Ctrl+Shift+↓ | Tempo −0.1 BPM (*repeat*) |
 | T | Tap tempo |
 
 ### Edit
@@ -35,7 +41,9 @@ How keys resolve:
 | --- | --- |
 | Ctrl+Z | Undo (*repeat*) |
 | Ctrl+Shift+Z, Ctrl+Y | Redo (*repeat*) |
-| Esc | Close the open dialog or keyboard map, else clear the clip selection |
+| Esc | Close sheet / clear selection (the open dialog or keyboard map, else the clip selection) |
+| Ctrl+Alt+Z | Undo history |
+| Ctrl+Shift+A | Ask the agent… (a note to the agent's inbox) (*in fields*) |
 
 ### File
 
@@ -52,12 +60,18 @@ How keys resolve:
 
 | Keys | Action |
 | --- | --- |
-| F5 | Focus the playlist |
+| F5 | Focus playlist |
+| Ctrl+Alt+T | Next colour theme |
 | F6, Alt+3 | Device rack (again: hide the editor area) |
 | F7, Alt+1 | Piano roll (again: hide the editor area) |
+| Alt+4 | Presets (again: hide the editor area) |
 | F8, Ctrl+B | Browser on / off |
 | F9, Alt+2 | Mixer (again: hide the editor area) |
 | F10, Ctrl+Shift+L | Action log on / off |
+| Alt+5 | Agent panel (again: fold it) |
+| Alt+6 | Input (MIDI, audio, mappings) (again: hide the editor area) |
+| Alt+7 | Controllers (scripts, test, what the knobs control) (again: hide the editor area) |
+| Alt+8 | MIDI monitor (again: hide the editor area) |
 | Ctrl+F | Search devices and presets (opens the browser) (*in fields*) |
 | Ctrl+K, Ctrl+Shift+P | Command palette (*in fields*) |
 | F1, ? | Keyboard map |
@@ -69,52 +83,104 @@ How keys resolve:
 | Ctrl+Alt+1 | Layout: arrange |
 | Ctrl+Alt+2 | Layout: edit |
 | Ctrl+Alt+3 | Layout: mix |
+| Ctrl+Alt+4 | Layout: sound design |
 | Ctrl+Shift+F | Hide / show side panes |
 | Ctrl+Alt+0 | Reset layout |
 
+### Help
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Alt+A | Connect an agent… |
+
 ## Playlist (focused)
+
+### Playlist
 
 | Keys | Action |
 | --- | --- |
 | Delete, Backspace | Delete clips |
 | Ctrl+D | Duplicate clips after themselves |
 | Ctrl+C | Copy clips |
-| Ctrl+V | Paste clips at the playhead |
+| Ctrl+X | Cut clips |
+| Ctrl+V | Paste clips at the playhead (onto the selected track) |
 | Ctrl+A | Select all clips |
-| ← / → | Nudge clips left / right (*repeat*) |
+| ← | Nudge clips left (*repeat*) |
+| → | Nudge clips right (*repeat*) |
 | Enter | Open clip in piano roll |
 | =, + | Zoom in (*repeat*) |
 | - | Zoom out (*repeat*) |
 | Ctrl+0 | Zoom to fit |
 | F | Follow playhead on / off |
+| Alt+R | Ripple editing on / off |
 | Ctrl+L | Loop the selected clips (else loop on / off) |
+| Insert, N | New clip at the playhead (on the selected track) |
 | Ctrl+E | Split selected clips at the playhead |
 | F2 | Rename clip |
-| ↑ / ↓ | Previous / next track (*repeat*) |
+| ↑ | Previous track (*repeat*) |
+| ↓ | Next track (*repeat*) |
 | M | Mute selected track |
 | S | Solo selected track |
-| Alt+T | Add a marker at the playhead |
-| [ / ] | Previous / next marker (*repeat*) |
-| Alt+L | Loop the section at the playhead |
 
-## Piano roll (focused)
+### Tracks
 
 | Keys | Action |
 | --- | --- |
-| B | Draw tool |
-| V | Select tool |
+| Ctrl+G | Group the selected track (or the selected clips' tracks) |
+| Ctrl+Shift+G | Ungroup: dissolve a group, or take a track out of one |
+| Alt+G | Fold / unfold the selected group |
+| Ctrl+Alt+D | Duplicate the selected track (devices, clips and mixer) |
+
+### Markers
+
+| Keys | Action |
+| --- | --- |
+| Alt+T | Add a marker at the playhead |
+| [ | Previous marker (*repeat*) |
+| ] | Next marker (*repeat*) |
+| Alt+L | Loop the section at the playhead |
+
+### Time
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+Insert | Insert time: a gap the loop's length at its start (else a bar at the playhead) |
+| Ctrl+Delete | Remove time: the loop region (else the section at the playhead) |
+| Ctrl+Shift+D | Duplicate time: repeat the loop region (else the section) after itself |
+
+## Piano roll (focused)
+
+### Piano roll
+
+| Keys | Action |
+| --- | --- |
 | Delete, Backspace | Delete notes |
 | Ctrl+A | Select all notes |
+| Ctrl+I | Invert note selection |
 | Ctrl+C | Copy notes |
 | Ctrl+X | Cut notes |
 | Ctrl+V | Paste at the cursor |
 | Ctrl+D | Duplicate after the selection |
 | Q | Quantise starts |
 | Shift+Q | Quantise starts and ends |
-| ↑ / ↓ | Transpose up / down (*repeat*) |
-| Shift+↑ / Shift+↓ | Octave up / down (*repeat*) |
-| ← / → | Nudge earlier / later (*repeat*) |
+| G | Glue touching notes of the same pitch |
+| Ctrl+E | Chop notes into grid-length pieces |
+| ↑ | Transpose up (a scale step when locked) (*repeat*) |
+| ↓ | Transpose down (a scale step when locked) (*repeat*) |
+| Shift+↑ | Octave up (*repeat*) |
+| Shift+↓ | Octave down (*repeat*) |
+| ← | Nudge earlier (*repeat*) |
+| → | Nudge later (*repeat*) |
 | Esc | Deselect notes |
+| B | Draw tool |
+| V | Select tool |
+
+### Audio clip editor
+
+| Keys | Action |
+| --- | --- |
+| Delete, Backspace | Delete envelope point |
+| Esc | Deselect envelope point |
 
 ## Mixer (focused)
 
@@ -122,7 +188,20 @@ How keys resolve:
 | --- | --- |
 | M | Mute the selected track |
 | S | Solo the selected track |
-| ← / → | Previous / next track (*repeat*) |
+| ← | Previous track (*repeat*) |
+| → | Next track (*repeat*) |
+
+## Device rack (focused)
+
+| Keys | Action |
+| --- | --- |
+| ← | Previous device (*repeat*) |
+| → | Next device (*repeat*) |
+| Alt+← | Move the effect earlier |
+| Alt+→ | Move the effect later |
+| B | Bypass / enable the device |
+| [ | Previous preset (*repeat*) |
+| ] | Next preset (*repeat*) |
 
 ## Keys outside the registry
 
@@ -131,6 +210,10 @@ These are handled by the widget itself, so they are not in the keyboard map.
 | Where | Keys | Action |
 | --- | --- | --- |
 | Device rack (focused) | Delete, Backspace | Remove the selected device |
+| Menu bar | Alt+F / E / V / I / K / R / H, ← / → while open | Open File, Edit, View, Insert, Track, Transport or Help; move along the bar |
+| Automation lane (focused) | Delete, Backspace; Ctrl+C / Ctrl+X / Ctrl+V; Esc | Remove, copy, cut the selected range, paste at it (else at the pointer); clear the range |
+| Automation point (focused) | ↑ / ↓ (Shift: coarser), ← / →, Delete, Backspace | Change the value, move by a snap step, remove the point |
+| Computer keyboard as piano (⌨ in the transport bar, on) | A W S E D F T G Y H U J K O L P ;, Z / X, C / V | Play notes from C to the E an octave up, octave down / up, velocity down / up (by position, so any layout; text fields and modified keys pass through) |
 | Browser list | ↑ / ↓, ← / →, Enter, Shift+Enter | Move, close/open or go to parent, add, add replacing the instrument ([Browser](browser.md#keys-list-focused)) |
 | Browser search | ↓ / Enter / Esc | Into the list / add the first match / clear |
 | Command palette | ↑ / ↓, Enter, Esc | Move, run, close |

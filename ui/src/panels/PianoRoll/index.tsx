@@ -6,7 +6,8 @@ import { noteEventThrottled, onFrame } from "../../components";
 import { ghostSources, ghostsFrom, parseGhostSource } from "./ghosts";
 import { applyFunction, chordPitches, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteFunction } from "./tools";
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
-import { useShortcuts, type Shortcut } from "../../shortcuts";
+import { useShortcuts } from "../../shortcuts";
+import { bindKeys, PIANOROLL_KEYS } from "../../shortcuts/keymap";
 import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
@@ -519,31 +520,31 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       return g.clampView({ ...v, beatPx, scrollBeat: mid - half / beatPx });
     });
 
-  const shortcuts: Shortcut[] = (
-    [
-      { keys: ["Delete", "Backspace"], label: "Delete notes", run: () => removeNotes([...selected]) },
-      { keys: "Ctrl+A", label: "Select all notes", run: () => setSelected(new Set(notes.map((n) => n.id))) },
-      { keys: "Ctrl+I", label: "Invert note selection", run: () => setSelected(invertSelection(notes, selected)) },
-      { keys: "Ctrl+C", label: "Copy notes", run: () => void copy() },
-      { keys: "Ctrl+X", label: "Cut notes", run: () => copy() && removeNotes([...selected]) },
-      { keys: "Ctrl+V", label: "Paste at the cursor", run: paste },
-      { keys: "Ctrl+D", label: "Duplicate after the selection", run: duplicate },
-      { keys: "Q", label: "Quantise starts", run: () => doQuantise(false) },
-      { keys: "Shift+Q", label: "Quantise starts and ends", run: () => doQuantise(true) },
-      { keys: "G", label: "Glue touching notes of the same pitch", run: () => runFunction("Glue") },
-      { keys: "Ctrl+E", label: "Chop notes into grid-length pieces", run: () => runFunction("Chop") },
-      { keys: "ArrowUp", label: "Transpose up (a scale step when locked)", repeat: true, run: () => step(1) },
-      { keys: "ArrowDown", label: "Transpose down (a scale step when locked)", repeat: true, run: () => step(-1) },
-      { keys: "Shift+ArrowUp", label: "Octave up", repeat: true, run: () => transpose(12) },
-      { keys: "Shift+ArrowDown", label: "Octave down", repeat: true, run: () => transpose(-12) },
-      { keys: "ArrowLeft", label: "Nudge earlier", repeat: true, run: () => nudge(-1) },
-      { keys: "ArrowRight", label: "Nudge later", repeat: true, run: () => nudge(1) },
-      { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
-      { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
-      { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },
-    ] as Shortcut[]
-  ).map((s) => ({ ...s, group: "Piano roll" }));
-  useShortcuts("pianoroll", shortcuts);
+  useShortcuts(
+    "pianoroll",
+    bindKeys(PIANOROLL_KEYS, {
+      "Delete notes": () => removeNotes([...selected]),
+      "Select all notes": () => setSelected(new Set(notes.map((n) => n.id))),
+      "Invert note selection": () => setSelected(invertSelection(notes, selected)),
+      "Copy notes": () => void copy(),
+      "Cut notes": () => copy() && removeNotes([...selected]),
+      "Paste at the cursor": paste,
+      "Duplicate after the selection": duplicate,
+      "Quantise starts": () => doQuantise(false),
+      "Quantise starts and ends": () => doQuantise(true),
+      "Glue touching notes of the same pitch": () => runFunction("Glue"),
+      "Chop notes into grid-length pieces": () => runFunction("Chop"),
+      "Transpose up (a scale step when locked)": () => step(1),
+      "Transpose down (a scale step when locked)": () => step(-1),
+      "Octave up": () => transpose(12),
+      "Octave down": () => transpose(-12),
+      "Nudge earlier": () => nudge(-1),
+      "Nudge later": () => nudge(1),
+      "Deselect notes": () => setSelected(new Set()),
+      "Draw tool": () => setPrefs({ tool: "draw" }),
+      "Select tool": () => setPrefs({ tool: "select" }),
+    }),
+  );
 
   // ---- Pointer ----
   const at = (e: { clientX: number; clientY: number }): [number, number] => {

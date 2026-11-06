@@ -9,6 +9,7 @@ import { peaksFor, peaksVersion, subscribePeaks } from "../../lib/peaks";
 import { beatsPerBar } from "../../lib/time";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useShortcuts } from "../../shortcuts";
+import { AUDIO_CLIP_KEYS, bindKeys } from "../../shortcuts/keymap";
 import { currentBeat, useStudio } from "../../store";
 import { PEAK_LEVELS } from "../Playlist/waveform";
 import { draw, editorPeakLevel, HANDLE, lineMap, readPalette, type Palette, type Scene } from "./draw";
@@ -210,10 +211,13 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const fit = () => setView((v) => g.fitView(clip.length, v.width, v.height));
   const zoom = (f: number) => setView((v) => g.zoomAt(v, f, v.width / 2, clip.length));
 
-  useShortcuts("pianoroll", [
-    { keys: ["Delete", "Backspace"], label: "Delete envelope point", run: () => removeSelected() },
-    { keys: "Escape", label: "Deselect envelope point", run: () => setSelectedPoint(-1) },
-  ]);
+  useShortcuts(
+    "pianoroll",
+    bindKeys(AUDIO_CLIP_KEYS, {
+      "Delete envelope point": () => removeSelected(),
+      "Deselect envelope point": () => setSelectedPoint(-1),
+    }),
+  );
 
   // ---- Hit-testing ----
   const local = (e: { clientX: number; clientY: number }) => {

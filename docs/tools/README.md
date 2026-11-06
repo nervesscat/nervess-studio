@@ -16,3 +16,11 @@ cargo run --manifest-path docs/tools/docgen/Cargo.toml -- --check  # verify only
 
 Run it after changing a device's parameters or presets, or an MCP tool, and commit the result.
 A new tool gets a page on its own; add an example for it to `examples.json`.
+
+`docs/manual/shortcuts.md` is generated from the UI's keymap (`ui/src/shortcuts/keymap.ts`) by
+`keymapMarkdown()`; a unit test fails when the page is stale. After changing a shortcut, rewrite
+it from `ui/`:
+
+```sh
+UPDATE_DOCS=1 pnpm vitest run src/shortcuts/keymapDoc.test.ts
+```

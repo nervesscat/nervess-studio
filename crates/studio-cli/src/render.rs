@@ -58,6 +58,9 @@ pub struct RenderOptions {
     /// A gain worked out elsewhere (dB), in place of measuring for `lufs`: sections of a song
     /// take the whole song's.
     pub fixed_gain_db: Option<(f32, bool)>,
+    /// Metadata written into each file (the title defaults to the project's name; a stem's
+    /// is "<title> - <track>"). `None` writes none.
+    pub tags: Option<crate::tags::Tags>,
 }
 
 /// What a render wrote, and the loudness gain it applied.
@@ -227,6 +230,20 @@ pub fn render(
             depth,
             opts.normalize_db,
         )
+        .and_then(|r| {
+            if let Some(t) = &opts.tags {
+                let title = t.title.clone().unwrap_or_else(|| project.name.clone());
+                let t = crate::tags::Tags {
+                    title: Some(match track {
+                        Some(_) => format!("{title} - {name}"),
+                        None => title,
+                    }),
+                    ..t.clone()
+                };
+                crate::tags::tag(path, format == Format::Flac, &t)?;
+            }
+            Ok(r)
+        })
     };
     if let Some(audio) = mix.filter(|_| opts.mix) {
         done.push(write(&out, audio, None, &project.name)?);
@@ -456,9 +473,18 @@ pub fn render_sections(
             i + 1,
             studio_files::project::file_stem(&name)
         ));
+        let tags = opts.tags.as_ref().map(|t| crate::tags::Tags {
+            title: Some(format!(
+                "{} - {name}",
+                t.title.clone().unwrap_or_else(|| project.name.clone())
+            )),
+            track_number: Some(i + 1),
+            ..t.clone()
+        });
         let o = RenderOptions {
             from_beats: from,
             to_beats: Some(to),
+            tags,
             ..opts.clone()
         };
         let report = render(project, base_dir, &file, &o)?;

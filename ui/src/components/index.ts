@@ -13,3 +13,5 @@ export { noteEvent, noteEventThrottled } from "./taste";
 export { DevicePicker, filterDevices, type DevicePickerProps } from "./DevicePicker";
 export { Slider, type SliderProps } from "./Slider";
 export { Segmented, type SegmentedProps } from "./Segmented";
+export { Popover, type PopoverProps } from "./Popover";
+export { Learnable, LearnDevice, LearnParam, type LearnableProps } from "./Learnable";

@@ -114,7 +114,7 @@ pub fn run(cmd: LogCmd) -> Result<()> {
                     for e in found {
                         let _ = writeln!(s, "{}", line(e));
                     }
-                    print!("{s}");
+                    crate::out(&s);
                 }
             }
         }
@@ -148,7 +148,7 @@ pub fn run(cmd: LogCmd) -> Result<()> {
                             sp.projects.join(", ")
                         );
                     }
-                    print!("{s}");
+                    crate::out(&s);
                 }
             }
         }
@@ -161,7 +161,7 @@ pub fn run(cmd: LogCmd) -> Result<()> {
             let profile = studio_log::taste::TasteProfile::build(&entries);
             match format {
                 crate::OutFormat::Json => crate::print_json(&serde_json::to_value(&profile)?),
-                crate::OutFormat::Md => print!("{}", studio_log::taste_md::to_markdown(&profile)),
+                crate::OutFormat::Md => crate::out(&studio_log::taste_md::to_markdown(&profile)),
             }
         }
     }

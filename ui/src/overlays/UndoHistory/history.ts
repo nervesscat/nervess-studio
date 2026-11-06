@@ -17,9 +17,9 @@ export const GAP_EVENTS = ["logging_resumed", "log_forgotten"];
 export const HISTORY_LIMIT = 500;
 
 /**
- * One undo step: a single command, or every command of one `execute_batch` (the log has no batch
- * marker, so consecutive commands by the same actor and source in the same millisecond, as
- * studio-log's replay groups them).
+ * One undo step: a single command, or every command of one batch or gesture (each command after
+ * the first says it `joins`; in older logs that did not say, consecutive commands by the same
+ * actor and source in the same millisecond, as studio-log's replay groups them).
  */
 export interface Step {
   entries: ActionEntry[];
@@ -39,8 +39,11 @@ export interface UndoStack {
   fromLoad: boolean;
 }
 
-const sameStep = (a: ActionEntry, b: ActionEntry) =>
-  a.at_ms === b.at_ms && a.source === b.source && a.actor.kind === b.actor.kind && a.actor.name === b.actor.name;
+/** Whether command `b` joins the undo step of command `a`, logged right before it. */
+export const sameStep = (a: ActionEntry, b: ActionEntry) =>
+  b.joins !== undefined
+    ? b.joins
+    : a.at_ms === b.at_ms && a.source === b.source && a.actor.kind === b.actor.kind && a.actor.name === b.actor.name;
 
 /** Replays `entries` (any order; sorted by seq) into the undo stack they leave. */
 export function undoStack(entries: readonly ActionEntry[]): UndoStack {

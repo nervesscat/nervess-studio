@@ -119,7 +119,7 @@ fn sample_dir(ctx: &Ctx) -> PathBuf {
         .unwrap_or_else(|| data_dir(ctx).join("projects"))
 }
 
-fn data_dir(ctx: &Ctx) -> PathBuf {
+pub(crate) fn data_dir(ctx: &Ctx) -> PathBuf {
     std::path::absolute(&ctx.data_dir).unwrap_or_else(|_| ctx.data_dir.clone())
 }
 
@@ -191,7 +191,11 @@ fn current_file(ctx: &Ctx) -> Option<PathBuf> {
 
 /// Replaces the session's project, autosaving the old one first if it has anything in it, and
 /// makes `path` the studio's open file. Returns the autosave's path.
-fn load(ctx: &mut Ctx, project: Project, path: Option<&Path>) -> Result<Option<PathBuf>, String> {
+pub(crate) fn load(
+    ctx: &mut Ctx,
+    project: Project,
+    path: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     let old = ctx.session.project();
     let previous = if old.tracks.is_empty() && old.clips.is_empty() {
         None

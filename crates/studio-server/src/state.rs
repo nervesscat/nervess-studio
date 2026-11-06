@@ -117,18 +117,34 @@ pub struct AppState {
     pub live: broadcast::Sender<Arc<str>>,
     /// The built UI (`ui/dist`), served at `/` when present.
     pub ui_dir: Option<PathBuf>,
+    /// Live input: MIDI and audio inputs, recording, MIDI learn (`studio-io`).
+    pub io: Arc<crate::io::Io>,
 }
 
 impl AppState {
     pub fn new(studio: Studio, mut audio: Audio, ui_dir: Option<PathBuf>) -> Self {
         audio.set_sample_dir(Some(studio.sample_dir()));
-        audio.set_project(studio.session.project());
+        let audio = Arc::new(Shared::new(audio));
+        let io = crate::io::Io::new(audio.clone(), &studio.data_dir);
+        Self::with_io(studio, audio, io, ui_dir)
+    }
+
+    /// With live input on given ports (tests use fakes).
+    pub fn with_io(
+        studio: Studio,
+        audio: Arc<Shared<Audio>>,
+        io: crate::io::Io,
+        ui_dir: Option<PathBuf>,
+    ) -> Self {
+        audio.lock().unwrap().set_project(studio.session.project());
+        io.set_project(studio.session.project());
         Self {
             studio: Arc::new(Shared::new(studio)),
-            audio: Arc::new(Shared::new(audio)),
+            audio,
             changes: broadcast::channel(64).0,
             live: broadcast::channel(256).0,
             ui_dir,
+            io: Arc::new(io),
         }
     }
 
@@ -137,9 +153,15 @@ impl AppState {
     pub fn changed(&self) {
         let rev = {
             let s = self.studio.lock().unwrap();
-            let mut a = self.audio.lock().unwrap();
-            a.set_sample_dir(Some(s.sample_dir()));
-            a.set_project(s.session.project());
+            {
+                let mut a = self.audio.lock().unwrap();
+                a.set_sample_dir(Some(s.sample_dir()));
+                a.set_project(s.session.project());
+            }
+            // Never with the audio lock held: live input takes its own lock, then the audio
+            // lock (its clock and its notes), so holding both the other way round deadlocks the
+            // studio the moment an edit lands while the input loop reads the clock.
+            self.io.set_project(s.session.project());
             s.session.revision()
         };
         let _ = self.changes.send(rev);

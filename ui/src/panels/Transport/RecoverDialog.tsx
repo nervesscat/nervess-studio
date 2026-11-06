@@ -150,7 +150,21 @@ export function RecoverDialog() {
                   if (Number.isFinite(v) && v >= 0) change({ idle_secs: Math.round(v) });
                 }}
               />
-              <span>s after the last edit (0: off)</span>
+              <span>s after the last edit (0: off).</span>
+              <span>Keep</span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={settings.backups_keep}
+                title="Previous versions each save keeps in Backup/ next to the project"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v) && v >= 0) change({ backups_keep: Math.min(100, Math.round(v)) });
+                }}
+              />
+              <span>previous versions of each project (0: none)</span>
             </div>
           )}
           {error && <div className="fd-error">{error}</div>}

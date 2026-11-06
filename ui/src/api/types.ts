@@ -96,6 +96,8 @@ export interface AutosaveSettings {
   interval_secs: number;
   /** Autosave this long after the last edit (0: only on the interval). */
   idle_secs: number;
+  /** How many previous versions each save keeps next to the project (0: none). */
+  backups_keep: number;
 }
 
 /** A project at a glance (`studio_files::summary`): for lists of files. */

@@ -3,6 +3,8 @@
 //! the DX curve, velocity and keyboard rate scaling, and the LFO with pitch and amplitude
 //! modulation. Values are in DX units (0..99, 0..7) so DX programmers feel at home.
 
+pub mod sysex;
+
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };

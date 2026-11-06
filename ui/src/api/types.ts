@@ -496,6 +496,8 @@ export interface AdjectiveInfo {
   description: string;
   /** With `?device=`: whether it would move anything on that device now. */
   available?: boolean;
+  /** With `?device=`: how many more steps would still change something (counted up to 8). */
+  steps_left?: number;
 }
 
 /** One parameter an adjective moved (`studio_semantic::Change`). */

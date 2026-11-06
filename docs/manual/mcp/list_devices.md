@@ -116,6 +116,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   {
     "category": "Analog",
     "description": "Memorymoog-style 6-voice poly: three VCOs per voice with sync and a low-freq VCO-3, noise, 24 dB Moog ladder, filter and loudness contours, poly-mod, LFO, mono/unison, glide. Huge basses, brass, leads, warm pads.",
-… (182 more lines)
+… (190 more lines)
 ```
 

@@ -148,6 +148,9 @@ pub trait Instrument: Send {
     /// The mod wheel's position, 0..1 (typically vibrato depth). Called on the audio thread:
     /// must not allocate, lock or block.
     fn mod_wheel(&mut self, _amount: f32) {}
+    /// The song's tempo at the block about to render, for tempo-synced arpeggiators and LFOs.
+    /// Called on the audio thread whenever it changes: must not allocate, lock or block.
+    fn set_tempo(&mut self, _bpm: f32) {}
 }
 
 pub trait Effect: Send {

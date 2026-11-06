@@ -4,6 +4,7 @@
 //! chorus I / II / I+II. Unison stacks up to four detuned voices per note, panned across the
 //! stereo field ahead of the chorus.
 
+use crate::arp::{self, Arp};
 use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
@@ -53,6 +54,11 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
         wheels::BEND_RANGE,
         wheels::WHEEL_VIB,
+        arp::MODE,
+        arp::RANGE,
+        arp::RATE,
+        arp::GATE,
+        arp::HOLD,
     ],
 };
 
@@ -162,6 +168,7 @@ pub struct Poly {
     boost_side: OnePole,
     chorus: JunoChorus,
     wheels: Wheels,
+    arp: Arp,
 }
 
 impl Poly {
@@ -211,6 +218,7 @@ impl Poly {
             boost_side: OnePole::new(110.0, sample_rate),
             chorus: JunoChorus::new(sample_rate),
             wheels: Wheels::new(sample_rate / CONTROL as f32),
+            arp: Arp::new(),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -250,71 +258,8 @@ impl Poly {
             ((self.lfo_time / self.lfo_delay) * 2.0 - 1.0).clamp(0.0, 1.0)
         }
     }
-}
 
-impl Instrument for Poly {
-    fn info(&self) -> &'static DeviceInfo {
-        &INFO
-    }
-
-    fn presets(&self) -> &'static [Preset] {
-        PRESETS
-    }
-
-    fn set_param(&mut self, id: &str, value: f32) {
-        match id {
-            "range" => self.range = (value.round().clamp(0.0, 2.0) - 1.0) * 12.0,
-            "lfo_pitch" => self.lfo_pitch = value,
-            "pwm" => self.pwm = value,
-            "pwm_src" => self.pwm_src = value.round().clamp(0.0, 2.0) as u8,
-            "saw" => self.saw = value >= 0.5,
-            "pulse" => self.pulse = value >= 0.5,
-            "sub" => self.sub = value,
-            "noise" => self.noise = value,
-            "drift" => self.drift = value,
-            "unison" => self.unison = value.round().clamp(1.0, MAX_UNISON as f32) as usize,
-            "detune" => self.detune = value,
-            "spread" => self.spread = value,
-            "hpf" => {
-                self.hpf_mode = value.round().clamp(0.0, 3.0) as u8;
-                let hz = if self.hpf_mode == 3 { 720.0 } else { 240.0 };
-                self.hpf.set(hz, self.sr);
-                self.hpf_side.set(hz, self.sr);
-            }
-            "cutoff" => self.cutoff = value,
-            "resonance" => self.resonance = value,
-            "env_amt" => self.env_amt = value,
-            "env_pol" => self.env_neg = value >= 0.5,
-            "vcf_lfo" => self.vcf_lfo = value,
-            "key_follow" => self.key_follow = value,
-            "vca_mode" => self.vca_gate = value >= 0.5,
-            "level" => self.level = value,
-            "vel_sens" => self.vel_sens = value,
-            "attack" => self.adsr[0] = value,
-            "decay" => self.adsr[1] = value,
-            "sustain" => self.adsr[2] = value,
-            "release" => self.adsr[3] = value,
-            // The LFO ticks once per control period.
-            "lfo_rate" => self.lfo.set_rate(value * CONTROL as f32, self.sr),
-            "lfo_delay" => self.lfo_delay = value,
-            "chorus" => self.chorus.set_mode(match value.round() as i32 {
-                0 => JunoChorusMode::Off,
-                2 => JunoChorusMode::II,
-                3 => JunoChorusMode::Both,
-                _ => JunoChorusMode::I,
-            }),
-            "gain" => self.gain = db_to_gain(value),
-            _ => {
-                self.wheels.set_param(id, value);
-                return;
-            }
-        }
-        if matches!(id, "attack" | "decay" | "sustain" | "release") {
-            self.update_envs();
-        }
-    }
-
-    fn note_on(&mut self, pitch: u8, velocity: f32) {
+    fn voice_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
         // Like the Juno-106, the LFO delay restarts when a note is played with no key held.
         if !self.voices.iter().any(|v| v.held) {
@@ -372,7 +317,15 @@ impl Instrument for Poly {
         }
     }
 
-    fn note_off(&mut self, pitch: u8) {
+    fn release_voices(&mut self) {
+        for v in &mut self.voices {
+            v.held = false;
+            v.env.gate_off();
+            v.gate.gate_off();
+        }
+    }
+
+    fn voice_off(&mut self, pitch: u8) {
         for v in self
             .voices
             .iter_mut()
@@ -383,13 +336,93 @@ impl Instrument for Poly {
             v.gate.gate_off();
         }
     }
+}
+
+impl Instrument for Poly {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "range" => self.range = (value.round().clamp(0.0, 2.0) - 1.0) * 12.0,
+            "lfo_pitch" => self.lfo_pitch = value,
+            "pwm" => self.pwm = value,
+            "pwm_src" => self.pwm_src = value.round().clamp(0.0, 2.0) as u8,
+            "saw" => self.saw = value >= 0.5,
+            "pulse" => self.pulse = value >= 0.5,
+            "sub" => self.sub = value,
+            "noise" => self.noise = value,
+            "drift" => self.drift = value,
+            "unison" => self.unison = value.round().clamp(1.0, MAX_UNISON as f32) as usize,
+            "detune" => self.detune = value,
+            "spread" => self.spread = value,
+            "hpf" => {
+                self.hpf_mode = value.round().clamp(0.0, 3.0) as u8;
+                let hz = if self.hpf_mode == 3 { 720.0 } else { 240.0 };
+                self.hpf.set(hz, self.sr);
+                self.hpf_side.set(hz, self.sr);
+            }
+            "cutoff" => self.cutoff = value,
+            "resonance" => self.resonance = value,
+            "env_amt" => self.env_amt = value,
+            "env_pol" => self.env_neg = value >= 0.5,
+            "vcf_lfo" => self.vcf_lfo = value,
+            "key_follow" => self.key_follow = value,
+            "vca_mode" => self.vca_gate = value >= 0.5,
+            "level" => self.level = value,
+            "vel_sens" => self.vel_sens = value,
+            "attack" => self.adsr[0] = value,
+            "decay" => self.adsr[1] = value,
+            "sustain" => self.adsr[2] = value,
+            "release" => self.adsr[3] = value,
+            // The LFO ticks once per control period.
+            "lfo_rate" => self.lfo.set_rate(value * CONTROL as f32, self.sr),
+            "lfo_delay" => self.lfo_delay = value,
+            "chorus" => self.chorus.set_mode(match value.round() as i32 {
+                0 => JunoChorusMode::Off,
+                2 => JunoChorusMode::II,
+                3 => JunoChorusMode::Both,
+                _ => JunoChorusMode::I,
+            }),
+            "gain" => self.gain = db_to_gain(value),
+            _ => {
+                if !self.wheels.set_param(id, value) {
+                    let was = self.arp.enabled();
+                    if self.arp.set_param(id, value) && !was && self.arp.enabled() {
+                        // Notes played straight on the voices give way to the arpeggio.
+                        self.release_voices();
+                    }
+                }
+                return;
+            }
+        }
+        if matches!(id, "attack" | "decay" | "sustain" | "release") {
+            self.update_envs();
+        }
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        self.arp.key_on(pitch, velocity);
+        if !self.arp.enabled() {
+            self.voice_on(pitch, velocity);
+        }
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        self.arp.key_off(pitch);
+        if !self.arp.enabled() {
+            self.voice_off(pitch);
+        }
+    }
 
     fn all_notes_off(&mut self) {
-        for v in &mut self.voices {
-            v.held = false;
-            v.env.gate_off();
-            v.gate.gate_off();
-        }
+        self.arp.clear();
+        self.release_voices();
     }
 
     fn pitch_bend(&mut self, bend: f32) {
@@ -400,11 +433,22 @@ impl Instrument for Poly {
         self.wheels.set_wheel(amount);
     }
 
+    fn set_tempo(&mut self, bpm: f32) {
+        self.arp.set_tempo(bpm);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CONTROL);
+            let step = self.arp.step(len, self.sr);
+            if let Some(pitch) = step.off {
+                self.voice_off(pitch);
+            }
+            if let Some((pitch, velocity)) = step.on {
+                self.voice_on(pitch, velocity);
+            }
             let lfo = self.lfo.next() * self.lfo_fade();
             let wheel_semis = self.wheels.tick();
             // The mod wheel also opens the filter, up to half an octave.
@@ -952,5 +996,42 @@ mod tests {
             assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
             assert!(p > 0.005 && p < 1.0, "{}: peak {p}", preset.name);
         }
+    }
+
+    #[test]
+    fn the_arpeggiator_plays_held_keys_one_at_a_time_and_stops_on_release() {
+        let mut s = Poly::new(48_000.0);
+        s.set_param("arp", 1.0);
+        s.set_param("release", 0.01);
+        s.set_tempo(120.0);
+        for p in [60, 64, 67] {
+            s.note_on(p, 1.0);
+        }
+        // 1/16 at 120 bpm = 6000 samples: within each step only that step's key is held.
+        let mut held = Vec::new();
+        for _ in 0..6 {
+            let (l, _) = render_secs(&mut s, 6_000);
+            assert!(peak(&l) > 0.01 && peak(&l) < 1.0);
+            let keys: Vec<u8> = s
+                .voices
+                .iter()
+                .filter(|v| v.held)
+                .map(|v| v.pitch)
+                .collect();
+            assert!(keys.len() <= 1, "{keys:?}");
+            held.extend(keys);
+        }
+        assert!(held.is_empty() || held.iter().all(|p| [60, 64, 67].contains(p)));
+        for p in [60, 64, 67] {
+            s.note_off(p);
+        }
+        render_secs(&mut s, 4_800);
+        assert_eq!(sounding(&s), 0);
+        // Switched off, notes play straight on the voices again.
+        s.set_param("arp", 0.0);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        render_secs(&mut s, 480);
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 2);
     }
 }

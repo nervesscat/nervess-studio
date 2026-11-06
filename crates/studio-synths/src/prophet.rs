@@ -4,6 +4,7 @@
 //! osc A pulse width and the filter), Wheel-Mod (LFO / noise into pitch, PW, filter), glide,
 //! unison and a vintage control for per-voice drift.
 
+use crate::arp::{self, Arp};
 use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
@@ -85,6 +86,11 @@ pub static INFO: DeviceInfo = DeviceInfo {
         .group("Performance"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
         wheels::BEND_RANGE,
+        arp::MODE,
+        arp::RANGE,
+        arp::RATE,
+        arp::GATE,
+        arp::HOLD,
     ],
 };
 
@@ -92,6 +98,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
 const VEL_FILTER_OCT: f32 = 3.0;
 const VOICES: usize = 10;
 const CONTROL: usize = 4;
+/// The arpeggiator steps once per sub-block of at most this many samples.
+const ARP_BLOCK: usize = 16;
 const STACK: usize = 16;
 const MIX: f32 = 0.4;
 const OUT: f32 = 0.4;
@@ -166,6 +174,7 @@ pub struct Prophet {
 
     stack: [u8; STACK],
     held: usize,
+    arp: Arp,
 }
 
 impl Prophet {
@@ -235,6 +244,7 @@ impl Prophet {
             wheels: Wheels::new(sample_rate),
             stack: [0; STACK],
             held: 0,
+            arp: Arp::new(),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -294,6 +304,71 @@ impl Prophet {
         if let Some(i) = self.stack[..self.held].iter().position(|&p| p == pitch) {
             self.stack.copy_within(i + 1..self.held, i);
             self.held -= 1;
+        }
+    }
+
+    fn voice_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        if self.unison {
+            self.remove(pitch);
+            if self.held == STACK {
+                self.stack.copy_within(1.., 0);
+                self.held -= 1;
+            }
+            self.stack[self.held] = pitch;
+            self.held += 1;
+            for i in 0..VOICES {
+                self.voices[i].age = self.clock;
+                self.start_voice(i, pitch, velocity, true);
+            }
+            return;
+        }
+        let i = self
+            .voices
+            .iter()
+            .position(|v| v.pitch == pitch && v.aenv.is_active())
+            .or_else(|| self.voices.iter().position(|v| !v.aenv.is_active()))
+            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        self.voices[i].age = self.clock;
+        self.start_voice(i, pitch, velocity, true);
+    }
+
+    fn voice_off(&mut self, pitch: u8) {
+        if self.unison {
+            self.remove(pitch);
+            if self.held > 0 {
+                // Fall back to the last key still held, without retriggering.
+                let note = self.stack[self.held - 1];
+                for i in 0..VOICES {
+                    let vel = self.voices[i].velocity;
+                    self.start_voice(i, note, vel, false);
+                }
+                return;
+            }
+            for v in &mut self.voices {
+                v.held = false;
+                v.fenv.gate_off();
+                v.aenv.gate_off();
+            }
+            return;
+        }
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.pitch == pitch && v.held)
+        {
+            v.held = false;
+            v.fenv.gate_off();
+            v.aenv.gate_off();
+        }
+    }
+
+    fn release_voices(&mut self) {
+        self.held = 0;
+        for v in &mut self.voices {
+            v.held = false;
+            v.fenv.gate_off();
+            v.aenv.gate_off();
         }
     }
 
@@ -379,7 +454,14 @@ impl Instrument for Prophet {
             "bend_range" => {
                 self.wheels.set_param(id, value);
             }
-            _ => return,
+            _ => {
+                let was = self.arp.enabled();
+                if self.arp.set_param(id, value) && !was && self.arp.enabled() {
+                    // Notes played straight on the voices give way to the arpeggio.
+                    self.release_voices();
+                }
+                return;
+            }
         }
         if id.starts_with("f_") || id.starts_with("amp_") {
             self.update_envs();
@@ -397,68 +479,22 @@ impl Instrument for Prophet {
     }
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
-        self.clock += 1;
-        if self.unison {
-            self.remove(pitch);
-            if self.held == STACK {
-                self.stack.copy_within(1.., 0);
-                self.held -= 1;
-            }
-            self.stack[self.held] = pitch;
-            self.held += 1;
-            for i in 0..VOICES {
-                self.voices[i].age = self.clock;
-                self.start_voice(i, pitch, velocity, true);
-            }
-            return;
+        self.arp.key_on(pitch, velocity);
+        if !self.arp.enabled() {
+            self.voice_on(pitch, velocity);
         }
-        let i = self
-            .voices
-            .iter()
-            .position(|v| v.pitch == pitch && v.aenv.is_active())
-            .or_else(|| self.voices.iter().position(|v| !v.aenv.is_active()))
-            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
-        self.voices[i].age = self.clock;
-        self.start_voice(i, pitch, velocity, true);
     }
 
     fn note_off(&mut self, pitch: u8) {
-        if self.unison {
-            self.remove(pitch);
-            if self.held > 0 {
-                // Fall back to the last key still held, without retriggering.
-                let note = self.stack[self.held - 1];
-                for i in 0..VOICES {
-                    let vel = self.voices[i].velocity;
-                    self.start_voice(i, note, vel, false);
-                }
-                return;
-            }
-            for v in &mut self.voices {
-                v.held = false;
-                v.fenv.gate_off();
-                v.aenv.gate_off();
-            }
-            return;
-        }
-        for v in self
-            .voices
-            .iter_mut()
-            .filter(|v| v.pitch == pitch && v.held)
-        {
-            v.held = false;
-            v.fenv.gate_off();
-            v.aenv.gate_off();
+        self.arp.key_off(pitch);
+        if !self.arp.enabled() {
+            self.voice_off(pitch);
         }
     }
 
     fn all_notes_off(&mut self) {
-        self.held = 0;
-        for v in &mut self.voices {
-            v.held = false;
-            v.fenv.gate_off();
-            v.aenv.gate_off();
-        }
+        self.arp.clear();
+        self.release_voices();
     }
 
     fn pitch_bend(&mut self, bend: f32) {
@@ -469,7 +505,31 @@ impl Instrument for Prophet {
         self.wheels.set_wheel(amount);
     }
 
+    fn set_tempo(&mut self, bpm: f32) {
+        self.arp.set_tempo(bpm);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        let mut start = 0;
+        while start < n {
+            let len = (n - start).min(ARP_BLOCK);
+            let step = self.arp.step(len, self.sr);
+            if let Some(pitch) = step.off {
+                self.voice_off(pitch);
+            }
+            if let Some((pitch, velocity)) = step.on {
+                self.voice_on(pitch, velocity);
+            }
+            let end = start + len;
+            self.render_block(&mut left[start..end], &mut right[start..end]);
+            start = end;
+        }
+    }
+}
+
+impl Prophet {
+    fn render_block(&mut self, left: &mut [f32], right: &mut [f32]) {
         let sr = self.sr;
         let b_count = self.b_waves.iter().filter(|&&w| w).count().max(1) as f32;
         let b_norm = 1.0 / b_count.sqrt();
@@ -922,5 +982,47 @@ mod tests {
             assert!(l.iter().all(|x| x.is_finite()), "{}", preset.name);
             assert!(p > 0.03 && p < 1.0, "{}: peak {p}", preset.name);
         }
+    }
+
+    #[test]
+    fn the_arpeggiator_plays_held_keys_one_at_a_time_and_stops_on_release() {
+        let mut s = Prophet::new(48_000.0);
+        s.set_param("arp", 1.0);
+        s.set_param("amp_release", 0.01);
+        s.set_tempo(120.0);
+        for p in [60, 64, 67] {
+            s.note_on(p, 1.0);
+        }
+        let render = |s: &mut Prophet, frames: usize| {
+            let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+            s.render(&mut l, &mut r);
+            l
+        };
+        // 1/16 at 120 bpm = 6000 samples: within each step only that step's key is held.
+        let mut held = Vec::new();
+        for _ in 0..6 {
+            let l = render(&mut s, 6_000);
+            assert!(peak(&l) > 0.01 && peak(&l) < 1.0);
+            let keys: Vec<u8> = s
+                .voices
+                .iter()
+                .filter(|v| v.held)
+                .map(|v| v.pitch)
+                .collect();
+            assert!(keys.len() <= 1, "{keys:?}");
+            held.extend(keys);
+        }
+        assert!(held.is_empty() || held.iter().all(|p| [60, 64, 67].contains(p)));
+        for p in [60, 64, 67] {
+            s.note_off(p);
+        }
+        render(&mut s, 4_800);
+        assert_eq!(s.voices.iter().filter(|v| v.aenv.is_active()).count(), 0);
+        // Switched off, notes play straight on the voices again.
+        s.set_param("arp", 0.0);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        render(&mut s, 480);
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 2);
     }
 }

@@ -398,9 +398,7 @@ fn areas() -> Vec<(&'static str, &'static str, Vec<studio_mcp::Tool>)> {
         ("render", "Rendering", render::tools()),
         ("analysis", "Analysis", analysis::tools()),
         ("reference", "Reference tracks", reference::tools()),
-<<<<<<< ours
         ("resonance", "Resonances", resonance::tools()),
-=======
         ("master_chain", "Mastering", master_chain::tools()),
         (
             "hints",
@@ -410,7 +408,6 @@ fn areas() -> Vec<(&'static str, &'static str, Vec<studio_mcp::Tool>)> {
         ("tempo", "Tempo detection", tempo::tools()),
         ("files", "Projects, MIDI, bounces, samples", files::tools()),
         ("inbox", "The human's requests", inbox::tools()),
->>>>>>> theirs
         ("log", "Action log", log::tools()),
         ("taste", "Taste", taste::tools()),
     ]

@@ -37,6 +37,7 @@ pub mod resonance;
 pub mod samples;
 pub mod sections;
 pub mod semantic;
+pub mod snapshots;
 pub mod sysex;
 pub mod taste;
 pub mod tempo;
@@ -82,6 +83,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(live::tools());
     v.extend(recording::tools());
     v.extend(analysis::tools());
+    v.extend(snapshots::tools());
     v.extend(translation::tools());
     v.extend(master_chain::tools());
     v.extend(reference::tools());

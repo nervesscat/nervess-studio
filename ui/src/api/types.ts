@@ -114,3 +114,12 @@ export interface ActionEntry {
   project: string;
   tempo_bpm: number;
 }
+
+/** Peak levels per channel, linear (1.0 = 0 dBFS), as the studio streams them over /ws. */
+export type StereoLevel = [number, number];
+
+export interface MeterFrame {
+  /** By track id (as a string key). */
+  tracks: Record<string, StereoLevel>;
+  master: StereoLevel;
+}

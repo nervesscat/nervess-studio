@@ -74,7 +74,8 @@ export function TrackHeader({
         run: (...c) => void run(...c),
         rename: () => setEditing(track.name),
         openDevice,
-        confirm,
+        // Bound to window: a bare `confirm` called as `d.confirm(…)` throws "Illegal invocation".
+        confirm: (message) => window.confirm(message),
         noteSolo: () => useStudio.getState().note("solo_listen", { track: track.id }),
       }),
     );

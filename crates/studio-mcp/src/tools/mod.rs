@@ -2,6 +2,7 @@
 
 pub mod analysis;
 pub mod arrange;
+pub mod audio;
 pub mod audio_clips;
 pub mod automation;
 pub mod clips;
@@ -35,9 +36,11 @@ pub mod placement;
 pub mod plugins;
 pub mod presets;
 pub mod project;
+pub mod project_info;
 pub mod recording;
 pub mod recovery;
 pub mod reference;
+pub mod refmatch;
 pub mod render;
 pub mod resonance;
 pub mod samples;
@@ -51,6 +54,7 @@ pub mod sysex;
 pub mod taste;
 pub mod tempo;
 pub mod tempo_map;
+pub mod track_presets;
 pub mod tracks;
 pub mod translation;
 pub mod transport;
@@ -62,6 +66,7 @@ pub fn all() -> Vec<Tool> {
     let mut v = Vec::new();
     v.extend(project::tools());
     v.extend(automation::tools());
+    v.extend(project_info::tools());
     v.extend(describe::tools());
     v.extend(tracks::tools());
     v.extend(groups::tools());
@@ -86,6 +91,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(sysex::tools());
     v.extend(plugins::tools());
     v.extend(presets::tools());
+    v.extend(track_presets::tools());
     v.extend(mixer::tools());
     v.extend(stereomap::tools());
     v.extend(gainstage::tools());
@@ -100,6 +106,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
+    v.extend(audio::tools());
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(analysis::tools());
@@ -109,6 +116,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(reference::tools());
     v.extend(resonance::tools());
     v.extend(mixfix::tools());
+    v.extend(refmatch::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
     v.extend(log::tools());

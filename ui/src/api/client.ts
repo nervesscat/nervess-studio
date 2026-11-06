@@ -57,7 +57,8 @@ import type {
   RecordStopResult,
 } from "./types";
 
-async function json<T>(res: Response): Promise<T> {
+/** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
+export async function json<T>(res: Response): Promise<T> {
   const text = await res.text();
   let body: unknown = null;
   try {

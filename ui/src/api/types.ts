@@ -25,6 +25,8 @@ export interface Project {
   metronome: Metronome;
   /** The mixer's pan law; absent means "compensated". */
   pan_law?: PanLaw;
+  /** Credits and notes; left out while empty. */
+  info?: ProjectInfo;
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -382,6 +384,27 @@ export interface NoteSpec {
 /** A command as the studio takes it: `type` plus its fields (see command.rs). */
 export type Command = { type: string; [field: string]: unknown };
 
+/** What the human says about the song (`studio_core::ProjectInfo`); not used for sound. */
+export interface ProjectInfo {
+  artist: string;
+  genre: string;
+  /** As written, e.g. "F minor". */
+  key: string;
+  /** Free text: ideas, lyrics, to-dos. */
+  notes: string;
+  tags: string[];
+}
+
+/** Each field given replaces that field; fields left out stay. */
+export type SetProjectInfoCommand = {
+  type: "set_project_info";
+  artist?: string;
+  genre?: string;
+  key?: string;
+  notes?: string;
+  tags?: string[];
+};
+
 /** Adds a send to a return track, or updates the one there. */
 export type SetSendCommand = { type: "set_send"; track: Id; target: Id; level_db: number; pre_fader: boolean };
 export type RemoveSendCommand = { type: "remove_send"; track: Id; target: Id };
@@ -487,9 +510,18 @@ export interface PresetInfo {
   params: [string, number][] | Record<string, number>;
 }
 
-/** `DeviceInfo` with the presets the server may list alongside it. */
+/** Where a hosted plugin comes from (`PluginDesc` in studio-host). */
+export interface PluginSource {
+  format: "clap" | "vst3" | "lv2";
+  vendor: string;
+  version: string;
+}
+
+/** `DeviceInfo` with the presets the server may list alongside it, and for hosted plugins
+ * (kinds `clap:`, `vst3:`, `lv2:`) their format and vendor. */
 export interface DeviceInfoWithPresets extends DeviceInfo {
   presets?: PresetInfo[];
+  plugin?: PluginSource;
 }
 
 /** Transport state as the studio reports it (WS `transport`, POST /api/transport). */

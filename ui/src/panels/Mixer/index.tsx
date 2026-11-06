@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Command, Id, Project } from "../../api/types";
-import { Toggle } from "../../components";
+import { Toggle, useShared } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
@@ -45,7 +45,7 @@ export function Mixer() {
   };
   const [peakReset, setPeakReset] = useState(0);
   const split = splitReturns(project?.tracks ?? []);
-  const returnList = split.returns.map((r) => ({ id: r.id, name: r.name }));
+  const returnList = useShared(split.returns.map((r) => ({ id: r.id, name: r.name })));
   const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (returnList.length ? SENDS_H : 0)));
 
   const anySolo = !!project?.tracks.some((t) => t.solo);

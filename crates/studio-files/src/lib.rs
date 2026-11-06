@@ -13,6 +13,7 @@ pub mod project;
 pub mod recovery;
 pub mod samples;
 pub mod summary;
+pub mod track_presets;
 pub mod versions;
 
 use std::path::{Path, PathBuf};

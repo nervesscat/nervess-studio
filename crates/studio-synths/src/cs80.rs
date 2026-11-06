@@ -703,8 +703,8 @@ impl Instrument for Cs80 {
                     if !layer.aenv.is_active() {
                         continue;
                     }
-                    let phase = layer.vco.phase();
                     let o = layer.vco.next();
+                    let phase = o.phase;
                     let wave = (if c.saw { o.saw } else { 0.0 }
                         + if c.pulse { o.pulse } else { 0.0 })
                         * norm[k]

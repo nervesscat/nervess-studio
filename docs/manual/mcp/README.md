@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; set_clip_gain_envelope draws clip gain over time; trim_audio_clip trims to zero crossings and slips; detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; consolidate_clips and bounce_selection print audio to new files. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (183)
+## Tools (191)
 
 ### Project, commands, undo
 
@@ -171,6 +171,12 @@ Sent with `initialize`; what an agent reads first:
 | [`analyse_mix_issues`](analyse_mix_issues.md) | The mix doctor's diagnosis: render the mix (and each sounding track alone) offline and list what is wrong, worst first, each with a plain explanation and the concrete fixes fix_mix would apply. |
 | [`fix_mix`](fix_mix.md) | Apply the fixes analyse_mix_issues suggests, as ONE undo step, and explain each change: track faders and pans, the master fader, cuts on a "Mix Fix EQ" (fx.eq) and bass mono/width on a "Mix Fix Utility" (fx.utility) it adds to (or reuses on) each treated track, reverb mix and send levels. |
 
+### Matching a reference
+
+| Tool | What it does |
+| --- | --- |
+| [`match_reference`](match_reference.md) | Move the master toward a reference WAV (`path`, as in compare_to_reference), in ONE undo step, and report the comparison before and after. |
+
 ### Action log
 
 | Tool | What it does |
@@ -203,6 +209,8 @@ Sent with `initialize`; what an agent reads first:
 | [`enable_automation`](enable_automation.md) | Turn a lane on or off (`enabled`). |
 | [`automate_lfo`](automate_lfo.md) | Draw an LFO into a target's lane between `from` and `to` (or `length`), replacing only the points in that range (the lane is created if needed). |
 | [`automate_ramp`](automate_ramp.md) | A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `to` (or after `length`), with `curve` -1..1 (0 straight, >0 starts slow, <0 starts fast). |
+| [`get_project_info`](get_project_info.md) | The song's name, credits and notes: {name, artist, genre, key, notes, tags, tempo_bpm, time_signature}. |
+| [`set_project_info`](set_project_info.md) | Change the song's credits and notes in one undo step: each field given replaces that field (trimmed; "" clears it), fields left out stay. |
 | [`group_tracks`](group_tracks.md) | Put tracks into a new group (folder) track in one undoable step: the group's bus (effects, fader, pan, mute, solo) then mixes them before the master, e.g. |
 | [`set_track_group`](set_track_group.md) | Move `tracks` (ids or names) into the group track `group` (id or name), or out of any group with `group: null` (they then go straight to the master). |
 | [`ungroup`](ungroup.md) | Dissolve a group track in one undoable step: its tracks move to the group's own parent (or the master) and the group track is removed with its effects, unless `keep: true` keeps the empty group. |
@@ -267,6 +275,10 @@ Sent with `initialize`; what an agent reads first:
 | [`list_templates`](list_templates.md) | Project templates to start a song from: the built-in genre starters (tracks, instruments, effects and tempo set up for House, Hip Hop, ...) and the human's own. |
 | [`save_template`](save_template.md) | Save the open project (tracks, devices, mixer, tempo, markers; clips only with `keep_clips`) as a template to start new projects from. |
 | [`new_from_template`](new_from_template.md) | Start a new project from a template (list_templates). |
+| [`save_track_preset`](save_track_preset.md) | Save a track (id or name) as a track preset: its kind, colour, instrument and effects with their settings, fader, pan and sends (to returns, by name); with `keep_clips` its clips too, as a track template. |
+| [`list_track_presets`](list_track_presets.md) | The saved track presets: name, tags, category, track kind, instrument, effects and how many clips each holds. |
+| [`add_track_from_preset`](add_track_from_preset.md) | Add a new track from a track preset (name), in one undoable step: its instrument, effects, mixer and sends (to the returns of the same names here), and its clips (if it kept any) from `at` (beats or "bar.beat", default the start). |
+| [`delete_track_preset`](delete_track_preset.md) | Delete a saved track preset by name. |
 | [`save_project`](save_project.md) | Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. |
 | [`open_project`](open_project.md) | Open a saved project file and make it the current project. |
 | [`new_project`](new_project.md) | Start a new, empty project (120 bpm, 4/4 unless given) and make it current. |
@@ -292,6 +304,7 @@ Sent with `initialize`; what an agent reads first:
 | [`seek`](seek.md) | Move the playhead to `to`, playing or not. |
 | [`get_meters`](get_meters.md) | The realtime engine's meters right now: peak and RMS in dBFS per track and for the master (null while silent), whether the transport plays, and whether the master clipped since the last get_meters. |
 | [`audition`](audition.md) | Play notes on a track's instrument now, through the studio's audio output, for the human to hear: a chord or a single note, released after `seconds`. |
+| [`get_audio_status`](get_audio_status.md) | The studio's audio output now: the device (or the silent clock and why), sample rate and channels, DSP load (render time over the time the audio covers; 1.0 is the deadline), dropouts (xruns) since it opened, whether it stalled, and when the studio measures them the output latency and whether the audio thread runs realtime. |
 | [`get_live_setup`](get_live_setup.md) | Live input as saved in the project: the metronome, every controller mapping (CC, channel, what it drives, range), the armed tracks, and the clips that hold recorded takes (each take's id and name, which one plays). |
 | [`set_metronome`](set_metronome.md) | Change the metronome (only the fields given): enabled, volume_db (-60..6), accent (louder first beat of the bar), sound (click \| beep \| wood), count_in_bars (0..8, before a recording), only_while_recording, cue_output (first channel of a cue pair for headphones, or null for the master). |
 | [`map_controller`](map_controller.md) | Map a hardware controller's CC to a control, as MIDI learn would (a mapping for the same CC and channel is replaced). |

@@ -4,6 +4,8 @@ import { addDevice, defaultTarget, presetParams, setDevicePayload, type DevicePa
 import { useStudio } from "../../store";
 import { buildRows, parentRow, stepRow, type Row } from "./tree";
 import { Samples } from "./Samples";
+import { browserRowMenu } from "./menu";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import "./browser.css";
 
 const BROWSE_MS = 800;
@@ -75,6 +77,26 @@ export function Browser() {
     }
     const payload: DevicePayload = { kind: r.info.kind, role: r.role, preset: r.preset };
     void addDevice(payload, defaultTarget(r.role, replace));
+  };
+
+  /** Right-click: where to add it, or apply the preset to the selected device. */
+  const openMenu = (e: React.MouseEvent, r: Row) => {
+    e.preventDefault();
+    moveTo(r);
+    const t = project?.tracks.find((x) => x.id === selectedTrack);
+    const items = browserRowMenu(
+      r,
+      {
+        track: t ? { id: t.id, name: t.name, kind: t.kind, hasInstrument: !!t.instrument } : null,
+        device: selected ? { id: selected.id, kind: selected.kind, name: selected.name || selected.kind } : null,
+      },
+      {
+        add: (target) => r.info && void addDevice({ kind: r.info.kind, role: r.role, preset: r.preset }, target),
+        applyPreset: () => activate(r),
+        toggle: () => toggle(r.key),
+      },
+    );
+    openContextMenu(e.clientX, e.clientY, items);
   };
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -154,6 +176,7 @@ export function Browser() {
                 if (r.type === "section" || r.type === "category") toggle(r.key);
               }}
               onDoubleClick={() => (r.type === "device" || r.type === "preset") && activate(r)}
+              onContextMenu={(e) => openMenu(e, r)}
               title={
                 r.type === "device"
                   ? `${r.info?.description ?? ""}\nDouble-click or Enter: add (${target}). Shift+Enter: replace the selected track's instrument. Drag onto a track.`

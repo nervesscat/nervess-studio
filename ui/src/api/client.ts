@@ -1,5 +1,14 @@
 import type {
   ActionEntry,
+  Analysis,
+  ChainPreset,
+  FavKey,
+  PresetList,
+  SaveChainBody,
+  SavePresetBody,
+  SaveTemplateBody,
+  Template,
+  UserPreset,
   AudioInfo,
   Command,
   DeviceInfoWithPresets,
@@ -8,6 +17,7 @@ import type {
   Project,
   FileEntry,
   FileStatus,
+  Id,
   BounceOptions,
   BounceResult,
   MidiImportOptions,
@@ -113,8 +123,52 @@ export const api = {
   },
   /** Bounces the mix and/or stems to WAV files on the studio's disk. */
   exportWav: (opts: BounceOptions) => post("/api/export/wav", opts).then((r) => json<BounceResult>(r)),
+  /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
+  render: (opts: { from_beats?: number; seconds?: number } = {}) =>
+    post("/api/render", opts).then((r) => json<Analysis | null>(r)),
 
+  /** Device presets the user saved, and every favourite. */
+  presets: {
+    list: (kind?: string) =>
+      fetch(kind ? `/api/presets?${new URLSearchParams({ kind })}` : "/api/presets").then((r) => json<PresetList>(r)),
+    /** Saves a device of the project as a preset (409 when the name exists and not `overwrite`). */
+    save: (body: SavePresetBody) => post("/api/presets", body).then((r) => json<UserPreset>(r)),
+    rename: (kind: string, from: string, to: string) =>
+      post("/api/presets/rename", { kind, from, to }).then((r) => json<UserPreset>(r)),
+    delete: (kind: string, name: string) => post("/api/presets/delete", { kind, name }).then((r) => json<unknown>(r)),
+    /** Applies a user preset to a device of the project (commands: one undo step). */
+    apply: (device: Id, name: string, kind?: string) =>
+      post("/api/presets/apply", kind ? { device, kind, name } : { device, name }).then((r) => json<unknown>(r)),
+    /** Marks (`on`) or unmarks any favourite: device presets (factory too), chains, templates. */
+    favourite: (key: FavKey, on: boolean) => post("/api/presets/favourite", { key, on }).then((r) => json<unknown>(r)),
+  },
+  /** Whole-track chains (instrument and effects) the user saved. */
+  chains: {
+    list: () => fetch("/api/chains").then((r) => json<ChainPreset[] | { chains: ChainPreset[] }>(r)).then(listOf("chains")),
+    save: (body: SaveChainBody) => post("/api/chains", body).then((r) => json<ChainPreset>(r)),
+    rename: (from: string, to: string) => post("/api/chains/rename", { from, to }).then((r) => json<ChainPreset>(r)),
+    delete: (name: string) => post("/api/chains/delete", { name }).then((r) => json<unknown>(r)),
+    /** Replaces the track's instrument and effects with the chain's (one undo step). */
+    apply: (track: Id, name: string) => post("/api/chains/apply", { track, name }).then((r) => json<unknown>(r)),
+  },
+  /** Project templates, built in and the user's. */
+  templates: {
+    list: () =>
+      fetch("/api/templates").then((r) => json<Template[] | { templates: Template[] }>(r)).then(listOf("templates")),
+    /** Saves the current project as a template. */
+    save: (body: SaveTemplateBody) => post("/api/templates", body).then((r) => json<Template>(r)),
+    rename: (from: string, to: string) => post("/api/templates/rename", { from, to }).then((r) => json<Template>(r)),
+    delete: (name: string) => post("/api/templates/delete", { name }).then((r) => json<unknown>(r)),
+    /** Replaces the open project with a new one from the template. */
+    new: (name: string) => post("/api/templates/new", { name }).then((r) => json<FileStatus>(r)),
+  },
 };
+
+/** A list reply, whether it came bare or wrapped as `{ <field>: [...] }`. */
+function listOf<F extends string>(field: F) {
+  return <T>(body: T[] | { [k in F]: T[] } | null): T[] =>
+    Array.isArray(body) ? body : ((body as { [k in F]: T[] } | null)?.[field] ?? []);
+}
 
 /** A preset's params as a plain map, whichever shape the server sent. */
 export function presetParams(p: PresetInfo): Record<string, number> {

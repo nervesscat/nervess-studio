@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 64;
+const VARIANTS: usize = 65;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -91,6 +91,7 @@ fn variant_index(c: &Command) -> usize {
         SetMetronome { .. } => 61,
         MoveEffectToTrack { .. } => 62,
         TransformNotes { .. } => 63,
+        MoveTime { .. } => 64,
     }
 }
 
@@ -782,6 +783,11 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 4 => NoteTransform::Reverse,
                 _ => NoteTransform::Stretch { factor: b0 / 8.0 },
             },
+        },
+        64 => MoveTime {
+            start: b0,
+            end: b1,
+            to: if s.flag { 0.0 } else { b1 + b0 },
         },
         _ => unreachable!(),
     }

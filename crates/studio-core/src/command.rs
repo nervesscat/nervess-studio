@@ -274,6 +274,15 @@ pub enum Command {
         start: Beats,
         end: Beats,
     },
+    /// Moves `start..end` (a section: "swap the verse and the chorus") so it begins where `to`
+    /// is in the song as it stands; `to` lies outside the stretch. The gap it leaves closes, the
+    /// song opens up where it lands, and its clips and markers go with it. Tempo changes stay
+    /// where they are in the song.
+    MoveTime {
+        start: Beats,
+        end: Beats,
+        to: Beats,
+    },
 
     // Notes
     AddNotes {
@@ -1121,6 +1130,55 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 p.markers.push(Marker {
                     id,
                     beat: m.beat + d,
+                    ..m
+                });
+            }
+            sort_markers(p);
+        }
+        MoveTime { start, end, to } => {
+            check_time(*start, end - start)?;
+            check_time(*to, end - start)?;
+            let (a, b) = (*start, *end);
+            if *to > a + CUT_EPS && *to < b - CUT_EPS {
+                return Err(CommandError::Invalid(
+                    "a stretch cannot move inside itself".into(),
+                ));
+            }
+            let d = b - a;
+            // Clips wholly inside keep their ids; the parts of clips across an edge are new.
+            let kept: Vec<Id> = p.clips.iter().map(|c| c.id).collect();
+            let parts: Vec<Clip> = p
+                .clips
+                .iter()
+                .filter(|c| c.start < b - CUT_EPS && c.start + c.length > a + CUT_EPS)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|c| {
+                    let inside = c.start >= a - CUT_EPS && c.start + c.length <= b + CUT_EPS;
+                    let (from, until) = (c.start.max(a), (c.start + c.length).min(b));
+                    slice(p, &c, from, until, inside.then_some(c.id))
+                })
+                .collect();
+            let marks: Vec<Marker> = p
+                .markers
+                .iter()
+                .filter(|m| m.beat >= a && m.beat < b)
+                .cloned()
+                .collect();
+            remove_time(p, a, b);
+            let t = if *to >= b { to - d } else { *to };
+            insert_time(p, t, d);
+            for mut c in parts {
+                c.start = c.start - a + t;
+                if !kept.contains(&c.id) {
+                    out.created.push(c.id);
+                }
+                p.clips.push(c);
+            }
+            for m in marks {
+                p.markers.push(Marker {
+                    beat: m.beat - a + t,
                     ..m
                 });
             }

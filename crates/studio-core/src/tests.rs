@@ -1767,3 +1767,52 @@ fn quantize_and_legato() {
     )
     .is_err());
 }
+
+#[test]
+fn moving_time_swaps_sections_and_undoes_in_one_step() {
+    // Two sections: A (0..8, a clip at 4..12 crossing into B) and B (8..16).
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    let markers = |s: &Session| {
+        s.project()
+            .markers
+            .iter()
+            .map(|m| (m.beat, m.name.clone()))
+            .collect::<Vec<_>>()
+    };
+    // Move B (8..16) to the start: it becomes 0..8 and A follows at 8..16.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::MoveTime {
+            start: 8.0,
+            end: 16.0,
+            to: 0.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        markers(&s),
+        vec![(0.0, "Marker 2".into()), (8.0, "Marker 1".into())]
+    );
+    // The clip's B half (notes 62, 63) now opens the song; its A half follows B at 12..16.
+    assert_eq!(
+        spans(s.project()),
+        vec![(0.0, 4.0, vec![62, 63]), (12.0, 4.0, vec![60, 61])]
+    );
+    assert!(s.project().clip(c).is_some(), "the left part keeps the id");
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::MoveTime {
+                start: 0.0,
+                end: 8.0,
+                to: 4.0
+            }
+        )
+        .is_err());
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}

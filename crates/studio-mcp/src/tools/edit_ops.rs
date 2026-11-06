@@ -1,11 +1,11 @@
-//! Editing operations: split and join clips; insert, remove and duplicate time across every
-//! track. Each tool call is one undoable step.
+//! Editing operations: split and join clips; insert, remove, duplicate and move time across
+//! every track, and whole sections by name. Each tool call is one undoable step.
 
 use crate::notation::{beats_per_bar, format_position, length_arg, position_arg};
 use crate::plan::{reply, Plan};
 use crate::{resolve, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::{Command, Id};
+use studio_core::{Command, Id, Project};
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -54,7 +54,89 @@ pub fn tools() -> Vec<Tool> {
             }, "required": ["start", "end"] }),
             call: duplicate_time,
         },
+        Tool {
+            name: "move_section",
+            description: "Move a section (marker name like \"Chorus\" or marker id; it runs to the next marker) to start where `before` (another section) starts, or at `to` (beats or \"bar.beat\"), or to the end with `to: \"end\"`. Its clips and marker go with it, the gap closes and the song opens up where it lands. One undoable step. Answers the sections in their new order.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "section": { "type": ["integer", "string"], "description": "Marker name or id" },
+                "before": { "type": ["integer", "string"], "description": "Put it where this section starts" },
+                "to": { "type": ["number", "string"], "description": "Or a song position, or \"end\"" },
+            }, "required": ["section"] }),
+            call: move_section,
+        },
+        Tool {
+            name: "duplicate_section",
+            description: "Repeat a section (marker name or id) right after itself `times` times (default 1), with its clips and marker; the rest of the song moves later. One undoable step. Answers the sections.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "section": { "type": ["integer", "string"], "description": "Marker name or id" },
+                "times": { "type": "integer", "minimum": 1, "maximum": 64 },
+            }, "required": ["section"] }),
+            call: duplicate_section,
+        },
     ]
+}
+
+/// The span of the section a marker starts (by id or name, case-insensitive): to the next
+/// marker, the last one to the song's end.
+fn section(p: &Project, v: Option<&Value>, key: &str) -> Result<(f64, f64, String), String> {
+    let v = v.ok_or_else(|| format!("`{key}` is required"))?;
+    let m = match v {
+        Value::Number(n) => n.as_u64().and_then(|id| p.marker(id)),
+        Value::String(s) => p
+            .markers
+            .iter()
+            .find(|m| m.name.eq_ignore_ascii_case(s.trim())),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        let names: Vec<&str> = p.markers.iter().map(|m| m.name.as_str()).collect();
+        format!("no section {v} (sections: {})", names.join(", "))
+    })?;
+    let (start, end) = p.section(m.id).unwrap();
+    let end = end.unwrap_or_else(|| p.length_beats());
+    if end <= start {
+        return Err(format!("section \"{}\" is empty: nothing after it", m.name));
+    }
+    Ok((start, end, m.name.clone()))
+}
+
+fn move_section(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let p = ctx.session.project();
+    let bpb = beats_per_bar(p.time_signature);
+    let (start, end, _) = section(p, a.get("section"), "section")?;
+    let to = if a.get("before").is_some_and(|v| !v.is_null()) {
+        section(p, a.get("before"), "before")?.0
+    } else if a.get("to").and_then(Value::as_str) == Some("end") {
+        p.length_beats().max(end)
+    } else {
+        required(position_arg(a, "to", bpb)?, "before` or `to")?
+    };
+    let mut plan = Plan::new(ctx);
+    plan.push(Command::MoveTime { start, end, to })?;
+    plan.commit(ctx)?;
+    let out = json!({ "sections": super::sections::sections(ctx.session.project()) });
+    Ok(reply(ctx, out))
+}
+
+fn duplicate_section(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let p = ctx.session.project();
+    let (start, end, _) = section(p, a.get("section"), "section")?;
+    let times = crate::args::opt_u64(a, "times")?.unwrap_or(1);
+    if !(1..=64).contains(&times) {
+        return Err("`times` must be 1..64".into());
+    }
+    let d = end - start;
+    let mut plan = Plan::new(ctx);
+    for i in 0..times {
+        let at = start + i as f64 * d;
+        plan.push(Command::DuplicateTime {
+            start: at,
+            end: at + d,
+        })?;
+    }
+    plan.commit(ctx)?;
+    let out = json!({ "sections": super::sections::sections(ctx.session.project()) });
+    Ok(reply(ctx, out))
 }
 
 fn required(v: Option<f64>, key: &str) -> Result<f64, String> {
@@ -207,5 +289,33 @@ mod tests {
             .call("remove_time", json!({ "start": 4, "end": 4 }))
             .unwrap_err()
             .contains("after"));
+    }
+
+    #[test]
+    fn sections_move_and_repeat_by_name() {
+        let (mut s, _) = studio_with_clip();
+        s.ok(
+            "set_sections",
+            json!({ "sections": [{ "name": "Verse", "bar": 1 }, { "name": "Chorus", "bar": 2 }] }),
+        );
+        let v = s.ok(
+            "move_section",
+            json!({ "section": "chorus", "before": "Verse" }),
+        );
+        let names: Vec<&str> = v["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, vec!["Chorus", "Verse"]);
+        let v = s.ok(
+            "duplicate_section",
+            json!({ "section": "Chorus", "times": 2 }),
+        );
+        assert_eq!(v["sections"].as_array().unwrap().len(), 4);
+        assert_eq!(s.project().length_beats(), 16.0);
+        let e = s.call("move_section", json!({ "section": "Bridge", "to": 0 }));
+        assert!(e.unwrap_err().contains("Chorus"));
     }
 }

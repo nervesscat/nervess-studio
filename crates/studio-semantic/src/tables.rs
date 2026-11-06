@@ -2181,6 +2181,30 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.doubler",
+        &[
+            (Brighter, &[mul("tone", 1.3, 3000.0, 20_000.0)]),
+            (Darker, &[mul("tone", 0.75, 2000.0, 20_000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("tone", 0.85, 2500.0, 20_000.0),
+                    add("drift", 0.1, 0.0, 0.8),
+                ],
+            ),
+            (
+                Wider,
+                &[add("spread", 0.15, 0.0, 1.0), mul("offset", 1.3, 1.0, 20.0)],
+            ),
+            (MoreSpace, &[mul("delay", 1.3, 10.0, 60.0)]),
+            (
+                Dirtier,
+                &[add("drift", 0.2, 0.0, 1.0), add("detune", 4.0, 0.0, 25.0)],
+            ),
+            (Softer, &[add("level", -0.1, 0.2, 1.0)]),
+        ],
+    ),
+    (
         "fx.expander",
         &[
             (

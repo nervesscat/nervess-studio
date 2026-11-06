@@ -3,6 +3,7 @@
 pub mod analysis;
 pub mod arrange;
 pub mod audio_clips;
+pub mod automation;
 pub mod clips;
 pub mod comping;
 pub mod consolidate;
@@ -59,6 +60,7 @@ use crate::Tool;
 pub fn all() -> Vec<Tool> {
     let mut v = Vec::new();
     v.extend(project::tools());
+    v.extend(automation::tools());
     v.extend(describe::tools());
     v.extend(tracks::tools());
     v.extend(groups::tools());

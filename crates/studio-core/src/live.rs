@@ -117,6 +117,9 @@ pub struct Take {
     pub id: Id,
     pub name: String,
     pub content: ClipContent,
+    /// For a comp (see `comp.rs`): which take plays where. Empty for a recorded take.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comp: Vec<crate::comp::CompSegment>,
 }
 
 /// How a recording treats what is already there.
@@ -248,6 +251,7 @@ pub(crate) fn record_midi(
             id,
             name: format!("Take {}", first_number + i),
             content: ClipContent::Midi { notes },
+            comp: Vec::new(),
         });
     }
     let clip = p.clip_mut(clip_id).unwrap();
@@ -320,6 +324,7 @@ pub(crate) fn record_audio(
                 id: tid,
                 name: format!("Take {}", i + 1),
                 content: content(*o),
+                comp: Vec::new(),
             });
         }
     }

@@ -19,7 +19,11 @@ fn doctor_reports_the_data_folder_and_catalogue() {
     assert_eq!(v["data"]["writable"], true, "{v}");
     assert!(v["devices"]["instruments"].as_u64().unwrap() > 0);
     assert!(v["mcp_tools"].as_u64().unwrap() > 10);
-    assert_eq!(v["plugins"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        v["plugins"].as_array().unwrap().len(),
+        3,
+        "CLAP, VST3 and LV2"
+    );
     Command::cargo_bin("nervess")
         .unwrap()
         .args(["doctor", "--no-audio", "--data"])

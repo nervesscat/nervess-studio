@@ -445,6 +445,11 @@ mod friendly_tests {
         assert_eq!(p.clips.len(), 3);
         let after = starts(&p.clips[2]);
         assert_ne!(before, after, "the last copy moved too");
+        s.call(
+            "apply_groove",
+            json!({ "track": "Keys", "groove": "mpc_58" }),
+        )
+        .unwrap();
         let err = s.call("quantize", json!({ "track": "Nope" })).unwrap_err();
         assert!(err.contains("Keys"), "{err}");
         let err = s.call("quantize", json!({})).unwrap_err();

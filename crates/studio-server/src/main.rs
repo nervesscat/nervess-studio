@@ -4,7 +4,7 @@
 //! - the built UI at `/` when `ui/dist` exists.
 //!
 //! Options: `--port <n>` (default 7340), `--data <dir>` (default ~/.local/share/nervess-studio),
-//! `--project <file.json>` to open a project, `--ui <dir>` for the built UI, `--stdio` for MCP on
+//! `--project <file>` to open a project, `--ui <dir>` for the built UI, `--stdio` for MCP on
 //! stdin/stdout.
 
 mod routes;
@@ -12,9 +12,10 @@ mod state;
 mod stdio;
 mod transport;
 
+use serde_json::json;
 use state::{AppState, Studio};
 use std::path::PathBuf;
-use studio_core::{Project, Session};
+use studio_core::{Actor, Project, Session, Source};
 use studio_log::ActionLog;
 
 struct Args {
@@ -62,13 +63,27 @@ fn parse_args() -> Args {
 async fn main() -> anyhow::Result<()> {
     let args = parse_args();
     std::fs::create_dir_all(&args.data)?;
-    let project = match &args.project {
-        Some(p) => serde_json::from_str::<Project>(&std::fs::read_to_string(p)?)?,
-        None => Project::default(),
-    };
     let log = ActionLog::open(args.data.join("actions.jsonl"))?;
-    let session = Session::new(project).with_sink(Box::new(log));
-    let studio = Studio::new(session, args.data.clone());
+    let session = Session::new(Project::default()).with_sink(Box::new(log));
+    let mut studio = Studio::new(session, args.data.clone());
+    let path = args.project.clone();
+    if let Some(path) = &path {
+        let project = studio_files::project::open(path)?;
+        let name = project.name.clone();
+        studio.load(project, Some(path.clone()), &Actor::human(), Source::Api);
+        if let Err(e) = studio_files::project::add_recent(&args.data, path, &name) {
+            eprintln!("recent projects: {e}");
+        }
+    }
+    // The full starting state, so the action log can be replayed from here.
+    let detail = json!({
+        "project": studio.session.project(),
+        "path": studio.path,
+        "version": env!("CARGO_PKG_VERSION"),
+    });
+    studio
+        .session
+        .note_event(&Actor::human(), Source::Api, "session_start", detail);
 
     if args.stdio {
         return stdio::run(studio).await;
@@ -77,7 +92,8 @@ async fn main() -> anyhow::Result<()> {
     let ui_dir = routes::ui::find_ui_dir(args.ui);
     let state = AppState::new(studio, transport::Transport::new(), ui_dir.clone());
     tokio::spawn(transport::run(state.clone()));
-    let app = routes::app(state);
+    tokio::spawn(routes::files::autosave_loop(state.clone()));
+    let app = routes::app(state.clone());
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], args.port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!(
@@ -85,6 +101,34 @@ async fn main() -> anyhow::Result<()> {
         args.data.display(),
         ui_dir.map_or("not built".into(), |d| d.display().to_string()),
     );
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    let mut s = state.studio.lock().unwrap();
+    routes::files::autosave_if_dirty(&mut s);
+    s.session
+        .note_event(&Actor::human(), Source::Api, "session_end", json!({}));
     Ok(())
+}
+
+/// Ctrl-C, or SIGTERM on Unix.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let term = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = term => {}
+    }
 }

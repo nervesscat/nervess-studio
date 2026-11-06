@@ -1,8 +1,10 @@
 //! Performance filter: multimode state-variable filter with drive, a free or tempo-synced
-//! LFO and an envelope follower on the cutoff. DJ sweeps, auto-wah, dubstep wobble.
+//! LFO and an envelope follower on the cutoff. DJ sweeps, auto-wah, dubstep wobble. The drive
+//! stage is oversampled; with the drive at 0 dB it is bypassed and adds no latency.
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{Detect, EnvelopeFollower};
+use studio_dsp::oversample::Oversampler;
 use studio_dsp::saturate::tanh_fast;
 use studio_dsp::{Svf, TAU};
 
@@ -30,6 +32,9 @@ const DIVISION_BEATS: [f32; 12] = [
 ];
 /// Cutoff modulation is recomputed every this many samples.
 const SUB_BLOCK: usize = 16;
+const OVERSAMPLING: &[&str] = &["1x", "2x", "4x"];
+/// Longest oversampler latency (4x) plus room: the dry path's delay buffer.
+const DRY_LEN: usize = 32;
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "fx.filter",
@@ -55,6 +60,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("env_release", "Release", 5.0, 2000.0, 150.0, Unit::Ms).group("Envelope"),
         ParamInfo::new("env_sens", "Sensitivity", -24.0, 24.0, 0.0, Unit::Db).group("Envelope"),
         ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Output"),
+        ParamInfo::choice("oversampling", "Oversampling", OVERSAMPLING, 1).group("Output"),
     ],
 };
 
@@ -187,6 +193,9 @@ struct Channel {
     b: Svf,
     /// Smoothed modulation, in octaves.
     oct: f32,
+    /// The drive stage's oversampler.
+    os: Oversampler,
+    dry: [f32; DRY_LEN],
 }
 
 pub struct Filter {
@@ -215,6 +224,8 @@ pub struct Filter {
     rng: u32,
     countdown: usize,
     smooth: f32,
+    /// Write position in the channels' dry buffers.
+    pos: usize,
 }
 
 impl Filter {
@@ -223,6 +234,8 @@ impl Filter {
             a: Svf::default(),
             b: Svf::default(),
             oct: 0.0,
+            os: Oversampler::new(2),
+            dry: [0.0; DRY_LEN],
         };
         let mut f = Self {
             sr: sample_rate,
@@ -251,6 +264,7 @@ impl Filter {
             countdown: 0,
             // ~3 ms glide on the cutoff modulation, applied once per sub-block.
             smooth: (-(SUB_BLOCK as f32) / (0.003 * sample_rate)).exp(),
+            pos: 0,
         };
         f.retune();
         f
@@ -387,6 +401,11 @@ impl Effect for Filter {
             "env_release" => self.env_release = value.clamp(5.0, 2000.0),
             "env_sens" => self.sens = db_to_gain(value.clamp(-24.0, 24.0)),
             "mix" => self.mix = value.clamp(0.0, 1.0),
+            "oversampling" => {
+                let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
+                self.ch.iter_mut().for_each(|c| c.os.set_factor(f));
+                return;
+            }
             _ => return,
         }
         self.follower
@@ -409,6 +428,7 @@ impl Effect for Filter {
         let pad = 1.0 - 0.5 * self.resonance;
         let mix = self.mix;
         let modulated = self.depth != 0.0 || self.env_amount != 0.0;
+        let lat = self.latency();
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let env = self.follower.process(l.abs().max(r.abs()));
             if modulated {
@@ -419,14 +439,22 @@ impl Effect for Filter {
                 self.countdown -= 1;
             }
             let (mut a, mut b) = (*l * pad, *r * pad);
+            let (mut dl, mut dr) = (*l, *r);
             if driven {
-                a = tanh_fast(a * g) * norm;
-                b = tanh_fast(b * g) * norm;
+                a = self.ch[0].os.process(a, |v| tanh_fast(v * g)) * norm;
+                b = self.ch[1].os.process(b, |v| tanh_fast(v * g)) * norm;
+                // The dry path waits for the oversampler.
+                let (pos, back) = (self.pos, (self.pos + DRY_LEN - lat) % DRY_LEN);
+                self.ch[0].dry[pos] = dl;
+                self.ch[1].dry[pos] = dr;
+                dl = self.ch[0].dry[back];
+                dr = self.ch[1].dry[back];
+                self.pos = (pos + 1) % DRY_LEN;
             }
             let ya = safety(self.run(0, a));
             let yb = safety(self.run(1, b));
-            *l += (ya - *l) * mix;
-            *r += (yb - *r) * mix;
+            *l = dl + (ya - dl) * mix;
+            *r = dr + (yb - dr) * mix;
         }
     }
 
@@ -435,11 +463,21 @@ impl Effect for Filter {
             c.a.reset();
             c.b.reset();
             c.oct = 0.0;
+            c.os.reset();
+            c.dry = [0.0; DRY_LEN];
         }
         self.follower.reset();
         self.phase = 0.0;
         self.countdown = 0;
         self.retune();
+    }
+
+    fn latency(&self) -> usize {
+        if self.drive > 1.001 {
+            self.ch[0].os.latency()
+        } else {
+            0
+        }
     }
 
     fn presets(&self) -> &'static [Preset] {
@@ -501,6 +539,47 @@ mod tests {
             f.set_param("mode", mode as f32);
             gain_db(&mut f, 300.0, 1.0);
         }
+    }
+
+    #[test]
+    fn drive_is_oversampled_and_dry_stays_aligned() {
+        let mut f = Filter::new(SR);
+        assert_eq!(f.latency(), 0, "undriven adds no latency");
+        f.set_param("drive", 18.0);
+        f.set_param("cutoff", 20_000.0);
+        f.set_param("resonance", 0.0);
+        assert_eq!(f.latency(), 16);
+        // 9 kHz driven hard: 3rd harmonic 27 kHz folds to 21 kHz, 5th (45k) to 3 kHz.
+        let x: Vec<f32> = (0..24_000)
+            .map(|i| 0.8 * (TAU * 9000.0 * i as f32 / SR).sin())
+            .collect();
+        let bin = |v: &[f32], freq: f32| {
+            let half = &v[v.len() / 2..];
+            let (mut re, mut im) = (0.0f32, 0.0f32);
+            for (i, s) in half.iter().enumerate() {
+                let p = TAU * freq * i as f32 / SR;
+                re += s * p.cos();
+                im += s * p.sin();
+            }
+            2.0 * (re * re + im * im).sqrt() / half.len() as f32
+        };
+        let mut alias = Vec::new();
+        for os in [0.0, 1.0] {
+            f.set_param("oversampling", os);
+            let (mut l, mut r) = (x.clone(), x.clone());
+            f.reset();
+            f.process(&mut l, &mut r);
+            alias.push(bin(&l, 3000.0) + bin(&l, 21_000.0));
+        }
+        assert!(alias[1] < alias[0] * 0.2, "{alias:?}");
+
+        // Fully dry while driven: the input, delayed by the reported latency.
+        f.set_param("mix", 0.0);
+        let lat = f.latency();
+        let (mut l, mut r) = (x.clone(), x.clone());
+        f.reset();
+        f.process(&mut l, &mut r);
+        assert!((lat..x.len()).all(|i| (l[i] - x[i - lat]).abs() < 1e-6));
     }
 
     #[test]

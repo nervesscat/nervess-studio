@@ -129,18 +129,28 @@ struct RenderBody {
 
 async fn post_render(State(st): State<AppState>, Json(body): Json<RenderBody>) -> Json<Value> {
     let project = st.studio.lock().unwrap().session.project().clone();
+    let from = body.from_beats.unwrap_or(0.0);
     let analysis = tokio::task::spawn_blocking(move || {
         // As MCP's render_and_analyze: at most ten minutes.
         let audio = studio_engine::render(
             &project,
             48_000,
-            body.from_beats.unwrap_or(0.0),
+            from,
             body.seconds.map(|s| s.clamp(0.1, 600.0)),
         );
         studio_engine::analysis::analyze(&audio)
     })
     .await
     .ok();
+    // Rendering is not an edit but says what was listened to, as MCP's renders do.
+    if let Some(a) = &analysis {
+        st.studio.lock().unwrap().session.note_event(
+            &Actor::human(),
+            Source::Ui,
+            "render",
+            json!({ "from_beats": from, "seconds": a.seconds }),
+        );
+    }
     Json(serde_json::to_value(analysis).unwrap_or(Value::Null))
 }
 

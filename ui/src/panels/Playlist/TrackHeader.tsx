@@ -94,7 +94,7 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
                 useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
               }}
             >
-              {track.kind === "audio" ? "Audio" : track.instrument ? track.instrument.name : "No instrument"}
+              {track.kind === "audio" ? "Audio" : track.kind === "return" ? "Return" : track.instrument ? track.instrument.name : "No instrument"}
             </span>
           </div>
         )}

@@ -1,10 +1,13 @@
 //! Learning the human's taste from the action log: querying it, its sessions, the taste
-//! profile built from it, and feedback in the human's own words.
+//! profile built from it, feedback in the human's own words, replaying it, and the human's
+//! privacy controls over it (pause logging, forget a time range).
 
 use crate::{Ctx, Tool};
 use serde_json::{json, Value};
 use studio_core::Source;
+use studio_log::privacy::{self, FORGOTTEN_EVENT, PAUSED_EVENT, RESUMED_EVENT};
 use studio_log::query::{self, kind_matches, Filter, DEFAULT_SESSION_GAP_MS};
+use studio_log::replay::Replay;
 use studio_log::taste::{agent_edit_fates, Fate, Feedback, TasteProfile};
 use studio_log::{taste_md, Entry};
 
@@ -106,12 +109,61 @@ pub fn tools() -> Vec<Tool> {
             },
             call: log_feedback,
         },
+        Tool {
+            name: "logging",
+            description: "The human's privacy switch for the action log. status: whether actions are being logged. pause: stop logging everything (edits, plays, feedback) until resumed, also across restarts. resume: log again. Only pause or resume when the human asks.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "action": { "type": "string", "enum": ["status", "pause", "resume"], "description": "Default status" }
+                    }
+                })
+            },
+            call: logging,
+        },
+        Tool {
+            name: "forget_actions",
+            description: "Delete from the action log everything logged in a time range (Unix ms, inclusive), rotated files included, so the taste profile no longer learns from it. Without confirm it only shows what would go. Only when the human asks; it cannot be undone.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "since_ms": { "type": "integer", "description": "Unix ms, inclusive" },
+                        "until_ms": { "type": "integer", "description": "Unix ms, inclusive; default now" },
+                        "confirm": { "type": "boolean", "description": "true deletes; otherwise a preview" }
+                    },
+                    "required": ["since_ms"]
+                })
+            },
+            call: forget_actions,
+        },
+        Tool {
+            name: "replay_log",
+            description: "Rebuild a project from the action log as it was at some point: replays every logged command up to a seq or a time (default: the end). Returns a summary (tracks, devices, clips, notes, tempo) and, with include_project, the full project JSON. Read-only: nothing in the current project changes. Use it to see what the human had before, or to recover a past state with execute.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "until_seq": { "type": "integer", "description": "Replay up to and including this seq" },
+                        "until_ms": { "type": "integer", "description": "Replay entries logged up to this Unix ms" },
+                        "include_project": { "type": "boolean", "description": "Also return the full project" }
+                    }
+                })
+            },
+            call: replay_log,
+        },
     ]
+}
+
+/// The live action log's path.
+pub(crate) fn log_path(ctx: &Ctx) -> std::path::PathBuf {
+    ctx.data_dir.join("actions.jsonl")
 }
 
 /// Every entry of the log, rotated files included, oldest first.
 pub(crate) fn log_entries(ctx: &Ctx) -> Vec<Entry> {
-    studio_log::read_all_rotated(&ctx.data_dir.join("actions.jsonl")).unwrap_or_default()
+    studio_log::read_all_rotated(&log_path(ctx)).unwrap_or_default()
 }
 
 fn query_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -256,6 +308,131 @@ fn log_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     Ok(json!({ "logged": detail }))
 }
 
+fn logging(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let path = log_path(ctx);
+    let actor = ctx.actor.clone();
+    match args
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("status")
+    {
+        "status" => {}
+        "pause" if !privacy::is_paused(&path) => {
+            ctx.session
+                .note_event(&actor, Source::Mcp, PAUSED_EVENT, json!({}));
+            privacy::pause(&path).map_err(|e| e.to_string())?;
+        }
+        "resume" if privacy::is_paused(&path) => {
+            privacy::resume(&path).map_err(|e| e.to_string())?;
+            // The project changed unlogged while paused: give the replay a fresh start.
+            let detail = json!({ "project": ctx.session.project() });
+            ctx.session
+                .note_event(&actor, Source::Mcp, RESUMED_EVENT, detail);
+        }
+        "pause" | "resume" => {}
+        other => return Err(format!("action: status, pause or resume, not {other}")),
+    }
+    Ok(json!({ "paused": privacy::is_paused(&path) }))
+}
+
+fn forget_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let since = args
+        .get("since_ms")
+        .and_then(Value::as_u64)
+        .ok_or("since_ms: Unix ms, inclusive")?;
+    let until = match args.get("until_ms") {
+        None | Some(Value::Null) => u64::MAX,
+        Some(v) => v.as_u64().ok_or("until_ms: Unix ms, inclusive")?,
+    };
+    if since > until {
+        return Err("since_ms is after until_ms".into());
+    }
+    let path = log_path(ctx);
+    if !args
+        .get("confirm")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let found = privacy::in_range(&path, since, until);
+        let mut whats: std::collections::BTreeMap<&str, usize> = Default::default();
+        for e in &found {
+            *whats.entry(query::action_name(&e.action)).or_default() += 1;
+        }
+        return Ok(json!({
+            "preview": true,
+            "entries": found.len(),
+            "by_action": whats,
+            "first_seq": found.first().map(|e| e.seq),
+            "last_seq": found.last().map(|e| e.seq),
+            "note": "Nothing deleted. Call again with confirm: true to delete these entries.",
+        }));
+    }
+    let gone = privacy::forget(&path, since, until).map_err(|e| e.to_string())?;
+    // A saved profile may hold what was forgotten.
+    let _ = std::fs::remove_file(ctx.data_dir.join("taste.md"));
+    let actor = ctx.actor.clone();
+    let detail = json!({
+        "since_ms": since,
+        "until_ms": until,
+        "entries": gone.entries,
+        "project": ctx.session.project(),
+    });
+    ctx.session
+        .note_event(&actor, Source::Mcp, FORGOTTEN_EVENT, detail);
+    Ok(json!({ "forgotten": gone }))
+}
+
+fn replay_log(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let until_seq = args.get("until_seq").and_then(Value::as_u64);
+    let until_ms = args.get("until_ms").and_then(Value::as_u64);
+    let entries = log_entries(ctx);
+    let mut replay = Replay::new();
+    let mut last = None;
+    for e in &entries {
+        if until_seq.is_some_and(|s| e.seq > s) || until_ms.is_some_and(|t| e.at_ms > t) {
+            break;
+        }
+        replay.feed(e);
+        last = Some((e.seq, e.at_ms));
+    }
+    let p = replay.project();
+    let tracks: Vec<Value> = p
+        .tracks
+        .iter()
+        .map(|t| {
+            json!({
+                "id": t.id,
+                "name": t.name,
+                "instrument": t.instrument.as_ref().map(|d| d.kind.clone()),
+                "effects": t.bus.effects.iter().map(|d| d.kind.clone()).collect::<Vec<_>>(),
+                "clips": p.clips.iter().filter(|c| c.track == t.id).count(),
+            })
+        })
+        .collect();
+    let mut out = json!({
+        "replayed_to_seq": last.map(|l| l.0),
+        "replayed_to_ms": last.map(|l| l.1),
+        "entries": entries.len(),
+        "drift": replay.drift(),
+        "name": p.name,
+        "tempo_bpm": p.tempo_bpm,
+        "tracks": tracks,
+        "clips": p.clips.len(),
+        "master_effects": p.master.effects.iter().map(|d| d.kind.clone()).collect::<Vec<_>>(),
+    });
+    if replay.drift() > 0 {
+        out["note"] = json!("Some commands could not be reproduced: the rebuilt project may differ from what the human had.");
+    }
+    if args
+        .get("include_project")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        out["project"] = serde_json::to_value(p).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,6 +536,76 @@ mod tests {
         assert!(dir.join("taste.md").exists());
         let full = taste_profile(&mut ctx, &json!({ "format": "json" })).unwrap();
         assert_eq!(full["agents"][0]["reverted"], 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pause_forget_and_replay_tools() {
+        let dir = std::env::temp_dir().join(format!("studio-mcp-privacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = studio_log::ActionLog::open(dir.join("actions.jsonl")).unwrap();
+        let mut session = Session::new(Project::default()).with_sink(Box::new(log));
+        session
+            .execute(&Actor::human(), Source::Ui, Command::SetTempo { bpm: 90.0 })
+            .unwrap();
+        let mut ctx = Ctx {
+            session: &mut session,
+            actor: Actor::agent("test"),
+            data_dir: dir.clone(),
+        };
+        assert_eq!(logging(&mut ctx, &json!({})).unwrap()["paused"], false);
+        assert_eq!(
+            logging(&mut ctx, &json!({ "action": "pause" })).unwrap()["paused"],
+            true
+        );
+        ctx.session
+            .execute(
+                &Actor::human(),
+                Source::Ui,
+                Command::SetTempo { bpm: 133.0 },
+            )
+            .unwrap();
+        assert_eq!(
+            logging(&mut ctx, &json!({ "action": "resume" })).unwrap()["paused"],
+            false
+        );
+        assert!(logging(&mut ctx, &json!({ "action": "nap" })).is_err());
+        let whats: Vec<String> = log_entries(&ctx)
+            .iter()
+            .map(|e| query::action_name(&e.action).to_owned())
+            .collect();
+        assert_eq!(
+            whats,
+            ["command", "event", "event"],
+            "the paused tempo change is not logged"
+        );
+        // The replay picks up the unlogged change from the resume snapshot.
+        let r = replay_log(&mut ctx, &json!({})).unwrap();
+        assert_eq!(r["tempo_bpm"], 133.0);
+        assert_eq!(r["drift"], 0);
+        let early = replay_log(
+            &mut ctx,
+            &json!({ "until_seq": 1, "include_project": true }),
+        )
+        .unwrap();
+        assert_eq!(early["project"]["tempo_bpm"], 90.0);
+
+        // Forget everything so far: a preview first, then for real.
+        let preview = forget_actions(&mut ctx, &json!({ "since_ms": 0 })).unwrap();
+        assert_eq!(preview["entries"], 3);
+        assert_eq!(log_entries(&ctx).len(), 3, "a preview deletes nothing");
+        let done = forget_actions(&mut ctx, &json!({ "since_ms": 0, "confirm": true })).unwrap();
+        assert_eq!(done["forgotten"]["entries"], 3);
+        let left = log_entries(&ctx);
+        assert_eq!(left.len(), 1);
+        assert!(
+            matches!(&left[0].action, studio_core::Action::Event { what, .. } if what == "log_forgotten")
+        );
+        assert!(forget_actions(&mut ctx, &json!({ "since_ms": 5, "until_ms": 1 })).is_err());
+        assert_eq!(
+            replay_log(&mut ctx, &json!({})).unwrap()["tempo_bpm"],
+            133.0
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

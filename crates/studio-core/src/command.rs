@@ -18,6 +18,16 @@ pub enum Command {
     SetTempo {
         bpm: f64,
     },
+    /// Sets the tempo from `beat` on (until the next change); replaces a change at that beat.
+    /// The tempo at the start is [`Command::SetTempo`].
+    AddTempoChange {
+        beat: Beats,
+        bpm: f64,
+    },
+    /// Removes the tempo change at `beat`.
+    RemoveTempoChange {
+        beat: Beats,
+    },
     SetTimeSignature {
         numerator: u8,
         denominator: u8,
@@ -95,6 +105,17 @@ pub enum Command {
     SetMasterVolume {
         volume_db: f32,
     },
+    /// Adds a send from a track to a return track, or updates the one there.
+    SetSend {
+        track: Id,
+        target: Id,
+        level_db: f32,
+        pre_fader: bool,
+    },
+    RemoveSend {
+        track: Id,
+        target: Id,
+    },
 
     // Devices (instruments and effects)
     /// Puts an instrument on an instrument track, replacing the one there.
@@ -138,6 +159,14 @@ pub enum Command {
         device: Id,
         key: String,
         value: String,
+    },
+
+    /// Keys an effect from another track's signal (after that track's effects, before its
+    /// fader), e.g. a bass compressor ducking under the kick. `source: None` goes back to the
+    /// effect's own input. Effects that do not listen to a key ignore it.
+    SetSidechain {
+        device: Id,
+        source: Option<Id>,
     },
 
     // Clips
@@ -197,6 +226,16 @@ pub enum Command {
         clip: Id,
         notes: Vec<NoteSpec>,
     },
+
+    // Audio clips
+    /// Changes how an audio clip plays its sample; fields left out stay as they are.
+    SetAudioClip {
+        clip: Id,
+        offset_seconds: Option<f64>,
+        gain_db: Option<f32>,
+        fade_in_beats: Option<Beats>,
+        fade_out_beats: Option<Beats>,
+    },
 }
 
 /// A note without an id, as given in commands; ids are allocated when it is added.
@@ -252,6 +291,36 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 )));
             }
             p.tempo_bpm = *bpm;
+        }
+        AddTempoChange { beat, bpm } => {
+            if !(20.0..=999.0).contains(bpm) {
+                return Err(CommandError::Invalid(format!(
+                    "tempo {bpm} outside 20..999"
+                )));
+            }
+            if !(beat.is_finite() && *beat > 0.0) {
+                return Err(CommandError::Invalid(format!(
+                    "tempo change at beat {beat}: must be after 0 (use set_tempo for the start)"
+                )));
+            }
+            p.tempo_changes.retain(|c| c.beat != *beat);
+            let i = p.tempo_changes.partition_point(|c| c.beat < *beat);
+            p.tempo_changes.insert(
+                i,
+                TempoChange {
+                    beat: *beat,
+                    bpm: *bpm,
+                },
+            );
+        }
+        RemoveTempoChange { beat } => {
+            let before = p.tempo_changes.len();
+            p.tempo_changes.retain(|c| (c.beat - beat).abs() > 1e-9);
+            if p.tempo_changes.len() == before {
+                return Err(CommandError::Invalid(format!(
+                    "no tempo change at beat {beat}"
+                )));
+            }
         }
         SetTimeSignature {
             numerator,
@@ -321,6 +390,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 mute: false,
                 solo: false,
                 armed: false,
+                sends: Vec::new(),
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -330,6 +400,16 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let i = track_index(p, *track)?;
             p.tracks.remove(i);
             p.clips.retain(|c| c.track != *track);
+            // Effects keyed from the removed track go back to their own input.
+            let chains = p.tracks.iter_mut().map(|t| &mut t.bus.effects);
+            for d in chains.chain([&mut p.master.effects]).flatten() {
+                if d.sidechain == Some(*track) {
+                    d.sidechain = None;
+                }
+            }
+            for t in &mut p.tracks {
+                t.sends.retain(|s| s.target != *track);
+            }
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
         SetTrackColor { track, color } => track_mut(p, *track)?.color = color.clone(),
@@ -353,6 +433,41 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetMasterVolume { volume_db } => {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)
+        }
+        SetSend {
+            track,
+            target,
+            level_db,
+            pre_fader,
+        } => {
+            check_finite(*level_db)?;
+            if track_mut(p, *target)?.kind != TrackKind::Return {
+                return Err(CommandError::Invalid("sends go to return tracks".into()));
+            }
+            let t = track_mut(p, *track)?;
+            // Returns do not send, so routing can never loop.
+            if t.kind == TrackKind::Return {
+                return Err(CommandError::Invalid("return tracks do not send".into()));
+            }
+            let send = Send {
+                target: *target,
+                level_db: level_db.clamp(-144.0, 24.0),
+                pre_fader: *pre_fader,
+            };
+            match t.sends.iter_mut().find(|s| s.target == *target) {
+                Some(s) => *s = send,
+                None => t.sends.push(send),
+            }
+        }
+        RemoveSend { track, target } => {
+            let t = track_mut(p, *track)?;
+            let before = t.sends.len();
+            t.sends.retain(|s| s.target != *target);
+            if t.sends.len() == before {
+                return Err(CommandError::Invalid(format!(
+                    "track {track} has no send to {target}"
+                )));
+            }
         }
 
         SetInstrument { track, kind, name } => {
@@ -444,6 +559,37 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
         }
 
+        SetSidechain { device, source } => {
+            // Which chain the effect sits in: `Some(track)`, or `None` for the master.
+            let owner = p
+                .tracks
+                .iter()
+                .find(|t| t.bus.effects.iter().any(|d| d.id == *device))
+                .map(|t| Some(t.id))
+                .or_else(|| {
+                    p.master
+                        .effects
+                        .iter()
+                        .any(|d| d.id == *device)
+                        .then_some(None)
+                });
+            let Some(owner) = owner else {
+                return Err(match p.device(*device) {
+                    Some(_) => CommandError::Invalid("only effects take a sidechain".into()),
+                    None => CommandError::NoDevice(*device),
+                });
+            };
+            if let Some(src) = source {
+                track_index(p, *src)?;
+                if owner == Some(*src) {
+                    return Err(CommandError::Invalid(
+                        "a sidechain comes from another track".into(),
+                    ));
+                }
+            }
+            device_mut(p, *device)?.sidechain = *source;
+        }
+
         AddMidiClip {
             track,
             start,
@@ -493,6 +639,8 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     source: source.clone(),
                     offset_seconds: 0.0,
                     gain_db: 0.0,
+                    fade_in_beats: 0.0,
+                    fade_out_beats: 0.0,
                 },
             });
             out.created.push(id);
@@ -599,6 +747,49 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             out.created.extend(new.iter().map(|n| n.id));
             *midi_notes(p, *clip)? = new;
         }
+
+        SetAudioClip {
+            clip,
+            offset_seconds,
+            gain_db,
+            fade_in_beats,
+            fade_out_beats,
+        } => {
+            let non_negative = |v: &Option<f64>, what: &str| match v {
+                Some(v) if !(v.is_finite() && *v >= 0.0) => {
+                    Err(CommandError::Invalid(format!("{what} must be >= 0")))
+                }
+                _ => Ok(()),
+            };
+            non_negative(offset_seconds, "offset_seconds")?;
+            non_negative(fade_in_beats, "fade_in_beats")?;
+            non_negative(fade_out_beats, "fade_out_beats")?;
+            if let Some(g) = gain_db {
+                check_finite(*g)?;
+            }
+            let ClipContent::Audio {
+                offset_seconds: o,
+                gain_db: g,
+                fade_in_beats: fi,
+                fade_out_beats: fo,
+                ..
+            } = &mut clip_mut(p, *clip)?.content
+            else {
+                return Err(CommandError::Invalid("not an audio clip".into()));
+            };
+            if let Some(v) = offset_seconds {
+                *o = *v;
+            }
+            if let Some(v) = gain_db {
+                *g = v.clamp(-144.0, 24.0);
+            }
+            if let Some(v) = fade_in_beats {
+                *fi = *v;
+            }
+            if let Some(v) = fade_out_beats {
+                *fo = *v;
+            }
+        }
     }
     Ok(out)
 }
@@ -611,6 +802,7 @@ fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
         params: BTreeMap::new(),
         data: BTreeMap::new(),
         bypass: false,
+        sidechain: None,
     }
 }
 

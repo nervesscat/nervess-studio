@@ -87,6 +87,9 @@ pub struct Session {
     sink: Option<Box<dyn ActionSink>>,
     /// Bumped on every change, so clients can tell whether their copy is current.
     revision: u64,
+    /// The gesture the last change belonged to and the revision it left: a further step of the
+    /// same gesture at that revision joins its undo step.
+    gesture: Option<(String, u64)>,
 }
 
 impl Session {
@@ -97,6 +100,7 @@ impl Session {
             redo: Vec::new(),
             sink: None,
             revision: 0,
+            gesture: None,
         }
     }
 
@@ -160,6 +164,37 @@ impl Session {
                 Err(e)
             }
         }
+    }
+
+    /// Like [`Session::execute`], but consecutive commands of the same `gesture` (a knob sweep
+    /// from a hardware controller, a fader drag) make one undo step: undo goes back to before the
+    /// gesture started. Anything else that changes the session ends the gesture. Every command
+    /// is still logged.
+    pub fn execute_gesture(
+        &mut self,
+        actor: &Actor,
+        source: Source,
+        command: Command,
+        gesture: &str,
+    ) -> Result<Outcome, CommandError> {
+        let joins = matches!(&self.gesture, Some((g, rev)) if g == gesture && *rev == self.revision)
+            && !self.undo.is_empty();
+        let before = joins.then(|| self.undo.pop()).flatten();
+        let out = self.execute(actor, source, command);
+        match (&out, before) {
+            (Ok(_), Some(before)) => {
+                // Replace this step's undo entry with the state from before the gesture.
+                self.undo.pop();
+                self.undo.push(before);
+            }
+            // Rejected: put the gesture's undo entry back as it was.
+            (Err(_), Some(before)) => self.undo.push(before),
+            _ => {}
+        }
+        if out.is_ok() {
+            self.gesture = Some((gesture.to_string(), self.revision));
+        }
+        out
     }
 
     /// Runs several commands as one undo step; stops at the first error and rolls all back.
@@ -249,5 +284,73 @@ impl Session {
         if let Some(sink) = self.sink.as_mut() {
             sink.record(actor, source, &action, &self.project);
         }
+    }
+}
+
+#[cfg(test)]
+mod gesture_tests {
+    use crate::*;
+
+    fn session() -> Session {
+        Session::new(Project::default())
+    }
+
+    fn add_synth_track(s: &mut Session) -> Id {
+        s.execute(
+            &Actor::human(),
+            Source::Ui,
+            Command::AddTrack {
+                name: "Lead".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    }
+
+    #[test]
+    fn a_gesture_is_one_undo_step_until_something_else_happens() {
+        let mut s = session();
+        let me = Actor::human();
+        let t = add_synth_track(&mut s);
+        let vol = |db: f32| Command::SetTrackVolume {
+            track: t,
+            volume_db: db,
+        };
+        for db in [-1.0, -2.0, -3.0] {
+            s.execute_gesture(&me, Source::Ui, vol(db), "cc:7").unwrap();
+        }
+        assert_eq!(s.project().track(t).unwrap().bus.volume_db, -3.0);
+        // A rejected step leaves the gesture's undo entry alone.
+        assert!(s
+            .execute_gesture(
+                &me,
+                Source::Ui,
+                Command::SetTrackVolume {
+                    track: 999,
+                    volume_db: 0.0
+                },
+                "cc:7"
+            )
+            .is_err());
+        assert!(s.undo(&me, Source::Ui));
+        assert_eq!(s.project().track(t).unwrap().bus.volume_db, 0.0);
+        assert!(s.redo(&me, Source::Ui));
+
+        // Another edit in between starts a new step.
+        s.execute(&me, Source::Ui, vol(-10.0)).unwrap();
+        s.execute_gesture(&me, Source::Ui, vol(-4.0), "cc:7")
+            .unwrap();
+        s.execute_gesture(&me, Source::Ui, vol(-5.0), "cc:7")
+            .unwrap();
+        assert!(s.undo(&me, Source::Ui));
+        assert_eq!(s.project().track(t).unwrap().bus.volume_db, -10.0);
+        // After an undo the same gesture does not join the undone step.
+        s.execute_gesture(&me, Source::Ui, vol(-6.0), "cc:7")
+            .unwrap();
+        assert!(s.undo(&me, Source::Ui));
+        assert_eq!(s.project().track(t).unwrap().bus.volume_db, -10.0);
     }
 }

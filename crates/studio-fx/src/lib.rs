@@ -3,7 +3,9 @@
 
 use studio_device::{DeviceInfo, Effect};
 
+pub mod amp;
 pub mod bitcrush;
+pub mod channel_strip;
 pub mod chorus;
 pub mod compressor;
 pub mod deesser;
@@ -11,16 +13,23 @@ pub mod delay;
 pub mod drive;
 pub mod ensemble;
 pub mod eq;
+pub mod exciter;
 pub mod filter;
 pub mod flanger;
 pub mod gate;
+pub mod hall;
 pub mod limiter;
 pub mod lofi;
 pub mod multiband;
 pub mod phaser;
+pub mod plate;
+pub mod rotary;
+pub mod shimmer;
+pub mod spring;
 pub mod tape;
 pub mod transient;
 pub mod utility;
+pub mod vibrato;
 pub mod vintage_eq;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
@@ -28,10 +37,12 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&bitcrush::INFO, |sr| Box::new(bitcrush::Bitcrush::new(sr))),
     (&chorus::INFO, |sr| Box::new(chorus::Chorus::new(sr))),
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
+    (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),
     (&drive::INFO, |sr| Box::new(drive::Drive::new(sr))),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
+    (&rotary::INFO, |sr| Box::new(rotary::Rotary::new(sr))),
     (&compressor::INFO, |sr| {
         Box::new(compressor::Compressor::new(sr))
     }),
@@ -43,14 +54,23 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
+    (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))
     }),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
+    (&exciter::INFO, |sr| Box::new(exciter::Exciter::new(sr))),
+    (&amp::INFO, |sr| Box::new(amp::Amp::new(sr))),
     (&multiband::INFO, |sr| {
         Box::new(multiband::Multiband::new(sr))
+    }),
+    (&hall::INFO, |sr| Box::new(hall::Hall::new(sr))),
+    (&spring::INFO, |sr| Box::new(spring::SpringReverb::new(sr))),
+    (&plate::INFO, |sr| Box::new(plate::PlateReverb::new(sr))),
+    (&channel_strip::INFO, |sr| {
+        Box::new(channel_strip::ChannelStrip::new(sr))
     }),
 ];
 

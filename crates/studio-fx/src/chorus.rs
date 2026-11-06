@@ -11,12 +11,14 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Effect,
     category: "Modulation",
     description: "Juno-style bucket-brigade chorus: modes I, II and I+II, warm, wide and slightly \
-                  hissy; Free mode for custom rate and depth.",
+                  hissy; Free mode for custom rate (free or tempo-synced) and depth.",
     params: &[
         ParamInfo::choice("mode", "Mode", &["I", "II", "I+II", "Free"], 0),
         ParamInfo::new("rate", "Rate", 0.05, 10.0, 0.5, Unit::Hz).group("Free"),
         ParamInfo::new("depth", "Depth", 0.0, 1.0, 0.5, Unit::Normal).group("Free"),
         ParamInfo::new("delay", "Delay", 1.0, 20.0, 3.5, Unit::Ms).group("Free"),
+        ParamInfo::new("sync", "Sync", 0.0, 1.0, 0.0, Unit::Toggle).group("Free"),
+        ParamInfo::choice("division", "Division", DIVISIONS, 3).group("Free"),
         ParamInfo::new("tone", "Tone", 2_000.0, 16_000.0, 9_000.0, Unit::Hz).group("BBD"),
         ParamInfo::new("noise", "Noise", 0.0, 1.0, 0.15, Unit::Normal).group("BBD"),
         ParamInfo::new("width", "Width", 0.0, 1.0, 1.0, Unit::Normal),
@@ -101,7 +103,25 @@ static PRESETS: &[Preset] = &[
             ("mix", 0.6),
         ],
     },
+    Preset {
+        name: "Synced Quarter Swirl",
+        tags: &["sync", "tempo", "rhythmic", "synth"],
+        params: &[
+            ("mode", 3.0),
+            ("sync", 1.0),
+            ("division", 3.0),
+            ("depth", 0.6),
+            ("delay", 5.0),
+            ("mix", 0.5),
+        ],
+    },
 ];
+
+const DIVISIONS: &[&str] = &[
+    "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16", "1/4T", "1/8T",
+];
+/// Beats (quarter notes) per LFO cycle for each division.
+const DIVISION_BEATS: [f32; 8] = [8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 2.0 / 3.0, 1.0 / 3.0];
 
 /// Fixed settings of the Juno panel buttons: (LFO Hz, centre ms, sweep ±ms).
 const MODES: [(f32, f32, f32); 3] = [(0.513, 3.5, 1.85), (0.863, 3.5, 1.85), (9.75, 3.5, 0.2)];
@@ -162,6 +182,9 @@ pub struct Chorus {
     rate: f32,
     depth: f32,
     delay_ms: f32,
+    sync: bool,
+    division: usize,
+    bpm: f32,
     noise: f32,
     width: f32,
     mix: f32,
@@ -181,6 +204,9 @@ impl Chorus {
             rate: 0.5,
             depth: 0.5,
             delay_ms: 3.5,
+            sync: false,
+            division: 3,
+            bpm: 120.0,
             noise: 0.15,
             width: 1.0,
             mix: 0.5,
@@ -206,7 +232,14 @@ impl Chorus {
     fn update_mod(&mut self) {
         let (rate, centre, sweep) = match self.mode {
             m @ 0..=2 => MODES[m],
-            _ => (self.rate, self.delay_ms, self.depth * (self.delay_ms - 0.5)),
+            _ => {
+                let rate = if self.sync {
+                    (self.bpm / 60.0 / DIVISION_BEATS[self.division]).min(10.0)
+                } else {
+                    self.rate
+                };
+                (rate, self.delay_ms, self.depth * (self.delay_ms - 0.5))
+            }
         };
         self.lfo.set_rate(rate, self.sr);
         self.centre.target = centre;
@@ -235,12 +268,21 @@ impl Effect for Chorus {
             "rate" => self.rate = value.clamp(0.05, 10.0),
             "depth" => self.depth = value.clamp(0.0, 1.0),
             "delay" => self.delay_ms = value.clamp(1.0, 20.0),
+            "sync" => self.sync = value >= 0.5,
+            "division" => {
+                self.division = value.round().clamp(0.0, (DIVISIONS.len() - 1) as f32) as usize
+            }
             "tone" => self.set_tone(value.clamp(2_000.0, 16_000.0)),
             "noise" => self.noise = value.clamp(0.0, 1.0),
             "width" => self.width = value.clamp(0.0, 1.0),
             "mix" => self.mix = value.clamp(0.0, 1.0),
             _ => return,
         }
+        self.update_mod();
+    }
+
+    fn set_tempo(&mut self, bpm: f32) {
+        self.bpm = bpm.clamp(20.0, 999.0);
         self.update_mod();
     }
 
@@ -315,5 +357,38 @@ mod tests {
                 .fold(0f32, |m, x| m.max(x.abs()));
             assert!(tail < 1e-4, "mode {mode} tail {tail}");
         }
+    }
+
+    #[test]
+    fn free_mode_rate_follows_the_tempo() {
+        let sr = 48_000.0;
+        let mut c = Chorus::new(sr);
+        c.set_param("mode", 3.0);
+        c.set_param("sync", 1.0);
+        c.set_param("division", 3.0); // one cycle per quarter note
+        for (bpm, expect) in [(120.0, 0.25), (90.0, 0.1875)] {
+            c.set_tempo(bpm);
+            c.reset();
+            let start = c.lfo.phase();
+            // A sixteenth of a second: 2 Hz turns a quarter cycle, 1.5 Hz 3/16.
+            let mut l = vec![0.0; 3_000];
+            let mut r = vec![0.0; 3_000];
+            c.process(&mut l, &mut r);
+            let turned = (c.lfo.phase() - start).rem_euclid(1.0);
+            assert!(
+                (turned - expect * 0.5).abs() < 1e-3,
+                "{bpm} BPM turned {turned}"
+            );
+        }
+        // The panel modes ignore sync.
+        c.set_param("mode", 0.0);
+        c.set_tempo(240.0);
+        c.reset();
+        let start = c.lfo.phase();
+        let mut l = vec![0.0; 4_800];
+        let mut r = vec![0.0; 4_800];
+        c.process(&mut l, &mut r);
+        let turned = (c.lfo.phase() - start).rem_euclid(1.0);
+        assert!((turned - 0.0513).abs() < 1e-3, "mode I turned {turned}");
     }
 }

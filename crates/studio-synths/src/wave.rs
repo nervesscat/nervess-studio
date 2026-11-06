@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::wavetable::WAVES;
-use studio_dsp::{Adsr, Svf, Wavetable, TAU};
+use studio_dsp::{math, Adsr, Svf, Wavetable, TAU};
 
 const TABLES: [&str; 8] = [
     "Upper Waves",
@@ -250,11 +250,11 @@ impl Wave {
         let x = position.clamp(0.0, 1.0) * (WAVES - 1) as f32;
         let w = x as usize;
         if self.lofi {
-            let y = t.read_nearest(x.round() as usize, mip, phase);
-            return (y * 127.0).round() / 127.0;
+            let y = t.read_nearest(math::round(x) as usize, mip, phase);
+            return math::round(y * 127.0) / 127.0;
         }
         if !self.interpolate {
-            return t.read(x.round() as usize, mip, phase);
+            return t.read(math::round(x) as usize, mip, phase);
         }
         let f = x - w as f32;
         let a = t.read(w, mip, phase);
@@ -358,8 +358,8 @@ impl Instrument for Wave {
                         let y = self.read(t, pos + offset2, mip2, v.phase[1]);
                         x = x * (1.0 - 0.5 * mix2) + y * mix2 * 0.7;
                     }
-                    v.phase[0] = (v.phase[0] + inc1).fract();
-                    v.phase[1] = (v.phase[1] + inc2).fract();
+                    v.phase[0] = math::fract(v.phase[0] + inc1);
+                    v.phase[1] = math::fract(v.phase[1] + inc2);
                     v.mod_value = v.modenv.next();
                     let s = v.filter.process(x).low * v.amp.next() * v.vel * self.gain;
                     *l += s;

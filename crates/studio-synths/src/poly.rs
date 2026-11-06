@@ -449,6 +449,7 @@ static PRESETS: &[Preset] = &[
             ("release", 0.1),
             ("vel_sens", 0.5),
             ("chorus", 0.0),
+            ("level", 0.38),
         ],
     },
     Preset {
@@ -470,6 +471,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.5),
             ("release", 0.4),
             ("chorus", 3.0),
+            ("level", 0.55),
         ],
     },
     Preset {
@@ -524,6 +526,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.3),
             ("release", 0.5),
             ("chorus", 2.0),
+            ("level", 0.65),
         ],
     },
     Preset {
@@ -578,6 +581,7 @@ static PRESETS: &[Preset] = &[
             ("vca_mode", 1.0),
             ("vel_sens", 0.0),
             ("chorus", 3.0),
+            ("level", 0.7),
         ],
     },
     Preset {
@@ -629,6 +633,7 @@ static PRESETS: &[Preset] = &[
             ("release", 0.08),
             ("vel_sens", 0.6),
             ("chorus", 0.0),
+            ("level", 0.65),
         ],
     },
     Preset {
@@ -650,6 +655,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.85),
             ("release", 1.6),
             ("chorus", 1.0),
+            ("level", 0.6),
         ],
     },
 ];
@@ -698,7 +704,7 @@ mod tests {
             s.render(&mut l, &mut r);
             let p = peak(&l).max(peak(&r));
             assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
-            assert!(p > 0.005 && p < 2.5, "{}: peak {p}", preset.name);
+            assert!(p > 0.005 && p < 1.0, "{}: peak {p}", preset.name);
         }
     }
 }

@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.dx` · category FM
 
-DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO. Tine pianos, rubber basses, brass, bells, glassy 80s pads.
+DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (148)
+## Parameters (150)
 
 ### Op 1
 
@@ -182,6 +182,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `feedback` | Feedback | 0 – 7 | 0 |  |
 | `transpose` | Transpose | -24 – 24 | 0 | semitones |
 | `osc_sync` | Osc Key Sync | off / on | on | on/off |
+| `voice_mode` | Mode | 0 Poly · 1 Mono · 2 Legato | Poly | choice |
+| `portamento` | Portamento | 0 – 99 | 0 |  |
 
 ### Pitch EG
 

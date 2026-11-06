@@ -267,6 +267,11 @@ function drawClip(
       const left = Math.max(r.x, 0);
       const right = Math.min(r.x + r.w, ctx.canvas.width);
       ctx.fillStyle = shade(color, 0.45);
+      // Zoomed out, many notes land on the same pixel: a note at most one pixel wide is painted
+      // only if its cell (whole pixel column, pitch row) is still empty.
+      const cols = Math.max(0, Math.ceil(right - left) + 1);
+      const rows = Math.ceil(span);
+      const cells = notes.length > cols && cols * rows <= MAX_CELLS ? cellsFor(cols * rows) : null;
       for (const n of notes) {
         const ns = n.start - (d.shift ?? 0);
         if (ns >= d.length || ns < 0) continue;
@@ -274,6 +279,15 @@ function drawClip(
         if (nx > right) continue;
         const nw = Math.max(1, Math.min(n.length, d.length - ns) * ppb - 0.5);
         if (nx + nw < left) continue;
+        if (cells && nw <= 1) {
+          const col = Math.max(0, Math.floor(nx - left));
+          const row = Math.floor(n.pitch - lo);
+          if (col < cols && row >= 0 && row < rows) {
+            const cell = col * rows + row;
+            if (cells[cell]) continue;
+            cells[cell] = 1;
+          }
+        }
         const ny = top + (1 - (n.pitch - lo + 0.5) / span) * ch - nh / 2;
         ctx.fillRect(nx, ny, nw, nh);
       }
@@ -476,8 +490,33 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
+/** Largest occupancy grid (pixel columns × pitch rows) used to skip overlapping note previews. */
+const MAX_CELLS = 1 << 20;
+let cellBuf = new Uint8Array(0);
+/** A zeroed occupancy grid of at least `n` cells, reused from clip to clip and frame to frame. */
+function cellsFor(n: number): Uint8Array {
+  if (cellBuf.length < n) cellBuf = new Uint8Array(Math.max(n, cellBuf.length * 2));
+  const c = cellBuf.subarray(0, n);
+  c.fill(0);
+  return c;
+}
+
+/** `shade` results: a frame shades every clip's colour four times, and there are few colours. */
+const shades = new Map<string, string>();
+
 /** Lightens (amt > 0) or darkens (amt < 0) a #rgb / #rrggbb colour. */
 export function shade(hex: string, amt: number): string {
+  const key = `${hex}|${amt}`;
+  let out = shades.get(key);
+  if (out === undefined) {
+    out = computeShade(hex, amt);
+    if (shades.size >= 512) shades.clear();
+    shades.set(key, out);
+  }
+  return out;
+}
+
+function computeShade(hex: string, amt: number): string {
   let h = hex.replace("#", "");
   if (h.length === 3) h = [...h].map((c) => c + c).join("");
   const n = parseInt(h.slice(0, 6), 16);

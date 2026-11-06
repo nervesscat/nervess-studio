@@ -11,6 +11,7 @@ failure exits with 1.
 | `nervess render song.nervess [-o mix.flac] [--lufs -14 [--ceiling -1]] [--section Chorus \| --loop \| --split-sections] [--bits 16\|24\|32f] [--rate 48000] [--from B] [--to B] [--tail S] [--stems] [--no-mix] [--track Bass] [--stems-dry-master] [--normalize -1]` | Mix and stems to WAV or FLAC (by extension or `--format`). Stems go to `<out> stems/NN <track>.<ext>`. |
 | `nervess play song.nervess [--from B] [--to B] [--section Chorus] [--loop] [--seconds S]` | Plays on the default audio device with a position and peak line; stops at the end or loops. |
 | `nervess analyze mix.wav [stems/] [--lufs -14 [--tolerance 1]] [--max-true-peak -1] [--no-clip]` | Integrated, momentary-max and short-term-max loudness, loudness range, sample and true peak, PLR, RMS, clipping, stereo correlation, a six-band spectrum. Takes WAV, FLAC, folders of them, or a project (rendered first); several files give a table with `--format md`. The checks make it a delivery gate: any failure exits 1. |
+| `nervess convert in.wav out.flac [--rate 44100] [--bits 16] [--gain dB] [--normalize dBFS] [--mono]` | Audio files between WAV and FLAC, bit depths (TPDF dither to 16) and sample rates (windowed-sinc resampler). |
 | `nervess devices [query] [--role instrument\|effect] [--params]` | The device catalogue, from the devices' own `DeviceInfo`. |
 | `nervess presets [query] [--role ...]` | Factory presets with their full parameter values. |
 | `nervess midi in.mid [-o song.nervess] [--into existing.nervess] [--instrument synth.fm4] [--drums synth.drums] [--at B]` | A standard MIDI file to a project. |
@@ -18,6 +19,7 @@ failure exits with 1.
 | `nervess validate a.nervess b.nervess [--strict]` | Device kinds, parameter ranges, ids, references (clips, sends, groups, sidechains), notes, audio files. Exits 1 on errors (or warnings, with `--strict`). |
 | `nervess diff a.nervess b.nervess [--format json]` | What changed, by id: project settings, tracks, devices and parameters, mixer, clips, notes, markers. Exits 1 when they differ. |
 | `nervess replay actions.jsonl -o song.nervess [--until-seq N] [--until-ms T] [--last-session] [--rotated]` | Rebuilds the project an action log describes, up to a point (undo and redo followed), and reports steps, undone steps and drift. |
+| `nervess log show|sessions|taste actions.jsonl [--actor agent] [--agent name] [--type set_param] [--event play] [--limit N]` | Reads an action log: filtered entries as lines or JSON, its sessions as a table, and the taste profile agents learn from. |
 | `nervess info song.nervess` | Tempo, length, tracks, devices and clips at a glance. |
 | `nervess call song.nervess create_track '{"instrument": "fm4", "notes": "C4:1 E4:1"}' [--new] [--dry-run] [--batch calls.json]` | Runs any of the studio's MCP tools on a project file, without a server, and saves it when the tool changed it. |
 | `nervess tools [query] [--format md]` | The MCP tools with their argument schemas. |

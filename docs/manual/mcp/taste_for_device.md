@@ -107,6 +107,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           }
         },
         "arp_range": {
-… (557 more lines)
+… (581 more lines)
 ```
 

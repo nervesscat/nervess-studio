@@ -345,3 +345,55 @@ async fn agents_audition_and_read_the_meters_over_mcp() {
     assert!(by_ear.contains(&"audition"), "{by_ear:?}");
     r.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn an_audio_clip_with_a_relative_source_plays_from_the_projects_folder() {
+    let (r, c) = server("relative-sample").await;
+    // A loud second of noise-free square wave at <data>/projects/loops/square.wav.
+    let data = std::env::temp_dir().join(format!(
+        "studio-live-relative-sample-{}",
+        std::process::id()
+    ));
+    let dir = data.join("projects").join("loops");
+    std::fs::create_dir_all(&dir).unwrap();
+    let n = 48_000;
+    let wave: Vec<f32> = (0..n)
+        .map(|i| if (i / 50) % 2 == 0 { 0.5 } else { -0.5 })
+        .collect();
+    let audio = studio_engine::Stereo {
+        sample_rate: 48_000,
+        left: wave.clone(),
+        right: wave,
+    };
+    studio_files::bounce::write_wav(
+        &dir.join("square.wav"),
+        &audio,
+        studio_files::bounce::BitDepth::Float32,
+    )
+    .unwrap();
+    let created = |v: &Value, i: usize| v["outcomes"][i]["created"][0].as_u64().unwrap();
+    let v = post(
+        &c,
+        &r,
+        "/api/commands",
+        json!({ "commands": [{ "type": "add_track", "name": "Loop", "kind": "audio", "color": null, "index": null }] }),
+    )
+    .await;
+    let track = created(&v, 0);
+    post(
+        &c,
+        &r,
+        "/api/commands",
+        json!({ "commands": [{ "type": "add_audio_clip", "track": track, "start": 0.0, "length": 2.0, "source": "loops/square.wav", "name": null }] }),
+    )
+    .await;
+    let mut ws = socket(&r).await;
+    post(&c, &r, "/api/transport", json!({ "action": "play" })).await;
+    let meters = collect(&mut ws, "meters", 600).await;
+    let lit = meters
+        .iter()
+        .filter_map(|m| m["tracks"][track.to_string()][0].as_f64())
+        .fold(0.0, f64::max);
+    assert!(lit > 0.2, "the clip sounds: peak {lit}");
+    r.shutdown().await.unwrap();
+}

@@ -8,9 +8,11 @@
 
 mod analyse;
 mod call;
+mod convert;
 mod devices;
 mod diff;
 mod flac;
+mod log;
 mod play;
 mod qc;
 mod render;
@@ -37,7 +39,7 @@ struct Cli {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum OutFormat {
+pub(crate) enum OutFormat {
     Json,
     #[value(alias = "markdown")]
     Md,
@@ -133,6 +135,30 @@ enum Cmd {
         #[arg(long)]
         no_clip: bool,
     },
+    /// Convert an audio file between WAV and FLAC, bit depths and sample rates.
+    Convert {
+        input: PathBuf,
+        /// The output file; its extension (.wav or .flac) sets the format.
+        output: PathBuf,
+        /// Resample to this rate (Hz).
+        #[arg(long)]
+        rate: Option<u32>,
+        /// 16, 24 or 32f (default 32f for WAV, 24 for FLAC).
+        #[arg(long)]
+        bits: Option<String>,
+        /// Gain in dB.
+        #[arg(long, allow_hyphen_values = true, default_value_t = 0.0)]
+        gain: f32,
+        /// Normalise the peak to this level (dBFS), after the gain.
+        #[arg(long, allow_hyphen_values = true)]
+        normalize: Option<f32>,
+        /// Fold to mono (both channels the same).
+        #[arg(long)]
+        mono: bool,
+        /// Replace an existing output file.
+        #[arg(long)]
+        force: bool,
+    },
     /// Convert a standard MIDI file into a project (or add it to one with --into).
     Midi(MidiArgs),
     /// Export a project's MIDI clips to a standard MIDI file.
@@ -212,6 +238,9 @@ enum Cmd {
         #[arg(default_value = ".")]
         dir: PathBuf,
     },
+    /// Read an action log: entries, sessions, the taste profile.
+    #[command(subcommand)]
+    Log(log::LogCmd),
     /// Check project files: devices, parameters, ids and references. Exits 1 on errors.
     Validate {
         #[arg(required = true)]
@@ -350,7 +379,7 @@ fn main() {
     }
 }
 
-fn print_json(v: &serde_json::Value) {
+pub(crate) fn print_json(v: &serde_json::Value) {
     println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
 }
 
@@ -438,6 +467,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             }
         }
         Cmd::Run(a) => return cmd_run(a),
+        Cmd::Log(c) => log::run(c)?,
         Cmd::Play {
             project,
             from,
@@ -576,6 +606,29 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             return Ok(failed as i32);
         }
         Cmd::Midi(a) => return cmd_midi(a),
+        Cmd::Convert {
+            input,
+            output,
+            rate,
+            bits,
+            gain,
+            normalize,
+            mono,
+            force,
+        } => {
+            if output.exists() && !force {
+                bail!("{} exists (--force to replace it)", output.display());
+            }
+            let opts = convert::Options {
+                rate,
+                bits,
+                gain_db: gain,
+                normalize_db: normalize,
+                mono,
+            };
+            let file = convert::convert(&input, &output, &opts)?;
+            print_json(&serde_json::to_value(&file)?);
+        }
         Cmd::ExportMidi { project, out } => {
             let p = open(&project)?;
             let out = out.unwrap_or_else(|| project.with_extension("mid"));

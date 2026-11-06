@@ -11,7 +11,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Drift, Glide, OnePole, OtaLowpass, Svf, Vco};
+use studio_dsp::{Adsr, DcBlocker, Drift, Glide, OnePole, OtaLowpass, Svf, Vco};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.jupiter",
@@ -122,6 +122,8 @@ struct Voice {
     age: u64,
     held: bool,
     glide: Glide,
+    /// The output coupling capacitor: pulses off 50% duty carry an offset.
+    dc: DcBlocker,
     v1: Vco,
     v2: Vco,
     hp: OnePole,
@@ -224,6 +226,7 @@ impl Jupiter {
                     pan: [std::f32::consts::FRAC_1_SQRT_2; 2],
                     noise: 0x1234_5678 ^ (i as u32).wrapping_mul(0x9E37_79B9),
                     e2_value: 0.0,
+                    dc: DcBlocker::new(5.0, sample_rate),
                 }
             })
             .collect();
@@ -710,7 +713,7 @@ impl Instrument for Jupiter {
                         3 => o1.pulse,
                         _ => o1.saw,
                     };
-                    let mut x = w1 * g1 + w2 * g2;
+                    let mut x = v.dc.process(w1 * g1 + w2 * g2);
                     if hp_on {
                         x = v.hp.highpass(x);
                     }

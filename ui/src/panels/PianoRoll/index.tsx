@@ -1,3 +1,5 @@
+import { noteMenu, type NoteActions } from "./menus";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { noteEventThrottled, onFrame } from "../../components";
@@ -400,6 +402,21 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
   };
 
+  // The note menu calls the latest actions, so they see the selection it made.
+  const menuActions = useRef<NoteActions>(null!);
+  menuActions.current = {
+    remove: () => removeNotes([...selected]),
+    duplicate,
+    copy: () => void copy(),
+    cut: () => copy() && removeNotes([...selected]),
+    paste,
+    selectAll: () => setSelected(new Set(notes.map((n) => n.id))),
+    transpose,
+    quantise: doQuantise,
+    apply: runFunction,
+    velocity: (v) => inspect("velocity", v),
+  };
+
   const zoom = (f: number) =>
     setView((v) => {
       const half = (v.width - g.KEYS_W) / 2;
@@ -483,6 +500,13 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
     const hit = g.hitNote(shown, x, y, view);
     if (e.button === 2) {
+      // Shift+right-click: the note menu (on the note's selection, or the empty grid's menu).
+      if (e.shiftKey) {
+        const inSel = !!hit && selected.has(hit.note.id);
+        if (hit && !inSel) setSelected(new Set([hit.note.id]));
+        const count = !hit ? 0 : inSel ? selected.size : 1;
+        return openContextMenu(e.clientX, e.clientY, noteMenu(count, clipboard.length > 0, () => menuActions.current));
+      }
       if (hit) removeNotes(selected.has(hit.note.id) ? [...selected] : [hit.note.id]);
       return;
     }

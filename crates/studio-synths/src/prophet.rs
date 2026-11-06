@@ -81,7 +81,7 @@ const VOICES: usize = 10;
 const CONTROL: usize = 4;
 const STACK: usize = 16;
 const MIX: f32 = 0.4;
-const OUT: f32 = 0.8;
+const OUT: f32 = 0.4;
 
 struct Voice {
     pitch: u8,
@@ -557,6 +557,7 @@ static PRESETS: &[Preset] = &[
         name: "Prophet Brass",
         tags: &["brass", "80s", "poly", "classic", "bright"],
         params: &[
+            ("vel_sens", 0.3),
             ("a_pulse", 0.0),
             ("b_level", 0.9),
             ("b_fine", 8.0),
@@ -576,6 +577,7 @@ static PRESETS: &[Preset] = &[
         name: "Sync Lead",
         tags: &["lead", "sync", "80s", "aggressive", "bright"],
         params: &[
+            ("vel_sens", 0.3),
             ("a_sync", 1.0),
             ("a_freq", 12.0),
             ("b_fine", 0.0),
@@ -615,6 +617,7 @@ static PRESETS: &[Preset] = &[
         name: "Soft Pad",
         tags: &["pad", "warm", "soft", "lush"],
         params: &[
+            ("vel_sens", 0.2),
             ("a_pulse", 1.0),
             ("a_pw", 0.3),
             ("b_level", 0.8),
@@ -639,7 +642,7 @@ static PRESETS: &[Preset] = &[
         params: &[
             ("unison", 1.0),
             ("unison_detune", 0.4),
-            ("gain", -2.0),
+            ("gain", 2.0),
             ("a_freq", -12.0),
             ("b_freq", -12.0),
             ("b_level", 1.0),
@@ -659,6 +662,7 @@ static PRESETS: &[Preset] = &[
         name: "Fifths Lead",
         tags: &["lead", "fifths", "70s", "prog"],
         params: &[
+            ("vel_sens", 0.3),
             ("b_freq", 7.0),
             ("b_level", 0.8),
             ("b_fine", 3.0),
@@ -692,6 +696,7 @@ static PRESETS: &[Preset] = &[
         name: "Analog Strings",
         tags: &["strings", "pad", "80s", "vintage"],
         params: &[
+            ("vel_sens", 0.2),
             ("b_level", 1.0),
             ("b_fine", 12.0),
             ("cutoff", 2_200.0),
@@ -730,6 +735,7 @@ static PRESETS: &[Preset] = &[
         name: "Wah Pulse",
         tags: &["pulse", "pwm", "funky", "movement"],
         params: &[
+            ("vel_sens", 0.3),
             ("a_saw", 0.0),
             ("a_pulse", 1.0),
             ("wm_amount", 0.5),
@@ -747,6 +753,7 @@ static PRESETS: &[Preset] = &[
         name: "Laser Harp",
         tags: &["fx", "sweep", "resonant", "80s"],
         params: &[
+            ("vel_sens", 0.3),
             ("a_sync", 1.0),
             ("pm_fenv", 0.8),
             ("pm_freq_a", 1.0),
@@ -765,6 +772,7 @@ static PRESETS: &[Preset] = &[
         name: "Detroit Chord",
         tags: &["stab", "chord", "techno", "house"],
         params: &[
+            ("vel_sens", 0.4),
             ("a_pulse", 1.0),
             ("b_level", 0.7),
             ("b_freq", 7.0),
@@ -837,7 +845,7 @@ mod tests {
             s.render(&mut l, &mut r);
             let p = peak(&l);
             assert!(l.iter().all(|x| x.is_finite()), "{}", preset.name);
-            assert!(p > 0.01 && p < 2.5, "{}: peak {p}", preset.name);
+            assert!(p > 0.03 && p < 1.0, "{}: peak {p}", preset.name);
         }
     }
 }

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 65;
+const VARIANTS: usize = 66;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -92,6 +92,7 @@ fn variant_index(c: &Command) -> usize {
         MoveEffectToTrack { .. } => 62,
         TransformNotes { .. } => 63,
         MoveTime { .. } => 64,
+        TrimClipStart { .. } => 65,
     }
 }
 
@@ -608,11 +609,23 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
         },
         42 => SetAudioClip {
-            clip,
-            offset_seconds: opt(s.some[0], b0),
-            gain_db: opt(s.some[1], s.level),
-            fade_in_beats: opt(s.some[2], b1),
-            fade_out_beats: opt(s.some[3], if s.flag { b0 } else { b1 }),
+            // An audio clip: on a MIDI clip it only ever fails.
+            clip: resolve(
+                &match s.picks[0] {
+                    Pick::Bogus(id) if !s.flag => Pick::Existing(id as usize),
+                    ref other => other.clone(),
+                },
+                &p.clips
+                    .iter()
+                    .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+                    .map(|c| c.id)
+                    .collect::<Vec<_>>(),
+            ),
+            // Hostile values a quarter of the time, plain ones otherwise so it also succeeds.
+            offset_seconds: opt(s.some[0], if s.index % 4 == 0 { b0 } else { 0.25 }),
+            gain_db: opt(s.some[1], if s.index % 4 == 0 { s.level } else { -3.0 }),
+            fade_in_beats: opt(s.some[2], if s.index % 4 == 0 { b1 } else { 0.5 }),
+            fade_out_beats: opt(s.some[3], if s.index % 4 == 0 { b0 } else { 0.5 }),
         },
         43 => AddTempoChange {
             beat: b0,
@@ -788,6 +801,14 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             start: b0,
             end: b1,
             to: if s.flag { 0.0 } else { b1 + b0 },
+        },
+        65 => TrimClipStart {
+            clip,
+            // Inside the clip most of the time (else past its end or hostile, which must fail).
+            start: match p.clip(clip) {
+                Some(c) if s.flag => c.start + c.length * (b0.abs() % 1.0),
+                _ => b0,
+            },
         },
         _ => unreachable!(),
     }

@@ -37,7 +37,7 @@ async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
     let initialize = msg.get("method").and_then(Value::as_str) == Some("initialize");
-    let (reply, new_sid, edited) = {
+    let (reply, new_sid, loaded, changed) = {
         let mut s = st.studio.lock().unwrap();
         let known = sid.as_ref().map(|id| s.mcp_clients.get(id).cloned());
         // A session this studio never gave (an id kept from before a restart): 404, so the
@@ -52,18 +52,22 @@ async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
             return (StatusCode::NOT_FOUND, Json(err)).into_response();
         }
         let name = known.flatten().unwrap_or_else(|| "mcp".into());
-        let rev = s.session.revision();
+        // An edit, or a save, open or new (which change the file the UI shows).
+        let before = s.file_json();
         let data_dir = s.data_dir.clone();
         let studio = &mut *s;
         let mut host = Host {
             st: &st,
             path: &mut studio.path,
             saved_revision: &mut studio.saved_revision,
+            loaded: false,
         };
         let mut ctx = studio_mcp::Ctx::new(&mut studio.session, Actor::agent(name), data_dir);
         ctx.host = Some(&mut host);
         let reply = studio_mcp::handle(&mut ctx, &msg);
         let actor_name = ctx.actor.name.clone();
+        drop(ctx);
+        let loaded = host.loaded;
         let mut new_sid = None;
         if initialize {
             let id = format!("s{}-{}", boot_id(), s.next_mcp);
@@ -71,9 +75,11 @@ async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
             s.mcp_clients.insert(id.clone(), actor_name);
             new_sid = Some(id);
         }
-        (reply, new_sid, s.session.revision() != rev)
+        (reply, new_sid, loaded, s.file_json() != before)
     };
-    if edited {
+    if loaded {
+        st.loaded();
+    } else if changed {
         st.changed();
     }
     let mut resp = match reply {
@@ -105,6 +111,8 @@ struct Host<'a> {
     st: &'a AppState,
     path: &'a mut Option<std::path::PathBuf>,
     saved_revision: &'a mut u64,
+    /// The project was replaced (open, new): the transport goes back to the top.
+    loaded: bool,
 }
 
 impl studio_mcp::Host for Host<'_> {
@@ -130,6 +138,10 @@ impl studio_mcp::Host for Host<'_> {
     fn set_project_file(&mut self, path: Option<std::path::PathBuf>, revision: u64) {
         *self.path = path;
         *self.saved_revision = revision;
+    }
+
+    fn project_loaded(&mut self) {
+        self.loaded = true;
     }
 
     fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {

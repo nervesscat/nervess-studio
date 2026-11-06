@@ -39,12 +39,12 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 
 | Preset | Tags | Sets |
 | --- | --- | --- |
-| Punchy Kick | kick, drums, punch | attack 0.6, sustain -0.2, speed 60 % |
-| Snare Crack | snare, drums, punch, transient | attack 0.7, sustain 0, speed 70 % |
+| Punchy Kick | kick, drums, punch | attack 0.6, sustain -0.2, speed 60 %, output -5 dB |
+| Snare Crack | snare, drums, punch, transient | attack 0.7, sustain 0, speed 70 %, output -6 dB |
 | Tight Room | drums, room, tight, dry | attack 0.1, sustain -0.7, speed 40 % |
 | Big Room Sustain | drums, room, ambience, sustain | attack -0.1, sustain 0.6, speed 30 % |
 | Soften Picks | guitar, acoustic, soft, smooth | attack -0.5, sustain 0.1, speed 60 % |
-| Pluck Snap | synth, pluck, bass, punch | attack 0.5, sustain -0.4, speed 80 % |
-| Parallel Smack | drums, bus, parallel, punch | attack 1, sustain -0.3, mix 50 %, output 2 dB |
+| Pluck Snap | synth, pluck, bass, punch | attack 0.5, sustain -0.4, speed 80 %, output -3 dB |
+| Parallel Smack | drums, bus, parallel, punch | attack 1, sustain -0.3, mix 50 %, output -6 dB |
 | Gentle Bus Lift | drums, bus, subtle | attack 0.25, sustain 0.15, speed 40 %, mix 60 %, output 0 dB |
 | Dry Vocal Tighten | vocal, clean, subtle | attack 0.1, sustain -0.5, speed 50 %, output 1 dB |

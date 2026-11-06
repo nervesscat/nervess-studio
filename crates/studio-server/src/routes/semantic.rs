@@ -88,6 +88,9 @@ struct AdjectiveBody {
     dry_run: bool,
     /// Instead of a step: move to this position (0..1) along one adjective's axis.
     to: Option<f32>,
+    /// With a group `track`: also every track inside the group.
+    #[serde(default)]
+    children: bool,
 }
 
 fn one() -> f32 {
@@ -133,12 +136,26 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
                 None => return error(StatusCode::NOT_FOUND, format!("no device {id}")),
             },
             (None, Some(t), false) => match p.track(t) {
-                Some(t) => t
-                    .instrument
-                    .iter()
-                    .chain(t.bus.effects.iter())
-                    .filter(|d| !d.bypass)
-                    .collect(),
+                Some(t) => {
+                    // A group with `children`: also every track inside it, nested included.
+                    let inside = |mut g: Option<Id>| {
+                        while let Some(id) = g {
+                            if id == t.id {
+                                return true;
+                            }
+                            g = p.track(id).and_then(|x| x.group);
+                        }
+                        false
+                    };
+                    let mut chain: Vec<&studio_core::Device> =
+                        t.instrument.iter().chain(t.bus.effects.iter()).collect();
+                    if b.children {
+                        for c in p.tracks.iter().filter(|c| c.id != t.id && inside(c.group)) {
+                            chain.extend(c.instrument.iter().chain(c.bus.effects.iter()));
+                        }
+                    }
+                    chain.into_iter().filter(|d| !d.bypass).collect()
+                }
                 None => return error(StatusCode::NOT_FOUND, format!("no track {t}")),
             },
             (None, None, true) => p.master.effects.iter().filter(|d| !d.bypass).collect(),
@@ -181,6 +198,13 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
             per_device.push(json!({ "device": d.id, "changes": changes, "at_limit": at_limit }));
             all.extend(changes);
         }
+        let mut sends = Vec::new();
+        if let (Some(t), None) = (b.track, to) {
+            for m in studio_semantic::sends::send_moves(p, t, &steps, &studio_engine::device_info) {
+                commands.push(m.command());
+                sends.push(json!({ "to": m.return_name, "from_db": m.from_db, "to_db": m.to_db }));
+            }
+        }
         let run = !b.dry_run && !commands.is_empty();
         let done = if run {
             s.session
@@ -189,10 +213,10 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
         } else {
             Ok(())
         };
-        done.map(|_| (all, per_device, run))
+        done.map(|_| (all, per_device, sends, run))
     };
     match res {
-        Ok((all, per_device, changed)) => {
+        Ok((all, per_device, sends, changed)) => {
             if changed {
                 st.changed();
             }
@@ -200,6 +224,7 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
                 "adjective": steps[0].0.id(),
                 "changes": all,
                 "devices": per_device,
+                "sends": sends,
             }))
             .into_response()
         }
@@ -248,6 +273,29 @@ mod tests {
             )
             .unwrap()
             .created[0];
+        let group = session
+            .execute(
+                &h,
+                Source::Ui,
+                Command::AddTrack {
+                    name: "Synths".into(),
+                    kind: TrackKind::Group,
+                    color: None,
+                    index: None,
+                },
+            )
+            .unwrap()
+            .created[0];
+        session
+            .execute(
+                &h,
+                Source::Ui,
+                Command::SetTrackGroup {
+                    track: t,
+                    group: Some(group),
+                },
+            )
+            .unwrap();
         let app = routes::app(AppState::new(
             Studio::new(session, dir),
             Audio::open(AudioMode::Silent),
@@ -304,6 +352,22 @@ mod tests {
         call("POST", "/api/undo".into(), None).await;
         let (_, p) = call("GET", "/api/project".into(), None).await;
         assert!(!p.to_string().contains("cutoff"), "one undo restores it");
+
+        // A group with children reaches the synth inside it; without, its own empty bus.
+        let (_, v) = call(
+            "POST",
+            "/api/adjective".into(),
+            Some(json!({ "track": group, "adjective": "brighter", "children": true, "dry_run": true })),
+        )
+        .await;
+        assert_eq!(v["devices"][0]["device"], json!(dev), "{v}");
+        let (_, v) = call(
+            "POST",
+            "/api/adjective".into(),
+            Some(json!({ "track": group, "adjective": "brighter", "dry_run": true })),
+        )
+        .await;
+        assert!(v["devices"].as_array().unwrap().is_empty(), "{v}");
 
         // To a position on the axis.
         let (s, v) = call(

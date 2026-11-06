@@ -531,6 +531,7 @@ static PRESETS: &[Preset] = &[
             ("closed_hat_decay", 0.7),
             ("cowbell_level", -4.0),
             ("open_hat_decay", 0.6),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -544,7 +545,7 @@ static PRESETS: &[Preset] = &[
             ("open_hat_tune", -4.0),
             ("velocity", 0.5),
             ("drive", 0.6),
-            ("gain", -9.0),
+            ("gain", -4.0),
         ],
     },
     Preset {
@@ -594,7 +595,7 @@ static PRESETS: &[Preset] = &[
             ("snare_tune", -3.0),
             ("low_tom_decay", 1.5),
             ("drive", 1.0),
-            ("gain", -9.0),
+            ("gain", -4.0),
         ],
     },
     Preset {
@@ -609,6 +610,7 @@ static PRESETS: &[Preset] = &[
             ("low_tom_decay", 0.6),
             ("mid_tom_decay", 0.6),
             ("high_tom_decay", 0.6),
+            ("gain", -3.0),
         ],
     },
     Preset {

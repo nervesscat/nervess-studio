@@ -222,6 +222,13 @@ pub enum Command {
         clip: Id,
         length: Beats,
     },
+    /// Moves a clip's start, keeping its end where it is: MIDI notes keep their place in the
+    /// song (those now before the start go), audio keeps playing the same sound at the same
+    /// time (its offset in the sample moves with the start; never before the sample begins).
+    TrimClipStart {
+        clip: Id,
+        start: Beats,
+    },
     RenameClip {
         clip: Id,
         name: String,
@@ -962,6 +969,34 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_span(c.start, *length)?;
             c.length = *length;
         }
+        TrimClipStart { clip, start } => {
+            let c = p.clip(*clip).ok_or(CommandError::NoClip(*clip))?.clone();
+            let end = c.start + c.length;
+            let mut start = *start;
+            if let ClipContent::Audio { offset_seconds, .. } = &c.content {
+                // Not before the first sample of the file (through the tempo map).
+                let first = p.seconds_to_beats(p.beats_to_seconds(c.start) - offset_seconds);
+                start = start.max(first);
+            }
+            check_span(start, end - start)?;
+            let d = start - c.start;
+            // The sound at the new start, in seconds into the sample.
+            let shift = p.beats_to_seconds(start) - p.beats_to_seconds(c.start);
+            let c = clip_mut(p, *clip)?;
+            match &mut c.content {
+                ClipContent::Midi { notes } => {
+                    notes.retain(|n| n.start >= d - 1e-9);
+                    for n in notes.iter_mut() {
+                        n.start = (n.start - d).max(0.0);
+                    }
+                }
+                ClipContent::Audio { offset_seconds, .. } => {
+                    *offset_seconds = (*offset_seconds + shift).max(0.0);
+                }
+            }
+            c.start = start;
+            c.length = end - start;
+        }
         RenameClip { clip, name } => clip_mut(p, *clip)?.name = name.clone(),
         DuplicateClip { clip, start, track } => {
             let src = clip_mut(p, *clip)?.clone();
@@ -1059,6 +1094,9 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let c = clip_mut(p, keep)?;
             c.length = end - start;
             c.content = ClipContent::Midi { notes };
+            // The joined clip is a new whole: the first part's takes no longer fit it.
+            c.takes.clear();
+            c.active_take = None;
         }
         MoveEffectToTrack {
             device,
@@ -1674,6 +1712,10 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
         start: from,
         length,
         content,
+        // A cut commits the take that plays: the other takes are of the whole recording and
+        // would not fit the part (and must not share ids between parts).
+        takes: Vec::new(),
+        active_take: None,
         ..c.clone()
     }
 }

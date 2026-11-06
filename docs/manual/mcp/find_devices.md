@@ -59,7 +59,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "devices": [
     {
       "category": "Additive",
-      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.",
+      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. The Custom shape plays partial levels drawn per harmonic (device data \"partials\"). Bells, choirs, glass, organs.",
       "kind": "synth.additive",
       "matching_presets": [
         "Fairlight Choir",
@@ -105,16 +105,16 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "score": 8
     },
     {
-      "category": "FM",
-      "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-      "kind": "synth.dx",
+      "category": "Analog",
+      "description": "CS-80-style 8-voice poly with two full layers per voice: VCO (saw, square with PWM, sine, noise), resonant high-pass into low-pass, IL/AL filter envelope and ADSR per layer; sub-osc LFO, sweeping ring modulator, touch brilliance. Brass, pads, bells, expressive leads.",
+      "kind": "synth.cs80",
       "matching_presets": [
-        "String Section",
-        "Choir Pad",
-        "Glass Bell Pad",
-        "Space Pad"
+        "Brass Swell",
+        "Velvet Strings",
+        "Sine Pad",
+        "Touch Keys",
+        "Breath Choir"
       ],
-      "name": "DX",
-… (134 more lines)
+… (124 more lines)
 ```
 

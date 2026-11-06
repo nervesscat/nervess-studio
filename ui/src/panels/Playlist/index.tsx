@@ -50,6 +50,7 @@ import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommand
 import { TrackHeader } from "./TrackHeader";
 import { AutomationLanes } from "../../automation/AutomationLanes";
 import "./playlist.css";
+import { Connecting, EmptyState } from "../../components/EmptyState";
 
 const RULER_H = 28 + MARKER_STRIP;
 const HEADER_W = 248;
@@ -1078,7 +1079,7 @@ export function Playlist() {
     return (
       <div className="panel">
         <div className="panel-title">Playlist</div>
-        <div className="muted">Connecting to the studio…</div>
+        <Connecting />
       </div>
     );
   }
@@ -1191,7 +1192,11 @@ export function Playlist() {
                 </div>
               )}
               {tracks.length === 0 && (
-                <div className="muted">No tracks yet. Add one above, or drag an instrument here from the browser.</div>
+                <EmptyState
+                  glyph="▤"
+                  title="No tracks yet"
+                  hint="Add one with + Track above, or drag an instrument here from the browser."
+                />
               )}
             </div>
           </div>

@@ -97,7 +97,12 @@ impl Plugin {
         unsafe { &*self.raw }
     }
 
-    fn ext<T>(&self, id: &CStr) -> Option<&T> {
+    #[cfg(feature = "editor")]
+    pub fn raw(&self) -> *const clap_plugin {
+        self.raw
+    }
+
+    pub fn ext<T>(&self, id: &CStr) -> Option<&T> {
         let get = self.vtable().get_extension?;
         let p = unsafe { get(self.raw, id.as_ptr()) } as *const T;
         // SAFETY: the plugin hands out a static struct of the extension's type for that id.

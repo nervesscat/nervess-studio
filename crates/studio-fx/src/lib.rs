@@ -17,6 +17,7 @@ pub mod exciter;
 pub mod filter;
 pub mod flanger;
 pub mod gate;
+pub mod glue;
 pub mod hall;
 pub mod limiter;
 pub mod lofi;
@@ -72,6 +73,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&channel_strip::INFO, |sr| {
         Box::new(channel_strip::ChannelStrip::new(sr))
     }),
+    (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

@@ -37,6 +37,7 @@ import { SongOverview } from "./SongOverview";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
+import { tip, useShortcutTips } from "../../shortcuts/tip";
 
 const RULER_H = 28 + MARKER_STRIP;
 const HEADER_W = 248;
@@ -85,6 +86,7 @@ const firstIds = (created: number[][]) => created.map((o) => o[0]).filter((id): 
 
 /** The arrangement: track list, ruler with loop region, clips on a canvas, playhead. */
 export function Playlist() {
+  useShortcutTips();
   const project = useStudio((s) => s.project);
   const selectedClips = useStudio((s) => s.selectedClips);
   const selectedTrack = useStudio((s) => s.selectedTrack);
@@ -986,20 +988,20 @@ export function Playlist() {
             ))}
           </select>
         </label>
-        <button className="icon-btn" title="Zoom out (-)" onClick={() => zoomBy(0.8)}>
+        <button className="icon-btn" title={tip("Zoom out", "Zoom out", "playlist")} onClick={() => zoomBy(0.8)}>
           −
         </button>
-        <button className="icon-btn" title="Zoom in (+)" onClick={() => zoomBy(1.25)}>
+        <button className="icon-btn" title={tip("Zoom in", "Zoom in", "playlist")} onClick={() => zoomBy(1.25)}>
           +
         </button>
-        <button className="icon-btn" title="Zoom to fit (Ctrl+0)" onClick={zoomFit}>
+        <button className="icon-btn" title={tip("Zoom to fit", "Zoom to fit", "playlist")} onClick={zoomFit}>
           ⤢
         </button>
-        <button className={follow ? "on" : ""} title="Follow the playhead (F)" onClick={() => setFollow(!follow)}>
+        <button className={follow ? "on" : ""} title={tip("Follow the playhead", "Follow playhead on / off", "playlist")} onClick={() => setFollow(!follow)}>
           Follow
         </button>
         <button
-          title="Split the selected clips at the playhead (Ctrl+E)"
+          title={tip("Split the selected clips at the playhead", "Split selected clips at the playhead", "playlist")}
           disabled={selectedClips.length === 0}
           onClick={() => void split()}
         >
@@ -1023,11 +1025,11 @@ export function Playlist() {
             <button title="Add an audio track" onClick={() => void addTrack("audio")}>
               + Audio
             </button>
-            <button title="Group the selected track (Ctrl+G)" disabled={selectedTrack === null} onClick={() => void groupSelected()}>
+            <button title={tip("Group the selected track", "Group the selected track (or the selected clips' tracks)", "playlist")} disabled={selectedTrack === null} onClick={() => void groupSelected()}>
               + Group
             </button>
             <span className="tabbar-fill" />
-            <button className="icon-btn" title="Duplicate the selected track (Ctrl+Alt+D)" disabled={selectedTrack === null} onClick={() => void duplicateTrack()}>
+            <button className="icon-btn" title={tip("Duplicate the selected track", "Duplicate the selected track (devices, clips and mixer)", "playlist")} disabled={selectedTrack === null} onClick={() => void duplicateTrack()}>
               ⧉
             </button>
             <button className="icon-btn" title="Remove the selected track" disabled={selectedTrack === null} onClick={removeTrack}>

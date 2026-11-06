@@ -82,6 +82,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | [Spring Reverb](fx.spring.md) | `fx.spring` | Reverb | 9 | 8 | Two- or three-spring tank reverb: chirpy dispersive drip, boingy surf splash, dub and amp-style springs, with dwell, tension and tone. |
 | [Console](fx.console.md) | `fx.console` | Saturation | 9 | 8 | Analog console emulation for channels and buses: transformer iron that thickens the lows, even/odd harmonic colour, soft highs, crosstalk and an optional noise floor. Four desk models. |
 | [Tape](fx.tape.md) | `fx.tape` | Saturation | 11 | 8 | Tape machine colour: warm saturation, head bump, soft highs, wow, flutter and hiss. Glue for buses and masters. |
+| [Stereo Imager](fx.imager.md) | `fx.imager` | Utility | 7 | 6 | Three-band stereo width (0-200% per band and overall) on Linkwitz-Riley crossovers; scales only the Side, so mono stays mono. |
 | [Stereo Widener](fx.widener.md) | `fx.widener` | Utility | 9 | 9 | Stereo imager: mid/side width 0-200%, mono-safe or classic Haas widening, bass mono below a crossover, side high-pass, balance and a correlation guard that keeps the image from going out of phase. |
 | [Utility](fx.utility.md) | `fx.utility` | Utility | 9 | 8 | Gain, balance, stereo width, mono and bass mono, phase invert, L/R swap and DC block. |
 

@@ -14,7 +14,7 @@
 //! (feature `realtime`) is one such callback. Tests drive the processor directly.
 
 use crate::meters::Meters;
-use crate::renderer::{Garbage, Prepared, Renderer, Syncer, BLOCK};
+use crate::renderer::{tempo_span, Garbage, Prepared, Renderer, Syncer, BLOCK};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -324,8 +324,16 @@ impl Processor {
         let sr = self.renderer.sample_rate() as f64;
         let mut done = 0;
         while done < frames {
-            let mut n = (frames - done).min(BLOCK);
-            let bpf = self.renderer.project().tempo_bpm / 60.0 / sr;
+            let (mut n, bpf) = if self.playing {
+                tempo_span(
+                    self.renderer.project(),
+                    self.position,
+                    (frames - done).min(BLOCK),
+                    sr,
+                )
+            } else {
+                ((frames - done).min(BLOCK), 0.0)
+            };
             let counting_in = self.playing && self.pre_roll > 0.0;
             let lp = self
                 .renderer

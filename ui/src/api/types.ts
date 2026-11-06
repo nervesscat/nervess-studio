@@ -11,6 +11,8 @@ export interface Project {
   clips: Clip[];
   master: Bus;
   loop_region: [Beats, Beats] | null;
+  /** Arrangement markers, sorted by beat; each starts a section that runs to the next. */
+  markers: Marker[];
   next_id: Id;
   revision?: number;
   can_undo?: boolean;
@@ -42,6 +44,15 @@ export interface FileEntry {
   name: string;
   /** Unix time in seconds. */
   at: number;
+}
+
+/** A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section. */
+export interface Marker {
+  id: Id;
+  beat: Beats;
+  name: string;
+  /** Hex colour; empty means the theme's marker colour. */
+  color: string;
 }
 
 export type TrackKind = "instrument" | "audio";

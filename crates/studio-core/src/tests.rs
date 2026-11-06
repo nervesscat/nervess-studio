@@ -1633,3 +1633,137 @@ fn effects_move_between_chains_and_undo_restores() {
     };
     assert!(run(&mut s, on_inst).is_err());
 }
+
+fn transform(
+    s: &mut Session,
+    clip: Id,
+    notes: Vec<Id>,
+    t: NoteTransform,
+) -> Result<(), CommandError> {
+    s.execute(
+        &Actor::human(),
+        Source::Ui,
+        Command::TransformNotes {
+            clip,
+            notes,
+            transform: t,
+        },
+    )
+    .map(|_| ())
+}
+
+fn notes_of(s: &Session, clip: Id) -> Vec<Note> {
+    match &s.project().clip(clip).unwrap().content {
+        ClipContent::Midi { notes } => notes.clone(),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn note_transforms_change_the_notes_and_undo() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    let ids: Vec<Id> = notes_of(&s, c).iter().map(|n| n.id).collect();
+
+    transform(
+        &mut s,
+        c,
+        vec![ids[0]],
+        NoteTransform::Transpose { semitones: 12 },
+    )
+    .unwrap();
+    let pitches: Vec<u8> = notes_of(&s, c).iter().map(|n| n.pitch).collect();
+    assert_eq!(pitches, vec![72, 61, 62, 63], "only the chosen note moves");
+    assert!(transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::Transpose { semitones: 100 }
+    )
+    .is_err());
+
+    transform(&mut s, c, vec![], NoteTransform::Stretch { factor: 0.5 }).unwrap();
+    let starts: Vec<f64> = notes_of(&s, c).iter().map(|n| n.start).collect();
+    assert_eq!(starts, vec![0.0, 1.0, 2.0, 3.0]);
+
+    transform(&mut s, c, vec![], NoteTransform::Reverse).unwrap();
+    let pitches: Vec<u8> = notes_of(&s, c).iter().map(|n| n.pitch).collect();
+    assert_eq!(pitches, vec![63, 62, 61, 72]);
+
+    transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::ScaleVelocity {
+            factor: 2.0,
+            offset: 0.0,
+        },
+    )
+    .unwrap();
+    assert!(notes_of(&s, c).iter().all(|n| n.velocity == 1.0));
+
+    // Four undos take every transform back, one step each.
+    for _ in 0..4 {
+        assert!(s.undo(&me, Source::Ui));
+    }
+    assert_eq!(s.project(), &before);
+    assert!(transform(&mut s, c, vec![9999], NoteTransform::Legato).is_err());
+}
+
+#[test]
+fn quantize_and_legato() {
+    let (mut s, _, c) = arrangement();
+    let notes = vec![
+        NoteSpec {
+            pitch: 60,
+            start: 0.1,
+            length: 0.3,
+            velocity: 0.8,
+        },
+        NoteSpec {
+            pitch: 62,
+            start: 1.4,
+            length: 0.2,
+            velocity: 0.8,
+        },
+    ];
+    s.execute(
+        &Actor::human(),
+        Source::Ui,
+        Command::SetNotes { clip: c, notes },
+    )
+    .unwrap();
+    transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::Quantize {
+            grid: 0.5,
+            strength: 1.0,
+            ends: false,
+        },
+    )
+    .unwrap();
+    let n = notes_of(&s, c);
+    assert_eq!((n[0].start, n[1].start), (0.0, 1.5));
+    assert!((n[0].length - 0.4).abs() < 1e-9, "the end stays put");
+    transform(&mut s, c, vec![], NoteTransform::Legato).unwrap();
+    let n = notes_of(&s, c);
+    assert_eq!(n[0].length, 1.5);
+    assert!(
+        (n[1].length - 0.1).abs() < 1e-9,
+        "the last keeps its length"
+    );
+    assert!(transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::Quantize {
+            grid: 0.0,
+            strength: 1.0,
+            ends: true
+        }
+    )
+    .is_err());
+}

@@ -64,6 +64,27 @@ static PRESETS: &[Preset] = &[
             ("output", 2.0),
         ],
     },
+    Preset {
+        name: "Gentle Bus Lift",
+        tags: &["drums", "bus", "subtle"],
+        params: &[
+            ("attack", 0.25),
+            ("sustain", 0.15),
+            ("speed", 0.4),
+            ("mix", 0.6),
+            ("output", 0.0),
+        ],
+    },
+    Preset {
+        name: "Dry Vocal Tighten",
+        tags: &["vocal", "clean", "subtle"],
+        params: &[
+            ("attack", 0.1),
+            ("sustain", -0.5),
+            ("speed", 0.5),
+            ("output", 1.0),
+        ],
+    },
 ];
 
 pub struct Transient {
@@ -204,7 +225,7 @@ mod tests {
 
     #[test]
     fn presets_use_real_params_in_range() {
-        assert!((6..=12).contains(&PRESETS.len()));
+        assert!((6..=32).contains(&PRESETS.len()));
         for p in PRESETS {
             for (id, v) in p.params {
                 let info = INFO.params.iter().find(|i| i.id == *id).expect(id);

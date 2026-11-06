@@ -1898,6 +1898,71 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.comb_filter",
+        &[
+            (
+                Brighter,
+                &[
+                    mul("freq", 1.4, 60.0, 5000.0),
+                    add("damping", -0.1, 0.0, 1.0),
+                ],
+            ),
+            (
+                Darker,
+                &[
+                    mul("freq", 0.7, 30.0, 5000.0),
+                    add("damping", 0.1, 0.0, 1.0),
+                ],
+            ),
+            (Warmer, &[add("damping", 0.15, 0.0, 0.9)]),
+            (Wider, &[mul("spread", 1.5, 5.0, 60.0)]),
+            (MoreSpace, &[add("feedback", 0.06, 0.0, 0.95)]),
+            (
+                Dirtier,
+                &[
+                    add("feedback", 0.08, 0.0, 0.97),
+                    add("damping", -0.1, 0.0, 1.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("feedback", -0.1, 0.1, 0.98),
+                    add("damping", 0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.filter_seq",
+        &[
+            (Brighter, &[mul("cutoff", 1.5, 300.0, 16_000.0)]),
+            (Darker, &[mul("cutoff", 0.66, 150.0, 20_000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.85, 300.0, 20_000.0),
+                    add("resonance", -0.05, 0.05, 1.0),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("glide", 0.6, 0.5, 500.0),
+                    add("resonance", 0.05, 0.0, 0.8),
+                ],
+            ),
+            (Dirtier, &[add("resonance", 0.15, 0.0, 0.85)]),
+            (
+                Softer,
+                &[
+                    mul("glide", 2.0, 1.0, 200.0),
+                    add("resonance", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.hall",
         &[
             (Brighter, &[mul("damping", 1.4, 2000.0, 18_000.0)]),

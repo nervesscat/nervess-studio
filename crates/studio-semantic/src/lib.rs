@@ -119,6 +119,10 @@ impl Adjective {
                 out.push((a, 1.0));
                 continue;
             }
+            if let Some((a, k)) = Adjective::parse_inverse(part) {
+                out.push((a, k));
+                continue;
+            }
             let mut amount = 1.0;
             let mut rest = part;
             loop {
@@ -156,9 +160,32 @@ impl Adjective {
                     break;
                 }
             }
-            out.push((Adjective::parse(rest)?, amount));
+            let (adj, sign) = match Adjective::parse(rest) {
+                Some(a) => (a, 1.0),
+                None => Adjective::parse_inverse(rest)?,
+            };
+            out.push((adj, amount * sign));
         }
         (!out.is_empty()).then_some(out)
+    }
+
+    /// Words for the other way of an adjective that has no opposite of its own: "drier" is
+    /// more space by -1, "narrower" wider by -1, "cleaner" dirtier by -1, "thinner" warmer by -1.
+    pub fn parse_inverse(s: &str) -> Option<(Adjective, f32)> {
+        let n = s.trim().to_ascii_lowercase();
+        let a = match n.as_str() {
+            "drier" | "dryer" | "dry" | "closer" | "tighter room" | "less reverb"
+            | "less space" | "more upfront" | "upfront" => Adjective::MoreSpace,
+            "narrower" | "narrow" | "mono" | "more mono" | "less wide" => Adjective::Wider,
+            "cleaner" | "clean" | "less dirty" | "less distorted" | "purer" | "pure" => {
+                Adjective::Dirtier
+            }
+            "thinner" | "thin" | "leaner" | "lean" | "colder" | "cold" | "less warm" => {
+                Adjective::Warmer
+            }
+            _ => return None,
+        };
+        Some((a, -1.0))
     }
 
     /// Reads an adjective from what a person or agent might type: "brighter", "bright",
@@ -530,9 +557,32 @@ pub fn steps_left(
     adjective: Adjective,
     max: u32,
 ) -> u32 {
+    steps_toward(info, params, adjective, 1.0, max)
+}
+
+/// Where a device sits along an adjective's axis, 0 (as little as its mapping goes, e.g. as
+/// dark as "brighter" can undo) to 1 (as much): the steps back over all the steps there are.
+/// `None` when the device has nothing for it.
+pub fn position(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+    adjective: Adjective,
+) -> Option<f32> {
+    let up = steps_toward(info, params, adjective, 1.0, 12);
+    let down = steps_toward(info, params, adjective, -1.0, 12);
+    (up + down > 0).then(|| down as f32 / (up + down) as f32)
+}
+
+fn steps_toward(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+    adjective: Adjective,
+    amount: f32,
+    max: u32,
+) -> u32 {
     let mut cur = params.clone();
     for n in 0..max {
-        let p = plan_once(info, &cur, adjective, 1.0);
+        let p = plan_once(info, &cur, adjective, amount);
         if p.changes.is_empty() {
             return n;
         }

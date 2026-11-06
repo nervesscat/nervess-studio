@@ -17,7 +17,7 @@ pub fn tools() -> Vec<Tool> {
             input_schema: || json!({ "type": "object", "properties": {
                 "track": { "type": ["integer", "string"], "description": "Track id or name, or \"master\": every enabled device on it" },
                 "device": { "type": ["integer", "string"], "description": "Device id, or a path: \"Bass\" (its instrument), \"Bass/Reverb\", \"master/Limiter\"" },
-                "adjective": { "type": "string", "description": "brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: \"a bit brighter and much wider\", \"less wide\"" },
+                "adjective": { "type": "string", "description": "brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: \"a bit brighter and much wider\", \"less wide\", \"drier\", \"narrower\", \"cleaner\", \"thinner\"" },
                 "amount": { "type": "number", "minimum": -3, "maximum": 3, "description": "Step size, default 1" },
                 "dry_run": { "type": "boolean" },
                 "listen": { "type": "boolean", "description": "Render the track alone before and after (from its first clip) and report what changed audibly" },
@@ -27,7 +27,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_adjectives",
-            description: "The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now, and `steps_left`: how many more whole steps would still change something (0 at the end of its range; counted up to 8).",
+            description: "The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now, and `steps_left`: how many more whole steps would still change something (0 at the end of its range; counted up to 8), and `position`: where the device sits along that word's axis, 0 (as little as it goes) to 1 (as much).",
             input_schema: || json!({ "type": "object", "properties": {
                 "device": { "type": ["integer", "string"] },
                 "kind": { "type": "string" },
@@ -246,6 +246,9 @@ fn list_adjectives(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 v["mapping"] = json!(source_name(pl.source));
                 v["changes"] = changes_json(&pl.changes);
                 v["steps_left"] = json!(studio_semantic::steps_left(info, params, adj, 8));
+                if let Some(pos) = studio_semantic::position(info, params, adj) {
+                    v["position"] = json!((pos * 100.0).round() / 100.0);
+                }
             }
             v
         })
@@ -677,5 +680,7 @@ mod tests {
             .unwrap();
         assert!(!space["changes"].as_array().unwrap().is_empty());
         assert!(space["steps_left"].as_u64().unwrap() >= 2);
+        let pos = space["position"].as_f64().unwrap();
+        assert!(pos > 0.0 && pos < 1.0, "{space}");
     }
 }

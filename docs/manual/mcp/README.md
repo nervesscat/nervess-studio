@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (101)
+## Tools (103)
 
 ### Project, commands, undo
 
@@ -104,6 +104,13 @@ Sent with `initialize`; what an agent reads first:
 | --- | --- |
 | [`analyze_mix`](analyze_mix.md) | Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. |
 | [`spectrum`](spectrum.md) | Energy in six frequency bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k) of the master, or of one `track` (id or name) rendered alone, before the master effects. |
+
+### Reference tracks
+
+| Tool | What it does |
+| --- | --- |
+| [`compare_to_reference`](compare_to_reference.md) | Mix against a reference: import a reference WAV (`path`, absolute or under the data directory; it is copied to <data>/references, so later calls can give just its file name), measure it and the current mix (rendered offline, or a range of it) the same way, and compare: integrated loudness (LUFS) and peak, tonal balance per band (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; each band relative to the whole, so loudness does not skew it), stereo width (correlation and side-vs-mid in dB, overall and for low/mid/high) and dynamics (crest factor and the spread between quiet and loud seconds). |
+| [`list_references`](list_references.md) | The reference WAVs imported so far (in <data>/references), with their length and sample rate: pass a `name` to compare_to_reference as its `path`. |
 
 ### Action log
 

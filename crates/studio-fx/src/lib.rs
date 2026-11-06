@@ -25,6 +25,7 @@ pub mod expander;
 pub mod filter;
 pub mod filter_seq;
 pub mod flanger;
+pub mod formant;
 pub mod freeze;
 pub mod freqshift;
 pub mod gate;
@@ -136,6 +137,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&freqshift::INFO, |sr| {
         Box::new(freqshift::FreqShift::new(sr))
     }),
+    (&formant::INFO, |sr| Box::new(formant::Formant::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

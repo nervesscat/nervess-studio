@@ -7,6 +7,7 @@ import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLab
 import { Clip } from "./Clip";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
+import { Words } from "./Words";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -204,7 +205,10 @@ export function Strip(p: StripProps) {
             {slotName(d, devices)}
           </div>
         ))}
-        <AddInsert devices={devices} onPick={(kind) => void run({ type: "add_effect", track: p.track, kind, name: null, index: null })} />
+        <div className="mx-insert-tools">
+          <AddInsert devices={devices} onPick={(kind) => void run({ type: "add_effect", track: p.track, kind, name: null, index: null })} />
+          <Words track={p.track} name={p.name} />
+        </div>
       </div>
 
       <div className="mx-pan">

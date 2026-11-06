@@ -3,6 +3,7 @@ import type { Track } from "../../api/types";
 import { meters } from "../../api/client";
 import { Knob, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
+import { colorByType } from "./colors";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { trackMenu } from "./menus";
 
@@ -77,6 +78,10 @@ export function TrackHeader({
         // Bound to window: a bare `confirm` called as `d.confirm(…)` throws "Illegal invocation".
         confirm: (message) => window.confirm(message),
         noteSolo: () => useStudio.getState().note("solo_listen", { track: track.id }),
+        colorAll: () => {
+          const cmds = colorByType(useStudio.getState().project?.tracks ?? []);
+          if (cmds.length) void run(...cmds);
+        },
       }),
     );
   };

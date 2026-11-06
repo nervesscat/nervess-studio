@@ -10,7 +10,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Glide, OtaLowpass, Vco};
+use studio_dsp::{Adsr, DcBlocker, Glide, OtaLowpass, Vco};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.sh101",
@@ -124,6 +124,8 @@ pub struct Sh101 {
     vel_sens: f32,
     vel_filter: f32,
     gain: f32,
+    /// The output coupling: a pulse off 50% duty carries an offset.
+    dc: DcBlocker,
 
     stack: [u8; STACK],
     held: usize,
@@ -171,6 +173,7 @@ impl Sh101 {
             vel_sens: 0.0,
             vel_filter: 0.0,
             gain: 1.0,
+            dc: DcBlocker::new(5.0, sample_rate),
             stack: [0; STACK],
             held: 0,
         };
@@ -481,7 +484,7 @@ impl Instrument for Sh101 {
                 } else {
                     self.env_value
                 };
-                let s = y * amp * gain;
+                let s = self.dc.process(y * amp * gain);
                 left[i] += s;
                 right[i] += s;
             }
@@ -589,6 +592,7 @@ static PRESETS: &[Preset] = &[
             ("release", 0.05),
             ("portamento", 2.0),
             ("glide", 0.05),
+            ("gain", 4.0),
         ],
     },
     Preset {
@@ -605,6 +609,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.08),
             ("sustain", 0.0),
             ("release", 0.1),
+            ("gain", 4.0),
         ],
     },
     Preset {
@@ -621,6 +626,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.06),
             ("sustain", 0.0),
             ("release", 0.05),
+            ("gain", 8.0),
         ],
     },
     Preset {

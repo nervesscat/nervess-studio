@@ -86,3 +86,19 @@
 .tp-small { font-size: 9px; font-weight: 700; letter-spacing: .04em; min-width: 0; padding: 0 4px; }
 .tp-drop { min-width: 12px; padding: 0 2px; font-size: 9px; margin-left: -2px; }
 .tp-piano { font: 10px var(--mono); color: var(--accent); min-width: 54px; }
+
+/* A 1366-wide window: the transport keeps every control on screen. Groups pack tighter, the
+   word labels go (BPM, SNAP, MASTER: each field keeps its tooltip; the metre's "/" stays)
+   and the CPU gauge shows its number without the bar. */
+@media (max-width: 1600px) {
+  .tp { gap: 2px; padding: 0 4px; }
+  .tp-group { padding: 0 3px; }
+  .tp-lcd { margin: 0 2px; min-width: 104px; }
+  .tp-name { max-width: 140px; }
+  .tp-unit:first-child, .tp-unit:last-child { display: none; }
+  .tp-cpu-bar { display: none; }
+  .tp-cpu .tp-unit { display: inline; }
+}
+@media (max-width: 1280px) {
+  .tp-name { max-width: 90px; }
+}

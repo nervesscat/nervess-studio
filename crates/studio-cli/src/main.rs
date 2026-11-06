@@ -23,6 +23,7 @@ mod replay;
 mod run;
 mod stems;
 mod tags;
+mod tempo;
 mod validate;
 
 use anyhow::{bail, Context, Result};
@@ -202,6 +203,19 @@ enum Cmd {
         /// Replace an existing output file.
         #[arg(long)]
         force: bool,
+    },
+    /// Estimate the tempo (BPM) of WAV/FLAC files, folders of them, or projects.
+    Tempo {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Slowest tempo considered.
+        #[arg(long, default_value_t = 70.0)]
+        min: f64,
+        /// Fastest tempo considered.
+        #[arg(long, default_value_t = 180.0)]
+        max: f64,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
     },
     /// Draw a waveform (or --spectrogram) of a WAV, FLAC or project as a PNG.
     Image {
@@ -893,6 +907,35 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let (project, imported) = stems::import(&files, &out, &name, tempo)?;
             let saved = studio_files::project::save(&out, &project)?;
             print_json(&json!({ "saved": saved, "tracks": imported }));
+        }
+        Cmd::Tempo {
+            files,
+            min,
+            max,
+            format,
+        } => {
+            if !(20.0..=999.0).contains(&min) || max <= min || max > 999.0 {
+                bail!("--min and --max must be 20 to 999 BPM, min below max");
+            }
+            let mut rows = Vec::new();
+            for file in expand_audio(&files)? {
+                let audio = if is_project(&file) {
+                    let p = open(&file)?;
+                    if p.length_beats() <= 0.0 {
+                        bail!("{}: the project has no clips", file.display());
+                    }
+                    let seconds = p.beats_to_seconds(p.length_beats());
+                    render::render_audio(&p, base_dir(&file).as_deref(), 48_000, 0.0, seconds)
+                } else {
+                    analyse::read_audio(&file)?
+                };
+                rows.push(tempo::detect(&file.display().to_string(), &audio, min, max));
+            }
+            match format {
+                OutFormat::Json if rows.len() == 1 => print_json(&serde_json::to_value(&rows[0])?),
+                OutFormat::Json => print_json(&serde_json::to_value(&rows)?),
+                OutFormat::Md => print!("{}", tempo::markdown(&rows)),
+            }
         }
         Cmd::Image {
             input,

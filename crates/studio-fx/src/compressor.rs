@@ -7,7 +7,7 @@
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{db_to_lin, lin_to_db, time_coeff, GainComputer};
 use studio_dsp::oversample::Oversampler;
-use studio_dsp::Svf;
+use studio_dsp::{Smoother, Svf};
 
 const MODES: &[&str] = &["VCA", "FET"];
 /// The 1176's ratio buttons; FET mode snaps the ratio to the nearest.
@@ -199,6 +199,9 @@ impl Detector {
     }
 }
 
+/// Makeup gain smoothing, ms.
+const GAIN_SMOOTH_MS: f32 = 10.0;
+
 pub struct Compressor {
     sr: f32,
     fet: bool,
@@ -216,7 +219,8 @@ pub struct Compressor {
     listen: bool,
     // Derived.
     ball: Ballistics,
-    makeup: f32,
+    /// Linear makeup gain, smoothed per sample so automating it does not step per block.
+    makeup: Smoother,
     saturation: f32,
     // State.
     det: [Detector; 2],
@@ -246,7 +250,7 @@ impl Compressor {
             sc_hpf: 20.0,
             listen: false,
             ball: Ballistics::default(),
-            makeup: 1.0,
+            makeup: Smoother::new(1.0, GAIN_SMOOTH_MS, sample_rate),
             saturation: 0.0,
             det: [Detector::default(); 2],
             sc: [Svf::default(), Svf::default()],
@@ -256,6 +260,7 @@ impl Compressor {
             pos: 0,
         };
         c.update();
+        c.makeup.snap();
         c
     }
 
@@ -299,7 +304,7 @@ impl Compressor {
         } else {
             0.0
         };
-        self.makeup = db_to_gain(self.makeup_db + auto);
+        self.makeup.target = db_to_gain(self.makeup_db + auto);
         for f in &mut self.sc {
             f.set(self.sc_hpf, 0.0, sr);
         }
@@ -315,7 +320,7 @@ impl Compressor {
     /// The compressor, detecting on `key` when given (a sidechain) or on its own signal.
     fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
         let b = self.ball;
-        let (mix, makeup, sat) = (self.mix, self.makeup, self.saturation);
+        let (mix, sat) = (self.mix, self.saturation);
         let lat = self.latency();
         for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let (dl, dr) = match key {
@@ -351,6 +356,7 @@ impl Compressor {
             } else {
                 (wl, wr)
             };
+            let makeup = self.makeup.next();
             *l = dl + (wl * makeup - dl) * mix;
             *r = dr + (wr * makeup - dr) * mix;
             if self.listen {
@@ -425,6 +431,7 @@ impl Effect for Compressor {
         self.fb = [0.0; 2];
         self.os.iter_mut().for_each(Oversampler::reset);
         self.dry = [[0.0; DRY_LEN]; 2];
+        self.makeup.snap();
     }
 
     fn latency(&self) -> usize {

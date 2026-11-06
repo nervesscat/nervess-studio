@@ -53,6 +53,11 @@ pub(crate) struct Bus {
     pub main: bool,
 }
 
+/// The input bus the studio feeds a sidechain key into: the first auxiliary bus with channels.
+pub(crate) fn sidechain_bus(inputs: &[Bus]) -> Option<usize> {
+    inputs.iter().position(|b| !b.main && b.channels > 0)
+}
+
 pub(crate) struct Plugin {
     pub component: ComPtr<IComponent>,
     pub processor: ComPtr<IAudioProcessor>,
@@ -262,7 +267,7 @@ impl Plugin {
     }
 
     /// Asks for stereo main buses (other buses keep their arrangement), activates the main
-    /// buses and the first event input, sets up processing and activates the component.
+    /// buses, the sidechain ([`sidechain_bus`]) and the first event input, sets up processing and activates the component.
     pub fn activate(&self, sample_rate: f64, max_frames: i32) -> Result<(), String> {
         use vst3::Steinberg::Vst::{ProcessModes_, ProcessSetup, SymbolicSampleSizes_};
         let arrangement = |input: bool| -> Vec<SpeakerArrangement> {
@@ -301,12 +306,13 @@ impl Plugin {
             BusDirections_::kInput as i32,
             BusDirections_::kOutput as i32,
         );
-        for (dir, buses) in [(input, self.buses(true)), (output, self.buses(false))] {
+        let ins = self.buses(true);
+        let sidechain = sidechain_bus(&ins);
+        for (dir, buses) in [(input, ins), (output, self.buses(false))] {
             for (i, b) in buses.iter().enumerate() {
-                unsafe {
-                    self.component
-                        .activateBus(audio, dir, i as i32, b.main as u8)
-                };
+                // The main buses, and on the input side the sidechain.
+                let on = b.main || (dir == input && Some(i) == sidechain);
+                unsafe { self.component.activateBus(audio, dir, i as i32, on as u8) };
             }
         }
         if unsafe { self.component.getBusCount(event, input) } > 0 {

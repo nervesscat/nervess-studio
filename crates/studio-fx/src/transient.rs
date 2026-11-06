@@ -4,6 +4,7 @@
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{db_to_lin, lin_to_db, Detect, EnvelopeFollower};
+use studio_dsp::Smoother;
 
 /// Most gain change either knob can make, in dB.
 const MAX_DB: f32 = 18.0;
@@ -107,7 +108,8 @@ pub struct Transient {
     attack: f32,
     sustain: f32,
     speed: f32,
-    output: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     mix: f32,
     /// Onset detection: fast attack vs slow attack, same release.
     fast: EnvelopeFollower,
@@ -125,7 +127,7 @@ impl Transient {
             attack: 0.0,
             sustain: 0.0,
             speed: 0.5,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
             mix: 1.0,
             fast: f(),
             slow: f(),
@@ -157,7 +159,7 @@ impl Effect for Transient {
             "attack" => self.attack = value.clamp(-1.0, 1.0),
             "sustain" => self.sustain = value.clamp(-1.0, 1.0),
             "speed" => self.speed = value.clamp(0.0, 1.0),
-            "output" => self.output = db_to_gain(value.clamp(-18.0, 18.0)),
+            "output" => self.output.target = db_to_gain(value.clamp(-18.0, 18.0)),
             "mix" => self.mix = value.clamp(0.0, 1.0),
             _ => return,
         }
@@ -166,14 +168,14 @@ impl Effect for Transient {
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let (att, sus) = (self.attack * MAX_DB / 12.0, self.sustain * MAX_DB / 12.0);
-        let (out, mix) = (self.output, self.mix);
+        let mix = self.mix;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let x = l.abs().max(r.abs());
             let onset = lin_to_db(self.fast.process(x)) - lin_to_db(self.slow.process(x));
             let tail = lin_to_db(self.long.process(x)) - lin_to_db(self.short.process(x));
             // Each difference counts up to 12 dB, scaled so a full knob is MAX_DB.
             let g_db = att * onset.clamp(0.0, 12.0) + sus * tail.clamp(0.0, 12.0);
-            let g = db_to_lin(g_db.clamp(-MAX_DB, MAX_DB)) * out;
+            let g = db_to_lin(g_db.clamp(-MAX_DB, MAX_DB)) * self.output.next();
             *l += (*l * g - *l) * mix;
             *r += (*r * g - *r) * mix;
         }
@@ -184,6 +186,7 @@ impl Effect for Transient {
         self.slow.reset();
         self.short.reset();
         self.long.reset();
+        self.output.snap();
     }
 
     fn presets(&self) -> &'static [Preset] {

@@ -6,6 +6,7 @@ use studio_device::{DeviceInfo, Effect};
 pub mod amp;
 pub mod barberpole;
 pub mod beat_repeat;
+pub mod biphase;
 pub mod bitcrush;
 pub mod ce1;
 pub mod channel_strip;
@@ -52,6 +53,7 @@ pub mod ringmod;
 pub mod rotary;
 pub mod shimmer;
 pub mod spring;
+pub mod swell;
 pub mod tape;
 pub mod tape_echo;
 pub mod transient;
@@ -61,6 +63,7 @@ pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
 pub mod vocoder;
+pub mod wah;
 pub mod widener;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
@@ -86,6 +89,8 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(barberpole::BarberPole::new(sr))
     }),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
+    (&wah::INFO, |sr| Box::new(wah::Wah::new(sr))),
+    (&biphase::INFO, |sr| Box::new(biphase::BiPhase::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
     (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),
     (&univibe::INFO, |sr| Box::new(univibe::UniVibe::new(sr))),
@@ -126,6 +131,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))
     }),
+    (&swell::INFO, |sr| Box::new(swell::Swell::new(sr))),
     (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),

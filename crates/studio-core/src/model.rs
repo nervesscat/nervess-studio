@@ -1,5 +1,8 @@
 //! The project document: everything that is saved, edited by commands and rendered by the engine.
 
+pub use crate::audio_clip::AudioClipProps;
+pub use crate::comp::CompSegment;
+pub use crate::controllers::{ControlPoint, Controller, ControllerLane};
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
@@ -38,6 +41,17 @@ pub struct Project {
     pub midi_mappings: Vec<MidiMapping>,
     #[serde(default)]
     pub metronome: Metronome,
+    /// The mixer's pan law, for every track's pan knob.
+    #[serde(default, skip_serializing_if = "is_default_law")]
+    pub pan_law: PanLaw,
+    /// Time signature changes after the start, sorted by beat, all after beat 0.
+    /// `time_signature` is the meter at the start; each change holds until the next.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meter_changes: Vec<MeterChange>,
+}
+
+fn is_default_law(law: &PanLaw) -> bool {
+    *law == PanLaw::default()
 }
 
 impl Default for Project {
@@ -56,6 +70,8 @@ impl Default for Project {
             next_id: 1,
             midi_mappings: Vec::new(),
             metronome: Metronome::default(),
+            pan_law: PanLaw::default(),
+            meter_changes: Vec::new(),
         }
     }
 }
@@ -153,6 +169,64 @@ impl Project {
     }
 
     /// The tempo at `beat`, following the tempo changes.
+    /// The time signature in force at `beat`.
+    pub fn meter_at(&self, beat: Beats) -> (u8, u8) {
+        self.meter_changes
+            .iter()
+            .take_while(|c| c.beat <= beat)
+            .last()
+            .map_or(self.time_signature, |c| (c.numerator, c.denominator))
+    }
+
+    /// The bars of the song as (start beat, beats per bar) runs: the start meter from 0, then
+    /// each meter change. A change that falls inside a bar starts a new bar where it is.
+    fn meter_runs(&self) -> impl Iterator<Item = (Beats, f64)> + '_ {
+        let len = |(n, d): (u8, u8)| (n.max(1) as f64 * 4.0 / d.max(1) as f64).max(1e-6);
+        std::iter::once((0.0, len(self.time_signature))).chain(
+            self.meter_changes
+                .iter()
+                .map(move |c| (c.beat, len((c.numerator, c.denominator)))),
+        )
+    }
+
+    /// The beat where 1-based `bar` starts, through the meter changes.
+    pub fn bar_start(&self, bar: u32) -> Beats {
+        let mut first_bar = 1u32;
+        let mut start = 0.0;
+        let runs: Vec<(Beats, f64)> = self.meter_runs().collect();
+        for (i, &(at, len)) in runs.iter().enumerate() {
+            let bars = match runs.get(i + 1) {
+                Some(&(next, _)) => ((next - at) / len - 1e-9).ceil().max(0.0) as u32,
+                None => u32::MAX,
+            };
+            if bar < first_bar.saturating_add(bars) {
+                return at + (bar.saturating_sub(first_bar)) as f64 * len;
+            }
+            first_bar = first_bar.saturating_add(bars);
+            start = at;
+        }
+        start
+    }
+
+    /// The 1-based bar `beat` falls in, and the beat it is into that bar.
+    pub fn bar_at(&self, beat: Beats) -> (u32, Beats) {
+        let mut first_bar = 1u32;
+        let runs: Vec<(Beats, f64)> = self.meter_runs().collect();
+        for (i, &(at, len)) in runs.iter().enumerate() {
+            match runs.get(i + 1) {
+                Some(&(next, _)) if beat >= next => {
+                    first_bar += ((next - at) / len - 1e-9).ceil().max(0.0) as u32;
+                }
+                _ => {
+                    let into = (beat - at).max(0.0);
+                    let n = (into / len + 1e-9).floor();
+                    return (first_bar + n as u32, (into - n * len).max(0.0));
+                }
+            }
+        }
+        (first_bar, 0.0)
+    }
+
     pub fn tempo_at(&self, beat: Beats) -> f64 {
         let i = self.tempo_changes.partition_point(|c| c.beat <= beat);
         match i {
@@ -202,6 +276,14 @@ impl Project {
 pub struct TempoChange {
     pub beat: Beats,
     pub bpm: f64,
+}
+
+/// From `beat` on, the meter is `numerator`/`denominator` (until the next change).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MeterChange {
+    pub beat: Beats,
+    pub numerator: u8,
+    pub denominator: u8,
 }
 
 /// A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section.
@@ -265,13 +347,31 @@ pub struct Send {
     pub pre_fader: bool,
 }
 
-/// A mixer channel strip: gain, pan and an effect chain.
+/// A mixer channel strip: input trim and polarity, an effect chain, then stereo width, pan
+/// and the fader.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bus {
     pub volume_db: f32,
     /// -1 (left) to 1 (right).
     pub pan: f32,
     pub effects: Vec<Device>,
+    /// Input gain before the effect chain, in dB (-24..+24).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub trim_db: f32,
+    /// Polarity of the input flipped (both channels), before the effect chain.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub phase_invert: bool,
+    /// Stereo width after the effect chain, before pan: 0 is mono, 1 as is, 2 twice as wide.
+    #[serde(default = "unity", skip_serializing_if = "is_unity")]
+    pub width: f32,
+}
+
+fn unity() -> f32 {
+    1.0
+}
+
+fn is_unity(v: &f32) -> bool {
+    *v == 1.0
 }
 
 impl Default for Bus {
@@ -280,8 +380,30 @@ impl Default for Bus {
             volume_db: 0.0,
             pan: 0.0,
             effects: Vec::new(),
+            trim_db: 0.0,
+            phase_invert: false,
+            width: 1.0,
         }
     }
+}
+
+/// How a pan knob shares a channel between left and right, as consoles offer it. The name is
+/// the level of a centred signal on each side, relative to a hard-panned one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanLaw {
+    /// Constant power with the centre at unity (hard left or right is +3 dB).
+    #[default]
+    Compensated,
+    /// Constant power: the centre is -3 dB, hard left or right is unity.
+    Minus3,
+    /// Between constant power and linear: the centre is -4.5 dB.
+    Minus4_5,
+    /// Linear: the centre is -6 dB, so a centred mono signal sums to unity in mono.
+    Minus6,
+    /// A balance control: the centre is unity on both sides, turning one way only turns the
+    /// other side down (for stereo sources).
+    Balance,
 }
 
 /// An instrument or effect instance. `kind` names the device type in the device registry
@@ -320,6 +442,9 @@ pub struct Clip {
     /// edit to one is an edit to all (see [`crate::links`]). `None`: the clip is unique.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Id>,
+    /// A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<ControllerLane>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -340,6 +465,9 @@ pub enum ClipContent {
         /// Linear fade-out to the clip's end, in beats (0 = none).
         #[serde(default)]
         fade_out_beats: Beats,
+        /// Fade curves, reverse, normalize, DC removal and the gain envelope.
+        #[serde(default, skip_serializing_if = "AudioClipProps::is_default")]
+        props: AudioClipProps,
     },
 }
 

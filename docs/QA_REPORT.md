@@ -12,6 +12,8 @@ other workstreams: add a line under **Open** rather than editing the rest.
 | Every device renders | `crates/studio-e2e/tests/devices_render.rs` | `rust` | Every registered instrument and effect renders 1 s of notes at defaults, at every parameter's min and max and at every preset, with no NaN, infinity, denormals or runaway level; instruments make sound; effects are silent on silence |
 | UI end to end | `ui/e2e/*.spec.ts` (Playwright, Chromium) | `ui-e2e` | The built UI against a real studio: tracks, synths from the browser, piano-roll drawing, mixer, undo/redo (buttons and keys), save/open/new; after each action the model is checked through `/api/project`; screenshots are attached to the report |
 
+Journeys run against the real app as a producer would use it, and what they found: [qa-report.md](qa-report.md).
+
 Run locally:
 
 ```sh

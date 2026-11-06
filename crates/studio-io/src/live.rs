@@ -16,6 +16,8 @@ use crate::audio::{
     self, AudioInputInfo, AudioInputs, AudioRecording, AudioStream, Input, InputChannels,
     InputMonitor,
 };
+use crate::capture::{self, CaptureBuffer};
+use crate::controllers::{self, Library, Outcome, Surface, SurfaceView, TransportAction};
 use crate::hook::{live_audio, LiveAudioControl};
 use crate::learn::{self, DeviceLookup};
 use crate::metronome::ClickControl;
@@ -58,6 +60,16 @@ pub struct ClockReading {
 /// The transport, read from any thread (MIDI callbacks time notes with it).
 pub trait Clock: Send + Sync {
     fn now(&self) -> ClockReading;
+
+    /// Seconds on a monotonic clock, for timing notes played while the transport is stopped
+    /// (capture MIDI). Tests override it.
+    fn seconds(&self) -> f64 {
+        static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        EPOCH
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+    }
 }
 
 /// Something Live wants the studio to do.
@@ -70,6 +82,8 @@ pub enum LiveEvent {
     Learned { command: Command },
     /// Incoming MIDI, for activity lights.
     Midi { port: String, message: MidiMessage },
+    /// A controller's transport or editing button: the studio carries it out.
+    Transport(TransportAction),
     /// The status changed (a port came or went, a recording started or stopped).
     Status,
 }
@@ -112,6 +126,26 @@ pub struct IoStatus {
     pub state: RecordState,
     pub record_start: Option<Beats>,
     pub learn: Option<MappingTarget>,
+    /// Notes in the last phrase played while not recording: what `capture` would take.
+    pub capture_notes: usize,
+}
+
+/// One connected controller.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ControllerStatus {
+    pub port: String,
+    /// The script it uses (`None`: plain MIDI).
+    pub script: Option<String>,
+    /// Whether the script was chosen by hand rather than detected.
+    pub assigned: bool,
+    pub view: Option<SurfaceView>,
+}
+
+/// The connected controllers and what they control.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ControllersStatus {
+    pub focus: controllers::Focus,
+    pub controllers: Vec<ControllerStatus>,
 }
 
 /// What a started recording needs from the transport.
@@ -173,8 +207,16 @@ struct Inner {
     sustained: Vec<u8>,
     last_cc: HashMap<(u8, u8), u8>,
     learn: Option<MappingTarget>,
+    /// Controller scripts, the connected controllers by port id, and what they control.
+    library: Library,
+    surfaces: HashMap<String, Surface>,
+    /// Scripts chosen by hand, by port id (`None`: no script, plain MIDI).
+    assigned: HashMap<String, Option<String>>,
+    surface_focus: controllers::Focus,
     settings: RecordSettings,
     recording: Option<Recording>,
+    /// Notes played while not recording, for capture MIDI.
+    heard: CaptureBuffer,
     recordings_dir: PathBuf,
     peaks: [f32; 2],
 }
@@ -225,8 +267,13 @@ impl Live {
             sustained: Vec::new(),
             last_cc: HashMap::new(),
             learn: None,
+            library: Library::default(),
+            surfaces: HashMap::new(),
+            assigned: HashMap::new(),
+            surface_focus: controllers::Focus::default(),
             settings: RecordSettings::default(),
             recording: None,
+            heard: CaptureBuffer::default(),
             recordings_dir: cfg.recordings_dir,
             peaks: [0.0; 2],
         })));
@@ -258,6 +305,7 @@ impl Live {
                 i.learn = None;
             }
         }
+        i.surface_focus.follow(project);
         i.project = Arc::new(project.clone());
     }
 
@@ -351,6 +399,7 @@ impl Live {
                 }
             }),
         )?;
+        i.attach_surface(&info);
         i.connections.push((info, conn));
         let _ = i.tx.send(LiveEvent::Status);
         Ok(())
@@ -362,6 +411,7 @@ impl Live {
             i.unplugged.retain(|id| id != port);
             let at = i.connections.iter().position(|(p, _)| p.id == port);
             let conn = at.map(|at| i.connections.remove(at));
+            i.surfaces.remove(port);
             let _ = i.tx.send(LiveEvent::Status);
             conn
         };
@@ -447,6 +497,76 @@ impl Live {
         Ok(())
     }
 
+    /// Adds the user's controller scripts (`*.json` in `dir`); returns what could not be read.
+    /// Connected controllers pick their scripts again.
+    pub fn load_controller_scripts(&self, dir: &std::path::Path) -> Vec<String> {
+        let mut i = self.lock();
+        let errors = i.library.load_dir(dir);
+        i.reattach_surfaces();
+        errors
+    }
+
+    /// The controller scripts known.
+    pub fn controller_scripts(&self) -> Vec<controllers::ProfileSummary> {
+        self.lock().library.summaries()
+    }
+
+    /// Chooses the script for a port by hand: `Some(Some(id))` that script, `Some(None)` none
+    /// (plain MIDI), `None` back to detecting it by name.
+    pub fn assign_controller(
+        &self,
+        port: &str,
+        script: Option<Option<String>>,
+    ) -> Result<(), IoError> {
+        let mut i = self.lock();
+        if let Some(Some(id)) = &script {
+            if i.library.get(id).is_none() {
+                return Err(IoError::Invalid(format!("no controller script {id:?}")));
+            }
+        }
+        match script {
+            Some(s) => i.assigned.insert(port.into(), s),
+            None => i.assigned.remove(port),
+        };
+        i.reattach_surfaces();
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
+    }
+
+    /// Points the controllers' knobs at a device (the UI's selection) or a track's first one.
+    pub fn set_focus(&self, track: Option<Id>, device: Option<Id>) {
+        let mut i = self.lock();
+        let project = i.project.clone();
+        i.surface_focus.select(&project, track, device);
+        if let Some(t) = i.surface_focus.track {
+            i.focus = Some(t);
+        }
+    }
+
+    /// The connected controllers: port, script, and what they control now.
+    pub fn controllers(&self) -> ControllersStatus {
+        let i = self.lock();
+        let lookup = i.lookup();
+        let mut surfaces: Vec<ControllerStatus> = i
+            .connections
+            .iter()
+            .map(|(p, _)| {
+                let s = i.surfaces.get(&p.id);
+                ControllerStatus {
+                    port: p.id.clone(),
+                    script: s.map(|s| s.profile.id.clone()),
+                    assigned: i.assigned.contains_key(&p.id),
+                    view: s.map(|s| s.view(&i.surface_focus, &i.project, &lookup)),
+                }
+            })
+            .collect();
+        surfaces.sort_by(|a, b| a.port.cmp(&b.port));
+        ControllersStatus {
+            focus: i.surface_focus.clone(),
+            controllers: surfaces,
+        }
+    }
+
     /// A live note from the UI (the computer keyboard as piano). With `track` it plays there
     /// (and that track becomes where notes go while none is armed).
     pub fn note(&self, pitch: u8, velocity: f32, on: bool, track: Option<Id>) {
@@ -473,6 +593,9 @@ impl Live {
             port: port.into(),
             message: msg,
         });
+        if i.surface(port, msg) {
+            return;
+        }
         match msg {
             MidiMessage::NoteOn {
                 pitch, velocity, ..
@@ -656,6 +779,92 @@ impl Live {
         Ok(Recorded { commands, detail })
     }
 
+    /// Capture MIDI: turns the last phrase played while not recording into a clip, as one
+    /// `RecordMidi` per target track (run them as one batch: one undo step). The target is
+    /// `track` if given, else the armed instrument tracks, else the track last played on.
+    /// Played along with the transport, notes keep their beats; played while stopped, the
+    /// first lands on `start` (default: the playhead, on the nearest beat) and the rest follow
+    /// at the tempo. The record settings' mode and quantise apply. `Ok(None)` when nothing
+    /// was played; what is captured leaves the buffer.
+    pub fn capture(
+        &self,
+        track: Option<Id>,
+        start: Option<Beats>,
+    ) -> Result<Option<Recorded>, IoError> {
+        let mut i = self.lock();
+        if i.recording.is_some() {
+            return Err(IoError::Invalid(
+                "recording now: stop the recording first".into(),
+            ));
+        }
+        if let Some(s) = start {
+            if !(s.is_finite() && s >= 0.0) {
+                return Err(IoError::Invalid("start must be a beat >= 0".into()));
+            }
+        }
+        let tracks = match track {
+            Some(t) => match i.project.track(t) {
+                Some(tr) if tr.kind == TrackKind::Instrument => vec![t],
+                Some(tr) => {
+                    return Err(IoError::Invalid(format!(
+                        "{} is not an instrument track",
+                        tr.name
+                    )))
+                }
+                None => return Err(IoError::Invalid(format!("no track {t}"))),
+            },
+            None => i.armed_instruments(),
+        };
+        if tracks.is_empty() {
+            return Err(IoError::Invalid(
+                "arm an instrument track (or name one) to capture onto".into(),
+            ));
+        }
+        let now = i.clock.now();
+        let seconds = i.clock.seconds();
+        if i.heard.phrase_len(seconds) == 0 {
+            return Ok(None);
+        }
+        let anchor = start.unwrap_or_else(|| now.position_beats.max(0.0).round());
+        let phrase = i.heard.take_phrase(seconds, transport_beat(now));
+        let s = i.settings;
+        let Some(placed) = capture::place(&phrase, &i.project, anchor, s.quantize) else {
+            return Ok(None);
+        };
+        let _ = i.tx.send(LiveEvent::Status);
+        let commands = tracks
+            .iter()
+            .map(|&track| Command::RecordMidi {
+                track,
+                start: placed.start,
+                length: placed.length,
+                mode: s.mode,
+                takes: vec![placed.notes.clone()],
+            })
+            .collect();
+        let detail = serde_json::json!({
+            "capture": true,
+            "start": placed.start,
+            "end": placed.start + placed.length,
+            "placed": if placed.at_transport_beats { "transport_beats" } else { "tempo" },
+            "mode": s.mode,
+            "quantize": s.quantize,
+            "tempo_bpm": i.project.tempo_bpm,
+            "midi": {
+                "tracks": tracks,
+                "notes": placed.notes.len(),
+                "passes": 1,
+            },
+        });
+        Ok(Some(Recorded { commands, detail }))
+    }
+
+    /// How many notes [`Live::capture`] would take now.
+    pub fn capture_notes(&self) -> usize {
+        let i = self.lock();
+        i.heard.phrase_len(i.clock.seconds())
+    }
+
     pub fn status(&self) -> IoStatus {
         let mut i = self.lock();
         let peaks = std::mem::take(&mut i.peaks);
@@ -691,6 +900,7 @@ impl Live {
             state,
             record_start: i.recording.as_ref().map(|r| r.start),
             learn: i.learn.clone(),
+            capture_notes: i.heard.phrase_len(i.clock.seconds()),
         }
     }
 }
@@ -698,6 +908,81 @@ impl Live {
 impl Inner {
     fn lookup(&self) -> impl Fn(&str) -> Option<&'static studio_device::DeviceInfo> + '_ {
         |k| (self.devices)(k)
+    }
+
+    /// Gives a newly connected port its controller script.
+    fn attach_surface(&mut self, port: &MidiPortInfo) {
+        let profile = match self.assigned.get(&port.id) {
+            Some(Some(id)) => self.library.get(id),
+            Some(None) => None,
+            None => self.library.detect(&port.name),
+        };
+        match profile {
+            Some(p) => {
+                self.surfaces
+                    .insert(port.id.clone(), Surface::new(p.clone()));
+            }
+            None => {
+                self.surfaces.remove(&port.id);
+            }
+        }
+    }
+
+    fn reattach_surfaces(&mut self) {
+        let ports: Vec<MidiPortInfo> = self.connections.iter().map(|(p, _)| p.clone()).collect();
+        for p in ports {
+            self.attach_surface(&p);
+        }
+    }
+
+    /// Lets the port's controller script handle `msg`; returns whether it did. MIDI learn and
+    /// learned mappings come first: a mapped CC does what it was mapped to.
+    fn surface(&mut self, port: &str, msg: MidiMessage) -> bool {
+        if let MidiMessage::ControlChange { channel, cc, .. } = msg {
+            let mapped = self
+                .project
+                .midi_mappings
+                .iter()
+                .any(|m| learn::matches(m, channel, cc));
+            if self.learn.is_some() || mapped {
+                return false;
+            }
+        }
+        let Some(surface) = self.surfaces.get_mut(port) else {
+            return false;
+        };
+        let Some(action) = surface.profile.interpret(&msg) else {
+            return false;
+        };
+        let project = self.project.clone();
+        let devices = &self.devices;
+        let lookup = |k: &str| devices(k);
+        let outcomes = surface.handle(action, &mut self.surface_focus, &project, &lookup);
+        for o in outcomes {
+            match o {
+                Outcome::Command { command, gesture } => {
+                    let _ = self.tx.send(LiveEvent::Control { command, gesture });
+                }
+                Outcome::Transport(t) => {
+                    let _ = self.tx.send(LiveEvent::Transport(t));
+                }
+                Outcome::Note {
+                    pitch, velocity: 0, ..
+                } => self.note_off(pitch),
+                Outcome::Note {
+                    track,
+                    pitch,
+                    velocity,
+                } => self.note_on(pitch, velocity as f32 / 127.0, Some(track)),
+                Outcome::Focus => {
+                    if let Some(t) = self.surface_focus.track {
+                        self.focus = Some(t);
+                    }
+                    let _ = self.tx.send(LiveEvent::Status);
+                }
+            }
+        }
+        true
     }
 
     fn armed_instruments(&self) -> Vec<Id> {
@@ -735,8 +1020,16 @@ impl Inner {
         }
         self.held.push((pitch, tracks));
         let now = self.clock.now();
-        if let Some(m) = self.recording.as_mut().and_then(|r| r.midi.as_mut()) {
-            m.note_on(pitch, velocity, now.position_beats);
+        match self.recording.as_mut() {
+            Some(r) => {
+                if let Some(m) = r.midi.as_mut() {
+                    m.note_on(pitch, velocity, now.position_beats);
+                }
+            }
+            None => {
+                let at = self.clock.seconds();
+                self.heard.note_on(pitch, velocity, at, transport_beat(now));
+            }
         }
     }
 
@@ -757,8 +1050,16 @@ impl Inner {
                 self.notes.note_off(t, pitch);
             }
             let now = self.clock.now();
-            if let Some(m) = self.recording.as_mut().and_then(|r| r.midi.as_mut()) {
-                m.note_off(pitch, now.position_beats);
+            match self.recording.as_mut() {
+                Some(r) => {
+                    if let Some(m) = r.midi.as_mut() {
+                        m.note_off(pitch, now.position_beats);
+                    }
+                }
+                None => {
+                    let at = self.clock.seconds();
+                    self.heard.note_off(pitch, at, transport_beat(now));
+                }
             }
         }
     }
@@ -830,6 +1131,11 @@ impl Inner {
             let _ = self.tx.send(e);
         }
     }
+}
+
+/// The beat a note was played at, when the transport was playing it.
+fn transport_beat(now: ClockReading) -> Option<Beats> {
+    (now.playing && !now.counting_in).then_some(now.position_beats)
 }
 
 /// A file-name-safe stem from a track name.

@@ -1,5 +1,7 @@
 // Tap tempo and small parsing helpers for the transport bar. Pure.
 
+import { decimalPoint } from "../../components/scale";
+
 /** Taps further apart than this start a new count. */
 export const TAP_RESET_MS = 2000;
 const MAX_TAPS = 8;
@@ -20,9 +22,9 @@ export function tapBpm(taps: readonly number[]): number | null {
   return Math.min(999, Math.max(20, Math.round(bpm * 10) / 10));
 }
 
-/** "128", "128.5", "128 bpm" → 128.5; null when not a tempo in range. */
+/** "128", "128.5", "128,5", "128 bpm" → the tempo; null when not a tempo in range. */
 export function parseTempo(text: string): number | null {
-  const n = parseFloat(text.replace(/bpm/i, "").trim());
+  const n = parseFloat(decimalPoint(text.replace(/bpm/i, "").trim()));
   return Number.isFinite(n) && n >= 20 && n <= 999 ? n : null;
 }
 

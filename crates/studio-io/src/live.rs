@@ -630,6 +630,42 @@ impl Live {
         errors
     }
 
+    /// Adds (or replaces, by id) a controller script and saves it as `<id>.json` in `dir`, so
+    /// it is there next time; connected controllers pick their scripts again.
+    pub fn save_controller_script(
+        &self,
+        dir: &std::path::Path,
+        script: controllers::ControllerProfile,
+    ) -> Result<(), IoError> {
+        script.validate().map_err(IoError::Invalid)?;
+        let file: String = script
+            .id
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let json =
+            serde_json::to_string_pretty(&script).map_err(|e| IoError::Invalid(e.to_string()))?;
+        std::fs::create_dir_all(dir)
+            .and_then(|_| std::fs::write(dir.join(format!("{file}.json")), json))
+            .map_err(|e| IoError::Device(e.to_string()))?;
+        let mut i = self.lock();
+        i.library.add(script);
+        i.reattach_surfaces();
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
+    }
+
+    /// A controller script by id, in full (to edit it).
+    pub fn controller_script(&self, id: &str) -> Option<controllers::ControllerProfile> {
+        self.lock().library.get(id).cloned()
+    }
+
     /// The controller scripts known.
     pub fn controller_scripts(&self) -> Vec<controllers::ProfileSummary> {
         self.lock().library.summaries()

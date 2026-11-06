@@ -5,11 +5,14 @@
 //!   script and what it controls.
 //! - `POST /api/io/controllers/assign {port, script}`: `script` an id, `null` for none (plain
 //!   MIDI), or `"auto"` to detect it by the port's name again.
+//! - `GET /api/io/controllers/scripts/{id}` → a script in full; `POST /api/io/controllers/scripts
+//!   {script}` adds or replaces one and saves it with the user's scripts (`<data>/controllers`).
+//!   The socket pushes `{type:"controllers", ...}` (the same as `GET`) when anything changes.
 //! - `POST /api/io/focus {track?, device?}`: the device the knobs control (the UI's selection).
 
 use super::error;
 use crate::state::AppState;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -22,6 +25,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/io/controllers", get(controllers))
         .route("/api/io/controllers/assign", post(assign))
+        .route("/api/io/controllers/scripts", post(save_script))
+        .route("/api/io/controllers/scripts/{id}", get(get_script))
         .route("/api/io/focus", post(focus))
 }
 
@@ -69,5 +74,40 @@ struct FocusBody {
 
 async fn focus(State(st): State<AppState>, Json(b): Json<FocusBody>) -> Response {
     st.io.live.set_focus(b.track, b.device);
+    Json(status(&st)).into_response()
+}
+
+async fn get_script(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    match st.io.live.controller_script(&id) {
+        Some(p) => Json(p).into_response(),
+        None => error(
+            StatusCode::NOT_FOUND,
+            format!("no controller script {id:?}"),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct ScriptBody {
+    script: studio_io::controllers::ControllerProfile,
+}
+
+async fn save_script(State(st): State<AppState>, Json(b): Json<ScriptBody>) -> Response {
+    let id = b.script.id.clone();
+    if let Err(e) = st
+        .io
+        .live
+        .save_controller_script(&st.io.scripts_dir, b.script)
+    {
+        return error(StatusCode::BAD_REQUEST, e);
+    }
+    st.studio.lock().unwrap().session.note_event(
+        &Actor::human(),
+        Source::Ui,
+        "controller_script_save",
+        json!({ "id": id }),
+    );
+    let msg = st.io.controllers_msg();
+    st.broadcast(&msg);
     Json(status(&st)).into_response()
 }

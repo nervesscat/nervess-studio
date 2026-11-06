@@ -1,6 +1,6 @@
 import { describe as suite, expect, it } from "vitest";
 import type { ActionEntry, DeviceInfo, Project } from "../../api/types";
-import { describe, describeCommand, rows, targetOf, type Filter } from "./describe";
+import { describe, describeCommand, rows, stats, targetOf, type Filter } from "./describe";
 
 const project = {
   time_signature: [4, 4],
@@ -78,5 +78,19 @@ suite("action log descriptions", () => {
   it("points at what an entry touched", () => {
     expect(targetOf(entry(1, { command: { type: "set_param", device: 7, param: "cutoff", value: 1 } }), project)).toEqual({ device: 7, track: 1 });
     expect(targetOf(entry(2, { command: { type: "resize_clip", clip: 3, length: 8 } }), project)).toEqual({ clip: 3, track: 1 });
+  });
+});
+
+suite("taste signals", () => {
+  it("counts edits by actor and agent edits the human undid", () => {
+    const cmd = (seq: number, name: string): ActionEntry =>
+      entry(seq, { actor: { kind: name === "human" ? "human" : "agent", name }, command: { type: "set_tempo", bpm: 120 } });
+    const log = [cmd(1, "human"), cmd(2, "claude"), entry(3, { action: "undo" }), cmd(4, "claude"), cmd(5, "human"), entry(6, { action: "undo" })];
+    expect(stats(log)).toEqual({ edits: { human: 2, claude: 2 }, undoneAgent: 1, events: 0 });
+    // A batch (same ms) undoes as one step, counted once however often it is undone and redone.
+    const batch = (seq: number): ActionEntry => ({ ...cmd(seq, "claude"), at_ms: 500 });
+    const log2 = [cmd(1, "human"), batch(2), batch(3), entry(4, { action: "undo" }), entry(5, { action: "redo" }), entry(6, { action: "undo" }), entry(7, { action: "undo" })];
+    expect(stats(log2)).toEqual({ edits: { human: 1, claude: 2 }, undoneAgent: 1, events: 0 });
+    expect(describe(entry(7, { action: "event", what: "play", detail: { position_beats: 8 } }), ctx)).toBe("Played from bar 3");
   });
 });

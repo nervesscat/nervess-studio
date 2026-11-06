@@ -187,7 +187,7 @@ export function describeCommand(c: Command, ctx: Context): string {
 
 function describeEvent(what: string, detail: unknown, ctx: Context): string {
   const d = (detail && typeof detail === "object" ? detail : {}) as Record<string, unknown>;
-  const beats = num(d.from_beats) ?? num(d.at_beats) ?? num(d.beats);
+  const beats = num(d.from_beats) ?? num(d.at_beats) ?? num(d.beats) ?? num(d.position_beats);
   switch (what) {
     case "play":
       return beats !== undefined ? `Played from ${where(beats, ctx)}` : "Played";
@@ -207,8 +207,22 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       return `Soloed ${trackName(d.track, ctx)} to listen`;
     case "device_browse":
       return `Previewed ${kindName(d.kind, ctx)}`;
-    case "render":
-      return "Rendered the mix";
+    case "render": {
+      const secs = num(d.seconds);
+      return secs !== undefined ? `Rendered ${trimNum(Math.round(secs * 10) / 10)} s of the mix` : "Rendered the mix";
+    }
+    case "session_start":
+      return "Session started";
+    case "session_end":
+      return "Session ended";
+    case "project_loaded":
+      return str(d.path) ? `Opened ${quote(basename(str(d.path)!))}` : str(d.name) ? `Opened ${quote(str(d.name)!)}` : "Opened a project";
+    case "project_saved":
+      return str(d.path) ? `Saved ${quote(basename(str(d.path)!))}` : "Saved the project";
+    case "export_midi":
+      return str(d.path) ? `Exported MIDI ${quote(basename(str(d.path)!))}` : "Exported MIDI";
+    case "export_wav":
+      return str(d.path) ? `Exported audio ${quote(basename(str(d.path)!))}` : "Exported audio";
     default:
       return humanise(what);
   }
@@ -314,3 +328,57 @@ export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): 
 /** Agent names seen in the log, sorted. */
 export const agentNames = (entries: readonly ActionEntry[]): string[] =>
   [...new Set(entries.filter((e) => e.actor.kind === "agent").map((e) => e.actor.name))].sort();
+
+// ---- Taste signals -------------------------------------------------------------------------
+
+export interface Stats {
+  /** Edits per actor name ("human" for the human). */
+  edits: Record<string, number>;
+  /** Agent steps the human undid (each counted once): the clearest "not my taste" signal. */
+  undoneAgent: number;
+  events: number;
+}
+
+/**
+ * Edit counts by actor and how often the human undid an agent's edit.
+ *
+ * Undo works on steps: a batch logs one entry per command but undoes as one, and the log has no
+ * batch marker, so consecutive commands from the same actor and source in the same millisecond
+ * count as one step (the rule `studio-log`'s replay uses). A new step clears the redo stack.
+ */
+export function stats(entries: readonly ActionEntry[]): Stats {
+  const out: Stats = { edits: {}, undoneAgent: 0, events: 0 };
+  const undo: ActionEntry[] = [];
+  const redo: ActionEntry[] = [];
+  const undone = new Set<ActionEntry>();
+  let last: ActionEntry | null = null;
+  for (const e of entries) {
+    if (e.action === "command") {
+      out.edits[e.actor.name] = (out.edits[e.actor.name] ?? 0) + 1;
+      const continues = last && last.actor.name === e.actor.name && last.actor.kind === e.actor.kind && last.source === e.source && last.at_ms === e.at_ms;
+      if (!continues) {
+        undo.push(e);
+        redo.length = 0;
+      }
+      last = e;
+      continue;
+    }
+    last = null;
+    if (e.action === "undo") {
+      const step = undo.pop();
+      if (!step) continue;
+      redo.push(step);
+      if (step.actor.kind === "agent" && e.actor.kind === "human" && !undone.has(step)) {
+        undone.add(step);
+        out.undoneAgent++;
+      }
+    } else if (e.action === "redo") {
+      const step = redo.pop();
+      if (step) undo.push(step);
+    } else if (e.action === "event") out.events++;
+  }
+  return out;
+}
+
+/** Entries as JSON lines (the log's own format), for export. */
+export const toJsonl = (entries: readonly ActionEntry[]): string => entries.map((e) => JSON.stringify(e)).join("\n") + (entries.length ? "\n" : "");

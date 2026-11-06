@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import type { ActionEntry } from "../../api/types";
 import { Select } from "../../components";
 import { useStudio } from "../../store";
-import { agentNames, rows, targetOf, type Filter, type Kind, type Row } from "./describe";
+import { agentNames, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
 import "./actionlog.css";
 
 const LIMIT = 400;
@@ -16,13 +16,29 @@ const KINDS: { kind: Kind; label: string; title: string }[] = [
   { kind: "rejected", label: "Rejected", title: "Commands the studio refused" },
 ];
 
-const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const time = (ms: number) => {
+  const d = new Date(ms);
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
+};
+
+/** Saves text as a file through a temporary link. */
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/x-ndjson" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 /** The live action log: who did what, newest first, filterable by actor, kind and text. */
 export function ActionLog() {
   const project = useStudio((s) => s.project);
   const devices = useStudio((s) => s.devices);
   const select = useStudio((s) => s.select);
+  const undo = useStudio((s) => s.undo);
+  const redo = useStudio((s) => s.redo);
   const [entries, setEntries] = useState<ActionEntry[]>([]);
   const [failed, setFailed] = useState(false);
   const [actor, setActor] = useState("all");
@@ -60,6 +76,9 @@ export function ActionLog() {
   const filter: Filter = { actor, kinds, text };
   const list = useMemo(() => rows(entries, { project, devices }, filter), [entries, project, devices, actor, kinds, text]);
   const agents = useMemo(() => agentNames(entries), [entries]);
+  const taste = useMemo(() => stats(entries), [entries]);
+  const human = taste.edits.human ?? 0;
+  const agentEdits = Object.entries(taste.edits).filter(([n]) => n !== "human");
 
   const open = (r: Row) => {
     const t = targetOf(r.entry, project);
@@ -78,7 +97,32 @@ export function ActionLog() {
     <div className="panel alog">
       <div className="panel-title alog-title">
         <span>Action log</span>
-        <span className="alog-count">{list.length}</span>
+        <span className="alog-tools">
+          <button className="alog-btn" title="Undo (Ctrl+Z)" disabled={project?.can_undo === false} onClick={() => void undo()}>
+            ↶
+          </button>
+          <button className="alog-btn" title="Redo (Ctrl+Shift+Z)" disabled={project?.can_redo === false} onClick={() => void redo()}>
+            ↷
+          </button>
+          <button
+            className="alog-btn"
+            title="Export the shown entries as JSON lines"
+            disabled={!list.length}
+            onClick={() => download(`actions-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.jsonl`, toJsonl([...list].reverse().map((r) => r.entry)))}
+          >
+            ⇩
+          </button>
+          <span className="alog-count">{list.length}</span>
+        </span>
+      </div>
+      <div className="alog-stats" title={`Over the last ${entries.length} actions`}>
+        <span>you {human}</span>
+        {agentEdits.map(([n, c]) => (
+          <span key={n} className="is-agent">
+            {n} {c}
+          </span>
+        ))}
+        {taste.undoneAgent > 0 && <span className="is-undone" title="Agent edits you undid right away">undone {taste.undoneAgent}</span>}
       </div>
       <div className="alog-filters">
         <Select
@@ -127,7 +171,7 @@ export function ActionLog() {
         {list.map((r) => (
           <div
             key={r.entry.seq}
-            className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}`}
+            className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}`}
             title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}`}
             onClick={() => open(r)}
           >

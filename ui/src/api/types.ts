@@ -358,6 +358,9 @@ export type ClipContent =
       props?: AudioClipProps;
     };
 
+/** Mirrors `studio_core::NormalizeMode`. */
+export type NormalizeMode = "peak" | "rms" | "lufs";
+
 /** Mirrors `studio_core::FadeCurve`. */
 export type FadeCurve = "linear" | "equal_power" | "exponential" | "logarithmic" | "s_curve";
 
@@ -376,6 +379,10 @@ export interface AudioClipProps {
   reverse_anchor: number;
   normalize: boolean;
   normalize_peak_db: number;
+  /** Absent in projects from before the loudness modes: peak. */
+  normalize_mode?: NormalizeMode;
+  /** The RMS (dBFS) or LUFS target of the rms and lufs modes. */
+  normalize_loudness_db?: number;
   remove_dc: boolean;
   gain_envelope?: GainPoint[];
 }

@@ -103,6 +103,17 @@ Weston with a HiDPI output (scale 2 unless given), runs the app there as a nativ
 (no `DISPLAY`, so no XWayland fallback) and checks the studio answers and the screenshot is drawn
 at the output's full resolution. Needs `weston` (`apt-get install weston`).
 
+On Arch Linux (and Manjaro, EndeavourOS), build a pacman package instead:
+
+```sh
+sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 alsa-lib librsvg cargo cargo-tauri nodejs pnpm
+cd src-tauri/linux/arch && makepkg -si
+```
+
+`src-tauri/linux/arch/PKGBUILD` builds the checkout's current commit (commit first) and installs
+what the `.deb` does plus `nervess-studio`, the server without a window. Copied out of the
+checkout (an AUR package), it clones GitHub instead.
+
 Building an AppImage downloads `linuxdeploy` from GitHub on first use. Under WSL, or anywhere
 FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 

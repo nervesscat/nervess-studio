@@ -361,3 +361,85 @@ fn a_project_round_trips_through_json_exactly() {
     let back: Project = serde_json::from_str(&serde_json::to_string(p).unwrap()).unwrap();
     assert_eq!(&back, p);
 }
+
+#[test]
+fn non_finite_values_and_overflowing_spans_are_rejected() {
+    // Each of these used to be accepted and left a NaN, infinity or negative position in the
+    // project, which JSON then saves as null (and cannot open again).
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let clip = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 8e307,
+                length: 8e307,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let before = s.project().clone();
+    let bad = [
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: f32::NAN,
+        },
+        Command::SetTrackPan {
+            track: t,
+            pan: f32::NAN,
+        },
+        Command::SetMasterVolume {
+            volume_db: f32::NAN,
+        },
+        Command::SetLoopRegion {
+            region: Some((f64::NAN, 4.0)),
+        },
+        Command::SetLoopRegion {
+            region: Some((0.0, f64::INFINITY)),
+        },
+        Command::DuplicateClip {
+            clip,
+            start: Some(f64::NAN),
+        },
+        Command::DuplicateClip {
+            clip,
+            start: Some(-4.0),
+        },
+        // Ends past the largest finite beat.
+        Command::DuplicateClip { clip, start: None },
+        Command::ResizeClip {
+            clip,
+            length: f64::MAX,
+        },
+        Command::MoveClip {
+            clip,
+            start: f64::MAX,
+            track: None,
+        },
+        Command::AddMidiClip {
+            track: t,
+            start: f64::MAX,
+            length: f64::MAX,
+            name: None,
+        },
+    ];
+    for c in bad {
+        assert!(s.execute(&me, Source::Ui, c.clone()).is_err(), "{c:?}");
+        assert_eq!(s.project(), &before, "{c:?}");
+    }
+    // Out-of-range finite levels are still clamped, not rejected.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: 1e9,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.project().track(t).unwrap().bus.volume_db, 24.0);
+}

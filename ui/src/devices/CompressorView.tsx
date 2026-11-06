@@ -4,6 +4,7 @@ import { compressorOut, gainReduction, linePath } from "./curves";
 import { compLayout } from "./layouts";
 import type { DeviceViewProps } from "./types";
 import { useParamDrag } from "./useParamDrag";
+import { useWheel } from "./useWheel";
 
 const S = 112;
 const LO = -60;
@@ -40,11 +41,17 @@ export function CompressorView({ info, value, setMany }: DeviceViewProps) {
     };
   };
 
+  // The wheel over the curve sets the knee (and keeps the rack from scrolling).
+  const wheelRef = useWheel<SVGSVGElement>((dir, fine) => {
+    const kn = c.knee;
+    if (kn) d.nudge({ [kn.id]: clamp(v(kn) + dir * (fine ? 0.25 : 1), kn.min, kn.max) });
+  }, () => !!c.knee);
+
   const GR_LEVELS = [-6, -12, -18];
   const ty = py(compressorOut(t, t, r, k) + makeup);
   return (
     <div className="dv-row">
-      <svg className="dv-graph dv-comp" width={S} height={S} viewBox={`0 0 ${S} ${S}`} role="group" aria-label={`${info.name} transfer curve`}>
+      <svg ref={wheelRef} className="dv-graph dv-comp" width={S} height={S} viewBox={`0 0 ${S} ${S}`} role="group" aria-label={`${info.name} transfer curve`}>
         <rect className="dv-bg" width={S} height={S} rx={2} />
         {[-48, -36, -24, -12].map((db) => (
           <g key={db}>
@@ -69,12 +76,6 @@ export function CompressorView({ info, value, setMany }: DeviceViewProps) {
           onPointerUp={d.end}
           onPointerCancel={d.cancel}
           onDoubleClick={() => d.set({ [c.threshold.id]: c.threshold.default, [c.ratio.id]: c.ratio.default })}
-          onWheel={(e) => {
-            const kn = c.knee;
-            if (!kn) return;
-            e.stopPropagation();
-            d.nudge({ [kn.id]: clamp(v(kn) + (e.deltaY < 0 ? 1 : -1), kn.min, kn.max) });
-          }}
           onKeyDown={(e) => {
             const step = e.shiftKey ? 1 : 6;
             const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];

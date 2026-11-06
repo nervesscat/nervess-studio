@@ -1,6 +1,7 @@
 //! MCP tools, one module per area. Add a module, then list its tools in [`all`].
 
 pub mod analysis;
+pub mod arrange;
 pub mod clips;
 pub mod describe;
 pub mod devices;
@@ -25,6 +26,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(clips::tools());
     v.extend(notes::tools());
     v.extend(music::tools());
+    v.extend(arrange::tools());
     v.extend(devices::tools());
     v.extend(mixer::tools());
     v.extend(render::tools());

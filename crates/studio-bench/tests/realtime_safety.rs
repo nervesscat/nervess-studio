@@ -60,8 +60,17 @@ fn the_counter_counts() {
 
 #[test]
 fn rendering_the_stress_project_does_not_allocate() {
+    check_render(1);
+}
+
+#[test]
+fn rendering_on_worker_threads_does_not_allocate() {
+    check_render(4);
+}
+
+fn check_render(threads: usize) {
     let project = stress_project();
-    let mut r = renderer_for(&project);
+    let mut r = renderer_with_threads(&project, threads);
     let bpf = project.tempo_bpm / 60.0 / SAMPLE_RATE as f64;
     let (mut l, mut rr) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
     // Two seconds: every track starts and ends notes, effects fill their buffers.

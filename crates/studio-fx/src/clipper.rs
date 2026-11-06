@@ -69,6 +69,7 @@ static PRESETS: &[Preset] = &[
             ("ceiling", -1.0),
             ("shape", 0.0),
             ("softness", 0.0),
+            ("output", -4.0),
         ],
     },
     Preset {
@@ -121,6 +122,7 @@ static PRESETS: &[Preset] = &[
             ("shape", 0.0),
             ("softness", 0.0),
             ("oversampling", 0.0),
+            ("output", -6.0),
         ],
     },
 ];

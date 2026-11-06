@@ -591,11 +591,13 @@ export interface ParamChange {
 }
 
 /** What `POST /api/adjective` acts on. */
-export type AdjectiveTarget = { device: Id } | { track: Id } | { master: true };
+export type AdjectiveTarget = { device: Id } | { track: Id; children?: boolean } | { master: true };
 
 export interface AdjectiveResult {
   adjective: AdjectiveId;
   /** Every device's changes. */
   changes: ParamChange[];
   devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
+  /** On a track: the sends to reverb and delay returns that "more space" moved. */
+  sends?: { to: string; from_db: number; to_db: number }[];
 }

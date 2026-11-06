@@ -64,6 +64,12 @@ suite("action log descriptions", () => {
     expect(describe(entry(4, { action: "event", what: "play", detail: looped }), ctx)).toBe("Played from bar 2, looping bar 2 to bar 4");
     expect(describe(entry(5, { action: "event", what: "play", detail: { position_beats: 0, loop_region: null } }), ctx)).toBe("Played from bar 1");
     expect(describe(entry(6, { action: "event", what: "metronome", detail: { enabled: false } }), ctx)).toBe("Metronome off");
+    const macro = (detail: unknown) => describe(entry(7, { action: "event", what: "macro", detail }), ctx);
+    expect(macro({ device: 7, kind: "synth.mono", adjective: "brighter", amount: 1 })).toBe("Made Mono brighter");
+    expect(macro({ device: 7, adjective: "more_space", amount: 0.5 })).toBe("Made Mono more space (half a step)");
+    expect(macro({ track: 1, adjective: "a bit warmer and wider", amount: 1 })).toMatch(/^Made .*Bass.* a bit warmer and wider$/);
+    expect(macro({ device: 7, adjective: "brighter", to: 0.7 })).toBe("Set Mono to 70% brighter");
+    expect(macro({ adjective: "dirtier", phrase: "much dirtier", amount: 2, kinds: ["synth.mono"] })).toBe("Made Mono much dirtier");
     expect(describe(entry(3, { action: "rejected", command: { type: "remove_clip", clip: 3 }, error: "no such clip" }), ctx)).toBe(
       "Rejected: Removed “Riff” (no such clip)",
     );

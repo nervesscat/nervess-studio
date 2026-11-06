@@ -12,6 +12,7 @@
 
 mod computed;
 pub mod generic;
+pub mod sends;
 pub mod tables;
 
 use serde::Serialize;

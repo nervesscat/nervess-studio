@@ -86,6 +86,11 @@ Bundles land in `src-tauri/target/release/bundle/`:
   `application/x-nervess-project` MIME type for `*.nervess`, from `src-tauri/linux/`).
 - Windows: `msi/nervess-studio_<v>_x64_en-US.msi` and `nsis/nervess-studio_<v>_x64-setup.exe`.
 
+To check a bundle comes up without a display, `scripts/smoke-desktop.sh <the .AppImage>` (or
+`/usr/bin/nervess-studio-desktop` after installing the `.deb`) starts it under `xvfb-run`,
+checks that the studio serves the bundled UI and answers `/api/project`, and leaves the log and
+a screenshot behind; `desktop.yml` runs it on both Linux bundles.
+
 Building an AppImage downloads `linuxdeploy` from GitHub on first use. Under WSL, or anywhere
 FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 
@@ -116,4 +121,7 @@ FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 - `release.yml`: pushing a tag `v<semver>` (`git tag v0.2.0 && git push origin v0.2.0`) runs
   the desktop builds with that version and publishes a GitHub release with the bundles and the
   standalone server binaries. A tag with a pre-release part (`v0.2.0-rc.1`) is marked as a
-  pre-release; note that MSI versions must be numeric, so pre-release tags fail the `.msi` step.
+  pre-release; MSI versions must be numeric, so its `.msi` carries the plain `0.2.0`. The
+  release also has `SHA256SUMS`, and the server binaries are named
+  `nervess-studio-server_<v>_<os>_x86_64[.exe]`. Re-running it by hand (`workflow_dispatch`)
+  with an existing tag rebuilds and replaces that release's assets.

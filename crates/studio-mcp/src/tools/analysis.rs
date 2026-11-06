@@ -33,7 +33,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "analyze_mix",
-            description: "Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), true_peak_dbtp (BS.1770-4, 4x oversampled: keep it under -1 for streaming), short_term_max_lufs (the loudest 3 s), lra (loudness range in LU after EBU Tech 3342, null under 3 s), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its own chain and fader, before the master effects and fader (what it sends into the master bus, so a master limiter does not hide a hot track; a return track is measured with the tracks that send to it feeding it, i.e. its wet signal), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers (the render tail joins the last section). Nothing in the project changes.",
+            description: "Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), true_peak_dbtp (BS.1770-4, 4x oversampled: keep it under -1 for streaming), short_term_max_lufs (the loudest 3 s), lra (loudness range in LU after EBU Tech 3342, null under 3 s), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band, peak_db and crest_db show short sounds that RMS hides). `tracks`: each track rendered alone through its own chain and fader, before the master effects and fader (what it sends into the master bus, so a master limiter does not hide a hot track; a return track is measured with the tracks that send to it feeding it, i.e. its wet signal), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers (the render tail joins the last section). Nothing in the project changes.",
             input_schema: || {
                 let mut props = range_props();
                 props["tracks"] = json!({ "type": "boolean", "description": "Measure each track alone (one render per track), default true" });
@@ -43,7 +43,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "spectrum",
-            description: "Energy in six frequency bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k) of the master, or of one `track` (id or name) rendered alone, before the master effects. Each band has rms_db and rel_db (relative to the loudest band); `dominant` lists the bands within 6 dB of the loudest.",
+            description: "Energy in six frequency bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k) of the master, or of one `track` (id or name) rendered alone, before the master effects. Each band has rms_db, rel_db (relative to the loudest band), peak_db and crest_db (peak minus RMS: short sounds such as hats read low in RMS but high in crest, so judge brightness from both); `dominant` lists the bands within 6 dB of the loudest.",
             input_schema: || {
                 let mut props = range_props();
                 props["track"] = json!({ "description": "Track id or name; omit for the master" });
@@ -54,12 +54,21 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-/// A clone of `p` in which only `track` is audible (unmuted even if it was muted).
+/// A clone of `p` in which only `track` is audible (unmuted even if it was muted), through the
+/// groups it sits in; a group is audible with the tracks in it.
 pub(crate) fn solo(p: &Project, track: Id) -> Project {
+    // The track sounds through its groups, and a group through the tracks in it: those stay
+    // unmuted (a muted group would silence what it holds).
+    let up = p.ancestors(track);
+    let heard: Vec<bool> = p
+        .tracks
+        .iter()
+        .map(|t| t.id == track || up.contains(&t.id) || p.ancestors(t.id).contains(&track))
+        .collect();
     let mut p = p.clone();
-    for t in &mut p.tracks {
+    for (t, heard) in p.tracks.iter_mut().zip(heard) {
         t.solo = false;
-        t.mute = t.id != track;
+        t.mute = !heard;
     }
     p
 }
@@ -102,7 +111,15 @@ pub(crate) fn bands_json(bands: &[Band]) -> Value {
     Value::Array(
         bands
             .iter()
-            .map(|b| json!({ "name": b.name, "rms_db": db(b.rms_db), "rel_db": db(b.rel_db) }))
+            .map(|b| {
+                json!({
+                    "name": b.name,
+                    "rms_db": db(b.rms_db),
+                    "rel_db": db(b.rel_db),
+                    "peak_db": db(b.peak_db),
+                    "crest_db": db((b.peak_db - b.rms_db).max(0.0)),
+                })
+            })
             .collect(),
     )
 }

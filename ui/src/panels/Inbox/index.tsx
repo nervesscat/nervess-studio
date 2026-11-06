@@ -103,6 +103,7 @@ export function Inbox() {
             <input
               className="inbox-text"
               placeholder="Ask an agent… (Enter)"
+              aria-label="Ask an agent"
               value={text}
               maxLength={2000}
               onChange={(e) => setText(e.target.value)}

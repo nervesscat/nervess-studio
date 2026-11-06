@@ -22,7 +22,8 @@ one JSON-RPC message per request, answered with a JSON reply (`202 Accepted` for
 notifications). `GET /mcp` is not supported (no server-sent stream). The reply to `initialize`
 carries an `mcp-session-id` header: send it back on every later request, so the action log
 records your edits under the name you gave in `clientInfo.name` (without it you are logged as
-`mcp`). The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
+`mcp`). A session id the studio does not know (one kept from before it restarted) gets
+`404 Not Found`: initialize again. The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
 
 For Claude Code there is a ready plugin in [`agent/claude/`](../../agent/claude/) (an `.mcp.json` and a
 skill that teaches the workflow): `claude --plugin-dir agent/claude`.

@@ -5,7 +5,7 @@ import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { importFiles, isFileDrag } from "../../lib/files";
 import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks";
 import { isSampleDrag, placeSample, readSamplePayload } from "../Browser/samples";
-import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
+import { beatsPerBar, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
 import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
@@ -42,6 +42,9 @@ import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, w
 import { SongOverview } from "./SongOverview";
 import { ArrangerLane } from "./ArrangerLane";
 import { ARRANGER_H } from "./arranger";
+import { TempoLane } from "./TempoLane";
+import { formatPositionIn, meterRuns } from "../../lib/meter";
+import { TEMPO_H } from "./tempoLane";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
 import { AutomationLanes } from "../../automation/AutomationLanes";
@@ -153,6 +156,7 @@ export function Playlist() {
   const clips = project?.clips ?? [];
   const sig = project?.time_signature ?? [4, 4];
   const bpm = project?.tempo_bpm ?? 120;
+  const meters = project?.meter_changes;
   // Repaint when an audio clip's peaks arrive.
   const peaksVersion = useSyncExternalStore(subscribePeaks, peaksVersionNow);
   const bar = beatsPerBar(sig);
@@ -287,6 +291,7 @@ export function Playlist() {
       height: size.h,
       view,
       sig,
+      meters,
       bpm,
       tracks,
       clips: drawn,
@@ -299,7 +304,7 @@ export function Playlist() {
       overview,
       hoverClip,
     });
-  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview, hoverClip]);
+  }, [drawn, size, view, sig, meters, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview, hoverClip]);
 
   // Paint the ruler
   useEffect(() => {
@@ -316,13 +321,14 @@ export function Playlist() {
       height: RULER_H,
       view,
       sig,
+      meters,
       loop: preview?.kind === "loop" ? preview.region : loop,
       hover: hoverBeat,
       markers: shownMarkers,
       activeMarker: preview?.kind === "marker" ? preview.id : hoverMarker,
       section: hoverBeat !== null ? (sectionAt(markers, hoverBeat, songEnd(clips, loop))?.region ?? null) : null,
     });
-  }, [size.w, view, sig, loop, preview, hoverBeat, shownMarkers, hoverMarker, markers, clips, theme]);
+  }, [size.w, view, sig, meters, loop, preview, hoverBeat, shownMarkers, hoverMarker, markers, clips, theme]);
 
   // Playhead (moved every frame without a React render) and follow
   useEffect(
@@ -1087,7 +1093,7 @@ export function Playlist() {
           Split
         </button>
         <span className="pl-pos mono" title="Position under the pointer">
-          {hoverBeat !== null ? formatPosition(hoverBeat, sig) : ""}
+          {hoverBeat !== null ? formatPositionIn(meterRuns(sig, meters), hoverBeat) : ""}
         </span>
         <span className="tabbar-fill" />
         <span className="pl-hint">
@@ -1097,7 +1103,7 @@ export function Playlist() {
       </div>
       <div className="pl-body" ref={bodyRef} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <div className="pl-headers" style={{ width: HEADER_W }}>
-          <div className="pl-corner" style={{ height: RULER_H + ARRANGER_H }}>
+          <div className="pl-corner" style={{ height: RULER_H + ARRANGER_H + TEMPO_H }}>
             <button title="Add an instrument track" onClick={() => void addTrack("instrument")}>
               + Track
             </button>
@@ -1177,6 +1183,15 @@ export function Playlist() {
             }
           />
           <ArrangerLane markers={markers} songEnd={songEnd(clips, null)} bar={bar} view={view} width={size.w} run={run} />
+          <TempoLane
+            bpm={bpm}
+            sig={sig}
+            tempos={project?.tempo_changes}
+            meters={meters}
+            view={view}
+            width={size.w}
+            run={run}
+          />
           <div className="pl-lanes" ref={wrapRef}>
             <canvas
               ref={lanesRef}

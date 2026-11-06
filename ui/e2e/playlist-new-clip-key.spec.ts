@@ -11,7 +11,8 @@ test("N makes a one-bar clip at the playhead on the selected track; undo takes i
   const lanes = page.getByTestId("playlist-lanes");
   const box = (await lanes.boundingBox())!;
   const px = Number(await lanes.getAttribute("data-px-per-beat"));
-  await page.mouse.click(box.x + 9 * px, box.y - 20);
+  const ruler = (await page.locator("canvas.pl-ruler").boundingBox())!;
+  await page.mouse.click(box.x + 9 * px, ruler.y + 20);
   await expect.poll(async () => (await (await request.get("/api/transport")).json()).position_beats).toBe(9);
 
   await page.keyboard.press("N");

@@ -3,6 +3,7 @@ import type { Device, DeviceInfo, Id } from "../../api/types";
 import { DevicePicker, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
 import { useStudio } from "../../store";
 import { DeviceFace, faceFor } from "./faces";
+import { useUsual } from "./usual";
 import { groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
@@ -55,6 +56,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
   const hasFace = !!info && !!faceFor(info);
   const [knobs, setKnobs] = useState(() => knobKinds().has(device.kind));
   const showFace = hasFace && !knobs;
+  const usual = useUsual(device.kind);
 
   const presets = presetsOf(info);
   const current = info ? matchingPreset(device, info) : "";
@@ -207,6 +209,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               value={(p) => paramValue(device, p)}
               set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
               setMany={moveTo}
+              usual={(p) => usual[p.id]}
             />
           )}
           {info &&
@@ -220,6 +223,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
                       key={p.id}
                       param={p}
                       value={paramValue(device, p)}
+                      usual={usual[p.id]}
                       onCommit={(value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
                     />
                   ))}

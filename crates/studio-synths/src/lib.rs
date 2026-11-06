@@ -10,6 +10,7 @@ pub mod chip;
 pub(crate) mod chipseq;
 pub mod drumkit;
 pub mod drums;
+pub mod drumsampler;
 pub mod dx;
 pub mod factory;
 pub mod fm4;
@@ -43,6 +44,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&amiga::INFO, |sr| Box::new(amiga::Amiga::new(sr))),
     (&drumkit::INFO, |sr| Box::new(drumkit::DrumKit::new(sr))),
     (&sampler::INFO, |sr| Box::new(sampler::Sampler::new(sr))),
+    (&drumsampler::INFO, |sr| {
+        Box::new(drumsampler::DrumSampler::new(sr))
+    }),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

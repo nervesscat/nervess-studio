@@ -77,6 +77,11 @@ export const FACE_HINTS: Record<string, FaceHint> = {
       "Low Tom": [43, 41], "Mid Tom": [47, 45], "High Tom": [48, 50], Cowbell: [56], Crash: [49, 57],
     },
   },
+  // Pad n plays on note 35 + n (GM 36..51).
+  "synth.drumsampler": {
+    face: "drums",
+    pads: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`Pad ${i + 1}`, [36 + i]])),
+  },
 };
 
 /** The face for a device: its hint, else FM when it looks like one, else none. */

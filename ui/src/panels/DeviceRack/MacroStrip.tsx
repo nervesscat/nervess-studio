@@ -67,6 +67,7 @@ export function MacroStrip({ device, info }: { device: Device; info: DeviceInfo 
             }}
           >
             {dragging ? formatAmount(drag.amount) : m.short}
+            {a?.position !== undefined && available && <span className="rack-macro-pos" style={{ width: `${Math.round(a.position * 100)}%` }} />}
           </button>
         );
       })}

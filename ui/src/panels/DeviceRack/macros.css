@@ -10,3 +10,5 @@
 .rack-chain-macro-status { flex: 1 1 0; text-transform: none; letter-spacing: 0; }
 .rack-macro { touch-action: none; }
 .rack-macro.is-dragging { color: var(--bg); background: var(--accent-2); border-color: var(--accent-2); cursor: ns-resize; min-width: 36px; }
+.rack-macro { position: relative; overflow: hidden; }
+.rack-macro-pos { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent-2); opacity: .7; pointer-events: none; }

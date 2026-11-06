@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use studio_core::Command;
 use studio_device::{DeviceInfo, DeviceRole, ParamInfo, Unit};
 use studio_semantic::tables::carriers;
-use studio_semantic::{plan, plan_many, steps_left, supported, tables, Adjective, Source};
+use studio_semantic::{
+    plan, plan_many, position, steps_left, supported, tables, Adjective, Source,
+};
 
 fn all_infos() -> Vec<&'static DeviceInfo> {
     studio_synths::infos().chain(studio_fx::infos()).collect()
@@ -464,4 +466,39 @@ fn plugins_with_unitless_params_are_read_by_name_and_range() {
     assert!(ids(Adjective::Dirtier).contains(&"4"));
     let c = plan(&CLAP, &empty, Adjective::Brighter, 1.0).changes[0].clone();
     assert!(c.to > 1400.0, "a frequency moves by a ratio: {c:?}");
+}
+
+#[test]
+fn words_for_the_other_way() {
+    use Adjective::*;
+    assert_eq!(
+        Adjective::parse_phrase("drier"),
+        Some(vec![(MoreSpace, -1.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("a bit narrower and cleaner"),
+        Some(vec![(Wider, -0.5), (Dirtier, -1.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("much thinner"),
+        Some(vec![(Warmer, -2.0)])
+    );
+    // A drier plate has less mix and a shorter decay.
+    let p = plan(info("fx.plate"), &BTreeMap::new(), MoreSpace, -1.0);
+    let mix = p.changes.iter().find(|c| c.param == "mix").unwrap();
+    assert!(mix.to < mix.from);
+}
+
+#[test]
+fn position_says_where_a_device_sits_on_an_axis() {
+    let basic = info("synth.basic");
+    let mut params = BTreeMap::new();
+    let p0 = position(basic, &params, Adjective::Brighter).unwrap();
+    plan(basic, &params, Adjective::Brighter, 2.0).apply_to(&mut params);
+    let p1 = position(basic, &params, Adjective::Brighter).unwrap();
+    assert!(p1 > p0 && p1 <= 1.0, "{p0} -> {p1}");
+    assert_eq!(
+        position(info("synth.mono"), &BTreeMap::new(), Adjective::Wider),
+        None
+    );
 }

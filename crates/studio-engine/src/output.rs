@@ -33,6 +33,35 @@ pub struct OutputInfo {
     pub channels: u16,
 }
 
+/// Which output to open: a device by name (`None`: the default one) and a fixed buffer size in
+/// frames (`None`: the device's default). A named device that is not there falls back to the
+/// default device; a buffer size outside what the device supports is clamped to its range.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OutputConfig {
+    pub device: Option<String>,
+    pub buffer_frames: Option<u32>,
+}
+
+/// The names of the output devices on the default host.
+pub fn output_device_names() -> Vec<String> {
+    let host = cpal::default_host();
+    host.output_devices()
+        .map(|ds| ds.filter_map(|d| device_name(&d)).collect())
+        .unwrap_or_default()
+}
+
+fn device_name(d: &cpal::Device) -> Option<String> {
+    d.description().ok().map(|d| d.name().to_string())
+}
+
+/// A buffer size the device accepts: `asked` clamped to its supported range.
+fn fit_buffer(asked: u32, supported: &cpal::SupportedBufferSize) -> u32 {
+    match supported {
+        cpal::SupportedBufferSize::Range { min, max } if min <= max => asked.clamp(*min, *max),
+        _ => asked,
+    }
+}
+
 /// A running realtime engine: the output stream plus its [`Controller`] (via `Deref`).
 /// Dropping it stops the stream.
 pub struct AudioEngine {
@@ -46,11 +75,17 @@ impl AudioEngine {
     /// Opens the default output device at its default configuration and starts the stream
     /// (silent until a project is set and played).
     pub fn start() -> Result<Self, EngineError> {
+        Self::start_with(&OutputConfig::default())
+    }
+
+    /// Opens the output `config` names (see [`OutputConfig`]) and starts the stream.
+    pub fn start_with(config: &OutputConfig) -> Result<Self, EngineError> {
+        let config = config.clone();
         let (ready_tx, ready_rx) = mpsc::channel();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("studio-audio".into())
-            .spawn(move || match open() {
+            .spawn(move || match open(&config) {
                 Ok((stream, controller, info)) => {
                     let _ = ready_tx.send(Ok((controller, info)));
                     // Keep the stream alive until the engine is dropped.
@@ -104,18 +139,28 @@ impl Drop for AudioEngine {
     }
 }
 
-fn open() -> Result<(cpal::Stream, Controller, OutputInfo), EngineError> {
+fn open(asked: &OutputConfig) -> Result<(cpal::Stream, Controller, OutputInfo), EngineError> {
     let host = cpal::default_host();
-    let device = host
-        .default_output_device()
+    let named = asked.device.as_deref().and_then(|want| {
+        let found = host
+            .output_devices()
+            .ok()
+            .and_then(|mut ds| ds.find(|d| device_name(d).as_deref() == Some(want)));
+        if found.is_none() {
+            eprintln!("audio output: no device named {want:?}; using the default device");
+        }
+        found
+    });
+    let device = named
+        .or_else(|| host.default_output_device())
         .ok_or_else(|| EngineError("no output device".into()))?;
-    let name = device
-        .description()
-        .map(|d| d.name().to_string())
-        .unwrap_or_else(|_| "default".into());
+    let name = device_name(&device).unwrap_or_else(|| "default".into());
     let supported = device.default_output_config().map_err(err)?;
     let format = supported.sample_format();
-    let config = supported.config();
+    let mut config = supported.config();
+    if let Some(frames) = asked.buffer_frames {
+        config.buffer_size = cpal::BufferSize::Fixed(fit_buffer(frames, supported.buffer_size()));
+    }
     let info = OutputInfo {
         device: name,
         sample_rate: config.sample_rate,
@@ -166,4 +211,18 @@ fn build<T: SizedSample + FromSample<f32>>(
             None,
         )
         .map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buffer_sizes_fit_the_device() {
+        let range = cpal::SupportedBufferSize::Range { min: 64, max: 2048 };
+        assert_eq!(fit_buffer(16, &range), 64);
+        assert_eq!(fit_buffer(256, &range), 256);
+        assert_eq!(fit_buffer(8192, &range), 2048);
+        assert_eq!(fit_buffer(512, &cpal::SupportedBufferSize::Unknown), 512);
+    }
 }

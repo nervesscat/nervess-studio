@@ -10,7 +10,7 @@
 //! not the studio. Such a file is *blocked*: kept in the cache as crashed and never loaded in
 //! the studio's process until it changes or is unblocked. The user can block files too.
 
-use crate::{clap, vst3, Format, PluginDesc};
+use crate::{clap, lv2, vst3, Format, PluginDesc};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -37,19 +37,43 @@ fn env_paths(var: &str) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Where plugins of a format are looked for, in order: the format's environment variable
-/// (`CLAP_PATH`, `VST3_PATH`) first, then the user's and the system's standard folders.
+static EXTRA_PATHS: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+/// Folders looked in before every other, for every format: the studio's configured plugin
+/// paths (`plugins.paths` in its config file, `--plugin-path`).
+pub fn set_extra_paths(paths: Vec<PathBuf>) {
+    *EXTRA_PATHS.write().unwrap_or_else(|e| e.into_inner()) = paths;
+}
+
+/// Where plugins of a format are looked for, in order: the configured extra paths
+/// ([`set_extra_paths`]), the format's environment variable (`CLAP_PATH`, `VST3_PATH`), then
+/// the user's and the system's standard folders.
 pub fn search_paths(format: Format) -> Vec<PathBuf> {
-    let mut out = env_paths(match format {
+    let mut out = EXTRA_PATHS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    out.extend(env_paths(match format {
         Format::Clap => "CLAP_PATH",
         Format::Vst3 => "VST3_PATH",
-    });
+        Format::Lv2 => "LV2_PATH",
+    }));
     let home = home();
     #[cfg(target_os = "linux")]
     {
         let (user, system): (&str, &[&str]) = match format {
             Format::Clap => (".clap", &["/usr/lib/clap", "/usr/local/lib/clap"]),
             Format::Vst3 => (".vst3", &["/usr/lib/vst3", "/usr/local/lib/vst3"]),
+            Format::Lv2 => (
+                ".lv2",
+                &[
+                    "/usr/lib/lv2",
+                    "/usr/local/lib/lv2",
+                    "/usr/lib/x86_64-linux-gnu/lv2",
+                    "/usr/lib/aarch64-linux-gnu/lv2",
+                    "/usr/lib64/lv2",
+                ],
+            ),
         };
         out.extend(home.map(|h| h.join(user)));
         out.extend(system.iter().map(PathBuf::from));
@@ -59,6 +83,7 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
         let dir = match format {
             Format::Clap => "Library/Audio/Plug-Ins/CLAP",
             Format::Vst3 => "Library/Audio/Plug-Ins/VST3",
+            Format::Lv2 => "Library/Audio/Plug-Ins/LV2",
         };
         out.extend(home.map(|h| h.join(dir)));
         out.push(Path::new("/").join(dir));
@@ -69,6 +94,7 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
         let dir = match format {
             Format::Clap => "CLAP",
             Format::Vst3 => "VST3",
+            Format::Lv2 => "LV2",
         };
         for var in ["LOCALAPPDATA", "COMMONPROGRAMFILES"] {
             if let Some(base) = std::env::var_os(var) {
@@ -383,6 +409,7 @@ pub fn describe(format: Format, path: &Path) -> Result<Vec<PluginDesc>, String> 
     match format {
         Format::Clap => clap::describe(path),
         Format::Vst3 => vst3::describe(path),
+        Format::Lv2 => lv2::describe(path),
     }
 }
 
@@ -637,5 +664,13 @@ mod tests {
             let common = std::env::var_os("COMMONPROGRAMFILES").unwrap();
             assert!(vst3.contains(&PathBuf::from(common).join("VST3")));
         }
+        // Configured paths come before everything, for every format.
+        set_extra_paths(vec![PathBuf::from("/my/plugins")]);
+        let clap = search_paths(Format::Clap);
+        let vst3 = search_paths(Format::Vst3);
+        set_extra_paths(Vec::new());
+        assert_eq!(clap.first(), Some(&PathBuf::from("/my/plugins")));
+        assert_eq!(vst3.first(), Some(&PathBuf::from("/my/plugins")));
+        assert_eq!(&clap[1..], &paths[..]);
     }
 }

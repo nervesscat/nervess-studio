@@ -2354,8 +2354,10 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         if end <= a + CUT_EPS {
             p.clips.push(c);
         } else if c.start >= b - CUT_EPS {
+            // A clip starting just inside the cut (within the epsilon) lands on its start, never
+            // before it (nor before beat 0).
             p.clips.push(Clip {
-                start: c.start - d,
+                start: (c.start - d).max(a.max(0.0)),
                 ..c
             });
         } else {

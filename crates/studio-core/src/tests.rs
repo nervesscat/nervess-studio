@@ -2660,3 +2660,31 @@ fn solo_safe_and_link_groups_set_and_undo() {
     assert!(s.undo(&me, Source::Ui) && s.undo(&me, Source::Ui));
     assert_eq!(s.project(), &before);
 }
+
+#[test]
+fn removing_a_sliver_of_time_never_moves_a_clip_before_zero() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddMidiClip {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            name: None,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveTime {
+            start: -0.0,
+            end: 1e-120,
+        },
+    )
+    .unwrap();
+    assert!(s.project().clips.iter().all(|c| c.start >= 0.0));
+}

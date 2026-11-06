@@ -9,6 +9,7 @@ studio-core.workspace = true
 studio-device.workspace = true
 studio-synths.workspace = true
 studio-fx.workspace = true
+studio-dsp.workspace = true
 studio-host.workspace = true
 hound = "3"
 serde.workspace = true

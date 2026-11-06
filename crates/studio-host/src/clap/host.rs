@@ -10,6 +10,7 @@ use clap_sys::ext::note_ports::{
 };
 use clap_sys::ext::params::{
     clap_host_params, clap_param_clear_flags, clap_param_rescan_flags, CLAP_EXT_PARAMS,
+    CLAP_PARAM_RESCAN_ALL, CLAP_PARAM_RESCAN_VALUES,
 };
 use clap_sys::ext::state::{clap_host_state, CLAP_EXT_STATE};
 use clap_sys::ext::thread_check::{clap_host_thread_check, CLAP_EXT_THREAD_CHECK};
@@ -64,6 +65,8 @@ pub(crate) struct Host {
     pub callback: AtomicBool,
     /// The plugin asked to be deactivated and activated again (ports or latency changed).
     pub restart: AtomicBool,
+    /// The plugin changed parameter values itself (`clap.params` rescan): read them again.
+    pub params_rescan: AtomicBool,
     /// The plugin this host belongs to, once created (for `clap.thread-pool`).
     pub plugin: AtomicPtr<clap_plugin>,
     /// The plugin's thread-pool `exec`, as a `usize` (0: it has none).
@@ -103,6 +106,7 @@ impl Host {
             state_dirty: AtomicBool::new(false),
             callback: AtomicBool::new(false),
             restart: AtomicBool::new(false),
+            params_rescan: AtomicBool::new(false),
             plugin: AtomicPtr::new(ptr::null_mut()),
             pool_exec: AtomicUsize::new(0),
             in_process: AtomicBool::new(false),
@@ -159,7 +163,13 @@ unsafe extern "C" fn is_audio(_: *const clap_host) -> bool {
     is_audio_thread()
 }
 
-unsafe extern "C" fn params_rescan(_: *const clap_host, _: clap_param_rescan_flags) {}
+unsafe extern "C" fn params_rescan(h: *const clap_host, flags: clap_param_rescan_flags) {
+    if flags & (CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_ALL) != 0 {
+        if let Some(h) = host(h) {
+            h.params_rescan.store(true, Ordering::Release);
+        }
+    }
+}
 unsafe extern "C" fn params_clear(_: *const clap_host, _: clap_id, _: clap_param_clear_flags) {}
 unsafe extern "C" fn params_request_flush(_: *const clap_host) {}
 

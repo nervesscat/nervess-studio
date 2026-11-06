@@ -40,11 +40,12 @@ use clap_sys::ext::note_ports::{
     CLAP_NOTE_DIALECT_MIDI,
 };
 use clap_sys::ext::params::{
-    clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE,
-    CLAP_PARAM_IS_AUTOMATABLE_PER_CHANNEL, CLAP_PARAM_IS_AUTOMATABLE_PER_KEY,
-    CLAP_PARAM_IS_AUTOMATABLE_PER_NOTE_ID, CLAP_PARAM_IS_MODULATABLE,
-    CLAP_PARAM_IS_MODULATABLE_PER_CHANNEL, CLAP_PARAM_IS_MODULATABLE_PER_KEY,
-    CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID, CLAP_PARAM_IS_STEPPED,
+    clap_host_params, clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS,
+    CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_AUTOMATABLE_PER_CHANNEL,
+    CLAP_PARAM_IS_AUTOMATABLE_PER_KEY, CLAP_PARAM_IS_AUTOMATABLE_PER_NOTE_ID,
+    CLAP_PARAM_IS_MODULATABLE, CLAP_PARAM_IS_MODULATABLE_PER_CHANNEL,
+    CLAP_PARAM_IS_MODULATABLE_PER_KEY, CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID,
+    CLAP_PARAM_IS_STEPPED, CLAP_PARAM_RESCAN_VALUES,
 };
 use clap_sys::ext::state::{clap_host_state, clap_plugin_state, CLAP_EXT_STATE};
 use clap_sys::ext::tail::{clap_plugin_tail, CLAP_EXT_TAIL};
@@ -978,6 +979,13 @@ unsafe extern "C" fn state_load(p: *const clap_plugin, s: *const clap_istream) -
     }
     let a = f64::from_le_bytes(bytes[1..9].try_into().unwrap());
     let b = f64::from_le_bytes(bytes[9..17].try_into().unwrap());
+    if let Some(rescan) = host_ext::<clap_host_params>(p.host, CLAP_EXT_PARAMS)
+        .as_ref()
+        .and_then(|h| h.rescan)
+    {
+        // Loading a state changes values the host shows: it should read them again.
+        rescan(p.host, CLAP_PARAM_RESCAN_VALUES);
+    }
     if p.sine {
         p.level = a;
         p.detune = b;

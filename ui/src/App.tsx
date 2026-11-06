@@ -22,6 +22,7 @@ import { MidiMonitor } from "./panels/MidiMonitor";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
+import { ConnectAgent } from "./overlays/ConnectAgent";
 import { Toasts } from "./overlays/Toasts";
 import { Presets } from "./panels/Presets";
 
@@ -87,6 +88,7 @@ export function App() {
       <ContextMenuHost />
       <Toasts />
       <AskAgent />
+      <ConnectAgent />
     </>
   );
 }

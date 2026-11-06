@@ -10,6 +10,7 @@ export const TABS: { id: BottomTab; label: string; keys: string }[] = [
   { id: "input", label: "Input", keys: "Alt+6" },
   { id: "controllers", label: "Controllers", keys: "Alt+7" },
   { id: "midimon", label: "MIDI monitor", keys: "Alt+8" },
+  { id: "routing", label: "Routing", keys: "Alt+9" },
 ];
 
 /**

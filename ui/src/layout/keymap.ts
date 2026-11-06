@@ -13,6 +13,7 @@ export const SCOPE_LABELS: Record<string, string> = {
   presets: "Presets",
   input: "Input",
   midimon: "MIDI monitor",
+  routing: "Routing",
   browser: "Browser",
   log: "Action log",
   agent: "Agent",
@@ -35,6 +36,7 @@ export const GROUP_ORDER = [
   "Mixer",
   "Device rack",
   "Presets",
+  "Routing",
   "Browser",
   "Action log",
 ];

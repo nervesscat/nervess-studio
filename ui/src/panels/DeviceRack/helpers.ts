@@ -139,3 +139,37 @@ export function stepPreset(presets: readonly Preset[], current: string, dir: 1 |
   if (i < 0) return dir > 0 ? presets[0] : presets[presets.length - 1];
   return presets[(i + dir + presets.length) % presets.length];
 }
+
+/** A/B compare for one device: two param snapshots, one of them live on the device. */
+export interface AbState {
+  active: "a" | "b";
+  a: Record<string, number> | null;
+  b: Record<string, number> | null;
+}
+
+export const emptyAb = (): AbState => ({ active: "a", a: null, b: null });
+
+/** The device's value for every param its info describes. */
+export function snapshotParams(device: Device, info: DeviceInfo): Record<string, number> {
+  return Object.fromEntries(info.params.map((p) => [p.id, paramValue(device, p)]));
+}
+
+/**
+ * Switch to the other slot: the live params go into the active slot, the other slot's
+ * params become the device's (an empty slot starts as a copy, so nothing changes).
+ * Returns the new state and the one command to run (`null` when nothing differs).
+ */
+export function abSwitch(ab: AbState, device: Device, info: DeviceInfo): { ab: AbState; command: Command | null } {
+  const live = snapshotParams(device, info);
+  const other = ab.active === "a" ? "b" : "a";
+  const target = ab[other] ?? live;
+  const next: AbState = { ...ab, [ab.active]: live, [other]: target, active: other };
+  return { ab: next, command: setParamsCommand(device, info, target) };
+}
+
+/** Copy A into B (A is the live params when A is active); applies them when B is active. */
+export function abCopyAToB(ab: AbState, device: Device, info: DeviceInfo): { ab: AbState; command: Command | null } {
+  const live = snapshotParams(device, info);
+  const a = ab.active === "a" ? live : (ab.a ?? live);
+  return { ab: { ...ab, a, b: { ...a } }, command: ab.active === "b" ? setParamsCommand(device, info, a) : null };
+}

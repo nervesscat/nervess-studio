@@ -1,5 +1,18 @@
 import type {
   ActionEntry,
+  Analysis,
+  ChainPreset,
+  FavKey,
+  PresetList,
+  SaveChainBody,
+  SavePresetBody,
+  SaveTemplateBody,
+  Template,
+  UserPreset,
+  AdjectiveId,
+  AdjectiveInfo,
+  AdjectiveResult,
+  AdjectiveTarget,
   AudioInfo,
   Command,
   DeviceInfoWithPresets,
@@ -7,11 +20,18 @@ import type {
   PresetInfo,
   Project,
   FileEntry,
+  InboxRequest,
+  ForgetPreview,
+  ForgetRange,
+  ForgetResult,
+  LogPrivacy,
   FileStatus,
+  Id,
   BounceOptions,
   BounceResult,
   MidiImportOptions,
   AudioImportOptions,
+  SampleEntry,
   SampleInfo,
   SamplePeaks,
   MidiImportResult,
@@ -49,6 +69,11 @@ export const api = {
     post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  adjectives: (device?: Id) =>
+    fetch(device === undefined ? "/api/adjectives" : `/api/adjectives?device=${device}`).then((r) => json<AdjectiveInfo[]>(r)),
+  /** A device, a track's chain or the master's; `adjective` may be a phrase ("a bit warmer and wider"). */
+  adjective: (target: AdjectiveTarget, adjective: AdjectiveId | string, amount = 1) =>
+    post("/api/adjective", { ...target, adjective, amount }).then((r) => json<AdjectiveResult>(r)),
   devices: () => fetch("/api/devices").then((r) => json<DeviceInfoWithPresets[]>(r)),
   actions: (limit = 200) => fetch(`/api/actions?limit=${limit}`).then((r) => json<ActionEntry[]>(r)),
   /** Play, stop, toggle or seek the realtime transport. */
@@ -60,14 +85,23 @@ export const api = {
   /** Plays (`on`) or releases a note on a track's instrument now: piano keys, note previews. */
   audition: (track: number, pitch: number, on: boolean, velocity = 0.8) =>
     post("/api/audition", { track, pitch, on, velocity }).then((r) => json<{ ok: boolean }>(r)),
+  /** Moves a track instrument's pitch wheel (-1..1, held until moved) and/or mod wheel (0..1). */
+  wheels: (track: number, wheels: { bend?: number; mod_wheel?: number }) =>
+    post("/api/wheels", { track, ...wheels }).then((r) => json<{ ok: boolean }>(r)),
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  inbox: {
+    list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
+    post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
+  },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
     recent: () => fetch("/api/files/recent").then((r) => json<FileEntry[]>(r)),
     autosaves: () => fetch("/api/files/autosaves").then((r) => json<FileEntry[]>(r)),
+    /** The open project's backups (versions its saves replaced), newest first. */
+    backups: () => fetch("/api/files/backups").then((r) => json<FileEntry[]>(r)),
     new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r)),
     /** Absolute, or relative to the studio's projects folder. */
     open: (path: string) => post("/api/files/open", { path }).then((r) => json<FileStatus>(r)),
@@ -107,6 +141,11 @@ export const api = {
     if (perSecond !== undefined) q.set("per_second", String(perSecond));
     return fetch(`/api/samples/peaks?${q}`).then((r) => json<SamplePeaks>(r));
   },
+  /** The samples stored in the studio's data folder, by name. */
+  samples: () => fetch("/api/samples").then((r) => json<SampleEntry[]>(r)),
+  /** Places a stored (or any readable) WAV as an audio clip: on `track`, or a new audio track. */
+  placeSample: (path: string, opts: AudioImportOptions = {}) =>
+    post("/api/import/audio", { path, ...opts }).then((r) => json<SampleInfo>(r)),
   /** The project (or some tracks) as a MIDI file. */
   exportMidi: async (tracks?: number[]): Promise<Blob> => {
     const r = await post("/api/export/midi", tracks ? { tracks } : {});
@@ -115,8 +154,62 @@ export const api = {
   },
   /** Bounces the mix and/or stems to WAV files on the studio's disk. */
   exportWav: (opts: BounceOptions) => post("/api/export/wav", opts).then((r) => json<BounceResult>(r)),
+  /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
+  render: (opts: { from_beats?: number; seconds?: number } = {}) =>
+    post("/api/render", opts).then((r) => json<Analysis | null>(r)),
 
+  /** Device presets the user saved, and every favourite. */
+  presets: {
+    list: (kind?: string) =>
+      fetch(kind ? `/api/presets?${new URLSearchParams({ kind })}` : "/api/presets").then((r) => json<PresetList>(r)),
+    /** Saves a device of the project as a preset (409 when the name exists and not `overwrite`). */
+    save: (body: SavePresetBody) => post("/api/presets", body).then((r) => json<UserPreset>(r)),
+    rename: (kind: string, from: string, to: string) =>
+      post("/api/presets/rename", { kind, from, to }).then((r) => json<UserPreset>(r)),
+    delete: (kind: string, name: string) => post("/api/presets/delete", { kind, name }).then((r) => json<unknown>(r)),
+    /** Applies a user preset to a device of the project (commands: one undo step). */
+    apply: (device: Id, name: string, kind?: string) =>
+      post("/api/presets/apply", kind ? { device, kind, name } : { device, name }).then((r) => json<unknown>(r)),
+    /** Marks (`on`) or unmarks any favourite: device presets (factory too), chains, templates. */
+    favourite: (key: FavKey, on: boolean) => post("/api/presets/favourite", { key, on }).then((r) => json<unknown>(r)),
+  },
+  /** Whole-track chains (instrument and effects) the user saved. */
+  chains: {
+    list: () => fetch("/api/chains").then((r) => json<ChainPreset[] | { chains: ChainPreset[] }>(r)).then(listOf("chains")),
+    save: (body: SaveChainBody) => post("/api/chains", body).then((r) => json<ChainPreset>(r)),
+    rename: (from: string, to: string) => post("/api/chains/rename", { from, to }).then((r) => json<ChainPreset>(r)),
+    delete: (name: string) => post("/api/chains/delete", { name }).then((r) => json<unknown>(r)),
+    /** Replaces the track's instrument and effects with the chain's (one undo step). */
+    apply: (track: Id, name: string) => post("/api/chains/apply", { track, name }).then((r) => json<unknown>(r)),
+  },
+  /** Project templates, built in and the user's. */
+  templates: {
+    list: () =>
+      fetch("/api/templates").then((r) => json<Template[] | { templates: Template[] }>(r)).then(listOf("templates")),
+    /** Saves the current project as a template. */
+    save: (body: SaveTemplateBody) => post("/api/templates", body).then((r) => json<Template>(r)),
+    rename: (from: string, to: string) => post("/api/templates/rename", { from, to }).then((r) => json<Template>(r)),
+    delete: (name: string) => post("/api/templates/delete", { name }).then((r) => json<unknown>(r)),
+    /** Replaces the open project with a new one from the template. */
+    new: (name: string) => post("/api/templates/new", { name }).then((r) => json<FileStatus>(r)),
+  },
+  /** The human's privacy controls for the action log. */
+  log: {
+    privacy: () => fetch("/api/log/privacy").then((r) => json<LogPrivacy>(r)),
+    /** Pauses (nothing is logged, not even feedback) or resumes logging. */
+    setPaused: (paused: boolean) => post("/api/log/privacy", { paused }).then((r) => json<LogPrivacy>(r)),
+    /** What `forget` would delete, without deleting it. */
+    forgetPreview: (range: ForgetRange) => post("/api/log/forget", range).then((r) => json<ForgetPreview>(r)),
+    /** Deletes the range's entries from the log, rotated files included. Cannot be undone. */
+    forget: (range: ForgetRange) => post("/api/log/forget", { ...range, confirm: true }).then((r) => json<ForgetResult>(r)),
+  },
 };
+
+/** A list reply, whether it came bare or wrapped as `{ <field>: [...] }`. */
+function listOf<F extends string>(field: F) {
+  return <T>(body: T[] | { [k in F]: T[] } | null): T[] =>
+    Array.isArray(body) ? body : ((body as { [k in F]: T[] } | null)?.[field] ?? []);
+}
 
 /** A preset's params as a plain map, whichever shape the server sent. */
 export function presetParams(p: PresetInfo): Record<string, number> {
@@ -161,7 +254,13 @@ export function subscribe(handlers: StudioHandlers): () => void {
           handlers.transport?.({ playing: msg.playing, position_beats: msg.position_beats });
           break;
         case "meters": {
-          const frame: MeterFrame = { tracks: msg.tracks ?? {}, master: msg.master ?? [0, 0] };
+          const frame: MeterFrame = {
+            tracks: msg.tracks ?? {},
+            master: msg.master ?? [0, 0],
+            master_rms: msg.master_rms,
+            master_analysis: msg.master_analysis,
+            loudness: msg.loudness,
+          };
           meters.latest = frame;
           meters.at = performance.now();
           handlers.meters?.(frame);

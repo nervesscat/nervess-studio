@@ -269,6 +269,16 @@ impl Effect for Tremolo {
         self.update();
     }
 
+    /// Synced, the LFO is locked to the song: a cycle starts on every division from the top,
+    /// wherever playback starts or loops.
+    fn set_position(&mut self, beats: f64) {
+        let raw = self.bpm / 60.0 / DIVISION_BEATS[self.division];
+        if self.sync && (0.01..=40.0).contains(&raw) {
+            self.lfo
+                .set_position(beats / DIVISION_BEATS[self.division] as f64);
+        }
+    }
+
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let k = self.slew;
         // Autopan is stereo by nature: both sides read the same LFO.
@@ -419,5 +429,56 @@ mod tests {
             .zip(&r)
             .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
         assert!(swing > 0.69, "pans hard left and right: {swing}");
+    }
+
+    #[test]
+    fn synced_lfo_locks_to_the_song_position() {
+        let setup = |fx: &mut Tremolo| {
+            for (id, v) in [
+                ("sync", 1.0),
+                ("division", 4.0),
+                ("shape", 5.0),
+                ("depth", 1.0),
+            ] {
+                fx.set_param(id, v);
+            }
+            fx.set_tempo(120.0);
+            fx.reset();
+        };
+        // One instance plays from the top; at 120 BPM a beat is 24 000 samples.
+        let mut a = Tremolo::new(SR);
+        setup(&mut a);
+        let mut out_a = Vec::new();
+        for n in 0..400 {
+            let (mut l, mut r) = (vec![1.0; 256], vec![1.0; 256]);
+            a.set_position(n as f64 * 256.0 / 24_000.0);
+            a.process(&mut l, &mut r);
+            out_a.extend(l);
+        }
+        // Another starts at beat 2.56 (sample 61 440, on a block boundary), as after a seek,
+        // after having played elsewhere.
+        let mut b = Tremolo::new(SR);
+        setup(&mut b);
+        let (mut l, mut r) = (vec![1.0; 10_000], vec![1.0; 10_000]);
+        b.set_position(7.3);
+        b.process(&mut l, &mut r);
+        b.reset();
+        let mut out_b = Vec::new();
+        for n in 240..400 {
+            let (mut l, mut r) = (vec![1.0; 256], vec![1.0; 256]);
+            b.set_position(n as f64 * 256.0 / 24_000.0);
+            b.process(&mut l, &mut r);
+            out_b.extend(l);
+        }
+        // Once its edge smoothing has settled, it plays what the first plays there: the same
+        // phase and the same random steps.
+        let tail_a = &out_a[240 * 256 + 12_000..];
+        let tail_b = &out_b[12_000..];
+        let diff = tail_a
+            .iter()
+            .zip(tail_b)
+            .fold(0f32, |m, (x, y)| m.max((x - y).abs()));
+        assert!(diff < 1e-3, "{diff}");
+        assert!(tail_a.iter().any(|x| *x < 0.5), "the steps move the level");
     }
 }

@@ -3,6 +3,7 @@
 
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
+import { haystack, matchesQuery } from "./search";
 
 export interface Context {
   project: Project | null;
@@ -217,6 +218,15 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       const secs = num(d.seconds);
       return secs !== undefined ? `Rendered ${trimNum(Math.round(secs * 10) / 10)} s of the mix` : "Rendered the mix";
     }
+    case "logging_paused":
+      return "Paused logging";
+    case "logging_resumed":
+      return "Resumed logging";
+    case "log_forgotten": {
+      // The detail also carries a project snapshot; only the count is worth a line.
+      const n = num(d.entries);
+      return n !== undefined ? `Forgot ${plural(n, "action")}` : "Forgot some actions";
+    }
     case "session_start":
       return "Session started";
     case "session_end":
@@ -297,8 +307,7 @@ export function matches(e: ActionEntry, line: string, f: Filter): boolean {
   if (f.actor === "agent" && e.actor.kind !== "agent") return false;
   if (f.actor !== "all" && f.actor !== "human" && f.actor !== "agent" && e.actor.name !== f.actor) return false;
   if (!f.kinds.has(kindOf(e))) return false;
-  const q = f.text.trim().toLowerCase();
-  return !q || line.toLowerCase().includes(q) || e.actor.name.toLowerCase().includes(q);
+  return !f.text.trim() || matchesQuery(haystack(e, line), f.text);
 }
 
 /** Two entries are "the same action again" (a knob tweaked twice) when this key matches. */
@@ -313,6 +322,10 @@ export interface Row {
   line: string;
   /** How many consecutive identical actions this row stands for. */
   count: number;
+  /** Those actions, newest first (`entry` is the first). */
+  entries: ActionEntry[];
+  /** The oldest of those (the entry itself when `count` is 1). */
+  oldest: ActionEntry;
 }
 
 /** Newest first, consecutive repeats folded into one row (showing the newest). */
@@ -324,8 +337,12 @@ export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): 
     const line = describe(e, ctx);
     if (!matches(e, line, f)) continue;
     const key = repeatKey(e);
-    if (out.length && key === lastKey) out[out.length - 1].count++;
-    else out.push({ entry: e, line, count: 1 });
+    if (out.length && key === lastKey) {
+      const r = out[out.length - 1];
+      r.count++;
+      r.entries.push(e);
+      r.oldest = e;
+    } else out.push({ entry: e, line, count: 1, entries: [e], oldest: e });
     lastKey = key;
   }
   return out;

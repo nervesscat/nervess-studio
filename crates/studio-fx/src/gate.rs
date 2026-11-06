@@ -114,6 +114,41 @@ static PRESETS: &[Preset] = &[
             ("hysteresis", 1.0),
         ],
     },
+    Preset {
+        name: "Hat Spill Cut",
+        tags: &["drums", "bright", "clean"],
+        params: &[
+            ("threshold", -28.0),
+            ("attack", 0.05),
+            ("hold", 10.0),
+            ("release", 40.0),
+            ("key_hpf", 1500.0),
+        ],
+    },
+    Preset {
+        name: "Bass DI Cleanup",
+        tags: &["bass", "clean", "subtle"],
+        params: &[
+            ("threshold", -48.0),
+            ("range", -24.0),
+            ("attack", 3.0),
+            ("hold", 60.0),
+            ("release", 200.0),
+            ("key_lpf", 400.0),
+        ],
+    },
+    Preset {
+        name: "Stutter Gate",
+        tags: &["fx", "synth", "aggressive"],
+        params: &[
+            ("threshold", -14.0),
+            ("range", -60.0),
+            ("attack", 0.2),
+            ("hold", 0.0),
+            ("release", 8.0),
+            ("hysteresis", 0.0),
+        ],
+    },
 ];
 
 pub struct Gate {
@@ -344,7 +379,7 @@ mod tests {
 
     #[test]
     fn presets_use_real_params_in_range() {
-        assert!((6..=12).contains(&PRESETS.len()));
+        assert!((6..=32).contains(&PRESETS.len()));
         for p in PRESETS {
             for (id, v) in p.params {
                 let info = INFO.params.iter().find(|i| i.id == *id).expect(id);

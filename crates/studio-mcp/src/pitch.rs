@@ -63,6 +63,11 @@ pub fn name(n: u8) -> String {
     format!("{}{}", NAMES[(n % 12) as usize], n as i32 / 12 - 1)
 }
 
+/// Name of a MIDI number spelt with flats (`flats`) or sharps, e.g. 70 → "Bb4".
+pub fn name_spelled(n: u8, flats: bool) -> String {
+    format!("{}{}", spell(n % 12, flats), n as i32 / 12 - 1)
+}
+
 /// Name of a pitch class with sharps.
 pub fn class_name(pc: u8) -> &'static str {
     NAMES[(pc % 12) as usize]

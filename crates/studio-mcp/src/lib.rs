@@ -84,6 +84,40 @@ pub trait Host {
 
     /// The project now belongs to `path` (or to no file), saved at `revision`.
     fn set_project_file(&mut self, _path: Option<PathBuf>, _revision: u64) {}
+
+    /// The realtime engine's meters right now; reading them clears the master's clip flag.
+    fn meters(&mut self) -> Result<LiveMeters, String> {
+        Err("no live meters here: this MCP server is not running inside the studio".into())
+    }
+
+    /// Plays `pitches` on `track`'s instrument now, released after `seconds`. The tool has
+    /// checked the arguments and that the track has an instrument.
+    fn audition(
+        &mut self,
+        _track: studio_core::Id,
+        _pitches: &[u8],
+        _velocity: f32,
+        _seconds: f64,
+    ) -> Result<(), String> {
+        Err("no audio output here: auditions need the studio's realtime engine".into())
+    }
+}
+
+/// One meter: peak and RMS in dBFS, `None` while silent.
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize)]
+pub struct MeterLevel {
+    pub peak_db: Option<f64>,
+    pub rms_db: Option<f64>,
+}
+
+/// The realtime engine's meters, as [`Host::meters`] reads them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LiveMeters {
+    pub playing: bool,
+    pub tracks: Vec<(studio_core::Id, MeterLevel)>,
+    pub master: MeterLevel,
+    /// Whether the master went over full scale since the last read.
+    pub clipped: bool,
 }
 
 pub type ToolFn = fn(&mut Ctx, &Value) -> Result<Value, String>;

@@ -18,8 +18,8 @@ const THUMB = 18;
 const TICKS = [6, 0, -6, -12, -24, -40, -60];
 
 /**
- * A vertical console fader on the dB curve: drag (Shift fine), wheel, double-click → 0 dB;
- * double-click the readout to type a value ("-6", "-inf").
+ * A vertical console fader on the dB curve: drag (Shift fine), wheel, double-click or
+ * Alt/Ctrl/Cmd-click → 0 dB; double-click the readout to type a value ("-6", "-inf").
  */
 export function Fader({ value, height = 140, label, disabled, onChange, onCommit }: FaderProps) {
   const toDb = (n: number) => {
@@ -55,6 +55,16 @@ export function Fader({ value, height = 140, label, disabled, onChange, onCommit
         aria-valuenow={shown}
         aria-valuetext={text}
         {...bind}
+        onPointerDown={(e) => {
+          // Alt/Ctrl/Cmd-click resets to unity, as double-click does.
+          if (!disabled && e.button === 0 && (e.altKey || e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            onChange?.(0);
+            onCommit(0);
+            return;
+          }
+          bind.onPointerDown(e);
+        }}
       >
         {TICKS.map((db) => (
           <div key={db} className={`w-fader-tick${db === 0 ? " is-unity" : ""}`} style={{ top: THUMB / 2 + (1 - dbToFader(db)) * travel }}>

@@ -286,6 +286,15 @@ impl Effect for Chorus {
         self.update_mod();
     }
 
+    /// Synced, the LFO is locked to the song: a cycle starts on every division from the top,
+    /// wherever playback starts or loops.
+    fn set_position(&mut self, beats: f64) {
+        if self.mode == 3 && self.sync && self.bpm / 60.0 / DIVISION_BEATS[self.division] <= 10.0 {
+            let cycles = beats / DIVISION_BEATS[self.division] as f64;
+            self.lfo.set_phase(cycles.rem_euclid(1.0) as f32);
+        }
+    }
+
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let ms = self.sr * 0.001;
         let noise_amp = self.noise * NOISE_LEVEL;

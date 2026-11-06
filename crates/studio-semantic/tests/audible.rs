@@ -275,3 +275,45 @@ fn wider_widens_a_stereo_signal_through_every_effect_that_answers_to_it() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Energy in the first 15 ms over the next 150 ms: higher is a sharper attack.
+fn attack_share(x: &[f32]) -> f32 {
+    let a: f32 = x[..720].iter().map(|v| v * v).sum();
+    let b: f32 = x[720..7920].iter().map(|v| v * v).sum();
+    if b < 1e-12 {
+        0.0
+    } else {
+        a / b
+    }
+}
+
+#[test]
+fn punchier_sharpens_and_softer_softens_every_synth_attack() {
+    let mut failures = Vec::new();
+    for info in instruments() {
+        if info.kind == "synth.sampler" {
+            continue;
+        }
+        let base = BTreeMap::new();
+        let a0 = attack_share(&render_synth(info.kind, &base, 12_000));
+        if a0 == 0.0 {
+            continue;
+        }
+        for (adj, up) in [(Adjective::Punchier, true), (Adjective::Softer, false)] {
+            let p = plan(info, &base, adj, 1.0);
+            if p.changes.is_empty() {
+                continue;
+            }
+            let mut after = base.clone();
+            p.apply_to(&mut after);
+            let a1 = attack_share(&render_synth(info.kind, &after, 12_000));
+            // Never the other way. (An organ's or a drum machine's attack is already instant:
+            // there "softer" is less click and drive, "punchier" more level, not timing.)
+            let wrong = if up { a1 < a0 * 0.99 } else { a1 > a0 * 1.01 };
+            if wrong {
+                failures.push(format!("{} {adj:?}: {a0:.4} -> {a1:.4}", info.kind));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

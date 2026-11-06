@@ -470,7 +470,11 @@ static TABLES: &[(&str, Table)] = &[
             ),
             (
                 Punchier,
-                &[add("accent", 0.15, 0.0, 1.0), mul("decay", 0.75, 0.05, 3.0)],
+                &[
+                    add("accent", 0.1, 0.0, 1.0),
+                    add("env_mod", 0.1, 0.0, 0.9),
+                    mul("amp_decay", 0.75, 0.15, 5.0),
+                ],
             ),
             (MoreSpace, &[mul("release", 1.5, 0.005, 0.3)]),
             (
@@ -486,6 +490,8 @@ static TABLES: &[(&str, Table)] = &[
                     add("resonance", -0.1, 0.0, 1.0),
                     mul("cutoff", 0.8, 100.0, 6000.0),
                     add("drive", -0.1, 0.0, 1.0),
+                    mul("amp_decay", 1.3, 0.1, 4.0),
+                    add("env_mod", -0.1, 0.0, 1.0),
                 ],
             ),
         ],

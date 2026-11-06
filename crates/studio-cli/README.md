@@ -17,7 +17,7 @@ failure exits with 1.
 | `nervess devices [query] [--role instrument\|effect] [--params]` | The device catalogue, from the devices' own `DeviceInfo`. |
 | `nervess presets [query] [--role ...]` | Factory presets with their full parameter values. |
 | `nervess midi in.mid [-o song.nervess] [--into existing.nervess] [--instrument synth.fm4] [--drums synth.drums] [--at B]` | A standard MIDI file to a project. |
-| `nervess export-midi song.nervess [-o song.mid]` | The project's MIDI clips to a standard MIDI file. |
+| `nervess export-midi song.nervess [-o song.mid] [--track Bass] [--split]` | The project's MIDI clips to a standard MIDI file: all of them, chosen tracks, or one file per track. |
 | `nervess validate a.nervess b.nervess [--strict]` | Device kinds, parameter ranges, ids, references (clips, sends, groups, sidechains), notes, audio files. Exits 1 on errors (or warnings, with `--strict`). |
 | `nervess diff a.nervess b.nervess [--format json]` | What changed, by id: project settings, tracks, devices and parameters, mixer, clips, notes, markers. Exits 1 when they differ. |
 | `nervess replay actions.jsonl -o song.nervess [--until-seq N] [--until-ms T] [--last-session] [--rotated]` | Rebuilds the project an action log describes, up to a point (undo and redo followed), and reports steps, undone steps and drift. |

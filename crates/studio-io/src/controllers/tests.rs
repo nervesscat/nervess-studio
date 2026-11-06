@@ -231,3 +231,168 @@ fn user_scripts_load_from_a_folder_replace_builtins_and_bad_ones_are_reported() 
 }
 
 use std::path::Path;
+
+mod surfaces {
+    use super::super::surface::*;
+    use super::super::*;
+    use studio_core::{Actor, Command, Id, Project, Session, Source, TrackKind};
+    use studio_device::DeviceInfo;
+
+    fn lookup(kind: &str) -> Option<&'static DeviceInfo> {
+        studio_engine::device_info(kind)
+    }
+
+    fn run(s: &mut Session, c: Command) -> Vec<Id> {
+        s.execute(&Actor::human(), Source::Ui, c).unwrap().created
+    }
+
+    /// A lead (synth.basic + an effect) and a drum track.
+    fn studio() -> (Session, Id, Id, Id, Id) {
+        let mut s = Session::new(Project::default());
+        let track = |s: &mut Session, name: &str, kind: &str| {
+            let t = run(
+                s,
+                Command::AddTrack {
+                    name: name.into(),
+                    kind: TrackKind::Instrument,
+                    color: None,
+                    index: None,
+                },
+            )[0];
+            let d = run(
+                s,
+                Command::SetInstrument {
+                    track: t,
+                    kind: kind.into(),
+                    name: None,
+                },
+            )[0];
+            (t, d)
+        };
+        let (lead, synth) = track(&mut s, "Lead", "synth.basic");
+        let (drums, _) = track(&mut s, "Drums", "synth.drums");
+        let fx = run(
+            &mut s,
+            Command::AddEffect {
+                track: Some(lead),
+                kind: "fx.delay".into(),
+                name: None,
+                index: None,
+            },
+        )[0];
+        (s, lead, synth, drums, fx)
+    }
+
+    fn surface(id: &str) -> Surface {
+        Surface::new(Library::default().get(id).unwrap().clone())
+    }
+
+    /// Feeds raw bytes through the script and the surface, running the commands it asks for.
+    fn feed(sf: &mut Surface, focus: &mut Focus, s: &mut Session, bytes: &[u8]) -> Vec<Outcome> {
+        let msg = crate::midi::MidiMessage::parse(bytes).unwrap();
+        let Some(a) = sf.profile.interpret(&msg) else {
+            return Vec::new();
+        };
+        let out = sf.handle(a, focus, &s.project().clone(), &lookup);
+        for o in &out {
+            if let Outcome::Command { command, gesture } = o {
+                s.execute_gesture(&Actor::human(), Source::Ui, command.clone(), gesture)
+                    .unwrap();
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn knobs_follow_the_focused_device_page_by_page_with_pickup() {
+        let (mut s, lead, synth, _, fx) = studio();
+        let mut sf = surface("akai.mpk-mini");
+        let mut focus = Focus::default();
+        focus.select(s.project(), None, Some(synth));
+        assert_eq!(focus.track, Some(lead));
+        let info = lookup("synth.basic").unwrap();
+        let first = &info.params[0];
+        let at =
+            |s: &Session, d: Id, p: &str| s.project().device(d).unwrap().params.get(p).copied();
+        // Knob 1 swept from the bottom: pickup waits for it to reach the value, then follows.
+        for v in 0..=127u8 {
+            feed(&mut sf, &mut focus, &mut s, &[0xb0, 70, v]);
+        }
+        let top = at(&s, synth, first.id).unwrap();
+        assert!((top - first.max).abs() < 1e-3, "{top} vs {}", first.max);
+        // The whole sweep is one undo step.
+        assert!(s.undo(&Actor::human(), Source::Ui));
+        assert_ne!(at(&s, synth, first.id), Some(top));
+        // Next page: knob 1 is now the ninth parameter.
+        let pages = page_count(info, 8);
+        let out = feed(&mut sf, &mut focus, &mut s, &[0xb0, 70, 0]);
+        assert!(out.is_empty() || matches!(&out[0], Outcome::Command { .. }));
+        assert!(sf.view(&focus, s.project(), &lookup).pages == pages);
+        // Device next moves to the delay (the track's next device), page 0.
+        let mut nk = surface("korg.nanokontrol2");
+        nk.profile.buttons.insert(
+            Button::DeviceNext,
+            Trigger {
+                cc: Some(90),
+                note: None,
+                channel: None,
+            },
+        );
+        let out = feed(&mut nk, &mut focus, &mut s, &[0xb0, 90, 127]);
+        assert_eq!(out, vec![Outcome::Focus]);
+        assert_eq!(focus.device, Some(fx));
+        let view = nk.view(&focus, s.project(), &lookup);
+        assert_eq!(
+            view.knobs[0].label,
+            lookup("fx.delay").unwrap().params[0].name
+        );
+    }
+
+    #[test]
+    fn faders_strips_and_banks_work_the_tracks_and_pads_play_the_drums() {
+        let (mut s, lead, _, drums, _) = studio();
+        let mut sf = surface("korg.nanokontrol2");
+        let mut focus = Focus::default();
+        // Fader 2 (drums) from where unity sits: picks up and moves the volume.
+        let unity = (0.75f32 * 127.0).round() as u8;
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 1, unity]);
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 1, 127]);
+        assert!((s.project().track(drums).unwrap().bus.volume_db - 6.0).abs() < 1e-3);
+        // M 1 mutes the lead; S 2 solos the drums; R 1 arms the lead.
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 48, 127]);
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 48, 0]);
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 33, 127]);
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 64, 127]);
+        let p = s.project();
+        assert!(p.track(lead).unwrap().mute && p.track(drums).unwrap().solo);
+        assert!(p.track(lead).unwrap().armed);
+        // Knobs with nothing focused pan the bank.
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 16, 64]);
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 16, 0]);
+        assert_eq!(s.project().track(lead).unwrap().bus.pan, -1.0);
+        // Transport.
+        assert_eq!(
+            feed(&mut sf, &mut focus, &mut s, &[0xb0, 41, 127]),
+            vec![Outcome::Transport(TransportAction::Play)]
+        );
+        assert!(feed(&mut sf, &mut focus, &mut s, &[0xb0, 41, 0]).is_empty());
+        // Track > focuses the first track, then the drums.
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 59, 127]);
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 59, 127]);
+        assert_eq!(focus.track, Some(drums));
+        // Only two tracks: bank stays.
+        feed(&mut sf, &mut focus, &mut s, &[0xb0, 59, 127]);
+        assert_eq!(focus.bank, 0);
+        // An MPK mini's pad plays its note on the drum track, whatever is focused.
+        let mut mpk = surface("akai.mpk-mini");
+        focus.select(s.project(), Some(lead), None);
+        assert_eq!(
+            feed(&mut mpk, &mut focus, &mut s, &[0x99, 38, 90]),
+            vec![Outcome::Note {
+                track: drums,
+                pitch: 38,
+                velocity: 90
+            }]
+        );
+    }
+}

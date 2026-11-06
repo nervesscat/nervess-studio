@@ -34,6 +34,10 @@ tower = { version = "0.5", features = ["util"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
 
+[features]
+# ASIO on Windows (needs the ASIO SDK to build; docs/BUILDING.md): `cargo tauri build -f asio`.
+asio = ["studio-server/asio"]
+
 [profile.dev]
 debug = 0
 

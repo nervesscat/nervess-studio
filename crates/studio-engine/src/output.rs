@@ -42,9 +42,9 @@ pub struct OutputConfig {
     pub buffer_frames: Option<u32>,
 }
 
-/// The names of the output devices on the default host.
+/// The names of the output devices on the studio's audio host ([`crate::audio_host`]).
 pub fn output_device_names() -> Vec<String> {
-    let host = cpal::default_host();
+    let host = crate::audio_host::host();
     host.output_devices()
         .map(|ds| ds.filter_map(|d| device_name(&d)).collect())
         .unwrap_or_default()
@@ -140,7 +140,7 @@ impl Drop for AudioEngine {
 }
 
 fn open(asked: &OutputConfig) -> Result<(cpal::Stream, Controller, OutputInfo), EngineError> {
-    let host = cpal::default_host();
+    let host = crate::audio_host::host();
     let named = asked.device.as_deref().and_then(|want| {
         let found = host
             .output_devices()

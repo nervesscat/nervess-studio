@@ -405,3 +405,13 @@ export interface ParamChange {
   from: number;
   to: number;
 }
+
+/** What `POST /api/adjective` acts on. */
+export type AdjectiveTarget = { device: Id } | { track: Id } | { master: true };
+
+export interface AdjectiveResult {
+  adjective: AdjectiveId;
+  /** Every device's changes. */
+  changes: ParamChange[];
+  devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
+}

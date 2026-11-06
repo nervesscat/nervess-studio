@@ -13,9 +13,10 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "apply_adjective",
-            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it. `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: \"a bit warmer and much wider\", \"less dirty\". `to` (0..1) moves to a position along one word's axis instead of by a step (0.8 for quite bright). `dry_run: true` only reports. `listen: true` also renders the track alone before and after (from its first clip, `seconds` long, default 4) and reports the measured change: level, brightness (high-frequency share), stereo width, tail and each band in dB; it works with `dry_run` too, so you can hear a word before using it. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.",
+            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it (`children: true` on a group also reaches the tracks inside). `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: \"a bit warmer and much wider\", \"less dirty\". `to` (0..1) moves to a position along one word's axis instead of by a step (0.8 for quite bright). `dry_run: true` only reports. `listen: true` also renders the track alone before and after (from its first clip, `seconds` long, default 4) and reports the measured change: level, brightness (high-frequency share), stereo width, tail and each band in dB; it works with `dry_run` too, so you can hear a word before using it. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.",
             input_schema: || json!({ "type": "object", "properties": {
                 "track": { "type": ["integer", "string"], "description": "Track id or name, or \"master\": every enabled device on it" },
+                "children": { "type": "boolean", "description": "With a group `track`: also every track inside the group" },
                 "device": { "type": ["integer", "string"], "description": "Device id, or a path: \"Bass\" (its instrument), \"Bass/Reverb\", \"master/Limiter\"" },
                 "adjective": { "type": "string", "description": "brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: \"a bit brighter and much wider\", \"less wide\", \"drier\", \"narrower\", \"cleaner\", \"thinner\"" },
                 "amount": { "type": "number", "minimum": -3, "maximum": 3, "description": "Step size, default 1" },
@@ -87,10 +88,24 @@ fn targets(p: &Project, a: &Value) -> Result<(Vec<Id>, Option<String>), String> 
                 (p.master.effects.iter().collect(), "master".into())
             } else {
                 let t = p.track(resolve::track(p, v)?).unwrap();
-                (
-                    t.instrument.iter().chain(t.bus.effects.iter()).collect(),
-                    t.name.clone(),
-                )
+                let mut chain: Vec<&Device> =
+                    t.instrument.iter().chain(t.bus.effects.iter()).collect();
+                if args::bool_or(a, "children", false)? {
+                    // A group: also every track inside it, nested groups included.
+                    let inside = |mut g: Option<Id>| {
+                        while let Some(id) = g {
+                            if id == t.id {
+                                return true;
+                            }
+                            g = p.track(id).and_then(|x| x.group);
+                        }
+                        false
+                    };
+                    for c in p.tracks.iter().filter(|c| c.id != t.id && inside(c.group)) {
+                        chain.extend(c.instrument.iter().chain(c.bus.effects.iter()));
+                    }
+                }
+                (chain, t.name.clone())
             };
             let ids = chain
                 .into_iter()
@@ -749,6 +764,61 @@ mod tests {
             )
             .unwrap_err()
             .contains("one adjective"));
+    }
+
+    #[test]
+    fn children_reaches_the_tracks_inside_a_group() {
+        use studio_core::{Actor, Command, Source, TrackKind};
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Kick", "instrument": "synth.drums" }),
+        );
+        let g = s
+            .session
+            .execute(
+                &Actor::human(),
+                Source::Ui,
+                Command::AddTrack {
+                    name: "Drums".into(),
+                    kind: TrackKind::Group,
+                    color: None,
+                    index: None,
+                },
+            )
+            .unwrap()
+            .created[0];
+        let kick = s.project().tracks[0].id;
+        s.session
+            .execute(
+                &Actor::human(),
+                Source::Ui,
+                Command::SetTrackGroup {
+                    track: kick,
+                    group: Some(g),
+                },
+            )
+            .unwrap();
+        s.ok(
+            "add_effect",
+            json!({ "track": "Drums", "effect": "fx.compressor" }),
+        );
+        let alone = s.ok(
+            "apply_adjective",
+            json!({ "track": "Drums", "adjective": "punchier", "dry_run": true }),
+        );
+        assert_eq!(alone["changed"].as_array().unwrap().len(), 1, "{alone}");
+        let all = s.ok(
+            "apply_adjective",
+            json!({ "track": "Drums", "adjective": "punchier", "children": true, "dry_run": true }),
+        );
+        let kinds: Vec<_> = all["changed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["kind"].as_str().unwrap().to_string())
+            .collect();
+        assert!(kinds.contains(&"synth.drums".to_string()), "{all}");
     }
 
     #[test]

@@ -544,6 +544,10 @@ impl Syncer {
                     for (k, v) in &d.data {
                         inner.set_data(k, v);
                     }
+                    // Smoothed parameters start at the values just set, not glide there from
+                    // the defaults: otherwise a render opens with every effect fading in (a
+                    // utility at -20 dB let the first notes through at almost full level).
+                    inner.reset();
                     p.effects.insert(d.id, inner);
                     Mirror {
                         kind: d.kind.clone(),

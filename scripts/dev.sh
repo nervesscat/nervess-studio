@@ -3,7 +3,9 @@
 # if either exits, the other is stopped too.
 #   PORT      the studio's port (default 7340); Vite proxies /api, /ws and /mcp to it
 #   UI_PORT   Vite's port (default 5173)
-#   PROFILE   cargo profile flag for the server, e.g. --release (default: dev)
+#   PROFILE   cargo profile flag for the server: PROFILE=--release (or `make dev PROFILE=--release`)
+#             for a fully optimised server; the default dev profile is already optimised enough
+#             for real-time audio (see [profile.dev] in Cargo.toml)
 #   STUDIO_ARGS extra server options, e.g. "--project song.nervess --data /tmp/ns"
 set -euo pipefail
 cd "$(dirname "$0")/.."

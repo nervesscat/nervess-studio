@@ -441,6 +441,9 @@ export type AutomationCommand =
   | { type: "remove_automation_points"; lane: Id; from: Beats; to: Beats }
   | { type: "set_automation_enabled"; lane: Id; enabled: boolean };
 
+/** Points every audio clip playing `from` at `to` instead (one undo step). */
+export type RelinkAudioCommand = { type: "relink_audio"; from: string; to: string };
+
 export type Unit =
   | "normal" | "hz" | "db" | "ms" | "seconds" | "semitones" | "cents"
   | "ratio" | "bpm" | "choice" | "toggle" | "generic";

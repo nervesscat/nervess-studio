@@ -1,0 +1,270 @@
+// Paints the piano roll on one canvas: ruler, keyboard, note grid and velocity lane.
+
+import type { Id, Note } from "../../api/types";
+import {
+  beatToX, gridBottom, inScale, isBlackKey, KEYS_W, MAX_PITCH, pitchName, pitchToY, RULER_H, VEL_H, type Rect, type View,
+} from "./geometry";
+
+export interface Palette {
+  bg: string;
+  panel: string;
+  panel2: string;
+  line: string;
+  text: string;
+  muted: string;
+  accent: string;
+  accent2: string;
+}
+
+export function readPalette(el: Element): Palette {
+  const s = getComputedStyle(el);
+  const v = (n: string, f: string) => s.getPropertyValue(n).trim() || f;
+  return {
+    bg: v("--bg", "#15171a"),
+    panel: v("--panel", "#1d2024"),
+    panel2: v("--panel-2", "#252930"),
+    line: v("--line", "#31363e"),
+    text: v("--text", "#d8dce2"),
+    muted: v("--muted", "#8a919c"),
+    accent: v("--accent", "#e0a030"),
+    accent2: v("--accent-2", "#4ea1d3"),
+  };
+}
+
+export interface Scene {
+  view: View;
+  notes: readonly Note[];
+  selected: ReadonlySet<Id>;
+  /** Track colour for the notes. */
+  color: string;
+  clipLength: number;
+  /** Snap step in beats (0 = off) and beats per bar. */
+  grid: number;
+  bar: number;
+  scaleRoot: number;
+  scale: string;
+  marquee: Rect | null;
+  /** Paste position, in beats. */
+  cursor: number;
+  /** Key being auditioned / hovered on the keyboard. */
+  pressedKey: number | null;
+  hoverPitch: number | null;
+  /** Transport position relative to the clip start, or null when outside it. */
+  playhead: number | null;
+}
+
+export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): void {
+  const v = s.view;
+  const { width: W, height: H } = v;
+  const gb = gridBottom(v);
+  const firstPitch = Math.max(0, Math.floor(v.topPitch - (gb - RULER_H) / v.keyH));
+  const lastPitch = Math.min(MAX_PITCH, Math.ceil(v.topPitch));
+  const firstBeat = v.scrollBeat;
+  const lastBeat = v.scrollBeat + (W - KEYS_W) / v.beatPx;
+  const scaled = s.scale !== "Chromatic";
+
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // ---- Grid rows ----
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(KEYS_W, RULER_H, W - KEYS_W, gb - RULER_H);
+  ctx.clip();
+  for (let p = firstPitch; p <= lastPitch; p++) {
+    const y = pitchToY(p, v);
+    const out = scaled && !inScale(p, s.scaleRoot, s.scale);
+    const root = scaled && (((p - s.scaleRoot) % 12) + 12) % 12 === 0;
+    ctx.fillStyle = root ? mix(pal.panel2, pal.accent2, 0.12) : out ? pal.bg : isBlackKey(p) && !scaled ? mix(pal.bg, pal.panel, 0.5) : pal.panel;
+    ctx.fillRect(KEYS_W, y, W - KEYS_W, v.keyH);
+    if (p === s.hoverPitch) {
+      ctx.fillStyle = "rgba(255,255,255,0.035)";
+      ctx.fillRect(KEYS_W, y, W - KEYS_W, v.keyH);
+    }
+    ctx.fillStyle = p % 12 === 0 ? pal.line : "rgba(0,0,0,0.25)";
+    ctx.fillRect(KEYS_W, Math.round(y + v.keyH) - 1, W - KEYS_W, 1);
+  }
+
+  // ---- Grid columns: subdivisions, beats, bars ----
+  const lines = (step: number, style: string) => {
+    if (step <= 0 || step * v.beatPx < 5) return;
+    ctx.fillStyle = style;
+    for (let b = Math.ceil(firstBeat / step - 1e-9) * step; b <= lastBeat; b += step) {
+      ctx.fillRect(Math.round(beatToX(b, v)), RULER_H, 1, gb - RULER_H);
+    }
+  };
+  lines(s.grid > 0 && s.grid < 1 ? s.grid : 0, "rgba(255,255,255,0.025)");
+  lines(1, "rgba(255,255,255,0.06)");
+  lines(s.bar, pal.line);
+
+  // Past the clip's end.
+  const endX = beatToX(s.clipLength, v);
+  if (endX < W) {
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.fillRect(Math.max(KEYS_W, endX), RULER_H, W - Math.max(KEYS_W, endX), gb - RULER_H);
+  }
+
+  // ---- Notes ----
+  for (const n of s.notes) {
+    if (n.pitch < firstPitch || n.pitch > lastPitch) continue;
+    const x0 = beatToX(n.start, v);
+    const x1 = beatToX(n.start + n.length, v);
+    if (x1 < KEYS_W || x0 > W) continue;
+    const y = pitchToY(n.pitch, v);
+    const sel = s.selected.has(n.id);
+    const w = Math.max(2, x1 - x0 - 1);
+    ctx.globalAlpha = (0.45 + 0.55 * n.velocity) * (n.start >= s.clipLength ? 0.4 : 1);
+    ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;
+    ctx.fillRect(x0 + 0.5, y + 1, w, v.keyH - 2);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = sel ? "#ffffff" : "rgba(0,0,0,0.55)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 1, y + 1.5, w - 1, v.keyH - 3);
+    if (w > 30 && v.keyH >= 10) {
+      ctx.fillStyle = "rgba(0,0,0,0.75)";
+      ctx.font = `${Math.min(10, v.keyH - 3)}px sans-serif`;
+      ctx.textBaseline = "middle";
+      ctx.fillText(pitchName(n.pitch), x0 + 4, y + v.keyH / 2 + 0.5);
+    }
+  }
+
+  if (s.marquee) {
+    const m = s.marquee;
+    ctx.fillStyle = "rgba(78,161,211,0.12)";
+    ctx.strokeStyle = pal.accent2;
+    const [x, y, w, h] = [Math.min(m.x0, m.x1), Math.min(m.y0, m.y1), Math.abs(m.x1 - m.x0), Math.abs(m.y1 - m.y0)];
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  }
+
+  // Paste position.
+  const cx = Math.round(beatToX(s.cursor, v)) + 0.5;
+  ctx.strokeStyle = pal.accent2;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(cx, RULER_H);
+  ctx.lineTo(cx, gb);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (s.playhead !== null) {
+    const px = Math.round(beatToX(s.playhead, v)) + 0.5;
+    ctx.strokeStyle = pal.accent;
+    ctx.beginPath();
+    ctx.moveTo(px, RULER_H);
+    ctx.lineTo(px, gb);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // ---- Ruler ----
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(KEYS_W, 0, W - KEYS_W, RULER_H);
+  ctx.clip();
+  ctx.fillStyle = pal.panel2;
+  ctx.fillRect(KEYS_W, 0, W - KEYS_W, RULER_H);
+  ctx.fillStyle = pal.line;
+  ctx.fillRect(KEYS_W, RULER_H - 1, W - KEYS_W, 1);
+  ctx.font = "10px sans-serif";
+  ctx.textBaseline = "middle";
+  const labelEvery = Math.max(1, Math.ceil(40 / (s.bar * v.beatPx)));
+  for (let b = Math.floor(firstBeat / s.bar) * s.bar; b <= lastBeat; b += s.bar) {
+    const x = Math.round(beatToX(b, v));
+    const barNo = Math.round(b / s.bar);
+    ctx.fillStyle = pal.muted;
+    ctx.fillRect(x, 8, 1, RULER_H - 8);
+    if (barNo % labelEvery === 0) ctx.fillText(String(barNo + 1), x + 3, 7);
+    if (v.beatPx >= 12) for (let k = 1; k < s.bar; k++) ctx.fillRect(Math.round(beatToX(b + k, v)), RULER_H - 5, 1, 4);
+  }
+  // Clip end handle.
+  ctx.fillStyle = pal.accent;
+  ctx.beginPath();
+  ctx.moveTo(endX, 2);
+  ctx.lineTo(endX, RULER_H - 1);
+  ctx.lineTo(endX - 8, 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = pal.accent2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 4, RULER_H - 6);
+  ctx.lineTo(cx + 4, RULER_H - 6);
+  ctx.lineTo(cx, RULER_H - 1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // ---- Keyboard ----
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, RULER_H, KEYS_W, gb - RULER_H);
+  ctx.clip();
+  for (let p = firstPitch; p <= lastPitch; p++) {
+    const y = pitchToY(p, v);
+    const black = isBlackKey(p);
+    const pressed = p === s.pressedKey;
+    ctx.fillStyle = pressed ? pal.accent2 : black ? "#1a1c20" : p === s.hoverPitch ? "#f2f2f2" : "#d9dbde";
+    ctx.fillRect(0, y, black ? KEYS_W * 0.62 : KEYS_W, v.keyH);
+    if (black && !pressed) {
+      ctx.fillStyle = "#d9dbde";
+      ctx.fillRect(KEYS_W * 0.62, y, KEYS_W * 0.38, v.keyH);
+    }
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    if (!black && (p % 12 === 0 || p % 12 === 5)) ctx.fillRect(0, Math.round(y + v.keyH) - 1, KEYS_W, 1);
+    if (p % 12 === 0 && v.keyH >= 8) {
+      ctx.fillStyle = "#333";
+      ctx.font = `${Math.min(10, v.keyH)}px sans-serif`;
+      ctx.textBaseline = "middle";
+      ctx.fillText(pitchName(p), KEYS_W - 24, y + v.keyH / 2 + 0.5);
+    }
+  }
+  ctx.fillStyle = pal.line;
+  ctx.fillRect(KEYS_W - 1, RULER_H, 1, gb - RULER_H);
+  ctx.restore();
+
+  // ---- Velocity lane ----
+  ctx.fillStyle = pal.panel;
+  ctx.fillRect(0, gb, W, VEL_H);
+  ctx.fillStyle = pal.line;
+  ctx.fillRect(0, gb, W, 1);
+  ctx.fillStyle = pal.muted;
+  ctx.font = "9px sans-serif";
+  ctx.textBaseline = "top";
+  ctx.fillText("VEL", 6, gb + 6);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(KEYS_W, gb + 1, W - KEYS_W, VEL_H - 1);
+  ctx.clip();
+  const laneTop = gb + 6;
+  const laneH = VEL_H - 10;
+  for (const n of s.notes) {
+    const x = beatToX(n.start, v);
+    if (x < KEYS_W - 6 || x > W) continue;
+    const h = Math.max(1, n.velocity * laneH);
+    const sel = s.selected.has(n.id);
+    ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;
+    ctx.globalAlpha = sel ? 1 : 0.75;
+    ctx.fillRect(Math.round(x), laneTop + laneH - h, 1, h);
+    ctx.fillRect(Math.round(x) - 1, laneTop + laneH - h - 1, 5, 3);
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+
+  ctx.fillStyle = pal.panel2;
+  ctx.fillRect(0, 0, KEYS_W, RULER_H);
+}
+
+/** Mixes two hex colours (`#rgb` / `#rrggbb`); other formats fall back to `a`. */
+export function mix(a: string, b: string, t: number): string {
+  const pa = parseHex(a);
+  const pb = parseHex(b);
+  if (!pa || !pb) return a;
+  const c = pa.map((x, i) => Math.round(x + (pb[i] - x) * t));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
+function parseHex(c: string): [number, number, number] | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c.trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].replace(/./g, (x) => x + x) : m[1];
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}

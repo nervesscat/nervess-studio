@@ -79,7 +79,7 @@ that delay from the start, so files start on the beat. Agents see each track's l
 
 ## Routing matrix
 
-The **Routing** editor tab (Alt+7) shows the whole routing at once: one row per channel,
+The **Routing** editor tab (Alt+9) shows the whole routing at once: one row per channel,
 indented inside its groups.
 
 | Column | Click |

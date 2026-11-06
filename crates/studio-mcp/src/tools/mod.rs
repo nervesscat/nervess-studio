@@ -15,6 +15,7 @@ pub mod master_chain;
 pub mod mixer;
 pub mod music;
 pub mod music_gen;
+pub mod music_groove;
 pub mod music_harmony;
 pub mod notes;
 pub mod plugins;
@@ -42,6 +43,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(notes::tools());
     v.extend(music::tools());
     v.extend(music_gen::tools());
+    v.extend(music_groove::tools());
     v.extend(music_harmony::tools());
     v.extend(arrange::tools());
     v.extend(tempo_map::tools());

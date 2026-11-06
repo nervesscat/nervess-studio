@@ -15,17 +15,21 @@ action, human or agent, is logged, so agents can learn the human's taste.
 ## Features
 
 **Sound**
-- 14 built-in instruments, retro first: DX (DX7-style 6-operator FM), FM4 (4-operator FM), Mono (Minimoog-style), Poly
-  (Juno-style), Prophet (Prophet-5-style), Strings (string machine), Organ (tonewheel with rotary),
-  Wave (PPG-style wavetable), Chip 2A03 (NES), Game Boy, SID 6581 (C64), a synthesised 808/909
-  drum machine, a WAV multisample sampler, and a basic subtractive reference synth.
-- 39 built-in effects. Space: spring, plate, 80s digital hall and shimmer reverbs; clean and
-  ping-pong delay, Space Echo-style tape echo. Modulation: BBD chorus, string ensemble, flanger,
-  phaser, vibrato, tremolo/autopan, ring modulator, Leslie-style rotary speaker. Dynamics:
-  compressor (VCA/FET), opto leveler, glue bus compressor, multiband, limiter, mastering limiter,
-  clipper, gate, ducker, transient shaper, de-esser. Tone: parametric, Pultec-style, dynamic and
-  mid/side EQ, console channel strip, multimode filter, exciter, vocoder. Colour: drive,
-  guitar/bass amp with cabinet, tape, lo-fi, bitcrush; and a utility.
+- 18 built-in instruments, retro first: DX (DX7-style 6-operator FM), FM4 (4-operator FM), Mono
+  (Minimoog-style), Poly (Juno-style), Prophet (Prophet-5-style), Vector (vector-synthesis pads),
+  Strings (string machine and brass), Organ (tonewheel with rotary), Wave (PPG-style wavetable),
+  Chip 2A03 (NES), Game Boy, SID 6581 (C64), Amiga (Paula 8-bit sampler), a synthesised 808/909
+  drum machine, LM Kit (early-80s PCM drums), a drum sampler, a WAV multisample sampler with
+  SP-1200/MPC60 modes, and a basic subtractive reference synth.
+- 44 built-in effects. Space: spring, plate, 80s digital hall, shimmer and gated reverbs; clean
+  and ping-pong delay, Space Echo-style tape echo, beat repeat. Modulation: BBD chorus, string
+  ensemble, flanger, phaser, vibrato, tremolo/autopan, ring modulator, pitch shifter,
+  Leslie-style rotary speaker, stereo widener. Dynamics: compressor (VCA/FET), opto leveler, glue
+  bus compressor, multiband, limiter, mastering limiter, clipper, gate, ducker, transient shaper,
+  de-esser. Tone: parametric, eight-band pro, Pultec-style, dynamic and mid/side EQ, console
+  channel strip, multimode filter, exciter, vocoder. Colour: drive, guitar/bass amp with
+  cabinet, tape, lo-fi, bitcrush; and a utility. The [device reference](docs/manual/devices/README.md)
+  is generated from the code, so it always lists what is there.
 - Presets for nearly every device, tagged for search.
 - CLAP and VST3 plugin hosting: scan, load, process, parameters, saved plugin state.
 
@@ -39,8 +43,13 @@ action, human or agent, is logged, so agents can learn the human's taste.
 - Realtime playback through the audio device (or a silent clock with `--no-audio`), live
   per-track and master meters, a tempo map followed sample-exactly, plugin delay compensation.
 - Offline render and bounce to WAV of the mix and stems.
-- Project files with autosave and recent projects; MIDI import/export; WAV audio clips with
-  offset, gain and fades.
+- Project files with autosave and recent projects, templates, user and chain presets; MIDI
+  import/export; WAV audio clips with offset, gain and fades; track groups; insert, remove and
+  duplicate time.
+- `nervess`, a command-line tool (`cargo run -p studio-cli -- --help`): render projects to WAV or
+  FLAC with stems and a loudness target, run command scripts, analyse audio, convert MIDI,
+  validate and diff projects, serve MCP over stdio.
+- A desktop app (Tauri 2, `src-tauri/`) that runs the studio in-process.
 
 **Agents**
 - An MCP server (HTTP and stdio) with tools for tracks, clips, notes, devices, presets and the mix,
@@ -50,6 +59,9 @@ action, human or agent, is logged, so agents can learn the human's taste.
   plus `describe_project`, a readable summary of the whole arrangement.
 - An action log of who did what, and a taste profile learnt from it: the devices, presets,
   parameter ranges and mix habits the human keeps, and how they received each agent's edits.
+- `suggest_from_taste` turns that profile into concrete starting points, and an inbox carries the
+  human's requests ("make the bass darker") to agents. A Claude Code plugin is in
+  [`agent/claude/`](agent/claude/).
 
 ## Documentation
 

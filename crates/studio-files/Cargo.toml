@@ -10,4 +10,4 @@ studio-engine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-midly = "0.5"
+midly = { version = "0.5", default-features = false, features = ["std"] }

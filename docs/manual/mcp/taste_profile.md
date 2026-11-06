@@ -54,46 +54,10 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
 {
-  "adjustments": [
-    {
-      "agents": [
-        "docs"
-      ],
-      "count": 2,
-      "delta": {
-        "count": 2,
-        "max": -0.09999999403953552,
-        "mean": -0.09999999403953552,
-        "median": -0.09999999403953552,
-        "min": -0.09999999403953552,
-        "recent": -0.09999999403953552,
-        "weight": 1.9999358207352702
-      },
-      "direction": "down",
-      "from": {
-        "count": 2,
-        "max": 0.4000000059604645,
-        "mean": 0.4000000059604645,
-        "median": 0.4000000059604645,
-        "min": 0.4000000059604645,
-        "recent": 0.4000000059604645,
-        "weight": 1.9999358207352702
-      },
-      "key": "param:synth.fm4/feedback",
-      "to": {
-        "count": 2,
-        "max": 0.30000001192092896,
-        "mean": 0.30000001192092896,
-        "median": 0.30000001192092896,
-        "min": 0.30000001192092896,
-        "recent": 0.30000001192092896,
-        "weight": 1.9999358207352702
-      }
-    }
-  ],
+  "adjustments": [],
   "agents": [
     {
-      "acceptance": 0.9411764705882353,
+      "acceptance": 0.8928571428571429,
       "adjusted": 2,
       "agent": "docs",
       "by_command": {
@@ -107,12 +71,48 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         },
         "add_midi_clip": {
           "adjusted": 0,
-          "kept": 6,
+          "kept": 2,
           "reverted": 0,
-          "steps": 6,
+          "steps": 2,
           "undone": 0,
           "withdrawn": 0
         },
-… (1464 more lines)
+        "add_notes": {
+          "adjusted": 0,
+          "kept": 1,
+          "reverted": 0,
+          "steps": 1,
+          "undone": 0,
+          "withdrawn": 0
+        },
+        "add_track": {
+          "adjusted": 0,
+          "kept": 5,
+          "reverted": 0,
+          "steps": 5,
+          "undone": 0,
+          "withdrawn": 0
+        },
+        "duplicate_clip": {
+          "adjusted": 0,
+          "kept": 1,
+          "reverted": 0,
+          "steps": 1,
+          "undone": 0,
+          "withdrawn": 0
+        },
+        "move_clip": {
+          "adjusted": 0,
+          "kept": 1,
+          "reverted": 0,
+          "steps": 1,
+          "undone": 0,
+          "withdrawn": 0
+        },
+        "remove_clip": {
+          "adjusted": 0,
+          "kept": 1,
+          "reverted": 0,
+… (1388 more lines)
 ```
 

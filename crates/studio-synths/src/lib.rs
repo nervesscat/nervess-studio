@@ -6,6 +6,7 @@ use studio_device::{DeviceInfo, Instrument};
 pub mod basic;
 pub mod chip;
 pub mod drums;
+pub mod dx;
 pub mod fm4;
 pub mod gameboy;
 pub mod mono;
@@ -26,6 +27,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
+    (&dx::INFO, |sr| Box::new(dx::Dx::new(sr))),
     (&fm4::INFO, |sr| Box::new(fm4::Fm4::new(sr))),
     (&strings::INFO, |sr| Box::new(strings::Strings::new(sr))),
     (&sid::INFO, |sr| Box::new(sid::Sid::new(sr))),

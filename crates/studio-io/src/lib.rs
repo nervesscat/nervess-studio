@@ -27,6 +27,7 @@ pub mod midi_out;
 pub mod monitor;
 pub mod quantize;
 pub mod recorder;
+pub mod sync;
 
 #[cfg(test)]
 mod controller_tests;

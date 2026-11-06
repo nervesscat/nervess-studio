@@ -43,6 +43,7 @@ import type {
   TransportAction,
   TransportState,
   AudioInputRequest,
+  MidiMonitorPage,
   IoStatus,
   LiveNote,
   MappingTarget,
@@ -255,6 +256,8 @@ export const api = {
     /** Maps the next CC moved on a controller to `target` (an `add_midi_mapping` command). */
     learn: (target: MappingTarget) => post("/api/io/learn", { target }).then((r) => json<IoStatus>(r)),
     cancelLearn: () => post("/api/io/learn/cancel").then((r) => json<IoStatus>(r)),
+    /** The MIDI monitor: messages from every connected input after sequence number `since`. */
+    midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
   },
 };
 

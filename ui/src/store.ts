@@ -4,7 +4,7 @@ import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Pr
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "midimon";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {

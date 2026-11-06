@@ -693,6 +693,50 @@ export interface MidiInEvent {
   value: number;
 }
 
+/**
+ * One incoming MIDI message decoded for display (studio-io `monitor::Decoded`). Channels are
+ * 1..16. A note-on with velocity 0 stays a `note_on` here (live input plays it as a note-off).
+ */
+export type MidiDecoded =
+  | { kind: "note_on"; channel: number; note: number; velocity: number }
+  | { kind: "note_off"; channel: number; note: number; velocity: number }
+  | { kind: "poly_pressure"; channel: number; note: number; value: number }
+  | { kind: "control_change"; channel: number; cc: number; value: number }
+  | { kind: "program_change"; channel: number; program: number }
+  | { kind: "channel_pressure"; channel: number; value: number }
+  /** -8192..8191. */
+  | { kind: "pitch_bend"; channel: number; value: number }
+  | { kind: "sysex" }
+  | { kind: "time_code"; value: number }
+  /** MIDI beats (sixteenths) from the start. */
+  | { kind: "song_position"; value: number }
+  | { kind: "song_select"; value: number }
+  | { kind: "tune_request" | "clock" | "start" | "continue" | "stop" | "active_sensing" | "reset" | "unknown" };
+
+export type MidiKind = MidiDecoded["kind"];
+
+/** A message kept by the MIDI monitor (studio-io `MonitoredMessage`). */
+export type MonitoredMidi = {
+  /** Sequence number, from 1, across every input. */
+  seq: number;
+  /** Milliseconds since the studio started. */
+  at_ms: number;
+  /** The input port's id. */
+  port: string;
+  /** The message's bytes (at most 16; `length` is the full length, for SysEx). */
+  bytes: number[];
+  length: number;
+} & MidiDecoded;
+
+/** `GET /api/io/midi/monitor?since=` reply: messages after `since`, oldest first. */
+export interface MidiMonitorPage {
+  messages: MonitoredMidi[];
+  /** The `since` to ask with next time (the last sequence number so far). */
+  next: number;
+  /** Messages after `since` the studio no longer keeps (it keeps the last 256). */
+  dropped: number;
+}
+
 /** Messages the studio sends over /ws. */
 export type ServerMessage =
   | { type: "project"; project: Project }

@@ -341,6 +341,14 @@ pub fn param_value(p: &ParamInfo, v: &Value) -> Result<f32, String> {
                 if let Some(i) = p.choices.iter().position(|c| c.eq_ignore_ascii_case(&t)) {
                     return Ok(i as f32);
                 }
+                // Numbered labels ("5: 2>1 + 4>3"): the number alone picks its label.
+                if let Some(i) = p
+                    .choices
+                    .iter()
+                    .position(|c| c.split_once(':').is_some_and(|(n, _)| n.trim() == t))
+                {
+                    return Ok(i as f32);
+                }
                 let starts: Vec<usize> = (0..p.choices.len())
                     .filter(|i| p.choices[*i].to_ascii_lowercase().starts_with(&t))
                     .collect();
@@ -564,6 +572,38 @@ fn set_device_data(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
+
+    #[test]
+    fn numbered_choice_labels_take_their_number() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Keys", "instrument": "synth.dx" }),
+        );
+        let algo =
+            |s: &Studio| s.project().tracks[0].instrument.as_ref().unwrap().params["algorithm"];
+        // "1" is algorithm 1, not the second label, though "10: ..." to "19: ..." start with it too.
+        s.ok(
+            "set_params",
+            json!({ "device": "Keys", "params": { "algorithm": "1" } }),
+        );
+        assert_eq!(algo(&s), 0.0);
+        s.ok(
+            "set_params",
+            json!({ "device": "Keys", "params": { "algorithm": "32" } }),
+        );
+        assert_eq!(algo(&s), 31.0);
+        s.ok(
+            "set_params",
+            json!({ "device": "Keys", "params": { "algorithm": "5: 2>1 + 4>3 + 6>5" } }),
+        );
+        assert_eq!(algo(&s), 4.0);
+        s.ok(
+            "set_params",
+            json!({ "device": "Keys", "params": { "algorithm": 2 } }),
+        );
+        assert_eq!(algo(&s), 2.0);
+    }
 
     #[test]
     fn params_by_name_with_ranges_and_presets() {

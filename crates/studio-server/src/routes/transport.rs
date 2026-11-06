@@ -3,7 +3,9 @@
 //!   `{playing, position_beats}`; `GET /api/transport` → the same.
 //! - `POST /api/audition {track, pitch, velocity?, on}`: plays (or releases) a note on a
 //!   track's instrument now, for piano keys and note previews.
-//! - `GET /api/audio` → `{device, sample_rate, channels, fallback, cpu_load, xruns}`.
+//! - `GET /api/audio` → `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`;
+//!   `POST /api/audio {action: "reopen", silent?}` closes the output and opens it again (the
+//!   default device as it is now, or the silent clock), keeping position and playback.
 //!
 //! Every transport change is also pushed to the sockets; play (with the loop region, if any),
 //! stop and auditions are logged as taste events.
@@ -24,7 +26,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/transport", post(post_transport).get(get_transport))
         .route("/api/audition", post(post_audition))
-        .route("/api/audio", get(get_audio))
+        .route("/api/audio", get(get_audio).post(post_audio))
 }
 
 #[derive(Deserialize)]
@@ -125,11 +127,39 @@ async fn post_audition(State(st): State<AppState>, Json(b): Json<AuditionBody>) 
     Json(json!({ "ok": true })).into_response()
 }
 
+#[derive(Deserialize)]
+struct AudioBody {
+    action: String,
+    #[serde(default)]
+    silent: Option<bool>,
+}
+
+async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Response {
+    if b.action != "reopen" {
+        return error(StatusCode::BAD_REQUEST, "action: reopen");
+    }
+    let mode = b.silent.map(|s| {
+        if s {
+            crate::transport::AudioMode::Silent
+        } else {
+            crate::transport::AudioMode::Auto
+        }
+    });
+    let st2 = st.clone();
+    if let Err(e) = tokio::task::spawn_blocking(move || crate::transport::reopen(&st2, mode)).await
+    {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    get_audio(State(st)).await.into_response()
+}
+
 async fn get_audio(State(st): State<AppState>) -> Json<Value> {
-    let a = st.audio.lock().unwrap();
+    let mut a = st.audio.lock().unwrap();
+    let stalled = a.stalled();
     let t = a.monitor().transport();
     let mut v = serde_json::to_value(a.info()).unwrap_or(Value::Null);
     v["cpu_load"] = json!(t.cpu_load);
     v["xruns"] = json!(t.xruns);
+    v["stalled"] = json!(stalled);
     Json(v)
 }

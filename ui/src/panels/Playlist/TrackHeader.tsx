@@ -18,10 +18,32 @@ interface Props {
   implicitMute: boolean;
   onGrab: (e: RPointerEvent<HTMLDivElement>) => void;
   dropTarget: boolean;
+  /** How many groups the track sits in (indents the row). */
+  depth?: number;
+  /** Groups: tracks directly inside, whether folded shut, and the fold toggle. */
+  childCount?: number;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
+/** Indent per group level, px. */
+const INDENT = 12;
+
 /** One row of the playlist's track list: colour, name, instrument, mute/solo/arm, volume. */
-export function TrackHeader({ track, index, height, selected, implicitMute, onGrab, dropTarget }: Props) {
+export function TrackHeader({
+  track,
+  index,
+  height,
+  selected,
+  implicitMute,
+  onGrab,
+  dropTarget,
+  depth = 0,
+  childCount = 0,
+  collapsed = false,
+  onToggleCollapsed,
+}: Props) {
+  const isGroup = track.kind === "group";
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const [editing, setEditing] = useState<string | null>(null);
@@ -43,8 +65,9 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
 
   return (
     <div
-      className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}`}
-      style={{ height }}
+      className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}${isGroup ? " is-group" : ""}`}
+      style={{ height, paddingLeft: depth * INDENT }}
+      data-depth={depth}
       data-testid="track-header"
       data-track-id={track.id}
       onPointerDown={(e) => {
@@ -63,7 +86,19 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
       </label>
       <div className="pl-track-main">
         <div className="pl-track-line">
-          <span className="pl-track-num">{index + 1}</span>
+          {isGroup ? (
+            <button
+              className="pl-fold"
+              title={collapsed ? "Unfold the group (Alt+G)" : "Fold the group (Alt+G)"}
+              aria-label={collapsed ? `Unfold ${track.name}` : `Fold ${track.name}`}
+              aria-expanded={!collapsed}
+              onClick={onToggleCollapsed}
+            >
+              {collapsed ? "▸" : "▾"}
+            </button>
+          ) : (
+            <span className="pl-track-num">{index + 1}</span>
+          )}
           {editing !== null ? (
             <input
               className="pl-track-name-input"
@@ -94,7 +129,15 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
                 useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
               }}
             >
-              {track.kind === "audio" ? "Audio" : track.kind === "return" ? "Return" : track.instrument ? track.instrument.name : "No instrument"}
+              {isGroup
+                ? `Group · ${childCount} ${childCount === 1 ? "track" : "tracks"}${collapsed ? " (folded)" : ""}`
+                : track.kind === "audio"
+                  ? "Audio"
+                  : track.kind === "return"
+                    ? "Return"
+                    : track.instrument
+                      ? track.instrument.name
+                      : "No instrument"}
             </span>
           </div>
         )}
@@ -117,13 +160,15 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
             if (solo) useStudio.getState().note("solo_listen", { track: track.id });
           }}
         />
-        <Toggle
-          on={track.armed}
-          label="●"
-          color="var(--arm)"
-          title="Record arm"
-          onChange={(armed) => void run({ type: "set_track_armed", track: track.id, armed })}
-        />
+        {!isGroup && (
+          <Toggle
+            on={track.armed}
+            label="●"
+            color="var(--arm)"
+            title="Record arm"
+            onChange={(armed) => void run({ type: "set_track_armed", track: track.id, armed })}
+          />
+        )}
       </div>
       <Knob
         value={track.bus.volume_db}

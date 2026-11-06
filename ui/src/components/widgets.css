@@ -1,0 +1,55 @@
+/* Shared widgets. Theme tokens only (see theme.css). */
+
+/* ---- Knob ---- */
+.w-knob { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; min-width: 40px; }
+.w-knob svg { display: block; cursor: ns-resize; outline: none; touch-action: none; }
+.w-knob svg:focus-visible .w-knob-face { stroke: var(--accent-2); }
+.w-knob-face { fill: var(--panel-2); stroke: var(--line); stroke-width: 1; }
+.w-knob-track { fill: none; stroke: var(--line); stroke-width: 3; stroke-linecap: round; }
+.w-knob-value { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+.w-knob-hand { stroke: var(--text); stroke-width: 2; stroke-linecap: round; }
+.w-knob.is-active .w-knob-value { stroke: var(--accent-2); }
+.w-knob-label { font-size: 10px; line-height: 12px; color: var(--muted); max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.w-knob-label.is-value { color: var(--text); font-family: var(--mono); font-size: 9.5px; }
+.is-disabled { opacity: .45; pointer-events: none; }
+
+/* ---- Fader ---- */
+.w-fader { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; width: 40px; }
+.w-fader-track { position: relative; width: 40px; cursor: ns-resize; outline: none; touch-action: none; }
+.w-fader-track:focus-visible .w-fader-thumb { outline: 1px solid var(--accent-2); }
+.w-fader-slot { position: absolute; left: 26px; top: 9px; bottom: 9px; width: 4px; margin-left: -2px; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
+.w-fader-tick { position: absolute; left: 0; width: 20px; height: 0; border-top: 1px solid var(--line); }
+.w-fader-tick span { position: absolute; left: 0; top: -6px; font: 8px/10px var(--mono); color: var(--muted); }
+.w-fader-tick.is-unity { border-top-color: var(--muted); }
+.w-fader-tick span { background: var(--panel); padding-right: 1px; }
+.w-fader-thumb { position: absolute; left: 16px; width: 20px; border-radius: 2px; background: linear-gradient(#5a616b, #3a4048 45%, #2b3036 55%, #474e57); border: 1px solid #0008; box-shadow: inset 0 0 0 1px #ffffff14; }
+.w-fader-thumb::after { content: ""; position: absolute; left: 2px; right: 2px; top: 50%; height: 1px; background: var(--text); }
+.w-fader.is-active .w-fader-thumb::after { background: var(--accent-2); }
+.w-fader-readout { font: 10px/14px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; width: 40px; text-align: center; }
+
+/* ---- Meter ---- */
+.w-meter { display: block; border: 1px solid var(--line); border-radius: 1px; cursor: pointer; }
+
+/* ---- Toggle ---- */
+.w-toggle { --w-on: var(--accent); min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid var(--line); border-radius: 2px; background: var(--panel-2); color: var(--muted); font: 600 10px/16px var(--font); cursor: pointer; }
+.w-toggle:hover { color: var(--text); border-color: var(--muted); }
+.w-toggle.is-on { background: var(--w-on); border-color: var(--w-on); color: #111; }
+.w-toggle.is-wide { min-width: 34px; }
+.w-toggle:disabled { opacity: .45; cursor: default; }
+
+/* ---- Select ---- */
+.w-select { height: 20px; padding: 0 18px 0 6px; border: 1px solid var(--line); border-radius: 2px; color: var(--text); font: 11px var(--font); cursor: pointer; appearance: none; max-width: 100%;
+  background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%238a919c'/%3E%3C/svg%3E") no-repeat right 5px center; }
+.w-select:hover, .w-select:focus { border-color: var(--muted); outline: none; }
+.w-select option { background: var(--panel); color: var(--text); }
+
+/* ---- NumberDrag ---- */
+.w-number { display: inline-block; min-width: 36px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: 11px/18px var(--mono); text-align: right; cursor: ns-resize; outline: none; touch-action: none; }
+.w-number:hover, .w-number:focus-visible { border-color: var(--muted); }
+.w-number.is-active { border-color: var(--accent-2); }
+.w-number.is-editing { cursor: text; border-color: var(--accent-2); user-select: text; }
+
+/* ---- ParamControl ---- */
+.w-param { display: inline-flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; min-width: 40px; }
+.w-param-label { font-size: 10px; line-height: 12px; color: var(--muted); max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-param-choice .w-select { max-width: 96px; }

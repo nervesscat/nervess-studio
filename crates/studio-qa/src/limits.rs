@@ -20,6 +20,10 @@ pub const MIN_MONO_LOSS_DB: f32 = -6.0;
 pub const MAX_ZIPPER_DB: f32 = 6.0;
 /// An effect at its defaults keeps -18 dBFS programme within this many dB.
 pub const MAX_EFFECT_GAIN_DB: f32 = 6.0;
+/// Aliasing of a 3.5 kHz sine at -6 dBFS through a nonlinear effect at its defaults, dB.
+pub const MAX_FX_ALIASING_DB: f32 = -60.0;
+/// The same with its drive parameters at half their range: hot, but a setting people use.
+pub const MAX_FX_ALIASING_DRIVEN_DB: f32 = -40.0;
 /// A reverb tail's strongest narrow peak over its local median, dB: above this it rings.
 pub const MAX_RINGING_DB: f32 = 20.0;
 /// Measured amp attack (to 90 %) over the nominal time.
@@ -41,6 +45,18 @@ pub const CLICK_SETUP: &[(&str, &[(&str, f32)])] = &[
     ("synth.organ", &[("click", 0.0)]),
     ("synth.sh101", OPEN_STILL_FILTER),
     ("synth.monopoly", OPEN_STILL_FILTER),
+];
+
+/// Parameters set before the envelope timing measurements, so a slow level swing that is not
+/// the envelope's does not count: synth.monopoly's three detuned VCOs beat (its level swings
+/// by half over a second), and synth.poly's chorus I sweeps a comb through the mono sum at
+/// 0.5 Hz (+-6 dB on a held C4). With them off, both attacks reach 90 % in about 85 ms of 100.
+pub const ENVELOPE_SETUP: &[(&str, &[(&str, f32)])] = &[
+    (
+        "synth.monopoly",
+        &[("v2_detune", 0.0), ("v3_detune", 0.0), ("v4_detune", 0.0)],
+    ),
+    ("synth.poly", &[("chorus", 0.0)]),
 ];
 
 /// Instruments not measured for clicks at all: drum voices are all transient.
@@ -98,6 +114,18 @@ pub const ZIPPER_EXEMPT: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Effects excused from the aliasing limits: (kind, why).
+pub const FX_ALIASING_EXEMPT: &[(&str, &str)] = &[
+    (
+        "fx.bitcrush",
+        "by design: sample-rate reduction without a filter is aliasing, and that is the sound",
+    ),
+    (
+        "fx.lofi",
+        "by design: its sample-rate reduction aliases on purpose",
+    ),
+];
+
 /// Effects excused from the default gain window: (kind, why).
 pub const GAIN_EXEMPT: &[(&str, &str)] = &[
     (
@@ -125,12 +153,13 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.odyssey", "steal click"),
     // Amp attack slower than its knob says.
     ("synth.polysix", "attack time"),
-    ("synth.monopoly", "attack time"),
-    ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),
     // Ring modulator drive.
     // Plate size jumps its delay lines.
     ("fx.plate", "zipper"),
+    // Reverb tails shorter than their Decay knob.
+    ("fx.spring", "rt60"),
+    ("fx.shimmer", "rt60"),
 ];
 
 pub fn exempt<'a>(list: &'a [(&str, &str)], kind: &str) -> Option<&'a str> {

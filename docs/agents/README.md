@@ -84,6 +84,7 @@ Prompts: `prompts/list` returns none yet.
 | Music | `scale_info`, `progression_info`, `write_chords`, `write_bassline`, `write_arpeggio`, `write_drums`, `humanize`, `quantize`, `fit_to_scale`, `transpose_in_key` |
 | Devices | `list_devices`, `find_devices`, `list_presets`, `get_device`, `set_params`, `apply_preset`, `add_effect`, `edit_device`, `set_device_data` |
 | Mixer | `get_mix`, `mix` |
+| Automation | `list_automation`, `set_automation`, `add_automation_points`, `clear_automation`, `enable_automation`, `automate_lfo`, `automate_ramp` |
 | Listening | `render_and_analyze`, `analyze_mix`, `spectrum` |
 | Taste | `read_actions`, `query_actions`, `list_sessions`, `taste_profile`, `taste_for_device`, `recent_feedback`, `log_feedback` |
 

@@ -5,6 +5,7 @@ import { formatCombo } from "../../shortcuts";
 import { download, fileSafe, importFiles } from "../../lib/files";
 import { beatsPerBar, snapTo } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
+import { newProject, openImport } from "./actions";
 
 /** The File menu: new, open, recent, save, save as. */
 export function FileMenu() {
@@ -12,7 +13,6 @@ export function FileMenu() {
   const [recent, setRecent] = useState<FileEntry[]>([]);
   const [pos, setPos] = useState({ left: 0, top: 0 });
   const btn = useRef<HTMLButtonElement>(null);
-  const midiInput = useRef<HTMLInputElement>(null);
   const st = useStudio.getState;
 
   useEffect(() => {
@@ -21,7 +21,7 @@ export function FileMenu() {
     const r = btn.current?.getBoundingClientRect();
     if (r) setPos({ left: r.left, top: r.bottom + 2 });
     const close = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest(".fm-menu, .fm-btn")) setOpen(false);
+      if (!(e.target as HTMLElement).closest('[data-menu="file"]')) setOpen(false);
     };
     window.addEventListener("pointerdown", close);
     return () => window.removeEventListener("pointerdown", close);
@@ -42,11 +42,11 @@ export function FileMenu() {
 
   return (
     <>
-      <button ref={btn} className={`fm-btn${open ? " on" : ""}`} onClick={() => setOpen(!open)} title="File">
+      <button ref={btn} className={`fm-btn${open ? " on" : ""}`} data-menu="file" onClick={() => setOpen(!open)} title="File">
         File
       </button>
       <input
-        ref={midiInput}
+        className="fm-import"
         type="file"
         accept=".mid,.midi,audio/midi,.wav,audio/wav"
         multiple
@@ -63,12 +63,8 @@ export function FileMenu() {
         }}
       />
       {open && (
-        <div className="fm-menu" style={pos}>
-          {item("New project", null, () => {
-            const dirty = st().project?.file?.dirty;
-            if (dirty && !confirm("Start a new project? The current one has unsaved changes (they are autosaved).")) return;
-            return api.files.new().catch(fail);
-          })}
+        <div className="fm-menu" style={pos} data-menu="file">
+          {item("New project", "Ctrl+N", newProject)}
           {item("Open…", "Ctrl+O", () => st().setDialog("open"))}
           {recent.length > 0 && <div className="fm-sep">Recent</div>}
           {recent.map((f) => (
@@ -80,7 +76,7 @@ export function FileMenu() {
           {item("Save", "Ctrl+S", () => st().saveProject())}
           {item("Save as…", "Ctrl+Shift+S", () => st().setDialog("saveAs"))}
           <div className="fm-sep" />
-          {item("Import MIDI or audio…", null, () => midiInput.current?.click())}
+          {item("Import MIDI or audio…", "Ctrl+I", openImport)}
           {item("Export MIDI", null, async () => {
             try {
               download(await api.exportMidi(), `${fileSafe(st().project?.name ?? "")}.mid`);

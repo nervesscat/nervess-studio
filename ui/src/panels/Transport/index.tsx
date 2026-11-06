@@ -3,12 +3,13 @@ import { meters } from "../../api/client";
 import type { Command } from "../../api/types";
 import { Knob, Meter, NumberDrag, Select } from "../../components";
 import { SNAP_OPTIONS, type SnapId } from "../../lib/time";
-import { formatCombo } from "../../shortcuts";
+import { formatCombo, GLOBAL, useShortcuts } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
 import { FileMenu } from "./FileMenu";
 import { Position } from "./Position";
+import { ViewMenu } from "./ViewMenu";
 import { DENOMINATORS, parseTempo, pushTap, tapBpm } from "./tap";
 import "./transport.css";
 
@@ -48,6 +49,8 @@ export function TransportBar() {
     if (t !== null) tapTimer.current = setTimeout(() => run({ type: "set_tempo", bpm: t }), 600);
   };
   const tapped = tapBpm(taps);
+  // Tap tempo lives with its taps; global, so it works wherever focus is (a panel's T wins).
+  useShortcuts(GLOBAL, [{ keys: "T", label: "Tap tempo", group: "Transport", run: () => project && tap() }]);
 
   const rename = () => {
     const name = renaming?.trim();
@@ -62,6 +65,7 @@ export function TransportBar() {
           N
         </span>
         <FileMenu />
+        <ViewMenu />
         {renaming !== null ? (
           <input
             className="tp-name-input"
@@ -113,12 +117,12 @@ export function TransportBar() {
       </div>
 
       <div className="tp-group">
-        <button className="tp-btn" title="Go to start (Home)" onClick={() => void st().seek(0)}>
+        <button className="tp-btn" title="Go to start (Home; End: song end)" onClick={() => void st().seek(0)}>
           ⏮
         </button>
         <button
           className={`tp-btn tp-play${playing ? " on" : ""}`}
-          title="Play / pause (Space)"
+          title="Play / stop (Space)"
           disabled={!connected}
           onClick={() => void st().togglePlay()}
         >
@@ -147,7 +151,7 @@ export function TransportBar() {
       <Position sig={sig} bpm={bpm} />
 
       <div className="tp-group">
-        <div className="tp-field" title="Tempo: drag, wheel or double-click to type">
+        <div className="tp-field" title={`Tempo: drag, wheel or double-click to type; ${formatCombo("Ctrl+ArrowUp")} / ${formatCombo("Ctrl+ArrowDown")} ±1, with Shift ±0.1`}>
           <NumberDrag
             value={bpm}
             min={20}
@@ -162,7 +166,7 @@ export function TransportBar() {
           />
           <span className="tp-unit">BPM</span>
         </div>
-        <button className="tp-btn tp-tap" title="Tap tempo" disabled={!project} onClick={tap}>
+        <button className="tp-btn tp-tap" title="Tap tempo (T)" disabled={!project} onClick={tap}>
           {tapped !== null ? tapped.toFixed(0) : "TAP"}
         </button>
         <div className="tp-field" title="Time signature">
@@ -191,7 +195,7 @@ export function TransportBar() {
           <span className="tp-unit">SNAP</span>
           <Select<SnapId> value={snap} options={SNAPS} width={78} onChange={(s) => st().setUi({ snap: s })} />
         </div>
-        <button className={`tp-btn${metronome ? " on" : ""}`} title="Metronome" onClick={() => st().setUi({ metronome: !metronome })}>
+        <button className={`tp-btn${metronome ? " on" : ""}`} title={`Metronome (${formatCombo("Ctrl+M")})`} onClick={() => st().setUi({ metronome: !metronome })}>
           ♩
         </button>
       </div>

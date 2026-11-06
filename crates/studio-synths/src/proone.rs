@@ -663,6 +663,7 @@ static PRESETS: &[Preset] = &[
             ("amp_decay", 0.15),
             ("amp_sustain", 0.0),
             ("amp_release", 0.1),
+            ("gain", 3.0),
         ],
     },
 ];

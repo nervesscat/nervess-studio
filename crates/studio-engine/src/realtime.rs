@@ -324,16 +324,12 @@ impl Processor {
         let sr = self.renderer.sample_rate() as f64;
         let mut done = 0;
         while done < frames {
-            let (mut n, bpf) = if self.playing {
-                tempo_span(
-                    self.renderer.project(),
-                    self.position,
-                    (frames - done).min(BLOCK),
-                    sr,
-                )
-            } else {
-                ((frames - done).min(BLOCK), 0.0)
-            };
+            let (mut n, bpf) = tempo_span(
+                self.renderer.project(),
+                self.position,
+                (frames - done).min(BLOCK),
+                sr,
+            );
             let counting_in = self.playing && self.pre_roll > 0.0;
             let lp = self
                 .renderer

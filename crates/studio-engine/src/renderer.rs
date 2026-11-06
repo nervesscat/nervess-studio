@@ -453,6 +453,19 @@ pub struct Renderer {
     master_level: Level,
     /// Latency of the slowest track chain in the last block, in frames.
     latency: usize,
+    /// The tempo the effects were last told (NaN: tell them on the next block).
+    effect_tempo: f64,
+}
+
+/// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
+/// of that span: a block never crosses a tempo change, so tempo changes land sample-exactly.
+pub fn tempo_span(project: &Project, position: f64, max: usize, sample_rate: f64) -> (usize, f64) {
+    let bpf = project.tempo_at(position) / 60.0 / sample_rate;
+    let n = match project.next_tempo_change(position) {
+        Some(next) => (((next - position) / bpf).ceil().max(1.0) as usize).min(max),
+        None => max,
+    };
+    (n, bpf)
 }
 
 impl Renderer {
@@ -468,6 +481,7 @@ impl Renderer {
             returns: Vec::new(),
             master_level: Level::default(),
             latency: 0,
+            effect_tempo: f64::NAN,
         }
     }
 
@@ -490,6 +504,8 @@ impl Renderer {
     /// Takes an update from [`Syncer::prepare`]. Does not allocate or free: everything let go of
     /// is returned.
     pub fn apply(&mut self, mut p: Prepared) -> Garbage {
+        // New effects and a changed tempo map: re-tell the tempo on the next block.
+        self.effect_tempo = f64::NAN;
         for id in &p.keep_instruments {
             if let Some(d) = self.instruments.remove(id) {
                 p.instruments.insert(*id, d);
@@ -585,7 +601,8 @@ impl Renderer {
     }
 
     /// Renders `left.len()` frames (at most [`BLOCK`]) starting at `start_beats`, adding the mix
-    /// into `left`/`right`. Does not allocate.
+    /// into `left`/`right`, at the tempo at `start_beats`. Does not allocate. Size blocks with
+    /// [`tempo_span`] so none crosses a tempo change.
     pub fn render_block(&mut self, start_beats: f64, left: &mut [f32], right: &mut [f32]) {
         self.render(Some(start_beats), left, right);
     }
@@ -603,7 +620,15 @@ impl Renderer {
         // Decaying filters and tails would otherwise hit slow subnormal arithmetic.
         let _ftz = studio_dsp::FlushDenormals::new();
         let project = Arc::clone(&self.project);
-        let beats_per_frame = project.tempo_bpm / 60.0 / self.sample_rate as f64;
+        let tempo = start.map_or(project.tempo_bpm, |b| project.tempo_at(b));
+        if tempo != self.effect_tempo {
+            // Tempo-synced effects (delays, LFOs) follow tempo changes as they play.
+            for e in self.effects.values_mut() {
+                e.set_tempo(tempo as f32);
+            }
+            self.effect_tempo = tempo;
+        }
+        let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
         // Delay compensation: every track lines up with the slowest effect chain.
         let chain_latency = |track: &studio_core::Track, effects: &HashMap<Id, Box<dyn Effect>>| {
             track

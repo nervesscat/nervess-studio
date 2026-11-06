@@ -18,6 +18,16 @@ pub enum Command {
     SetTempo {
         bpm: f64,
     },
+    /// Sets the tempo from `beat` on (until the next change); replaces a change at that beat.
+    /// The tempo at the start is [`Command::SetTempo`].
+    AddTempoChange {
+        beat: Beats,
+        bpm: f64,
+    },
+    /// Removes the tempo change at `beat`.
+    RemoveTempoChange {
+        beat: Beats,
+    },
     SetTimeSignature {
         numerator: u8,
         denominator: u8,
@@ -281,6 +291,36 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 )));
             }
             p.tempo_bpm = *bpm;
+        }
+        AddTempoChange { beat, bpm } => {
+            if !(20.0..=999.0).contains(bpm) {
+                return Err(CommandError::Invalid(format!(
+                    "tempo {bpm} outside 20..999"
+                )));
+            }
+            if !(beat.is_finite() && *beat > 0.0) {
+                return Err(CommandError::Invalid(format!(
+                    "tempo change at beat {beat}: must be after 0 (use set_tempo for the start)"
+                )));
+            }
+            p.tempo_changes.retain(|c| c.beat != *beat);
+            let i = p.tempo_changes.partition_point(|c| c.beat < *beat);
+            p.tempo_changes.insert(
+                i,
+                TempoChange {
+                    beat: *beat,
+                    bpm: *bpm,
+                },
+            );
+        }
+        RemoveTempoChange { beat } => {
+            let before = p.tempo_changes.len();
+            p.tempo_changes.retain(|c| (c.beat - beat).abs() > 1e-9);
+            if p.tempo_changes.len() == before {
+                return Err(CommandError::Invalid(format!(
+                    "no tempo change at beat {beat}"
+                )));
+            }
         }
         SetTimeSignature {
             numerator,

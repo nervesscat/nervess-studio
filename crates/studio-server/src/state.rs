@@ -83,22 +83,42 @@ pub struct AppState {
     pub live: broadcast::Sender<Arc<str>>,
     /// The built UI (`ui/dist`), served at `/` when present.
     pub ui_dir: Option<PathBuf>,
+    /// Live input: MIDI and audio inputs, recording, MIDI learn (`studio-io`).
+    pub io: Arc<crate::io::Io>,
 }
 
 impl AppState {
     pub fn new(studio: Studio, transport: Transport, ui_dir: Option<PathBuf>) -> Self {
+        let transport = Arc::new(Mutex::new(transport));
+        let io = crate::io::Io::new(transport.clone(), &studio.data_dir);
+        Self::with_io(studio, transport, io, ui_dir)
+    }
+
+    /// With live input on given ports (tests use fakes).
+    pub fn with_io(
+        studio: Studio,
+        transport: Arc<Mutex<Transport>>,
+        io: crate::io::Io,
+        ui_dir: Option<PathBuf>,
+    ) -> Self {
+        io.set_project(studio.session.project());
         Self {
             studio: Arc::new(Mutex::new(studio)),
-            transport: Arc::new(Mutex::new(transport)),
+            transport,
             changes: broadcast::channel(64).0,
             live: broadcast::channel(256).0,
             ui_dir,
+            io: Arc::new(io),
         }
     }
 
     /// Call after anything that changed the project: every socket gets the new project.
     pub fn changed(&self) {
-        let rev = self.studio.lock().unwrap().session.revision();
+        let rev = {
+            let studio = self.studio.lock().unwrap();
+            self.io.set_project(studio.session.project());
+            studio.session.revision()
+        };
         let _ = self.changes.send(rev);
     }
 

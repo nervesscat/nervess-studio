@@ -1032,6 +1032,7 @@ dependencies = [
  "serde",
  "studio-core",
  "studio-device",
+ "studio-dsp",
  "studio-fx",
  "studio-host",
  "studio-synths",

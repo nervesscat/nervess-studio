@@ -1,18 +1,21 @@
 //! Rendering, so agents can check what they made without ears.
 
-use crate::{Ctx, Tool};
+use crate::notation::beats_per_bar;
+use crate::{args, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::Source;
+use studio_core::{Project, Source};
+use studio_engine::analysis::rms_envelope;
 
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "render_and_analyze",
-        description: "Render the project (or a range) offline and measure it: peak and RMS in dB, clipped samples, stereo correlation, and the RMS envelope per 100 ms. Optionally writes a WAV and returns its path.",
+        description: "Render the project (or a range) offline and measure it: peak and RMS in dB, clipped samples, stereo correlation, integrated loudness (LUFS), and the RMS envelope (per 100 ms by default; `envelope` \"1s\", \"bar\" or \"none\" for less). For per-track levels and frequency balance use analyze_mix. Optionally writes a WAV and returns its path.",
         input_schema: || json!({
             "type": "object",
             "properties": {
                 "from_beats": { "type": "number", "description": "Where to start, default 0" },
                 "seconds": { "type": "number", "description": "How long; default to the end plus a 2 s tail" },
+                "envelope": { "type": "string", "enum": ["100ms", "1s", "bar", "none"], "description": "RMS envelope resolution, default 100ms" },
                 "write_wav": { "type": "boolean" }
             }
         }),
@@ -20,18 +23,48 @@ pub fn tools() -> Vec<Tool> {
     }]
 }
 
+/// Sample rate of the analysis renders.
+pub const SAMPLE_RATE: u32 = 48_000;
+
+/// The `from_beats` and `seconds` arguments of the rendering tools.
+pub fn range(args: &Value) -> Result<(f64, Option<f64>), String> {
+    let from = args::f64_or(args, "from_beats", 0.0)?.max(0.0);
+    let seconds = args::opt_f64(args, "seconds")?.map(|s| s.clamp(0.1, 600.0));
+    Ok((from, seconds))
+}
+
+/// Frames in one bar of `p` at the analysis sample rate.
+pub fn bar_frames(p: &Project) -> usize {
+    (p.beats_to_seconds(beats_per_bar(p.time_signature)) * SAMPLE_RATE as f64).round() as usize
+}
+
 fn render_and_analyze(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
-    let from = args
-        .get("from_beats")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    let seconds = args
-        .get("seconds")
-        .and_then(Value::as_f64)
-        .map(|s| s.clamp(0.1, 600.0));
-    let audio = studio_engine::render(ctx.session.project(), 48_000, from, seconds);
-    let analysis = studio_engine::analysis::analyze(&audio);
+    let (from, seconds) = range(args)?;
+    let envelope = args::opt_str(args, "envelope")?.unwrap_or("100ms");
+    let window = match envelope {
+        "100ms" => None,
+        "1s" => Some(SAMPLE_RATE as usize),
+        "bar" => Some(bar_frames(ctx.session.project())),
+        "none" => Some(0),
+        e => {
+            return Err(format!(
+                "`envelope` is \"100ms\", \"1s\", \"bar\" or \"none\", got {e:?}"
+            ))
+        }
+    };
+    let audio = studio_engine::render(ctx.session.project(), SAMPLE_RATE, from, seconds);
+    let mut analysis = studio_engine::analysis::analyze(&audio);
+    match window {
+        Some(0) => analysis.rms_envelope_db.clear(),
+        Some(w) => analysis.rms_envelope_db = rms_envelope(&audio, w),
+        None => {}
+    }
     let mut out = serde_json::to_value(&analysis).map_err(|e| e.to_string())?;
+    if window == Some(0) {
+        out.as_object_mut().unwrap().remove("rms_envelope_db");
+    } else {
+        out["envelope"] = json!(envelope);
+    }
     if args
         .get("write_wav")
         .and_then(Value::as_bool)
@@ -51,4 +84,32 @@ fn render_and_analyze(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         json!({ "from_beats": from, "seconds": analysis.seconds }),
     );
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::Studio;
+    use serde_json::json;
+
+    #[test]
+    fn envelope_resolutions() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "basic", "notes": "C4 E4 G4 C5" }),
+        );
+        // 120 bpm, 4/4: a bar is 2 s.
+        let args = |e: &str| json!({ "seconds": 4.0, "envelope": e });
+        let v = s.ok("render_and_analyze", json!({ "seconds": 4.0 }));
+        assert_eq!(v["rms_envelope_db"].as_array().unwrap().len(), 40);
+        assert!(v["loudness_lufs"].as_f64().unwrap() > -60.0);
+        let v = s.ok("render_and_analyze", args("1s"));
+        assert_eq!(v["rms_envelope_db"].as_array().unwrap().len(), 4);
+        let v = s.ok("render_and_analyze", args("bar"));
+        assert_eq!(v["rms_envelope_db"].as_array().unwrap().len(), 2);
+        let v = s.ok("render_and_analyze", args("none"));
+        assert!(v.get("rms_envelope_db").is_none());
+        assert!(v["peak_db"].as_f64().unwrap() > -40.0);
+        assert!(s.call("render_and_analyze", args("2s")).is_err());
+    }
 }

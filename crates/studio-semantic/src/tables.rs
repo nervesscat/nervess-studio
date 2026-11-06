@@ -1059,6 +1059,49 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.sem",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("env_amt", 0.08, -1.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("env_amt", -0.08, -1.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("v2_level", 0.15, 0.0, 0.9),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("e2_attack", 0.4, 0.001, 10.0),
+                    mul("e1_decay", 0.75, 0.05, 10.0),
+                    add("env_amt", 0.15, -1.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("e2_decay", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[add("resonance", 0.15, 0.0, 0.8), add("fm", 0.1, 0.0, 0.5)],
+            ),
+            (
+                Softer,
+                &[
+                    mul("e2_attack", 3.0, 0.01, 1.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.shimmer",
         &[
             (Brighter, &[mul("damping", 1.4, 2000.0, 18_000.0)]),

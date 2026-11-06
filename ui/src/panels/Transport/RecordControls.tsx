@@ -107,6 +107,14 @@ export function RecordOptions() {
       >
         PUNCH
       </button>
+      <button
+        className={`tp-btn tp-small${s.loop_merge ? " on" : ""}`}
+        title={s.loop_merge ? "Cycle merge: MIDI loop passes add up into one (click to keep each pass as a take)" : "Cycle merge off: each MIDI loop pass is a take (click to add the passes up into one)"}
+        aria-pressed={!!s.loop_merge}
+        onClick={() => settings({ loop_merge: !s.loop_merge })}
+      >
+        MERGE
+      </button>
     </>
   );
 }

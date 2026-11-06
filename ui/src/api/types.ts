@@ -821,6 +821,8 @@ export interface RecordSettings {
   midi_offset_ms: number;
   /** Bars of the song played before the record point when recording from a stop (0 = off). */
   pre_roll_bars: number;
+  /** Cycle merge: MIDI loop passes add up into one instead of becoming takes. */
+  loop_merge: boolean;
 }
 
 /** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */

@@ -55,6 +55,7 @@ pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
 pub mod vocoder;
+pub mod wah;
 pub mod widener;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
@@ -72,6 +73,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     }),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
+    (&wah::INFO, |sr| Box::new(wah::Wah::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
     (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),
     (&rotary::INFO, |sr| Box::new(rotary::Rotary::new(sr))),

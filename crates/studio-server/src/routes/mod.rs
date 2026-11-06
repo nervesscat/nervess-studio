@@ -1,8 +1,8 @@
 //! HTTP routes, one module per area. Each module exposes `router()`; add one line in [`app`].
 
 pub mod bounce;
-pub mod demos;
 pub mod controllers;
+pub mod demos;
 pub mod errors;
 pub mod files;
 pub mod inbox;

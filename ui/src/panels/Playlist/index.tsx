@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Clip, Command, Id } from "../../api/types";
 import { onFrame } from "../../components";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
-import { beatsPerBar, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
+import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
 import { drawLanes, drawRuler, LOOP_STRIP, type ClipDraw } from "./draw";
@@ -21,6 +21,7 @@ import {
   type Rect,
   type View,
 } from "./geometry";
+import { canSplit, splitPlan } from "./edit";
 import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
 
@@ -48,6 +49,19 @@ type Preview =
   | { kind: "drop"; row: number }
   | null;
 
+const VIEW_KEY = "nervess.playlist.view.v1";
+function loadView(): View {
+  const v: View = { pxPerBeat: 22, scrollX: 0, scrollY: 0, trackH: 54 };
+  try {
+    const saved = JSON.parse(globalThis.localStorage?.getItem(VIEW_KEY) ?? "null");
+    if (typeof saved?.pxPerBeat === "number") v.pxPerBeat = saved.pxPerBeat;
+    if (typeof saved?.trackH === "number") v.trackH = saved.trackH;
+  } catch {
+    /* no storage */
+  }
+  return v;
+}
+
 const firstIds = (created: number[][]) => created.map((o) => o[0]).filter((id): id is number => id !== undefined);
 
 /** The arrangement: track list, ruler with loop region, clips on a canvas, playhead. */
@@ -60,7 +74,7 @@ export function Playlist() {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
 
-  const [view, setView] = useState<View>({ pxPerBeat: 22, scrollX: 0, scrollY: 0, trackH: 54 });
+  const [view, setView] = useState<View>(loadView);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [preview, setPreviewState] = useState<Preview>(null);
   const [follow, setFollow] = useState(true);
@@ -80,6 +94,18 @@ export function Playlist() {
   };
   const viewRef = useRef(view);
   viewRef.current = view;
+
+  // Zoom and lane height persist per browser.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        globalThis.localStorage?.setItem(VIEW_KEY, JSON.stringify({ pxPerBeat: view.pxPerBeat, trackH: view.trackH }));
+      } catch {
+        /* ignore */
+      }
+    }, 400);
+    return () => clearTimeout(t);
+  }, [view.pxPerBeat, view.trackH]);
 
   const tracks = project?.tracks ?? [];
   const clips = project?.clips ?? [];
@@ -533,6 +559,42 @@ export function Playlist() {
     if (!sel.length || (dir < 0 && Math.min(...sel.map((c) => c.start)) - step < -1e-9)) return;
     void run(...sel.map((c): Command => ({ type: "move_clip", clip: c.id, start: c.start + dir * step, track: null })));
   };
+  const split = async () => {
+    const at = snapTo(currentBeat(), snapStep(snap, sig), "round");
+    const sel = selectedList().filter((c) => canSplit(c, at));
+    if (!sel.length) {
+      useStudio.getState().setError("Put the playhead inside a selected clip to split it");
+      return;
+    }
+    const plans = sel.map((c) => splitPlan(c, at));
+    const ids = firstIds(await run(...plans.map((p) => p.first)));
+    if (ids.length !== plans.length) return;
+    await run(...plans.flatMap((p, i) => p.second(ids[i])));
+    select({ selectedClips: ids, selectedClip: ids[0] });
+  };
+  const renameClip = () => {
+    const c = clips.find((x) => x.id === useStudio.getState().selectedClip);
+    if (!c) return;
+    const name = prompt("Clip name", c.name)?.trim();
+    if (name && name !== c.name) void run({ type: "rename_clip", clip: c.id, name });
+  };
+  const stepTrack = (dir: 1 | -1) => {
+    if (!tracks.length) return;
+    const i = tracks.findIndex((t) => t.id === selectedTrack);
+    const next = tracks[Math.max(0, Math.min(tracks.length - 1, i < 0 ? 0 : i + dir))];
+    select({ selectedTrack: next.id });
+    const top = rowOf(next.id) * view.trackH;
+    if (top < view.scrollY || top + view.trackH > view.scrollY + size.h) {
+      setView((v) => clampView({ ...v, scrollY: top - size.h / 2 }));
+    }
+  };
+  const toggleTrack = (field: "mute" | "solo") => {
+    const t = tracks.find((x) => x.id === selectedTrack);
+    if (!t) return;
+    if (field === "mute") void run({ type: "set_track_mute", track: t.id, mute: !t.mute });
+    else void run({ type: "set_track_solo", track: t.id, solo: !t.solo });
+  };
+
   const zoomBy = (f: number) => setView((v) => clampView(zoomAt(v, f, size.w / 2)));
   const zoomFit = () => {
     const end = Math.max(bar * 4, songEnd(clips, loop));
@@ -565,6 +627,24 @@ export function Playlist() {
     { keys: "-", label: "Zoom out", group: "Playlist", repeat: true, run: () => zoomBy(0.8) },
     { keys: "Ctrl+0", label: "Zoom to fit", group: "Playlist", run: zoomFit },
     { keys: "F", label: "Follow playhead on / off", group: "Playlist", run: () => setFollow((f) => !f) },
+    {
+      keys: "Ctrl+L",
+      label: "Loop the selected clips (else loop on / off)",
+      group: "Playlist",
+      run: () => {
+        const sel = selectedList();
+        if (!sel.length) return void useStudio.getState().toggleLoop();
+        const region: [number, number] = [Math.min(...sel.map((c) => c.start)), Math.max(...sel.map((c) => c.start + c.length))];
+        void run({ type: "set_loop_region", region });
+        useStudio.getState().note("loop", { enabled: true, region });
+      },
+    },
+    { keys: "Ctrl+E", label: "Split selected clips at the playhead", group: "Playlist", run: () => void split() },
+    { keys: "F2", label: "Rename clip", group: "Playlist", run: renameClip },
+    { keys: "ArrowUp", label: "Previous track", group: "Playlist", repeat: true, run: () => stepTrack(-1) },
+    { keys: "ArrowDown", label: "Next track", group: "Playlist", repeat: true, run: () => stepTrack(1) },
+    { keys: "M", label: "Mute selected track", group: "Playlist", run: () => toggleTrack("mute") },
+    { keys: "S", label: "Solo selected track", group: "Playlist", run: () => toggleTrack("solo") },
   ]);
 
   const addTrack = async (kind: "instrument" | "audio") => {
@@ -638,6 +718,16 @@ export function Playlist() {
         <button className={follow ? "on" : ""} title="Follow the playhead (F)" onClick={() => setFollow(!follow)}>
           Follow
         </button>
+        <button
+          title="Split the selected clips at the playhead (Ctrl+E)"
+          disabled={selectedClips.length === 0}
+          onClick={() => void split()}
+        >
+          Split
+        </button>
+        <span className="pl-pos mono" title="Position under the pointer">
+          {hoverBeat !== null ? formatPosition(hoverBeat, sig) : ""}
+        </span>
         <span className="tabbar-fill" />
         <span className="pl-hint">
           {selectedClips.length > 0 ? `${selectedClips.length} selected · ` : ""}

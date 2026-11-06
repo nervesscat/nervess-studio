@@ -77,7 +77,15 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
         </div>
         {!compact && (
           <div className="pl-track-line">
-            <span className="pl-track-dev" title={track.instrument?.kind ?? ""}>
+            <span
+              className={`pl-track-dev${track.instrument ? " has-device" : ""}`}
+              title={track.instrument ? `${track.instrument.kind}: click to open in the device rack` : ""}
+              onClick={() => {
+                if (!track.instrument) return;
+                select({ selectedTrack: track.id, selectedDevice: track.instrument.id });
+                useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
+              }}
+            >
               {track.kind === "audio" ? "Audio" : track.instrument ? track.instrument.name : "No instrument"}
             </span>
           </div>

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Make an audio clip follow the project's tempo, and/or set its pitch, in one undoable step. `warp` true/false turns tempo-following on or off. `original_bpm` is the tempo the sample was played at; `detect: true` estimates it from the audio instead (between `min_bpm` and `max_bpm`, default 70..180). `mode`: "tonal" (phase vocoder: pads, vocals, mixes), "beats" (keeps drum attacks tight) or "repitch" (varispeed: pitch follows speed). `transpose` in semitones (-48..48), `cents` (-100..100) and `preserve_formants` change pitch without changing speed. Fields left out stay. Answers the clip's warp as get_warp does. Example: {"clip": "Break", "warp": true, "detect": true, "mode": "beats"}.
+Make an audio clip follow the project's tempo, and/or set its pitch, in one undoable step. `warp` true/false turns tempo-following on or off. `original_bpm` is the tempo the sample was played at; `detect: true` estimates it from the audio instead (between `min_bpm` and `max_bpm`, default 70..180). `mode`: "tonal" (phase vocoder: pads, vocals, mixes), "beats" (keeps drum attacks tight) or "repitch" (varispeed: pitch follows speed). `transpose` in semitones (-48..48), `cents` (-100..100) and `preserve_formants` change pitch without changing speed. `fit: true` resizes the clip so it ends where its sample does, at the warped speed (a 2-bar loop then spans 2 bars). `song_tempo: true` sets the project's tempo to the clip's original tempo instead of stretching the clip to the project's. Fields left out stay. Answers the clip's warp as get_warp does. Example: {"clip": "Break", "warp": true, "detect": true, "mode": "beats"}.
 
 ## Arguments
 
@@ -13,11 +13,13 @@ Make an audio clip follow the project's tempo, and/or set its pitch, in one undo
 | `cents` | number |  | -100..100 |
 | `clip` | integer or string | yes | Audio clip id or name |
 | `detect` | boolean |  | Estimate original_bpm from the audio |
+| `fit` | boolean |  | Resize the clip to end where its sample ends (after the warp) |
 | `max_bpm` | number |  |  |
 | `min_bpm` | number |  |  |
 | `mode` | string: "tonal", "beats", "repitch" |  |  |
 | `original_bpm` | number |  | The sample's own tempo, 20..999 |
 | `preserve_formants` | boolean |  |  |
+| `song_tempo` | boolean |  | Set the project's tempo to the clip's original tempo |
 | `transpose` | number |  | Semitones, -48..48 |
 | `warp` | boolean |  | Follow the project's tempo |
 
@@ -41,6 +43,10 @@ Make an audio clip follow the project's tempo, and/or set its pitch, in one undo
       "description": "Estimate original_bpm from the audio",
       "type": "boolean"
     },
+    "fit": {
+      "description": "Resize the clip to end where its sample ends (after the warp)",
+      "type": "boolean"
+    },
     "max_bpm": {
       "type": "number"
     },
@@ -60,6 +66,10 @@ Make an audio clip follow the project's tempo, and/or set its pitch, in one undo
       "type": "number"
     },
     "preserve_formants": {
+      "type": "boolean"
+    },
+    "song_tempo": {
+      "description": "Set the project's tempo to the clip's original tempo",
       "type": "boolean"
     },
     "transpose": {

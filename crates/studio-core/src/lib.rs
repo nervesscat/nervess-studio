@@ -14,12 +14,14 @@ pub mod live;
 pub mod model;
 pub mod range;
 pub mod session;
+pub mod warp;
 
 pub use audio_clip::{AudioClipProps, AudioClipPropsChange, FadeCurve, GainPoint, NormalizeMode};
 pub use command::{apply, Command, CommandError, NoteSpec, NoteTransform, Outcome};
 pub use history::{History, Step};
 pub use model::*;
 pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};
+pub use warp::{Warp, WarpMap, WarpMarker, WarpMode};
 
 #[cfg(test)]
 mod meter_tests;

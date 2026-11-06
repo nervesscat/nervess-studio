@@ -185,6 +185,7 @@ impl AudioClipPlan {
             fade_in_beats,
             fade_out_beats,
             props,
+            ..
         } = &clip.content
         else {
             return None;

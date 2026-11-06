@@ -1,4 +1,5 @@
-//! Audio samples: `POST /api/import/audio`, the WAV file as the raw body
+//! Audio samples: `GET /api/samples` lists the stored ones (`[{name, path, seconds, sample_rate,
+//! channels, bits_per_sample}]`, by name) for the browser. `POST /api/import/audio`, the WAV file as the raw body
 //! (`?name=&track=&start=&add_track=`), or JSON `{path, track?, start?, add_track?}`.
 //! The file is stored in `<data>/samples` → `{path, seconds, sample_rate, channels,
 //! bits_per_sample}`. With `track` (an audio track) or `add_track: true` it is also placed as an
@@ -11,7 +12,7 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
@@ -23,6 +24,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/import/audio", post(post_import))
         .layer(DefaultBodyLimit::max(samples::MAX_BYTES))
+        .route("/api/samples", get(get_samples))
 }
 
 #[derive(Deserialize, Default)]
@@ -33,6 +35,14 @@ struct Placement {
     track: Option<Id>,
     start: Beats,
     add_track: bool,
+}
+
+async fn get_samples(State(st): State<AppState>) -> Response {
+    let data_dir = st.studio.lock().unwrap().data_dir.clone();
+    match tokio::task::spawn_blocking(move || samples::list(&data_dir)).await {
+        Ok(list) => Json(json!(list)).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 async fn post_import(

@@ -4,6 +4,7 @@ import { onFrame } from "../../components";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { importFiles, isFileDrag } from "../../lib/files";
 import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks";
+import { isSampleDrag, placeSample, readSamplePayload } from "../Browser/samples";
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -625,7 +626,7 @@ export function Playlist() {
   };
   const onDragOver = (e: React.DragEvent) => {
     // Files from the desktop (MIDI, WAV) or a device from the browser.
-    if (!isFileDrag(e.dataTransfer) && !isDeviceDrag(e.dataTransfer)) return;
+    if (!isFileDrag(e.dataTransfer) && !isDeviceDrag(e.dataTransfer) && !isSampleDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     const row = dropRowAt(e.clientY);
@@ -647,6 +648,16 @@ export function Playlist() {
         audioAt: step > 0 ? snapTo(beat, step, "floor") : beat,
         track: tracks[dropRowAt(e.clientY)] ?? null,
       });
+      return;
+    }
+    const sample = readSamplePayload(e.dataTransfer);
+    if (sample) {
+      e.preventDefault();
+      setPreview(null);
+      const left = wrapRef.current?.getBoundingClientRect().left ?? 0;
+      const beat = Math.max(0, xToBeat(e.clientX - left, view));
+      const step = stepFor(e.altKey);
+      void placeSample(sample, step > 0 ? snapTo(beat, step, "floor") : beat, tracks[dropRowAt(e.clientY)] ?? null);
       return;
     }
     const payload = readDevicePayload(e.dataTransfer);

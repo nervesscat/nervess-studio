@@ -236,6 +236,7 @@ mod tests {
         synth.render(&mut l, &mut r);
         assert!(l.iter().all(|s| (*s - 0.125).abs() < 1e-6), "{}", l[0]);
 
+        assert_eq!(synth.latency(), 0, "the fake synth reports none");
         synth.all_notes_off();
         let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
         synth.render(&mut l, &mut r);

@@ -7,6 +7,7 @@ pub mod describe;
 pub mod devices;
 pub mod files;
 pub mod hints;
+pub mod live;
 pub mod log;
 pub mod mixer;
 pub mod music;
@@ -37,6 +38,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(transport::tools());
+    v.extend(live::tools());
     v.extend(analysis::tools());
     v.extend(hints::tools());
     v.extend(log::tools());

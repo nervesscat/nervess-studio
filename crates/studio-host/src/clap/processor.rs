@@ -500,6 +500,9 @@ impl Processor {
 pub(crate) struct ClapInstrument(pub Processor);
 
 impl Instrument for ClapInstrument {
+    fn latency(&self) -> usize {
+        self.0.shared.latency.load(Ordering::Relaxed)
+    }
     fn info(&self) -> &'static DeviceInfo {
         self.0.info
     }

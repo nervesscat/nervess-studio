@@ -117,6 +117,9 @@ pub struct Take {
     pub id: Id,
     pub name: String,
     pub content: ClipContent,
+    /// For a comp (see `comp.rs`): which take plays where. Empty for a recorded take.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comp: Vec<crate::comp::CompSegment>,
 }
 
 /// How a recording treats what is already there.
@@ -205,6 +208,7 @@ pub(crate) fn record_midi(
                 content: ClipContent::Midi { notes: Vec::new() },
                 takes: Vec::new(),
                 active_take: None,
+                link: None,
             });
             created.push(id);
             id
@@ -247,6 +251,7 @@ pub(crate) fn record_midi(
             id,
             name: format!("Take {}", first_number + i),
             content: ClipContent::Midi { notes },
+            comp: Vec::new(),
         });
     }
     let clip = p.clip_mut(clip_id).unwrap();
@@ -308,6 +313,7 @@ pub(crate) fn record_audio(
         gain_db: 0.0,
         fade_in_beats: 0.0,
         fade_out_beats: 0.0,
+        props: Default::default(),
     };
     let mut clip_takes = Vec::new();
     if offsets.len() > 1 {
@@ -318,6 +324,7 @@ pub(crate) fn record_audio(
                 id: tid,
                 name: format!("Take {}", i + 1),
                 content: content(*o),
+                comp: Vec::new(),
             });
         }
     }
@@ -330,6 +337,7 @@ pub(crate) fn record_audio(
         content: content(*offsets.last().unwrap()),
         active_take: clip_takes.last().map(|t| t.id),
         takes: clip_takes,
+        link: None,
     });
     Ok(())
 }
@@ -382,8 +390,11 @@ pub(crate) fn add_mapping(
     if channel.is_some_and(|c| c > 15) {
         return Err(CommandError::Invalid("MIDI channel must be 0..15".into()));
     }
-    if cc > 127 {
-        return Err(CommandError::Invalid("CC must be 0..127".into()));
+    // 120..127 are channel mode messages (All Notes Off and the like), not controls.
+    if cc > 119 {
+        return Err(CommandError::Invalid(
+            "CC must be 0..119 (120..127 are channel mode messages)".into(),
+        ));
     }
     if !(0.0..=1.0).contains(&min) || !(0.0..=1.0).contains(&max) {
         return Err(CommandError::Invalid("mapping range must be 0..1".into()));
@@ -533,6 +544,47 @@ mod tests {
                 assert!(ids.insert(t.id), "take id {} used twice", t.id);
             }
         }
+    }
+
+    #[test]
+    fn a_split_or_a_join_commits_the_playing_take() {
+        let mut s = session();
+        let me = Actor::human();
+        let t = add_synth_track(&mut s);
+        let rec = Command::RecordMidi {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            mode: RecordMode::Overdub,
+            takes: vec![vec![note(60, 0.0)], vec![note(62, 0.0), note(64, 3.0)]],
+        };
+        s.execute(&me, Source::Ui, rec).unwrap();
+        let clip = s.project().clips[0].id;
+        s.execute(&me, Source::Ui, Command::SplitClip { clip, at: 2.0 })
+            .unwrap();
+        let p = s.project();
+        assert_eq!(p.clips.len(), 2);
+        for c in &p.clips {
+            assert!(c.takes.is_empty() && c.active_take.is_none());
+        }
+        // The parts play the take that was playing.
+        assert_eq!(clip_notes(&s, clip), vec![(62, 0.0)]);
+        // Joined again: one clip with the notes and no takes. Undo brings them back.
+        let right = s.project().clips[1].id;
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::JoinClips {
+                clips: vec![clip, right],
+            },
+        )
+        .unwrap();
+        let c = s.project().clip(clip).unwrap();
+        assert!(c.takes.is_empty());
+        assert_eq!(clip_notes(&s, clip).len(), 2);
+        assert!(s.undo(&me, Source::Ui));
+        assert!(s.undo(&me, Source::Ui));
+        assert_eq!(s.project().clip(clip).unwrap().takes.len(), 2);
     }
 
     #[test]
@@ -740,6 +792,15 @@ mod tests {
         s.execute(&me, Source::Ui, map(7, MappingTarget::MasterVolume))
             .unwrap();
         assert_eq!(s.project().midi_mappings.len(), 3);
+        // Channel mode messages and out-of-range CCs are not controls.
+        for cc in [120, 123, 127, 200] {
+            assert!(s
+                .execute(&me, Source::Ui, map(cc, MappingTarget::MasterVolume))
+                .is_err());
+        }
+        s.execute(&me, Source::Ui, map(119, MappingTarget::Tempo))
+            .unwrap();
+        assert!(s.undo(&me, Source::Ui));
         assert!(s
             .execute(
                 &me,

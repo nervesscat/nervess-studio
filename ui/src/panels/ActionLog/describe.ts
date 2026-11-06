@@ -4,6 +4,7 @@
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
+import { sameStep } from "../../overlays/UndoHistory/history";
 
 export interface Context {
   project: Project | null;
@@ -130,6 +131,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Tempo → ${trimNum(num(f.bpm) ?? 0)} BPM`;
     case "set_time_signature":
       return `Time signature → ${f.numerator}/${f.denominator}`;
+    case "add_meter_change":
+      return `Time signature → ${f.numerator}/${f.denominator} at ${where(num(f.beat) ?? 0, ctx)}`;
+    case "remove_meter_change":
+      return `Removed the meter change at ${where(num(f.beat) ?? 0, ctx)}`;
     case "set_loop_region": {
       const r = f.region as [number, number] | null;
       return r ? `Loop ${where(r[0], ctx)} → ${where(r[1], ctx)}` : "Loop off";
@@ -223,6 +228,8 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Picked a take of ${clip()}`;
     case "remove_take":
       return `Removed a take of ${clip()}`;
+    case "comp_takes":
+      return `Comped ${clip()} from ${plural(((f.segments ?? []) as unknown[]).length, "part")}`;
     case "add_midi_mapping":
       return `Mapped CC ${num(f.cc) ?? "?"} to ${mappingTarget(f.target, ctx)}`;
     case "remove_midi_mapping":
@@ -235,6 +242,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Split ${clip()} at ${where(num(f.at) ?? 0, ctx)}`;
     case "join_clips":
       return `Joined ${plural(((f.clips ?? []) as unknown[]).length, "clip")}`;
+    case "link_clips":
+      return `Linked ${plural(((f.clips ?? []) as unknown[]).length, "clip")}`;
+    case "make_clip_unique":
+      return `Made ${clip()} unique`;
     case "transform_notes": {
       const t = (f.transform ?? {}) as Record<string, unknown>;
       const n = ((f.notes ?? []) as unknown[]).length;
@@ -324,6 +335,12 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       // The detail also carries a project snapshot; only the count is worth a line.
       const n = num(d.entries);
       return n !== undefined ? `Forgot ${plural(n, "action")}` : "Forgot some actions";
+    }
+    case "agent_accepted":
+    case "agent_rejected": {
+      const n = num(d.edits);
+      const whose = str(d.agent) ? `${str(d.agent)}'s` : "an agent's";
+      return `${what === "agent_accepted" ? "Accepted" : "Rejected"} ${whose} ${n !== undefined ? plural(n, "edit") : "edits"}`;
     }
     case "session_start":
       return "Session started";
@@ -476,7 +493,7 @@ export function stats(entries: readonly ActionEntry[]): Stats {
   for (const e of entries) {
     if (e.action === "command") {
       out.edits[e.actor.name] = (out.edits[e.actor.name] ?? 0) + 1;
-      const continues = last && last.actor.name === e.actor.name && last.actor.kind === e.actor.kind && last.source === e.source && last.at_ms === e.at_ms;
+      const continues = last !== null && sameStep(last, e);
       if (!continues) {
         undo.push(e);
         redo.length = 0;

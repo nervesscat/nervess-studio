@@ -1,0 +1,30 @@
+import { addTrackFromUi, expect, expectProject, project, test } from "./fixtures";
+
+// Keyboard only: there was no way to make a clip without the mouse (double-click a lane), and the
+// palette's best match for "new clip" added an instrument track instead.
+test("N makes a one-bar clip at the playhead on the selected track; undo takes it back", async ({ studio: page, request }) => {
+  await addTrackFromUi(page, request);
+  const second = await addTrackFromUi(page, request);
+  await page.locator(`[data-testid="track-header"][data-track-id="${second.id}"]`).click({ position: { x: 30, y: 10 } });
+
+  // The playhead to bar 3 (beat 8) from the ruler.
+  const lanes = page.getByTestId("playlist-lanes");
+  const box = (await lanes.boundingBox())!;
+  const px = Number(await lanes.getAttribute("data-px-per-beat"));
+  await page.mouse.click(box.x + 9 * px, box.y - 20);
+  await expect.poll(async () => (await (await request.get("/api/transport")).json()).position_beats).toBe(9);
+
+  await page.keyboard.press("N");
+  const p = await expectProject(request, (p) => p.clips.length === 1, "a clip is made");
+  expect(p.clips[0]).toMatchObject({ track: second.id, start: 8, length: 4 });
+  await page.keyboard.press("Control+Z");
+  await expectProject(request, (p) => p.clips.length === 0, "undo removes it");
+
+  // The palette finds it by name.
+  await page.keyboard.press("Control+K");
+  await page.keyboard.type("new clip");
+  await expect(page.locator(".palette-item.is-cursor")).toContainText("New clip at the playhead");
+  await page.keyboard.press("Enter");
+  await expectProject(request, (p) => p.clips.length === 1 && p.tracks.length === 2, "the palette makes the clip, not a track");
+  expect((await project(request)).clips[0].track).toBe(second.id);
+});

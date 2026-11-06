@@ -69,6 +69,7 @@ export const FACE_HINTS: Record<string, FaceHint> = {
   "synth.chip": { face: "panel", theme: "chip" },
   "synth.gameboy": { face: "panel", theme: "chip" },
   "synth.sid": { face: "panel", theme: "chip" },
+  "synth.amiga": { face: "panel", theme: "chip" },
   "synth.drums": {
     face: "drums",
     pads: {

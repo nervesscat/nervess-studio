@@ -98,6 +98,12 @@ To check a bundle comes up without a display, `scripts/smoke-desktop.sh <the .Ap
 checks that the studio serves the bundled UI and answers `/api/project`, and leaves the log and
 a screenshot behind; `desktop.yml` runs it on both Linux bundles.
 
+`scripts/check-desktop-linux.sh <app>` checks the desktop integration headless (a virtual X
+server and a private D-Bus session): media keys through MPRIS with `playerctl`, a second
+launch handing its project to the running window, `--new`, and Ctrl+Q asking about unsaved
+changes. Run it on a debug build after changing `src-tauri/`; it needs `xdotool` and
+`playerctl` besides `xvfb`.
+
 `scripts/smoke-wayland.sh <app> [scale]` does the same under Wayland: it starts a headless
 Weston with a HiDPI output (scale 2 unless given), runs the app there as a native Wayland client
 (no `DISPLAY`, so no XWayland fallback) and checks the studio answers and the screenshot is drawn

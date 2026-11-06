@@ -1,0 +1,45 @@
+/* Preset browser: a filter bar, a dense list, an audition strip and the actions for the selection. */
+.ps { background: var(--panel); }
+.ps-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px; border-bottom: 1px solid var(--line); background: var(--panel-2); flex-wrap: wrap; }
+.ps-search { flex: 1; min-width: 120px; }
+.ps-bar select { max-width: 150px; }
+.ps-fav-toggle { padding: 0 6px; color: var(--muted); }
+.ps-fav-toggle[aria-pressed="true"] { color: var(--accent); }
+.ps-count { color: var(--dim); font: var(--fs-tiny) var(--mono); padding: 0 4px; }
+.ps-offline { flex: none; padding: 3px 8px; font-size: var(--fs-tiny); color: var(--warn); border-bottom: 1px solid var(--line); }
+.ps-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0; }
+.ps-row { display: flex; align-items: center; gap: 6px; height: 20px; padding: 0 6px 0 2px; white-space: nowrap; cursor: default; color: var(--muted); font-size: var(--fs-small); }
+.ps-row.applies { color: var(--text); }
+.ps-row:hover { background: var(--hover); }
+.ps-row.is-cursor { background: var(--sel); color: var(--text-bright); }
+.ps-star { flex: none; height: 18px; width: 18px; padding: 0; border: 0; background: transparent; color: var(--dim); font-size: 12px; }
+.ps-star:hover { background: transparent; color: var(--text-bright); }
+.ps-star.is-on { color: var(--accent); }
+.ps-name { flex: 0 1 auto; min-width: 80px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.ps-badge { flex: none; font: 700 9px/13px var(--mono); padding: 0 3px; border-radius: 2px; background: var(--accent-2); color: #111; text-transform: uppercase; }
+.ps-device { flex: none; color: var(--accent); font-size: var(--fs-tiny); }
+.ps-cat { flex: none; color: var(--muted); font-size: var(--fs-tiny); }
+.ps-desc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: var(--fs-tiny); }
+.ps-tags { flex: 1; min-width: 0; display: flex; gap: 3px; overflow: hidden; }
+.ps-tag { flex: none; font-size: var(--fs-tiny); color: var(--dim); border: 1px solid var(--line); border-radius: 2px; padding: 0 3px; line-height: 13px; }
+.ps-tools { flex: none; display: none; }
+.ps-row:hover .ps-tools, .ps-row.is-cursor .ps-tools { display: inline-flex; }
+.ps-tools .icon-btn { height: 18px; padding: 0 4px; }
+.ps-group-head { position: sticky; top: 0; background: var(--panel); height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 6px; font-weight: 700; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.ps-audition { flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 6px; border-top: 1px solid var(--line); background: var(--panel-3); font-size: var(--fs-small); }
+.ps-levels { color: var(--muted); font-size: var(--fs-tiny); }
+.ps-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px; border-top: 1px solid var(--line); background: var(--panel-2); }
+.ps-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); }
+.ps-dim { color: var(--dim); }
+.ps-spacer { flex: 1; }
+/* Dialogs */
+.ps-dialog { background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; width: min(420px, 92vw); display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.ps-dialog-head { padding: 8px 12px; font-weight: 600; color: var(--text-bright); border-bottom: 1px solid var(--line); background: var(--panel-2); border-radius: 6px 6px 0 0; }
+.ps-dialog-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.ps-field { display: grid; grid-template-columns: 80px 1fr; align-items: center; gap: 8px; }
+.ps-field > span { color: var(--muted); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; }
+.ps-field textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 6px; resize: vertical; }
+.ps-check { display: flex; align-items: center; gap: 6px; font-size: var(--fs-small); color: var(--muted); }
+.ps-check input { height: auto; margin: 0; }
+.ps-error { color: var(--danger); font-size: var(--fs-small); user-select: text; }
+.ps-dialog-foot { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); }

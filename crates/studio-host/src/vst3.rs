@@ -9,6 +9,8 @@ mod host;
 mod library;
 mod plugin;
 mod processor;
+#[cfg(feature = "editor")]
+mod view;
 
 #[cfg(test)]
 mod fake;
@@ -344,6 +346,13 @@ mod tests {
             .filter(|s| s.0 == tag)
             .collect();
         assert_eq!(states.len(), 1);
+        #[cfg(feature = "editor")]
+        {
+            // The fake makes no view: no editor, and opening one fails cleanly.
+            assert!(!live::has_editor(tag));
+            assert!(live::open_editor(tag).is_err());
+            assert!(!live::editor_open(tag));
+        }
         drop(gain);
         assert!(live::running().iter().all(|r| r.tag != tag));
     }

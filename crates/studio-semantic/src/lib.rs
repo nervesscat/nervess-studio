@@ -10,6 +10,7 @@
 //! `amount` scales a move: 1 is one clear, tasteful step; 0.5 half of it; 2 two steps; a
 //! negative amount goes the other way ("brighter" by -1 is a step darker).
 
+mod computed;
 pub mod generic;
 pub mod tables;
 
@@ -99,6 +100,65 @@ impl Adjective {
             Adjective::Softer => Some(Adjective::Punchier),
             _ => None,
         }
+    }
+
+    /// Reads a phrase of one or more adjectives with optional degree words, each with its
+    /// amount: "a bit brighter and much wider" is `[(Brighter, 0.5), (Wider, 2.0)]`; "less
+    /// wide" is `[(Wider, -1.0)]`. Parts are separated by commas, "and", "&" or "+".
+    pub fn parse_phrase(s: &str) -> Option<Vec<(Adjective, f32)>> {
+        let lower = s
+            .to_ascii_lowercase()
+            .replace([',', '&', '+', ';'], " and ");
+        let mut out = Vec::new();
+        for part in lower.split(" and ") {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            if let Some(a) = Adjective::parse(part) {
+                out.push((a, 1.0));
+                continue;
+            }
+            let mut amount = 1.0;
+            let mut rest = part;
+            loop {
+                let before = rest;
+                for (w, k) in [
+                    ("make it ", 1.0),
+                    ("a tiny bit ", 0.25),
+                    ("a touch ", 0.5),
+                    ("a little ", 0.5),
+                    ("a bit ", 0.5),
+                    ("slightly ", 0.5),
+                    ("somewhat ", 0.5),
+                    ("much ", 2.0),
+                    ("way ", 2.0),
+                    ("a lot ", 2.0),
+                    ("very ", 2.0),
+                    ("lots ", 2.0),
+                    ("less ", -1.0),
+                ] {
+                    if let Some(r) = rest.strip_prefix(w) {
+                        amount *= k;
+                        rest = r.trim_start();
+                    }
+                }
+                if let Some(r) = rest.strip_suffix(" please") {
+                    rest = r;
+                }
+                for w in [" a lot", " a little", " a bit"] {
+                    if let Some(r) = rest.strip_suffix(w) {
+                        amount *= if w == " a lot" { 2.0 } else { 0.5 };
+                        rest = r;
+                    }
+                }
+                if rest == before {
+                    break;
+                }
+            }
+            out.push((Adjective::parse(rest)?, amount));
+        }
+        (!out.is_empty()).then_some(out)
     }
 
     /// Reads an adjective from what a person or agent might type: "brighter", "bright",
@@ -236,7 +296,11 @@ impl Move {
             Step::Steps(d) => (v + d * amount).round(),
             Step::Mul(f) => {
                 let k = f.powf(amount);
-                let base = if k > 1.0 && lo > 0.0 { v.max(lo) } else { v };
+                let base = if k > 1.0 && lo > 0.0 && v >= 0.0 {
+                    v.max(lo)
+                } else {
+                    v
+                };
                 base * k
             }
             Step::Set(t) => {
@@ -298,9 +362,18 @@ pub struct Plan {
     pub source: Source,
     /// Only the parameters whose value actually changes.
     pub changes: Vec<Change>,
+    /// Another step the same way would change nothing: every move is at the end of its range.
+    pub exhausted: bool,
 }
 
 impl Plan {
+    /// Writes the new values into a sparse parameter map.
+    pub fn apply_to(&self, params: &mut BTreeMap<String, f32>) {
+        for c in &self.changes {
+            params.insert(c.param.to_string(), c.to);
+        }
+    }
+
     /// The edit, as one `SetParams` (or `None` when nothing changes).
     pub fn command(&self, device: Id) -> Option<Command> {
         if self.changes.is_empty() {
@@ -342,6 +415,52 @@ pub fn moves(
 /// What `adjective` at `amount` would change on a device of kind `info` whose current
 /// parameter values are `params` (the project's sparse map: missing means default).
 pub fn plan(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+    adjective: Adjective,
+    amount: f32,
+) -> Plan {
+    let mut p = plan_once(info, params, adjective, amount);
+    if !p.changes.is_empty() {
+        let mut after = params.clone();
+        p.apply_to(&mut after);
+        p.exhausted = plan_once(info, &after, adjective, amount)
+            .changes
+            .is_empty();
+    }
+    p
+}
+
+/// Several adjectives in a row ("brighter and wider"), each from where the one before left
+/// the device: the plans in order, and every parameter that moved from its first to its last
+/// value (one `SetParams` worth).
+pub fn plan_many(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+    steps: &[(Adjective, f32)],
+) -> (Vec<Plan>, Vec<Change>) {
+    let mut cur = params.clone();
+    let mut plans = Vec::new();
+    let mut merged: BTreeMap<&'static str, Change> = BTreeMap::new();
+    for &(adjective, amount) in steps {
+        let p = plan(info, &cur, adjective, amount);
+        for c in &p.changes {
+            merged
+                .entry(c.param)
+                .and_modify(|m| m.to = c.to)
+                .or_insert_with(|| c.clone());
+        }
+        p.apply_to(&mut cur);
+        plans.push(p);
+    }
+    let changes = merged
+        .into_values()
+        .filter(|c| (c.to - c.from).abs() > 1e-6)
+        .collect();
+    (plans, changes)
+}
+
+fn plan_once(
     info: &'static DeviceInfo,
     params: &BTreeMap<String, f32>,
     adjective: Adjective,
@@ -389,7 +508,27 @@ pub fn plan(
         amount,
         source,
         changes,
+        exhausted: false,
     }
+}
+
+/// How many more whole steps of `adjective` would still change something, from `params`, up
+/// to `max`: 0 means it is at the end of its range (or the device has nothing for it).
+pub fn steps_left(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+    adjective: Adjective,
+    max: u32,
+) -> u32 {
+    let mut cur = params.clone();
+    for n in 0..max {
+        let p = plan_once(info, &cur, adjective, 1.0);
+        if p.changes.is_empty() {
+            return n;
+        }
+        p.apply_to(&mut cur);
+    }
+    max
 }
 
 /// The adjectives that change something on a device of this kind at its defaults, for a UI

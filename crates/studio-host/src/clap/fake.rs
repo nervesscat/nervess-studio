@@ -391,8 +391,120 @@ unsafe extern "C" fn latency(p: *const clap_plugin) -> u32 {
 }
 static LATENCY: clap_plugin_latency = clap_plugin_latency { get: Some(latency) };
 
+/// The fake gain's editor (feature `editor`): it parents to the host's window, registers a
+/// timer, and on its first tick asks to be resized to 320×240.
+#[cfg(feature = "editor")]
+pub(crate) mod gui {
+    use super::*;
+    use clap_sys::ext::gui::{clap_host_gui, clap_plugin_gui, clap_window, CLAP_EXT_GUI};
+    use clap_sys::ext::timer_support::{
+        clap_host_timer_support, clap_plugin_timer_support, CLAP_EXT_TIMER_SUPPORT,
+    };
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
+
+    pub(crate) static PARENT: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static SIZE: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static TICKS: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static CREATED: AtomicBool = AtomicBool::new(false);
+    static TIMER: AtomicU64 = AtomicU64::new(u64::MAX);
+
+    unsafe fn host_ext<T>(p: *const clap_plugin, id: &CStr) -> &'static T {
+        let h = fake(p).host;
+        &*((*h).get_extension.unwrap()(h, id.as_ptr()) as *const T)
+    }
+
+    unsafe extern "C" fn supported(
+        _: *const clap_plugin,
+        api: *const c_char,
+        floating: bool,
+    ) -> bool {
+        !floating && crate::editor::API.is_some() && !api.is_null()
+    }
+    unsafe extern "C" fn create(p: *const clap_plugin, api: *const c_char, floating: bool) -> bool {
+        assert!(supported(p, api, floating));
+        let timers: &clap_host_timer_support = host_ext(p, CLAP_EXT_TIMER_SUPPORT);
+        let mut id = 0;
+        assert!(timers.register_timer.unwrap()(fake(p).host, 1, &mut id));
+        TIMER.store(id as u64, Ordering::Relaxed);
+        CREATED.store(true, Ordering::Relaxed);
+        true
+    }
+    unsafe extern "C" fn destroy(p: *const clap_plugin) {
+        let timers: &clap_host_timer_support = host_ext(p, CLAP_EXT_TIMER_SUPPORT);
+        assert!(timers.unregister_timer.unwrap()(
+            fake(p).host,
+            TIMER.load(Ordering::Relaxed) as clap_id
+        ));
+        CREATED.store(false, Ordering::Relaxed);
+    }
+    unsafe extern "C" fn set_scale(_: *const clap_plugin, _: f64) -> bool {
+        false
+    }
+    unsafe extern "C" fn get_size(_: *const clap_plugin, w: *mut u32, h: *mut u32) -> bool {
+        *w = 300;
+        *h = 200;
+        true
+    }
+    unsafe extern "C" fn can_resize(_: *const clap_plugin) -> bool {
+        true
+    }
+    unsafe extern "C" fn set_size(_: *const clap_plugin, w: u32, h: u32) -> bool {
+        SIZE.store((w as u64) << 32 | h as u64, Ordering::Relaxed);
+        true
+    }
+    unsafe extern "C" fn set_parent(_: *const clap_plugin, w: *const clap_window) -> bool {
+        PARENT.store((*w).specific.ptr as u64, Ordering::Relaxed);
+        true
+    }
+    unsafe extern "C" fn show(_: *const clap_plugin) -> bool {
+        true
+    }
+    unsafe extern "C" fn on_timer(p: *const clap_plugin, id: clap_id) {
+        assert_eq!(id as u64, TIMER.load(Ordering::Relaxed));
+        if TICKS.fetch_add(1, Ordering::Relaxed) == 0 {
+            let g: &clap_host_gui = host_ext(p, CLAP_EXT_GUI);
+            assert!(g.request_resize.unwrap()(fake(p).host, 320, 240));
+        }
+    }
+
+    pub(super) static GUI: clap_plugin_gui = clap_plugin_gui {
+        is_api_supported: Some(supported),
+        get_preferred_api: None,
+        create: Some(create),
+        destroy: Some(destroy),
+        set_scale: Some(set_scale),
+        get_size: Some(get_size),
+        can_resize: Some(can_resize),
+        get_resize_hints: None,
+        adjust_size: None,
+        set_size: Some(set_size),
+        set_parent: Some(set_parent),
+        set_transient: None,
+        suggest_title: None,
+        show: Some(show),
+        hide: None,
+    };
+    pub(super) static TIMER_EXT: clap_plugin_timer_support = clap_plugin_timer_support {
+        on_timer: Some(on_timer),
+    };
+
+    pub(super) fn ext(id: &CStr) -> *const c_void {
+        if id == CLAP_EXT_GUI {
+            (&GUI as *const clap_plugin_gui).cast()
+        } else if id == CLAP_EXT_TIMER_SUPPORT {
+            (&TIMER_EXT as *const clap_plugin_timer_support).cast()
+        } else {
+            null()
+        }
+    }
+}
+
 unsafe extern "C" fn get_extension(p: *const clap_plugin, id: *const c_char) -> *const c_void {
     let id = CStr::from_ptr(id);
+    #[cfg(feature = "editor")]
+    if !fake(p).synth && !gui::ext(id).is_null() {
+        return gui::ext(id);
+    }
     if id == CLAP_EXT_PARAMS {
         (&PARAMS as *const clap_plugin_params).cast()
     } else if id == CLAP_EXT_AUDIO_PORTS {

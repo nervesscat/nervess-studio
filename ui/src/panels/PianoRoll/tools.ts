@@ -1,6 +1,6 @@
 // Pure note functions for the piano roll's function menu and chord stamp.
 
-import type { Clip, Note, Project } from "../../api/types";
+import type { Clip, Id, Note, Project } from "../../api/types";
 import { inScale, MAX_PITCH, MIN_PITCH } from "./geometry";
 import { arpeggiate, invert, SCALE_CHORDS, scaleChord, strum } from "./harmony";
 
@@ -149,4 +149,43 @@ export function applyFunction(fn: NoteFunction, notes: readonly Note[], o: { roo
     case "Invert down":
       return invert(notes, false);
   }
+}
+
+// ---- Selection helpers ---------------------------------------------------------------------
+
+/** Ids of every note at `pitch`, added to `base` (a keyboard double-click; Shift keeps the rest). */
+export function selectPitch(notes: readonly Note[], pitch: number, base: ReadonlySet<Id> = new Set()): Set<Id> {
+  const out = new Set(base);
+  for (const n of notes) if (n.pitch === pitch) out.add(n.id);
+  return out;
+}
+
+/** The notes not in `selected`. */
+export function invertSelection(notes: readonly Note[], selected: ReadonlySet<Id>): Set<Id> {
+  return new Set(notes.filter((n) => !selected.has(n.id)).map((n) => n.id));
+}
+
+/**
+ * Velocities along a straight line from (`b0`, `v0`) to (`b1`, `v1`) (beats, velocity 0..1)
+ * for the notes starting between the two beats; only `only` when given and non-empty. Returns
+ * the notes whose velocity changes. A vertical line sets every crossed note to `v1`.
+ */
+export function velocityRamp(
+  notes: readonly Note[],
+  b0: number,
+  v0: number,
+  b1: number,
+  v1: number,
+  only?: ReadonlySet<Id>,
+): Note[] {
+  const [lo, hi] = [Math.min(b0, b1), Math.max(b0, b1)];
+  const out: Note[] = [];
+  for (const n of notes) {
+    if (n.start < lo - 1e-9 || n.start > hi + 1e-9) continue;
+    if (only && only.size && !only.has(n.id)) continue;
+    const t = hi - lo > 1e-9 ? (n.start - b0) / (b1 - b0) : 1;
+    const vel = Math.round(Math.min(1, Math.max(0.01, v0 + (v1 - v0) * t)) * 100) / 100;
+    if (Math.abs(vel - n.velocity) > 1e-9) out.push({ ...n, velocity: vel });
+  }
+  return out;
 }

@@ -57,6 +57,10 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   saturation in the vintage EQ, filter drive and FET compressor [#115].
 - `fx.gate` lookahead (up to 10 ms): the gate is open before a hit lands instead of chopping
   its attack; the drum presets use 2 ms.
+- `fx.limiter` true peak mode: a 4x inter-sample estimate keeps the ceiling after D/A and
+  encoding, for 4 samples more latency.
+- Fix: `fx.tape` reports the delay its wow and flutter add, so delay compensation lines it up;
+  every effect's reported latency is now checked against its real delay [#354].
 
 ### Plugin hosting
 - Plugin registry, cached scanner and engine fallback for `clap:`/`vst3:` kinds [#9].

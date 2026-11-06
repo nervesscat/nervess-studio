@@ -10,6 +10,7 @@ pub mod channel_strip;
 pub mod chorus;
 pub mod clipper;
 pub mod compressor;
+pub mod console;
 pub mod deesser;
 pub mod delay;
 pub mod drive;
@@ -18,9 +19,11 @@ pub mod dynamic_eq;
 pub mod ensemble;
 pub mod eq;
 pub mod exciter;
+pub mod expander;
 pub mod filter;
 pub mod flanger;
 pub mod gate;
+pub mod gated_verb;
 pub mod glue;
 pub mod hall;
 pub mod limiter;
@@ -68,6 +71,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&ducker::INFO, |sr| Box::new(ducker::Ducker::new(sr))),
     (&opto::INFO, |sr| Box::new(opto::Opto::new(sr))),
     (&gate::INFO, |sr| Box::new(gate::Gate::new(sr))),
+    (&expander::INFO, |sr| Box::new(expander::Expander::new(sr))),
     (&eq::INFO, |sr| Box::new(eq::Eq::new(sr))),
     (&dynamic_eq::INFO, |sr| {
         Box::new(dynamic_eq::DynamicEq::new(sr))
@@ -107,7 +111,11 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&channel_strip::INFO, |sr| {
         Box::new(channel_strip::ChannelStrip::new(sr))
     }),
+    (&gated_verb::INFO, |sr| {
+        Box::new(gated_verb::GatedVerb::new(sr))
+    }),
     (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
+    (&console::INFO, |sr| Box::new(console::Console::new(sr))),
     (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),
     (&widener::INFO, |sr| Box::new(widener::Widener::new(sr))),
 ];

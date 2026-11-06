@@ -74,6 +74,9 @@ pub fn to_markdown(p: &TasteProfile) -> String {
         if !n.keys.is_empty() {
             line(&mut s, format!("Keys of projects: {}", counts(&n.keys)));
         }
+        if !n.scales.is_empty() {
+            line(&mut s, format!("Scales of projects: {}", counts(&n.scales)));
+        }
         for r in n.by_instrument.iter().take(8) {
             if let Some(range) = note_range(r) {
                 line(&mut s, format!("On `{}`: {range}", r.name));

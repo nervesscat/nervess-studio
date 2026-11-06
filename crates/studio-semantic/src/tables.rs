@@ -1514,6 +1514,278 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.vector",
+        &[
+            (
+                Brighter,
+                &[
+                    filter_brighter!("cutoff"),
+                    add("env_filter", 0.1, -1.0, 0.8),
+                ],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 20_000.0),
+                    add("env_filter", -0.1, -1.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 20_000.0),
+                    add("resonance", -0.05, 0.05, 1.0),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("attack", 0.4, 0.001, 10.0),
+                    mul("f_decay", 0.75, 0.05, 10.0),
+                    add("env_filter", 0.15, -1.0, 0.9),
+                ],
+            ),
+            (
+                Wider,
+                &[
+                    add("spread", 0.2, 0.0, 1.0),
+                    mul("b_fine", 1.4, -20.0, 20.0),
+                    mul("d_fine", 1.4, -20.0, 20.0),
+                ],
+            ),
+            (MoreSpace, &[mul("release", 1.5, 0.1, 5.0)]),
+            (Dirtier, &[add("resonance", 0.15, 0.0, 0.85)]),
+            (
+                Softer,
+                &[
+                    mul("attack", 3.0, 0.01, 1.0),
+                    mul("cutoff", 0.8, 400.0, 20_000.0),
+                    add("env_filter", -0.1, -1.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "synth.amiga",
+        &[
+            (
+                Brighter,
+                &[
+                    set("led_filter", 0.0),
+                    set("a500_filter", 0.0),
+                    set_if("rate", 3.0, 2.0),
+                ],
+            ),
+            (Darker, &[set("a500_filter", 1.0), set("led_filter", 1.0)]),
+            (Warmer, &[set("a500_filter", 1.0)]),
+            (Punchier, &[add("velocity", 0.15, 0.0, 1.0)]),
+            (Wider, &[add("separation", 0.2, 0.0, 1.0)]),
+            (MoreSpace, &[mul("release", 1.6, 0.05, 2.0)]),
+            (
+                Dirtier,
+                &[set_if("rate", 2.0, 3.0), set("a500_filter", 0.0)],
+            ),
+            (
+                Softer,
+                &[mul("release", 2.0, 0.05, 1.5), set("a500_filter", 1.0)],
+            ),
+        ],
+    ),
+    (
+        "synth.drumkit",
+        &[
+            (
+                Brighter,
+                &[
+                    add("closed_hat_tune", 2.0, -12.0, 12.0),
+                    add("open_hat_tune", 2.0, -12.0, 12.0),
+                    add("ride_tune", 1.0, -12.0, 12.0),
+                    mul("rate", 1.3, 8000.0, 32_000.0),
+                ],
+            ),
+            (
+                Darker,
+                &[
+                    mul("rate", 0.75, 8000.0, 32_000.0),
+                    add("closed_hat_tune", -2.0, -12.0, 12.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("kick_decay", 1.15, 0.5, 2.0),
+                    add("kick_tune", -1.0, -6.0, 12.0),
+                    add("drive", 0.1, 0.0, 0.5),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    add("accent", 0.15, 0.0, 1.0),
+                    mul("kick_decay", 0.85, 0.4, 2.0),
+                    mul("snare_decay", 0.85, 0.4, 2.0),
+                ],
+            ),
+            (
+                MoreSpace,
+                &[
+                    mul("crash_decay", 1.25, 0.1, 2.0),
+                    mul("ride_decay", 1.25, 0.1, 2.0),
+                    mul("open_hat_decay", 1.25, 0.1, 2.0),
+                    mul("snare_decay", 1.15, 0.1, 2.0),
+                ],
+            ),
+            (
+                Dirtier,
+                &[add("drive", 0.25, 0.0, 1.0), steps("bits", -2.0, 4.0, 16.0)],
+            ),
+            (
+                Softer,
+                &[
+                    add("accent", -0.15, 0.0, 1.0),
+                    add("drive", -0.15, 0.0, 1.0),
+                    steps("bits", 2.0, 4.0, 16.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.beat_repeat",
+        &[
+            (
+                Brighter,
+                &[mul("freq", 1.4, 200.0, 18_000.0).when("filter", 1.0)],
+            ),
+            (
+                Darker,
+                &[set("filter", 1.0), mul("freq", 0.7, 200.0, 18_000.0)],
+            ),
+            (Punchier, &[add("volume", 2.0, -36.0, 3.0)]),
+            (MoreSpace, &[add("decay", -0.15, 0.0, 1.0)]),
+            (
+                Softer,
+                &[
+                    add("volume", -3.0, -24.0, 6.0),
+                    add("decay", 0.15, 0.0, 1.0),
+                ],
+            ),
+            (Dirtier, &[add("pitch_decay", 2.0, 0.0, 12.0)]),
+        ],
+    ),
+    (
+        "fx.pitch",
+        &[
+            (Wider, &[mul("spread", 1.5, 5.0, 30.0)]),
+            (MoreSpace, &[add("feedback", 0.1, 0.0, 0.6)]),
+            (
+                Dirtier,
+                &[
+                    mul("window", 0.7, 15.0, 200.0),
+                    add("feedback", 0.1, 0.0, 0.7),
+                ],
+            ),
+            (
+                Softer,
+                &[mul("window", 1.3, 10.0, 150.0), add("mix", -0.1, 0.2, 1.0)],
+            ),
+        ],
+    ),
+    (
+        "fx.widener",
+        &[
+            (Wider, &[add("width", 0.2, 0.0, 1.9)]),
+            (
+                MoreSpace,
+                &[add("haas", 0.1, 0.0, 1.0), mul("delay", 1.2, 5.0, 30.0)],
+            ),
+            (Punchier, &[mul("bass_mono", 1.3, 80.0, 250.0)]),
+            (Warmer, &[mul("side_hp", 1.3, 100.0, 600.0)]),
+            (Softer, &[add("width", -0.15, 1.0, 2.0)]),
+        ],
+    ),
+    (
+        "synth.additive",
+        &[
+            (
+                Brighter,
+                &[
+                    add("brightness", 0.2, -1.0, 0.9),
+                    add("hi_decay", -0.1, 0.0, 1.0),
+                ],
+            ),
+            (
+                Darker,
+                &[
+                    add("brightness", -0.2, -0.9, 1.0),
+                    add("hi_decay", 0.1, 0.0, 0.9),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    add("brightness", -0.1, -0.8, 1.0),
+                    add("odd_even", -0.15, -0.7, 1.0),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("attack", 0.4, 0.001, 10.0),
+                    add("atk_amount", 0.15, 0.0, 0.9),
+                    add("velocity", 0.1, 0.0, 1.0),
+                ],
+            ),
+            (Wider, &[add("spread", 0.2, 0.0, 1.0)]),
+            (MoreSpace, &[mul("release", 1.5, 0.1, 5.0)]),
+            (
+                Dirtier,
+                &[
+                    add("stretch", 0.15, 0.0, 0.7),
+                    add("odd_even", 0.2, -1.0, 0.8),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("attack", 3.0, 0.01, 1.0),
+                    add("brightness", -0.1, -0.8, 1.0),
+                    add("atk_amount", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.gated_verb",
+        &[
+            (Brighter, &[mul("tone", 1.3, 2000.0, 16_000.0)]),
+            (Darker, &[mul("tone", 0.75, 1500.0, 16_000.0)]),
+            (Warmer, &[mul("tone", 0.85, 2000.0, 16_000.0)]),
+            (
+                Punchier,
+                &[
+                    add("threshold", 4.0, -50.0, -10.0),
+                    mul("release", 0.7, 5.0, 500.0),
+                ],
+            ),
+            (Wider, &[add("width", 0.2, 0.0, 1.0)]),
+            (
+                MoreSpace,
+                &[
+                    add("mix", 0.08, 0.0, 0.6),
+                    mul("hold", 1.3, 50.0, 800.0),
+                    add("size", 0.1, 0.0, 1.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("release", 1.6, 5.0, 300.0),
+                    add("mix", -0.05, 0.05, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.hall",
         &[
             (Brighter, &[mul("damping", 1.4, 2000.0, 18_000.0)]),
@@ -1682,14 +1954,20 @@ static TABLES: &[(&str, Table)] = &[
 
 const FM: &[&str] = &["synth.fm4", "synth.dx"];
 
+/// Devices whose moves are computed from their state (FM algorithms, pads, enabled bands).
+const COMPUTED: &[&str] = &["synth.fm4", "synth.dx", "synth.drumsampler", "fx.pro_eq"];
+
 /// Whether `kind` has a table (and so never uses the generic mapping).
 pub fn has_table(kind: &str) -> bool {
-    FM.contains(&kind) || TABLES.iter().any(|(k, _)| *k == kind)
+    COMPUTED.contains(&kind) || TABLES.iter().any(|(k, _)| *k == kind)
 }
 
 /// Every kind with a table, for tests and docs.
 pub fn kinds() -> impl Iterator<Item = &'static str> {
-    TABLES.iter().map(|(k, _)| *k).chain(FM.iter().copied())
+    TABLES
+        .iter()
+        .map(|(k, _)| *k)
+        .chain(COMPUTED.iter().copied())
 }
 
 /// The table's moves for `adjective`, or `None` when the device lists none for it.
@@ -1698,8 +1976,11 @@ pub fn moves(
     values: &dyn Fn(&str) -> f32,
     adjective: Adjective,
 ) -> Option<Vec<Move>> {
-    if FM.contains(&info.kind) {
-        return fm_moves(info, values, adjective);
+    match info.kind {
+        "synth.drumsampler" => return crate::computed::drumsampler(info, values, adjective),
+        "fx.pro_eq" => return crate::computed::pro_eq(info, values, adjective),
+        k if FM.contains(&k) => return fm_moves(info, values, adjective),
+        _ => {}
     }
     let (_, table) = TABLES.iter().find(|(k, _)| *k == info.kind)?;
     table

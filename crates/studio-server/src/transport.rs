@@ -352,6 +352,8 @@ pub fn transport_msg(s: TransportStatus) -> Value {
 /// Below this (-80 dBFS) a meter shows nothing.
 const SILENT: f32 = 1e-4;
 
+/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r]}` (linear peaks, plus `reduction:{id:dB}`
+/// while effects reduce gain), and whether any is lit.
 /// The engine's meters as the MCP's `get_meters` reads them (dBFS, the louder channel; `None`
 /// below the silence floor). Clears the master's clip flag.
 pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
@@ -389,7 +391,7 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
         .iter()
         .map(|(id, p)| (id.to_string(), json!(quiet(p))))
         .collect();
-    let any = lit(&frame.master) || frame.tracks.values().any(lit);
+    let any = lit(&frame.master) || frame.tracks.values().any(lit) || !frame.reduction.is_empty();
     let mut msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
     let master_lit = lit(&frame.master);
     msg["master_rms"] = json!(if master_lit {
@@ -402,6 +404,15 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
     } else {
         Default::default()
     });
+    if !frame.reduction.is_empty() {
+        // Gain reduction (dB) by device id, for the dynamics views' meters.
+        let reduction: serde_json::Map<String, Value> = frame
+            .reduction
+            .iter()
+            .map(|(id, db)| (id.to_string(), json!((db * 10.0).round() / 10.0)))
+            .collect();
+        msg["reduction"] = Value::Object(reduction);
+    }
     (msg, any)
 }
 

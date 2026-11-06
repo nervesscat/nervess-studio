@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 53;
+const VARIANTS: usize = 55;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -80,6 +80,8 @@ fn variant_index(c: &Command) -> usize {
         DuplicateTime { .. } => 50,
         SplitClip { .. } => 51,
         JoinClips { .. } => 52,
+        FreezeTrack { .. } => 53,
+        UnfreezeTrack { .. } => 54,
     }
 }
 
@@ -544,6 +546,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         33 => DuplicateClip {
             clip,
             start: opt(s.some[1], b0),
+            track: None,
         },
         34 => RemoveClip { clip },
         35 => AddNotes { clip, notes },
@@ -658,6 +661,11 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 }
             },
         },
+        53 => FreezeTrack {
+            track,
+            source: s.text.clone(),
+        },
+        54 => UnfreezeTrack { track },
         _ => unreachable!(),
     }
 }
@@ -933,6 +941,7 @@ fn furnished() -> Project {
         DuplicateClip {
             clip,
             start: Some(8.0),
+            track: None,
         },
     );
     run(

@@ -1,0 +1,49 @@
+// The device card's context menu (right-click on its header). Pure: edits are commands for
+// `run`, preset loads go through the card's own `applyPreset` (which logs them).
+
+import type { Command, Device, DeviceInfo } from "../../api/types";
+import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
+import { presetValues, randomValues, type Preset } from "./helpers";
+
+export interface DeviceMenuDeps {
+  run: (...cmds: Command[]) => void;
+  /** Loads a preset by name ("" = init). */
+  applyPreset: (name: string) => void;
+  /** Moves every param to these values (one set_params). */
+  moveTo: (values: Record<string, number>) => void;
+}
+
+export interface DeviceMenuCtx {
+  device: Device;
+  info: DeviceInfo | undefined;
+  /** Effects can move in their chain; `index` of `count`. */
+  isEffect: boolean;
+  index: number;
+  count: number;
+  presets: Preset[];
+  /** The preset the device matches ("" = none). */
+  current: string;
+}
+
+export function deviceMenu(c: DeviceMenuCtx, d: DeviceMenuDeps): MenuEntry[] {
+  const { device, info } = c;
+  return tidyEntries([
+    { label: "Bypass", checked: device.bypass, run: () => d.run({ type: "set_bypass", device: device.id, bypass: !device.bypass }) },
+    SEPARATOR,
+    c.presets.length > 0 && {
+      label: "Presets",
+      items: c.presets.map((p) => ({ label: p.name, checked: p.name === c.current, run: () => d.applyPreset(p.name) })),
+    },
+    info && { label: "Reset to defaults", run: () => d.moveTo(presetValues(info, null)) },
+    info && { label: "Randomise", run: () => d.moveTo(randomValues(info, device)) },
+    SEPARATOR,
+    c.isEffect && { label: "Move left", disabled: c.index <= 0, run: () => d.run({ type: "move_effect", device: device.id, index: c.index - 1 }) },
+    c.isEffect && {
+      label: "Move right",
+      disabled: c.index >= c.count - 1,
+      run: () => d.run({ type: "move_effect", device: device.id, index: c.index + 1 }),
+    },
+    SEPARATOR,
+    { label: c.isEffect ? "Remove effect" : "Remove instrument", danger: true, run: () => d.run({ type: "remove_device", device: device.id }) },
+  ]);
+}

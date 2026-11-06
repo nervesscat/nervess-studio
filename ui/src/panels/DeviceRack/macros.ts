@@ -1,4 +1,4 @@
-import type { AdjectiveId, AdjectiveInfo, ParamChange, ParamInfo } from "../../api/types";
+import type { AdjectiveId, AdjectiveInfo, AdjectiveResult, ParamChange, ParamInfo } from "../../api/types";
 import { formatValue } from "../../components";
 
 /** The words in the strip, in order, with short labels that fit a card. */
@@ -32,7 +32,17 @@ export function describeChanges(changes: ParamChange[], params: readonly ParamIn
 
 /** The tooltip of a macro button. */
 export function macroTitle(info: AdjectiveInfo | undefined, available: boolean): string {
-  const what = info ? `${info.label}: ${info.description}` : "";
+  const left = info?.steps_left;
+  const room = available && left !== undefined ? (left >= 8 ? "" : ` (${left} more step${left === 1 ? "" : "s"})`) : "";
+  const what = info ? `${info.label}: ${info.description}${room}` : "";
   const how = available ? "Click: a step · Shift: a nudge · Alt: the other way" : "Nothing on this device answers to it";
   return what ? `${what}\n${how}` : how;
+}
+
+/** A chain-wide result in one line: "Cutoff 2.00 kHz → 3.20 kHz, Mix 30% → 38% (2 devices)". */
+export function summarizeResult(r: AdjectiveResult): string {
+  if (!r.changes.length) return "Nothing in this chain answers to that; add a device that does";
+  const limit = r.devices.some((d) => d.at_limit.length) ? " · at the end of its range" : "";
+  const n = r.devices.length;
+  return `${describeChanges(r.changes)}${n > 1 ? ` (${n} devices)` : ""}${limit}`;
 }

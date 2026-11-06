@@ -11,7 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use studio_core::{Actor, Id, Project, Source};
+use studio_core::{Actor, Command, Id, Project, Source};
 use studio_semantic::Adjective;
 
 pub fn router() -> Router<AppState> {
@@ -34,8 +34,8 @@ struct AdjectivesQuery {
     device: Option<Id>,
 }
 
-/// `[{id, label, description, available?}]`: `available` (with `?device=`) says whether the word
-/// would move anything on that device.
+/// `[{id, label, description, available?, steps_left?}]`: with `?device=`, whether the word
+/// would move anything on that device and how many more steps it has (up to 8).
 async fn get_adjectives(State(st): State<AppState>, Query(q): Query<AdjectivesQuery>) -> Response {
     let s = st.studio.lock().unwrap();
     let target = match q.device {
@@ -58,9 +58,9 @@ async fn get_adjectives(State(st): State<AppState>, Query(q): Query<AdjectivesQu
         .map(|&a| {
             let mut v = json!({ "id": a.id(), "label": a.label(), "description": a.description() });
             if let Some((info, params)) = &target {
-                v["available"] = json!(!studio_semantic::plan(info, params, a, 1.0)
-                    .changes
-                    .is_empty());
+                let left = studio_semantic::steps_left(info, params, a, 8);
+                v["available"] = json!(left > 0);
+                v["steps_left"] = json!(left);
             }
             v
         })
@@ -70,7 +70,13 @@ async fn get_adjectives(State(st): State<AppState>, Query(q): Query<AdjectivesQu
 
 #[derive(Deserialize)]
 struct AdjectiveBody {
-    device: Id,
+    /// One device; or else every enabled device of `track`, or of the master chain when
+    /// `master` is set.
+    device: Option<Id>,
+    track: Option<Id>,
+    #[serde(default)]
+    master: bool,
+    /// An adjective, or a phrase: "a bit brighter and much wider".
     adjective: String,
     #[serde(default = "one")]
     amount: f32,
@@ -82,10 +88,12 @@ fn one() -> f32 {
     1.0
 }
 
-/// Applies an adjective to a device: `{changes: [{param, name, unit, from, to}]}`. One undo step;
-/// an adjective that moves nothing changes nothing and answers an empty list.
+/// Applies an adjective (or a phrase of them) to a device or a whole chain:
+/// `{adjective, changes: [{param, name, unit, from, to}], devices: [{device, changes,
+/// at_limit}]}`; `changes` lists every device's. One undo step; when nothing answers to it,
+/// nothing changes and the lists are empty.
 async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>) -> Response {
-    let Some(adjective) = Adjective::parse(&b.adjective) else {
+    let Some(phrase) = Adjective::parse_phrase(&b.adjective) else {
         return error(
             StatusCode::UNPROCESSABLE_ENTITY,
             format!("unknown adjective {:?}", b.adjective),
@@ -94,32 +102,82 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
     if !b.amount.is_finite() || !(-3.0..=3.0).contains(&b.amount) {
         return error(StatusCode::UNPROCESSABLE_ENTITY, "amount is -3..3");
     }
+    let steps: Vec<(Adjective, f32)> = phrase
+        .iter()
+        .map(|&(a, k)| (a, (k * b.amount).clamp(-3.0, 3.0)))
+        .collect();
     let res = {
         let mut s = st.studio.lock().unwrap();
-        let Some(d) = find_device(s.session.project(), b.device) else {
-            return error(StatusCode::NOT_FOUND, format!("no device {}", b.device));
+        let p = s.session.project();
+        let targets: Vec<&studio_core::Device> = match (b.device, b.track, b.master) {
+            (Some(id), None, false) => match find_device(p, id) {
+                Some(d) => vec![d],
+                None => return error(StatusCode::NOT_FOUND, format!("no device {id}")),
+            },
+            (None, Some(t), false) => match p.track(t) {
+                Some(t) => t
+                    .instrument
+                    .iter()
+                    .chain(t.bus.effects.iter())
+                    .filter(|d| !d.bypass)
+                    .collect(),
+                None => return error(StatusCode::NOT_FOUND, format!("no track {t}")),
+            },
+            (None, None, true) => p.master.effects.iter().filter(|d| !d.bypass).collect(),
+            _ => {
+                return error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "give one of `device`, `track` or `master: true`",
+                )
+            }
         };
-        let Some(info) = studio_engine::device_info(&d.kind) else {
-            return error(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                format!("unknown kind {}", d.kind),
-            );
-        };
-        let plan = studio_semantic::plan(info, &d.params, adjective, b.amount);
-        match plan.command(b.device) {
-            Some(cmd) if !b.dry_run => s
-                .session
-                .execute(&Actor::human(), Source::Ui, cmd)
-                .map(|_| (plan, true)),
-            _ => Ok((plan, false)),
+        let mut commands = Vec::new();
+        let mut per_device = Vec::new();
+        let mut all = Vec::new();
+        for d in targets {
+            let Some(info) = studio_engine::device_info(&d.kind) else {
+                continue;
+            };
+            let (plans, changes) = studio_semantic::plan_many(info, &d.params, &steps);
+            if changes.is_empty() {
+                continue;
+            }
+            commands.push(Command::SetParams {
+                device: d.id,
+                params: changes
+                    .iter()
+                    .map(|c| (c.param.to_string(), c.to))
+                    .collect(),
+            });
+            let at_limit: Vec<_> = plans
+                .iter()
+                .filter(|p| p.exhausted)
+                .map(|p| p.adjective.id())
+                .collect();
+            per_device.push(json!({ "device": d.id, "changes": changes, "at_limit": at_limit }));
+            all.extend(changes);
         }
+        let run = !b.dry_run && !commands.is_empty();
+        let done = if run {
+            s.session
+                .execute_batch(&Actor::human(), Source::Ui, commands)
+                .map(|_| ())
+        } else {
+            Ok(())
+        };
+        done.map(|_| (all, per_device, run))
     };
     match res {
-        Ok((plan, changed)) => {
+        Ok((all, per_device, changed)) => {
             if changed {
                 st.changed();
             }
-            Json(json!({ "adjective": adjective.id(), "changes": plan.changes })).into_response()
+            Json(json!({
+                "adjective": steps[0].0.id(),
+                "changes": all,
+                "devices": per_device,
+            }))
+            .into_response()
         }
         Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, e),
     }
@@ -197,6 +255,8 @@ mod tests {
         assert_eq!(list.len(), 8);
         let wider = list.iter().find(|a| a["id"] == "wider").unwrap();
         assert_eq!(wider["available"], false, "a mono basic synth has no width");
+        let bright = list.iter().find(|a| a["id"] == "brighter").unwrap();
+        assert!(bright["steps_left"].as_u64().unwrap() > 1);
 
         let (s, v) = call(
             "POST",
@@ -218,6 +278,27 @@ mod tests {
         call("POST", "/api/undo".into(), None).await;
         let (_, p) = call("GET", "/api/project".into(), None).await;
         assert!(!p.to_string().contains("cutoff"), "one undo restores it");
+
+        // The whole track, with a phrase, is one undo step too.
+        let (s, v) = call(
+            "POST",
+            "/api/adjective".into(),
+            Some(json!({ "track": t, "adjective": "a bit darker and softer" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["devices"][0]["device"], json!(dev));
+        assert!(v["changes"].as_array().unwrap().len() >= 2);
+        call("POST", "/api/undo".into(), None).await;
+        let (_, p) = call("GET", "/api/project".into(), None).await;
+        assert!(!p.to_string().contains("cutoff"));
+        let (s, _) = call(
+            "POST",
+            "/api/adjective".into(),
+            Some(json!({ "device": dev, "track": t, "adjective": "warmer" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 
         let (s, _) = call(
             "POST",

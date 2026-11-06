@@ -404,13 +404,19 @@ fn non_finite_values_and_overflowing_spans_are_rejected() {
         Command::DuplicateClip {
             clip,
             start: Some(f64::NAN),
+            track: None,
         },
         Command::DuplicateClip {
             clip,
             start: Some(-4.0),
+            track: None,
         },
         // Ends past the largest finite beat.
-        Command::DuplicateClip { clip, start: None },
+        Command::DuplicateClip {
+            clip,
+            start: None,
+            track: None,
+        },
         Command::ResizeClip {
             clip,
             length: f64::MAX,
@@ -1412,4 +1418,115 @@ fn joining_clips_merges_their_notes_into_the_first() {
             }
         )
         .is_err());
+}
+
+#[test]
+fn freezing_a_track_sets_its_audio_and_undoes() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let freeze = |source: &str| Command::FreezeTrack {
+        track: t,
+        source: source.into(),
+    };
+    assert!(s.execute(&me, Source::Ui, freeze(" ")).is_err());
+    assert!(s
+        .execute(&me, Source::Ui, Command::UnfreezeTrack { track: 9999 })
+        .is_err());
+    s.execute(&me, Source::Ui, freeze("freeze/a.wav")).unwrap();
+    assert_eq!(
+        s.project().track(t).unwrap().frozen.as_deref(),
+        Some("freeze/a.wav")
+    );
+    s.execute(&me, Source::Ui, Command::UnfreezeTrack { track: t })
+        .unwrap();
+    assert!(s.project().track(t).unwrap().frozen.is_none());
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().track(t).unwrap().frozen.is_some());
+    // Unfrozen tracks save without the field.
+    let json = serde_json::to_string(&session().project()).unwrap();
+    assert!(!json.contains("frozen"));
+}
+
+#[test]
+fn duplicate_clip_onto_another_track_is_one_undo_step() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let audio = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Vox".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let clip = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: a,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let before = s.project().clone();
+
+    // A MIDI clip does not go onto an audio track, and nothing changes.
+    let bad = Command::DuplicateClip {
+        clip,
+        start: Some(8.0),
+        track: Some(audio),
+    };
+    assert!(s.execute(&me, Source::Ui, bad).is_err());
+    assert_eq!(s.project().clips, before.clips);
+
+    let copy = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateClip {
+                clip,
+                start: Some(8.0),
+                track: Some(b),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let c = s.project().clip(copy).unwrap();
+    assert_eq!((c.track, c.start, c.length), (b, 8.0, 4.0));
+    assert_eq!(s.project().clip(clip).unwrap().track, a);
+
+    // One undo takes the copy away entirely.
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().clips, before.clips);
+
+    // Without a track the copy stays on the clip's own track.
+    let same = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateClip {
+                clip,
+                start: None,
+                track: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert_eq!(s.project().clip(same).unwrap().track, a);
+    // And JSON without `track` still parses.
+    let cmd: Command =
+        serde_json::from_str(r#"{"type":"duplicate_clip","clip":1,"start":null}"#).unwrap();
+    assert!(matches!(cmd, Command::DuplicateClip { track: None, .. }));
 }

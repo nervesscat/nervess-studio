@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track's device rack or a mixer insert
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (6)
+## Parameters (7)
 
 ### Limiter
 
@@ -28,6 +28,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `lookahead` | Lookahead | 0.5 – 5 | 1.5 | ms |
 | `link` | Stereo Link | 0–100 % | 100 % | % (0..1) |
 | `mode` | Mode | 0 Limit · 1 Soft Clip | Limit | choice |
+| `true_peak` | True Peak | off / on | off | on/off |
 
 ## Presets (10)
 
@@ -37,7 +38,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | --- | --- | --- |
 | Transparent Master | master, transparent, safe | input 2 dB, ceiling -0.3 dB, release 150 ms, lookahead 2 ms |
 | Loud Master | master, loud, modern | input 6 dB, ceiling -0.3 dB, release 60 ms, lookahead 1.5 ms |
-| Streaming -1 dB | master, streaming, transparent | input 3 dB, ceiling -1 dB, release 120 ms, lookahead 2.5 ms |
+| Streaming -1 dB | master, streaming, transparent | input 3 dB, ceiling -1 dB, release 120 ms, lookahead 2.5 ms, true_peak on |
 | Peak Catcher | bus, drums, safe, transparent | input 0 dB, ceiling -1 dB, release 20 ms, lookahead 0.5 ms |
 | Brickwall Safety | master, safe, transparent | input 0 dB, ceiling -0.1 dB, release 250 ms |
 | Soft Clip Loud | master, loud, clipper, drums | mode Soft Clip, input 4 dB, ceiling -0.3 dB |

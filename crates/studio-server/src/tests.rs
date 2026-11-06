@@ -521,3 +521,193 @@ async fn unknown_or_misplaced_device_kinds_are_rejected() {
     let (s, v) = call(&app, "POST", "/api/commands", Some(ok)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
 }
+
+#[tokio::test]
+async fn saves_keep_the_replaced_version_as_a_backup() {
+    let (app, dir) = studio("backups");
+    let (_, b) = call(&app, "GET", "/api/files/backups", None).await;
+    assert_eq!(b, json!([]), "no file, no backups");
+    let save_as = json!({ "path": "keep" });
+    call(&app, "POST", "/api/files/save-as", Some(save_as)).await;
+    let tempo = json!({ "commands": [{ "type": "set_tempo", "bpm": 133.0 }] });
+    call(&app, "POST", "/api/commands", Some(tempo)).await;
+    let (s, _) = call(&app, "POST", "/api/files/save", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, b) = call(&app, "GET", "/api/files/backups", None).await;
+    let b = b.as_array().unwrap();
+    assert_eq!(b.len(), 1, "{b:?}");
+    let backup = std::path::PathBuf::from(b[0]["path"].as_str().unwrap());
+    assert!(backup.starts_with(dir.join("projects").join("Backup")));
+    assert!(b[0]["name"].as_str().unwrap().starts_with("keep ["));
+    let old = studio_files::project::open(&backup).unwrap();
+    assert_ne!(
+        old.tempo_bpm, 133.0,
+        "the backup is the version before the save"
+    );
+}
+
+/// A project with one instrument track (synth.poly, then fx.chorus): `(track, instrument)`.
+async fn poly_track(app: &Router) -> (u64, u64) {
+    let add = json!({ "commands": [
+        { "type": "add_track", "name": "Keys", "kind": "instrument", "color": null, "index": null },
+    ] });
+    let (_, out) = call(app, "POST", "/api/commands", Some(add)).await;
+    let track = out["outcomes"][0]["created"][0].as_u64().unwrap();
+    let devs = json!({ "commands": [
+        { "type": "set_instrument", "track": track, "kind": "synth.poly", "name": null },
+        { "type": "add_effect", "track": track, "kind": "fx.chorus", "name": null, "index": null },
+    ] });
+    let (_, out) = call(app, "POST", "/api/commands", Some(devs)).await;
+    (track, out["outcomes"][0]["created"][0].as_u64().unwrap())
+}
+
+#[tokio::test]
+async fn device_presets_save_list_apply_undo() {
+    let (app, dir) = studio("user-presets");
+    let (_, dev) = poly_track(&app).await;
+    let param = &studio_engine::device_info("synth.poly").unwrap().params[0];
+    let set = |v: f32| json!({ "commands": [{ "type": "set_param", "device": dev, "param": param.id, "value": v }] });
+    call(&app, "POST", "/api/commands", Some(set(param.max))).await;
+
+    let save = json!({ "device": dev, "name": "Bright", "tags": ["Keys"], "category": "Lead" });
+    let (s, saved) = call(&app, "POST", "/api/presets", Some(save.clone())).await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(saved["tags"], json!(["keys"]));
+    let (s, _) = call(&app, "POST", "/api/presets", Some(save)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/presets",
+        Some(json!({ "device": 999, "name": "X" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let fav = json!({ "key": "device:synth.poly:Bright", "on": true });
+    let (s, _) = call(&app, "POST", "/api/presets/favourite", Some(fav)).await;
+    assert_eq!(s, StatusCode::OK);
+    let bad = json!({ "key": "nope", "on": true });
+    let (s, _) = call(&app, "POST", "/api/presets/favourite", Some(bad)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (_, list) = call(&app, "GET", "/api/presets?kind=synth.poly", None).await;
+    assert_eq!(list["presets"][0]["name"], "Bright");
+    assert_eq!(list["presets"][0]["favourite"], true);
+    assert_eq!(list["favourites"], json!(["device:synth.poly:Bright"]));
+
+    call(&app, "POST", "/api/commands", Some(set(param.min))).await;
+    let apply = json!({ "device": dev, "name": "bright" });
+    let (s, out) = call(&app, "POST", "/api/presets/apply", Some(apply)).await;
+    assert_eq!(s, StatusCode::OK, "{out}");
+    let value = |p: &Value| {
+        p["tracks"][0]["instrument"]["params"][param.id]
+            .as_f64()
+            .unwrap()
+    };
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(value(&p), param.max as f64);
+    // One undo step back to before the preset.
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(value(&p), param.min as f64);
+    let missing = json!({ "device": dev, "name": "Nope" });
+    let (s, _) = call(&app, "POST", "/api/presets/apply", Some(missing)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let rename = json!({ "kind": "synth.poly", "from": "Bright", "to": "Brighter" });
+    let (s, _) = call(&app, "POST", "/api/presets/rename", Some(rename)).await;
+    assert_eq!(s, StatusCode::OK);
+    let del = json!({ "kind": "synth.poly", "name": "Brighter" });
+    let (s, _) = call(&app, "POST", "/api/presets/delete", Some(del.clone())).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = call(&app, "POST", "/api/presets/delete", Some(del)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, list) = call(&app, "GET", "/api/presets", None).await;
+    assert_eq!(list, json!({ "presets": [], "favourites": [] }));
+    assert!(logged_events(&dir).contains(&"preset_load".to_string()));
+}
+
+#[tokio::test]
+async fn chain_presets_apply_as_one_step() {
+    let (app, _) = studio("user-chains");
+    let (track, _) = poly_track(&app).await;
+    let save = json!({ "track": track, "name": "Keys chain" });
+    let (s, _) = call(&app, "POST", "/api/chains", Some(save)).await;
+    assert_eq!(s, StatusCode::OK);
+    let add = json!({ "commands": [
+        { "type": "add_track", "name": "Other", "kind": "instrument", "color": null, "index": null },
+    ] });
+    let (_, out) = call(&app, "POST", "/api/commands", Some(add)).await;
+    let other = out["outcomes"][0]["created"][0].as_u64().unwrap();
+    let apply = json!({ "track": other, "name": "keys chain" });
+    let (s, out) = call(&app, "POST", "/api/chains/apply", Some(apply)).await;
+    assert_eq!(s, StatusCode::OK, "{out}");
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tracks"][1]["instrument"]["kind"], "synth.poly");
+    assert_eq!(p["tracks"][1]["bus"]["effects"][0]["kind"], "fx.chorus");
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert!(p["tracks"][1]["instrument"].is_null());
+    let (_, chains) = call(&app, "GET", "/api/chains", None).await;
+    assert_eq!(chains["chains"][0]["name"], "Keys chain");
+    let bad = json!({ "track": 999, "name": "Keys chain" });
+    let (s, _) = call(&app, "POST", "/api/chains/apply", Some(bad)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn templates_list_save_and_start_a_project() {
+    let (app, dir) = studio("templates");
+    let (_, list) = call(&app, "GET", "/api/templates", None).await;
+    let list = list["templates"].as_array().unwrap().clone();
+    assert!(list
+        .iter()
+        .any(|t| t["name"] == "House" && t["builtin"] == true));
+    assert!(list.iter().all(|t| t.get("project").is_none()));
+    let (_, full) = call(&app, "GET", "/api/templates?full=1", None).await;
+    assert!(full["templates"][0]["project"].is_object());
+
+    poly_track(&app).await;
+    let save = json!({ "name": "Mine", "genre": "Pop" });
+    let (s, saved) = call(&app, "POST", "/api/templates", Some(save)).await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(saved["tracks"], 1);
+    let clash = json!({ "name": "house" });
+    let (s, _) = call(&app, "POST", "/api/templates", Some(clash)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    let (s, status) = call(
+        &app,
+        "POST",
+        "/api/templates/new",
+        Some(json!({ "name": "techno" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        (status["name"].clone(), status["dirty"].clone()),
+        (json!("Techno"), json!(false))
+    );
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tempo_bpm"], 132.0);
+    assert!(!p["tracks"].as_array().unwrap().is_empty());
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/templates/new",
+        Some(json!({ "name": "Nope" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/templates/new",
+        Some(json!({ "name": "Mine" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tracks"][0]["instrument"]["kind"], "synth.poly");
+    assert!(logged_events(&dir).contains(&"template_new".to_string()));
+}

@@ -7,14 +7,19 @@
 //! to stderr.
 
 mod analyse;
+mod call;
 mod devices;
+mod diff;
 mod flac;
+mod play;
+mod qc;
 mod render;
+mod replay;
 mod run;
 mod validate;
 
 use anyhow::{bail, Context, Result};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::json;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -42,6 +47,28 @@ enum OutFormat {
 enum Cmd {
     /// Render a project's mix (and stems) to WAV or FLAC.
     Render(RenderArgs),
+    /// Play a project on the default audio device (Ctrl-C stops).
+    Play {
+        project: PathBuf,
+        /// Start, in beats.
+        #[arg(long, default_value_t = 0.0)]
+        from: f64,
+        /// End, in beats (default: the last clip plus the tail).
+        #[arg(long)]
+        to: Option<f64>,
+        /// Seconds after the last clip.
+        #[arg(long, default_value_t = 2.0)]
+        tail: f64,
+        /// One section: a marker's name (or number) to the next marker.
+        #[arg(long, conflicts_with_all = ["from", "to"])]
+        section: Option<String>,
+        /// Loop the range (the project's loop region with --loop alone) until stopped.
+        #[arg(long = "loop")]
+        looped: bool,
+        /// Stop after this many seconds.
+        #[arg(long)]
+        seconds: Option<f64>,
+    },
     /// Run a JSON list of commands against a project file and save it.
     Run(RunArgs),
     /// Create an empty project file.
@@ -83,13 +110,28 @@ enum Cmd {
     },
     /// Analyse a WAV or FLAC file (or a project, rendered first): loudness, peaks, spectrum.
     #[command(alias = "analyse")]
+    /// Several files (or folders of WAV/FLAC) give one report each, and a table with --format md.
+    /// With --lufs, --max-true-peak or --no-clip each file is checked; a failure exits 1.
     Analyze {
-        file: PathBuf,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
         /// Sample rate when rendering a project.
         #[arg(long, default_value_t = 48_000)]
         rate: u32,
+        /// Check the integrated loudness against this target (LUFS).
+        #[arg(long, allow_hyphen_values = true)]
+        lufs: Option<f32>,
+        /// How far from --lufs passes, in LU.
+        #[arg(long, default_value_t = 1.0, requires = "lufs")]
+        tolerance: f32,
+        /// Check that the true peak is at most this (dBTP).
+        #[arg(long, allow_hyphen_values = true)]
+        max_true_peak: Option<f32>,
+        /// Check that no sample clips.
+        #[arg(long)]
+        no_clip: bool,
     },
     /// Convert a standard MIDI file into a project (or add it to one with --into).
     Midi(MidiArgs),
@@ -98,6 +140,77 @@ enum Cmd {
         project: PathBuf,
         #[arg(short, long)]
         out: Option<PathBuf>,
+    },
+    /// What changed between two project files. Exits 1 when they differ.
+    Diff {
+        a: PathBuf,
+        b: PathBuf,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
+    /// Rebuild a project from an action log (up to a point) and save it.
+    Replay {
+        log: PathBuf,
+        /// The project file to write.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Stop after the entry with this seq.
+        #[arg(long)]
+        until_seq: Option<u64>,
+        /// Stop at this time (Unix milliseconds).
+        #[arg(long)]
+        until_ms: Option<u64>,
+        /// Start from the log's last session_start.
+        #[arg(long)]
+        last_session: bool,
+        /// Read the rotated logs (actions.N.jsonl) too.
+        #[arg(long)]
+        rotated: bool,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Run one of the studio's MCP tools on a project file, without a server, and save it.
+    Call {
+        project: PathBuf,
+        /// The tool (see `nervess tools`); omit it with --batch.
+        tool: Option<String>,
+        /// The tool's arguments as JSON (`-` reads stdin; default `{}`).
+        arguments: Option<String>,
+        /// A JSON file (or `-`) of calls: [{"tool": ..., "arguments": {...}}, ...].
+        #[arg(long, conflicts_with_all = ["tool", "arguments"])]
+        batch: Option<PathBuf>,
+        /// Save to this file instead of the project.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Start from an empty project when the file does not exist.
+        #[arg(long)]
+        new: bool,
+        /// Run and report without saving.
+        #[arg(long)]
+        dry_run: bool,
+        /// The agent name the edits are logged under (default "cli").
+        #[arg(long, default_value = "cli")]
+        agent: String,
+        /// Where tools put renders and imported samples (default: the project's folder).
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// Append the actions to this action log (JSON lines).
+        #[arg(long)]
+        log: Option<PathBuf>,
+    },
+    /// List the MCP tools `nervess call` (and `nervess mcp`) offer.
+    Tools {
+        /// Only tools whose name or description contains this.
+        query: Option<String>,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
+    /// Print a shell completion script (bash, zsh, fish, elvish or powershell).
+    Completions { shell: clap_complete::Shell },
+    /// Write the man pages (nervess.1 and one per subcommand) into a directory.
+    Man {
+        #[arg(default_value = ".")]
+        dir: PathBuf,
     },
     /// Check project files: devices, parameters, ids and references. Exits 1 on errors.
     Validate {
@@ -256,6 +369,32 @@ fn is_project(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case(studio_files::project::EXTENSION) || e == "json")
 }
 
+/// The files to analyse: folders are expanded to their WAV and FLAC files, sorted.
+fn expand_audio(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for p in paths {
+        if p.is_dir() {
+            let mut found: Vec<PathBuf> = std::fs::read_dir(p)
+                .with_context(|| format!("reading {}", p.display()))?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|f| {
+                    f.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "wav" | "flac"))
+                })
+                .collect();
+            if found.is_empty() {
+                bail!("{}: no WAV or FLAC files", p.display());
+            }
+            found.sort();
+            out.extend(found);
+        } else {
+            out.push(p.clone());
+        }
+    }
+    Ok(out)
+}
+
 fn dispatch(cmd: Cmd) -> Result<i32> {
     match cmd {
         Cmd::Render(a) => {
@@ -288,6 +427,30 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             print_json(&serde_json::to_value(&report)?);
         }
         Cmd::Run(a) => return cmd_run(a),
+        Cmd::Play {
+            project,
+            from,
+            to,
+            tail,
+            section,
+            looped,
+            seconds,
+        } => {
+            let p = open(&project)?;
+            let only_loop = looped && section.is_none() && to.is_none() && from == 0.0;
+            let (from, to) = match render::range_of(&p, section.as_deref(), only_loop)? {
+                Some((f, t)) => (f, Some(t)),
+                None => (from, to),
+            };
+            let range = play::Range {
+                from,
+                to,
+                tail_seconds: tail,
+                looped,
+                max_seconds: seconds,
+            };
+            play::play(&p, base_dir(&project).as_deref(), &range)?;
+        }
         Cmd::New {
             project,
             name,
@@ -344,22 +507,62 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 OutFormat::Md => print!("{}", devices::presets_markdown(&infos)),
             }
         }
-        Cmd::Analyze { file, format, rate } => {
-            let audio = if is_project(&file) {
-                let p = open(&file)?;
-                let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
-                if p.length_beats() <= 0.0 {
-                    bail!("{}: the project has no clips", file.display());
-                }
-                render::render_audio(&p, base_dir(&file).as_deref(), rate, 0.0, seconds)
-            } else {
-                analyse::read_audio(&file)?
+        Cmd::Analyze {
+            files,
+            format,
+            rate,
+            lufs,
+            tolerance,
+            max_true_peak,
+            no_clip,
+        } => {
+            let spec = qc::Spec {
+                lufs,
+                tolerance,
+                max_true_peak,
+                no_clip,
             };
-            let r = analyse::analyse(&file.display().to_string(), &audio)?;
-            match format {
-                OutFormat::Json => print_json(&serde_json::to_value(&r)?),
-                OutFormat::Md => print!("{}", analyse::markdown(&r)),
+            let files = expand_audio(&files)?;
+            let mut rows = Vec::new();
+            for file in &files {
+                let audio = if is_project(file) {
+                    let p = open(file)?;
+                    if p.length_beats() <= 0.0 {
+                        bail!("{}: the project has no clips", file.display());
+                    }
+                    let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
+                    render::render_audio(&p, base_dir(file).as_deref(), rate, 0.0, seconds)
+                } else {
+                    analyse::read_audio(file)?
+                };
+                let r = analyse::analyse(&file.display().to_string(), &audio)?;
+                let checks = qc::check(&r, &spec);
+                rows.push((r, checks));
             }
+            let failed = rows.iter().any(|(_, c)| c.iter().any(|c| !c.pass));
+            match format {
+                OutFormat::Json => {
+                    let mut out: Vec<serde_json::Value> = Vec::new();
+                    for (r, checks) in &rows {
+                        let mut v = serde_json::to_value(r)?;
+                        if !spec.is_empty() {
+                            v["checks"] = serde_json::to_value(checks)?;
+                            v["pass"] = json!(checks.iter().all(|c| c.pass));
+                        }
+                        out.push(v);
+                    }
+                    if out.len() == 1 {
+                        print_json(&out.pop().unwrap());
+                    } else {
+                        print_json(&serde_json::Value::Array(out));
+                    }
+                }
+                OutFormat::Md if rows.len() == 1 && spec.is_empty() => {
+                    print!("{}", analyse::markdown(&rows[0].0))
+                }
+                OutFormat::Md => print!("{}", qc::table(&rows)),
+            }
+            return Ok(failed as i32);
         }
         Cmd::Midi(a) => return cmd_midi(a),
         Cmd::ExportMidi { project, out } => {
@@ -367,6 +570,129 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let out = out.unwrap_or_else(|| project.with_extension("mid"));
             studio_files::midi::export_file(&p, None, &out)?;
             print_json(&json!({ "saved": out }));
+        }
+        Cmd::Diff { a, b, format } => {
+            let changes = diff::diff(&open(&a)?, &open(&b)?);
+            match format {
+                OutFormat::Json => print_json(&serde_json::to_value(&changes)?),
+                OutFormat::Md => print!("{}", diff::markdown(&changes)),
+            }
+            return Ok(!changes.is_empty() as i32);
+        }
+        Cmd::Replay {
+            log,
+            out,
+            until_seq,
+            until_ms,
+            last_session,
+            rotated,
+            force,
+        } => {
+            let out = studio_files::project::with_extension(&out);
+            if out.exists() && !force {
+                bail!("{} exists (--force to replace it)", out.display());
+            }
+            let entries = replay::read(&log, rotated)?;
+            let until = replay::Until {
+                seq: until_seq,
+                ms: until_ms,
+                last_session,
+            };
+            let (r, summary) = replay::replay(&entries, &until);
+            let saved = studio_files::project::save(&out, r.project())?;
+            print_json(&json!({ "saved": saved, "replay": summary }));
+        }
+        Cmd::Call {
+            project,
+            tool,
+            arguments,
+            batch,
+            out,
+            new,
+            dry_run,
+            agent,
+            data,
+            log,
+        } => {
+            let read = |src: &str| -> Result<String> {
+                if src == "-" {
+                    let mut s = String::new();
+                    std::io::stdin().read_to_string(&mut s)?;
+                    Ok(s)
+                } else {
+                    Ok(std::fs::read_to_string(src).with_context(|| format!("reading {src}"))?)
+                }
+            };
+            let calls = match (batch, tool) {
+                (Some(b), _) => call::parse_batch(&read(&b.to_string_lossy())?)?,
+                (None, Some(tool)) => {
+                    let args = match arguments.as_deref() {
+                        None => json!({}),
+                        Some("-") => serde_json::from_str(&read("-")?)?,
+                        Some(text) => serde_json::from_str(text)
+                            .context("the arguments are not JSON (quote them, or pass `-`)")?,
+                    };
+                    vec![call::Call {
+                        tool,
+                        arguments: args,
+                    }]
+                }
+                (None, None) => bail!("name a tool, or give --batch"),
+            };
+            let path = studio_files::project::with_extension(&project);
+            let p = if !path.exists() && new {
+                Project::default()
+            } else {
+                open(&path)?
+            };
+            let mut session = Session::new(p);
+            if let Some(log) = &log {
+                session = session.with_sink(Box::new(studio_log::ActionLog::open(log)?));
+            }
+            let data = data
+                .or_else(|| base_dir(&path))
+                .unwrap_or_else(|| PathBuf::from("."));
+            let mut host = call::CliHost {
+                file: Some(path.clone()),
+            };
+            let before = session.revision();
+            let results = call::run(&mut session, Actor::agent(agent), &data, &mut host, &calls)?;
+            let changed = session.revision() != before;
+            let saved = if changed && !dry_run {
+                let out = out.unwrap_or(path);
+                Some(studio_files::project::save(&out, session.project())?)
+            } else {
+                None
+            };
+            let result = if results.len() == 1 {
+                results.into_iter().next().unwrap()
+            } else {
+                serde_json::Value::Array(results)
+            };
+            print_json(&json!({ "saved": saved, "changed": changed, "result": result }));
+        }
+        Cmd::Tools { query, format } => match format {
+            OutFormat::Json => print_json(&call::tools_json(query.as_deref())),
+            OutFormat::Md => print!("{}", call::tools_markdown(query.as_deref())),
+        },
+        Cmd::Completions { shell } => {
+            clap_complete::generate(
+                shell,
+                &mut Cli::command(),
+                "nervess",
+                &mut std::io::stdout(),
+            );
+        }
+        Cmd::Man { dir } => {
+            std::fs::create_dir_all(&dir)?;
+            clap_mangen::generate_to(Cli::command(), &dir)?;
+            let mut pages: Vec<String> = std::fs::read_dir(&dir)?
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with("nervess") && n.ends_with(".1"))
+                .collect();
+            pages.sort();
+            print_json(&json!({ "dir": dir, "pages": pages }));
         }
         Cmd::Validate {
             projects,

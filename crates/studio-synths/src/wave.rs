@@ -1,13 +1,16 @@
 //! PPG Wave-style wavetable synth: two oscillators reading 64-wave tables, the position swept by
 //! an envelope and an LFO, stepped from wave to wave like the PPG (or crossfaded), an optional
-//! 8-bit lo-fi read, a resonant low-pass and two ADSRs. Tables are band-limited per octave and
+//! 8-bit lo-fi read, a resonant low-pass (a 12 dB state-variable or an SSM2044-style 24 dB
+//! ladder, as in the Wave 2.2/2.3) and two ADSRs. Tables are band-limited per octave and
 //! built once per process.
 
 use std::sync::OnceLock;
 
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::wavetable::WAVES;
-use studio_dsp::{math, Adsr, Svf, Wavetable, TAU};
+use studio_dsp::{math, Adsr, Ladder, Svf, Wavetable, TAU};
+
+const FILTERS: [&str; 2] = ["12 dB", "SSM 24 dB"];
 
 const TABLES: [&str; 8] = [
     "Upper Waves",
@@ -27,7 +30,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
     category: "Wavetable",
     description: "PPG-style wavetable synth: 8 tables of 64 waves, position swept by envelope and \
                   LFO, stepped (PPG) or smooth, 8-bit lo-fi read, second oscillator, resonant \
-                  low-pass, filter/position and amp envelopes.",
+                  low-pass (12 dB or SSM-style 24 dB ladder), filter/position and amp envelopes.",
     params: &[
         ParamInfo::choice("table", "Table", &TABLES, 0).group("Wave"),
         ParamInfo::new("position", "Position", 0.0, 1.0, 0.2, Unit::Normal).group("Wave"),
@@ -64,6 +67,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
             Unit::Generic,
         )
         .group("Osc 2"),
+        ParamInfo::choice("filter_mode", "Filter", &FILTERS, 0).group("Filter"),
         ParamInfo::new("cutoff", "Cutoff", 20.0, 20_000.0, 8_000.0, Unit::Hz).group("Filter"),
         ParamInfo::new("resonance", "Resonance", 0.0, 1.0, 0.2, Unit::Normal).group("Filter"),
         ParamInfo::new("env_filter", "Env > Cutoff", -6.0, 6.0, 0.0, Unit::Generic).group("Filter"),
@@ -77,6 +81,16 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("sustain", "Sustain", 0.0, 1.0, 0.8, Unit::Normal).group("Amp"),
         ParamInfo::new("release", "Release", 0.0, 10.0, 0.4, Unit::Seconds).group("Amp"),
         ParamInfo::new("velocity", "Velocity", 0.0, 1.0, 0.6, Unit::Normal).group("Amp"),
+        ParamInfo::new(
+            "vel_position",
+            "Vel > Position",
+            -1.0,
+            1.0,
+            0.0,
+            Unit::Generic,
+        )
+        .group("Wave"),
+        ParamInfo::new("spread", "Stereo Spread", 0.0, 1.0, 0.0, Unit::Normal).group("Amp"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -10.0, Unit::Db),
     ],
 };
@@ -164,12 +178,17 @@ const CHUNK: usize = 32;
 struct Voice {
     pitch: u8,
     vel: f32,
+    /// The note's raw velocity 0..1, for velocity to wave position.
+    touch: f32,
+    /// -1 (left) .. 1 (right), given at note on.
+    pan: f32,
     age: u64,
     phase: [f32; 2],
     amp: Adsr,
     modenv: Adsr,
     mod_value: f32,
     filter: Svf,
+    ladder: Ladder,
 }
 
 pub struct Wave {
@@ -186,14 +205,20 @@ pub struct Wave {
     osc2: (f32, f32, f32, f32),
     cutoff: f32,
     resonance: f32,
+    ssm: bool,
     env_filter: f32,
     key_follow: f32,
     mod_adsr: [f32; 4],
     amp_adsr: [f32; 4],
     vel_sens: f32,
+    vel_position: f32,
+    spread: f32,
     gain: f32,
     clock: u64,
 }
+
+/// Pan slots handed out to successive notes, so a chord fans out across the field.
+const PAN_SLOTS: [f32; 8] = [-1.0, 1.0, -0.5, 0.5, -0.75, 0.75, -0.25, 0.25];
 
 impl Wave {
     pub fn new(sample_rate: f32) -> Self {
@@ -201,12 +226,15 @@ impl Wave {
             .map(|_| Voice {
                 pitch: 0,
                 vel: 0.0,
+                touch: 0.0,
+                pan: 0.0,
                 age: 0,
                 phase: [0.0; 2],
                 amp: Adsr::default(),
                 modenv: Adsr::default(),
                 mod_value: 0.0,
                 filter: Svf::default(),
+                ladder: Ladder::new(sample_rate),
             })
             .collect();
         let mut s = Self {
@@ -223,11 +251,14 @@ impl Wave {
             osc2: (0.0, 0.0, 7.0, 0.0),
             cutoff: 8_000.0,
             resonance: 0.2,
+            ssm: false,
             env_filter: 0.0,
             key_follow: 0.5,
             mod_adsr: [0.01, 0.8, 0.3, 0.5],
             amp_adsr: [0.005, 0.5, 0.8, 0.4],
             vel_sens: 0.6,
+            vel_position: 0.0,
+            spread: 0.0,
             gain: studio_device::db_to_gain(-10.0),
             clock: 0,
         };
@@ -282,6 +313,7 @@ impl Instrument for Wave {
             "osc2_offset" => self.osc2.3 = value,
             "cutoff" => self.cutoff = value,
             "resonance" => self.resonance = value,
+            "filter_mode" => self.ssm = value >= 0.5,
             "env_filter" => self.env_filter = value,
             "key_follow" => self.key_follow = value,
             "mod_attack" => self.mod_adsr[0] = value,
@@ -293,6 +325,8 @@ impl Instrument for Wave {
             "sustain" => self.amp_adsr[2] = value,
             "release" => self.amp_adsr[3] = value,
             "velocity" => self.vel_sens = value.clamp(0.0, 1.0),
+            "vel_position" => self.vel_position = value,
+            "spread" => self.spread = value.clamp(0.0, 1.0),
             "gain" => self.gain = studio_device::db_to_gain(value),
             _ => return,
         }
@@ -309,10 +343,13 @@ impl Instrument for Wave {
         let v = &mut self.voices[i];
         v.pitch = pitch;
         v.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
+        v.touch = velocity.clamp(0.0, 1.0);
+        v.pan = PAN_SLOTS[(self.clock % PAN_SLOTS.len() as u64) as usize];
         v.age = self.clock;
         if !v.amp.is_active() {
             v.phase = [0.0, 0.25];
             v.filter.reset();
+            v.ladder.reset();
         }
         v.amp.gate_on();
         v.modenv.gate_on();
@@ -344,14 +381,26 @@ impl Instrument for Wave {
             let lfo = self.lfo.1 * 0.5 * (TAU * self.lfo_phase).sin();
             for v in voices.iter_mut().filter(|v| v.amp.is_active()) {
                 // Control rate: the wave position and filter move once per chunk.
-                let pos = self.position + self.env_position * v.mod_value + lfo;
+                let pos = self.position
+                    + self.env_position * v.mod_value
+                    + self.vel_position * v.touch
+                    + lfo;
+                // Balance, not a pan law: at zero spread both sides stay at unity as before.
+                let pan = v.pan * self.spread;
+                let (gl, gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
                 let hz1 = midi_to_hz(v.pitch as f32);
                 let hz2 = midi_to_hz(v.pitch as f32 + semi2 + detune2 / 100.0);
                 let (inc1, inc2) = (hz1 / sr, hz2 / sr);
                 let (mip1, mip2) = (Wavetable::mip_for(hz1, sr), Wavetable::mip_for(hz2, sr));
                 let follow = 2f32.powf(self.key_follow * (v.pitch as f32 - 60.0) / 12.0);
                 let cutoff = self.cutoff * follow * 2f32.powf(self.env_filter * v.mod_value);
-                v.filter.set(cutoff.min(sr * 0.45), self.resonance, sr);
+                let cutoff = cutoff.min(sr * 0.45);
+                if self.ssm {
+                    // The SSM2044 sings well before it screams: keep it just under oscillation.
+                    v.ladder.set(cutoff, self.resonance * 0.9);
+                } else {
+                    v.filter.set(cutoff, self.resonance, sr);
+                }
                 for (l, r) in l.iter_mut().zip(r.iter_mut()) {
                     let mut x = self.read(t, pos, mip1, v.phase[0]);
                     if mix2 > 0.0 {
@@ -361,9 +410,14 @@ impl Instrument for Wave {
                     v.phase[0] = math::fract(v.phase[0] + inc1);
                     v.phase[1] = math::fract(v.phase[1] + inc2);
                     v.mod_value = v.modenv.next();
-                    let s = v.filter.process(x).low * v.amp.next() * v.vel * self.gain;
-                    *l += s;
-                    *r += s;
+                    let y = if self.ssm {
+                        v.ladder.process(x)
+                    } else {
+                        v.filter.process(x).low
+                    };
+                    let s = y * v.amp.next() * v.vel * self.gain;
+                    *l += s * gl;
+                    *r += s * gr;
                 }
             }
         }
@@ -391,6 +445,7 @@ static PRESETS: &[Preset] = &[
             ("attack", 0.8),
             ("release", 1.5),
             ("cutoff", 6_000.0),
+            ("spread", 0.7),
         ],
     },
     Preset {
@@ -407,6 +462,7 @@ static PRESETS: &[Preset] = &[
             ("release", 1.5),
             ("osc2_mix", 0.4),
             ("osc2_semi", 12.0),
+            ("spread", 0.5),
         ],
     },
     Preset {
@@ -522,6 +578,83 @@ static PRESETS: &[Preset] = &[
             ("resonance", 0.3),
         ],
     },
+    Preset {
+        name: "SSM Brass",
+        tags: &["brass", "ppg", "80s", "analog-filter", "punchy"],
+        params: &[
+            ("table", 0.0),
+            ("position", 0.75),
+            ("filter_mode", 1.0),
+            ("cutoff", 700.0),
+            ("resonance", 0.25),
+            ("env_filter", 3.0),
+            ("mod_attack", 0.06),
+            ("mod_decay", 0.6),
+            ("mod_sustain", 0.4),
+            ("osc2_mix", 0.6),
+            ("osc2_detune", 6.0),
+            ("attack", 0.04),
+            ("sustain", 0.85),
+            ("release", 0.3),
+        ],
+    },
+    Preset {
+        name: "Wave 2.3 Bass",
+        tags: &["bass", "ppg", "80s", "analog-filter", "deep"],
+        params: &[
+            ("table", 1.0),
+            ("position", 0.2),
+            ("filter_mode", 1.0),
+            ("cutoff", 300.0),
+            ("resonance", 0.55),
+            ("env_filter", 3.5),
+            ("key_follow", 0.3),
+            ("mod_decay", 0.3),
+            ("mod_sustain", 0.0),
+            ("osc2_mix", 0.5),
+            ("osc2_semi", -12.0),
+            ("decay", 0.5),
+            ("sustain", 0.7),
+            ("release", 0.08),
+        ],
+    },
+    Preset {
+        name: "Digital Harp",
+        tags: &["pluck", "harp", "ppg", "digital", "stepped"],
+        params: &[
+            ("table", 5.0),
+            ("position", 0.8),
+            ("env_position", -0.8),
+            ("mod_decay", 0.7),
+            ("mod_sustain", 0.0),
+            ("filter_mode", 1.0),
+            ("cutoff", 2_500.0),
+            ("env_filter", 2.0),
+            ("vel_position", 0.3),
+            ("spread", 0.4),
+            ("decay", 1.8),
+            ("sustain", 0.0),
+            ("release", 1.0),
+        ],
+    },
+    Preset {
+        name: "Sync Stab",
+        tags: &["stab", "lead", "ppg", "sync", "bright"],
+        params: &[
+            ("table", 3.0),
+            ("position", 0.6),
+            ("env_position", -0.6),
+            ("mod_decay", 0.2),
+            ("mod_sustain", 0.0),
+            ("filter_mode", 1.0),
+            ("cutoff", 1_800.0),
+            ("resonance", 0.45),
+            ("env_filter", 2.5),
+            ("decay", 0.3),
+            ("sustain", 0.0),
+            ("release", 0.2),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -564,6 +697,31 @@ mod tests {
             let p = peak(&mut s, 2);
             assert!(p > 0.01 && p < 2.0, "{} peak {p}", preset.name);
         }
+    }
+
+    #[test]
+    fn spread_fans_a_chord_out_and_velocity_moves_the_wave() {
+        let render = |spread: f32, vel_position: f32, vel: f32| {
+            let mut s = Wave::new(48_000.0);
+            s.set_param("spread", spread);
+            s.set_param("vel_position", vel_position);
+            s.note_on(60, vel);
+            s.note_on(67, vel);
+            let (mut l, mut r) = (vec![0.0; 4800], vec![0.0; 4800]);
+            s.render(&mut l, &mut r);
+            (l, r)
+        };
+        let diff = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f32>();
+        let (l, r) = render(0.0, 0.0, 1.0);
+        assert_eq!(l, r, "no spread stays mono");
+        let (l2, r2) = render(1.0, 0.0, 1.0);
+        assert!(diff(&l2, &r2) > 1.0, "full spread separates the channels");
+        assert!(l2.iter().map(|x| x.abs()).fold(0.0, f32::max) > 0.01);
+        let (soft, _) = render(0.0, 1.0, 0.2);
+        let (hard, _) = render(0.0, 1.0, 1.0);
+        let gain = 1.0 / (0.4 + 0.6 * 0.2);
+        let soft: Vec<f32> = soft.iter().map(|x| x * gain).collect();
+        assert!(diff(&soft, &hard) > 1.0, "velocity moves the wave position");
     }
 
     #[test]

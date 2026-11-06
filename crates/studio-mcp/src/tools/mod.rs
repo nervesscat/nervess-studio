@@ -13,6 +13,7 @@ pub mod inbox;
 pub mod live;
 pub mod log;
 pub mod master_chain;
+pub mod mastering;
 pub mod mixer;
 pub mod music;
 pub mod music_gen;
@@ -24,6 +25,8 @@ pub mod presets;
 pub mod project;
 pub mod reference;
 pub mod render;
+pub mod resonance;
+pub mod samples;
 pub mod sections;
 pub mod semantic;
 pub mod sysex;
@@ -59,15 +62,18 @@ pub fn all() -> Vec<Tool> {
     v.extend(mixer::tools());
     v.extend(render::tools());
     v.extend(files::tools());
+    v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(analysis::tools());
     v.extend(master_chain::tools());
     v.extend(reference::tools());
+    v.extend(resonance::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
     v.extend(log::tools());
     v.extend(taste::tools());
+    v.extend(mastering::tools());
     v.extend(inbox::tools());
     v
 }

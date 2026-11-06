@@ -74,6 +74,9 @@ export const api = {
   /** A device, a track's chain or the master's; `adjective` may be a phrase ("a bit warmer and wider"). */
   adjective: (target: AdjectiveTarget, adjective: AdjectiveId | string, amount = 1, dryRun = false) =>
     post("/api/adjective", { ...target, adjective, amount, dry_run: dryRun }).then((r) => json<AdjectiveResult>(r)),
+  /** Moves one adjective to a position (0..1) along its axis. */
+  adjectiveTo: (target: AdjectiveTarget, adjective: AdjectiveId | string, to: number) =>
+    post("/api/adjective", { ...target, adjective, to }).then((r) => json<AdjectiveResult>(r)),
   devices: () => fetch("/api/devices").then((r) => json<DeviceInfoWithPresets[]>(r)),
   actions: (limit = 200) => fetch(`/api/actions?limit=${limit}`).then((r) => json<ActionEntry[]>(r)),
   /** Play, stop, toggle or seek the realtime transport. */

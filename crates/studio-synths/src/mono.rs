@@ -612,6 +612,7 @@ static PRESETS: &[Preset] = &[
             ("kbd_track", 2.0),
             ("decay_sw", 1.0),
             ("a_decay", 0.4),
+            ("gain", -2.0),
         ],
     },
     Preset {
@@ -629,6 +630,7 @@ static PRESETS: &[Preset] = &[
             ("f_decay", 0.6),
             ("f_sustain", 0.3),
             ("kbd_track", 2.0),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -684,6 +686,7 @@ static PRESETS: &[Preset] = &[
             ("decay_sw", 1.0),
             ("a_decay", 0.25),
             ("vel_filter", 0.5),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -726,6 +729,7 @@ static PRESETS: &[Preset] = &[
             ("legato", 0.0),
             ("vel_sens", 0.5),
             ("vel_filter", 0.6),
+            ("gain", 5.0),
         ],
     },
     Preset {

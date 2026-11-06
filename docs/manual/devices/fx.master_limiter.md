@@ -42,7 +42,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `link` | Stereo Link | 0–100 % | 100 % | % (0..1) |
 | `output` | Output | -12 – 0 | 0 | dB |
 
-## Presets (6)
+## Presets (8)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -54,3 +54,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Club -0.3 dBTP | master, club, loud, aggressive | input 12 dB, ceiling -0.3 dB, lookahead 1.5 ms, release 30 ms, link 70 % |
 | Broadcast Safe | master, broadcast, safe | input 0 dB, ceiling -2 dB, release 300 ms |
 | Acoustic Gentle | master, acoustic, jazz, classical, transparent | input 1.5 dB, ceiling -1 dB, lookahead 8 ms, release 400 ms, program 3000 ms, adaptive 90 % |
+| Warm Vintage Master | master, warm, vintage | input 3 dB, ceiling -1.5 dB, lookahead 6 ms, release 250 ms, program 2500 ms, adaptive 70 %, output -0.5 dB |
+| Punchy Drum Master | master, drums, loud | input 7 dB, ceiling -1 dB, lookahead 1 ms, release 120 ms, program 800 ms, adaptive 30 %, link 80 % |

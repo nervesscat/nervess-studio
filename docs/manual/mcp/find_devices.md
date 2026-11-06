@@ -105,16 +105,16 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "score": 8
     },
     {
-      "category": "FM",
-      "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-      "kind": "synth.dx",
+      "category": "Analog",
+      "description": "CS-80-style 8-voice poly with two full layers per voice: VCO (saw, square with PWM, sine, noise), resonant high-pass into low-pass, IL/AL filter envelope and ADSR per layer; sub-osc LFO, sweeping ring modulator, touch brilliance. Brass, pads, bells, expressive leads.",
+      "kind": "synth.cs80",
       "matching_presets": [
-        "String Section",
-        "Choir Pad",
-        "Glass Bell Pad",
-        "Space Pad"
+        "Brass Swell",
+        "Velvet Strings",
+        "Sine Pad",
+        "Touch Keys",
+        "Breath Choir"
       ],
-      "name": "DX",
-… (134 more lines)
+… (129 more lines)
 ```
 

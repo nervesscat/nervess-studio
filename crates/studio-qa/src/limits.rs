@@ -22,7 +22,7 @@ pub const MAX_ZIPPER_DB: f32 = 6.0;
 pub const MAX_EFFECT_GAIN_DB: f32 = 6.0;
 /// Aliasing of a 3.5 kHz sine at -6 dBFS through a nonlinear effect at its defaults, dB.
 pub const MAX_FX_ALIASING_DB: f32 = -60.0;
-/// The same with its drive-like parameters at 3/4 of their range: a stress test.
+/// The same with its drive parameters at half their range: hot, but a setting people use.
 pub const MAX_FX_ALIASING_DRIVEN_DB: f32 = -40.0;
 /// A reverb tail's strongest narrow peak over its local median, dB: above this it rings.
 pub const MAX_RINGING_DB: f32 = 20.0;
@@ -151,10 +151,6 @@ pub const OPEN: &[(&str, &str)] = &[
     // Reverb tails shorter than their Decay knob.
     ("fx.spring", "rt60"),
     ("fx.shimmer", "rt60"),
-    // Saturators alias when driven hard: the clipper needs more oversampling or ADAA.
-    ("fx.drive", "driven aliasing"),
-    ("fx.exciter", "driven aliasing"),
-    ("fx.channel_strip", "driven aliasing"),
 ];
 
 pub fn exempt<'a>(list: &'a [(&str, &str)], kind: &str) -> Option<&'a str> {

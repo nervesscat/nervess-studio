@@ -266,7 +266,7 @@ pub struct EffectBench {
     /// Subnormal output samples in 6 s after an impulse without the flush-to-zero guard.
     pub subnormals: usize,
     /// For effects with nonlinear stages: aliasing of a 3.5 kHz sine at defaults and driven
-    /// (drive-like parameters at 3/4), dB re harmonics ([`crate::fx_alias`]).
+    /// (drive parameters at half their range), dB re harmonics ([`crate::fx_alias`]).
     pub aliasing: Option<(f32, f32)>,
 }
 

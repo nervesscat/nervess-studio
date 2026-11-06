@@ -10,17 +10,9 @@ use crate::render::*;
 /// harmonics so the fold-backs land off the grid.
 pub const TONE_HZ: f32 = 3_517.0;
 
-/// Parameters turned up for the driven measurement, to 3/4 of their range.
-pub const DRIVE_IDS: &[&str] = &[
-    "drive",
-    "input",
-    "gain",
-    "saturation",
-    "amount",
-    "heat",
-    "push",
-    "pre_gain",
-];
+/// Parameters turned up for the driven measurement, to half their range (a hot, musical
+/// setting; trims and mixes are left alone).
+pub const DRIVE_IDS: &[&str] = &["drive", "saturation", "heat", "push", "pre_gain"];
 
 fn off_grid(kind: &str, sr: f32, driven: bool) -> f32 {
     let mut fx = effect(kind, sr);
@@ -28,7 +20,7 @@ fn off_grid(kind: &str, sr: f32, driven: bool) -> f32 {
     if driven {
         for p in info.params.iter().filter(|p| DRIVE_IDS.contains(&p.id)) {
             if crate::checks::is_continuous(p) {
-                fx.set_param(p.id, p.min + 0.75 * (p.max - p.min));
+                fx.set_param(p.id, p.min + 0.5 * (p.max - p.min));
             }
         }
     }

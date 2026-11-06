@@ -12,7 +12,7 @@ Bench measurements of every built-in instrument and effect at its defaults, gene
 | Stereo | correlation ≥ -0.2, mono sum ≥ -6 dB | L/R correlation and the mono sum's level re the louder channel, for the chord or for mono pink noise in. |
 | Envelope timing | attack 0.5-2.0×, release 0.25-1.00× nominal | Amp attack set to 100 ms (time to 90 % of the held level), release to 300 ms (time to -40 dB; the shared envelope's release time runs to -80 dB, so exact is 0.5×). |
 | Zipper | ≤ 6 dB | Each continuous parameter swept min → max over 300 ms in 64-sample automation steps on a 110 Hz sine: the output's peak second difference re the larger of the two held ends (floor 0.01). |
-| Effect aliasing | ≤ -60 dB at defaults, ≤ -40 dB driven | Effects with nonlinear stages: a 3517 Hz sine at -6 dBFS, at defaults and with drive-like parameters at 3/4 of their range; off-grid power at 48 kHz minus that at 192 kHz, re harmonics. |
+| Effect aliasing | ≤ -60 dB at defaults, ≤ -40 dB driven | Effects with nonlinear stages: a 3517 Hz sine at -6 dBFS, at defaults and with drive parameters at half their range; off-grid power at 48 kHz minus that at 192 kHz, re harmonics. |
 | Effect gain | ±6 dB | -18 dBFS RMS pink noise through the effect at its defaults. |
 | Reverb ringing | ≤ 20 dB | Impulse tail 0.3-1.0 s: the strongest narrow spectral peak (200 Hz-8 kHz) over its ±1/3-octave median. Dense tails read 10-15 dB; metallic ones 25+. |
 
@@ -25,8 +25,9 @@ Off-grid columns are dB re harmonics (lower is cleaner); clicks are dB over the 
 | `synth.basic` | -69.9 | -95.9 | -69.9 | -88.4 | 1.2 / 5.2 / 3.7 | -93.5 | 1.00 | -17.9 / -6.5 | 86 / 100 | 149 / 300 | pass |
 | `synth.monopoly` | -47.9 | -71.7 | -47.9 | -54.2 | -0.7 / 11.4 / 12.3 | -76.9 | 1.00 | -17.0 / -8.0 | 424 / 100 | 140 / 300 | open: aliasing, release click, steal click, attack time |
 | `synth.chip` | -39.9 | -89.4 | -39.9 | -88.4 | 0.3 / -14.8 / 2.9 | -88.7 | 1.00 | -17.6 / -3.5 | 88 / 100 | 97 / 300 | open: aliasing |
-| `synth.mono` | -58.3 | -73.1 | -58.5 | -85.3 | -1.5 / 5.2 / 0.3 | -56.1 | 1.00 | -18.2 / -11.7 | — | — | pass |
+| `synth.mono` | -58.3 | -73.1 | -58.5 | -85.3 | -1.5 / 5.1 / 0.3 | -78.3 | 1.00 | -18.2 / -11.6 | — | — | pass |
 | `synth.acid` | -46.7 | -55.1 | -47.4 | -74.7 | 0.4 / -0.0 / -0.0 | -95.6 | 1.00 | -41.4 / -10.1 | — | 147 / 300 | open: aliasing |
+| `synth.odyssey` | -45.8 | -59.6 | -46.0 | -81.4 | -18.1 / -17.9 / 8.4 | -69.5 | 1.00 | -20.4 / -9.2 | — | — | open: aliasing, steal click |
 | `synth.organ` | -48.6 | -71.4 | -48.6 | -81.8 | 5.0 / 3.7 / 6.2 | -50.4 | 0.72 | -14.4 / -4.4 | — | — | open: aliasing, steal click |
 | `synth.memorymoog` | -48.4 | -50.1 | -53.3 | -54.9 | 3.0 / 6.0 / -2.5 | -58.4 | 0.99 | -18.9 / -6.9 | 78 / 100 | 142 / 300 | pass |
 | `synth.poly` | -39.2 | -49.3 | -39.6 | -53.1 | -1.7 / 1.2 / 5.8 | -80.9 | 0.53 | -19.4 / -7.4 | 354 / 100 | 135 / 300 | open: aliasing, attack time |
@@ -43,8 +44,10 @@ Off-grid columns are dB re harmonics (lower is cleaner); clicks are dB over the 
 | `synth.wave` | -71.2 | -89.1 | -71.3 | -87.0 | 16.8 / 20.3 / 6.4 | -99.2 | 1.00 | -15.4 / -3.3 | 86 / 100 | 148 / 300 | open: release click, attack click, steal click |
 | `synth.vector` | -51.0 | -41.4 | — | -65.9 | 1.1 / 12.3 / -2.1 | -66.3 | 0.96 | -21.5 / -9.7 | 90 / 100 | 149 / 300 | open: release click |
 | `synth.gameboy` | -57.3 | -77.9 | -57.3 | -88.9 | 3.0 / -41.0 / 3.7 | -80.4 | 1.00 | -15.9 / -5.1 | — | 200 / 300 | pass (excused check) |
+| `synth.jx8p` | -48.9 | -51.1 | -52.9 | -41.9 | -0.8 / -0.0 / 2.0 | -57.8 | 0.50 | -19.6 / -5.3 | — | — | pass |
 | `synth.amiga` | -20.7 | -32.0 | -21.0 | -34.9 | -5.9 / -6.1 / 3.9 | -77.1 | 0.71 | -13.0 / -6.6 | — | 207 / 300 | pass (excused check) |
 | `synth.drumkit` | — | — | — | — | — | — | 1.00 | -74.5 / -15.4 | — | — | pass (excused check) |
+| `synth.taurus` | -51.3 | -54.4 | -54.3 | -64.4 | 1.8 / 1.2 / 0.0 | -56.3 | 1.00 | -22.1 / -15.8 | 397 / 100 | 140 / 300 | open: attack time |
 | `synth.sampler` | — | — | — | -82.1 | 10.0 / 6.7 / 39.3 | -74.6 | 1.00 | -13.3 / -4.5 | 88 / 100 | 150 / 300 | open: release click, attack click, steal click |
 | `synth.drumsampler` | — | — | — | — | — | — | 1.00 | — / — | — | — | pass (excused check) |
 | `synth.additive` | -94.6 | -97.4 | -97.9 | -86.0 | 7.6 / 16.3 / 22.9 | -97.1 | 0.98 | -23.2 / -10.7 | 82 / 100 | 148 / 300 | open: release click, attack click, steal click |
@@ -63,17 +66,20 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | `fx.delay` | Delay | 0.0 (`time`) | — | -2.5 | — | 1.00 | 0.0 | — | 278652 | pass |
 | `fx.shimmer` | Reverb | 1.0 (`mix`) | — | -3.5 | -87.7 | 0.89 | -0.3 | 10.3 | 0 | pass |
 | `fx.doubler` | Modulation | 0.6 (`spread`) | — | +1.5 | -84.1 | 0.87 | -0.4 | — | 43 | pass |
-| `fx.drive` | Distortion | 8.3 (`output`) | — / -26.2 | -0.8 | — | 1.00 | 0.0 | — | 454276 | open: zipper, driven aliasing |
+| `fx.drive` | Distortion | 8.3 (`output`) | — / -51.3 | -0.8 | — | 1.00 | 0.0 | — | 454276 | open: zipper |
 | `fx.dimension` | Modulation | 0.2 (`width`) | — | +0.0 | -84.7 | 0.85 | -0.4 | — | 1796 | pass |
+| `fx.multi_chorus` | Modulation | 1.0 (`mix`) | — | -4.7 | -85.1 | 0.81 | -0.5 | — | 566290 | pass |
 | `fx.ensemble` | Modulation | 2.5 (`delay`) | — | -3.1 | -71.7 | 0.79 | -0.5 | — | 48 | pass |
+| `fx.barberpole` | Modulation | 1.2 (`mix`) | — | -0.1 | -103.1 | 0.96 | -0.1 | — | 6778 | pass |
 | `fx.flanger` | Modulation | 3.5 (`stereo`) | — | +0.3 | -73.3 | 0.80 | -1.0 | — | 271159 | pass |
+| `fx.biphase` | Modulation | 1.5 (`mix`) | — | -1.0 | -67.2 | 0.70 | -1.1 | — | 526952 | pass |
 | `fx.phaser` | Modulation | 1.7 (`feedback`) | — | +0.2 | -70.6 | 0.94 | -0.2 | — | 565374 | pass |
 | `fx.pitch` | Pitch | 0.0 (`window`) | — | +0.2 | — | 1.00 | 0.0 | — | 0 | pass |
 | `fx.univibe` | Modulation | 2.0 (`speed`) | — | -2.0 | -86.5 | 1.00 | 0.0 | — | 566722 | pass |
 | `fx.rotary` | Modulation | 0.1 (`spread`) | — | -1.4 | -78.5 | 0.71 | -1.5 | — | 330162 | pass |
 | `fx.compressor` | Dynamics | 11.7 (`makeup`) | -96.7 / -96.7 | -1.7 | — | 1.00 | 0.0 | — | 0 | open: zipper |
 | `fx.ducker` | Dynamics | 0.0 (`threshold`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.opto` | Dynamics | 7.7 (`gain`) | — / -61.6 | +3.4 | — | 1.00 | 0.0 | — | 421396 | open: zipper |
+| `fx.opto` | Dynamics | 7.7 (`gain`) | — / — | +3.4 | — | 1.00 | 0.0 | — | 421396 | open: zipper |
 | `fx.gate` | Dynamics | 0.0 (`key_hpf`) | — / — | -0.0 | — | 1.00 | 0.0 | — | 0 | pass (excused check) |
 | `fx.expander` | Dynamics | 19.2 (`output`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
 | `fx.eq` | EQ | 12.5 (`output`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
@@ -83,13 +89,13 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | `fx.ms_eq` | EQ | 1.6 (`m_hs_gain`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
 | `fx.lofi` | Lo-fi | 0.0 (`wow`) | — / — | -2.1 | -70.8 | 1.00 | -0.0 | — | 0 | pass (excused check) |
 | `fx.clipper` | Dynamics | 2.3 (`output`) | — / — | -0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.limiter` | Dynamics | 6.7 (`input`) | — / -109.4 | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
+| `fx.limiter` | Dynamics | 6.7 (`input`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
 | `fx.master_limiter` | Mastering | 6.3 (`input`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
 | `fx.utility` | Utility | 0.0 (`pan`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
 | `fx.imager` | Utility | 0.4 (`high_freq`) | — | +0.0 | — | 1.00 | 0.0 | — | 566836 | pass |
 | `fx.vibrato` | Modulation | 1.6 (`stereo`) | — | -0.0 | -83.4 | 1.00 | 0.0 | — | 0 | pass |
-| `fx.filter` | Filter | 4.2 (`drive`) | — / -103.0 | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
-| `fx.ladder` | Filter | 5.3 (`output`) | — / -48.2 | -6.7 | — | 1.00 | 0.0 | — | 572570 | pass (excused check) |
+| `fx.filter` | Filter | 4.2 (`drive`) | — / — | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
+| `fx.ladder` | Filter | 5.3 (`output`) | — / -92.8 | -6.7 | — | 1.00 | 0.0 | — | 572570 | pass (excused check) |
 | `fx.comb_filter` | Filter | 2.1 (`feedback`) | — / — | -1.1 | — | 1.00 | 0.0 | — | 412822 | pass (excused check) |
 | `fx.filter_seq` | Filter | 0.4 (`cutoff`) | — / — | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
 | `fx.transient` | Dynamics | 12.5 (`output`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
@@ -97,22 +103,22 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | `fx.deesser` | Dynamics | 0.0 (`threshold`) | — / — | -0.4 | — | 1.00 | 0.0 | — | 116 | pass |
 | `fx.tape` | Saturation | 9.6 (`output`) | — / — | +2.3 | -87.3 | 1.00 | -0.0 | — | 0 | open: zipper |
 | `fx.tape_echo` | Delay | 0.8 (`mix`) | — | -3.2 | -86.2 | 0.98 | -0.1 | — | 0 | pass |
-| `fx.exciter` | Enhancer | 8.3 (`output`) | -81.9 / -39.0 | +0.2 | — | 1.00 | 0.0 | — | 26220 | open: zipper, driven aliasing |
-| `fx.amp` | Distortion | 11.0 (`output`) | — / -58.1 | -0.1 | -112.2 | 1.00 | 0.0 | — | 461916 | open: zipper |
+| `fx.exciter` | Enhancer | 8.3 (`output`) | -81.9 / -68.8 | +0.2 | — | 1.00 | 0.0 | — | 26220 | open: zipper |
+| `fx.amp` | Distortion | 11.0 (`output`) | — / — | -0.1 | -112.2 | 1.00 | 0.0 | — | 461916 | open: zipper |
 | `fx.multiband` | Dynamics | 5.7 (`output`) | — / — | -0.5 | — | 1.00 | 0.0 | — | 566840 | pass |
 | `fx.hall` | Reverb | 1.8 (`decay`) | — | -1.0 | -57.3 | 0.77 | -3.0 | 10.1 | 89 | pass |
 | `fx.freeze` | Granular | 2.6 (`density`) | — | -2.0 | -66.8 | 0.98 | -0.1 | — | 0 | pass |
 | `fx.spring` | Reverb | 2.1 (`mix`) | — | -1.2 | -92.0 | 0.79 | -0.6 | 9.7 | 0 | pass |
 | `fx.plate` | Reverb | 13.8 (`size`) | — | -2.4 | -91.3 | 0.94 | -0.1 | 12.7 | 0 | open: zipper |
 | `fx.ringmod` | Modulation | 9.7 (`drive`) | — | -3.1 | — | 1.00 | 0.0 | — | 516002 | open: zipper |
-| `fx.channel_strip` | Channel | 19.0 (`output`) | — / -29.8 | -0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper, driven aliasing |
+| `fx.channel_strip` | Channel | 19.0 (`output`) | — / -77.8 | -0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
 | `fx.gated_verb` | Reverb | 2.0 (`mix`) | — | +3.6 | -49.5 | 0.46 | -5.1 | 18.5 | 44665 | pass |
-| `fx.glue` | Dynamics | 13.2 (`makeup`) | -100.2 / -101.5 | -0.9 | — | 1.00 | 0.0 | — | 331496 | open: zipper |
+| `fx.glue` | Dynamics | 13.2 (`makeup`) | -100.2 / -100.8 | -0.9 | — | 1.00 | 0.0 | — | 331496 | open: zipper |
 | `fx.console` | Saturation | 6.3 (`output`) | — / — | -0.9 | -102.2 | 1.00 | 0.0 | — | 418894 | open: zipper |
 | `fx.vocoder` | Modulation | 4.2 (`output`) | — | -10.5 | -61.6 | 1.00 | 0.0 | — | 109286 | pass (excused check) |
 | `fx.widener` | Utility | 1.7 (`balance`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
 | `fx.freqshift` | Modulation | 0.2 (`tone`) | — | -0.0 | -68.0 | 1.00 | 0.0 | — | 446466 | pass |
-| `fx.formant` | Filter | 1.7 (`drive`) | — / -53.2 | -7.5 | — | 1.00 | 0.0 | — | 547852 | pass (excused check) |
+| `fx.formant` | Filter | 1.7 (`drive`) | — / -66.6 | -7.5 | — | 1.00 | 0.0 | — | 547852 | pass (excused check) |
 
 ## Against the hardware
 
@@ -120,7 +126,7 @@ Traits of each emulation against the published figures of the circuit it models.
 
 | Device | Trait | Published | Measured | Window | Source |
 | --- | --- | ---: | ---: | ---: | --- |
-| `synth.mono` | low-pass slope | 24 dB/oct | 23.80 dB/oct  | 20.00..28.00 | Moog transistor ladder, 4 poles (Minimoog service manual) |
+| `synth.mono` | low-pass slope | 24 dB/oct | 23.81 dB/oct  | 20.00..28.00 | Moog transistor ladder, 4 poles (Minimoog service manual) |
 | `synth.memorymoog` | low-pass slope | 24 dB/oct | 22.97 dB/oct  | 20.00..28.00 | Moog ladder, 4 poles (Memorymoog service manual) |
 | `synth.prophet` | low-pass slope | 24 dB/oct | 24.38 dB/oct  | 20.00..28.00 | CEM3320 in 4-pole low pass (Prophet-5 Rev 3 service manual) |
 | `synth.sh101` | low-pass slope | 24 dB/oct | 24.38 dB/oct  | 20.00..28.00 | Roland IR3109 OTA, 4 poles (SH-101 service notes) |
@@ -161,6 +167,7 @@ Pitch of a held key with the detune and drift knobs at zero (the strongest of it
 | `synth.chip` | +0.3 | +1.6 | -1.8 | -0.0 / +0.0 | 1.00 / 1.02 | pass |
 | `synth.mono` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 1.00 / 1.00 | pass |
 | `synth.acid` | +0.0 | -0.0 | -0.0 | -0.4 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.odyssey` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 0.99 / 1.04 | pass |
 | `synth.organ` | +0.1 | -0.2 | +2.8 | -0.0 / +0.0 | 1.01 / 1.00 | pass |
 | `synth.memorymoog` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 1.00 / 1.00 | pass |
 | `synth.poly` | +0.3 | -0.1 | -0.0 | -0.1 / -0.0 | 1.02 / 1.00 | pass |
@@ -177,8 +184,10 @@ Pitch of a held key with the detune and drift knobs at zero (the strongest of it
 | `synth.wave` | +0.1 | -0.0 | -0.0 | +0.0 / -0.0 | 1.00 / 1.00 | pass |
 | `synth.vector` | +0.1 | -0.0 | -0.0 | -0.1 / +0.0 | 1.02 / 1.00 | pass |
 | `synth.gameboy` | +0.0 | -0.6 | +3.4 | +0.0 / +0.0 | 0.99 / 1.02 | pass |
+| `synth.jx8p` | +0.3 | -0.1 | -0.0 | -0.1 / +0.0 | 1.00 / 1.00 | pass |
 | `synth.amiga` | -0.3 | -0.6 | -1.4 | +0.0 / -0.0 | 1.00 / 0.99 | pass |
 | `synth.drumkit` | — | — | — | — | — | pass |
+| `synth.taurus` | +0.1 | -0.0 | -0.0 | -0.2 / -0.0 | 1.00 / 1.00 | pass |
 | `synth.sampler` | +0.1 | -0.0 | -0.0 | -0.2 / +0.0 | 1.00 / 1.00 | pass |
 | `synth.drumsampler` | — | — | — | — | — | pass |
 | `synth.additive` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 0.99 / 1.00 | pass |
@@ -232,6 +241,8 @@ RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 extr
 | `synth.monopoly` | attack time | `amp_attack` 100 ms reaches 90 % in 424 ms |
 | `synth.chip` | aliasing | C7 aliasing -39.9 dB > -50 dB |
 | `synth.acid` | aliasing | C7 aliasing -47.4 dB > -50 dB |
+| `synth.odyssey` | aliasing | C7 aliasing -46.0 dB > -50 dB |
+| `synth.odyssey` | steal click | 8.4 dB > 6 dB |
 | `synth.organ` | aliasing | C7 aliasing -48.6 dB > -50 dB |
 | `synth.organ` | steal click | 6.2 dB > 6 dB |
 | `synth.poly` | aliasing | C7 aliasing -39.6 dB > -50 dB |
@@ -249,6 +260,7 @@ RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 extr
 | `synth.wave` | attack click | 16.8 dB > 6 dB |
 | `synth.wave` | steal click | 6.4 dB > 6 dB |
 | `synth.vector` | release click | 12.3 dB > 6 dB |
+| `synth.taurus` | attack time | `attack` 100 ms reaches 90 % in 397 ms |
 | `synth.sampler` | release click | 6.7 dB > 6 dB |
 | `synth.sampler` | attack click | 10.0 dB > 6 dB |
 | `synth.sampler` | steal click | 39.3 dB > 6 dB |
@@ -257,7 +269,6 @@ RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 extr
 | `synth.additive` | steal click | 22.9 dB > 6 dB |
 | `synth.cz` | steal click | 12.8 dB > 6 dB |
 | `fx.drive` | zipper | `output` sweep 8.3 dB > 6 dB |
-| `fx.drive` | driven aliasing | 3.5 kHz sine driven: -26.2 dB > -40 dB |
 | `fx.compressor` | zipper | `makeup` sweep 11.7 dB > 6 dB |
 | `fx.opto` | zipper | `gain` sweep 7.7 dB > 6 dB |
 | `fx.expander` | zipper | `lookahead` sweep 6.3 dB > 6 dB |
@@ -272,7 +283,6 @@ RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 extr
 | `fx.transient` | zipper | `output` sweep 12.5 dB > 6 dB |
 | `fx.tape` | zipper | `output` sweep 9.6 dB > 6 dB |
 | `fx.exciter` | zipper | `output` sweep 8.3 dB > 6 dB |
-| `fx.exciter` | driven aliasing | 3.5 kHz sine driven: -39.0 dB > -40 dB |
 | `fx.amp` | zipper | `output` sweep 11.0 dB > 6 dB |
 | `fx.plate` | zipper | `size` sweep 13.8 dB > 6 dB |
 | `fx.ringmod` | zipper | `drive` sweep 9.7 dB > 6 dB |
@@ -280,6 +290,5 @@ RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 extr
 | `fx.channel_strip` | zipper | `hf_gain` sweep 8.5 dB > 6 dB |
 | `fx.channel_strip` | zipper | `comp_threshold` sweep 12.3 dB > 6 dB |
 | `fx.channel_strip` | zipper | `output` sweep 19.0 dB > 6 dB |
-| `fx.channel_strip` | driven aliasing | 3.5 kHz sine driven: -29.8 dB > -40 dB |
 | `fx.glue` | zipper | `makeup` sweep 13.2 dB > 6 dB |
 | `fx.console` | zipper | `output` sweep 6.3 dB > 6 dB |

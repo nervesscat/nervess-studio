@@ -20,6 +20,8 @@ const NEUTRAL: &[&str] = &[
     "vibrato",
     "lfo_pitch",
     "pitch_lfo",
+    // synth.taurus: the second VCO's beat against the first.
+    "beat",
 ];
 
 /// Per-instrument settings so a held note keeps sounding for the measurement.

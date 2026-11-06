@@ -48,7 +48,7 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
       onPointerDown={(e) => {
         select({ selectedTrack: track.id });
         const t = e.target as HTMLElement;
-        if (e.button === 0 && !t.closest("button, input, .w-knob, label")) onGrab(e);
+        if (e.button === 0 && !t.closest("button, input, label, [role=slider], canvas")) onGrab(e);
       }}
     >
       <label className="pl-swatch" style={{ background: track.color }} title="Track colour">

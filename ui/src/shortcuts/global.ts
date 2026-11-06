@@ -63,6 +63,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },
     { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", run: () => showTab("mixer") },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },
+    { keys: "Alt+5", label: "Agent panel", group: "View", run: showAgent },
     {
       keys: "Ctrl+F",
       label: "Search devices and presets",
@@ -95,6 +96,13 @@ export function globalShortcuts(): Shortcut[] {
 function showTab(tab: BottomTab) {
   st().toggleBottom(tab);
   if (st().ui.bottomOpen) requestAnimationFrame(() => focusArea(tab));
+}
+
+/** Unfolds the agent panel (opening the right pane if needed), or folds it when it shows. */
+function showAgent() {
+  const ui = st().ui;
+  if (ui.logOpen && ui.agentOpen) st().setUi({ agentOpen: false });
+  else st().setUi({ logOpen: true, agentOpen: true });
 }
 
 function applyLayout(preset: LayoutPreset) {

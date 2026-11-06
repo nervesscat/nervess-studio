@@ -79,6 +79,8 @@ export interface Track {
   armed: boolean;
   /** The group track this one sits in (absent: none). */
   group?: Id | null;
+  /** Set while the track is frozen: the pre-rendered audio it plays instead of its devices. */
+  frozen?: string;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
 }

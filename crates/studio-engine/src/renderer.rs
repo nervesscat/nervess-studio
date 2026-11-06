@@ -10,7 +10,7 @@
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
 use crate::pdc::{DelayLine, MAX_COMPENSATION};
-use crate::samples::{AudioClipPlan, SampleCache};
+use crate::samples::{AudioClipPlan, FrozenPlan, SampleCache};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use studio_core::{ClipContent, Device, Id, Project, TrackKind};
@@ -71,6 +71,8 @@ struct TrackState {
     level: Level,
     /// The track's audio clips with their samples.
     audio: Vec<AudioClipPlan>,
+    /// Set while the track is frozen (and its audio loaded): played instead of its devices.
+    frozen: Option<FrozenPlan>,
     /// This track's MIDI clips in the snapshot, by start. Built off the audio thread, so each
     /// block finds the clips and notes it plays by binary search instead of scanning them all.
     clips: Vec<ClipIndex>,
@@ -149,6 +151,7 @@ impl TrackState {
             audible: true,
             sending: false,
             input: [Vec::new(), Vec::new()],
+            frozen: None,
         }
     }
 
@@ -463,13 +466,23 @@ impl Syncer {
                 .filter(|c| c.track == t.id)
                 .filter_map(|c| AudioClipPlan::new(c, project, &mut self.samples))
                 .collect();
+            state.frozen = t
+                .frozen
+                .as_deref()
+                .and_then(|source| self.samples.get(source))
+                .map(|sample| FrozenPlan { sample });
         }
         // Samples no clip uses any more are dropped here (the renderer holds its own `Arc`s).
-        self.samples
-            .retain_sources(project.clips.iter().filter_map(|c| match &c.content {
-                ClipContent::Audio { source, .. } => Some(source.as_str()),
-                ClipContent::Midi { .. } => None,
-            }));
+        self.samples.retain_sources(
+            project
+                .clips
+                .iter()
+                .filter_map(|c| match &c.content {
+                    ClipContent::Audio { source, .. } => Some(source.as_str()),
+                    ClipContent::Midi { .. } => None,
+                })
+                .chain(project.tracks.iter().filter_map(|t| t.frozen.as_deref())),
+        );
         let sr = self.sample_rate;
 
         let mut mirror = HashMap::with_capacity(inst_devices.len());
@@ -936,7 +949,17 @@ impl Renderer {
                 tr[..frames].fill(0.0);
             }
 
-            if track.kind == TrackKind::Instrument {
+            let frozen = state.frozen.is_some();
+            if let (Some(f), Some(start)) = (&state.frozen, start) {
+                let seconds = project.beats_to_seconds(start);
+                f.render(
+                    seconds,
+                    self.sample_rate as f64,
+                    &mut tl[..frames],
+                    &mut tr[..frames],
+                );
+            }
+            if !frozen && track.kind == TrackKind::Instrument {
                 if let Some(inst) = track
                     .instrument
                     .as_ref()
@@ -963,7 +986,7 @@ impl Renderer {
                     inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
                 }
             }
-            if let Some(start) = start {
+            if let (false, Some(start)) = (frozen, start) {
                 let seconds = project.beats_to_seconds(start);
                 for clip in &state.audio {
                     clip.render(
@@ -976,14 +999,17 @@ impl Renderer {
             }
 
             let (fl, fr) = (&mut tl[..frames], &mut tr[..frames]);
-            run_chain(
-                &track.bus.effects,
-                &mut self.effects,
-                &sc.slots,
-                &sc.keys,
-                fl,
-                fr,
-            );
+            // A frozen track's audio already went through its effects.
+            if !frozen {
+                run_chain(
+                    &track.bus.effects,
+                    &mut self.effects,
+                    &sc.slots,
+                    &sc.keys,
+                    fl,
+                    fr,
+                );
+            }
             store_key(&mut sc.keys, key, fl, fr);
             state
                 .compensation

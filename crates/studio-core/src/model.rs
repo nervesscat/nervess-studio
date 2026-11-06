@@ -222,6 +222,11 @@ pub struct Track {
     /// The group track this one sits in: its sound goes through that group's bus. Groups nest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Id>,
+    /// Set while the track is frozen: it plays this pre-rendered audio (its instrument, clips
+    /// and effects, before the fader) from the start of the arrangement instead of running its
+    /// devices. Path like an audio clip's source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen: Option<String>,
     /// Sends to return tracks, at most one per return. Return tracks do not send.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<Send>,

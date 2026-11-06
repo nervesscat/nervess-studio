@@ -10,6 +10,7 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { selectBy } from "./selectBy";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
 import { AutomationLane } from "./AutomationLane";
@@ -479,6 +480,13 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     cut: () => copy() && removeNotes([...selected]),
     paste,
     selectAll: () => setSelected(new Set(notes.map((n) => n.id))),
+    selectBy: (e) => {
+      const selection = selectedNotes();
+      const rule = e.rule({ grid, root: prefs.root, scale: prefs.scale, selection });
+      // Within a selection of several notes; among all of them otherwise (and for same pitches).
+      const pool = rule.kind !== "samePitch" && selection.length > 1 ? selection : notes;
+      setSelected(selectBy(pool, rule));
+    },
     transpose,
     quantise: doQuantise,
     apply: runFunction,

@@ -11,7 +11,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Bbd, Glide, Lfo, LfoShape, OnePole, OtaLowpass};
+use studio_dsp::{Adsr, Bbd, DcBlocker, Glide, Lfo, LfoShape, OnePole, OtaLowpass};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.alphajuno",
@@ -374,6 +374,9 @@ pub struct AlphaJuno {
     boost: OnePole,
     /// The same filters for the side (L-R) signal of panned unison voices.
     hpf_side: OnePole,
+    /// AC coupling on the voice bus, as the hardware's: a narrow pulse is partly DC otherwise.
+    dc: DcBlocker,
+    dc_side: DcBlocker,
     boost_side: OnePole,
     chorus_on: bool,
     chorus_l: Bbd,
@@ -440,6 +443,8 @@ impl AlphaJuno {
             hpf: OnePole::default(),
             boost: OnePole::new(110.0, sample_rate),
             hpf_side: OnePole::default(),
+            dc: DcBlocker::new(5.0, sample_rate),
+            dc_side: DcBlocker::new(5.0, sample_rate),
             boost_side: OnePole::new(110.0, sample_rate),
             chorus_on: true,
             chorus_l: Bbd::new(10.0, sample_rate),
@@ -852,6 +857,7 @@ impl Instrument for AlphaJuno {
             let ms = self.sr * 0.001;
             let (centre, depth) = (3.5 * ms, 1.85 * ms);
             for (i, (&x, &sd)) in buf.iter().zip(&side).take(len).enumerate() {
+                let (x, sd) = (self.dc.process(x), self.dc_side.process(sd));
                 let (x, sd) = match self.hpf_mode {
                     0 => (
                         x + 0.7 * self.boost.lowpass(x),

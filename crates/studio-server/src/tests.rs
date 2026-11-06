@@ -711,3 +711,194 @@ async fn templates_list_save_and_start_a_project() {
     assert_eq!(p["tracks"][0]["instrument"]["kind"], "synth.poly");
     assert!(logged_events(&dir).contains(&"template_new".to_string()));
 }
+
+/// A studio whose live input has a fake controller ("Keys") and a fake microphone ("Mic").
+fn studio_with_ports(
+    tag: &str,
+) -> (
+    Router,
+    AppState,
+    studio_io::fake::FakeMidi,
+    studio_io::fake::FakeAudio,
+    PathBuf,
+) {
+    let dir = std::env::temp_dir().join(format!("studio-http-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let log = ActionLog::open(dir.join("actions.jsonl")).unwrap();
+    let session = Session::new(Project::default()).with_sink(Box::new(log));
+    let midi = studio_io::fake::FakeMidi::with_ports(&["Keys"]);
+    let mic = studio_io::fake::FakeAudio::new("Mic", 2, 48_000);
+    let transport = std::sync::Arc::new(crate::state::Shared::new(Audio::open(AudioMode::Silent)));
+    let io = crate::io::Io::with_ports(
+        transport.clone(),
+        &dir,
+        Box::new(midi.clone()),
+        Box::new(mic.clone()),
+        false,
+    );
+    let state = AppState::with_io(Studio::new(session, dir.clone()), transport, io, None);
+    (routes::app(state.clone()), state, midi, mic, dir)
+}
+
+async fn add_armed_track(app: &Router, kind: &str) -> u64 {
+    let (s, v) = call(
+        app,
+        "POST",
+        "/api/commands",
+        Some(json!({ "commands": [
+            { "type": "add_track", "name": "Rec", "kind": kind },
+        ]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let t = v["outcomes"][0]["created"][0].as_u64().unwrap();
+    let (s, _) = call(
+        app,
+        "POST",
+        "/api/commands",
+        Some(json!({ "commands": [{ "type": "set_track_armed", "track": t, "armed": true }] })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    t
+}
+
+#[tokio::test]
+async fn io_records_a_controller_into_a_clip_and_logs_it() {
+    let (app, _st, midi, _mic, dir) = studio_with_ports("io-record");
+    let (s, v) = call(&app, "GET", "/api/io", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["midi_inputs"][0]["id"], "Keys");
+    assert_eq!(v["state"], "idle");
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": "Keys" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["midi_inputs"][0]["connected"], true);
+    let (s, _) = call(&app, "POST", "/api/io/record", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "nothing armed");
+
+    let t = add_armed_track(&app, "instrument").await;
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/settings",
+        Some(json!({ "count_in": false, "mode": "replace" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["settings"]["mode"], "replace");
+    let (s, v) = call(&app, "POST", "/api/io/record", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["state"], "recording");
+    midi.send("Keys", &[0x90, 60, 100]);
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    midi.send("Keys", &[0x80, 60, 0]);
+    // The computer keyboard records too.
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/io/note",
+        Some(json!({ "pitch": 64, "velocity": 0.5, "on": true })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    let (s, v) = call(&app, "POST", "/api/io/record/stop", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["status"]["state"], "idle");
+    assert!(!v["created"].as_array().unwrap().is_empty());
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let clip = &p["clips"][0];
+    assert_eq!(clip["track"].as_u64(), Some(t));
+    assert_eq!(clip["content"]["notes"].as_array().unwrap().len(), 2);
+    assert!(logged_events(&dir).contains(&"recording".to_string()));
+    // One undo removes the recording.
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert!(p["clips"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn io_midi_learn_maps_a_knob_and_the_knob_moves_the_fader() {
+    let (app, st, midi, _mic, _dir) = studio_with_ports("io-learn");
+    let events = st.io.take_events().unwrap();
+    let t = add_armed_track(&app, "instrument").await;
+    call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": "Keys" })),
+    )
+    .await;
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/learn",
+        Some(json!({ "target": { "type": "track_volume", "track": t } })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["learn"]["type"], "track_volume");
+    midi.send("Keys", &[0xb0, 7, 100]);
+    for e in events.try_iter() {
+        crate::io::handle(&st, e);
+    }
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["midi_mappings"][0]["cc"], 7);
+    midi.send("Keys", &[0xb0, 7, 0]);
+    for e in events.try_iter() {
+        crate::io::handle(&st, e);
+    }
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tracks"][0]["bus"]["volume_db"], -144.0);
+    let (_, v) = call(&app, "GET", "/api/io", None).await;
+    assert!(v["learn"].is_null());
+}
+
+#[tokio::test]
+async fn io_records_the_microphone_on_an_armed_audio_track() {
+    let (app, st, _midi, mic, _dir) = studio_with_ports("io-audio");
+    add_armed_track(&app, "audio").await;
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/audio-input",
+        Some(json!({ "device": "Mic", "first_channel": 0, "stereo": true })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["audio_input"]["device"], "Mic");
+    call(
+        &app,
+        "POST",
+        "/api/io/settings",
+        Some(json!({ "count_in": false })),
+    )
+    .await;
+    let (s, _) = call(&app, "POST", "/api/io/record", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK);
+    for _ in 0..20 {
+        mic.feed(&[0.25f32; 2 * 480]);
+        st.io.live.tick().unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    // Stopping the transport stops the recording too.
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/transport",
+        Some(json!({ "action": "stop" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let clip = &p["clips"][0];
+    let source = clip["content"]["source"].as_str().unwrap();
+    assert!(std::path::Path::new(source).exists(), "{source}");
+    assert!(source.contains("recordings"));
+}

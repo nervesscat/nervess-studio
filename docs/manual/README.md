@@ -13,10 +13,16 @@ agent, is one undoable step and lands in the action log.
 | [Piano roll](piano-roll.md) | Drawing and editing notes, chords, scales, quantise, note functions, velocity. |
 | [Mixer](mixer.md) | Channel strips, faders, pan, mute/solo, inserts, master. |
 | [Device rack](device-rack.md) | A track's instrument and effect chain: parameters, presets, faces. |
+| [Plugins](plugins.md) | CLAP and VST3: where the studio looks, scanning and blocked plugins, state, editors, missing plugins. |
 | [Sound macros](macros.md) | Brighter, warmer, more space...: changing a sound in words, on a device or a whole track. |
 | [Browser](browser.md) | Finding instruments, effects and presets and adding them. |
+| [Presets](presets.md) | Device presets, chains and templates: search, favourites, apply, audition, save. |
+| [Meters](meters.md) | Master levels, clip hold, loudness, correlation, spectrum. |
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
-| [Recording](recording.md) | What exists today (not live recording) and what to use instead. |
+| [Agent panel and inbox](agent-panel.md) | What the connected agent does live, accept or reject; asking an agent for something. |
+| [Automation](automation.md) | Values that change over the song: lanes for volume, pan and any device parameter, drawn in the playlist and piano roll, or written by agents. |
+| [Recording](recording.md) | MIDI and audio inputs, recording with count-in, punch and takes, the computer keyboard as piano, MIDI learn. |
+| [Export](export.md) | Mix, stems and MIDI out of the studio, from the UI and `nervess`, and delivery loudness targets. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |
 | [Command line](cli.md) | `nervess`: new, edit (tools and command scripts), render with a loudness target, analyse, MIDI, validate, diff, replay. |
 | [Keyboard shortcuts](shortcuts.md) | Every binding, by context. |

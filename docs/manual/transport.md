@@ -11,14 +11,14 @@ The bar across the top, left to right.
 | ⏮ | Go to start (Home). End jumps to the song end: the end of the last clip, or the loop end if later. |
 | ▶ / ❚❚ | Play / stop (Space). |
 | ■ | Stop; pressed again while stopped, back to the start. |
-| ● | Record arm (Ctrl+R). Only a look for now: there is no recording engine ([Recording](recording.md)). |
+| ● | Record / stop recording (Shift+R, `*` or Ctrl+R), with record mode, quantise and punch next to it ([Recording](recording.md)). |
 | ⟲ | Loop on / off (Ctrl+L). Off removes the loop region; on restores the last one, else the first 4 bars. Hover shows the region in beats. Draw or edit the region on the [playlist ruler](playlist.md#ruler-seek-loop-region-markers). |
 | Position | `bar:beat:tick` (96 ticks per beat) over clock time `m:ss.cs`. Click to type a position (`5`, `5:3`, `5.3.48`), Enter seeks, Esc cancels. |
 | Tempo (BPM) | 20–999, 0.1 steps. Drag up/down, mouse wheel, or double-click to type (`128`, `128.5`, `128 bpm`). Ctrl+↑/↓ ±1, Ctrl+Shift+↑/↓ ±0.1. |
 | **TAP** | Tap tempo (also T, from anywhere unless the focused panel uses T). Shows the tapped tempo; it is set 0.6 s after you stop tapping (one undo step). A gap over 2 s starts a new count. |
 | Time signature | Numerator 1–32 (drag or type) / denominator 1, 2, 4, 8, 16, 32. |
 | **SNAP** | The snap grid shared by the playlist and its gestures: Auto (follows zoom), None, Bar, Beat, 1/2, 1/3, 1/4, 1/6, 1/8, 1/16 beat. Hold Alt while dragging to bypass it. |
-| ♩ | Metronome on / off (Ctrl+M). Stored as a UI setting only; nothing clicks yet. |
+| ♩ | Metronome on / off (Ctrl+M); ▾ opens its settings (volume, sound, accent, count-in, output). ⌨ plays notes from the computer keyboard ([Recording](recording.md)). |
 | **MASTER** knob + meter | Master volume, −60 to +6 dB (double-click: 0 dB). The meter shows master level. |
 | ? | Keyboard map (F1). |
 
@@ -36,7 +36,10 @@ With no audio device (a headless machine, CI), or when started with `--no-audio`
 `NERVESS_STUDIO_NO_AUDIO=1`, the same engine runs on a silent clock at real-time pace: the
 playhead, loop and meters behave as on a device, and nothing reaches a sound card. To hear the
 project there, [bounce it to WAV](files.md#bounce-to-wav). `GET /api/audio` reports the output
-device, sample rate, whether the silent clock is in use, the CPU load and xruns.
+device, sample rate, whether the silent clock is in use, the CPU load and xruns. Click the CPU
+gauge in the transport bar to reopen the output, for example after changing the system's
+default device; to name a device and buffer size, see
+[Getting started](getting-started.md).
 
 ## Knobs, faders and number fields
 

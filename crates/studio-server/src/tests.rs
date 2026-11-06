@@ -213,3 +213,79 @@ async fn render_from_far_before_the_start_answers() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(a["seconds"], 2.0, "the empty project plus its tail: {a}");
 }
+
+#[tokio::test]
+async fn sample_peaks() {
+    let (app, dir) = studio("peaks");
+    // A quarter second at 48 kHz: silence on the left, ±0.5 on the right in the second half.
+    let frames = 12_000;
+    let audio = studio_engine::Stereo {
+        sample_rate: 48_000,
+        left: vec![0.0; frames],
+        right: (0..frames)
+            .map(|i| match (i >= frames / 2, i % 2) {
+                (true, 0) => 0.5,
+                (true, _) => -0.5,
+                _ => 0.0,
+            })
+            .collect(),
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("tone.wav");
+    studio_engine::wav::write(&wav, &audio).unwrap();
+    let req = Request::post("/api/import/audio?name=tone.wav")
+        .header(header::CONTENT_TYPE, "audio/wav")
+        .body(Body::from(std::fs::read(&wav).unwrap()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    let info: Value = serde_json::from_slice(&bytes).unwrap();
+    let source = info["path"].as_str().unwrap().to_string();
+
+    let uri = |q: &str| format!("/api/samples/peaks?{q}");
+    let enc = |p: &str| p.replace('%', "%25").replace(' ', "%20");
+    let (s, p) = call(&app, "GET", &uri(&format!("path={}", enc(&source))), None).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(p["path"], json!(source));
+    assert_eq!(
+        (p["sample_rate"].clone(), p["channels"].clone()),
+        (json!(48_000), json!(2))
+    );
+    assert_eq!(p["frames_per_bucket"], 480);
+    assert!((p["seconds"].as_f64().unwrap() - 0.25).abs() < 1e-9);
+    let (min, max) = (p["min"].as_array().unwrap(), p["max"].as_array().unwrap());
+    assert_eq!(min.len(), 25);
+    assert_eq!((min[0].clone(), max[0].clone()), (json!(0.0), json!(0.0)));
+    assert_eq!(
+        (min[24].clone(), max[24].clone()),
+        (json!(-0.5), json!(0.5))
+    );
+
+    // Served again from the cache, the same; a coarser resolution is its own entry.
+    let (_, again) = call(&app, "GET", &uri(&format!("path={}", enc(&source))), None).await;
+    assert_eq!(again, p);
+    let (_, coarse) = call(
+        &app,
+        "GET",
+        &uri(&format!("path={}&per_second=10", enc(&source))),
+        None,
+    )
+    .await;
+    assert_eq!(coarse["min"].as_array().unwrap().len(), 3);
+
+    let (s, _) = call(&app, "GET", &uri("path=missing.wav"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = call(&app, "GET", &uri("path="), None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let junk = dir.join("junk.wav");
+    std::fs::write(&junk, b"RIFF nope").unwrap();
+    let (s, _) = call(
+        &app,
+        "GET",
+        &uri(&format!("path={}", enc(junk.to_str().unwrap()))),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

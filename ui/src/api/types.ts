@@ -843,6 +843,9 @@ export interface BrowserStatus {
   library_done: number;
   library_total: number;
   revision: number;
+  /** New or changed files the running scan analyses (0 when idle). */
+  analysing_done: number;
+  analysing_total: number;
 }
 
 /** GET /api/browser/search query. */

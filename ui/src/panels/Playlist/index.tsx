@@ -25,6 +25,7 @@ import {
 } from "./geometry";
 import { canSplit, splitPlan } from "./edit";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
+import { SongOverview } from "./SongOverview";
 import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
 
@@ -787,24 +788,6 @@ export function Playlist() {
     );
   }
 
-  const thumbW = size.w > 0 ? Math.min(size.w, Math.max(24, (size.w / Math.max(1, contentW)) * size.w)) : 0;
-  const thumbX = maxX > 0 ? (view.scrollX / maxX) * (size.w - thumbW) : 0;
-
-  const onScrollbarDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const startX = e.clientX;
-    const s0 = view.scrollX;
-    const el = e.currentTarget;
-    el.setPointerCapture(e.pointerId);
-    const ratio = maxX / Math.max(1, size.w - thumbW);
-    const onMove = (ev: PointerEvent) => setView((v) => clampView({ ...v, scrollX: s0 + (ev.clientX - startX) * ratio }));
-    const onUp = () => {
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-    };
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
-  };
-
   return (
     <div className="panel pl" tabIndex={0}>
       <div className="panel-title pl-toolbar">
@@ -927,9 +910,19 @@ export function Playlist() {
               onContextMenu={onLanesContext}
             />
           </div>
-          <div className="pl-hscroll" onPointerDown={onScrollbarDown}>
-            <div className="pl-hscroll-thumb" style={{ width: thumbW, transform: `translateX(${thumbX}px)` }} />
-          </div>
+          <SongOverview
+            width={size.w}
+            beats={contentW / view.pxPerBeat}
+            scrollX={view.scrollX}
+            viewW={size.w}
+            pxPerBeat={view.pxPerBeat}
+            tracks={tracks}
+            clips={clips}
+            markers={markers}
+            loop={loop}
+            onScroll={(scrollX) => setView((v) => clampView({ ...v, scrollX }))}
+            onFit={zoomFit}
+          />
           <div className="pl-playhead" ref={playheadRef} />
         </div>
       </div>

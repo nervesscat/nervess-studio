@@ -45,3 +45,10 @@
 .pl-overview canvas { display: block; }
 .pl-overview-box { position: absolute; top: 0; bottom: 0; left: 0; border: 1px solid var(--text-bright); border-radius: 2px; background: rgba(255, 255, 255, 0.06); pointer-events: none; }
 .pl-overview-head { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--accent); pointer-events: none; }
+/* Track groups (folders) */
+.pl-track[data-depth]:not([data-depth="0"]) { box-shadow: inset 1px 0 0 var(--line-2); }
+.pl-track.is-group { background: linear-gradient(90deg, var(--panel-3), var(--panel-2)); }
+.pl-track.is-group .pl-track-name { text-transform: uppercase; letter-spacing: 0.04em; font-size: var(--fs-small); }
+.pl-track.is-group.is-selected { background: var(--panel-3); }
+.pl-fold { width: 14px; height: 16px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 11px; line-height: 1; flex: none; cursor: pointer; }
+.pl-fold:hover { color: var(--text-bright); }

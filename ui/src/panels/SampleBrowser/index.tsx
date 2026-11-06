@@ -5,9 +5,9 @@ import { beatsPerBar, snapTo } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
 import { placeSample, setSamplePayload } from "../Browser/samples";
 import { ALL_KEYS, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
-import { onPreview, preview, stopPreview } from "./preview";
+import { onPreview, preview, previewProgress, stopPreview } from "./preview";
 import { Thumb } from "./Thumb";
-import { folderPath, loadIntoSelected, loadKit, selectedSampler } from "./actions";
+import { folderPath, loadIntoSelected, loadKit, loadMultisample, selectedSampler } from "./actions";
 import { openContextMenu } from "../../overlays/ContextMenu/menu";
 import "./sampleBrowser.css";
 
@@ -255,10 +255,15 @@ export function SampleBrowser() {
     if (!p) return;
     ev.preventDefault();
     const st = useStudio.getState();
-    const onSelected = selectedSampler(st.project, st.selectedDevice)?.kind === "synth.drumsampler";
+    const selKind = selectedSampler(st.project, st.selectedDevice)?.kind;
+    const onSelected = selKind === "synth.drumsampler";
     const name = rel.split("/").pop() || place;
     openContextMenu(ev.clientX, ev.clientY, [
       { label: onSelected ? `Load “${name}” as the selected drum sampler's kit` : `New drum sampler with the “${name}” kit`, run: () => void loadKit(folderPath(p, rel), name) },
+      {
+        label: selKind === "synth.sampler" ? `Load “${name}” into the selected sampler (note-named zones)` : `New sampler with “${name}” as note-named zones`,
+        run: () => void loadMultisample(folderPath(p, rel), name),
+      },
       { label: "Copy folder path", run: () => void navigator.clipboard?.writeText(folderPath(p, rel)) },
     ]);
   };
@@ -491,6 +496,7 @@ export function SampleBrowser() {
           </div>
         ))}
       </div>
+      {current && current.kind === "audio" && <Detail entry={current} playing={playing === current.path} />}
       <div className="sb-status">
         {generating ? (
           <span>
@@ -510,6 +516,26 @@ export function SampleBrowser() {
           </span>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The selected sample's waveform, wide, with the preview's playhead. */
+function Detail({ entry, playing }: { entry: BrowserEntry; playing: boolean }) {
+  const [progress, setProgress] = useState<number | null>(null);
+  useEffect(() => {
+    if (!playing) return setProgress(null);
+    let id = 0;
+    const tick = () => {
+      setProgress(previewProgress());
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [playing]);
+  return (
+    <div className="sb-detail" title="Click a row to preview; the bar shows where it is">
+      <Thumb path={entry.path} modified={entry.modified} buckets={200} progress={progress} className="sb-wave" />
     </div>
   );
 }

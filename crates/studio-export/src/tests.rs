@@ -194,6 +194,7 @@ fn exports_every_format_and_decodes() {
                 assert_eq!(r.streaminfo().samples, Some(frames(48_000) as u64));
                 assert_eq!(r.get_tag("TITLE").next(), Some("Night Drive"));
             }
+            _ => unreachable!(),
         }
     }
     // FLAC at 32-bit float is refused, not silently written as something else.
@@ -330,5 +331,47 @@ fn stems_take_the_mix_gain_and_progress_reaches_one_and_cancels() {
     );
     assert!(matches!(r, Err(Error::Cancelled)), "{r:?}");
     assert!(!d.join("cancelled").exists());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn lossy_formats_export_with_their_bit_rates_and_rates() {
+    let d = dir("lossy");
+    let p = two_tracks();
+    for (format, rate, kbps) in [
+        (Format::Mp3, 44_100, Some(256)),
+        (Format::Ogg, 48_000, None),
+        (Format::Opus, 44_100, Some(96)),
+    ] {
+        let opts = ExportOptions {
+            format,
+            sample_rate: rate,
+            bitrate_kbps: kbps,
+            tail_seconds: 0.5,
+            ..Default::default()
+        };
+        let e = export_mix(&p, &d.join("mix"), &opts, None, &mut quiet()).unwrap();
+        assert_eq!(e.path, d.join(format!("mix.{}", format.ext())));
+        assert!(e.path.is_file() && e.bytes > 1_000, "{e:?}");
+        let want = kbps.unwrap_or(format.bitrates_kbps().1);
+        assert_eq!(e.bitrate_kbps, Some(want));
+        // Opus is always written at 48 kHz.
+        let file_rate = if format == Format::Opus { 48_000 } else { rate };
+        assert_eq!(e.sample_rate, file_rate);
+        assert!((e.seconds - 1.5).abs() < 1e-3);
+    }
+    let bad = ExportOptions {
+        format: Format::Mp3,
+        sample_rate: 96_000,
+        ..Default::default()
+    };
+    assert!(export_mix(&p, &d.join("x"), &bad, None, &mut quiet()).is_err());
+    let bad = ExportOptions {
+        format: Format::Ogg,
+        bitrate_kbps: Some(7),
+        ..Default::default()
+    };
+    assert!(export_mix(&p, &d.join("x"), &bad, None, &mut quiet()).is_err());
+    assert_eq!(formats().len(), 5);
     let _ = std::fs::remove_dir_all(&d);
 }

@@ -9,6 +9,7 @@ import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
+import { SidechainPicker } from "./SidechainPicker";
 import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
@@ -149,6 +150,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
         <span className="rack-card-name">{device.name}</span>
         {info && info.name !== device.name && <span className="rack-card-kind">{info.name}</span>}
         <span className="rack-spacer" />
+        {isEffect && (info?.sidechain || device.sidechain != null) && <SidechainPicker device={device} />}
         {role === "instrument" && onSwap && (
           <DevicePicker devices={devices} role="instrument" label="⇄" title="Replace the instrument" current={device.kind} className="rack-swap" onPick={(k) => k !== device.kind && onSwap(k)} />
         )}

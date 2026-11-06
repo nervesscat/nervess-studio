@@ -419,6 +419,8 @@ export interface DeviceInfo {
   category: string;
   description: string;
   params: ParamInfo[];
+  /** Effects: whether it listens to a sidechain (key) input (GET /api/devices). */
+  sidechain?: boolean;
 }
 
 export interface ActionEntry {

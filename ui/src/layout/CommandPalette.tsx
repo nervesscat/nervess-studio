@@ -20,6 +20,7 @@ export function CommandPalette() {
   const setDialog = useStudio((s) => s.setDialog);
   const devices = useStudio((s) => s.devices);
   const tracks = useStudio((s) => s.project?.tracks);
+  const markers = useStudio((s) => s.project?.markers);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -67,11 +68,14 @@ export function CommandPalette() {
         },
       });
     }
+    for (const m of markers ?? []) {
+      out.push({ id: `mk:${m.id}`, label: `Go to marker: ${m.name}`, group: "Markers", run: () => void st().seek(m.beat) });
+    }
     for (const o of SNAP_OPTIONS) {
       out.push({ id: `snap:${o.id}`, label: `Snap: ${o.label}`, group: "Snap", run: () => st().setUi({ snap: o.id }) });
     }
     return out;
-  }, [open, devices, tracks]);
+  }, [open, devices, tracks, markers]);
 
   const shown = useMemo(() => fuzzyFilter(entries, query, (e) => `${e.label} ${e.group}`), [entries, query]);
   const cur = Math.min(index, Math.max(0, shown.length - 1));

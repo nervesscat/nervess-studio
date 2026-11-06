@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Clip, Command, Id } from "../../api/types";
+import type { Clip, Command, Id, Marker } from "../../api/types";
 import { onFrame } from "../../components";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { importFiles, isFileDrag } from "../../lib/files";
@@ -23,10 +23,11 @@ import {
   type View,
 } from "./geometry";
 import { canSplit, splitPlan } from "./edit";
+import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
 
-const RULER_H = 28;
+const RULER_H = 28 + MARKER_STRIP;
 const HEADER_W = 248;
 /** Room after the last clip, in bars. */
 const TAIL_BARS = 32;
@@ -39,7 +40,8 @@ type Gesture =
   | { kind: "loop"; anchor: number }
   | { kind: "loop-move"; b0: number; region: [number, number] }
   | { kind: "loop-edge"; edge: 0 | 1; region: [number, number] }
-  | { kind: "reorder"; track: Id; from: number; y0: number };
+  | { kind: "reorder"; track: Id; from: number; y0: number }
+  | { kind: "marker"; marker: Marker; x0: number; moved: boolean };
 
 type Preview =
   | { kind: "move"; dBeats: number; dRows: number; copy: boolean }
@@ -48,6 +50,7 @@ type Preview =
   | { kind: "loop"; region: [number, number] | null }
   | { kind: "reorder"; track: Id; to: number }
   | { kind: "drop"; row: number }
+  | { kind: "marker"; id: Id; beat: number }
   | null;
 
 const VIEW_KEY = "nervess.playlist.view.v1";
@@ -80,6 +83,7 @@ export function Playlist() {
   const [preview, setPreviewState] = useState<Preview>(null);
   const [follow, setFollow] = useState(true);
   const [hoverBeat, setHoverBeat] = useState<number | null>(null);
+  const [hoverMarker, setHoverMarker] = useState<Id | null>(null);
   const [clipboard, setClipboard] = useState<Id[]>([]);
 
   const lanesRef = useRef<HTMLCanvasElement>(null);
@@ -113,6 +117,11 @@ export function Playlist() {
   const sig = project?.time_signature ?? [4, 4];
   const bar = beatsPerBar(sig);
   const loop = project?.loop_region ?? null;
+  const markers = useMemo(() => project?.markers ?? [], [project?.markers]);
+  const shownMarkers = useMemo(
+    () => (preview?.kind === "marker" ? withMarkerAt(markers, preview.id, preview.beat) : markers),
+    [markers, preview],
+  );
   const rowById = useMemo(() => new Map(tracks.map((t, i) => [t.id, i])), [tracks]);
   const rowOf = useCallback((id: Id) => rowById.get(id) ?? -1, [rowById]);
   const selected = useMemo(() => new Set(selectedClips), [selectedClips]);
@@ -191,8 +200,9 @@ export function Playlist() {
       loop: preview?.kind === "loop" ? preview.region : loop,
       marquee: preview?.kind === "marquee" ? preview.rect : null,
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
+      markers: shownMarkers,
     });
-  }, [drawn, size, view, sig, tracks, selected, selectedTrack, loop, preview]);
+  }, [drawn, size, view, sig, tracks, selected, selectedTrack, loop, preview, shownMarkers]);
 
   // Paint the ruler
   useEffect(() => {
@@ -211,8 +221,11 @@ export function Playlist() {
       sig,
       loop: preview?.kind === "loop" ? preview.region : loop,
       hover: hoverBeat,
+      markers: shownMarkers,
+      activeMarker: preview?.kind === "marker" ? preview.id : hoverMarker,
+      section: hoverBeat !== null ? (sectionAt(markers, hoverBeat, songEnd(clips, loop))?.region ?? null) : null,
     });
-  }, [size.w, view, sig, loop, preview, hoverBeat]);
+  }, [size.w, view, sig, loop, preview, hoverBeat, shownMarkers, hoverMarker, markers, clips]);
 
   // Playhead (moved every frame without a React render) and follow
   useEffect(
@@ -417,6 +430,14 @@ export function Playlist() {
     e.currentTarget.setPointerCapture(e.pointerId);
     const beat = Math.max(0, xToBeat(x, view));
     const step = stepFor(e.altKey);
+    if (y >= RULER_H - MARKER_STRIP) {
+      gesture.current = null;
+      const m = hitMarker(markers, x, view);
+      if (e.ctrlKey || e.metaKey) loopSection(m ? m.beat : beat);
+      else if (m && e.shiftKey) void run({ type: "set_marker_color", marker: m.id, color: nextMarkerColor(m.color) });
+      else if (m) gesture.current = { kind: "marker", marker: m, x0: x, moved: false };
+      return;
+    }
     if (y < LOOP_STRIP + 2) {
       gesture.current = null;
       if (loop) {
@@ -440,8 +461,19 @@ export function Playlist() {
     setHoverBeat(beat);
     const g = gesture.current;
     const step = stepFor(e.altKey);
+    const inMarkers = y >= RULER_H - MARKER_STRIP;
+    const overMarker = inMarkers ? hitMarker(markers, x, view) : null;
+    if ((overMarker?.id ?? null) !== hoverMarker && !g) setHoverMarker(overMarker?.id ?? null);
+    if (g?.kind === "marker") {
+      if (!g.moved && Math.abs(x - g.x0) < 4) return;
+      g.moved = true;
+      const to = Math.max(0, step > 0 ? snapTo(beat, step) : beat);
+      setPreview({ kind: "marker", id: g.marker.id, beat: to });
+      e.currentTarget.style.cursor = "grabbing";
+      return;
+    }
     if (!g) {
-      let cursor = "pointer";
+      let cursor = inMarkers ? (overMarker ? "grab" : "default") : "pointer";
       if (y < LOOP_STRIP + 2 && loop) {
         const near = Math.min(Math.abs(x - beatToX(loop[0], view)), Math.abs(x - beatToX(loop[1], view)));
         cursor = near <= 5 ? "ew-resize" : beat > loop[0] && beat < loop[1] ? "grab" : "pointer";
@@ -466,6 +498,11 @@ export function Playlist() {
     gesture.current = null;
     setPreview(null);
     if (!g || g.kind === "seek") return;
+    if (g.kind === "marker") {
+      if (!g.moved) void useStudio.getState().seek(g.marker.beat);
+      else if (p?.kind === "marker" && p.beat !== g.marker.beat) void run({ type: "move_marker", marker: g.marker.id, beat: p.beat });
+      return;
+    }
     if (p?.kind === "loop" && p.region && (!loop || p.region[0] !== loop[0] || p.region[1] !== loop[1])) {
       void run({ type: "set_loop_region", region: p.region });
       useStudio.getState().note("loop", { enabled: true, region: p.region });
@@ -473,11 +510,50 @@ export function Playlist() {
   };
 
   const onRulerDouble = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { y } = local(e, e.currentTarget);
+    const { x, y } = local(e, e.currentTarget);
+    if (y >= RULER_H - MARKER_STRIP) {
+      const m = hitMarker(markers, x, view);
+      if (m) renameMarker(m);
+      else {
+        const beat = Math.max(0, xToBeat(x, view));
+        const step = stepFor(e.altKey);
+        addMarker(step > 0 ? snapTo(beat, step, "floor") : beat);
+      }
+      return;
+    }
     if (y < LOOP_STRIP + 2 && loop) {
       void run({ type: "set_loop_region", region: null });
       useStudio.getState().note("loop", { enabled: false, region: loop });
     }
+  };
+
+  const onRulerContext = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const { x, y } = local(e, e.currentTarget);
+    if (y < RULER_H - MARKER_STRIP) return;
+    // Right-click deletes, as on clips.
+    const m = hitMarker(markers, x, view);
+    if (m) void run({ type: "remove_marker", marker: m.id });
+  };
+
+  // ---- Markers ----
+  const addMarker = (beat: number) => {
+    const name = prompt("Marker name", `Marker ${markers.length + 1}`)?.trim();
+    if (name) void run({ type: "add_marker", beat, name, color: null });
+  };
+  const renameMarker = (m: Marker) => {
+    const name = prompt("Marker name", m.name)?.trim();
+    if (name && name !== m.name) void run({ type: "rename_marker", marker: m.id, name });
+  };
+  const loopSection = (beat: number) => {
+    const s = sectionAt(markers, beat, songEnd(clips, loop));
+    if (!s) return;
+    void run({ type: "set_loop_region", region: s.region });
+    useStudio.getState().note("loop", { enabled: true, region: s.region, section: s.marker.name });
+  };
+  const jumpMarker = (dir: 1 | -1) => {
+    const m = neighbourMarker(markers, currentBeat(), dir);
+    if (m) void useStudio.getState().seek(m.beat);
   };
 
   // ---- Track reorder by dragging a header ----
@@ -661,6 +737,18 @@ export function Playlist() {
     { keys: "ArrowDown", label: "Next track", group: "Playlist", repeat: true, run: () => stepTrack(1) },
     { keys: "M", label: "Mute selected track", group: "Playlist", run: () => toggleTrack("mute") },
     { keys: "S", label: "Solo selected track", group: "Playlist", run: () => toggleTrack("solo") },
+    {
+      keys: "Alt+T",
+      label: "Add a marker at the playhead",
+      group: "Markers",
+      run: () => {
+        const step = snapStep(snap, sig, view.pxPerBeat);
+        addMarker(step > 0 ? snapTo(currentBeat(), step, "floor") : currentBeat());
+      },
+    },
+    { keys: "[", label: "Previous marker", group: "Markers", repeat: true, run: () => jumpMarker(-1) },
+    { keys: "]", label: "Next marker", group: "Markers", repeat: true, run: () => jumpMarker(1) },
+    { keys: "Alt+L", label: "Loop the section at the playhead", group: "Markers", run: () => loopSection(currentBeat()) },
   ]);
 
   const addTrack = async (kind: "instrument" | "audio") => {
@@ -800,9 +888,16 @@ export function Playlist() {
             onPointerDown={onRulerDown}
             onPointerMove={onRulerMove}
             onPointerUp={onRulerUp}
-            onPointerLeave={() => setHoverBeat(null)}
+            onPointerLeave={() => {
+              setHoverBeat(null);
+              setHoverMarker(null);
+            }}
             onDoubleClick={onRulerDouble}
-            title="Click: seek · drag the top strip: loop region · double-click the strip: loop off"
+            onContextMenu={onRulerContext}
+            title={
+              "Click: seek · top strip: drag a loop region, double-click: loop off · bottom strip (markers): " +
+              "double-click add / rename, drag move, click jump, Ctrl-click loop the section, Shift-click colour, right-click delete"
+            }
           />
           <div className="pl-lanes" ref={wrapRef}>
             <canvas

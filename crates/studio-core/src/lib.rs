@@ -13,7 +13,7 @@ pub mod live;
 pub mod model;
 pub mod session;
 
-pub use audio_clip::{AudioClipProps, AudioClipPropsChange, FadeCurve, GainPoint};
+pub use audio_clip::{AudioClipProps, AudioClipPropsChange, FadeCurve, GainPoint, NormalizeMode};
 pub use command::{apply, Command, CommandError, NoteSpec, NoteTransform, Outcome};
 pub use model::*;
 pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};

@@ -1536,8 +1536,10 @@ fn render_track(
             inst.render(&mut tl[pos..to], &mut tr[pos..to]);
             pos = to;
         }
-        state.events = events;
     }
+    // Back in its place whether or not there was an instrument: dropping it here would free
+    // (and the next block's events allocate) on the audio thread.
+    state.events = events;
     if let Some(start) = start {
         let seconds = project.beats_to_seconds(start);
         for clip in &state.audio {

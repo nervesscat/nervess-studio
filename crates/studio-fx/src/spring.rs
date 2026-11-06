@@ -120,13 +120,19 @@ const TIGHT_MS: f32 = 24.0;
 const LENGTHS: [f32; 3] = [1.0, 1.137, 1.291];
 /// Wobble of each spring's delay, samples.
 const JITTER: f32 = 4.0;
+/// Time constant of a spring's delay following a change of tension, seconds.
+const GLIDE_SECONDS: f32 = 0.02;
 
 struct Spring {
     disperse: [Allpass1; STAGES],
     line: DelayLine,
     damp: OnePole,
     jitter: Drift,
+    /// Round-trip delay in samples, gliding towards `target` so a change of tension
+    /// retensions the spring (a short pitch bend) instead of clicking.
     delay: f32,
+    target: f32,
+    glide: f32,
     gain: f32,
     out: f32,
 }
@@ -141,6 +147,8 @@ impl Spring {
             damp: OnePole::default(),
             jitter,
             delay: 1.0,
+            target: 1.0,
+            glide: 1.0 - (-1.0 / (GLIDE_SECONDS * sr)).exp(),
             gain: 0.0,
             out: 0.0,
         }
@@ -151,11 +159,13 @@ impl Spring {
         self.line.clear();
         self.damp.reset();
         self.jitter.reset();
+        self.delay = self.target;
         self.out = 0.0;
     }
 
     #[inline]
     fn process(&mut self, x: f32) -> f32 {
+        self.delay += (self.target - self.delay) * self.glide;
         let d = self.line.read(self.delay + JITTER * self.jitter.next());
         let mut y = x + self.damp.lowpass(d) * self.gain;
         for s in &mut self.disperse {
@@ -208,6 +218,7 @@ impl SpringReverb {
         s.set_tone(4_000.0);
         s.set_low_cut(180.0);
         s.update_tank();
+        s.springs.iter_mut().for_each(|sp| sp.delay = sp.target);
         s
     }
 
@@ -231,7 +242,7 @@ impl SpringReverb {
         let a = -(0.55 + 0.2 * self.drip + 0.15 * (1.0 - self.tension));
         for (sp, len) in self.springs.iter_mut().zip(LENGTHS) {
             let ms = base_ms * len;
-            sp.delay = ms * 0.001 * self.sr;
+            sp.target = ms * 0.001 * self.sr;
             // Each pass loses 60 dB over `decay` seconds.
             sp.gain = 10f32.powf(-3.0 * ms * 0.001 / self.decay).min(0.97);
             for st in &mut sp.disperse {

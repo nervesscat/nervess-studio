@@ -3,6 +3,7 @@ import type { DeviceInfoWithPresets } from "../../api/types";
 import { addDevice, defaultTarget, presetParams, setDevicePayload, type DevicePayload } from "../../lib/devices";
 import { useStudio } from "../../store";
 import { buildRows, parentRow, stepRow, type Row } from "./tree";
+import { Samples } from "./Samples";
 import "./browser.css";
 
 const BROWSE_MS = 800;
@@ -134,7 +135,7 @@ export function Browser() {
       </div>
       <div className="br-list" ref={listRef} tabIndex={0} onKeyDown={onKey}>
         {devices.length === 0 && <div className="muted">Loading devices…</div>}
-        {devices.length > 0 && rows.length === 0 && <div className="muted">Nothing matches “{query}”.</div>}
+        {devices.length > 0 && rows.length === 0 && <div className="muted">No devices match “{query}”.</div>}
         {rows.map((r) => {
           const draggable = r.type === "device" || r.type === "preset";
           const applies = r.type === "preset" && selected?.kind === r.info?.kind;
@@ -181,6 +182,7 @@ export function Browser() {
             </div>
           );
         })}
+        <Samples query={query} />
       </div>
       <div className="br-info">
         {shownInfo ? (

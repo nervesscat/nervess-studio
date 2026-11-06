@@ -3,7 +3,7 @@ import type { Command, Id, Project } from "../../api/types";
 import { Toggle } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
-import { dropIndex, isAudible, muteCommands, soloCommands, splitReturns } from "./helpers";
+import { type ClickMode, dropIndex, isAudible, muteCommands, soloCommands, splitReturns } from "./helpers";
 import { Strip } from "./Strip";
 import "./mixer.css";
 
@@ -43,8 +43,8 @@ export function Mixer() {
 
   const anySolo = !!project?.tracks.some((t) => t.solo);
 
-  const solo = (p: Project, track: Id, exclusive: boolean) => {
-    const cmds = soloCommands(p, track, exclusive);
+  const solo = (p: Project, track: Id, mode: ClickMode) => {
+    const cmds = soloCommands(p, track, mode);
     void run(...cmds);
     // Soloing a track on is listening to it: a taste signal.
     if (cmds.some((c) => c.track === track && c.solo === true)) note("solo_listen", { track });
@@ -70,8 +70,8 @@ export function Mixer() {
 
   const shortcuts: Shortcut[] = (
     [
-      { keys: "M", label: "Mute the selected track", run: () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, false)) },
-      { keys: "S", label: "Solo the selected track", run: () => project && selectedTrack !== null && solo(project, selectedTrack, false) },
+      { keys: "M", label: "Mute the selected track", run: () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, "single")) },
+      { keys: "S", label: "Solo the selected track", run: () => project && selectedTrack !== null && solo(project, selectedTrack, "single") },
       { keys: "ArrowLeft", label: "Previous track", repeat: true, run: () => step(-1) },
       { keys: "ArrowRight", label: "Next track", repeat: true, run: () => step(1) },
     ] as Shortcut[]
@@ -124,8 +124,8 @@ export function Mixer() {
                   narrow={narrow}
                   faderHeight={faderHeight}
                   peakReset={peakReset}
-                  onMute={(ex) => void run(...muteCommands(project, t.id, ex))}
-                  onSolo={(ex) => solo(project, t.id, ex)}
+                  onMute={(mode) => void run(...muteCommands(project, t.id, mode))}
+                  onSolo={(mode) => solo(project, t.id, mode)}
                   onDropStrip={(dragged, after) => {
                     const index = dropIndex(
                       project.tracks.map((x) => x.id),

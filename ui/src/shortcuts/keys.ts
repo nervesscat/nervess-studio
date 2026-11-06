@@ -29,8 +29,9 @@ function normKey(k: string): string {
 /** "Ctrl+Shift+Z", "Space", "F5", "Alt+1" → a combo. "Mod" and "Cmd" mean Ctrl. */
 export function parseCombo(text: string): Combo {
   const parts = text.split("+").map((s) => s.trim());
-  // "Ctrl++" → the last part is "+"
-  if (text.endsWith("++")) parts.splice(parts.length - 2, 2, "+");
+  // "+" alone, or "Ctrl++": the last part is the "+" key itself.
+  if (text.trim() === "+") parts.splice(0, parts.length, "+");
+  else if (text.endsWith("++")) parts.splice(parts.length - 2, 2, "+");
   const c: Combo = { key: "", ctrl: false, shift: false, alt: false };
   for (const raw of parts) {
     const p = raw.toLowerCase();

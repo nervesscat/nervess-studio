@@ -7,6 +7,7 @@ use crate::ParamDesc;
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use studio_device::Unit;
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler,
@@ -60,14 +61,17 @@ pub(crate) struct Plugin {
     separate: bool,
     connected: Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)>,
     _host: ComWrapper<HostApp>,
-    _handler: ComWrapper<Handler>,
-    active: bool,
-    processing: bool,
+    pub handler: ComWrapper<Handler>,
+    active: AtomicBool,
+    processing: AtomicBool,
 }
 
 // SAFETY: VST3 objects are driven from one thread at a time by the device that owns them,
 // keeping the main-thread / audio-thread split (`setProcessing` and `process` on the audio side).
 unsafe impl Send for Plugin {}
+// SAFETY: shared with the control side, which only makes main-thread calls, all of them under
+// `live::main_thread`; audio-thread calls come from the one device that owns it.
+unsafe impl Sync for Plugin {}
 
 fn create<I: Interface>(factory: Factory, cid: &TUID) -> Option<ComPtr<I>> {
     let mut obj: *mut c_void = ptr::null_mut();
@@ -108,9 +112,9 @@ impl Plugin {
             separate: false,
             connected: None,
             _host: host,
-            _handler: handler,
-            active: false,
-            processing: false,
+            handler,
+            active: AtomicBool::new(false),
+            processing: AtomicBool::new(false),
         };
         // The controller: the component itself, or a second class to create.
         if let Some(c) = plugin.component.cast::<IEditController>() {
@@ -128,7 +132,7 @@ impl Plugin {
         }
         if let Some(c) = &plugin.controller {
             let handler = plugin
-                ._handler
+                .handler
                 .as_com_ref::<IComponentHandler>()
                 .map_or(ptr::null_mut(), |r| r.as_ptr());
             unsafe { c.setComponentHandler(handler) };
@@ -259,7 +263,7 @@ impl Plugin {
 
     /// Asks for stereo main buses (other buses keep their arrangement), activates the main
     /// buses and the first event input, sets up processing and activates the component.
-    pub fn activate(&mut self, sample_rate: f64, max_frames: i32) -> Result<(), String> {
+    pub fn activate(&self, sample_rate: f64, max_frames: i32) -> Result<(), String> {
         use vst3::Steinberg::Vst::{ProcessModes_, ProcessSetup, SymbolicSampleSizes_};
         let arrangement = |input: bool| -> Vec<SpeakerArrangement> {
             let dir = if input {
@@ -320,7 +324,7 @@ impl Plugin {
         if unsafe { self.component.setActive(1) } != kResultOk {
             return Err("the component failed to activate".into());
         }
-        self.active = true;
+        self.active.store(true, Ordering::Release);
         Ok(())
     }
 
@@ -371,38 +375,51 @@ impl Plugin {
     }
 
     pub fn is_processing(&self) -> bool {
-        self.processing
+        self.processing.load(Ordering::Acquire)
     }
 
     /// Starts processing (audio thread, before the first `process`).
-    pub fn start_processing(&mut self) -> bool {
+    pub fn start_processing(&self) -> bool {
         let r = unsafe { self.processor.setProcessing(1) };
         // kNotImplemented is allowed: the plugin does not need the call.
-        self.processing = r == kResultOk || r == vst3::Steinberg::kNotImplemented;
-        self.processing
+        let ok = r == kResultOk || r == vst3::Steinberg::kNotImplemented;
+        self.processing.store(ok, Ordering::Release);
+        ok
+    }
+
+    /// Stops processing (audio thread), e.g. before a restart.
+    pub fn stop_processing(&self) {
+        if self.processing.swap(false, Ordering::AcqRel) {
+            unsafe { self.processor.setProcessing(0) };
+        }
+    }
+
+    /// Deactivates the component (main thread, not while processing).
+    pub fn deactivate(&self) {
+        if self.active.swap(false, Ordering::AcqRel) {
+            unsafe { self.component.setActive(0) };
+        }
     }
 }
 
 impl Drop for Plugin {
     fn drop(&mut self) {
-        unsafe {
-            if self.processing {
-                self.processor.setProcessing(0);
-            }
-            if self.active {
-                self.component.setActive(0);
-            }
-            if let Some((a, b)) = self.connected.take() {
-                a.disconnect(b.as_ptr());
-                b.disconnect(a.as_ptr());
-            }
-            if let Some(c) = &self.controller {
-                c.setComponentHandler(ptr::null_mut());
-                if self.separate {
-                    c.terminate();
+        crate::live::main_thread(|| {
+            self.stop_processing();
+            self.deactivate();
+            unsafe {
+                if let Some((a, b)) = self.connected.take() {
+                    a.disconnect(b.as_ptr());
+                    b.disconnect(a.as_ptr());
                 }
+                if let Some(c) = &self.controller {
+                    c.setComponentHandler(ptr::null_mut());
+                    if self.separate {
+                        c.terminate();
+                    }
+                }
+                self.component.terminate();
             }
-            self.component.terminate();
-        }
+        });
     }
 }

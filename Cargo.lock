@@ -1721,8 +1721,30 @@ dependencies = [
  "studio-core",
  "studio-device",
  "studio-engine",
+ "studio-files",
  "studio-fx",
+ "studio-host",
  "studio-log",
+ "studio-music",
+ "studio-semantic",
+ "studio-synths",
+]
+
+[[package]]
+name = "studio-music"
+version = "0.1.0"
+dependencies = [
+ "studio-core",
+]
+
+[[package]]
+name = "studio-semantic"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "studio-core",
+ "studio-device",
+ "studio-fx",
  "studio-synths",
 ]
 

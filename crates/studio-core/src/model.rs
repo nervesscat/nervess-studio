@@ -115,6 +115,20 @@ impl Project {
         ))
     }
 
+    /// The groups a track sits in, innermost first (stops at a missing or repeated group).
+    pub fn ancestors(&self, track: Id) -> Vec<Id> {
+        let mut out = Vec::new();
+        let mut cur = self.track(track).and_then(|t| t.group);
+        while let Some(g) = cur {
+            if g == track || out.contains(&g) {
+                break;
+            }
+            out.push(g);
+            cur = self.track(g).and_then(|t| t.group);
+        }
+        out
+    }
+
     /// The tempo at `beat`, following the tempo changes.
     pub fn tempo_at(&self, beat: Beats) -> f64 {
         let i = self.tempo_changes.partition_point(|c| c.beat <= beat);
@@ -188,6 +202,9 @@ pub enum TrackKind {
     /// A return bus: no clips or instrument; it plays what other tracks send it, through its own
     /// effect chain and fader, into the master.
     Return,
+    /// A folder: holds no clips or instrument; the tracks in it are mixed through its bus
+    /// (effects, fader, pan, mute, solo) before the master.
+    Group,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -202,6 +219,9 @@ pub struct Track {
     pub mute: bool,
     pub solo: bool,
     pub armed: bool,
+    /// The group track this one sits in: its sound goes through that group's bus. Groups nest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Id>,
     /// Sends to return tracks, at most one per return. Return tracks do not send.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<Send>,

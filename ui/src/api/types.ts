@@ -63,8 +63,9 @@ export interface Marker {
   color: string;
 }
 
-/** `return`: an effect bus with no clips or instrument that other tracks send to. */
-export type TrackKind = "instrument" | "audio" | "return";
+/** `return`: an effect bus other tracks send to. `group`: a folder track; the tracks in it mix
+ * through its bus. Neither holds clips. */
+export type TrackKind = "instrument" | "audio" | "return" | "group";
 
 export interface Track {
   id: Id;
@@ -76,6 +77,8 @@ export interface Track {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** The group track this one sits in (absent: none). */
+  group?: Id | null;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
 }
@@ -190,6 +193,17 @@ export interface ActionEntry {
   tempo_bpm: number;
 }
 
+/** A request the human posted to agents (studio-log `inbox::Request`), with its reply once handled. */
+export interface InboxRequest {
+  id: number;
+  text: string;
+  track?: Id;
+  /** Who posted it: "human" or an agent's name. */
+  by: string;
+  at_ms: number;
+  handled?: { reply: string; by: string; at_ms: number };
+}
+
 /** A preset as a device ships it (studio-device `Preset`); params arrive as [id, value] pairs. */
 export interface PresetInfo {
   name: string;
@@ -221,15 +235,52 @@ export interface AudioInfo {
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** Playing, but the device stopped calling back (it is being reopened). */
+  stalled: boolean;
 }
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
 export type StereoLevel = [number, number];
 
+/** Centre frequencies (Hz) of `MasterAnalysis.bands`: ISO third octaves, as `BAND_HZ` in
+ * studio-engine's `master_analysis.rs`. */
+export const SPECTRUM_BANDS_HZ: readonly number[] = [
+  20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
+  3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000,
+];
+
+/** The master's stereo picture and spectrum (studio-engine `MasterAnalysis`). */
+export interface MasterAnalysis {
+  /** Correlation of left and right over ~300 ms: +1 mono, 0 unrelated, -1 out of phase; 0 when silent. */
+  correlation: number;
+  /** -1 all left, 0 centred, +1 all right. */
+  balance: number;
+  /** Side energy over total: 0 mono, 0.5 wide, 1 out of phase. */
+  width: number;
+  /** Linear level per band of `SPECTRUM_BANDS_HZ` (a full-scale sine at the centre reads 1.0). */
+  bands: number[];
+}
+
+/** Loudness of the master (BS.1770). Not sent yet: absent until the engine measures it. */
+export interface LoudnessReadout {
+  /** LUFS over 400 ms; null below the gate / when silent. */
+  momentary: number | null;
+  /** LUFS over 3 s. */
+  short_term: number | null;
+  /** Gated LUFS since the meter was reset. */
+  integrated: number | null;
+  /** Oversampled peak, dBTP. */
+  true_peak: number | null;
+}
+
 export interface MeterFrame {
   /** Keyed by track id (as a string, JSON object keys). */
   tracks: Record<string, StereoLevel>;
   master: StereoLevel;
+  /** Master RMS per channel, linear. */
+  master_rms?: StereoLevel;
+  master_analysis?: MasterAnalysis;
+  loudness?: LoudnessReadout | null;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */
@@ -289,6 +340,12 @@ export interface SamplePeaks {
   frames_per_bucket: number;
   min: number[];
   max: number[];
+}
+
+/** A stored sample as GET /api/samples lists it (studio-files `SampleEntry`). */
+export interface SampleEntry extends SampleInfo {
+  /** The name it was imported under. */
+  name: string;
 }
 
 /** POST /api/export/wav body (studio-files `BounceOptions` + path). */

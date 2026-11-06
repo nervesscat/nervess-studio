@@ -321,3 +321,163 @@ async fn a_render_is_logged() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(logged_events(&dir), ["render"]);
 }
+
+#[tokio::test]
+async fn mcp_transport_tools_drive_the_studio_transport() {
+    let (app, dir) = studio("mcp-transport");
+    let play = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "play", "arguments": { "from": "2.1" } } });
+    let (s, r) = call(&app, "POST", "/mcp", Some(play)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r["result"]["structuredContent"]["playing"], true, "{r}");
+    let (_, t) = call(&app, "GET", "/api/transport", None).await;
+    assert_eq!(t["playing"], true);
+    assert!(t["position_beats"].as_f64().unwrap() >= 4.0);
+    let stop = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": "stop", "arguments": {} } });
+    call(&app, "POST", "/mcp", Some(stop)).await;
+    let (_, t) = call(&app, "GET", "/api/transport", None).await;
+    assert_eq!(t["playing"], false);
+    assert_eq!(logged_events(&dir), ["play", "stop"]);
+}
+
+#[tokio::test]
+async fn pause_resume_and_forget_the_log() {
+    let (app, dir) = studio("privacy");
+    let (_, v) = call(&app, "GET", "/api/log/privacy", None).await;
+    assert_eq!(v["paused"], false);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/log/privacy",
+        Some(json!({ "paused": true })),
+    )
+    .await;
+    assert_eq!((s, v["paused"].clone()), (StatusCode::OK, json!(true)));
+    let tempo = json!({ "commands": [{ "type": "set_tempo", "bpm": 101.0 }] });
+    call(&app, "POST", "/api/commands", Some(tempo)).await;
+    call(
+        &app,
+        "POST",
+        "/api/log/privacy",
+        Some(json!({ "paused": false })),
+    )
+    .await;
+    assert_eq!(logged_events(&dir), ["logging_paused", "logging_resumed"]);
+    let commands = |dir: &std::path::Path| {
+        studio_log::read_all(&dir.join("actions.jsonl"))
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e.action, studio_core::Action::Command { .. }))
+            .count()
+    };
+    assert_eq!(commands(&dir), 0, "nothing logged while paused");
+
+    let (_, v) = call(
+        &app,
+        "POST",
+        "/api/log/forget",
+        Some(json!({ "since_ms": 0 })),
+    )
+    .await;
+    assert_eq!(
+        (v["preview"].clone(), v["entries"].clone()),
+        (json!(true), json!(2))
+    );
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/log/forget",
+        Some(json!({ "since_ms": 5, "until_ms": 1 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let all = json!({ "since_ms": 0, "confirm": true });
+    let (_, v) = call(&app, "POST", "/api/log/forget", Some(all)).await;
+    assert_eq!(v["forgotten"]["entries"], 2);
+    assert_eq!(logged_events(&dir), ["log_forgotten"]);
+}
+
+#[tokio::test]
+async fn malformed_requests_answer_json_errors() {
+    let (app, _) = studio("json-errors");
+    let raw = |method: &'static str, uri: &'static str, body: &'static str| {
+        let app = app.clone();
+        async move {
+            let req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body))
+                .unwrap();
+            let resp = app.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let allow = resp.headers().get(header::ALLOW).cloned();
+            let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let v: Value = serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| panic!("{uri}: not JSON: {}", String::from_utf8_lossy(&bytes)));
+            (status, v["error"].as_str().unwrap_or("").to_string(), allow)
+        }
+    };
+    // Not JSON at all.
+    let (s, e, _) = raw("POST", "/api/commands", "{not json").await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(!e.is_empty());
+    // JSON, but not the shape the route takes.
+    let (s, e, _) = raw("POST", "/api/commands", r#"{"commandz": []}"#).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(e.contains("commands"), "{e}");
+    // A route that does not exist, and a method a route does not take.
+    let (s, e, _) = raw("GET", "/api/nothing-here", "").await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert!(e.contains("/api/nothing-here"), "{e}");
+    let (s, e, allow) = raw("DELETE", "/api/project", "").await;
+    assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED, "{e}");
+    assert!(allow.is_some(), "Allow is kept");
+    // Errors the routes write themselves are untouched.
+    let (s, e, _) = raw("POST", "/api/files/save", "").await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+}
+
+#[tokio::test]
+async fn inbox_posts_lists_and_shows_replies() {
+    let (app, dir) = studio("inbox");
+    let (s, r) = call(
+        &app,
+        "POST",
+        "/api/inbox",
+        Some(json!({ "text": "make the bass darker" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r["id"], 1);
+    let (s, _) = call(&app, "POST", "/api/inbox", Some(json!({ "text": " " }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let bad_track = json!({ "text": "louder", "track": 42 });
+    let (s, _) = call(&app, "POST", "/api/inbox", Some(bad_track)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // An agent answers over MCP.
+    let mcp = |id: u64, name: &str, args: Value| {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": { "name": name, "arguments": args } })
+    };
+    let (_, open) = call(&app, "POST", "/mcp", Some(mcp(1, "inbox", json!({})))).await;
+    assert_eq!(
+        open["result"]["structuredContent"][0]["text"],
+        "make the bass darker"
+    );
+    let done = mcp(2, "inbox_done", json!({ "id": 1, "reply": "Cutoff down." }));
+    let (_, d) = call(&app, "POST", "/mcp", Some(done)).await;
+    assert_eq!(
+        d["result"]["structuredContent"]["handled"]["by"], "mcp",
+        "{d}"
+    );
+
+    let (_, list) = call(&app, "GET", "/api/inbox", None).await;
+    assert_eq!(list[0]["handled"]["reply"], "Cutoff down.");
+    assert_eq!(
+        logged_events(&dir),
+        ["agent_request", "agent_request_handled"]
+    );
+}

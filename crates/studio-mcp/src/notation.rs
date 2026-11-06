@@ -34,6 +34,43 @@ pub fn round_up_to_bar(x: Beats, bpb: f64) -> Beats {
     ((x - EPS) / bpb).ceil().max(1.0) * bpb
 }
 
+/// How lengths read, for tool descriptions and schemas (`concat!` it in): note values are
+/// fractions of a whole note, so `1/2` is two beats, not half a beat.
+macro_rules! lengths_doc {
+    () => {
+        "lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)"
+    };
+}
+pub(crate) use lengths_doc;
+
+/// `x` rounded to `places` decimals, for JSON replies (`round(-11.6006, 1)` is `-11.6`).
+pub fn round(x: f64, places: i32) -> f64 {
+    let k = 10f64.powi(places);
+    let r = (x * k).round() / k;
+    if r == 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+/// An `f32` (a parameter value, a velocity) as JSON-ready `f64`, without the noise widening
+/// adds (`0.2f32 as f64` is 0.20000000298023224): rounded to 6 significant digits, about all
+/// an `f32` holds.
+pub fn f32_num(x: f32) -> f64 {
+    let x = x as f64;
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    let e = 5 - x.abs().log10().floor() as i32;
+    if e >= 0 {
+        round(x, e)
+    } else {
+        let k = 10f64.powi(-e);
+        (x / k).round() * k
+    }
+}
+
 /// A number in short form: `1`, `0.5`, `0.333`.
 pub fn num(x: f64) -> String {
     let s = format!("{:.3}", x);
@@ -577,6 +614,17 @@ fn note_object(v: &Value, bpb: f64) -> Result<NoteSpec, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn rounding_for_replies() {
+        assert_eq!(round(-11.600616455078125, 1), -11.6);
+        assert_eq!(round(-0.04, 1), 0.0);
+        assert_eq!(f32_num(0.2), 0.2);
+        assert_eq!(f32_num(12345.678), 12345.7);
+        assert_eq!(f32_num(-0.001234567), -0.00123457);
+        assert_eq!(f32_num(0.0), 0.0);
+        assert_eq!(json!(f32_num(0.7)).to_string(), "0.7");
+    }
 
     fn sorted(mut v: Vec<NoteSpec>) -> Vec<NoteSpec> {
         v.sort_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)));

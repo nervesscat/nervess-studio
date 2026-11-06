@@ -41,6 +41,10 @@ pub struct TasteProfile {
     pub time_signatures: Vec<Count>,
     pub notes: NoteTaste,
     pub mix: MixTaste,
+    /// Per track role (bass, lead, pad, drums...: read from track names), most tracks first:
+    /// the instruments, chains, levels and note ranges the human uses for that part.
+    #[serde(default)]
+    pub roles: Vec<RoleTaste>,
     /// How the human received each agent's edits.
     pub agents: Vec<AgentAcceptance>,
     /// What the human said, newest last.
@@ -80,28 +84,95 @@ pub struct Stats {
     pub max: f64,
     pub median: f64,
     pub mean: f64,
+    /// The median with recent values weighing more (see [`RECENCY_HALF_LIFE_MS`]): where the
+    /// human is now rather than on average.
+    #[serde(default)]
+    pub recent: f64,
+    /// Recency-weighted evidence: `count` when every value is new, less when they are old.
+    #[serde(default)]
+    pub weight: f64,
 }
 
 impl Stats {
     pub fn of(values: &[f64]) -> Option<Stats> {
-        let mut v: Vec<f64> = values.iter().copied().filter(|x| x.is_finite()).collect();
+        let v: Vec<(f64, f64)> = values.iter().map(|x| (*x, 1.0)).collect();
+        Stats::weighted(&v)
+    }
+
+    /// Summary of `(value, weight)` pairs: count, range, median and mean as if unweighted;
+    /// `recent` is the weighted median and `weight` the sum of weights.
+    pub fn weighted(values: &[(f64, f64)]) -> Option<Stats> {
+        let mut v: Vec<(f64, f64)> = values
+            .iter()
+            .copied()
+            .filter(|(x, w)| x.is_finite() && w.is_finite() && *w >= 0.0)
+            .collect();
         if v.is_empty() {
             return None;
         }
-        v.sort_by(f64::total_cmp);
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
         let n = v.len();
         let median = if n % 2 == 1 {
-            v[n / 2]
+            v[n / 2].0
         } else {
-            (v[n / 2 - 1] + v[n / 2]) / 2.0
+            (v[n / 2 - 1].0 + v[n / 2].0) / 2.0
         };
+        let weight: f64 = v.iter().map(|(_, w)| w).sum();
         Some(Stats {
             count: n,
-            min: v[0],
-            max: v[n - 1],
+            min: v[0].0,
+            max: v[n - 1].0,
             median,
-            mean: v.iter().sum::<f64>() / n as f64,
+            mean: v.iter().map(|(x, _)| x).sum::<f64>() / n as f64,
+            recent: weighted_median(&v, weight).unwrap_or(median),
+            weight,
         })
+    }
+}
+
+/// The weighted median of pairs sorted by value.
+fn weighted_median(sorted: &[(f64, f64)], total: f64) -> Option<f64> {
+    if total <= 0.0 {
+        return None;
+    }
+    let mut acc = 0.0;
+    for (i, (x, w)) in sorted.iter().enumerate() {
+        acc += w;
+        if (acc - total / 2.0).abs() <= 1e-12 * total {
+            // Exactly half: between this value and the next weighted one.
+            let next = sorted[i + 1..].iter().find(|(_, w)| *w > 0.0);
+            return Some(next.map_or(*x, |(y, _)| (x + y) / 2.0));
+        }
+        if acc > total / 2.0 {
+            return Some(*x);
+        }
+    }
+    sorted.last().map(|(x, _)| *x)
+}
+
+/// Evidence halves in weight every 30 days, counted back from the newest entry of the log (so
+/// a profile does not fade while the studio is not used).
+pub const RECENCY_HALF_LIFE_MS: u64 = 30 * 24 * 3600 * 1000;
+
+/// Weights evidence by its age relative to the newest entry.
+#[derive(Debug, Clone, Copy)]
+pub struct Recency {
+    pub now_ms: u64,
+    pub half_life_ms: u64,
+}
+
+impl Recency {
+    pub fn new(now_ms: u64) -> Recency {
+        Recency {
+            now_ms,
+            half_life_ms: RECENCY_HALF_LIFE_MS,
+        }
+    }
+
+    /// 1 for now, 0.5 one half-life before, never above 1.
+    pub fn weight(&self, at_ms: u64) -> f64 {
+        let age = self.now_ms.saturating_sub(at_ms) as f64;
+        0.5f64.powf(age / self.half_life_ms.max(1) as f64)
     }
 }
 
@@ -119,6 +190,12 @@ pub struct DeviceTaste {
     pub undone: usize,
     /// kept / (kept + removed + undone).
     pub kept_ratio: f64,
+    /// The same with recent lives weighing more: whether the human keeps it these days.
+    #[serde(default)]
+    pub recent_kept_ratio: f64,
+    /// When a device of this kind was last added, kept or removed (Unix ms).
+    #[serde(default)]
+    pub last_used_ms: u64,
     /// Where parameters settled on kept devices, plus how often the human turned each.
     pub params: BTreeMap<String, ParamTaste>,
     pub presets: Vec<PresetTaste>,
@@ -158,6 +235,37 @@ pub struct NoteTaste {
     pub overall_key: Option<Key>,
     /// Keys of single projects, most common first.
     pub keys: Vec<Count>,
+    /// Ranges per instrument kind, most notes first.
+    #[serde(default)]
+    pub by_instrument: Vec<NoteRange>,
+}
+
+/// The notes played on one instrument kind or track role.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NoteRange {
+    /// An instrument kind (`synth.mono`) or a role (`bass`).
+    pub name: String,
+    pub notes: usize,
+    pub lowest: Option<String>,
+    pub highest: Option<String>,
+    pub pitch: Option<Stats>,
+    pub velocity: Option<Stats>,
+    pub length_beats: Option<Stats>,
+}
+
+/// One kind of part (bass, lead, pad, drums...), from the tracks whose name says it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RoleTaste {
+    pub role: String,
+    /// Tracks with this role in the projects as left.
+    pub tracks: usize,
+    /// Instrument kinds on those tracks, most common first.
+    pub instruments: Vec<Count>,
+    /// Their effect chains, most common first.
+    pub chains: Vec<Count>,
+    pub volume_db: Option<Stats>,
+    pub pan: Option<Stats>,
+    pub notes: NoteRange,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -170,6 +278,10 @@ pub struct Key {
     pub scale: String,
     /// Correlation with the key profile, -1 to 1; above ~0.7 is a clear key.
     pub confidence: f64,
+    /// Share of note time on the key's scale (natural minor for minor keys): 1 is strictly
+    /// diatonic, lower means chromatic notes or another mode.
+    #[serde(default)]
+    pub in_key: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -229,6 +341,12 @@ pub struct AgentAcceptance {
     pub acceptance: f64,
     /// (kept + adjusted) / steps: the edit stayed in some form.
     pub survival: f64,
+    /// Acceptance with recent steps weighing more: how this agent is doing lately.
+    #[serde(default)]
+    pub recent_acceptance: f64,
+    /// When this agent last made an edit (Unix ms).
+    #[serde(default)]
+    pub last_ms: u64,
     /// Per command type (the first command of each step).
     pub by_command: BTreeMap<String, Fates>,
 }
@@ -331,6 +449,8 @@ struct Life {
     removed_by_undo: bool,
     params: BTreeMap<String, f32>,
     preset: Option<String>,
+    /// When it was added, last seen alive at the end of its project, or removed.
+    ended_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -388,7 +508,8 @@ struct Learner {
     tweaks: HashMap<String, HashMap<String, usize>>,
     /// kind → preset → (browsed, loaded).
     presets: HashMap<String, HashMap<String, (usize, usize)>>,
-    finals: BTreeMap<String, Project>,
+    /// Project name → the project as last left, and when.
+    finals: BTreeMap<String, (Project, u64)>,
     open: Vec<OpenStep>,
     fates: Vec<EditFate>,
     feedback: Vec<Feedback>,
@@ -398,6 +519,7 @@ impl Learner {
     fn visit(&mut self, v: &Visit) {
         let e = v.entry;
         self.entries += 1;
+        let prev_ms = self.last_ms.unwrap_or(e.at_ms);
         match self.last_ms {
             None => {
                 self.first_ms = e.at_ms;
@@ -405,7 +527,7 @@ impl Learner {
             }
             Some(last) if e.at_ms.saturating_sub(last) > DEFAULT_SESSION_GAP_MS => {
                 self.sessions += 1;
-                self.keep_final(v.before);
+                self.keep_final(v.before, last);
             }
             _ => {}
         }
@@ -425,8 +547,8 @@ impl Learner {
             _ => false,
         };
         if replaced {
-            self.keep_final(v.before);
-            self.end_all_lives(v.before);
+            self.keep_final(v.before, prev_ms);
+            self.end_all_lives(v.before, prev_ms);
             self.close_fates();
         }
 
@@ -444,7 +566,7 @@ impl Learner {
                     command
                 {
                     if let Some(&id) = outcome.created.first() {
-                        self.begin_life(id, kind, e.actor.kind);
+                        self.begin_life(id, kind, e.actor.kind, e.at_ms);
                     }
                 }
                 if !replaced {
@@ -476,7 +598,7 @@ impl Learner {
         }
     }
 
-    fn begin_life(&mut self, id: Id, kind: &str, by: ActorKind) {
+    fn begin_life(&mut self, id: Id, kind: &str, by: ActorKind, at_ms: u64) {
         if let Some(old) = self.lives.remove(&id) {
             self.ended.push(old);
         }
@@ -486,6 +608,7 @@ impl Learner {
                 kind: kind.to_owned(),
                 added_by: Some(by),
                 alive: true,
+                ended_ms: at_ms,
                 ..Default::default()
             },
         );
@@ -501,6 +624,7 @@ impl Learner {
                     life.alive = false;
                     life.removed_by_undo = by_undo;
                     life.params.clone_from(&d.params);
+                    life.ended_ms = v.entry.at_ms;
                 }
                 (None, Some(_)) if !life.alive => {
                     life.alive = true;
@@ -512,12 +636,13 @@ impl Learner {
     }
 
     /// Ends every life at a project boundary: what was alive was kept as `project` has it.
-    fn end_all_lives(&mut self, project: &Project) {
+    fn end_all_lives(&mut self, project: &Project, at_ms: u64) {
         for (id, mut life) in self.lives.drain() {
             if life.alive {
                 if let Some(d) = project.device(id) {
                     life.params.clone_from(&d.params);
                 }
+                life.ended_ms = life.ended_ms.max(at_ms);
             }
             self.ended.push(life);
         }
@@ -562,9 +687,10 @@ impl Learner {
         }
     }
 
-    fn keep_final(&mut self, project: &Project) {
+    fn keep_final(&mut self, project: &Project, at_ms: u64) {
         if !project.tracks.is_empty() {
-            self.finals.insert(project.name.clone(), project.clone());
+            self.finals
+                .insert(project.name.clone(), (project.clone(), at_ms));
         }
     }
 
@@ -667,10 +793,16 @@ impl Learner {
     }
 
     fn finish(mut self, last: &Project, drift: usize) -> TasteProfile {
-        self.keep_final(last);
-        self.end_all_lives(last);
+        let now = self.last_ms.unwrap_or(0);
+        self.keep_final(last, now);
+        self.end_all_lives(last, now);
         self.close_fates();
-        let finals: Vec<&Project> = self.finals.values().collect();
+        let r = Recency::new(now);
+        let finals: Vec<(&Project, f64)> = self
+            .finals
+            .values()
+            .map(|(p, at)| (p, r.weight(*at)))
+            .collect();
         let mut feedback = std::mem::take(&mut self.feedback);
         feedback.drain(..feedback.len().saturating_sub(FEEDBACK_LIMIT));
         TasteProfile {
@@ -686,26 +818,34 @@ impl Learner {
                 human_events: top(&self.human_events, usize::MAX),
                 drift,
             },
-            devices: self.device_tastes(),
-            tempo: Stats::of(&finals.iter().map(|p| p.tempo_bpm).collect::<Vec<_>>()),
+            devices: self.device_tastes(&r),
+            tempo: Stats::weighted(
+                &finals
+                    .iter()
+                    .map(|(p, w)| (p.tempo_bpm, *w))
+                    .collect::<Vec<_>>(),
+            ),
             time_signatures: top(
                 &tally(
                     finals
                         .iter()
-                        .map(|p| format!("{}/{}", p.time_signature.0, p.time_signature.1)),
+                        .map(|(p, _)| format!("{}/{}", p.time_signature.0, p.time_signature.1)),
                 ),
                 TOP,
             ),
             notes: note_taste(&finals),
             mix: mix_taste(&finals),
-            agents: self.acceptance(),
+            roles: role_tastes(&finals),
+            agents: self.acceptance(&r),
             feedback,
         }
     }
 
-    fn device_tastes(&self) -> Vec<DeviceTaste> {
+    fn device_tastes(&self, r: &Recency) -> Vec<DeviceTaste> {
         let mut by_kind: BTreeMap<&str, DeviceTaste> = BTreeMap::new();
-        let mut settled: HashMap<(&str, &str), Vec<f64>> = HashMap::new();
+        let mut settled: HashMap<(&str, &str), Vec<(f64, f64)>> = HashMap::new();
+        // kind → (weighted kept, weighted judged).
+        let mut recent: HashMap<&str, (f64, f64)> = HashMap::new();
         let mut preset_fate: HashMap<(&str, &str), (usize, usize)> = HashMap::new();
         for life in &self.ended {
             let t = by_kind.entry(&life.kind).or_insert_with(|| DeviceTaste {
@@ -718,6 +858,13 @@ impl Learner {
                 None => {}
             }
             t.added += 1;
+            t.last_used_ms = t.last_used_ms.max(life.ended_ms);
+            let w = r.weight(life.ended_ms);
+            let rk = recent.entry(&life.kind).or_default();
+            rk.1 += w;
+            if life.alive {
+                rk.0 += w;
+            }
             let pf = life
                 .preset
                 .as_deref()
@@ -728,7 +875,7 @@ impl Learner {
                     settled
                         .entry((&life.kind, p))
                         .or_default()
-                        .push(*val as f64);
+                        .push((*val as f64, w));
                 }
                 if let Some(pf) = pf {
                     pf.0 += 1;
@@ -763,9 +910,13 @@ impl Learner {
             .into_values()
             .map(|mut t| {
                 t.kept_ratio = ratio(t.kept, t.kept + t.removed + t.undone);
+                if let Some((kept, judged)) = recent.get(t.kind.as_str()) {
+                    t.recent_kept_ratio = if *judged > 0.0 { kept / judged } else { 0.0 };
+                }
                 for ((kind, p), vals) in &settled {
                     if *kind == t.kind {
-                        t.params.entry((*p).to_owned()).or_default().settled = Stats::of(vals);
+                        t.params.entry((*p).to_owned()).or_default().settled =
+                            Stats::weighted(vals);
                     }
                 }
                 if let Some(presets) = self.presets.get(&t.kind) {
@@ -802,13 +953,24 @@ impl Learner {
         out
     }
 
-    fn acceptance(&self) -> Vec<AgentAcceptance> {
+    fn acceptance(&self, r: &Recency) -> Vec<AgentAcceptance> {
         let mut by_agent: BTreeMap<&str, AgentAcceptance> = BTreeMap::new();
+        // agent → (weighted kept, weighted judged).
+        let mut recent: HashMap<&str, (f64, f64)> = HashMap::new();
         for f in &self.fates {
             let a = by_agent.entry(&f.agent).or_insert_with(|| AgentAcceptance {
                 agent: f.agent.clone(),
                 ..Default::default()
             });
+            a.last_ms = a.last_ms.max(f.at_ms);
+            if f.fate != Fate::Withdrawn {
+                let w = r.weight(f.at_ms);
+                let rk = recent.entry(&f.agent).or_default();
+                rk.1 += w;
+                if f.fate == Fate::Kept {
+                    rk.0 += w;
+                }
+            }
             a.fates.add(f.fate);
             a.by_command
                 .entry(f.command_type.clone())
@@ -820,6 +982,9 @@ impl Learner {
             .map(|mut a| {
                 a.acceptance = a.fates.acceptance();
                 a.survival = ratio(a.fates.kept + a.fates.adjusted, a.fates.steps);
+                if let Some((kept, judged)) = recent.get(a.agent.as_str()) {
+                    a.recent_acceptance = if *judged > 0.0 { kept / judged } else { 0.0 };
+                }
                 a
             })
             .collect()
@@ -926,29 +1091,128 @@ fn about(v: &Visit, c: &Command) -> String {
 }
 
 fn is_drums(p: &Project, track: Id) -> bool {
-    p.track(track)
-        .and_then(|t| t.instrument.as_ref())
-        .is_some_and(|d| d.kind.contains("drum") || d.kind.contains("perc"))
+    p.track(track).is_some_and(|t| {
+        t.instrument
+            .as_ref()
+            .is_some_and(|d| d.kind.contains("drum") || d.kind.contains("perc"))
+            || role_of(&t.name) == Some("drums")
+    })
 }
 
-fn note_taste(finals: &[&Project]) -> NoteTaste {
-    let (mut pitches, mut vels, mut lens) = (Vec::new(), Vec::new(), Vec::new());
+/// Words in track names that say which part a track plays, first match wins.
+const ROLE_WORDS: &[(&str, &[&str])] = &[
+    (
+        "drums",
+        &[
+            "drum", "kick", "snare", "hat", "hihat", "perc", "beat", "909", "clap", "tom",
+            "cymbal", "ride",
+        ],
+    ),
+    ("bass", &["bass", "sub", "low end"]),
+    ("lead", &["lead", "melody", "solo", "hook", "topline"]),
+    (
+        "pad",
+        &["pad", "string", "atmo", "ambient", "drone", "choir"],
+    ),
+    ("chords", &["chord", "stab"]),
+    (
+        "keys",
+        &[
+            "key", "piano", "organ", "rhodes", "ep", "epiano", "clav", "wurli",
+        ],
+    ),
+    ("arp", &["arp", "sequence", "seq"]),
+    ("pluck", &["pluck", "bell", "mallet", "marimba"]),
+    ("vocal", &["vox", "vocal", "voice"]),
+    ("fx", &["fx", "riser", "sweep", "noise", "impact"]),
+];
+
+/// The role a track name says it plays (`"Sub Bass 2"` → `bass`), if any. Words match whole
+/// (`"ep"`, `"seq"`) or as a prefix of a longer word (`"strings"`, `"chords"`, `"drums"`).
+pub fn role_of(track_name: &str) -> Option<&'static str> {
+    let name = track_name.to_lowercase();
+    let words: Vec<&str> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    ROLE_WORDS.iter().find_map(|(role, keys)| {
+        let hit = keys.iter().any(|k| {
+            if k.contains(' ') {
+                name.contains(k)
+            } else {
+                words.iter().any(|w| word_matches(w, k))
+            }
+        });
+        hit.then_some(*role)
+    })
+}
+
+/// Short keys match whole words, or with a plural or a number (`"hats"`, `"ep2"`); longer ones
+/// also start longer words (`"strings"`).
+fn word_matches(word: &str, key: &str) -> bool {
+    match word.strip_prefix(key) {
+        None => false,
+        Some(rest) if key.len() <= 3 => rest == "s" || rest.chars().all(|c| c.is_ascii_digit()),
+        Some(_) => true,
+    }
+}
+
+/// Notes gathered with the weight of the project they came from.
+#[derive(Default)]
+struct NoteSet {
+    pitches: Vec<(f64, f64)>,
+    vels: Vec<(f64, f64)>,
+    lens: Vec<(f64, f64)>,
+    count: usize,
+}
+
+impl NoteSet {
+    fn add(&mut self, n: &studio_core::Note, w: f64, pitched: bool) {
+        self.count += 1;
+        self.vels.push((n.velocity as f64, w));
+        self.lens.push((n.length, w));
+        if pitched {
+            self.pitches.push((n.pitch as f64, w));
+        }
+    }
+
+    fn range(&self, name: &str) -> NoteRange {
+        let pitch = Stats::weighted(&self.pitches);
+        NoteRange {
+            name: name.to_owned(),
+            notes: self.count,
+            lowest: pitch.as_ref().map(|s| note_name(s.min as u8)),
+            highest: pitch.as_ref().map(|s| note_name(s.max as u8)),
+            pitch,
+            velocity: Stats::weighted(&self.vels),
+            length_beats: Stats::weighted(&self.lens),
+        }
+    }
+}
+
+fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
+    let mut all = NoteSet::default();
+    let mut by_kind: BTreeMap<String, NoteSet> = BTreeMap::new();
     let mut all_pc = [0.0f64; 12];
     let mut keys: HashMap<String, usize> = HashMap::new();
-    let mut count = 0;
-    for p in finals {
+    for (p, w) in finals {
         let mut pc = [0.0f64; 12];
         for c in &p.clips {
             let ClipContent::Midi { notes } = &c.content else {
                 continue;
             };
             let drums = is_drums(p, c.track);
+            let kind = p
+                .track(c.track)
+                .and_then(|t| t.instrument.as_ref())
+                .map(|d| d.kind.clone());
             for n in notes {
-                count += 1;
-                vels.push(n.velocity as f64);
-                lens.push(n.length);
+                all.add(n, *w, !drums);
+                if let Some(k) = &kind {
+                    // Drum notes pick sounds, not pitches: their range is still worth knowing.
+                    by_kind.entry(k.clone()).or_default().add(n, *w, true);
+                }
                 if !drums {
-                    pitches.push(n.pitch as f64);
                     pc[(n.pitch % 12) as usize] += n.length.max(0.0);
                 }
             }
@@ -957,18 +1221,20 @@ fn note_taste(finals: &[&Project]) -> NoteTaste {
             *keys.entry(k.name).or_default() += 1;
         }
         for i in 0..12 {
-            all_pc[i] += pc[i];
+            all_pc[i] += pc[i] * w;
         }
     }
     let total: f64 = all_pc.iter().sum();
-    let pitch = Stats::of(&pitches);
+    let mut by_instrument: Vec<NoteRange> = by_kind.iter().map(|(k, set)| set.range(k)).collect();
+    by_instrument.sort_by(|a, b| b.notes.cmp(&a.notes).then_with(|| a.name.cmp(&b.name)));
+    let r = all.range("");
     NoteTaste {
-        notes: count,
-        lowest: pitch.as_ref().map(|s| note_name(s.min as u8)),
-        highest: pitch.as_ref().map(|s| note_name(s.max as u8)),
-        pitch,
-        velocity: Stats::of(&vels),
-        length_beats: Stats::of(&lens),
+        notes: r.notes,
+        lowest: r.lowest,
+        highest: r.highest,
+        pitch: r.pitch,
+        velocity: r.velocity,
+        length_beats: r.length_beats,
         pitch_classes: if total > 0.0 {
             all_pc.iter().map(|x| x / total).collect()
         } else {
@@ -976,20 +1242,21 @@ fn note_taste(finals: &[&Project]) -> NoteTaste {
         },
         overall_key: detect_key(&all_pc),
         keys: top(&keys, TOP),
+        by_instrument,
     }
 }
 
-fn mix_taste(finals: &[&Project]) -> MixTaste {
+fn mix_taste(finals: &[(&Project, f64)]) -> MixTaste {
     let (mut vols, mut pans, mut fx) = (Vec::new(), Vec::new(), Vec::new());
     let mut chains = HashMap::new();
     let mut master_chains = HashMap::new();
     let mut kinds = HashMap::new();
     let mut master = Vec::new();
-    for p in finals {
+    for (p, w) in finals {
         for t in &p.tracks {
-            vols.push(t.bus.volume_db as f64);
-            pans.push(t.bus.pan.abs() as f64);
-            fx.push(t.bus.effects.len() as f64);
+            vols.push((t.bus.volume_db as f64, *w));
+            pans.push((t.bus.pan.abs() as f64, *w));
+            fx.push((t.bus.effects.len() as f64, *w));
             if !t.bus.effects.is_empty() {
                 *chains.entry(chain(&t.bus.effects)).or_default() += 1;
             }
@@ -997,22 +1264,73 @@ fn mix_taste(finals: &[&Project]) -> MixTaste {
                 *kinds.entry(d.kind.clone()).or_default() += 1;
             }
         }
-        master.push(p.master.volume_db as f64);
+        master.push((p.master.volume_db as f64, *w));
         if !p.master.effects.is_empty() {
             *master_chains.entry(chain(&p.master.effects)).or_default() += 1;
         }
     }
     MixTaste {
         tracks: vols.len(),
-        panned_share: ratio(pans.iter().filter(|p| **p > 0.05).count(), pans.len()),
-        track_volume_db: Stats::of(&vols),
-        pan_abs: Stats::of(&pans),
-        effects_per_track: Stats::of(&fx),
-        master_volume_db: Stats::of(&master),
+        panned_share: ratio(pans.iter().filter(|p| p.0 > 0.05).count(), pans.len()),
+        track_volume_db: Stats::weighted(&vols),
+        pan_abs: Stats::weighted(&pans),
+        effects_per_track: Stats::weighted(&fx),
+        master_volume_db: Stats::weighted(&master),
         chains: top(&chains, TOP),
         master_chains: top(&master_chains, TOP),
         track_effects: top(&kinds, TOP),
     }
+}
+
+fn role_tastes(finals: &[(&Project, f64)]) -> Vec<RoleTaste> {
+    #[derive(Default)]
+    struct Acc {
+        tracks: usize,
+        instruments: HashMap<String, usize>,
+        chains: HashMap<String, usize>,
+        vols: Vec<(f64, f64)>,
+        pans: Vec<(f64, f64)>,
+        notes: NoteSet,
+    }
+    let mut roles: BTreeMap<&'static str, Acc> = BTreeMap::new();
+    for (p, w) in finals {
+        for t in &p.tracks {
+            let Some(role) = role_of(&t.name) else {
+                continue;
+            };
+            let a = roles.entry(role).or_default();
+            a.tracks += 1;
+            if let Some(d) = &t.instrument {
+                *a.instruments.entry(d.kind.clone()).or_default() += 1;
+            }
+            if !t.bus.effects.is_empty() {
+                *a.chains.entry(chain(&t.bus.effects)).or_default() += 1;
+            }
+            a.vols.push((t.bus.volume_db as f64, *w));
+            a.pans.push((t.bus.pan as f64, *w));
+            for c in p.clips.iter().filter(|c| c.track == t.id) {
+                if let ClipContent::Midi { notes } = &c.content {
+                    for n in notes {
+                        a.notes.add(n, *w, true);
+                    }
+                }
+            }
+        }
+    }
+    let mut out: Vec<RoleTaste> = roles
+        .into_iter()
+        .map(|(role, a)| RoleTaste {
+            role: role.to_owned(),
+            tracks: a.tracks,
+            instruments: top(&a.instruments, TOP),
+            chains: top(&a.chains, TOP),
+            volume_db: Stats::weighted(&a.vols),
+            pan: Stats::weighted(&a.pans),
+            notes: a.notes.range(role),
+        })
+        .collect();
+    out.sort_by(|a, b| b.tracks.cmp(&a.tracks).then_with(|| a.role.cmp(&b.role)));
+    out
 }
 
 fn chain(effects: &[Device]) -> String {
@@ -1060,12 +1378,26 @@ pub fn detect_key(pc: &[f64; 12]) -> Option<Key> {
                     tonic: tonic as u8,
                     scale: scale.into(),
                     confidence: r,
+                    in_key: 0.0,
                 });
             }
         }
     }
-    best
+    let total: f64 = pc.iter().sum();
+    best.map(|mut k| {
+        let steps = if k.scale == "major" {
+            &MAJOR_SCALE
+        } else {
+            &MINOR_SCALE
+        };
+        let on: f64 = steps.iter().map(|s| pc[(k.tonic as usize + s) % 12]).sum();
+        k.in_key = if total > 0.0 { on / total } else { 0.0 };
+        k
+    })
 }
+
+const MAJOR_SCALE: [usize; 7] = [0, 2, 4, 5, 7, 9, 11];
+const MINOR_SCALE: [usize; 7] = [0, 2, 3, 5, 7, 8, 10];
 
 fn correlation(a: &[f64], b: &[f64]) -> f64 {
     let n = a.len() as f64;
@@ -1356,5 +1688,199 @@ mod tests {
         assert_eq!(p.feedback[0].text, "less reverb on pads");
         assert_eq!(p.feedback[0].sentiment.as_deref(), Some("dislike"));
         assert_eq!(note_name(60), "C4");
+    }
+
+    const DAY_MS: u64 = 24 * 3600 * 1000;
+
+    #[test]
+    fn weighted_stats_and_recency() {
+        let st = Stats::weighted(&[(1.0, 0.1), (2.0, 0.1), (10.0, 1.0)]).unwrap();
+        assert_eq!((st.count, st.median, st.recent), (3, 2.0, 10.0));
+        assert!((st.weight - 1.2).abs() < 1e-9);
+        let even = Stats::of(&[1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert_eq!((even.median, even.recent, even.weight), (2.5, 2.5, 4.0));
+        let r = Recency::new(100 * DAY_MS);
+        assert!((r.weight(100 * DAY_MS) - 1.0).abs() < 1e-12);
+        assert!((r.weight(70 * DAY_MS) - 0.5).abs() < 1e-9);
+        assert!(
+            (r.weight(200 * DAY_MS) - 1.0).abs() < 1e-12,
+            "the future is not above 1"
+        );
+    }
+
+    #[test]
+    fn recent_habits_weigh_more_than_old_ones() {
+        let mut r = Rig::new();
+        // Months ago: slow tempo, a reverb removed twice, the agent's edits undone.
+        r.human(Command::SetTempo { bpm: 80.0 });
+        let t = r.track();
+        for _ in 0..2 {
+            let rev = r.human(add_fx(t, "fx.reverb"))[0];
+            r.human(Command::RemoveDevice { device: rev });
+        }
+        for bpm in [150.0, 160.0] {
+            r.agent(Command::SetTempo { bpm });
+            r.s.undo(&Actor::agent("claude"), Source::Mcp);
+            r.agent(Command::SetTempo { bpm });
+            r.s.undo(&Actor::human(), Source::Ui);
+        }
+        // Now, another project: fast, a reverb kept, the agent's edit kept.
+        r.clock.fetch_add(120 * DAY_MS, Ordering::Relaxed);
+        let mut second = Project {
+            name: "Now".into(),
+            ..Default::default()
+        };
+        studio_core::apply(
+            &mut second,
+            &Command::AddTrack {
+                name: "pad".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap();
+        r.s.load(second.clone());
+        r.event("project_loaded", serde_json::json!({ "project": second }));
+        r.human(Command::SetTempo { bpm: 128.0 });
+        let t2 = r.s.project().tracks[0].id;
+        r.human(add_fx(t2, "fx.reverb"));
+        r.agent(Command::SetTrackPan {
+            track: t2,
+            pan: 0.2,
+        });
+
+        let p = TasteProfile::build(&r.entries());
+        let tempo = p.tempo.clone().unwrap();
+        assert_eq!((tempo.count, tempo.median, tempo.recent), (2, 104.0, 128.0));
+        assert!(tempo.weight < 1.1, "{}", tempo.weight);
+        let reverb = p.device("fx.reverb").unwrap();
+        assert!((reverb.kept_ratio - 1.0 / 3.0).abs() < 1e-9);
+        assert!(
+            reverb.recent_kept_ratio > 0.8,
+            "{}",
+            reverb.recent_kept_ratio
+        );
+        assert!(reverb.last_used_ms > 120 * DAY_MS);
+        let a = &p.agents[0];
+        assert_eq!(
+            (a.fates.steps, a.fates.undone, a.fates.withdrawn),
+            (3, 2, 2)
+        );
+        assert!((a.acceptance - 1.0 / 3.0).abs() < 1e-9);
+        assert!(a.recent_acceptance > 0.8, "{}", a.recent_acceptance);
+        let md = crate::taste_md::to_markdown(&p);
+        assert!(md.contains("lately 128"), "{md}");
+    }
+
+    #[test]
+    fn roles_and_ranges_per_instrument() {
+        let mut r = Rig::new();
+        let part = |r: &mut Rig, name: &str, kind: &str, pitches: &[u8]| {
+            let t = r.human(Command::AddTrack {
+                name: name.into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            })[0];
+            r.human(Command::SetInstrument {
+                track: t,
+                kind: kind.into(),
+                name: None,
+            });
+            let clip = r.human(Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 8.0,
+                name: None,
+            })[0];
+            let notes = pitches
+                .iter()
+                .enumerate()
+                .map(|(i, &pitch)| NoteSpec {
+                    pitch,
+                    start: i as f64,
+                    length: 1.0,
+                    velocity: 0.9,
+                })
+                .collect();
+            r.human(Command::AddNotes { clip, notes });
+            t
+        };
+        let bass = part(&mut r, "Sub Bass", "synth.mono", &[33, 36, 40, 31]);
+        part(&mut r, "Lead 2", "synth.basic", &[69, 72, 76, 74]);
+        part(&mut r, "Drums", "synth.drums", &[36, 38, 42]);
+        r.human(Command::SetTrackVolume {
+            track: bass,
+            volume_db: -4.0,
+        });
+        r.human(add_fx(bass, "fx.eq"));
+
+        let p = TasteProfile::build(&r.entries());
+        let roles: Vec<&str> = p.roles.iter().map(|r| r.role.as_str()).collect();
+        assert_eq!(roles, ["bass", "drums", "lead"]);
+        let b = &p.roles[0];
+        assert_eq!(b.instruments[0].name, "synth.mono");
+        assert_eq!(b.chains[0].name, "fx.eq");
+        assert_eq!(b.volume_db.as_ref().unwrap().median, -4.0);
+        assert_eq!(
+            (b.notes.lowest.as_deref(), b.notes.highest.as_deref()),
+            (Some("G1"), Some("E2"))
+        );
+        let mono = p
+            .notes
+            .by_instrument
+            .iter()
+            .find(|n| n.name == "synth.mono")
+            .unwrap();
+        assert_eq!(mono.notes, 4);
+        // Drum notes are left out of the overall range and key, but not of their own.
+        assert_eq!(p.notes.lowest.as_deref(), Some("G1"));
+        assert_eq!(p.notes.highest.as_deref(), Some("E5"));
+        assert!(p
+            .notes
+            .by_instrument
+            .iter()
+            .any(|n| n.name == "synth.drums"));
+        let md = crate::taste_md::to_markdown(&p);
+        assert!(md.contains("## Parts"), "{md}");
+        assert!(
+            md.contains("**bass** (1 track); on `synth.mono` ×1"),
+            "{md}"
+        );
+    }
+
+    #[test]
+    fn track_names_say_their_role() {
+        let cases = [
+            ("Sub Bass 2", Some("bass")),
+            ("Bass Drum", Some("drums")),
+            ("hi-hats", Some("drums")),
+            ("Strings", Some("pad")),
+            ("EP", Some("keys")),
+            ("Keyboard", None),
+            ("Chords", Some("chords")),
+            ("Composition", None),
+            ("Arp 1", Some("arp")),
+            ("Lead Vox", Some("lead")),
+            ("Track 3", None),
+        ];
+        for (name, want) in cases {
+            assert_eq!(role_of(name), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn key_reports_how_diatonic_the_notes_are() {
+        let mut pc = [0.0; 12];
+        for i in MINOR_SCALE {
+            pc[(9 + i) % 12] = 1.0;
+        }
+        pc[9] = 3.0;
+        let k = detect_key(&pc).unwrap();
+        assert_eq!(k.name, "A minor");
+        assert!((k.in_key - 1.0).abs() < 1e-9);
+        pc[1] = 1.0; // a C#: not in A natural minor
+        assert!(detect_key(&pc).unwrap().in_key < 1.0);
     }
 }

@@ -466,7 +466,7 @@ export function Playlist() {
       const deps = {
         run: (...c: Command[]) => void run(...c),
         open: useStudio.getState().openClip,
-        ask: prompt,
+        ask: (label: string, value: string) => window.prompt(label, value),
         split: () => void split(targets),
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),

@@ -107,7 +107,7 @@ export interface StudioState {
   ioAvailable: boolean | null;
   pianoKeys: PianoKeysState;
   /** The modal file dialog, if one is open. */
-  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | null;
+  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | null;
 
   setProject: (p: Project) => void;
   setDevices: (d: DeviceInfoWithPresets[]) => void;

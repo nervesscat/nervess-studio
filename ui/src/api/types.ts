@@ -112,6 +112,21 @@ export interface ThumbRow {
   clips: [number, number][];
 }
 
+/** A recent project on the start page (`GET /api/start`). */
+export interface StartRecent {
+  path: string;
+  name: string;
+  /** Unix seconds: last opened or saved. */
+  at: number;
+  /** Null when the file cannot be read. */
+  summary: ProjectSummary | null;
+}
+
+/** `GET /api/start`. */
+export interface StartPageData {
+  recent: StartRecent[];
+}
+
 /** A previous version of the open project (`GET /api/files/versions`). */
 export interface ProjectVersion {
   /** The backup file. */

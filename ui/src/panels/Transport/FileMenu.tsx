@@ -65,6 +65,7 @@ export function FileMenu() {
       {open && (
         <div className="fm-menu" style={pos} data-menu="file">
           {item("New project", "Ctrl+N", newProject)}
+          {item("Start page…", null, () => st().setDialog("start"))}
           {item("Open…", "Ctrl+O", () => st().setDialog("open"))}
           {recent.length > 0 && <div className="fm-sep">Recent</div>}
           {recent.map((f) => (

@@ -66,6 +66,9 @@ test("piano roll: quantise, marquee, copy, paste at the cursor, cut, select tool
     await grid.click({ position: { x: position.x - 3, y: 8 } });
   }
   await grid.focus();
+  // The marquee's selection is two notes too: the inspector's start tells the pasted ones apart.
+  const start = page.locator(".pr-inspector .pr-field", { hasText: "Start" });
+  const startBefore = (await start.textContent()) ?? "";
   await page.keyboard.press("Control+v");
   p = await expectProject(request, (p) => notesOf(p).length === 5, "pasted two notes");
   expect(starts(p)).toEqual([
@@ -76,8 +79,9 @@ test("piano roll: quantise, marquee, copy, paste at the cursor, cut, select tool
     [62, 4],
   ]);
 
-  // The pasted notes are selected: Ctrl+X takes them away again.
+  // The pasted notes are selected once the studio's reply arrives: Ctrl+X takes them away again.
   await expect(grid).toHaveAttribute("data-selected-count", "2");
+  await expect(start).not.toHaveText(startBefore);
   await page.keyboard.press("Control+x");
   p = await expectProject(request, (p) => notesOf(p).length === 3, "cut");
   expect(starts(p)).toEqual([

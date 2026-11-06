@@ -55,6 +55,15 @@ pub fn tools() -> Vec<Tool> {
             call: place_sample,
         },
         Tool {
+            name: "similar_samples",
+            description: "Samples that sound like the one at `path` (from search_samples): close in character (brightness, attack, sustain), length, loop or one-shot, tempo (half/double time counts) and category, sharing tags. Answers up to `limit` (default 10) entries, closest first, each with a `distance` (0 = alike). Use it to find alternatives: \"a kick like this but from another kit\".",
+            input_schema: || json!({ "type": "object", "properties": {
+                "path": { "type": "string" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+            }, "required": ["path"] }),
+            call: similar_samples,
+        },
+        Tool {
             name: "tag_sample",
             description: "Give a browser sample the user's own tags (searchable with search_samples `tags` or `text`, kept across rescans): `add` and/or `remove` tags, or `tags` to replace them all. Returns the sample's user tags. Use the human's words (\"verse\", \"keeper\", \"too bright\").",
             input_schema: || json!({ "type": "object", "properties": {
@@ -75,6 +84,27 @@ pub fn tools() -> Vec<Tool> {
             call: load_kit,
         },
     ]
+}
+
+fn similar_samples(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let (index, e) = entry_arg(ctx, a)?;
+    if e.kind != FileKind::Audio {
+        return Err(format!(
+            "{} is a MIDI file; similar_samples compares audio",
+            e.name
+        ));
+    }
+    let limit = args::opt_u64(a, "limit")?.unwrap_or(10).clamp(1, 100) as usize;
+    let bpm = ctx.session.project().tempo_bpm;
+    let list = index.similar(&e.path, limit).unwrap_or_default();
+    Ok(json!({
+        "like": entry_json(bpm, &e),
+        "samples": list.iter().map(|(d, x)| {
+            let mut v = entry_json(bpm, x);
+            v["distance"] = json!(d);
+            v
+        }).collect::<Vec<_>>(),
+    }))
 }
 
 fn tag_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
@@ -582,6 +612,11 @@ mod tests {
         assert_eq!(near["total"], 1);
         assert!(s.call("search_samples", json!({ "key": "H#" })).is_err());
 
+        let sim = s.ok("similar_samples", json!({ "path": g["path"] }));
+        assert_eq!(
+            sim["samples"][0]["name"], "Big Snare",
+            "the only other sample"
+        );
         let path = music.join("Big Snare.flac");
         let p = s.ok("preview_sample", json!({ "path": path }));
         assert_eq!(p["sound"]["shape"], "decays (one-shot)");

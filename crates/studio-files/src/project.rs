@@ -259,7 +259,27 @@ pub fn autosave_path(data_dir: &Path, path: Option<&Path>, project: &Project) ->
 }
 
 pub fn autosave(data_dir: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
-    let to = autosave_path(data_dir, path, project);
+    autosave_at(&autosave_path(data_dir, path, project), path, project)
+}
+
+/// An autosave path for a project with no file that no other autosave has:
+/// `<data>/autosave/<name>.nervess`, else `<name> 2.nervess`, `<name> 3.nervess`, ... So two
+/// untitled projects in a row never write over each other's unsaved work.
+pub fn free_autosave_path(data_dir: &Path, project: &Project) -> PathBuf {
+    let stem = file_stem(&project.name);
+    let dir = data_dir.join("autosave");
+    let mut to = dir.join(format!("{stem}.{EXTENSION}"));
+    let mut n = 2;
+    while to.exists() {
+        to = dir.join(format!("{stem} {n}.{EXTENSION}"));
+        n += 1;
+    }
+    to
+}
+
+/// Writes the autosave of `project` (from the file `path`, if any) to `to`, with its sidecar.
+pub fn autosave_at(to: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
+    let to = to.to_path_buf();
     write_atomic(&to, to_json(project).as_bytes())?;
     crate::recovery::write_meta(&to, path, project)?;
     Ok(to)

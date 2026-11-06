@@ -62,25 +62,26 @@ pub async fn run(st: AppState) {
         }
         let now = Instant::now();
         let job = {
-            let s = st.studio.lock().unwrap();
+            let mut s = st.studio.lock().unwrap();
             let revision = s.session.revision();
             if revision != seen_revision {
                 seen_revision = revision;
                 last_edit = now;
             }
             let pending = s.dirty() && s.autosaved_revision != revision;
-            (pending && due(&settings, now, last_edit, last_write))
-                .then(|| (s.path.clone(), s.session.project().clone(), revision))
+            (pending && due(&settings, now, last_edit, last_write)).then(|| {
+                let to = s.autosave_target();
+                (to, s.path.clone(), s.session.project().clone(), revision)
+            })
         };
-        let Some((path, project, revision)) = job else {
+        let Some((to, path, project, revision)) = job else {
             if !settings.enabled {
                 last_write = now;
             }
             continue;
         };
-        let d = data_dir.clone();
         let written =
-            tokio::task::spawn_blocking(move || files::autosave(&d, path.as_deref(), &project))
+            tokio::task::spawn_blocking(move || files::autosave_at(&to, path.as_deref(), &project))
                 .await;
         last_write = Instant::now();
         match written {

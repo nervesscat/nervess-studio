@@ -79,7 +79,12 @@ async fn post_open(State(st): State<AppState>, Json(body): Json<AutosaveBody>) -
         if s.path != source || s.session.project().name != project.name {
             autosave_if_dirty(&mut s);
         }
+        let untitled = source.is_none();
         s.load(project, source, &Actor::human(), Source::Ui);
+        // Never saved: it keeps autosaving where it was found.
+        if untitled {
+            s.untitled_autosave = Some(auto.clone());
+        }
         // Recovered work is not saved yet; it is already autosaved.
         s.saved_revision = s.session.revision().wrapping_sub(1);
         s.autosaved_revision = s.session.revision();

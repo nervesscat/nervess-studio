@@ -4,10 +4,12 @@ pub mod audio_tools;
 pub mod bounce;
 pub mod browse;
 pub mod controllers;
+pub mod copy;
 pub mod dawproject;
 pub mod demos;
 pub mod errors;
 pub mod files;
+pub mod history;
 pub mod inbox;
 pub mod io;
 pub mod log;
@@ -17,6 +19,7 @@ pub mod music;
 pub mod peaks;
 pub mod plugins;
 pub mod presets;
+
 pub mod project;
 pub mod recovery;
 pub mod samples;
@@ -24,6 +27,7 @@ pub mod semantic;
 pub mod start;
 pub mod status;
 pub mod taste;
+pub mod track_presets;
 pub mod transport;
 pub mod ui;
 pub mod versions;
@@ -39,11 +43,13 @@ use serde_json::json;
 pub fn app(state: AppState) -> Router {
     Router::new()
         .merge(project::router())
+        .merge(history::router())
         .merge(transport::router())
         .merge(log::router())
         .merge(files::router())
         .merge(demos::router())
         .merge(browse::router())
+        .merge(copy::router())
         .merge(recovery::router())
         .merge(versions::router())
         .merge(start::router())
@@ -56,6 +62,7 @@ pub fn app(state: AppState) -> Router {
         .merge(audio_tools::router())
         .merge(samples::router())
         .merge(presets::router())
+        .merge(track_presets::router())
         .merge(peaks::router())
         .merge(taste::router())
         .merge(semantic::router())

@@ -12,12 +12,14 @@
 
 pub mod audio;
 pub mod capture;
+pub mod clock_out;
 pub mod controllers;
 pub mod fake;
 #[cfg(feature = "hardware")]
 pub mod hardware;
 pub mod hook;
 pub mod hui;
+pub mod input_route;
 pub mod learn;
 pub mod live;
 pub mod mackie;
@@ -27,6 +29,7 @@ pub mod midi_out;
 pub mod monitor;
 pub mod quantize;
 pub mod recorder;
+pub mod sync;
 
 #[cfg(test)]
 mod controller_tests;
@@ -42,7 +45,7 @@ pub use midi::{MidiInputs, MidiMessage, MidiPortInfo};
 pub use midi_out::{MidiOutputs, OutputPump};
 pub use monitor::{Decoded, MidiMonitor, MonitorPage, MonitoredMessage};
 pub use quantize::Quantize;
-pub use recorder::{MonitorMode, RecordSettings, MAX_OFFSET_MS};
+pub use recorder::{MonitorMode, RecordSettings, MAX_OFFSET_MS, MAX_PRE_ROLL_BARS};
 
 use std::fmt;
 

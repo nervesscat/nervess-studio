@@ -115,7 +115,11 @@ fn describes_the_bundle() {
     assert_eq!(gain.role, DeviceRole::Effect);
     assert_eq!(gain.category, "Utility");
     let ids: Vec<&str> = gain.params.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["gain", "polarity"]);
+    assert_eq!(
+        ids,
+        ["gain", "polarity", "duck"],
+        "sidechain inputs are not params"
+    );
     assert_eq!(gain.params[1].unit, Unit::Choice);
     assert_eq!(gain.params[1].choices, ["Normal", "Inverted"]);
     assert_eq!(gain.presets.len(), 1);
@@ -145,6 +149,26 @@ fn gain_scales_flips_and_reports_latency() {
     let (mut l, mut r) = (vec![0.5; 64], vec![0.5; 64]);
     fx.process(&mut l, &mut r);
     assert!((l[0] + 1.0).abs() < 1e-6, "{}", l[0]);
+}
+
+#[test]
+fn the_sidechain_key_reaches_its_inputs() {
+    let _s = serial();
+    let mut fx = gain();
+    assert!(fx.accepts_sidechain());
+    fx.set_param("duck", 1.0);
+    let (mut l, mut r) = (vec![1.0; 1500], vec![1.0; 1500]);
+    let key = vec![0.75; 1500];
+    fx.process_sidechain(&mut l, &mut r, &key, &key);
+    assert!(
+        l.iter().chain(&r).all(|s| (*s - 0.25).abs() < 1e-6),
+        "{}",
+        l[1400]
+    );
+    // Without a key the sidechain is silent again, not the last block's.
+    let (mut l, mut r) = (vec![1.0; 64], vec![1.0; 64]);
+    fx.process(&mut l, &mut r);
+    assert!((l[0] - 1.0).abs() < 1e-6, "{}", l[0]);
 }
 
 #[test]

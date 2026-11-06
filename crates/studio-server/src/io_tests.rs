@@ -474,3 +474,54 @@ async fn io_lists_the_midi_outputs() {
     assert_eq!(s, StatusCode::OK);
     assert!(v["ports"].is_array() && v["open"].is_array(), "{v}");
 }
+
+#[tokio::test]
+async fn io_clock_out_takes_a_known_port_or_none() {
+    let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-clock-out");
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/io/midi/clock-out",
+        Some(json!({ "port": "Nowhere" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/midi/clock-out",
+        Some(json!({ "port": null })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["clock_out"], Value::Null);
+}
+
+#[tokio::test]
+async fn io_sets_an_input_route_and_refuses_a_bad_one() {
+    let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-route");
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/midi/route",
+        Some(json!({ "id": "Keys", "route": { "channel": 1, "transpose": 12 } })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let keys = v["midi_inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "Keys")
+        .unwrap()
+        .clone();
+    assert_eq!(keys["route"]["transpose"], json!(12));
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/io/midi/route",
+        Some(json!({ "id": "Keys", "route": { "transpose": 99 } })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

@@ -21,7 +21,6 @@ const actions: MenuActions = {
   addTrack: vi.fn(),
   deleteTrack: vi.fn(),
   openDocs: vi.fn(),
-  connectAgent: vi.fn(),
   openRecent: vi.fn(),
   exportMidi: vi.fn(),
   saveTemplate: vi.fn(),
@@ -29,6 +28,8 @@ const actions: MenuActions = {
   previousVersions: vi.fn(),
   startPage: vi.fn(),
   projectInfo: vi.fn(),
+  saveCopy: vi.fn(),
+  revert: vi.fn(),
 };
 const fromGlobal = (): MenuShortcut[] =>
   globalShortcuts().map((d) => ({ label: d.label, keys: Array.isArray(d.keys) ? d.keys : [d.keys], run: vi.fn() }));

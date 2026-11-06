@@ -46,6 +46,10 @@ export interface ToolbarProps {
   setDrums: (on: boolean) => void;
   /** The hovered row's drum name, in drum map mode. */
   rowName: string | null;
+  /** Where ghosts come from, and the choices (see ghosts.ts). */
+  ghostSource?: string;
+  ghostSources?: { value: string; label: string }[];
+  setGhostSource?: (s: string) => void;
   follow: boolean;
   setFollow: (on: boolean) => void;
   onFunction: (fn: NoteFunction) => void;
@@ -95,7 +99,10 @@ function SubBar(p: ToolbarProps) {
           </option>
         ))}
       </select>
-      <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show the track's other clips behind" />
+      <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show other clips' notes behind" />
+      {p.ghostSources && p.setGhostSource && (
+        <Select value={p.ghostSource ?? "track"} options={p.ghostSources} onChange={p.setGhostSource} title="Ghost notes from" />
+      )}
       <Toggle on={p.fold || p.drums} onChange={p.setFold} label="Fold" wide disabled={p.drums} title="Show only the rows of the pitches the clip uses" />
       <Toggle on={p.drums} onChange={p.setDrums} label="Drums" wide title="Drum map: General MIDI drum names, the kit's rows, notes as hits" />
       {p.drums && (

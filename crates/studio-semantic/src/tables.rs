@@ -2925,6 +2925,36 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.ms20",
+        &[
+            (Brighter, &[mul("lp_cutoff", 1.6, 200.0, 18_000.0)]),
+            (Darker, &[mul("lp_cutoff", 0.62, 150.0, 20_000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("lp_cutoff", 0.85, 300.0, 20_000.0),
+                    set_if("model", 0.0, 1.0),
+                ],
+            ),
+            (Punchier, &[add("env_amount", 0.5, -4.0, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("drive", 6.0, 0.0, 24.0),
+                    add("lp_peak", 0.1, 0.0, 0.9),
+                    set_if("model", 1.0, 0.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("lp_peak", -0.1, 0.0, 1.0),
+                    add("drive", -3.0, 0.0, 24.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.plate",
         &[
             (

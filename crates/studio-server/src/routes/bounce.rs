@@ -29,9 +29,13 @@ struct WavBody {
 
 async fn post_wav(State(st): State<AppState>, body: Option<Json<WavBody>>) -> Response {
     let body = body.map(|Json(b)| b).unwrap_or_default();
-    let (project, data_dir) = {
+    let (project, data_dir, sample_dir) = {
         let s = st.studio.lock().unwrap();
-        (s.session.project().clone(), s.data_dir.clone())
+        (
+            s.session.project().clone(),
+            s.data_dir.clone(),
+            s.sample_dir(),
+        )
     };
     let path = match body
         .path
@@ -45,7 +49,8 @@ async fn post_wav(State(st): State<AppState>, body: Option<Json<WavBody>>) -> Re
             studio_files::project::file_stem(&project.name)
         )),
     };
-    let opts = body.opts;
+    let mut opts = body.opts;
+    opts.sample_dir = Some(sample_dir);
     let detail = json!({
         "kind": "bounce",
         "path": path,

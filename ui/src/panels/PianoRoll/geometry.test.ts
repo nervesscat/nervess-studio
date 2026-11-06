@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Note } from "../../api/types";
 import {
   beatToX, clampShift, clampTranspose, gridOf, hitNote, inScale, KEYS_W, notesInRect, pitchName, pitchToY,
-  quantise, RULER_H, swingRound, snapFloor, snapRound, xToBeat, yToPitch, clampView, noteUpdates, type View,
+  quantise, RULER_H, swingRound, snapFloor, snapRound, xToBeat, yToPitch, clampView, noteUpdates, overlayCaughtUp, type View,
 } from "./geometry";
 
 const view: View = { beatPx: 40, keyH: 10, scrollBeat: 0, topPitch: 72, width: 800, height: 400 };
@@ -108,5 +108,22 @@ describe("view and commands", () => {
     const before = [note(1, 60, 0, 1), note(2, 62, 1, 1)];
     const after = [{ ...before[0], pitch: 61 }, before[1]];
     expect(noteUpdates(5, before, after)).toEqual([{ type: "update_note", clip: 5, note: 1, pitch: 61 }]);
+  });
+});
+
+describe("overlayCaughtUp", () => {
+  const held = (...ns: Note[]) => new Map(ns.map((n) => [n.id, n]));
+  it("holds the preview until the studio's notes include it", () => {
+    const preview = held(note(1, 77, 2.25, 1));
+    // A project for the edit before (65 at beat 2) has not caught up: keep the preview.
+    expect(overlayCaughtUp(preview, [note(1, 65, 2, 1)])).toBe(false);
+    expect(overlayCaughtUp(preview, [note(1, 77, 2, 1)])).toBe(false);
+    expect(overlayCaughtUp(preview, [note(1, 77, 2.25, 1), note(2, 60, 0, 1)])).toBe(true);
+  });
+  it("ignores vanished notes and notes still being added", () => {
+    expect(overlayCaughtUp(held(note(1, 60, 0, 1)), [])).toBe(true);
+    expect(overlayCaughtUp(held(note(-1, 60, 0, 1)), [note(3, 62, 0, 1)])).toBe(true);
+    // The studio stores velocity as f32: a rounding difference still counts as caught up.
+    expect(overlayCaughtUp(held(note(1, 60, 0, 1)), [{ ...note(1, 60, 0, 1), velocity: 0.800000011920929 }])).toBe(true);
   });
 });

@@ -84,6 +84,10 @@ pub struct ProjectHints {
     pub time_signature: Option<Pick>,
     /// `"A minor"`.
     pub key: Option<Pick>,
+    /// The scale the notes keep to, on its tonic: `"A dorian"`, `"E minor pentatonic"`. Music
+    /// tools take it as a key.
+    #[serde(default)]
+    pub scale: Option<Pick>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -284,6 +288,14 @@ fn project_hints(p: &TasteProfile) -> ProjectHints {
                         )
                     })
             }),
+        scale: p.notes.scales.first().map(|c| {
+            pick(
+                &c.name,
+                c.count,
+                c.count as f64,
+                format!("{} of {} projects", c.count, projects),
+            )
+        }),
     }
 }
 
@@ -520,6 +532,13 @@ pub fn to_markdown(s: &Suggestions) -> String {
     if let Some(k) = &p.key {
         let _ = writeln!(m, "- Key: {} ({})", k.name, k.why);
     }
+    if let Some(sc) = p
+        .scale
+        .as_ref()
+        .filter(|sc| p.key.as_ref().is_none_or(|k| k.name != sc.name))
+    {
+        let _ = writeln!(m, "- Scale: {} ({}; pass it as the key)", sc.name, sc.why);
+    }
     picks(&mut m, "Instrument", &s.instruments);
     picks(&mut m, "Effect chain", &s.chains);
     if let Some(v) = &s.volume_db {
@@ -587,7 +606,7 @@ fn num(x: f64) -> String {
 mod tests {
     use super::*;
     use crate::taste::{
-        AgentAcceptance, Count, NoteRange, ParamTaste, PresetTaste, RoleTaste, Span,
+        AgentAcceptance, Count, NoteRange, NoteTaste, ParamTaste, PresetTaste, RoleTaste, Span,
     };
 
     fn stats(v: &[f64]) -> Stats {
@@ -678,6 +697,17 @@ mod tests {
                 name: "4/4".into(),
                 count: 4,
             }],
+            notes: NoteTaste {
+                keys: vec![Count {
+                    name: "D minor".into(),
+                    count: 3,
+                }],
+                scales: vec![Count {
+                    name: "D dorian".into(),
+                    count: 2,
+                }],
+                ..Default::default()
+            },
             roles: vec![RoleTaste {
                 role: "bass".into(),
                 tracks: 4,
@@ -794,6 +824,14 @@ mod tests {
         assert_eq!(all.project.time_signature.as_ref().unwrap().name, "4/4");
         assert_eq!(all.feedback.len(), 2);
         assert!(to_markdown(&all).contains("# Suggestions for a new project"));
+        assert_eq!(all.project.key.as_ref().unwrap().name, "D minor");
+        let scale = all.project.scale.as_ref().unwrap();
+        assert_eq!((scale.name.as_str(), scale.evidence), ("D dorian", 2));
+        assert!(
+            to_markdown(&all).contains("- Scale: D dorian (2 of 4 projects"),
+            "{}",
+            to_markdown(&all)
+        );
 
         let empty = suggest(&TasteProfile::default(), &Request::default());
         assert!(empty.instruments.is_empty());

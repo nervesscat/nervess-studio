@@ -9,7 +9,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Glide, OtaLowpass, Vco};
+use studio_dsp::{Adsr, DcBlocker, Glide, OtaLowpass, Vco};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.prophet",
@@ -127,6 +127,8 @@ struct Voice {
 
 pub struct Prophet {
     sr: f32,
+    /// Output coupling: pulse waves off 50% duty carry an offset.
+    dc: DcBlocker,
     voices: Vec<Voice>,
     clock: u64,
     rng: u32,
@@ -201,6 +203,7 @@ impl Prophet {
             .collect();
         let mut s = Self {
             sr: sample_rate,
+            dc: DcBlocker::new(5.0, sample_rate),
             voices,
             clock: 0,
             rng: 0x51A3_C0DE,
@@ -641,7 +644,7 @@ impl Prophet {
                 let vel = 1.0 - self.vel_sens * (1.0 - v.velocity);
                 sum += v.filter.process(mix) * v.aenv.next() * vel;
             }
-            let y = sum * out;
+            let y = self.dc.process(sum) * out;
             *l += y;
             *r += y;
         }
@@ -789,6 +792,7 @@ static PRESETS: &[Preset] = &[
             ("amp_release", 0.15),
             ("vel_sens", 0.5),
             ("vel_filter", 0.6),
+            ("gain", 4.0),
         ],
     },
     Preset {
@@ -867,6 +871,7 @@ static PRESETS: &[Preset] = &[
             ("amp_decay", 1.0),
             ("amp_sustain", 0.0),
             ("amp_release", 0.8),
+            ("gain", 4.0),
         ],
     },
     Preset {
@@ -886,6 +891,105 @@ static PRESETS: &[Preset] = &[
             ("amp_sustain", 0.0),
             ("amp_release", 0.2),
             ("vel_filter", 0.4),
+            ("gain", 6.5),
+        ],
+    },
+    Preset {
+        name: "Sync Sweep",
+        tags: &["lead", "80s", "aggressive"],
+        params: &[
+            ("a_sync", 1.0),
+            ("b_fine", 0.0),
+            ("pm_fenv", 0.7),
+            ("pm_freq_a", 1.0),
+            ("cutoff", 4_000.0),
+            ("resonance", 0.15),
+            ("env_amt", 0.1),
+            ("f_attack", 0.5),
+            ("f_decay", 1.0),
+            ("f_sustain", 0.3),
+            ("glide", 0.04),
+            ("gain", -0.5),
+        ],
+    },
+    Preset {
+        name: "Pulse Keys",
+        tags: &["keys", "80s", "warm"],
+        params: &[
+            ("vel_sens", 0.4),
+            ("a_saw", 0.0),
+            ("a_pulse", 1.0),
+            ("a_pw", 0.5),
+            ("b_level", 0.5),
+            ("b_saw", 0.0),
+            ("b_pulse", 1.0),
+            ("b_pw", 0.5),
+            ("b_fine", 7.0),
+            ("cutoff", 1_500.0),
+            ("env_amt", 0.4),
+            ("f_decay", 0.6),
+            ("f_sustain", 0.2),
+            ("amp_decay", 1.2),
+            ("amp_sustain", 0.3),
+            ("amp_release", 0.4),
+            ("gain", 0.5),
+        ],
+    },
+    Preset {
+        name: "Wide Unison Lead",
+        tags: &["lead", "wide", "mono", "bright"],
+        params: &[
+            ("unison", 1.0),
+            ("unison_detune", 0.45),
+            ("b_level", 0.8),
+            ("cutoff", 2_800.0),
+            ("resonance", 0.2),
+            ("env_amt", 0.3),
+            ("f_decay", 0.8),
+            ("f_sustain", 0.5),
+            ("glide", 0.05),
+            ("gain", 3.5),
+        ],
+    },
+    Preset {
+        name: "Warm Analog Pad",
+        tags: &["pad", "warm", "vintage", "80s"],
+        params: &[
+            ("b_level", 0.8),
+            ("b_fine", 10.0),
+            ("cutoff", 900.0),
+            ("env_amt", 0.25),
+            ("f_attack", 1.2),
+            ("f_decay", 2.0),
+            ("f_sustain", 0.7),
+            ("f_release", 1.5),
+            ("amp_attack", 0.8),
+            ("amp_sustain", 1.0),
+            ("amp_release", 1.5),
+            ("vintage", 0.6),
+            ("gain", 0.0),
+        ],
+    },
+    Preset {
+        name: "Triangle Sub Bass",
+        tags: &["bass", "dark", "clean"],
+        params: &[
+            ("a_saw", 0.0),
+            ("a_pulse", 1.0),
+            ("a_pw", 0.5),
+            ("a_freq", -12.0),
+            ("b_saw", 0.0),
+            ("b_tri", 1.0),
+            ("b_level", 0.6),
+            ("b_freq", -12.0),
+            ("b_fine", 3.0),
+            ("cutoff", 500.0),
+            ("env_amt", 0.4),
+            ("f_decay", 0.25),
+            ("f_sustain", 0.2),
+            ("amp_sustain", 1.0),
+            ("amp_release", 0.1),
+            ("gain", -3.5),
         ],
     },
 ];
@@ -964,7 +1068,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((10..=16).contains(&PRESETS.len()));
+        assert!((10..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Prophet::new(48_000.0);
             for &(id, value) in preset.params {

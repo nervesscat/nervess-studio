@@ -156,3 +156,38 @@ export function saveNarrow(narrow: boolean, s: KeyValue | undefined = store()): 
     // Private window or blocked storage: the choice just is not remembered.
   }
 }
+
+/** The chain an effect sits in: its track's id, or null for the master; undefined when not found. */
+export function effectOwner(project: Project, device: Id): { track: Id | null; index: number; effect: Device } | undefined {
+  for (const t of project.tracks) {
+    const i = t.bus.effects.findIndex((d) => d.id === device);
+    if (i >= 0) return { track: t.id, index: i, effect: t.bus.effects[i] };
+  }
+  const i = project.master.effects.findIndex((d) => d.id === device);
+  return i >= 0 ? { track: null, index: i, effect: project.master.effects[i] } : undefined;
+}
+
+/**
+ * What dropping an effect slot does: `index` is the gap it lands in on `track`'s chain (null for
+ * the master). A move reorders within its chain or moves to another one; a copy (Alt held) adds
+ * the same kind there and gives it the original's params, data, bypass and sidechain, all in one
+ * batch (one undo step). The copy's id is the project's next one, which `add_effect` takes.
+ */
+export function insertDropCommands(project: Project, device: Id, track: Id | null, index: number, copy: boolean): Command[] {
+  const src = effectOwner(project, device);
+  if (!src) return [];
+  if (track !== null && !project.tracks.some((t) => t.id === track)) return [];
+  const d = src.effect;
+  if (!copy) {
+    if (src.track !== track) return [{ type: "move_effect_to_track", device, track, index }];
+    const to = src.index < index ? index - 1 : index;
+    return to === src.index ? [] : [{ type: "move_effect", device, index: to }];
+  }
+  const id = project.next_id;
+  const out: Command[] = [{ type: "add_effect", track, kind: d.kind, name: d.name, index }];
+  if (Object.keys(d.params).length > 0) out.push({ type: "set_params", device: id, params: { ...d.params } });
+  for (const [key, value] of Object.entries(d.data ?? {})) out.push({ type: "set_device_data", device: id, key, value });
+  if (d.bypass) out.push({ type: "set_bypass", device: id, bypass: true });
+  if (d.sidechain != null && d.sidechain !== track) out.push({ type: "set_sidechain", device: id, source: d.sidechain });
+  return out;
+}

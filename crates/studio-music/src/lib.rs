@@ -3,11 +3,13 @@
 //! - [`euclid`]: euclidean rhythms (Bjorklund) as step grids and notes.
 //! - [`melody`]: melodies constrained to a scale, a range and a contour.
 //! - [`transform`]: retrograde and inversion, chromatic or within a scale.
+//! - [`harmony`]: chord recognition from notes, and diatonic harmony lines.
 //!
 //! Scales are given as a tonic pitch class and the semitone offsets of their degrees
 //! (`[0, 2, 4, 5, 7, 9, 11]` for major), so callers can bring their own key types.
 
 pub mod euclid;
+pub mod harmony;
 pub mod melody;
 pub mod rng;
 pub mod transform;

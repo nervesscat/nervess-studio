@@ -274,6 +274,15 @@ impl Effect for Phaser {
         self.update_rate();
     }
 
+    /// Synced, the LFO is locked to the song: a cycle starts on every division from the top,
+    /// wherever playback starts or loops.
+    fn set_position(&mut self, beats: f64) {
+        if self.sync && self.bpm / 60.0 / DIVISION_BEATS[self.division] < 0.5 * self.sr {
+            let cycles = beats / DIVISION_BEATS[self.division] as f64;
+            self.lfo.set_phase(cycles.rem_euclid(1.0) as f32);
+        }
+    }
+
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = self.stages;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {

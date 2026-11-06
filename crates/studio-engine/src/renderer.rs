@@ -839,6 +839,12 @@ impl Renderer {
             }
             self.effect_tempo = tempo;
         }
+        if let Some(beats) = start {
+            // Synced LFOs lock to the beat.
+            for e in self.effects.values_mut() {
+                e.set_position(beats);
+            }
+        }
         let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
         // Delay compensation: every track lines up with the slowest effect chain.
         let chain_latency = |track: &studio_core::Track, effects: &HashMap<Id, Box<dyn Effect>>| {

@@ -2,13 +2,14 @@
 //! polyphonic divide-down-style saws (violin 8' + 4', viola 8' pulse, bass 16'), the Solina's
 //! brass section (an 8' saw through a per-key low-pass that swells open as the note speaks), an
 //! attack/release envelope per key, a brightness low-pass with a body formant, and the
-//! three-line BBD ensemble that makes it sing.
+//! three-line BBD ensemble that makes it sing, then the four-stage phaser string machines were
+//! so often played through (the Small Stone sound of late-70s synth records).
 
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::ensemble::EnsembleRates;
-use studio_dsp::{Adsr, Ensemble, PolyBlepOsc, Svf, Waveform};
+use studio_dsp::{Adsr, Allpass1, Ensemble, PolyBlepOsc, Svf, Waveform, TAU};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.strings",
@@ -34,6 +35,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("ens_depth", "Depth", 0.0, 1.0, 0.7, Unit::Normal).group("Ensemble"),
         ParamInfo::new("ens_speed", "Slow / Fast", 0.0, 1.0, 0.5, Unit::Normal).group("Ensemble"),
         ParamInfo::new("width", "Width", 0.0, 1.0, 0.8, Unit::Normal).group("Ensemble"),
+        ParamInfo::new("phaser_mix", "Phaser", 0.0, 1.0, 0.0, Unit::Normal).group("Phaser"),
+        ParamInfo::new("phaser_rate", "Phaser Rate", 0.05, 5.0, 0.3, Unit::Hz).group("Phaser"),
+        ParamInfo::new("phaser_color", "Color", 0.0, 1.0, 0.4, Unit::Normal).group("Phaser"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
     ],
 };
@@ -42,6 +46,9 @@ const VOICES: usize = 16;
 const CHUNK: usize = 64;
 /// Scales the register mix so one key peaks around 0.3.
 const MIX: f32 = 0.22;
+/// The phaser's sweep range (Hz) for its stages' break frequency.
+const PHASER_LOW: f32 = 200.0;
+const PHASER_HIGH: f32 = 3_200.0;
 /// The brass filter's resting cutoff, as a multiple of the note's pitch, before the swell opens
 /// it by up to `BRASS_OPEN` times.
 const BRASS_REST: f32 = 1.5;
@@ -85,6 +92,13 @@ pub struct Strings {
     tone: Svf,
     body: Svf,
     ensemble: Ensemble,
+    phaser_mix: f32,
+    phaser_rate: f32,
+    phaser_color: f32,
+    phaser_phase: f32,
+    /// Four first-order stages per side, and each side's feedback sample.
+    phaser: [[Allpass1; 4]; 2],
+    phaser_fb: [f32; 2],
 }
 
 impl Strings {
@@ -129,6 +143,12 @@ impl Strings {
             tone: Svf::default(),
             body,
             ensemble: Ensemble::new(sample_rate),
+            phaser_mix: 0.0,
+            phaser_rate: 0.3,
+            phaser_color: 0.4,
+            phaser_phase: 0.0,
+            phaser: Default::default(),
+            phaser_fb: [0.0; 2],
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -140,6 +160,31 @@ impl Strings {
         for v in &mut self.voices {
             v.env.set(self.attack, 0.01, 1.0, self.release, self.sr);
         }
+    }
+}
+
+impl Strings {
+    /// One stereo sample through the phaser: the right side's sweep runs a quarter cycle
+    /// behind the left, and Color feeds the last stage back into the first.
+    #[inline]
+    fn phase(&mut self, l: f32, r: f32) -> (f32, f32) {
+        self.phaser_phase = (self.phaser_phase + self.phaser_rate / self.sr).fract();
+        let fb = 0.7 * self.phaser_color;
+        let mix = self.phaser_mix;
+        let mut out = [l, r];
+        for (side, x) in out.iter_mut().enumerate() {
+            let lfo = 0.5 - 0.5 * (TAU * (self.phaser_phase + 0.25 * side as f32)).cos();
+            let hz = PHASER_LOW * (PHASER_HIGH / PHASER_LOW).powf(lfo);
+            let mut y = *x + fb * self.phaser_fb[side];
+            for stage in &mut self.phaser[side] {
+                stage.set(hz, self.sr);
+                y = stage.process(y);
+            }
+            self.phaser_fb[side] = y;
+            // Dry plus the phase-shifted copy: notches where they cancel.
+            *x = (*x + mix * y) / (1.0 + mix);
+        }
+        (out[0], out[1])
     }
 }
 
@@ -187,6 +232,9 @@ impl Instrument for Strings {
             "ens_speed" => self.ens_speed = value,
             "width" => self.width = value,
             "gain" => self.gain = db_to_gain(value),
+            "phaser_mix" => self.phaser_mix = value.clamp(0.0, 1.0),
+            "phaser_rate" => self.phaser_rate = value.max(0.01),
+            "phaser_color" => self.phaser_color = value.clamp(0.0, 1.0),
             _ => return,
         }
         if matches!(id, "ens_depth" | "ens_speed" | "width") {
@@ -273,15 +321,19 @@ impl Instrument for Strings {
                     *out += x * v.env.next() * amp;
                 }
             }
-            if any || self.ens_on {
+            let phasing = self.phaser_mix > 0.0;
+            if any || self.ens_on || phasing {
                 for (i, &x) in buf.iter().take(len).enumerate() {
                     let t = self.tone.process(x).low;
                     let y = t + self.formant * self.body.process(t).band;
-                    let (l, r) = if self.ens_on {
+                    let (mut l, mut r) = if self.ens_on {
                         self.ensemble.process(y)
                     } else {
                         (y, y)
                     };
+                    if phasing {
+                        (l, r) = self.phase(l, r);
+                    }
                     left[start + i] += l * self.gain;
                     right[start + i] += r * self.gain;
                 }
@@ -294,7 +346,7 @@ impl Instrument for Strings {
 static PRESETS: &[Preset] = &[
     Preset {
         name: "Oxygene Strings",
-        tags: &["strings", "70s", "pad", "classic", "lush"],
+        tags: &["strings", "70s", "pad", "classic", "lush", "phaser"],
         params: &[
             ("violin", 0.8),
             ("viola", 0.6),
@@ -302,6 +354,9 @@ static PRESETS: &[Preset] = &[
             ("attack", 0.3),
             ("release", 1.2),
             ("ens_depth", 0.8),
+            ("phaser_mix", 0.8),
+            ("phaser_rate", 0.15),
+            ("phaser_color", 0.5),
         ],
     },
     Preset {
@@ -636,5 +691,28 @@ mod tests {
         let (_, late) = bright(&mut s);
         assert!(e0 > 1e-3, "brass is silent");
         assert!(late > 1.5 * early, "no swell: early {early} late {late}");
+    }
+
+    #[test]
+    fn the_phaser_moves_notches_through_the_sound() {
+        let render_with = |mix: f32| {
+            let mut s = Strings::new(48_000.0);
+            s.set_param("ens_mode", 0.0);
+            s.set_param("phaser_mix", mix);
+            s.set_param("phaser_rate", 2.0);
+            s.note_on(60, 1.0);
+            let (mut l, mut r) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+            s.render(&mut l, &mut r);
+            assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() < 1.0));
+            (l, r)
+        };
+        let (dry, dry_r) = render_with(0.0);
+        let (wet, wet_r) = render_with(1.0);
+        let diff =
+            |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f32>();
+        assert!(diff(&dry, &dry_r) < 1e-9, "dry without ensemble is mono");
+        assert!(diff(&dry, &wet) > 1.0, "phaser does nothing");
+        // The two sides sweep apart, so it widens the sound.
+        assert!(diff(&wet, &wet_r) > 0.1, "phaser is mono");
     }
 }

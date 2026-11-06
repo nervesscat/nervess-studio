@@ -55,7 +55,8 @@ export interface Marker {
   color: string;
 }
 
-export type TrackKind = "instrument" | "audio";
+/** `return`: an effect bus with no clips or instrument that other tracks send to. */
+export type TrackKind = "instrument" | "audio" | "return";
 
 export interface Track {
   id: Id;
@@ -67,6 +68,17 @@ export interface Track {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** Sends to return tracks; absent when there are none. Return tracks do not send. */
+  sends?: Send[];
+}
+
+/** A send from a track to a return track. */
+export interface Send {
+  /** The return track it feeds. */
+  target: Id;
+  level_db: number;
+  /** Taps after the effects, before the fader and pan; otherwise after them. */
+  pre_fader: boolean;
 }
 
 export interface Bus {
@@ -117,6 +129,10 @@ export interface NoteSpec {
 
 /** A command as the studio takes it: `type` plus its fields (see command.rs). */
 export type Command = { type: string; [field: string]: unknown };
+
+/** Adds a send to a return track, or updates the one there. */
+export type SetSendCommand = { type: "set_send"; track: Id; target: Id; level_db: number; pre_fader: boolean };
+export type RemoveSendCommand = { type: "remove_send"; track: Id; target: Id };
 
 export type Unit =
   | "normal" | "hz" | "db" | "ms" | "seconds" | "semitones" | "cents"
@@ -229,6 +245,22 @@ export interface SampleInfo {
   sample_rate: number;
   channels: number;
   bits_per_sample: number;
+}
+
+/**
+ * GET /api/samples/peaks: a sample's waveform overview (studio-files `Peaks` + the resolved
+ * path). `min[i]` / `max[i]` are the lowest / highest value of any channel in bucket `i` of
+ * `frames_per_bucket` frames, in -1..1.
+ */
+export interface SamplePeaks {
+  path: string;
+  seconds: number;
+  sample_rate: number;
+  channels: number;
+  frames: number;
+  frames_per_bucket: number;
+  min: number[];
+  max: number[];
 }
 
 /** POST /api/export/wav body (studio-files `BounceOptions` + path). */

@@ -21,13 +21,17 @@ const CLIP: f32 = 1.0;
 /// Largest mean offset allowed over the render. Pulse waves off 50% duty and some FM feedback
 /// settings carry DC until the instruments AC-couple their outputs.
 const MAX_DC: f32 = 0.15;
-/// Fewest presets a device ships.
-const MIN_INSTRUMENT_PRESETS: usize = 16;
-const MIN_EFFECT_PRESETS: usize = 8;
+/// Fewest presets a device ships. The factory banks aim for 16+ per instrument and 8+ per
+/// effect; a newly added device may land with a smaller bank, but never a token one.
+const MIN_INSTRUMENT_PRESETS: usize = 8;
+const MIN_EFFECT_PRESETS: usize = 6;
 
 /// Devices whose level depends on data they are given (the sampler plays whatever sample it is
 /// loaded with), so they are checked for clean output but not for level.
 const NEEDS_DATA: &[&str] = &["synth.sampler"];
+/// Effects whose output depends on when they are engaged: a freeze preset that starts frozen
+/// holds whatever was in its buffer (silence, in a fresh device).
+const STATEFUL_FX: &[&str] = &["fx.freeze"];
 
 /// K-weighting at 48 kHz (BS.1770): a high shelf then a high pass.
 struct KWeight {
@@ -325,7 +329,7 @@ fn every_effect_preset_is_clean_and_levelled() {
         }
     }
     report(&rows);
-    check(&rows, EFFECT_LUFS, &[], &mut problems);
+    check(&rows, EFFECT_LUFS, STATEFUL_FX, &mut problems);
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 

@@ -21,6 +21,8 @@ export interface Project {
   /** Controller mappings made by MIDI learn (studio-core live.rs). */
   midi_mappings: MidiMapping[];
   metronome: Metronome;
+  /** The mixer's pan law; absent means "compensated". */
+  pan_law?: PanLaw;
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -167,7 +169,16 @@ export interface Bus {
   volume_db: number;
   pan: number;
   effects: Device[];
+  /** Input gain before the effects, dB (-24..+24). Absent at 0. */
+  trim_db?: number;
+  /** Input polarity flipped, before the effects. Absent when not. */
+  phase_invert?: boolean;
+  /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
+  width?: number;
 }
+
+/** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
+export type PanLaw = "compensated" | "minus3" | "minus4_5" | "minus6" | "balance";
 
 export interface Device {
   id: Id;

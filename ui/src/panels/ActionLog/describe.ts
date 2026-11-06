@@ -157,6 +157,14 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `${onOff(f.armed, "Armed", "Disarmed")} ${track()}`;
     case "set_master_volume":
       return `Master volume → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_track_trim":
+      return `${track()} trim → ${formatDb(num(f.trim_db) ?? 0)}`;
+    case "set_track_phase":
+      return `${onOff(f.invert, "Flipped the polarity of", "Restored the polarity of")} ${track()}`;
+    case "set_track_width":
+      return `${track()} width → ${Math.round((num(f.width) ?? 1) * 100)}%`;
+    case "set_pan_law":
+      return `Pan law → ${str(f.law) ?? "?"}`;
     case "set_instrument":
       return `${track()} instrument → ${kindName(f.kind, ctx)}`;
     case "add_effect":

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 77;
+const VARIANTS: usize = 81;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -104,6 +104,10 @@ fn variant_index(c: &Command) -> usize {
         SetAudioClipProps { .. } => 74,
         SetClipGainEnvelope { .. } => 75,
         CompTakes { .. } => 76,
+        SetTrackTrim { .. } => 77,
+        SetTrackPhase { .. } => 78,
+        SetTrackWidth { .. } => 79,
+        SetPanLaw { .. } => 80,
     }
 }
 
@@ -969,6 +973,27 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 }],
             }
         }
+        77 => SetTrackTrim {
+            track,
+            trim_db: s.level,
+        },
+        78 => SetTrackPhase {
+            track,
+            invert: s.flag,
+        },
+        79 => SetTrackWidth {
+            track,
+            width: s.level,
+        },
+        80 => SetPanLaw {
+            law: match s.kind % 5 {
+                0 => PanLaw::Compensated,
+                1 => PanLaw::Minus3,
+                2 => PanLaw::Minus4_5,
+                3 => PanLaw::Minus6,
+                _ => PanLaw::Balance,
+            },
+        },
         _ => unreachable!(),
     }
 }
@@ -1001,6 +1026,8 @@ fn check_project(p: &Project) -> Result<(), String> {
             && (-144.0..=24.0).contains(&b.volume_db)
             && finite_f32(b.pan)
             && (-1.0..=1.0).contains(&b.pan)
+            && (-24.0..=24.0).contains(&b.trim_db)
+            && (0.0..=2.0).contains(&b.width)
     };
     if !bus_ok(&p.master) {
         bad(format!(
@@ -1665,7 +1692,7 @@ fn random_command_sequences_keep_every_property() {
 fn single_commands_on_a_furnished_project() {
     // One command at a time from the same start, so every variant meets real ids often (about
     // twenty tries each).
-    let mut r = runner(1024);
+    let mut r = runner(1536);
     run(
         &mut r,
         (

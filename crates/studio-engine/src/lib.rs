@@ -17,6 +17,7 @@ mod pool;
 pub mod realtime;
 pub mod renderer;
 pub mod samples;
+pub mod strip;
 pub mod wav;
 
 pub use master_analysis::{Analyzer, MasterAnalysis};

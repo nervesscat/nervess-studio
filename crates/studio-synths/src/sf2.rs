@@ -504,9 +504,10 @@ pub fn load(path: &Path, selector: &str) -> Result<Loaded, String> {
     })
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
+/// A tiny SoundFont for tests (here and in the tools that load SoundFonts).
+#[doc(hidden)]
+pub mod tests_support {
+    use super::g;
 
     fn chunk(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
         let mut v = id.to_vec();
@@ -547,7 +548,7 @@ pub(crate) mod tests {
     /// A SoundFont with one 1000-frame sine sample at 44.1 kHz (root 69, looped 100..900) and
     /// one preset ("Test", bank 0 program 5) of one instrument with two zones: keys 0..63 and
     /// 64..127 (the upper one an octave up, 6 dB down, exclusive class 2).
-    pub(crate) fn tiny_sf2() -> Vec<u8> {
+    pub fn tiny_sf2() -> Vec<u8> {
         let mut smpl = Vec::new();
         for i in 0..1000 + 46 {
             let x = if i < 1000 {
@@ -620,6 +621,12 @@ pub(crate) mod tests {
         ));
         chunk(b"RIFF", &body)
     }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    pub(crate) use super::tests_support::tiny_sf2;
+    use super::*;
 
     pub(crate) fn write_tiny(name: &str) -> std::path::PathBuf {
         let p = std::env::temp_dir().join(format!("{name}-{}.sf2", std::process::id()));

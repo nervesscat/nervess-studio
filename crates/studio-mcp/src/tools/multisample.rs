@@ -1,0 +1,495 @@
+//! The multisampler (`synth.multisampler`): load an SFZ or SoundFont library, list a
+//! SoundFont's presets, and add, change, remove or list zones. Every change is one undoable
+//! step of `SetDeviceData` commands.
+
+use crate::notation::pitch_value;
+use crate::plan::{reply, Plan};
+use crate::{args, resolve, Ctx, Tool};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use studio_core::{Command, Id};
+use studio_synths::multisampler::load_sample;
+use studio_synths::{sf2, sfz};
+
+const KIND: &str = "synth.multisampler";
+
+pub fn tools() -> Vec<Tool> {
+    vec![
+        Tool {
+            name: "load_multisample",
+            description: "Load a sampled-instrument library into a synth.multisampler: an .sfz file (its regions become zones; sample paths resolve against its folder) or a SoundFont .sf2 (one preset: `preset` = index, \"bank:program\" or name; default the first). Checked by parsing it first; replaces the previously loaded library (inline zones from set_zone stay). One undoable step; returns the zone count, key range and (for SFZ) the opcodes it ignored.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "device": { "type": ["integer", "string"], "description": "Device id, or a track name for its instrument" },
+                "path": { "type": "string", "description": ".sfz or .sf2 path (absolute, or relative to the data directory); \"\" unloads" },
+                "preset": { "type": ["integer", "string"], "description": "SoundFont preset: index, \"bank:program\" or name" },
+            }, "required": ["device", "path"] }),
+            call: load_multisample,
+        },
+        Tool {
+            name: "list_soundfont_presets",
+            description: "The presets of a SoundFont (.sf2) file: index, name, bank and program, for load_multisample's `preset`.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "path": { "type": "string", "description": ".sf2 path (absolute, or relative to the data directory)" },
+            }, "required": ["path"] }),
+            call: list_soundfont_presets,
+        },
+        Tool {
+            name: "set_zone",
+            description: "Add or replace one zone of a synth.multisampler (data `region.<name>`): `sample` (WAV path, \"factory:<name>\" or a generator like \"*sine\"), keys `lo`..`hi` with `root` (MIDI numbers or names like C4), velocities `vel_lo`..`vel_hi`, and any extra SFZ opcodes in `opcodes` (e.g. \"loop_mode=loop_continuous loop_crossfade=0.05 ampeg_release=1.2 seq_length=2 seq_position=1 trigger=release group=1 off_by=2 cutoff=2000\"). `sample` \"\" removes the zone. Checked by loading the sample first. One undoable step.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "device": { "type": ["integer", "string"] },
+                "name": { "type": "string", "description": "Zone name, e.g. \"c3_soft\"" },
+                "sample": { "type": "string" },
+                "root": { "type": ["integer", "string"] },
+                "lo": { "type": ["integer", "string"] },
+                "hi": { "type": ["integer", "string"] },
+                "vel_lo": { "type": "integer", "minimum": 1, "maximum": 127 },
+                "vel_hi": { "type": "integer", "minimum": 1, "maximum": 127 },
+                "opcodes": { "type": "string", "description": "More SFZ opcodes, space-separated key=value" },
+            }, "required": ["device", "name", "sample"] }),
+            call: set_zone,
+        },
+        Tool {
+            name: "list_zones",
+            description: "The zones of a synth.multisampler, from its SFZ library and its inline zones: name or source, sample, key and velocity range, root, trigger, round-robin position, loop mode and choke group. SoundFont zones are summarised by preset.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "device": { "type": ["integer", "string"] },
+            }, "required": ["device"] }),
+            call: list_zones,
+        },
+    ]
+}
+
+/// A path argument: absolute as given, else under the data directory.
+fn resolve_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
+    let p = p.trim();
+    if p.is_empty() {
+        return Err("an empty path".into());
+    }
+    let p = Path::new(p);
+    Ok(if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        let data = std::path::absolute(&ctx.data_dir).unwrap_or_else(|_| ctx.data_dir.clone());
+        data.join(p)
+    })
+}
+
+fn multisampler(ctx: &Ctx, a: &Value) -> Result<Id, String> {
+    let p = ctx.session.project();
+    let device = resolve::device_arg(p, a, "device")?;
+    let kind = &p.device(device).unwrap().kind;
+    if kind != KIND {
+        return Err(format!("device {device} is {kind}, not {KIND}"));
+    }
+    Ok(device)
+}
+
+fn data_of(ctx: &Ctx, device: Id) -> std::collections::BTreeMap<String, String> {
+    ctx.session
+        .project()
+        .device(device)
+        .map(|d| d.data.clone().into_iter().collect())
+        .unwrap_or_default()
+}
+
+fn region_json(r: &sfz::Region, source: &str) -> Value {
+    json!({
+        "source": source,
+        "sample": r.sample,
+        "keys": [r.lokey, r.hikey],
+        "velocities": [r.lovel, r.hivel],
+        "root": r.keycenter,
+        "trigger": format!("{:?}", r.trigger).to_lowercase(),
+        "round_robin": (r.seq_length > 1).then(|| json!([r.seq_position, r.seq_length])),
+        "loop": r.loop_mode.map(|m| format!("{m:?}").to_lowercase()),
+        "group": r.group,
+        "off_by": r.off_by,
+    })
+}
+
+fn key_span(regions: &[sfz::Region]) -> Value {
+    let lo = regions.iter().map(|r| r.lokey).min();
+    let hi = regions.iter().map(|r| r.hikey).max();
+    match (lo, hi) {
+        (Some(l), Some(h)) => json!([l, h]),
+        _ => Value::Null,
+    }
+}
+
+fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let device = multisampler(ctx, a)?;
+    let raw = args::str(a, "path")?;
+    let preset = match a.get("preset") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(v) => {
+            return Err(format!(
+                "`preset` is an index, \"bank:program\" or a name, got {v}"
+            ))
+        }
+    };
+    let data = data_of(ctx, device);
+    let mut plan = Plan::new(ctx);
+    let set = |plan: &mut Plan, key: &str, value: &str| -> Result<(), String> {
+        if data.get(key).map_or(value.is_empty(), |v| v == value) {
+            return Ok(());
+        }
+        plan.push(Command::SetDeviceData {
+            device,
+            key: key.into(),
+            value: value.into(),
+        })
+        .map(|_| ())
+    };
+    if raw.trim().is_empty() {
+        for k in ["sfz", "sf2", "sf2_preset"] {
+            set(&mut plan, k, "")?;
+        }
+        plan.commit(ctx)?;
+        return Ok(reply(ctx, json!({ "device": device, "unloaded": true })));
+    }
+    let path = resolve_path(ctx, raw)?;
+    let shown = path.to_string_lossy().into_owned();
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let out = match ext.as_str() {
+        "sfz" => {
+            let parsed = sfz::load(&path)?;
+            if parsed.regions.is_empty() {
+                return Err(format!("{shown} has no regions with a sample"));
+            }
+            let missing: Vec<&str> = parsed
+                .regions
+                .iter()
+                .map(|r| r.sample.as_str())
+                .filter(|s| !s.starts_with('*') && !Path::new(s).is_file())
+                .take(5)
+                .collect();
+            set(&mut plan, "sf2", "")?;
+            set(&mut plan, "sf2_preset", "")?;
+            set(&mut plan, "sfz", &shown)?;
+            json!({
+                "device": device,
+                "format": "sfz",
+                "path": shown,
+                "zones": parsed.regions.len(),
+                "keys": key_span(&parsed.regions),
+                "ignored_opcodes": parsed.unsupported,
+                "missing_samples": missing,
+            })
+        }
+        "sf2" => {
+            let loaded = sf2::load(&path, &preset)?;
+            let regions: Vec<sfz::Region> = loaded.zones.iter().map(|(r, _)| r.clone()).collect();
+            set(&mut plan, "sfz", "")?;
+            set(&mut plan, "sf2", &shown)?;
+            set(&mut plan, "sf2_preset", &preset)?;
+            json!({
+                "device": device,
+                "format": "sf2",
+                "path": shown,
+                "preset": { "name": loaded.preset.name, "bank": loaded.preset.bank, "program": loaded.preset.program },
+                "zones": regions.len(),
+                "keys": key_span(&regions),
+            })
+        }
+        _ => return Err(format!("{shown}: expected an .sfz or .sf2 file")),
+    };
+    plan.commit(ctx)?;
+    Ok(reply(ctx, out))
+}
+
+fn list_soundfont_presets(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let path = resolve_path(ctx, args::str(a, "path")?)?;
+    let list: Vec<Value> = sf2::presets(&path)?
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| json!({ "index": i, "name": p.name, "bank": p.bank, "program": p.program }))
+        .collect();
+    Ok(json!({ "path": path.to_string_lossy(), "presets": list }))
+}
+
+fn key_arg(a: &Value, key: &str) -> Result<Option<u8>, String> {
+    match a.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => pitch_value(v)
+            .map(Some)
+            .map_err(|e| format!("`{key}`: {e}")),
+    }
+}
+
+fn vel_arg(a: &Value, key: &str) -> Result<Option<u8>, String> {
+    match args::opt_u64(a, key)? {
+        None => Ok(None),
+        Some(v) if (1..=127).contains(&v) => Ok(Some(v as u8)),
+        Some(v) => Err(format!("`{key}` is 1..127, got {v}")),
+    }
+}
+
+fn set_zone(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let device = multisampler(ctx, a)?;
+    let name = args::str(a, "name")?.trim();
+    if name.is_empty() || name.contains(char::is_whitespace) {
+        return Err(format!("`name` is one word, got {name:?}"));
+    }
+    let key = format!("region.{name}");
+    let raw = args::str(a, "sample")?.trim();
+    if raw.is_empty() {
+        if !data_of(ctx, device).contains_key(&key) {
+            return Err(format!("no zone {name:?}"));
+        }
+        let mut plan = Plan::new(ctx);
+        plan.push(Command::SetDeviceData {
+            device,
+            key: key.clone(),
+            value: String::new(),
+        })?;
+        plan.commit(ctx)?;
+        return Ok(reply(ctx, json!({ "device": device, "removed": name })));
+    }
+    let sample = if raw.starts_with('*') || raw.starts_with("factory:") {
+        raw.to_string()
+    } else {
+        resolve_path(ctx, raw)?.to_string_lossy().into_owned()
+    };
+    let buf = load_sample(&sample).map_err(|e| format!("cannot load {raw}: {e}"))?;
+    let mut ops = vec![format!("sample={sample}")];
+    let (lo, hi) = (key_arg(a, "lo")?, key_arg(a, "hi")?);
+    if let (Some(l), Some(h)) = (lo, hi) {
+        if l > h {
+            return Err(format!("zone keys run lo..hi, got {l}..{h}"));
+        }
+    }
+    if let Some(l) = lo {
+        ops.push(format!("lokey={l}"));
+    }
+    if let Some(h) = hi {
+        ops.push(format!("hikey={h}"));
+    }
+    if let Some(r) = key_arg(a, "root")? {
+        ops.push(format!("pitch_keycenter={r}"));
+    }
+    let (vl, vh) = (vel_arg(a, "vel_lo")?, vel_arg(a, "vel_hi")?);
+    if let (Some(l), Some(h)) = (vl, vh) {
+        if l > h {
+            return Err(format!("zone velocities run vel_lo..vel_hi, got {l}..{h}"));
+        }
+    }
+    if let Some(l) = vl {
+        ops.push(format!("lovel={l}"));
+    }
+    if let Some(h) = vh {
+        ops.push(format!("hivel={h}"));
+    }
+    if let Some(extra) = args::opt_str(a, "opcodes")? {
+        let extra = extra.trim();
+        if extra.contains("sample=") {
+            return Err("give the sample in `sample`, not in `opcodes`".into());
+        }
+        if !extra.is_empty() {
+            ops.push(extra.to_string());
+        }
+    }
+    let value = ops.join(" ");
+    // A zone's sample path comes first and may hold spaces: the parser reads it up to the
+    // next opcode, as SFZ does.
+    let region = sfz::parse_region(&value, Path::new("/"))?;
+    let mut plan = Plan::new(ctx);
+    plan.push(Command::SetDeviceData {
+        device,
+        key: key.clone(),
+        value: value.clone(),
+    })?;
+    plan.commit(ctx)?;
+    let mut out = region_json(&region, &key);
+    if let Some(o) = out.as_object_mut() {
+        o.insert("device".into(), json!(device));
+        o.insert("value".into(), json!(value));
+        o.insert(
+            "seconds".into(),
+            json!(buf.len() as f64 / buf.rate.max(1.0) as f64),
+        );
+    }
+    Ok(reply(ctx, out))
+}
+
+fn list_zones(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let device = multisampler(ctx, a)?;
+    let data = data_of(ctx, device);
+    let mut zones = Vec::new();
+    let mut errors = Vec::new();
+    if let Some(path) = data.get("sfz").filter(|p| !p.is_empty()) {
+        match sfz::load(Path::new(path)) {
+            Ok(p) => zones.extend(p.regions.iter().map(|r| region_json(r, "sfz"))),
+            Err(e) => errors.push(format!("sfz: {e}")),
+        }
+    }
+    let mut soundfont = Value::Null;
+    if let Some(path) = data.get("sf2").filter(|p| !p.is_empty()) {
+        let preset = data.get("sf2_preset").cloned().unwrap_or_default();
+        match sf2::load(Path::new(path), &preset) {
+            Ok(l) => {
+                let regions: Vec<sfz::Region> = l.zones.into_iter().map(|(r, _)| r).collect();
+                soundfont = json!({
+                    "path": path,
+                    "preset": l.preset.name,
+                    "zones": regions.len(),
+                    "keys": key_span(&regions),
+                });
+            }
+            Err(e) => errors.push(format!("sf2: {e}")),
+        }
+    }
+    for (k, v) in data.iter().filter(|(k, _)| k.starts_with("region.")) {
+        match sfz::parse_region(v, Path::new("/")) {
+            Ok(r) => zones.push(region_json(&r, k)),
+            Err(e) => errors.push(format!("{k}: {e}")),
+        }
+    }
+    Ok(json!({
+        "device": device,
+        "zones": zones,
+        "soundfont": soundfont,
+        "errors": errors,
+        "hint": if zones.is_empty() && soundfont.is_null() {
+            "No zones: the factory piano plays. Load a library with load_multisample or add zones with set_zone."
+        } else {
+            "Change a zone with set_zone{name, ...}; inline zones are named region.<name>."
+        },
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::Studio;
+    use serde_json::json;
+
+    fn studio() -> Studio {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lib", "instrument": "synth.multisampler" }),
+        );
+        s
+    }
+
+    fn data(s: &Studio) -> std::collections::BTreeMap<String, String> {
+        s.project().tracks[0]
+            .instrument
+            .as_ref()
+            .unwrap()
+            .data
+            .clone()
+            .into_iter()
+            .collect()
+    }
+
+    #[test]
+    fn zones_are_set_listed_removed_and_undone() {
+        let mut s = studio();
+        let v = s.ok(
+            "set_zone",
+            json!({ "device": "Lib", "name": "low", "sample": "*saw", "lo": "C2", "hi": 59,
+                    "root": "C3", "vel_hi": 100, "opcodes": "seq_length=2 seq_position=1" }),
+        );
+        assert_eq!(v["keys"], json!([36, 59]));
+        assert_eq!(v["root"], 48);
+        assert_eq!(v["round_robin"], json!([1, 2]));
+        assert_eq!(
+            data(&s)["region.low"],
+            "sample=*saw lokey=36 hikey=59 pitch_keycenter=48 hivel=100 seq_length=2 seq_position=1"
+        );
+        s.ok(
+            "set_zone",
+            json!({ "device": "Lib", "name": "rel", "sample": "factory:piano",
+                    "opcodes": "trigger=release" }),
+        );
+        let l = s.ok("list_zones", json!({ "device": "Lib" }));
+        assert_eq!(l["zones"].as_array().unwrap().len(), 2);
+        assert!(l["zones"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|z| z["trigger"] == "release"));
+        s.ok(
+            "set_zone",
+            json!({ "device": "Lib", "name": "rel", "sample": "" }),
+        );
+        assert!(!data(&s).contains_key("region.rel"));
+        s.ok("undo", json!({}));
+        assert!(data(&s).contains_key("region.rel"));
+        assert!(s
+            .call(
+                "set_zone",
+                json!({ "device": "Lib", "name": "x", "sample": "*nope" })
+            )
+            .unwrap_err()
+            .contains("cannot load"));
+        assert!(s
+            .call(
+                "set_zone",
+                json!({ "device": "Lib", "name": "x", "sample": "*sine", "lo": 70, "hi": 60 })
+            )
+            .unwrap_err()
+            .contains("lo..hi"));
+    }
+
+    #[test]
+    fn loads_sfz_and_soundfonts() {
+        let mut s = studio();
+        let dir = s.data_dir.join("libs");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("synth.sfz"),
+            "<group> amp_velcurve_1=1\n<region> sample=*sine lokey=0 hikey=63\n\
+             <region> sample=*saw lokey=64 hikey=127\n",
+        )
+        .unwrap();
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/synth.sfz" }),
+        );
+        assert_eq!(v["zones"], 2);
+        assert_eq!(v["keys"], json!([0, 127]));
+        assert_eq!(v["ignored_opcodes"], json!(["amp_velcurve_1"]));
+        assert!(data(&s)["sfz"].ends_with("synth.sfz"));
+
+        std::fs::write(
+            dir.join("tiny.sf2"),
+            studio_synths::sf2::tests_support::tiny_sf2(),
+        )
+        .unwrap();
+        let p = s.ok("list_soundfont_presets", json!({ "path": "libs/tiny.sf2" }));
+        assert_eq!(p["presets"][0]["name"], "Test");
+        let v = s.ok(
+            "load_multisample",
+            json!({ "device": "Lib", "path": "libs/tiny.sf2", "preset": "0:5" }),
+        );
+        assert_eq!(v["zones"], 2);
+        let d = data(&s);
+        assert!(!d.contains_key("sfz"), "the SFZ is replaced");
+        assert_eq!(d["sf2_preset"], "0:5");
+        let l = s.ok("list_zones", json!({ "device": "Lib" }));
+        assert_eq!(l["soundfont"]["preset"], "Test");
+        s.ok("undo", json!({}));
+        assert!(data(&s).contains_key("sfz"));
+        assert!(s
+            .call(
+                "load_multisample",
+                json!({ "device": "Lib", "path": "libs/tiny.sf2", "preset": "9" })
+            )
+            .unwrap_err()
+            .contains("preset"));
+        assert!(s
+            .call(
+                "load_multisample",
+                json!({ "device": "Lib", "path": "libs/x.wav" })
+            )
+            .unwrap_err()
+            .contains(".sfz or .sf2"));
+    }
+}

@@ -42,6 +42,7 @@ pub mod sections;
 pub mod semantic;
 pub mod slicing;
 pub mod snapshots;
+pub mod sidechain;
 pub mod sysex;
 pub mod taste;
 pub mod tempo;
@@ -82,6 +83,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(gainstage::tools());
     v.extend(phase::tools());
     v.extend(placement::tools());
+    v.extend(sidechain::tools());
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(recovery::tools());

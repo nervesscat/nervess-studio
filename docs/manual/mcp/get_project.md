@@ -44,6 +44,18 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "pan": 0.0,
     "volume_db": 0.0
   },
+  "metronome": {
+    "accent": true,
+    "count_in_bars": 1,
+    "enabled": false,
+    "only_while_recording": false,
+    "output": {
+      "type": "master"
+    },
+    "sound": "click",
+    "volume_db": -6.0
+  },
+  "midi_mappings": [],
   "name": "Untitled",
   "next_id": 1,
   "revision": 0,

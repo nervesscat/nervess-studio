@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 85;
+const VARIANTS: usize = 87;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -112,6 +112,8 @@ fn variant_index(c: &Command) -> usize {
         SetTrackWidth { .. } => 82,
         SetPanLaw { .. } => 83,
         SetProjectInfo { .. } => 84,
+        SetTrackSoloSafe { .. } => 85,
+        SetTrackLink { .. } => 86,
     }
 }
 
@@ -1043,6 +1045,14 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             notes: Some(s.text.clone()),
             tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
         },
+        85 => SetTrackSoloSafe {
+            track,
+            safe: s.flag,
+        },
+        86 => SetTrackLink {
+            track,
+            link: opt(s.some[0], s.u8s[0] % 32),
+        },
         _ => unreachable!(),
     }
 }
@@ -1102,6 +1112,9 @@ fn check_project(p: &Project) -> Result<(), String> {
                 "track {} volume {} pan {}",
                 t.id, t.bus.volume_db, t.bus.pan
             ));
+        }
+        if t.link.is_some_and(|l| l > 25) {
+            bad(format!("track {} link group {:?}", t.id, t.link));
         }
         if t.kind != TrackKind::Instrument && t.instrument.is_some() {
             bad(format!("{:?} track {} has an instrument", t.kind, t.id));

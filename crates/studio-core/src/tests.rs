@@ -2426,6 +2426,8 @@ fn old_projects_open_with_a_neutral_strip() {
         group: None,
         frozen: None,
         sends: Vec::new(),
+        solo_safe: false,
+        link: None,
     });
     let json = serde_json::to_string(&p).unwrap();
     // Defaults are left out, so a project saved before the strip had them reads the same.
@@ -2616,4 +2618,45 @@ fn project_info_sets_given_fields_and_undoes() {
     // An empty info is left out of the saved project, and old projects load without it.
     let v = serde_json::to_value(s.project()).unwrap();
     assert!(v.get("info").is_none());
+}
+
+#[test]
+fn solo_safe_and_link_groups_set_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let before = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackSoloSafe {
+            track: t,
+            safe: true,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackLink {
+            track: t,
+            link: Some(2),
+        },
+    )
+    .unwrap();
+    let tr = s.project().track(t).unwrap();
+    assert!(tr.solo_safe);
+    assert_eq!(tr.link, Some(2));
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetTrackLink {
+                track: t,
+                link: Some(26)
+            }
+        )
+        .is_err());
+    assert!(s.undo(&me, Source::Ui) && s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
 }

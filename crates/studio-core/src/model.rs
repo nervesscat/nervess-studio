@@ -366,6 +366,14 @@ pub struct Track {
     /// Sends to return tracks, at most one per return. Return tracks do not send.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<Send>,
+    /// Solo safe: another track's solo never silences this one (a reverb return, a click).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub solo_safe: bool,
+    /// The fader link group it is in (0-25, shown as A-Z): moving one fader of the group moves
+    /// the others by as much, and mute and solo follow each other. The mixer does this as one
+    /// batch of commands; the engine knows nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<u8>,
 }
 
 /// A send from a track to a return track.

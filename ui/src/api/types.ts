@@ -210,6 +210,10 @@ export interface Track {
   frozen?: string;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
+  /** Solo safe: other tracks' solos never silence it. Absent when not. */
+  solo_safe?: boolean;
+  /** Fader link group, 0-25 (A-Z): faders, mutes and solos of a group move together. */
+  link?: number | null;
 }
 
 /** A send from a track to a return track. */

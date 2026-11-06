@@ -330,11 +330,13 @@ fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
                 .collect()
         })
         .collect();
+    // A solo-safe track is heard through any solo, as if soloed, without starting one.
+    let kept = |t: &studio_core::Track| t.solo || t.solo_safe;
     let soloed: Vec<bool> = (0..tracks.len())
         .map(|i| {
-            tracks[i].solo
-                || ancestors[i].iter().any(|&a| tracks[a].solo)
-                || (0..tracks.len()).any(|j| tracks[j].solo && ancestors[j].contains(&i))
+            kept(&tracks[i])
+                || ancestors[i].iter().any(|&a| kept(&tracks[a]))
+                || (0..tracks.len()).any(|j| kept(&tracks[j]) && ancestors[j].contains(&i))
         })
         .collect();
     let solo_source = tracks.iter().any(|t| t.solo && t.kind != TrackKind::Return);
@@ -1284,7 +1286,7 @@ impl Renderer {
                     rr,
                 );
                 store_key(&mut sc.keys, key, rl, rr);
-                let on = !track.mute && (!solo_return || track.solo);
+                let on = !track.mute && (!solo_return || track.solo || track.solo_safe);
                 if on || state.heard > 0.0 {
                     crate::strip::apply_width(track.bus.width, rl, rr);
                     let law = project.pan_law;
@@ -2652,6 +2654,38 @@ mod tests {
                 assert!(ret < 1e-5, "post-fader: {ret}");
             }
         }
+    }
+
+    #[test]
+    fn a_solo_safe_track_stays_through_another_solo() {
+        let (mut s, t, ret) = with_return(0.0, false);
+        let other = run(
+            &mut s,
+            Command::AddTrack {
+                name: "B".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetTrackSolo {
+                track: other,
+                solo: true,
+            },
+        );
+        let (track, _, _) = peaks(&s, t, ret);
+        assert!(track < 1e-6, "silenced by the solo: {track}");
+        run(
+            &mut s,
+            Command::SetTrackSoloSafe {
+                track: t,
+                safe: true,
+            },
+        );
+        let (track, _, _) = peaks(&s, t, ret);
+        assert!(track > 0.01, "solo safe: {track}");
     }
 
     #[test]

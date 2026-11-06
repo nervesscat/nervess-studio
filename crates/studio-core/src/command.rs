@@ -147,6 +147,16 @@ pub enum Command {
         track: Id,
         armed: bool,
     },
+    /// Solo safe: other tracks' solos never silence this one.
+    SetTrackSoloSafe {
+        track: Id,
+        safe: bool,
+    },
+    /// Puts a track into fader link group `link` (0-25, A-Z), or out of any with none.
+    SetTrackLink {
+        track: Id,
+        link: Option<u8>,
+    },
     SetMasterVolume {
         volume_db: f32,
     },
@@ -789,6 +799,8 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 sends: Vec::new(),
                 group: None,
                 frozen: None,
+                solo_safe: false,
+                link: None,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -952,6 +964,8 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 group: outer,
                 frozen: None,
                 sends: Vec::new(),
+                solo_safe: false,
+                link: None,
             };
             for t in &tops {
                 track_mut(p, *t)?.group = Some(id);
@@ -982,6 +996,13 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
         SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
+        SetTrackSoloSafe { track, safe } => track_mut(p, *track)?.solo_safe = *safe,
+        SetTrackLink { track, link } => {
+            if link.is_some_and(|l| l > 25) {
+                return Err(CommandError::Invalid("link groups are 0-25 (A-Z)".into()));
+            }
+            track_mut(p, *track)?.link = *link
+        }
         FreezeTrack { track, source } => {
             if source.trim().is_empty() {
                 return Err(CommandError::Invalid("freeze needs an audio file".into()));

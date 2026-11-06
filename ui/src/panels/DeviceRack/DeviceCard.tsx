@@ -2,9 +2,10 @@ import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
-import { DevicePicker, Learnable, LearnDevice, NumberDrag, ParamControl, Toggle, noteEvent, memoLatest } from "../../components";
+import { DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
 import { api } from "../../api/client";
 import { useStudio } from "../../store";
+import { AutoParam } from "./AutoParam";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
@@ -278,6 +279,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
                 set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
                 setMany={moveTo}
                 usual={(p) => usual[p.id]}
+                control={(p, size) => <AutoParam key={p.id} device={device} info={info} param={p} size={size} usual={usual[p.id]} />}
               />
             )}
             {info && !showFace && info.params.length > 0 && (
@@ -391,7 +393,7 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
                       if (isChanged(device, p)) onCommit(p, p.default);
                     }}
                   >
-                    <ParamControl param={p} value={paramValue(device, p)} usual={usual[p.id]} onCommit={(value) => onCommit(p, value)} />
+                    <AutoParam device={device} info={info} param={p} usual={usual[p.id]} />
                   </div>
                 ))}
               </div>

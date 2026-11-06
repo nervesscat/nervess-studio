@@ -6,7 +6,8 @@ import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
 import { captureMidi } from "../panels/Transport/RecordControls";
-import { currentBeat, useStudio, type BottomTab } from "../store";
+import { currentBeat, DEFAULT_UI, useStudio, type BottomTab } from "../store";
+import { toggleMaximizeEditor } from "../layout/maximize";
 import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
 import type { Shortcut } from "./registry";
 
@@ -97,6 +98,15 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+Alt+4", label: "Layout: sound design", group: "Layout", run: () => applyWorkspace("sound") },
     { keys: "Ctrl+Shift+F", label: "Hide / show side panes", group: "Layout", run: () => applyLayout("focus") },
     { keys: "Ctrl+Alt+0", label: "Reset layout", group: "Layout", run: () => applyLayout("reset") },
+    {
+      keys: "Ctrl+Shift+Enter",
+      label: "Maximise / restore the editor area",
+      group: "Layout",
+      run: () => {
+        toggleMaximizeEditor(() => st().ui, st().setUi, DEFAULT_UI.bottomHeight);
+        requestAnimationFrame(() => focusArea(st().ui.bottomTab));
+      },
+    },
   ];
 }
 

@@ -5,6 +5,7 @@
 use super::host::{EventList, ParamChanges};
 use super::plugin::{Bus, Plugin, Scale};
 use crate::live::{self, main_thread, Control, Registration, Shared};
+use crate::sidechain::{fill_bus, key_part};
 use crate::state::{decode, encode, CONTROLLER_STATE_KEY, STATE_KEY};
 use std::ptr;
 use std::sync::atomic::Ordering;
@@ -30,10 +31,12 @@ struct Buses {
     buffers: Vec<AudioBusBuffers>,
     all: Vec<*mut f32>,
     main: Vec<*mut f32>,
+    /// The sidechain bus's channel pointers (empty without one).
+    aux: Vec<*mut f32>,
 }
 
 impl Buses {
-    fn new(buses: &[Bus]) -> Buses {
+    fn new(buses: &[Bus], aux_index: Option<usize>) -> Buses {
         let total: usize = buses.iter().map(|b| b.channels as usize).sum();
         let mut samples = vec![0.0f32; total * MAX_FRAMES];
         let base = samples.as_mut_ptr();
@@ -44,11 +47,15 @@ impl Buses {
         let main_index = buses.iter().position(|b| b.main).unwrap_or(0);
         let mut buffers = Vec::with_capacity(buses.len());
         let mut main = Vec::new();
+        let mut aux = Vec::new();
         let mut at = 0;
         for (i, b) in buses.iter().enumerate() {
             let n = b.channels as usize;
             if i == main_index {
                 main = all[at..at + n].to_vec();
+            }
+            if Some(i) == aux_index {
+                aux = all[at..at + n].to_vec();
             }
             buffers.push(AudioBusBuffers {
                 numChannels: b.channels as i32,
@@ -65,6 +72,7 @@ impl Buses {
             buffers,
             all,
             main,
+            aux,
         }
     }
 
@@ -291,8 +299,8 @@ impl Processor {
             shared,
             plugin,
             info,
-            inputs: Buses::new(&ins),
-            outputs: Buses::new(&outs),
+            inputs: Buses::new(&ins, super::plugin::sidechain_bus(&ins)),
+            outputs: Buses::new(&outs, None),
             events: EventList::new(MAX_EVENTS, false),
             out_events: EventList::new(0, true),
             changes: ParamChanges::new(MAX_PARAM_CHANGES, false),
@@ -424,8 +432,20 @@ impl Processor {
         }
     }
 
-    /// Leaves the buffers alone while the plugin is parked for a restart.
-    fn run(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+    /// Whether the plugin has a sidechain input bus.
+    pub(crate) fn has_sidechain(&self) -> bool {
+        !self.inputs.aux.is_empty()
+    }
+
+    /// Leaves the buffers alone while the plugin is parked for a restart. `key` feeds the
+    /// sidechain bus (silent without one).
+    fn run(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        add: bool,
+        key: Option<(&[f32], &[f32])>,
+    ) {
         let plugin = &self.plugin;
         if !self.shared.may_process(|| plugin.stop_processing()) {
             return;
@@ -440,14 +460,25 @@ impl Processor {
         let mut at = 0;
         while at < frames {
             let n = (frames - at).min(MAX_FRAMES);
-            self.run_chunk(&mut left[at..at + n], &mut right[at..at + n], add);
+            let key = key.map(|(l, r)| (key_part(l, at, n), key_part(r, at, n)));
+            self.run_chunk(&mut left[at..at + n], &mut right[at..at + n], add, key);
             at += n;
         }
     }
 
-    fn run_chunk(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+    fn run_chunk(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        add: bool,
+        key: Option<(&[f32], &[f32])>,
+    ) {
         let n = left.len();
         self.inputs.clear(n);
+        if let Some((kl, kr)) = key {
+            // SAFETY: as below; a key shorter than the block leaves the rest silent.
+            fill_bus(&self.inputs.aux, kl, kr, n);
+        }
         // SAFETY (here and below): channel pointers address `MAX_FRAMES` samples each and
         // `n <= MAX_FRAMES`; input channels are distinct, so one is written at a time.
         if self.inputs.main.len() == 1 {
@@ -492,6 +523,10 @@ impl Processor {
         self.out_changes.drain(|id, v| edits.record(id, v, false));
         self.context.projectTimeSamples += n as i64;
         self.context.continousTimeSamples += n as i64;
+        if self.context.state & StatesAndFlags_::kPlaying as u32 != 0 {
+            self.context.projectTimeMusic +=
+                n as f64 * self.context.tempo / 60.0 / self.context.sampleRate;
+        }
         if r != kResultOk {
             return;
         }
@@ -541,7 +576,7 @@ impl Instrument for Vst3Instrument {
         self.0.all_notes_off();
     }
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.0.run(left, right, true);
+        self.0.run(left, right, true, None);
     }
     fn set_data(&mut self, key: &str, value: &str) {
         self.0.set_data(key, value);
@@ -549,6 +584,19 @@ impl Instrument for Vst3Instrument {
     fn set_tempo(&mut self, bpm: f32) {
         if bpm > 0.0 {
             self.0.context.tempo = bpm as f64;
+        }
+    }
+    fn set_position(&mut self, beats: Option<f64>) {
+        // The plugin's own sequencer or arpeggiator follows the song; `run_chunk` advances the
+        // position through the block.
+        let c = &mut self.0.context;
+        let flags = (StatesAndFlags_::kPlaying | StatesAndFlags_::kProjectTimeMusicValid) as u32;
+        match beats {
+            Some(b) => {
+                c.state |= flags;
+                c.projectTimeMusic = b;
+            }
+            None => c.state &= !flags,
         }
     }
     fn take_data(&mut self) -> Vec<(String, String)> {
@@ -566,7 +614,19 @@ impl Effect for Vst3Effect {
         self.0.set_param(id, value);
     }
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.0.run(left, right, false);
+        self.0.run(left, right, false, None);
+    }
+    fn accepts_sidechain(&self) -> bool {
+        self.0.has_sidechain()
+    }
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.0.run(left, right, false, Some((key_left, key_right)));
     }
     fn reset(&mut self) {
         // VST3 has no reset: stopping and restarting processing clears a plugin's tails.

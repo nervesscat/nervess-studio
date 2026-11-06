@@ -1,8 +1,8 @@
-//! Third-party plugin hosting: CLAP and VST3 plugins as studio instruments and effects.
+//! Third-party plugin hosting: CLAP, VST3 and LV2 plugins as studio instruments and effects.
 //!
 //! [`scan`] finds plugin files on the search paths and describes the plugins in them, keeping a
 //! cached list so only files that changed are loaded again. Every plugin becomes a device kind,
-//! `clap:<plugin id>` or `vst3:<class id>`, with a [`DeviceInfo`] built from its [`PluginDesc`]
+//! `clap:<plugin id>`, `vst3:<class id>` or `lv2:<plugin URI>`, with a [`DeviceInfo`] built from its [`PluginDesc`]
 //! (leaked once per kind: the device traits hand out `&'static` infos and the set of plugins is
 //! only known at run time). [`create_instrument`] / [`create_effect`] load and activate one; the
 //! per-format work lives in [`clap`] and [`vst3`]. Files are described in a scanner subprocess
@@ -14,8 +14,10 @@ pub mod clap;
 #[cfg(feature = "editor")]
 pub mod editor;
 pub mod live;
+pub mod lv2;
 pub mod scan;
 pub mod scanner;
+mod sidechain;
 pub mod state;
 pub mod vst3;
 
@@ -30,24 +32,27 @@ use studio_device::{DeviceInfo, DeviceRole, Effect, Instrument, ParamInfo, Unit}
 pub enum Format {
     Clap,
     Vst3,
+    Lv2,
 }
 
 impl Format {
-    pub const ALL: [Format; 2] = [Format::Clap, Format::Vst3];
+    pub const ALL: [Format; 3] = [Format::Clap, Format::Vst3, Format::Lv2];
 
     /// The kind prefix, before the `:`.
     pub fn prefix(self) -> &'static str {
         match self {
             Format::Clap => "clap",
             Format::Vst3 => "vst3",
+            Format::Lv2 => "lv2",
         }
     }
 
-    /// File (CLAP) or bundle (VST3) extension, without the dot.
+    /// File (CLAP) or bundle (VST3, LV2) extension, without the dot.
     pub fn extension(self) -> &'static str {
         match self {
             Format::Clap => "clap",
             Format::Vst3 => "vst3",
+            Format::Lv2 => "lv2",
         }
     }
 
@@ -55,6 +60,7 @@ impl Format {
         match self {
             Format::Clap => "CLAP",
             Format::Vst3 => "VST3",
+            Format::Lv2 => "LV2",
         }
     }
 }
@@ -335,6 +341,7 @@ pub fn create_instrument_tagged(
         match desc.format {
             Format::Clap => clap::instrument(desc, info, sample_rate, tag),
             Format::Vst3 => vst3::instrument(desc, info, sample_rate, tag),
+            Format::Lv2 => lv2::instrument(desc, info, sample_rate, tag),
         }
     })
 }
@@ -353,6 +360,7 @@ pub fn create_effect_tagged(
     create(kind, DeviceRole::Effect, |desc, info| match desc.format {
         Format::Clap => clap::effect(desc, info, sample_rate, tag),
         Format::Vst3 => vst3::effect(desc, info, sample_rate, tag),
+        Format::Lv2 => lv2::effect(desc, info, sample_rate, tag),
     })
 }
 
@@ -409,6 +417,10 @@ mod tests {
         assert_eq!(parse_kind("synth.basic"), None);
         assert_eq!(parse_kind("clap:"), None);
         assert_eq!(parse_kind("au:x"), None);
+        assert_eq!(
+            parse_kind("lv2:http://lv2plug.in/plugins/eg-amp"),
+            Some((Format::Lv2, "http://lv2plug.in/plugins/eg-amp"))
+        );
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.additive` · category Additive
 
-K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.
+K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. The Custom shape plays partial levels drawn per harmonic (device data "partials"). Bells, choirs, glass, organs.
 
 ## Using it
 
@@ -22,7 +22,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| `shape` | Shape | 0 Saw · 1 Square · 2 Triangle · 3 Organ · 4 Bell · 5 Vocal · 6 Hollow · 7 Glass | Saw | choice |
+| `shape` | Shape | 0 Saw · 1 Square · 2 Triangle · 3 Organ · 4 Bell · 5 Vocal · 6 Hollow · 7 Glass · 8 Custom | Saw | choice |
 | `partials` | Partials | 4 – 64 | 48 |  |
 | `brightness` | Brightness | -1 – 1 | -0.2 |  |
 | `odd_even` | Odd / Even | -1 – 1 | 0 |  |
@@ -57,7 +57,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `hi_decay` | High Decay | 0–100 % | 20 % | % (0..1) |
-| `atk_shape` | Attack Shape | 0 Saw · 1 Square · 2 Triangle · 3 Organ · 4 Bell · 5 Vocal · 6 Hollow · 7 Glass | Saw | choice |
+| `atk_shape` | Attack Shape | 0 Saw · 1 Square · 2 Triangle · 3 Organ · 4 Bell · 5 Vocal · 6 Hollow · 7 Glass · 8 Custom | Saw | choice |
 | `atk_amount` | Attack Amount | 0–100 % | 0 % | % (0..1) |
 | `morph_time` | Morph Time | 0.01 – 4 | 0.3 | s |
 | `vel_bright` | Vel > Bright | 0–100 % | 40 % | % (0..1) |

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { useStudio } from "../../store";
+import { DemoList } from "./DemoList";
+import { replaces } from "./saveTarget";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -22,10 +24,9 @@ export function FileDialog() {
     setError(null);
     setPath(dialog === "saveAs" ? projectName : "");
     api.files.current().then((c) => setDir(c.projects_dir ?? ""), () => {});
-    if (dialog === "open") {
-      api.files.recent().then(setRecent, () => setRecent([]));
-      api.files.autosaves().then(setAutosaves, () => setAutosaves([]));
-    }
+    // Save as reads the recents too: to ask before replacing another project's file.
+    api.files.recent().then(setRecent, () => setRecent([]));
+    if (dialog === "open") api.files.autosaves().then(setAutosaves, () => setAutosaves([]));
   }, [dialog, projectName]);
 
   if (dialog !== "open" && dialog !== "saveAs") return null;
@@ -40,6 +41,8 @@ export function FileDialog() {
         await api.files.open(target);
         useStudio.getState().note("project_open", { path: target });
       } else {
+        const other = replaces(recent, dir, target, useStudio.getState().project?.file?.path ?? null);
+        if (other && !window.confirm(`"${other.name}" is already saved at ${other.path}. Replace it?`)) return;
         await api.files.saveAs(target);
       }
       close();
@@ -92,8 +95,9 @@ export function FileDialog() {
           {dialog === "open" && list("Recent", recent)}
           {dialog === "open" && list("Autosaves", autosaves)}
           {dialog === "open" && recent.length === 0 && autosaves.length === 0 && (
-            <div className="muted">No recent projects yet. Type a path below.</div>
+            <div className="muted">No recent projects yet. Open a demo song, or type a path below.</div>
           )}
+          {dialog === "open" && <DemoList onOpened={close} />}
           <label className="fd-path-row">
             <span>{dialog === "open" ? "Path" : "Name or path"}</span>
             <input

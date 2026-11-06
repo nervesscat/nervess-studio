@@ -78,7 +78,11 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .item(&MenuItemBuilder::with_id("data-folder", "Show Data Folder").build(app)?)
         .separator()
-        .item(&PredefinedMenuItem::quit(app, Some("Quit"))?)
+        .item(
+            &MenuItemBuilder::with_id("quit", "Quit")
+                .accelerator("CmdOrCtrl+Q")
+                .build(app)?,
+        )
         .build()?;
 
     let edit = SubmenuBuilder::new(app, "Edit")
@@ -180,6 +184,7 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     let window = app.get_webview_window(MAIN);
     match id {
         "open" => api::open_dialog(app),
+        "quit" => crate::close::quit(app),
         "save" => api::save(app),
         "save-as" => api::save_as_dialog(app),
         "undo" => api::undo(app),

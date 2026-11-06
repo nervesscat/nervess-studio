@@ -9,6 +9,7 @@
 //! Everything renders offline under [`studio_dsp::FlushDenormals`], as the engine does.
 
 pub mod checks;
+pub mod hardware;
 pub mod limits;
 pub mod measure;
 pub mod render;

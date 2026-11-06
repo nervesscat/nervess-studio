@@ -181,6 +181,38 @@ fn main() {
         .unwrap();
     }
 
+    writeln!(w, "\n## Against the hardware\n").unwrap();
+    writeln!(
+        w,
+        "Traits of each emulation against the published figures of the circuit it models. \
+         Instrument slopes: a 55 Hz note, cutoff 300 Hz, resonance, envelopes and key tracking \
+         at zero, odd harmonics compensated for 1/n and fitted over 1.2-4.8 kHz. Chorus: the lag \
+         of an impulse every 10 ms through the wet path.\n"
+    )
+    .unwrap();
+    writeln!(
+        w,
+        "| Device | Trait | Published | Measured | Window | Source |"
+    )
+    .unwrap();
+    writeln!(w, "| --- | --- | ---: | ---: | ---: | --- |").unwrap();
+    for c in studio_qa::hardware::spec_checks() {
+        writeln!(
+            w,
+            "| `{}` | {} | {} | {:.2} {} {} | {:.2}..{:.2} | {} |",
+            c.kind,
+            c.what,
+            c.spec,
+            c.measured,
+            c.unit,
+            if c.pass() { "" } else { "**off**" },
+            c.range.0,
+            c.range.1,
+            c.source
+        )
+        .unwrap();
+    }
+
     writeln!(w, "\n## Excused by design\n").unwrap();
     for (k, why) in ALIASING_EXEMPT {
         writeln!(w, "- `{k}` aliasing: {why}").unwrap();

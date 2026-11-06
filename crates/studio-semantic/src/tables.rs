@@ -1597,9 +1597,11 @@ static TABLES: &[(&str, Table)] = &[
             (
                 Brighter,
                 &[
-                    add("closed_hat_tune", 2.0, -12.0, 12.0),
-                    add("open_hat_tune", 2.0, -12.0, 12.0),
+                    add("closed_hat_tune", 3.0, -12.0, 12.0),
+                    add("open_hat_tune", 3.0, -12.0, 12.0),
                     add("ride_tune", 1.0, -12.0, 12.0),
+                    add("snare_tune", 1.0, -12.0, 12.0),
+                    add("closed_hat_level", 1.0, -48.0, 3.0),
                     mul("rate", 1.3, 8000.0, 32_000.0),
                 ],
             ),
@@ -1783,6 +1785,28 @@ static TABLES: &[(&str, Table)] = &[
                     add("mix", -0.05, 0.05, 1.0),
                 ],
             ),
+        ],
+    ),
+    (
+        "fx.console",
+        &[
+            (
+                Warmer,
+                &[add("iron", 0.15, 0.0, 1.0), add("even", 0.1, 0.0, 0.8)],
+            ),
+            (
+                Dirtier,
+                &[add("drive", 6.0, 0.0, 24.0), add("even", 0.15, 0.0, 1.0)],
+            ),
+            (
+                Punchier,
+                &[add("drive", 2.0, 0.0, 15.0), add("iron", -0.1, 0.2, 1.0)],
+            ),
+            (
+                Softer,
+                &[add("drive", -4.0, 0.0, 24.0), add("even", -0.1, 0.0, 1.0)],
+            ),
+            (Wider, &[add("crosstalk", -0.15, 0.0, 1.0)]),
         ],
     ),
     (
@@ -2066,7 +2090,10 @@ fn fm_moves(
     };
     // Levels: the DX's are 0..99 steps, the FM4's 0..1.
     let level = |d: f32| -> Box<dyn Fn(&'static str) -> Move> {
-        if dx {
+        if dx && d > 0.0 {
+            // DX levels are logarithmic: a silent modulator comes in from 50.
+            Box::new(move |id| steps(id, d * 6.0, 50.0, 99.0))
+        } else if dx {
             Box::new(move |id| steps(id, d * 6.0, 0.0, 99.0))
         } else {
             Box::new(move |id| add(id, d * 0.08, 0.0, 1.0))

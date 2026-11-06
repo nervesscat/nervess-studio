@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (147)
+## Tools (150)
 
 ### Project, commands, undo
 
@@ -178,6 +178,9 @@ Sent with `initialize`; what an agent reads first:
 | [`group_tracks`](group_tracks.md) | Put tracks into a new group (folder) track in one undoable step: the group's bus (effects, fader, pan, mute, solo) then mixes them before the master, e.g. |
 | [`set_track_group`](set_track_group.md) | Move `tracks` (ids or names) into the group track `group` (id or name), or out of any group with `group: null` (they then go straight to the master). |
 | [`ungroup`](ungroup.md) | Dissolve a group track in one undoable step: its tracks move to the group's own parent (or the master) and the group track is removed with its effects, unless `keep: true` keeps the empty group. |
+| [`get_audio_clip`](get_audio_clip.md) | An audio clip's playback settings: source, offset_seconds (where in the file it starts), gain_db, fade_in/fade_out (beats) with their curves, reversed, normalize (+ peak dB), remove_dc and the gain envelope as {at_seconds (into the clip), db}. |
+| [`edit_audio_clip`](edit_audio_clip.md) | Change how an audio clip plays its sample, in one undoable step; anything left out stays. |
+| [`set_clip_gain_envelope`](set_clip_gain_envelope.md) | Draw an audio clip's gain envelope (replaces the old one; `points: []` clears it), one undoable step. |
 | [`set_sections`](set_sections.md) | Lay out the song's sections in one undoable step: `sections` is a list of {name, bar (1-based) or at (beats or "bar.beat"), color?}; each starts a section that runs to the next (markers in the project). |
 | [`list_sections`](list_sections.md) | The song's sections in order: name, marker id, start ("bar.beat" and beats), length in bars and seconds (to the next marker, the last one to the end of the song). |
 | [`split_clip`](split_clip.md) | Cut a clip (id or name) in two at song position `at` (beats or "bar.beat"). |

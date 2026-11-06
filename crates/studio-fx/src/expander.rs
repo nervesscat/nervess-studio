@@ -257,16 +257,22 @@ impl Expander {
     }
 
     /// Moves the smoothed gain of channel `ch` towards `target`: the attack while the change
-    /// shrinks (the key got louder), the release while it grows.
+    /// shrinks (the key got louder), the release while it grows. In upward mode the lift never
+    /// takes the key's level over the threshold, however slow the attack: a hit after a quiet
+    /// passage is not blown up by the lift that built during it.
     #[inline]
-    fn smooth(&mut self, ch: usize, target: f32) -> f32 {
+    fn smooth(&mut self, ch: usize, level_db: f32) -> f32 {
+        let target = self.curve(level_db);
         let cur = self.gain_db[ch];
         let a = if target.abs() < cur.abs() {
             self.att
         } else {
             self.rel
         };
-        let g = target + (cur - target) * a;
+        let mut g = target + (cur - target) * a;
+        if self.upward {
+            g = g.min((self.threshold - level_db).max(0.0));
+        }
         self.gain_db[ch] = g;
         db_to_lin(g)
     }
@@ -290,13 +296,13 @@ impl Expander {
             }
             let (gl, gr) = if self.link {
                 let level = self.detector[0].process(kl.abs().max(kr.abs()));
-                let g = self.smooth(0, self.curve(lin_to_db(level)));
+                let g = self.smooth(0, lin_to_db(level));
                 (g, g)
             } else {
                 let ll = self.detector[0].process(kl.abs());
                 let lr = self.detector[1].process(kr.abs());
-                let gl = self.smooth(0, self.curve(lin_to_db(ll)));
-                (gl, self.smooth(1, self.curve(lin_to_db(lr))))
+                let gl = self.smooth(0, lin_to_db(ll));
+                (gl, self.smooth(1, lin_to_db(lr)))
             };
             // The audio runs `lookahead` samples behind the key.
             self.delay[self.pos] = [*l, *r];
@@ -425,6 +431,19 @@ mod tests {
         e.set_param("range", 3.0);
         let d = change_db(&mut e, db_to_lin(-70.0));
         assert!((d - 3.0).abs() < 0.5, "{d}");
+    }
+
+    #[test]
+    fn upward_lift_does_not_blow_up_a_hit_after_silence() {
+        let mut e = Expander::new(SR);
+        e.set_param("mode", 1.0);
+        e.set_param("range", 60.0);
+        e.set_param("attack", 100.0);
+        let (mut l, mut r) = (vec![0.0; 4800], vec![0.0; 4800]);
+        e.process(&mut l, &mut r);
+        let (mut l, mut r) = (sine(0.5, 4800), sine(0.5, 4800));
+        e.process(&mut l, &mut r);
+        assert!(peak(&l) <= 0.5 + 1e-3, "{}", peak(&l));
     }
 
     #[test]

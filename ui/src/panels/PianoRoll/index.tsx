@@ -124,6 +124,26 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     for (const n of overlay.values()) if (n.id < 0) out.push(n);
     return out;
   }, [notes, overlay]);
+  /**
+   * `shown` for drawing, split into the notes the overlay leaves alone and the overlay's own (see
+   * `Scene.layers`). The first part is reused while the overlay keeps the same ids, i.e. a drag.
+   */
+  const still = useRef<{ notes: readonly Note[]; ids: Set<Id>; present: Set<Id>; notesLeft: Note[] } | null>(null);
+  const layers = useMemo(() => {
+    if (!overlay) return null;
+    const prev = still.current;
+    if (!prev || prev.notes !== notes || prev.ids.size !== overlay.size || [...overlay.keys()].some((id) => !prev.ids.has(id))) {
+      const ids = new Set(overlay.keys());
+      still.current = {
+        notes,
+        ids,
+        present: new Set(notes.filter((n) => ids.has(n.id)).map((n) => n.id)),
+        notesLeft: notes.filter((n) => !ids.has(n.id)),
+      };
+    }
+    const { present, notesLeft } = still.current!;
+    return { still: notesLeft, moving: [...overlay.values()].filter((n) => n.id < 0 || present.has(n.id)) };
+  }, [notes, overlay]);
   const clipLength = lengthPreview ?? clip.length;
   const ghosts = useMemo(() => (prefs.ghosts ? ghostNotes(project, clip) : []), [prefs.ghosts, project, clip]);
 
@@ -211,6 +231,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         pressedKey,
         hoverPitch,
         playhead: beat >= 0 && beat <= clipLength ? beat : null,
+        layers,
       },
       palette.current,
     );

@@ -313,3 +313,11 @@ async fn sample_peaks() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn a_render_is_logged() {
+    let (app, dir) = studio("render-event");
+    let (s, _) = call(&app, "POST", "/api/render", Some(json!({ "seconds": 0.2 }))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(logged_events(&dir), ["render"]);
+}

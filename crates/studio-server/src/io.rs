@@ -139,7 +139,7 @@ pub fn handle(st: &AppState, e: LiveEvent) -> bool {
             }
             false
         }
-        LiveEvent::Learned { command } => {
+        LiveEvent::Learned { command } | LiveEvent::Step { command } => {
             let ok = st
                 .studio
                 .lock()

@@ -69,6 +69,15 @@ pub fn all() -> Vec<Prompt> {
             render: sound_design,
         },
         Prompt {
+            name: "tweak_sound",
+            description: "Change how a track sounds in words (\"warmer and a bit wider\", \"drier\", \"punchier kick\"): audition the change with apply_adjective, apply it in one undo step, check it by measurement and go further with another device where the mapping runs out.",
+            arguments: &[
+                PromptArg { name: "track", description: "The track (name or id), or \"master\"", required: true },
+                PromptArg { name: "change", description: "The change in words, e.g. \"warmer and a bit wider\", \"much more space\", \"cleaner\"", required: true },
+            ],
+            render: tweak_sound,
+        },
+        Prompt {
             name: "answer_inbox",
             description: "Work through the requests the human left in the agent inbox: do each one in undoable steps, check it, and reply with inbox_done.",
             arguments: &[
@@ -217,10 +226,24 @@ fn sound_design(args: &Value) -> Result<String, String> {
         "Design this sound in nervess-studio: {sound}. Work on {target}.
 
 1. Choose the source: find_devices and list_presets with words from the description; taste_for_device on the candidates, since the human's usual parameter ranges are a better start than the defaults. Pick the instrument whose architecture fits (FM for bells and metallic tones, analog subtractive for warm pads and basses, sampler or drum machine for acoustic hits) and the closest preset.
-2. Read the device with get_device: every parameter with its range and unit. Shape the sound with set_params in a few grouped moves (oscillators, filter and envelope, modulation), not one parameter at a time.
+2. Read the device with get_device: every parameter with its range and unit. Shape the sound with set_params in a few grouped moves (oscillators, filter and envelope, modulation), not one parameter at a time; for words in the description (\"warm\", \"bright\", \"wide\", \"punchy\"), apply_adjective moves the device along its own musical mapping and can listen before and after.
 3. Add effects only where the description asks for them (add_effect: chorus or unison for width, saturation for grit, reverb or delay for space), and keep the dry sound strong.
 4. Check without ears: render_track on this track alone; spectrum for where its energy sits (a bass should be strong below 150 Hz, a bell bright above 2 kHz, a pad wide and soft in attack); snapshot_render before a change and compare_renders after it to see what each move did. Adjust until the numbers match the description.
 5. Report the device, preset, the parameters you changed (from and to), the effects, and what the measurements say about the sound. If the human gives feedback, record it with log_feedback."
+    ))
+}
+
+fn tweak_sound(args: &Value) -> Result<String, String> {
+    let track = arg(args, "track").ok_or("tweak_sound needs a `track`")?;
+    let change = arg(args, "change").ok_or("tweak_sound needs a `change`")?;
+    Ok(format!(
+        "Make the track {track:?} sound {change} in nervess-studio.
+
+1. Look: list_adjectives with each device of the track (describe_project or get_mix lists them) shows what each word would move, its steps_left and position. macro_taste shows the words and amounts the human usually keeps; prefer those.
+2. Audition: apply_adjective {{\"track\": {track:?}, \"adjective\": {change:?}, \"dry_run\": true, \"listen\": true}}. `heard` gives the measured change in level, brightness, width, tail and bands. If a word moved nothing or went the wrong way, rephrase it (\"a bit\", \"much\", a synonym) or target one device with `device`.
+3. Apply: the same call without dry_run, as one undo step. If a device reports at_limit, or the hint says nothing answers, add the effect it names (add_effect) and apply the word again.
+4. Check: listen again (dry_run with amount 0.25, or render_track) and keep the level within about 1 dB of where it was unless the change asked for louder; set_params or mix to compensate.
+5. Report each device and parameter that moved (from and to), the measured change, and that one undo takes it back. If the human says how it turned out, record it with log_feedback."
     ))
 }
 
@@ -273,6 +296,10 @@ mod tests {
             ),
             ("sound_design", json!({ "sound": "glassy FM bell" })),
             ("sound_design", json!({ "sound": "reese", "track": "Bass" })),
+            (
+                "tweak_sound",
+                json!({ "track": "Pad", "change": "warmer and a bit wider" }),
+            ),
         ] {
             let got = s.rpc("prompts/get", json!({ "name": name, "arguments": args }));
             let text = got["result"]["messages"][0]["content"]["text"]
@@ -289,6 +316,10 @@ mod tests {
                 "taste_for_device",
                 "log_feedback",
                 "get_notes",
+                "apply_adjective",
+                "list_adjectives",
+                "macro_taste",
+                "add_effect",
             ] {
                 if text.contains(tool) {
                     assert!(
@@ -303,7 +334,7 @@ mod tests {
             json!({ "name": "remix_this", "arguments": { "style": "dnb" } }),
         );
         assert!(dnb.to_string().contains("BPM (usual for"), "{dnb}");
-        for name in ["remix_this", "sound_design"] {
+        for name in ["remix_this", "sound_design", "tweak_sound"] {
             let err = s.rpc("prompts/get", json!({ "name": name, "arguments": {} }));
             assert!(
                 err.get("error").is_some(),

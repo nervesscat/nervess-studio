@@ -25,7 +25,10 @@ records your edits under the name you gave in `clientInfo.name` (without it you 
 `mcp`). The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
 
 For Claude Code there is a ready plugin in [`agent/claude/`](../../agent/claude/) (an `.mcp.json` and a
-skill that teaches the workflow): `claude --plugin-dir agent/claude`.
+skill that teaches the workflow, with `/compose`, `/mix-review`, `/remix`, `/sound` and `/inbox`):
+`claude --plugin-dir agent/claude`. For your own agent, [`agent/examples/`](../../agent/examples/)
+has small MCP clients in Python and TypeScript, a song built end to end with render-and-fix, and
+an inbox answerer; `studio-e2e` runs them against a real server.
 
 A typical client entry (the exact shape depends on your MCP client):
 

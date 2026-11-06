@@ -22,6 +22,10 @@ pub struct Project {
     /// Arrangement markers, sorted by beat. Each one starts a section that runs to the next.
     #[serde(default)]
     pub markers: Vec<Marker>,
+    /// Tempo changes after the start, sorted by beat, all after beat 0. `tempo_bpm` is the
+    /// tempo at the start; each change holds until the next.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tempo_changes: Vec<TempoChange>,
     pub next_id: Id,
 }
 
@@ -36,6 +40,7 @@ impl Default for Project {
             master: Bus::default(),
             loop_region: None,
             markers: Vec::new(),
+            tempo_changes: Vec::new(),
             next_id: 1,
         }
     }
@@ -110,9 +115,56 @@ impl Project {
         ))
     }
 
-    pub fn beats_to_seconds(&self, beats: Beats) -> f64 {
-        beats * 60.0 / self.tempo_bpm
+    /// The tempo at `beat`, following the tempo changes.
+    pub fn tempo_at(&self, beat: Beats) -> f64 {
+        let i = self.tempo_changes.partition_point(|c| c.beat <= beat);
+        match i {
+            0 => self.tempo_bpm,
+            i => self.tempo_changes[i - 1].bpm,
+        }
     }
+
+    /// The first tempo change strictly after `beat`.
+    pub fn next_tempo_change(&self, beat: Beats) -> Option<Beats> {
+        let i = self.tempo_changes.partition_point(|c| c.beat <= beat);
+        self.tempo_changes.get(i).map(|c| c.beat)
+    }
+
+    /// Seconds from the start of the arrangement to `beats`, following the tempo changes.
+    /// Negative beats run at the starting tempo.
+    pub fn beats_to_seconds(&self, beats: Beats) -> f64 {
+        let mut seconds = 0.0;
+        let (mut at, mut bpm) = (0.0, self.tempo_bpm);
+        for c in &self.tempo_changes {
+            if c.beat >= beats {
+                break;
+            }
+            seconds += (c.beat - at) * 60.0 / bpm;
+            (at, bpm) = (c.beat, c.bpm);
+        }
+        seconds + (beats - at) * 60.0 / bpm
+    }
+
+    /// The beat reached `seconds` after the start: the inverse of [`Project::beats_to_seconds`].
+    pub fn seconds_to_beats(&self, seconds: f64) -> Beats {
+        let (mut at, mut bpm, mut elapsed) = (0.0, self.tempo_bpm, 0.0);
+        for c in &self.tempo_changes {
+            let span = (c.beat - at) * 60.0 / bpm;
+            if elapsed + span > seconds {
+                break;
+            }
+            elapsed += span;
+            (at, bpm) = (c.beat, c.bpm);
+        }
+        at + (seconds - elapsed) * bpm / 60.0
+    }
+}
+
+/// From `beat` on, the tempo is `bpm` (until the next change).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TempoChange {
+    pub beat: Beats,
+    pub bpm: f64,
 }
 
 /// A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section.
@@ -133,6 +185,9 @@ pub enum TrackKind {
     Instrument,
     /// Plays audio clips.
     Audio,
+    /// A return bus: no clips or instrument; it plays what other tracks send it, through its own
+    /// effect chain and fader, into the master.
+    Return,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -147,6 +202,19 @@ pub struct Track {
     pub mute: bool,
     pub solo: bool,
     pub armed: bool,
+    /// Sends to return tracks, at most one per return. Return tracks do not send.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sends: Vec<Send>,
+}
+
+/// A send from a track to a return track.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Send {
+    /// The return track it feeds.
+    pub target: Id,
+    pub level_db: f32,
+    /// Taps the signal after the effects but before the track's fader and pan; otherwise after.
+    pub pre_fader: bool,
 }
 
 /// A mixer channel strip: gain, pan and an effect chain.
@@ -209,6 +277,12 @@ pub enum ClipContent {
         /// Where in the sample playback starts, in seconds.
         offset_seconds: f64,
         gain_db: f32,
+        /// Linear fade-in from the clip's start, in beats (0 = none).
+        #[serde(default)]
+        fade_in_beats: Beats,
+        /// Linear fade-out to the clip's end, in beats (0 = none).
+        #[serde(default)]
+        fade_out_beats: Beats,
     },
 }
 

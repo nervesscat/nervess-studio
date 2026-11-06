@@ -2,14 +2,18 @@
 //! live messages (`{type:"transport"}`, `{type:"meters"}`) as they come.
 
 use crate::state::AppState;
-use crate::transport::{transport_msg, Timing};
+use crate::transport::transport_msg;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use serde_json::json;
-use tokio::sync::broadcast::error::RecvError;
+use std::time::Duration;
+use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+
+/// How long a socket waits for more changes before sending the project.
+const COALESCE: Duration = Duration::from_millis(8);
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/ws", get(ws))
@@ -33,8 +37,7 @@ async fn session(st: AppState, mut socket: WebSocket) {
     if !send(&mut socket, project_msg(&st)).await {
         return;
     }
-    let timing = Timing::of(st.studio.lock().unwrap().session.project());
-    let status = st.transport.lock().unwrap().status(timing);
+    let status = st.audio.lock().unwrap().status();
     if !send(&mut socket, transport_msg(status).to_string()).await {
         return;
     }
@@ -42,7 +45,13 @@ async fn session(st: AppState, mut socket: WebSocket) {
         let out = tokio::select! {
             r = changes.recv() => match r {
                 // Lagged: the latest project is all that matters.
-                Ok(_) | Err(RecvError::Lagged(_)) => project_msg(&st),
+                Ok(_) | Err(RecvError::Lagged(_)) => {
+                    // A burst of edits (a drag, a knob sweep, an agent's batch of calls) sends
+                    // the project once, as it stands after the burst.
+                    tokio::time::sleep(COALESCE).await;
+                    while !matches!(changes.try_recv(), Err(TryRecvError::Empty | TryRecvError::Closed)) {}
+                    project_msg(&st)
+                }
                 Err(RecvError::Closed) => return,
             },
             r = live.recv() => match r {

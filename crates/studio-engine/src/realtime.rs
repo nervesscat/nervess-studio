@@ -14,7 +14,7 @@
 //! (feature `realtime`) is one such callback. Tests drive the processor directly.
 
 use crate::meters::Meters;
-use crate::renderer::{Garbage, Prepared, Renderer, Syncer, BLOCK};
+use crate::renderer::{tempo_span, Garbage, Prepared, Renderer, Syncer, BLOCK};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -193,6 +193,20 @@ impl Controller {
         self.sample_rate
     }
 
+    /// The folder audio clips' relative sample paths resolve against (the project's folder).
+    /// Takes effect on the next [`Controller::set_project`].
+    pub fn set_sample_dir(&mut self, dir: Option<std::path::PathBuf>) {
+        self.syncer.samples().set_base_dir(dir);
+    }
+
+    /// The sample cache: why a clip's sample failed to load, or [`SampleCache::forget`] to
+    /// reload a file that changed on disk.
+    ///
+    /// [`SampleCache::forget`]: crate::SampleCache::forget
+    pub fn samples(&mut self) -> &mut crate::SampleCache {
+        self.syncer.samples()
+    }
+
     /// Brings the audio thread in step with `project` (devices created here, not there). Call
     /// after every change; only what changed is sent.
     pub fn set_project(&mut self, project: &Project) {
@@ -310,8 +324,12 @@ impl Processor {
         let sr = self.renderer.sample_rate() as f64;
         let mut done = 0;
         while done < frames {
-            let mut n = (frames - done).min(BLOCK);
-            let bpf = self.renderer.project().tempo_bpm / 60.0 / sr;
+            let (mut n, bpf) = tempo_span(
+                self.renderer.project(),
+                self.position,
+                (frames - done).min(BLOCK),
+                sr,
+            );
             let counting_in = self.playing && self.pre_roll > 0.0;
             let lp = self
                 .renderer
@@ -362,7 +380,7 @@ impl Processor {
                     counting_in,
                     position_beats: block_start,
                     beats_per_frame: bpf,
-                    tempo_bpm: self.renderer.project().tempo_bpm,
+                    tempo_bpm: self.renderer.project().tempo_at(block_start.max(0.0)),
                     beats_per_bar: num.max(1) as f64 * 4.0 / den.max(1) as f64,
                 };
                 hook.process(&info, l, r, cl, cr);

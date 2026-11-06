@@ -9,7 +9,9 @@
 //!   [`Garbage`], to be dropped on the control side.
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
-use std::collections::{BTreeMap, HashMap};
+use crate::pdc::{DelayLine, MAX_COMPENSATION};
+use crate::samples::{AudioClipPlan, SampleCache};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use studio_core::{ClipContent, Device, Id, Project, TrackKind};
 use studio_device::{db_to_gain, DeviceInfo, Effect, Instrument};
@@ -63,11 +65,28 @@ struct TrackState {
     sounding: Vec<(u8, f64)>,
     /// Level of the last block, after fader and pan.
     level: Level,
+    /// The track's audio clips with their samples.
+    audio: Vec<AudioClipPlan>,
     /// This track's MIDI clips in the snapshot, by start. Built off the audio thread, so each
     /// block finds the clips and notes it plays by binary search instead of scanning them all.
     clips: Vec<ClipIndex>,
     /// The longest of those clips, which bounds how far back a still-playing clip can start.
     max_clip_len: f64,
+    /// Delays the track's output to line it up with the slowest effect chain. Allocated by the
+    /// syncer when the track first appears; kept across snapshots.
+    compensation: DelayLine,
+    /// For a return track: its input buffer in [`Renderer::returns`].
+    return_slot: Option<usize>,
+    /// This track's sends, resolved to return buffers.
+    sends: Vec<SendRoute>,
+}
+
+/// A send resolved off the audio thread: which return buffer it feeds, at what linear gain.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SendRoute {
+    slot: usize,
+    gain: f32,
+    pre_fader: bool,
 }
 
 /// One MIDI clip of a track: where it is in `Project::clips` and its notes ordered by start.
@@ -109,6 +128,10 @@ impl TrackState {
             level: Level::default(),
             clips: Vec::new(),
             max_clip_len: 0.0,
+            compensation: DelayLine::default(),
+            return_slot: None,
+            sends: Vec::new(),
+            audio: Vec::new(),
         }
     }
 
@@ -139,6 +162,29 @@ impl TrackState {
         for t in &mut tracks {
             t.clips.sort_by(|a, b| a.start.total_cmp(&b.start));
         }
+        let mut return_slots = HashMap::new();
+        for (t, state) in project.tracks.iter().zip(&mut tracks) {
+            if t.kind == TrackKind::Return {
+                state.return_slot = Some(return_slots.len());
+                return_slots.insert(t.id, return_slots.len());
+            }
+        }
+        for (t, state) in project.tracks.iter().zip(&mut tracks) {
+            if t.kind == TrackKind::Return {
+                continue;
+            }
+            state.sends = t
+                .sends
+                .iter()
+                .filter_map(|s| {
+                    Some(SendRoute {
+                        slot: *return_slots.get(&s.target)?,
+                        gain: db_to_gain(s.level_db),
+                        pre_fader: s.pre_fader,
+                    })
+                })
+                .collect();
+        }
         tracks
     }
 }
@@ -155,6 +201,8 @@ pub struct Prepared {
     /// Set when the tempo changed: given to every kept effect.
     tempo: Option<f32>,
     tracks: Vec<TrackState>,
+    /// One stereo input buffer per return track, [`BLOCK`] long.
+    returns: Vec<[Vec<f32>; 2]>,
 }
 
 impl Prepared {
@@ -173,6 +221,7 @@ pub struct Garbage {
     keep_effects: Vec<Id>,
     params: Vec<ParamChange>,
     tracks: Vec<TrackState>,
+    returns: Vec<[Vec<f32>; 2]>,
 }
 
 /// The control side of the sync: remembers what the renderer holds, so each update only creates
@@ -182,6 +231,9 @@ pub struct Syncer {
     instruments: HashMap<Id, Mirror>,
     effects: HashMap<Id, Mirror>,
     tempo: f64,
+    /// Tracks the renderer already holds a delay line for.
+    tracks: HashSet<Id>,
+    samples: SampleCache,
 }
 
 impl Syncer {
@@ -191,7 +243,18 @@ impl Syncer {
             instruments: HashMap::new(),
             effects: HashMap::new(),
             tempo: 0.0,
+            tracks: HashSet::new(),
+            samples: SampleCache::new(),
         }
+    }
+
+    pub fn sample_rate(&self) -> f32 {
+        self.sample_rate
+    }
+
+    /// The samples audio clips play; set its base dir to the project's folder.
+    pub fn samples(&mut self) -> &mut SampleCache {
+        &mut self.samples
     }
 
     /// Builds the update that brings a renderer (one that applied every earlier update from this
@@ -218,7 +281,34 @@ impl Syncer {
             params: Vec::new(),
             tempo: tempo_changed.then_some(bpm),
             tracks: TrackState::for_project(project),
+            returns: project
+                .tracks
+                .iter()
+                .filter(|t| t.kind == TrackKind::Return)
+                .map(|_| std::array::from_fn(|_| vec![0.0; BLOCK]))
+                .collect(),
         };
+        // New tracks get their delay line here; the renderer moves existing ones over.
+        for t in &mut p.tracks {
+            if !self.tracks.contains(&t.id) {
+                t.compensation = DelayLine::new();
+            }
+        }
+        self.tracks = project.tracks.iter().map(|t| t.id).collect();
+        for (t, state) in project.tracks.iter().zip(&mut p.tracks) {
+            state.audio = project
+                .clips
+                .iter()
+                .filter(|c| c.track == t.id)
+                .filter_map(|c| AudioClipPlan::new(c, project, &mut self.samples))
+                .collect();
+        }
+        // Samples no clip uses any more are dropped here (the renderer holds its own `Arc`s).
+        self.samples
+            .retain_sources(project.clips.iter().filter_map(|c| match &c.content {
+                ClipContent::Audio { source, .. } => Some(source.as_str()),
+                ClipContent::Midi { .. } => None,
+            }));
         let sr = self.sample_rate;
 
         let mut mirror = HashMap::with_capacity(inst_devices.len());
@@ -358,7 +448,24 @@ pub struct Renderer {
     tracks: Vec<TrackState>,
     events: Vec<Event>,
     scratch: [Vec<f32>; 2],
+    /// Input of each return track: the sum of the sends to it, rebuilt every block.
+    returns: Vec<[Vec<f32>; 2]>,
     master_level: Level,
+    /// Latency of the slowest track chain in the last block, in frames.
+    latency: usize,
+    /// The tempo the effects were last told (NaN: tell them on the next block).
+    effect_tempo: f64,
+}
+
+/// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
+/// of that span: a block never crosses a tempo change, so tempo changes land sample-exactly.
+pub fn tempo_span(project: &Project, position: f64, max: usize, sample_rate: f64) -> (usize, f64) {
+    let bpf = project.tempo_at(position) / 60.0 / sample_rate;
+    let n = match project.next_tempo_change(position) {
+        Some(next) => (((next - position) / bpf).ceil().max(1.0) as usize).min(max),
+        None => max,
+    };
+    (n, bpf)
 }
 
 impl Renderer {
@@ -371,12 +478,22 @@ impl Renderer {
             tracks: Vec::new(),
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
+            returns: Vec::new(),
             master_level: Level::default(),
+            latency: 0,
+            effect_tempo: f64::NAN,
         }
     }
 
     pub fn sample_rate(&self) -> f32 {
         self.sample_rate
+    }
+
+    /// The latency of the slowest track chain in the last block, in frames: every other track is
+    /// held back to line up with it, so what is heard trails the transport by this much (plus
+    /// the master chain's own latency).
+    pub fn latency(&self) -> usize {
+        self.latency
     }
 
     /// The project snapshot being rendered.
@@ -387,6 +504,8 @@ impl Renderer {
     /// Takes an update from [`Syncer::prepare`]. Does not allocate or free: everything let go of
     /// is returned.
     pub fn apply(&mut self, mut p: Prepared) -> Garbage {
+        // New effects and a changed tempo map: re-tell the tempo on the next block.
+        self.effect_tempo = f64::NAN;
         for id in &p.keep_instruments {
             if let Some(d) = self.instruments.remove(id) {
                 p.instruments.insert(*id, d);
@@ -411,6 +530,9 @@ impl Renderer {
         for new in &mut p.tracks {
             if let Some(old) = self.tracks.iter_mut().find(|o| o.id == new.id) {
                 std::mem::swap(&mut new.sounding, &mut old.sounding);
+                if new.compensation.is_unallocated() {
+                    std::mem::swap(&mut new.compensation, &mut old.compensation);
+                }
                 new.level = old.level;
             }
         }
@@ -422,6 +544,7 @@ impl Renderer {
             keep_effects: p.keep_effects,
             params: p.params,
             tracks: std::mem::replace(&mut self.tracks, p.tracks),
+            returns: std::mem::replace(&mut self.returns, p.returns),
         }
     }
 
@@ -435,6 +558,7 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.compensation.clear();
         }
     }
 
@@ -477,7 +601,8 @@ impl Renderer {
     }
 
     /// Renders `left.len()` frames (at most [`BLOCK`]) starting at `start_beats`, adding the mix
-    /// into `left`/`right`. Does not allocate.
+    /// into `left`/`right`, at the tempo at `start_beats`. Does not allocate. Size blocks with
+    /// [`tempo_span`] so none crosses a tempo change.
     pub fn render_block(&mut self, start_beats: f64, left: &mut [f32], right: &mut [f32]) {
         self.render(Some(start_beats), left, right);
     }
@@ -495,11 +620,58 @@ impl Renderer {
         // Decaying filters and tails would otherwise hit slow subnormal arithmetic.
         let _ftz = studio_dsp::FlushDenormals::new();
         let project = Arc::clone(&self.project);
-        let beats_per_frame = project.tempo_bpm / 60.0 / self.sample_rate as f64;
-        let any_solo = project.tracks.iter().any(|t| t.solo);
+        let tempo = start.map_or(project.tempo_bpm, |b| project.tempo_at(b));
+        if tempo != self.effect_tempo {
+            // Tempo-synced effects (delays, LFOs) follow tempo changes as they play.
+            for e in self.effects.values_mut() {
+                e.set_tempo(tempo as f32);
+            }
+            self.effect_tempo = tempo;
+        }
+        let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
+        // Delay compensation: every track lines up with the slowest effect chain.
+        let chain_latency = |track: &studio_core::Track, effects: &HashMap<Id, Box<dyn Effect>>| {
+            track
+                .bus
+                .effects
+                .iter()
+                .filter(|d| !d.bypass)
+                .filter_map(|d| effects.get(&d.id))
+                .map(|e| e.latency())
+                .sum::<usize>()
+        };
+        // Returns are not lined up: their input already is, and they add their own latency.
+        let max_latency = project
+            .tracks
+            .iter()
+            .filter(|t| t.kind != TrackKind::Return)
+            .map(|t| chain_latency(t, &self.effects))
+            .max()
+            .unwrap_or(0)
+            .min(MAX_COMPENSATION - 1);
+        self.latency = max_latency;
+        // Soloing a source silences the other sources but keeps the returns (they are
+        // solo-safe); soloing a return keeps every source sending to it, so its wet signal is
+        // heard alone.
+        let solo_source = project
+            .tracks
+            .iter()
+            .any(|t| t.solo && t.kind != TrackKind::Return);
+        let solo_return = project
+            .tracks
+            .iter()
+            .any(|t| t.solo && t.kind == TrackKind::Return);
+        for [rl, rr] in &mut self.returns {
+            rl[..frames].fill(0.0);
+            rr[..frames].fill(0.0);
+        }
 
         for (track, state) in project.tracks.iter().zip(self.tracks.iter_mut()) {
-            let audible = !track.mute && (!any_solo || track.solo);
+            if track.kind == TrackKind::Return {
+                continue;
+            }
+            let audible = !track.mute && (!(solo_source || solo_return) || track.solo);
+            let sending = !track.mute && (!solo_source || track.solo) && !state.sends.is_empty();
             let [tl, tr] = &mut self.scratch;
             tl[..frames].fill(0.0);
             tr[..frames].fill(0.0);
@@ -531,7 +703,17 @@ impl Renderer {
                     inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
                 }
             }
-            // Audio clips: rendered by the sample player (not yet implemented).
+            if let Some(start) = start {
+                let seconds = project.beats_to_seconds(start);
+                for clip in &state.audio {
+                    clip.render(
+                        seconds,
+                        self.sample_rate as f64,
+                        &mut tl[..frames],
+                        &mut tr[..frames],
+                    );
+                }
+            }
 
             for d in &track.bus.effects {
                 if d.bypass {
@@ -541,15 +723,56 @@ impl Renderer {
                     fx.process(&mut tl[..frames], &mut tr[..frames]);
                 }
             }
-            if audible {
+            let delay = max_latency.saturating_sub(chain_latency(track, &self.effects));
+            state
+                .compensation
+                .process(delay, &mut tl[..frames], &mut tr[..frames]);
+            if sending {
+                add_sends(&state.sends, true, &mut self.returns, tl, tr, frames);
+            }
+            if audible || sending {
                 let (gl, gr) = pan_gains(track.bus.pan, db_to_gain(track.bus.volume_db));
                 for i in 0..frames {
                     tl[i] *= gl;
                     tr[i] *= gr;
+                }
+            }
+            if sending {
+                add_sends(&state.sends, false, &mut self.returns, tl, tr, frames);
+            }
+            if audible {
+                for i in 0..frames {
                     left[i] += tl[i];
                     right[i] += tr[i];
                 }
                 state.level = Level::measure(&tl[..frames], &tr[..frames]);
+            } else {
+                state.level = Level::default();
+            }
+        }
+
+        // Return tracks: their effect chain on the summed sends, then fader and pan.
+        for (track, state) in project.tracks.iter().zip(self.tracks.iter_mut()) {
+            let Some([rl, rr]) = state.return_slot.and_then(|i| self.returns.get_mut(i)) else {
+                continue;
+            };
+            for d in &track.bus.effects {
+                if d.bypass {
+                    continue;
+                }
+                if let Some(fx) = self.effects.get_mut(&d.id) {
+                    fx.process(&mut rl[..frames], &mut rr[..frames]);
+                }
+            }
+            if !track.mute && (!solo_return || track.solo) {
+                let (gl, gr) = pan_gains(track.bus.pan, db_to_gain(track.bus.volume_db));
+                for i in 0..frames {
+                    rl[i] *= gl;
+                    rr[i] *= gr;
+                    left[i] += rl[i];
+                    right[i] += rr[i];
+                }
+                state.level = Level::measure(&rl[..frames], &rr[..frames]);
             } else {
                 state.level = Level::default();
             }
@@ -643,6 +866,26 @@ fn schedule_notes(
         }
     });
     events.sort_unstable_by_key(|e| (e.at, e.on));
+}
+
+/// Adds a track's pre- or post-fader sends into the return buffers.
+fn add_sends(
+    sends: &[SendRoute],
+    pre_fader: bool,
+    returns: &mut [[Vec<f32>; 2]],
+    tl: &[f32],
+    tr: &[f32],
+    frames: usize,
+) {
+    for s in sends.iter().filter(|s| s.pre_fader == pre_fader) {
+        let Some([rl, rr]) = returns.get_mut(s.slot) else {
+            continue;
+        };
+        for i in 0..frames {
+            rl[i] += tl[i] * s.gain;
+            rr[i] += tr[i] * s.gain;
+        }
+    }
 }
 
 /// Constant-power pan.
@@ -940,5 +1183,117 @@ mod tests {
         assert_eq!(g.instruments.len(), 1);
         assert!(r.instruments.is_empty());
         assert_eq!(block(&mut r, 0.0), 0.0);
+    }
+
+    /// [`held_note`] plus a return track (no effects) the note's track sends to.
+    fn with_return(level_db: f32, pre_fader: bool) -> (Session, Id, Id) {
+        let (mut s, t, _) = held_note();
+        let ret = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Return".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetSend {
+                track: t,
+                target: ret,
+                level_db,
+                pre_fader,
+            },
+        );
+        (s, t, ret)
+    }
+
+    /// Renders a few blocks of the note; returns the peaks of `track`, `ret` and the master.
+    fn peaks(s: &Session, track: Id, ret: Id) -> (f32, f32, f32) {
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        for i in 0..20 {
+            block(&mut r, i as f64 * BLOCK as f64 * bpf);
+        }
+        let level = |id| {
+            r.track_levels()
+                .find(|(t, _)| *t == id)
+                .map_or(0.0, |(_, l)| l.peak[0])
+        };
+        (level(track), level(ret), r.master_level().peak[0])
+    }
+
+    #[test]
+    fn a_send_at_unity_to_an_empty_return_doubles_the_track_on_master() {
+        let (s, t, ret) = with_return(0.0, false);
+        let (track, ret, master) = peaks(&s, t, ret);
+        assert!(track > 0.01);
+        assert!((ret - track).abs() < 1e-6, "{track} vs {ret}");
+        assert!((master - 2.0 * track).abs() < 1e-5, "{track} -> {master}");
+    }
+
+    #[test]
+    fn pre_fader_sends_ignore_the_source_fader() {
+        for pre_fader in [true, false] {
+            let (mut s, t, ret) = with_return(0.0, pre_fader);
+            run(
+                &mut s,
+                Command::SetTrackVolume {
+                    track: t,
+                    volume_db: -144.0,
+                },
+            );
+            let (track, ret, _) = peaks(&s, t, ret);
+            assert!(track < 1e-5);
+            if pre_fader {
+                assert!(ret > 0.01, "pre-fader: {ret}");
+            } else {
+                assert!(ret < 1e-5, "post-fader: {ret}");
+            }
+        }
+    }
+
+    #[test]
+    fn mute_and_solo_with_returns() {
+        let (mut s, t, ret) = with_return(0.0, false);
+        run(
+            &mut s,
+            Command::SetTrackSolo {
+                track: t,
+                solo: true,
+            },
+        );
+        let (track, r, master) = peaks(&s, t, ret);
+        assert!(r > 0.01, "returns are solo-safe");
+        assert!((master - 2.0 * track).abs() < 1e-5);
+        run(
+            &mut s,
+            Command::SetTrackMute {
+                track: t,
+                mute: true,
+            },
+        );
+        assert_eq!(peaks(&s, t, ret), (0.0, 0.0, 0.0), "muted: sends nothing");
+    }
+
+    #[test]
+    fn a_removed_return_stops_routing() {
+        let (mut s, t, ret) = with_return(0.0, false);
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        assert!(block(&mut r, 0.0) > 0.0);
+        run(&mut s, Command::RemoveTrack { track: ret });
+        let g = r.apply(sy.prepare(s.project()));
+        assert_eq!(g.returns.len(), 1);
+        assert!(r.returns.is_empty());
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        block(&mut r, BLOCK as f64 * bpf);
+        let track = r.track_levels().find(|(id, _)| *id == t).unwrap().1.peak[0];
+        assert!(track > 0.01);
+        assert!((r.master_level().peak[0] - track).abs() < 1e-6);
     }
 }

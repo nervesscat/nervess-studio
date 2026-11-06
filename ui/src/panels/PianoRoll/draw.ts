@@ -120,28 +120,10 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   }
 
   // ---- Notes ----
-  for (const n of s.notes) {
-    if (n.pitch < firstPitch || n.pitch > lastPitch) continue;
-    const x0 = beatToX(n.start, v);
-    const x1 = beatToX(n.start + n.length, v);
-    if (x1 < KEYS_W || x0 > W) continue;
-    const y = pitchToY(n.pitch, v);
-    const sel = s.selected.has(n.id);
-    const w = Math.max(2, x1 - x0 - 1);
-    ctx.globalAlpha = (0.45 + 0.55 * n.velocity) * (n.start >= s.clipLength ? 0.4 : 1);
-    ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;
-    ctx.fillRect(x0 + 0.5, y + 1, w, v.keyH - 2);
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = sel ? "#ffffff" : "rgba(0,0,0,0.55)";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x0 + 1, y + 1.5, w - 1, v.keyH - 3);
-    if (w > 30 && v.keyH >= 10) {
-      ctx.fillStyle = "rgba(0,0,0,0.75)";
-      ctx.font = `${Math.min(10, v.keyH - 3)}px sans-serif`;
-      ctx.textBaseline = "middle";
-      ctx.fillText(pitchName(n.pitch), x0 + 4, y + v.keyH / 2 + 0.5);
-    }
-  }
+  const dx = KEYS_W - v.scrollBeat * v.beatPx;
+  const grid = { x: KEYS_W, y: RULER_H, w: W - KEYS_W, h: gb - RULER_H };
+  const noteKey = [s.notes, s.selected, s.color, s.clipLength, v.beatPx, v.keyH];
+  tiled(ctx, noteTiles, noteKey, grid, dx, pitchToY(MAX_PITCH, v), (c, x0, y0, x1, y1) => paintNotes(c, s, x0, y0, x1, y1));
 
   if (s.marquee) {
     const m = s.marquee;
@@ -245,27 +227,176 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.font = "9px sans-serif";
   ctx.textBaseline = "top";
   ctx.fillText("VEL", 6, gb + 6);
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(KEYS_W, gb + 1, W - KEYS_W, VEL_H - 1);
-  ctx.clip();
-  const laneTop = gb + 6;
-  const laneH = VEL_H - 10;
-  for (const n of s.notes) {
-    const x = beatToX(n.start, v);
-    if (x < KEYS_W - 6 || x > W) continue;
-    const h = Math.max(1, n.velocity * laneH);
-    const sel = s.selected.has(n.id);
-    ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;
-    ctx.globalAlpha = sel ? 1 : 0.75;
-    ctx.fillRect(Math.round(x), laneTop + laneH - h, 1, h);
-    ctx.fillRect(Math.round(x) - 1, laneTop + laneH - h - 1, 5, 3);
-    ctx.globalAlpha = 1;
-  }
-  ctx.restore();
+  const lane = { x: KEYS_W, y: gb + 1, w: W - KEYS_W, h: VEL_H - 1 };
+  tiled(ctx, velocityTiles, [s.notes, s.selected, s.color, v.beatPx], lane, dx, gb, (c, x0, _y0, x1, _y1, ox) =>
+    paintVelocities(c, s, x0, x1, ox),
+  );
 
   ctx.fillStyle = pal.panel2;
   ctx.fillRect(0, 0, KEYS_W, RULER_H);
+}
+
+/** Side of a cached tile, in device pixels. */
+const TILE = 256;
+/** New tiles made per paint and layer: the rest of what is missing is drawn directly. */
+const TILES_PER_PAINT = 2;
+
+interface Tiles {
+  key: readonly unknown[];
+  tiles: Map<string, HTMLCanvasElement>;
+  /** Tile canvases out of use, painted again rather than allocated. */
+  spare: HTMLCanvasElement[];
+}
+const noteTiles = new WeakMap<CanvasRenderingContext2D, Tiles>();
+const velocityTiles = new WeakMap<CanvasRenderingContext2D, Tiles>();
+
+/**
+ * Draws a layer from cached tiles. With thousands of notes, the notes and their velocity stems
+ * are most of a frame's raster work, yet they only change with `key` (the notes, selection,
+ * zoom...): hovering, scrolling, the cursor or the playhead just copy tiles in. Tiles are made
+ * a few per paint and the parts still missing are drawn directly, so no frame pays for many at
+ * once; a paint that changes `key` (zooming, dragging notes) draws it all directly, as before.
+ *
+ * The layer has its own CSS-px space whose origin is at (`dx`, `dy`) on screen; `paint` draws
+ * it there, culled to the box (x0, y0)-(x1, y1), with the origin at `ox` on screen. Only `clip`
+ * (screen CSS px) is drawn into.
+ */
+function tiled(
+  ctx: CanvasRenderingContext2D,
+  layer: WeakMap<CanvasRenderingContext2D, Tiles>,
+  key: readonly unknown[],
+  clip: { x: number; y: number; w: number; h: number },
+  dx: number,
+  dy: number,
+  paint: (c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, ox: number) => void,
+) {
+  const dpr = ctx.getTransform().a;
+  const k = [...key, dpr];
+  let cache = layer.get(ctx);
+  if (!cache) {
+    cache = { key: [], tiles: new Map(), spare: [] };
+    layer.set(ctx, cache);
+  }
+  const changed = cache.key.length !== k.length || cache.key.some((x, i) => x !== k[i]);
+  if (changed) {
+    cache.key = k;
+    cache.spare.push(...cache.tiles.values());
+    cache.tiles.clear();
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(clip.x, clip.y, clip.w, clip.h);
+  ctx.clip();
+  if (changed) {
+    ctx.translate(dx, dy);
+    paint(ctx, clip.x - dx, clip.y - dy, clip.x + clip.w - dx, clip.y + clip.h - dy, dx);
+    ctx.restore();
+    return;
+  }
+  // Tiles sit on whole device pixels so they join seamlessly.
+  const bx = Math.round(dx * dpr);
+  const by = Math.round(dy * dpr);
+  const i0 = Math.floor((clip.x * dpr - bx) / TILE);
+  const i1 = Math.floor(((clip.x + clip.w) * dpr - bx) / TILE);
+  const j0 = Math.floor((clip.y * dpr - by) / TILE);
+  const j1 = Math.floor(((clip.y + clip.h) * dpr - by) / TILE);
+  for (const [id, tile] of cache.tiles) {
+    const [i, j] = id.split(",").map(Number);
+    if (i >= i0 && i <= i1 && j >= j0 && j <= j1) continue;
+    cache.tiles.delete(id);
+    cache.spare.push(tile);
+  }
+  cache.spare.length = Math.min(cache.spare.length, 32);
+  let budget = TILES_PER_PAINT;
+  const missing: [number, number][] = [];
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      let tile = cache.tiles.get(`${i},${j}`);
+      if (!tile && budget > 0) {
+        budget--;
+        tile = cache.spare.pop() ?? document.createElement("canvas");
+        if (tile.width !== TILE || tile.height !== TILE) {
+          tile.width = TILE;
+          tile.height = TILE;
+        }
+        const c = tile.getContext("2d");
+        if (c) {
+          c.setTransform(1, 0, 0, 1, 0, 0);
+          c.clearRect(0, 0, TILE, TILE);
+          c.setTransform(dpr, 0, 0, dpr, -i * TILE, -j * TILE);
+          paint(c, (i * TILE) / dpr, (j * TILE) / dpr, ((i + 1) * TILE) / dpr, ((j + 1) * TILE) / dpr, bx / dpr);
+        }
+        cache.tiles.set(`${i},${j}`, tile);
+      }
+      if (tile) ctx.drawImage(tile, bx + i * TILE, by + j * TILE);
+      else missing.push([i, j]);
+    }
+  }
+  for (const [i, j] of missing) {
+    const x = (bx + i * TILE) / dpr;
+    const y = (by + j * TILE) / dpr;
+    const t = TILE / dpr;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.beginPath();
+    ctx.rect(x, y, t, t);
+    ctx.clip();
+    ctx.translate(dx, dy);
+    paint(ctx, x - dx, y - dy, x + t - dx, y + t - dy, dx);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** The clip's notes, in layer space: beat 0 at x = 0, the top of pitch 127 at y = 0. */
+function paintNotes(ctx: CanvasRenderingContext2D, s: Scene, cx0: number, cy0: number, cx1: number, cy1: number) {
+  const v = s.view;
+  for (const n of s.notes) {
+    const y = (MAX_PITCH - n.pitch) * v.keyH;
+    if (y + v.keyH < cy0 || y > cy1) continue;
+    const x0 = n.start * v.beatPx;
+    const x1 = (n.start + n.length) * v.beatPx;
+    if (x1 + 2 < cx0 || x0 - 2 > cx1) continue;
+    const sel = s.selected.has(n.id);
+    const w = Math.max(2, x1 - x0 - 1);
+    ctx.globalAlpha = (0.45 + 0.55 * n.velocity) * (n.start >= s.clipLength ? 0.4 : 1);
+    ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;
+    ctx.fillRect(x0 + 0.5, y + 1, w, v.keyH - 2);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = sel ? "#ffffff" : "rgba(0,0,0,0.55)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 1, y + 1.5, w - 1, v.keyH - 3);
+    if (w > 30 && v.keyH >= 10) {
+      ctx.fillStyle = "rgba(0,0,0,0.75)";
+      ctx.font = `${Math.min(10, v.keyH - 3)}px sans-serif`;
+      ctx.textBaseline = "middle";
+      ctx.fillText(pitchName(n.pitch), x0 + 4, y + v.keyH / 2 + 0.5);
+    }
+  }
+}
+
+/**
+ * Velocity stems and handles, in layer space: beat 0 at x = 0, the lane's top at y = 0. Stems
+ * snap to whole pixels on screen, where layer x = 0 is at `ox`.
+ */
+function paintVelocities(ctx: CanvasRenderingContext2D, s: Scene, cx0: number, cx1: number, ox: number) {
+  const v = s.view;
+  const laneTop = 6;
+  const laneH = VEL_H - 10;
+  const selColor = mix(s.color, "#ffffff", 0.45);
+  for (const n of s.notes) {
+    const x = n.start * v.beatPx;
+    if (x < cx0 - 6 || x > cx1 + 1) continue;
+    const h = Math.max(1, n.velocity * laneH);
+    const sel = s.selected.has(n.id);
+    ctx.fillStyle = sel ? selColor : s.color;
+    ctx.globalAlpha = sel ? 1 : 0.75;
+    const px = Math.round(x + ox) - ox;
+    ctx.fillRect(px, laneTop + laneH - h, 1, h);
+    ctx.fillRect(px - 1, laneTop + laneH - h - 1, 5, 3);
+    ctx.globalAlpha = 1;
+  }
 }
 
 /** Mixes two hex colours (`#rgb` / `#rrggbb`); other formats fall back to `a`. */

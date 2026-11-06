@@ -1,9 +1,11 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
-import type { Clip, Id, Marker, Track } from "../../api/types";
+import type { Clip, Id, Marker, Note, Track } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
 import { beatToX, clipRect, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { flagWidth, MARKER_STRIP } from "./markers";
+import { peaksFor } from "../../lib/peaks";
+import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx, waveColumns } from "./waveform";
 
 export interface Palette {
   bg: string;
@@ -57,6 +59,8 @@ export interface LanesScene {
   height: number;
   view: View;
   sig: TimeSig;
+  /** Project tempo: audio clips' waveforms are laid out in seconds. */
+  bpm: number;
   tracks: readonly Track[];
   clips: readonly ClipDraw[];
   selected: ReadonlySet<Id>;
@@ -130,7 +134,7 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
     if (!t) continue;
     const r = clipRect({ start: d.start, length: d.length }, d.row, v);
     if (r.x > w || r.x + r.w < 0 || r.y > h || r.y + r.h < 0) continue;
-    drawClip(ctx, d, r, t, s.selected.has(d.clip.id), p);
+    drawClip(ctx, d, r, t, s.selected.has(d.clip.id), p, s);
   }
 
   // Marquee
@@ -144,7 +148,15 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
   }
 }
 
-function drawClip(ctx: CanvasRenderingContext2D, d: ClipDraw, r: Rect, t: Track, selected: boolean, p: Palette) {
+function drawClip(
+  ctx: CanvasRenderingContext2D,
+  d: ClipDraw,
+  r: Rect,
+  t: Track,
+  selected: boolean,
+  p: Palette,
+  s: LanesScene,
+) {
   const color = t.color || p.accent;
   const muted = t.mute;
   ctx.save();
@@ -171,29 +183,25 @@ function drawClip(ctx: CanvasRenderingContext2D, d: ClipDraw, r: Rect, t: Track,
   if (ch > 4) {
     if (d.clip.content.type === "midi") {
       const notes = d.clip.content.notes;
-      const [lo, hi] = noteRange(notes.map((n) => n.pitch));
+      const [lo, hi] = rangeOf(notes);
       const ppb = r.w / d.length;
       const span = hi - lo + 1;
       const nh = Math.max(1, Math.min(4, ch / span));
+      // Only the part of the clip on screen is painted (the rest is clipped away anyway).
+      const left = Math.max(r.x, 0);
+      const right = Math.min(r.x + r.w, ctx.canvas.width);
       ctx.fillStyle = shade(color, 0.45);
       for (const n of notes) {
         if (n.start >= d.length) continue;
         const nx = r.x + n.start * ppb;
+        if (nx > right) continue;
         const nw = Math.max(1, Math.min(n.length, d.length - n.start) * ppb - 0.5);
+        if (nx + nw < left) continue;
         const ny = top + (1 - (n.pitch - lo + 0.5) / span) * ch - nh / 2;
         ctx.fillRect(nx, ny, nw, nh);
       }
     } else {
-      // A stylised waveform: no peaks from the server yet.
-      ctx.strokeStyle = shade(color, 0.35);
-      ctx.beginPath();
-      const mid = top + ch / 2;
-      for (let x = 0; x < r.w; x += 2) {
-        const a = (Math.sin(x * 0.31) * 0.5 + Math.sin(x * 0.073) * 0.5) * (ch / 2) * 0.8;
-        ctx.moveTo(r.x + x, mid - Math.abs(a));
-        ctx.lineTo(r.x + x, mid + Math.abs(a));
-      }
-      ctx.stroke();
+      drawWaveform(ctx, d.clip.content, r, top, ch, color, s);
     }
   }
   ctx.restore();
@@ -202,6 +210,57 @@ function drawClip(ctx: CanvasRenderingContext2D, d: ClipDraw, r: Rect, t: Track,
   ctx.lineWidth = 1;
   roundRect(ctx, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 2);
   ctx.stroke();
+}
+
+/**
+ * An audio clip's waveform from its sample's peaks, anchored at the clip's start and played from
+ * `offset_seconds`, scaled by the clip's gain. Only the visible columns are drawn, one per device
+ * pixel. A centre line stands in while the peaks load.
+ */
+function drawWaveform(
+  ctx: CanvasRenderingContext2D,
+  audio: { source: string; offset_seconds: number; gain_db: number },
+  r: Rect,
+  top: number,
+  ch: number,
+  color: string,
+  s: LanesScene,
+) {
+  const mid = top + ch / 2;
+  const half = ch / 2;
+  const dpr = Math.max(1, ctx.getTransform().a);
+  const step = 1 / dpr;
+  const spp = secondsPerPx(s.view.pxPerBeat, s.bpm);
+  const peaks = peaksFor(audio.source, peakLevel(spp * step), PEAK_LEVELS);
+  // Columns on device pixels: the clip's edge rounded to one (less than a pixel of time).
+  const x0 = Math.round(r.x * dpr) / dpr;
+  ctx.save();
+  ctx.fillStyle = shade(color, 0.05);
+  ctx.globalAlpha *= 0.6;
+  ctx.fillRect(r.x, Math.round(mid * dpr) / dpr, r.w, step);
+  ctx.restore();
+  if (peaks === "failed") {
+    ctx.fillStyle = "rgba(255,255,255,.55)";
+    if (r.w > 60 && ch >= 12) ctx.fillText("sample not found", r.x + 4, top + 1);
+    return;
+  }
+  if (!peaks) return;
+  const cols = waveColumns(
+    peaks,
+    { secondsPerPx: spp, offsetSeconds: audio.offset_seconds },
+    Math.max(0, -x0),
+    Math.min(r.w, s.width - x0),
+    step,
+    dbToGain(audio.gain_db),
+  );
+  ctx.fillStyle = shade(color, 0.4);
+  ctx.beginPath();
+  for (const c of cols) {
+    const y0 = mid - c.hi * half;
+    const y1 = mid - c.lo * half;
+    ctx.rect(x0 + c.x, y0, step, Math.max(step, y1 - y0));
+  }
+  ctx.fill();
 }
 
 export interface RulerScene {
@@ -307,6 +366,23 @@ function drawMarkerStrip(ctx: CanvasRenderingContext2D, s: RulerScene, top: numb
     ctx.restore();
   });
   ctx.textBaseline = "top";
+}
+
+/** A clip's pitch range, kept per notes array (a new project brings new arrays). */
+const ranges = new WeakMap<readonly Note[], [number, number]>();
+function rangeOf(notes: readonly Note[]): [number, number] {
+  let r = ranges.get(notes);
+  if (!r) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const n of notes) {
+      if (n.pitch < lo) lo = n.pitch;
+      if (n.pitch > hi) hi = n.pitch;
+    }
+    r = noteRange(notes.length ? [lo, hi] : []);
+    ranges.set(notes, r);
+  }
+  return r;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

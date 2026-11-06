@@ -53,6 +53,10 @@ suite("action log descriptions", () => {
   it("describes undo, events and rejections", () => {
     expect(describe(entry(1, { action: "undo" }), ctx)).toBe("Undo");
     expect(describe(entry(2, { action: "event", what: "play", detail: { from_beats: 4 } }), ctx)).toBe("Played from bar 2");
+    const looped = { position_beats: 4, loop_region: [4, 12] };
+    expect(describe(entry(4, { action: "event", what: "play", detail: looped }), ctx)).toBe("Played from bar 2, looping bar 2 to bar 4");
+    expect(describe(entry(5, { action: "event", what: "play", detail: { position_beats: 0, loop_region: null } }), ctx)).toBe("Played from bar 1");
+    expect(describe(entry(6, { action: "event", what: "metronome", detail: { enabled: false } }), ctx)).toBe("Metronome off");
     expect(describe(entry(3, { action: "rejected", command: { type: "remove_clip", clip: 3 }, error: "no such clip" }), ctx)).toBe(
       "Rejected: Removed “Riff” (no such clip)",
     );
@@ -73,6 +77,9 @@ suite("action log descriptions", () => {
     ]);
     expect(rows(log, ctx, { ...all, actor: "agent" }).map((x) => x.entry.seq)).toEqual([4]);
     expect(rows(log, ctx, { ...all, text: "300" }).map((x) => x.entry.seq)).toEqual([3]);
+    // Different effects added to one track are different actions, not one repeated.
+    const add = (seq: number, kind: string) => entry(seq, { command: { type: "add_effect", track: 1, kind, name: null, index: null } });
+    expect(rows([add(5, "fx.chorus"), add(6, "fx.delay"), add(7, "fx.delay")], ctx, all).map((x) => x.count)).toEqual([2, 1]);
   });
 
   it("points at what an entry touched", () => {

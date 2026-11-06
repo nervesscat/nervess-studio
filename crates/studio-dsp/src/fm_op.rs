@@ -12,7 +12,7 @@ pub const MAX_INDEX: f32 = 4.0 * std::f32::consts::PI;
 /// error below 4e-6, much cheaper than `f32::sin`.
 #[inline]
 pub fn sin_cycles(phase: f32) -> f32 {
-    let mut x = phase - phase.round(); // -0.5..0.5
+    let mut x = phase - crate::math::round(phase); // -0.5..0.5
     if x > 0.25 {
         x = 0.5 - x;
     } else if x < -0.25 {

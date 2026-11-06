@@ -94,6 +94,12 @@ pub trait Host {
         Err("no live meters here: this MCP server is not running inside the studio".into())
     }
 
+    /// The audio output as `GET /api/audio` reports it: device, sample rate, DSP load, dropouts,
+    /// and whatever else the studio measures (latency, realtime scheduling).
+    fn audio_status(&mut self) -> Result<Value, String> {
+        Err("no audio output here: this MCP server is not running inside the studio".into())
+    }
+
     /// Plays `pitches` on `track`'s instrument now, released after `seconds`. The tool has
     /// checked the arguments and that the track has an instrument.
     fn audition(

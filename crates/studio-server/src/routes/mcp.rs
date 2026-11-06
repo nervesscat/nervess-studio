@@ -144,6 +144,10 @@ impl studio_mcp::Host for Host<'_> {
         self.loaded = true;
     }
 
+    fn audio_status(&mut self) -> Result<serde_json::Value, String> {
+        Ok(super::transport::audio_json(self.st))
+    }
+
     fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {
         let monitor = self.st.audio.lock().unwrap().monitor();
         Ok(crate::transport::live_meters(&monitor))

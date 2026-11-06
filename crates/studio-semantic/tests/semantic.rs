@@ -419,3 +419,49 @@ fn steps_left_counts_down_to_the_end_of_the_range() {
         0
     );
 }
+
+static CLAP_PARAMS: &[ParamInfo] = &[
+    ParamInfo::new("3", "Filter Cutoff", 20.0, 20_000.0, 1000.0, Unit::Generic).group("Filter"),
+    ParamInfo::new("4", "Resonance", 0.0, 1.0, 0.2, Unit::Generic).group("Filter"),
+    ParamInfo::new("5", "Attack", 0.0, 1.0, 0.1, Unit::Generic).group("Amp Env"),
+    ParamInfo::new("6", "Release", 0.0, 1.0, 0.3, Unit::Generic).group("Amp Env"),
+    ParamInfo::new("7", "Reverb Mix", 0.0, 1.0, 0.2, Unit::Generic).group("FX"),
+    ParamInfo::new("8", "Chorus Width", 0.0, 1.0, 0.5, Unit::Generic).group("FX"),
+    ParamInfo::new("9", "LFO Rate", 0.01, 20.0, 1.0, Unit::Generic).group("LFO"),
+];
+static CLAP: DeviceInfo = DeviceInfo {
+    kind: "clap:com.example.poly",
+    name: "Example Poly",
+    role: DeviceRole::Instrument,
+    category: "CLAP",
+    description: "",
+    params: CLAP_PARAMS,
+};
+
+#[test]
+fn plugins_with_unitless_params_are_read_by_name_and_range() {
+    let empty = BTreeMap::new();
+    let ids = |a: Adjective| -> Vec<&'static str> {
+        plan(&CLAP, &empty, a, 1.0)
+            .changes
+            .iter()
+            .map(|c| c.param)
+            .collect()
+    };
+    assert_eq!(
+        ids(Adjective::Brighter),
+        vec!["3"],
+        "the cutoff, by its range"
+    );
+    assert_eq!(
+        ids(Adjective::MoreSpace),
+        vec!["6", "7"],
+        "release and the reverb's mix"
+    );
+    assert_eq!(ids(Adjective::Wider), vec!["8"]);
+    assert!(ids(Adjective::Punchier).contains(&"5"));
+    assert!(ids(Adjective::Softer).contains(&"5"));
+    assert!(ids(Adjective::Dirtier).contains(&"4"));
+    let c = plan(&CLAP, &empty, Adjective::Brighter, 1.0).changes[0].clone();
+    assert!(c.to > 1400.0, "a frequency moves by a ratio: {c:?}");
+}

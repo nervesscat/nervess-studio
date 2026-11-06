@@ -16,6 +16,7 @@ pub mod gainstage;
 pub mod groups;
 pub mod hints;
 pub mod inbox;
+pub mod interchange;
 pub mod links;
 pub mod live;
 pub mod log;
@@ -95,6 +96,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(files::tools());
     v.extend(recovery::tools());
     v.extend(versions::tools());
+    v.extend(interchange::tools());
     v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());

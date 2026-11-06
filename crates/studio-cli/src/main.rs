@@ -15,6 +15,7 @@ mod doctor;
 mod flac;
 mod image;
 mod info;
+mod interchange;
 mod log;
 mod ls;
 mod play;
@@ -181,7 +182,8 @@ enum Cmd {
         #[arg(long)]
         envelope: bool,
     },
-    /// Convert an audio file between WAV and FLAC, bit depths and sample rates.
+    /// Convert an audio file between WAV and FLAC, bit depths and sample rates, or a project
+    /// between .nervess and .dawproject (Bitwig, Studio One, Cubase), or to .mid.
     Convert {
         input: PathBuf,
         /// The output file; its extension (.wav or .flac) sets the format.
@@ -1002,6 +1004,10 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             mono,
             force,
         } => {
+            if interchange::handles(&input, &output) {
+                print_json(&interchange::convert(&input, &output, force)?);
+                return Ok(0);
+            }
             if output.exists() && !force {
                 bail!("{} exists (--force to replace it)", output.display());
             }

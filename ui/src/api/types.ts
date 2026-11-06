@@ -966,7 +966,7 @@ export interface DawProjectImportResult {
 
 /** POST /api/import/project query (studio-server `routes/interchange.rs`). */
 export interface ProjectImportOptions {
-  /** `dawproject` or `flp`; default from `name`'s extension. */
+  /** `dawproject`, `flp`, `als`, `rpp` or `musicxml`; default from `name`'s extension. */
   format?: string;
   at?: Beats;
   whole_project?: boolean;
@@ -976,7 +976,7 @@ export interface ProjectImportOptions {
 
 /** What a project import brought in (studio-files `interchange::Summary`). */
 export interface ProjectImportResult extends DawProjectImportResult {
-  format: "daw_project" | "flp" | "musicxml";
+  format: "daw_project" | "flp" | "musicxml" | "als" | "rpp";
 }
 
 /** POST /api/export/musicxml body. */

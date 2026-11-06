@@ -45,6 +45,14 @@ enum Msg {
         track: Id,
         pitch: u8,
     },
+    PitchBend {
+        track: Id,
+        bend: f32,
+    },
+    ModWheel {
+        track: Id,
+        amount: f32,
+    },
 }
 
 /// State the audio thread publishes for everyone else.
@@ -276,6 +284,16 @@ impl Controller {
 
     pub fn note_off(&mut self, track: Id, pitch: u8) {
         self.send(Msg::NoteOff { track, pitch });
+    }
+
+    /// Moves a track's pitch wheel, -1..1 (live input); it stays until moved again.
+    pub fn pitch_bend(&mut self, track: Id, bend: f32) {
+        self.send(Msg::PitchBend { track, bend });
+    }
+
+    /// Moves a track's mod wheel, 0..1 (live input).
+    pub fn mod_wheel(&mut self, track: Id, amount: f32) {
+        self.send(Msg::ModWheel { track, amount });
     }
 
     pub fn transport(&self) -> TransportState {
@@ -536,6 +554,8 @@ impl Processor {
                     velocity,
                 } => self.renderer.note_on(track, pitch, velocity),
                 Msg::NoteOff { track, pitch } => self.renderer.note_off(track, pitch),
+                Msg::PitchBend { track, bend } => self.renderer.pitch_bend(track, bend),
+                Msg::ModWheel { track, amount } => self.renderer.mod_wheel(track, amount),
             }
         }
     }

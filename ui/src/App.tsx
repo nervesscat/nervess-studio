@@ -13,10 +13,11 @@ import { PianoRoll } from "./panels/PianoRoll";
 import { Mixer } from "./panels/Mixer";
 import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
+import { Inbox } from "./panels/Inbox";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
 
-/** The studio window: transport on top, browser left, arrangement centre, editors below, log right. */
+/** The studio window: transport on top, browser left, arrangement centre, editors below, agent inbox and log right. */
 export function App() {
   const error = useStudio((s) => s.error);
   const setError = useStudio((s) => s.setError);
@@ -64,7 +65,12 @@ export function App() {
         browser={<Browser />}
         playlist={<Playlist />}
         editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack /> }}
-        log={<ActionLog />}
+        log={
+          <div className="side-stack">
+            <Inbox />
+            <ActionLog />
+          </div>
+        }
       />
       <UndoHistory />
       <ContextMenuHost />

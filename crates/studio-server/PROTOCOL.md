@@ -114,6 +114,9 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | --- | --- |
 | `GET /api/media` | `{base, files, missing}`: every audio file the clips and frozen tracks play, `[{source, path, exists, bytes, uses, tracks}]`, the folder relative sources resolve in and how many are missing |
 | `POST /api/media/search {folders?}` | looks for the missing files by name (or the same stem with another audio extension) in `folders` and below (default: the project's folder and the one above, `<data>/projects`, `<data>/samples`, `~/Music`); `{folders, found: [{source, candidates}]}` |
+| `POST /api/media/consolidate {dry_run?}` | copies every audio file from outside the project's folder into `<folder>/Audio` (distinct names) and relinks the clips to the copies, one undo step; `{copies, in_pool, missing, bytes, applied}`; 409 while the project has no file |
+| `GET /api/media/unused` | `[{path, bytes}]`: files in the project's `Audio/` that neither it nor any kept version plays |
+| `POST /api/media/unused/remove {paths}` | deletes those files (only those); `{freed}` bytes |
 | `POST /api/media/relink {links: [{from, to}]}` | points every clip playing `from` at the file `to` (relative to the project's folder when inside it), one undo step; like `GET` |
 
 ## Import and export

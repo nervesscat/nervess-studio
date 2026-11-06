@@ -120,3 +120,7 @@
 .md-fix select, .md-fix input { flex: 1; min-width: 0; }
 .md-folders { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: var(--fs-tiny); }
 .md-folders textarea { font: inherit; font-size: var(--fs-small, 12px); background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px; }
+.md-pool h4 { margin: 0 0 4px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.md-actions { display: flex; gap: 6px; }
+.md-plan { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.md-plan span { flex: 1; }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
-import type { MediaPool, MediaSearch } from "../../api/types";
+import type { ConsolidatePlan, MediaPool, MediaSearch, UnusedMedia } from "../../api/types";
 import { useStudio } from "../../store";
 import { parseFolders, size, sortPool } from "./media";
 
@@ -19,6 +19,9 @@ export function MediaDialog() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastFile = useRef<string | null>(null);
+  const [plan, setPlan] = useState<ConsolidatePlan | null>(null);
+  const [unused, setUnused] = useState<UnusedMedia[] | null>(null);
+  const [note, setNote] = useState<string | null>(null);
 
   // A project opened from a file with missing audio: say so at once.
   useEffect(() => {
@@ -38,6 +41,9 @@ export function MediaDialog() {
     setSearch(null);
     setPicked({});
     setTyped({});
+    setPlan(null);
+    setUnused(null);
+    setNote(null);
     api.media.list().then(setPool, (e) => setError(String(e)));
   }, [dialog]);
 
@@ -76,6 +82,23 @@ export function MediaDialog() {
       setPicked({});
       setTyped({});
       useStudio.getState().note("media_relink", { links: links.length });
+    });
+
+  const previewCollect = () => run(async () => setPlan(await api.media.consolidate(true)));
+  const collect = () =>
+    run(async () => {
+      const done = await api.media.consolidate(false);
+      setPlan(null);
+      setNote(`Copied ${done.copies.length} file${done.copies.length === 1 ? "" : "s"} (${size(done.bytes)}) into the project's Audio folder.`);
+      setPool(await api.media.list());
+    });
+  const findUnused = () => run(async () => setUnused(await api.media.unused()));
+  const removeUnused = () =>
+    run(async () => {
+      if (!unused?.length) return;
+      const { freed } = await api.media.removeUnused(unused.map((u) => u.path));
+      setNote(`Deleted ${unused.length} unused file${unused.length === 1 ? "" : "s"}, ${size(freed)} freed.`);
+      setUnused(null);
     });
 
   return (
@@ -141,6 +164,54 @@ export function MediaDialog() {
             </label>
           )}
           {pool && <div className="fd-dir">Relative paths resolve in {pool.base}</div>}
+          {file && pool && pool.files.length > 0 && (
+            <section className="md-pool">
+              <h4>Project folder</h4>
+              <div className="md-actions">
+                <button disabled={busy} onClick={() => void previewCollect()} title="Copy every file from elsewhere into the project's Audio folder">
+                  Collect into project folder…
+                </button>
+                <button disabled={busy} onClick={() => void findUnused()} title="Files in Audio/ that nothing plays">
+                  Find unused files…
+                </button>
+              </div>
+              {plan && (
+                <div className="md-plan">
+                  {plan.copies.length === 0 ? (
+                    <span className="muted">Every file is already in the project folder.</span>
+                  ) : (
+                    <>
+                      <span>
+                        Copies {plan.copies.length} file{plan.copies.length === 1 ? "" : "s"} ({size(plan.bytes)}) into Audio/ and relinks
+                        the clips (one undo step).
+                      </span>
+                      <button className="on" disabled={busy} onClick={() => void collect()}>
+                        Collect
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+              {unused && (
+                <div className="md-plan">
+                  {unused.length === 0 ? (
+                    <span className="muted">No unused files in Audio/.</span>
+                  ) : (
+                    <>
+                      <span title={unused.map((u) => u.path).join("\n")}>
+                        {unused.length} file{unused.length === 1 ? "" : "s"} ({size(unused.reduce((a, u) => a + u.bytes, 0))}) nothing plays,
+                        not even a kept version. Deleting cannot be undone.
+                      </span>
+                      <button className="danger" disabled={busy} onClick={() => void removeUnused()}>
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+          {note && <div className="fd-dir">{note}</div>}
           {error && <div className="fd-error">{error}</div>}
         </div>
         <div className="fd-foot">

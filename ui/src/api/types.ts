@@ -173,6 +173,22 @@ export interface MediaPool {
   missing: number;
 }
 
+/** `POST /api/media/consolidate`: what collecting the audio into `<project folder>/Audio` copies. */
+export interface ConsolidatePlan {
+  copies: { source: string; from: string; to: string; new_source: string; bytes: number }[];
+  in_pool: string[];
+  missing: string[];
+  bytes: number;
+  /** False for a dry run. */
+  applied: boolean;
+}
+
+/** A file in the project's `Audio/` that nothing (not even a kept version) plays. */
+export interface UnusedMedia {
+  path: string;
+  bytes: number;
+}
+
 /** `POST /api/media/search`. */
 export interface MediaSearch {
   folders: string[];

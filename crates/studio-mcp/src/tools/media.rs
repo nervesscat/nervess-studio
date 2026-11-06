@@ -7,7 +7,7 @@ use crate::{args, Ctx, Tool};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use studio_core::Command;
-use studio_files::media;
+use studio_files::{consolidate, media};
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -36,7 +36,78 @@ pub fn tools() -> Vec<Tool> {
             } }),
             call: relink_media,
         },
+        Tool {
+            name: "consolidate_media",
+            description: "Collect the project's audio into its own folder: every file played from outside it is copied to <project folder>/Audio (distinct names) and the clips relinked to the copies, one undo step, so the folder opens anywhere. `dry_run: true` only says what it would copy. Needs a saved project. Returns {copies [{source, from, to, new_source, bytes}], in_pool, missing, bytes, applied}.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "dry_run": { "type": "boolean" },
+            } }),
+            call: consolidate_media,
+        },
+        Tool {
+            name: "unused_media",
+            description: "Files in the project's Audio folder that neither the project nor any kept version of it plays, [{path, bytes}]: what remove_unused_media can delete.",
+            input_schema: || json!({ "type": "object", "properties": {} }),
+            call: unused_media,
+        },
+        Tool {
+            name: "remove_unused_media",
+            description: "Delete files listed by unused_media (`paths`, absolute). Only those can go; the deletion cannot be undone, so only on the human's say-so. Returns {freed} bytes.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "paths": { "type": "array", "items": { "type": "string" } },
+            }, "required": ["paths"] }),
+            call: remove_unused_media,
+        },
     ]
+}
+
+fn project_file(ctx: &Ctx) -> Result<PathBuf, String> {
+    super::files::current_file(ctx)
+        .ok_or_else(|| "save the project first: its audio pool is next to its file".to_string())
+}
+
+fn consolidate_media(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    project_file(ctx)?;
+    let dir = sample_dir(ctx);
+    let dry_run = args::bool_or(args, "dry_run", false)?;
+    let plan = consolidate::plan(ctx.session.project(), &dir);
+    if !dry_run {
+        consolidate::copy(&plan).map_err(|e| e.to_string())?;
+        let commands = plan.commands();
+        if !commands.is_empty() {
+            plan::run(ctx, commands)?;
+        }
+    }
+    let v = json!({
+        "bytes": plan.bytes(),
+        "copies": plan.copies,
+        "in_pool": plan.in_pool,
+        "missing": plan.missing,
+        "applied": !dry_run,
+    });
+    Ok(reply(ctx, v))
+}
+
+fn unused_media(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
+    let file = project_file(ctx)?;
+    let list = consolidate::unused(ctx.session.project(), Some(&file), &sample_dir(ctx));
+    Ok(json!({ "unused": list }))
+}
+
+fn remove_unused_media(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let file = project_file(ctx)?;
+    let paths: Vec<PathBuf> = args::req(args, "paths", "a list of paths")?;
+    let freed =
+        consolidate::remove_unused(ctx.session.project(), Some(&file), &sample_dir(ctx), &paths)
+            .map_err(|e| e.to_string())?;
+    let actor = ctx.actor.clone();
+    ctx.session.note_event(
+        &actor,
+        studio_core::Source::Mcp,
+        "unused_audio_removed",
+        json!({ "paths": paths, "freed": freed }),
+    );
+    Ok(json!({ "freed": freed }))
 }
 
 fn folders_arg(ctx: &Ctx, args: &Value) -> Result<Vec<PathBuf>, String> {
@@ -136,5 +207,45 @@ mod tests {
         assert_eq!(s.ok("list_media", json!({}))["missing"], 0);
         s.ok("undo", json!({}));
         assert_eq!(s.ok("list_media", json!({}))["missing"], 1);
+    }
+
+    #[test]
+    fn consolidate_copies_into_the_project_folder_and_unused_files_go() {
+        let mut s = Studio::new();
+        let outside = s.data_dir.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("loop.wav"), b"RIFF").unwrap();
+        s.ok("create_track", json!({ "name": "Loops", "kind": "audio" }));
+        let t = s.project().tracks[0].id;
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "add_audio_clip", "track": t, "start": 0.0, "length": 4.0, "source": outside.join("loop.wav"), "name": null }] }),
+        );
+        assert!(
+            s.call("consolidate_media", json!({})).is_err(),
+            "needs a file"
+        );
+        let saved = s.ok("save_project", json!({ "path": "Pool Song" }));
+        let dir = std::path::Path::new(saved["path"].as_str().unwrap())
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let dry = s.ok("consolidate_media", json!({ "dry_run": true }));
+        assert_eq!(dry["copies"].as_array().unwrap().len(), 1);
+        assert!(!dir.join("Audio/loop.wav").exists());
+        s.ok("consolidate_media", json!({}));
+        assert!(dir.join("Audio/loop.wav").exists());
+        assert_eq!(
+            s.ok("list_media", json!({}))["files"][0]["source"],
+            "Audio/loop.wav"
+        );
+
+        std::fs::write(dir.join("Audio/stray.wav"), b"x").unwrap();
+        let u = s.ok("unused_media", json!({}));
+        let list = u["unused"].as_array().unwrap();
+        assert_eq!(list.len(), 1, "{u}");
+        let r = s.ok("remove_unused_media", json!({ "paths": [list[0]["path"]] }));
+        assert_eq!(r["freed"], 1);
+        assert!(dir.join("Audio/loop.wav").exists());
     }
 }

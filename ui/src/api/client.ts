@@ -30,6 +30,8 @@ import type {
   ProjectVersion,
   StartPageData,
   MediaPool,
+  ConsolidatePlan,
+  UnusedMedia,
   MediaSearch,
   InboxRequest,
   DiskInfo,
@@ -135,6 +137,10 @@ export const api = {
     search: (folders?: string[]) => post("/api/media/search", folders?.length ? { folders } : {}).then((r) => json<MediaSearch>(r)),
     /** Points every clip playing `from` at the file `to` (one undo step). */
     relink: (links: { from: string; to: string }[]) => post("/api/media/relink", { links }).then((r) => json<MediaPool>(r)),
+    /** Copies outside audio into `<project folder>/Audio` and relinks it (one undo step). */
+    consolidate: (dryRun = false) => post("/api/media/consolidate", { dry_run: dryRun }).then((r) => json<ConsolidatePlan>(r)),
+    unused: () => fetch("/api/media/unused").then((r) => json<UnusedMedia[]>(r)),
+    removeUnused: (paths: string[]) => post("/api/media/unused/remove", { paths }).then((r) => json<{ freed: number }>(r)),
   },
   files: {
     /** A folder's subfolders and projects (default: the studio's projects folder). */

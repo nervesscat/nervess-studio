@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParamInfo } from "../../api/types";
-import { MACROS, describeChanges, macroAmount, macroTitle, summarizeResult } from "./macros";
+import { MACROS, describeChanges, dragAmount, formatAmount, macroAmount, macroTitle, summarizeResult } from "./macros";
 
 describe("macro strip", () => {
   it("lists the eight adjectives", () => {
@@ -47,5 +47,19 @@ describe("chain macros", () => {
     expect(s).toContain("Mix");
     expect(s).toContain("(2 devices)");
     expect(s).toContain("end of its range");
+  });
+});
+
+describe("macro drag", () => {
+  it("turns pixels into quarter steps within -3..3", () => {
+    expect(dragAmount(0)).toBe(0);
+    expect(dragAmount(40)).toBe(1);
+    expect(dragAmount(50)).toBe(1.25);
+    expect(dragAmount(-20)).toBe(-0.5);
+    expect(dragAmount(1000)).toBe(3);
+    expect(dragAmount(-1000)).toBe(-3);
+    expect(Object.is(dragAmount(-1), 0)).toBe(true);
+    expect(formatAmount(1.25)).toBe("+1.25");
+    expect(formatAmount(-0.5)).toBe("−0.5");
   });
 });

@@ -11,9 +11,39 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use studio_log::brief;
 use studio_log::corrections::Corrections;
-use studio_log::taste::TasteBuilder;
+use studio_log::taste::{Scope, TasteBuilder};
+use studio_log::Entry;
+
+/// Builders kept between requests, per log and scope: each request replays only what was logged
+/// since the last (the whole log again after a forget or a rotation), so the Taste views stay
+/// cheap on a long log.
+static LEARNT: Mutex<Option<HashMap<(PathBuf, Scope), TasteBuilder>>> = Mutex::new(None);
+
+/// Runs `f` on the builder for `log` and `scope`, caught up with `entries` (the whole log).
+pub(crate) fn with_learnt<R>(
+    log: &Path,
+    scope: &Scope,
+    entries: &[Entry],
+    f: impl FnOnce(&TasteBuilder) -> R,
+) -> R {
+    let mut slot = LEARNT.lock().unwrap_or_else(|e| e.into_inner());
+    let map = slot.get_or_insert_with(HashMap::new);
+    let key = (log.to_path_buf(), scope.clone());
+    // A handful of scopes is plenty; past that start over rather than grow.
+    if map.len() > 16 && !map.contains_key(&key) {
+        map.clear();
+    }
+    let b = map
+        .entry(key)
+        .or_insert_with(|| TasteBuilder::scoped(scope.clone()));
+    b.catch_up(entries);
+    f(b)
+}
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/api/taste", get(get_taste))
@@ -36,13 +66,10 @@ async fn get_taste(State(st): State<AppState>, Query(q): Query<TasteQuery>) -> J
         let entries = studio_log::read_all_rotated(&path).unwrap_or_default();
         let c = Corrections::load(&path);
         let scope = c.scope(q.project.as_deref(), q.genre.as_deref());
-        let mut b = TasteBuilder::scoped(scope.clone());
-        b.catch_up(&entries);
-        let learnt = b.profile();
+        let (learnt, fates) = with_learnt(&path, &scope, &entries, |b| (b.profile(), b.fates()));
         let brief = brief::brief(&learnt, &c);
         let mut profile = learnt;
         c.apply(&mut profile);
-        let fates = b.fates();
         let start = fates.len().saturating_sub(limit);
         json!({ "profile": profile, "brief": brief, "corrections": c, "scope": scope,
                 "edits": &fates[start..] })
@@ -98,6 +125,14 @@ mod tests {
         assert!(t["profile"]["devices"].is_array());
         assert_eq!(t["edits"], json!([]));
         assert!(t["brief"]["facts"].is_array());
+        // A second request after more edits learns only the new ones, to the same profile as
+        // learning the whole log afresh.
+        let more = json!({ "commands": [{ "type": "set_tempo", "bpm": 97.0 }] });
+        call("POST", "/api/commands", Some(more)).await;
+        let again = call("GET", "/api/taste?edits=5", None).await;
+        let entries = studio_log::read_all_rotated(&dir.join("actions.jsonl")).unwrap();
+        let fresh = studio_log::taste::TasteProfile::build(&entries);
+        assert_eq!(again["profile"], serde_json::to_value(&fresh).unwrap());
         assert_eq!(t["corrections"]["pins"], json!([]));
         let _ = std::fs::remove_dir_all(&dir);
     }

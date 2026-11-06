@@ -20,8 +20,7 @@ use serde_json::json;
 use std::path::PathBuf;
 use studio_core::{Actor, Source};
 use studio_log::brief;
-use studio_log::corrections::{self, corrected_profile, Change, Corrections, CORRECTED_EVENT};
-use studio_log::taste::TasteBuilder;
+use studio_log::corrections::{self, Change, Corrections, CORRECTED_EVENT};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -70,9 +69,9 @@ async fn get_explain(State(st): State<AppState>, Query(q): Query<ExplainQuery>) 
     let out = tokio::task::spawn_blocking(move || {
         let entries = studio_log::read_all_rotated(&path).unwrap_or_default();
         let c = Corrections::load(&path);
-        let mut b = TasteBuilder::scoped(c.scope(q.project.as_deref(), q.genre.as_deref()));
-        b.catch_up(&entries);
-        brief::explain(&b.profile(), &c, q.key.trim())
+        let scope = c.scope(q.project.as_deref(), q.genre.as_deref());
+        let p = super::taste::with_learnt(&path, &scope, &entries, |b| b.profile());
+        brief::explain(&p, &c, q.key.trim())
     })
     .await;
     match out {
@@ -86,7 +85,9 @@ async fn get_export(State(st): State<AppState>) -> Response {
     let out = tokio::task::spawn_blocking(move || {
         let entries = studio_log::read_all_rotated(&path).unwrap_or_default();
         let c = Corrections::load(&path);
-        let p = corrected_profile(&entries, &c, None, None);
+        let mut p =
+            super::taste::with_learnt(&path, &c.scope(None, None), &entries, |b| b.profile());
+        c.apply(&mut p);
         corrections::export(&p, &c, now_ms())
     })
     .await;

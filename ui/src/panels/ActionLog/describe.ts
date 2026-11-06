@@ -218,6 +218,15 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       const secs = num(d.seconds);
       return secs !== undefined ? `Rendered ${trimNum(Math.round(secs * 10) / 10)} s of the mix` : "Rendered the mix";
     }
+    case "logging_paused":
+      return "Paused logging";
+    case "logging_resumed":
+      return "Resumed logging";
+    case "log_forgotten": {
+      // The detail also carries a project snapshot; only the count is worth a line.
+      const n = num(d.entries);
+      return n !== undefined ? `Forgot ${plural(n, "action")}` : "Forgot some actions";
+    }
     case "session_start":
       return "Session started";
     case "session_end":
@@ -315,6 +324,8 @@ export interface Row {
   count: number;
   /** Those actions, newest first (`entry` is the first). */
   entries: ActionEntry[];
+  /** The oldest of those (the entry itself when `count` is 1). */
+  oldest: ActionEntry;
 }
 
 /** Newest first, consecutive repeats folded into one row (showing the newest). */
@@ -330,7 +341,8 @@ export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): 
       const r = out[out.length - 1];
       r.count++;
       r.entries.push(e);
-    } else out.push({ entry: e, line, count: 1, entries: [e] });
+      r.oldest = e;
+    } else out.push({ entry: e, line, count: 1, entries: [e], oldest: e });
     lastKey = key;
   }
   return out;

@@ -206,6 +206,32 @@ export interface InboxRequest {
   handled?: { reply: string; by: string; at_ms: number };
 }
 
+/** `GET`/`POST /api/log/privacy`: whether the action log is paused (nothing is logged while it is). */
+export interface LogPrivacy {
+  paused: boolean;
+}
+
+/** `POST /api/log/forget` body. Unix ms, inclusive; `until_ms` defaults to now. */
+export interface ForgetRange {
+  since_ms: number;
+  until_ms?: number;
+}
+
+/** `POST /api/log/forget` without `confirm`: what would be deleted. */
+export interface ForgetPreview {
+  preview: true;
+  entries: number;
+  /** Entries per `ActionEntry.action` ("command", "event", "undo"...). */
+  by_action: Partial<Record<ActionEntry["action"], number>> & Record<string, number>;
+  first_seq: number | null;
+  last_seq: number | null;
+}
+
+/** `POST /api/log/forget` with `confirm: true`: what was deleted (rotated files included). */
+export interface ForgetResult {
+  forgotten: { entries: number; first_seq: number | null; last_seq: number | null };
+}
+
 /** A preset as a device ships it (studio-device `Preset`); params arrive as [id, value] pairs. */
 export interface PresetInfo {
   name: string;

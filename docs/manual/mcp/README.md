@@ -139,7 +139,7 @@ Sent with `initialize`; what an agent reads first:
 | [`duplicate_time`](duplicate_time.md) | Repeat `start`..`end` (beats or "bar.beat") right after itself, `times` times (default 1), across every track: the song after it moves later and the clips and markers inside are copied into the gap. |
 | [`write_euclid`](write_euclid.md) | Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. |
 | [`write_melody`](write_melody.md) | Generate a melody in `key` (default C major) that follows a `contour` (arch, valley, rise, fall, wave, flat, random; default arch), steps more than it leaps (`max_leap` scale steps, default 4), repeats its first bar's rhythm as a motif, and ends on the tonic. |
-| [`melodic_transform`](melodic_transform.md) | Rework a clip's line in one undoable step. |
+| [`melodic_transform`](melodic_transform.md) | Rework a clip's line in one undoable step (the clip grows if the line does). |
 | [`name_chords`](name_chords.md) | Name the chords in a clip, span by span (`per`, default one bar; "2 beats", 2, "1/2"), weighting notes by how long they sound; neighbouring spans with the same chord merge. |
 | [`harmonize`](harmonize.md) | Add diatonic harmony to a clip's melody in one undoable step: for each of `intervals` (scale steps; 2 a third above, -2 a third below, 4 a fifth, 5 a sixth above, -5 a sixth below, 7 an octave; or words "3rd above", "6th below", "octave") a copy of every note moved that many steps in `key`'s scale (default C major), a little softer. |
 | [`set_song`](set_song.md) | Set the song's settings in one undoable step; give only what changes. |

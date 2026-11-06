@@ -8,7 +8,8 @@ import { isSampleDrag, placeSample, readSamplePayload } from "../Browser/samples
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
-import { drawLanes, drawRuler, LOOP_STRIP, type ClipDraw, type OverviewBar } from "./draw";
+import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
+import { takeEntries, takeMenu } from "./takes";
 import {
   beatToX,
   clipsInRect,
@@ -30,7 +31,7 @@ import {
 import { pastePlan, pasteTarget } from "./clipboard";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
-import { openContextMenu } from "../../overlays/ContextMenu";
+import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
@@ -487,6 +488,20 @@ export function Playlist() {
     });
   };
 
+  /** A one-bar MIDI clip at the playhead's bar on the selected track (else the first instrument
+   * track): the keyboard's way to what double-clicking a lane does. */
+  const newClipAtPlayhead = () => {
+    if (!project) return;
+    const sel = useStudio.getState().selectedTrack;
+    const t = tracks.find((t) => t.id === sel && t.kind === "instrument") ?? tracks.find((t) => t.kind === "instrument");
+    if (!t) return;
+    const start = Math.max(0, snapTo(currentBeat(), bar, "floor"));
+    void run({ type: "add_midi_clip", track: t.id, start, length: bar, name: null }).then((created) => {
+      const id = created[0]?.[0];
+      if (id !== undefined) select({ selectedClips: [id], selectedClip: id, selectedTrack: t.id });
+    });
+  };
+
   const onLanesContext = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const { x, y } = local(e, e.currentTarget);
@@ -506,9 +521,13 @@ export function Playlist() {
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
       };
-      return openContextMenu(e.clientX, e.clientY, clipMenu(hit.clip, targets, currentBeat(), bar, deps));
+      const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
+      return openContextMenu(e.clientX, e.clientY, takeBadge(hit.clip) ? [...takeEntries(hit.clip), SEPARATOR, ...menu] : menu);
     }
-    void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
+    const remove = () => void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
+    // A clip with takes (a loop recording) gets a menu: pick the take that plays, or delete one.
+    if (takeBadge(hit.clip)) return openContextMenu(e.clientX, e.clientY, takeMenu(hit.clip, ids.length, remove));
+    remove();
   };
 
   // ---- Ruler gestures: click seeks, the top strip draws / moves / resizes the loop region ----
@@ -905,6 +924,7 @@ export function Playlist() {
         useStudio.getState().note("loop", { enabled: true, region });
       },
     },
+    { keys: ["Insert", "N"], label: "New clip at the playhead (on the selected track)", group: "Playlist", run: newClipAtPlayhead },
     { keys: "Ctrl+E", label: "Split selected clips at the playhead", group: "Playlist", run: () => void split() },
     { keys: "F2", label: "Rename clip", group: "Playlist", run: renameClip },
     { keys: "ArrowUp", label: "Previous track", group: "Playlist", repeat: true, run: () => stepTrack(-1) },

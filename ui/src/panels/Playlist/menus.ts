@@ -5,6 +5,7 @@ import type { Clip, Command, Track } from "../../api/types";
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { snapTo } from "../../lib/time";
 import { canSplit } from "./edit";
+import { DEFAULT_PROPS, FADE_CURVES, propsCommand, type PropsChange } from "../AudioClip/geometry";
 
 export interface TrackMenuDeps {
   run: (...cmds: Command[]) => void;
@@ -78,6 +79,30 @@ function noteItems(midi: Clip[], d: ClipMenuDeps): MenuEntry[] {
   ];
 }
 
+/**
+ * Fade curves and clip processing for every target audio clip, all in one undo step. Checks and
+ * toggles follow `clip` (the one right-clicked) when it is audio, else the first audio target.
+ */
+export function audioItems(clip: Clip, audio: Clip[], d: Pick<ClipMenuDeps, "run">): MenuEntry[] {
+  const ref = clip.content.type === "audio" ? clip : audio[0];
+  if (!ref || ref.content.type !== "audio") return [];
+  const props = ref.content.props ?? DEFAULT_PROPS;
+  const all = (change: PropsChange) => () => d.run(...audio.map((c) => propsCommand(c.id, change)));
+  const curves = (edge: "in" | "out") =>
+    FADE_CURVES.map((c) => ({
+      label: c.label,
+      checked: (edge === "in" ? props.fade_in_curve : props.fade_out_curve) === c.value,
+      run: all(edge === "in" ? { fade_in_curve: c.value } : { fade_out_curve: c.value }),
+    }));
+  return [
+    { label: "Fade in curve", items: curves("in") },
+    { label: "Fade out curve", items: curves("out") },
+    { label: "Reverse", checked: props.reversed, run: all({ reversed: !props.reversed }) },
+    { label: "Normalize", checked: props.normalize, run: all({ normalize: !props.normalize }) },
+    { label: "Remove DC offset", checked: props.remove_dc, run: all({ remove_dc: !props.remove_dc }) },
+  ];
+}
+
 export interface ClipMenuDeps {
   run: (...cmds: Command[]) => void;
   /** Opens a MIDI clip in the piano roll. */
@@ -101,6 +126,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
   const end = Math.max(...targets.map((c) => c.start + c.length));
   const span = snapTo(end - start, bar, "ceil") || bar;
   const midi = targets.filter((c) => c.content.type === "midi");
+  const audio = targets.filter((c) => c.content.type === "audio");
   return tidyEntries([
     clip.content.type === "midi" && { label: "Open in piano roll", keys: "dbl-click", run: () => d.open(clip.id) },
     {
@@ -138,6 +164,8 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
       run: () => d.run({ type: "join_clips", clips: targets.map((c) => c.id) }),
     },
     midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
+    SEPARATOR,
+    ...audioItems(clip, audio, d),
     SEPARATOR,
     {
       label: many ? `Delete ${targets.length} clips` : "Delete",

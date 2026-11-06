@@ -8,6 +8,7 @@ import { useStudio } from "../../store";
 import { CpuMeter } from "./Cpu";
 import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
+import { SaveTemplateDialog } from "./SaveTemplateDialog";
 import { RecoverDialog } from "./RecoverDialog";
 import { FileMenu } from "./FileMenu";
 import { MetronomeControls } from "./MetronomeControls";
@@ -195,7 +196,7 @@ export function TransportBar() {
         </div>
       </div>
 
-      <div className="tp-group">
+      <div className="tp-group tp-snap">
         <div className="tp-field" title="Snap grid (Alt while dragging bypasses it)">
           <span className="tp-unit">SNAP</span>
           <Select<SnapId> value={snap} options={SNAPS} width={96} onChange={(s) => st().setUi({ snap: s })} />
@@ -228,6 +229,7 @@ export function TransportBar() {
         ?
       </button>
       <FileDialog />
+      <SaveTemplateDialog />
       <RecoverDialog />
       <ExportDialog />
     </div>

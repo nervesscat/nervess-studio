@@ -6,6 +6,7 @@
 
 pub mod audio_clip;
 pub mod command;
+pub mod comp;
 pub mod links;
 pub mod live;
 pub mod model;
@@ -16,5 +17,7 @@ pub use command::{apply, Command, CommandError, NoteSpec, NoteTransform, Outcome
 pub use model::*;
 pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};
 
+#[cfg(test)]
+mod meter_tests;
 #[cfg(test)]
 mod tests;

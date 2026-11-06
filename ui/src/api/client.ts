@@ -22,9 +22,11 @@ import type {
   PresetInfo,
   Project,
   AutosaveSettings,
+  DemoEntry,
   FileEntry,
   UnsavedWork,
   InboxRequest,
+  DiskInfo,
   ForgetPreview,
   ForgetRange,
   ForgetResult,
@@ -104,6 +106,7 @@ export const api = {
     post("/api/wheels", { track, ...wheels }).then((r) => json<{ ok: boolean }>(r)),
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
+  disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
   audioDevices: () => fetch("/api/audio/devices").then((r) => json<AudioDevices>(r)),
@@ -143,6 +146,10 @@ export const api = {
     autosaveSettings: () => fetch("/api/files/autosave-settings").then((r) => json<AutosaveSettings>(r)),
     setAutosaveSettings: (s: Partial<AutosaveSettings>) =>
       post("/api/files/autosave-settings", s).then((r) => json<AutosaveSettings>(r)),
+    /** The demo songs built into the studio. */
+    demos: () => fetch("/api/files/demos").then((r) => json<DemoEntry[]>(r)),
+    /** Opens a demo unsaved, with no file: Save asks where to put it. */
+    openDemo: (id: string) => post("/api/files/demos/open", { id }).then((r) => json<FileStatus>(r)),
   },
   /** Adds a MIDI file's tracks and clips (one undo step). */
   importMidi: (file: Blob, opts: MidiImportOptions = {}) => {

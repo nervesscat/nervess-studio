@@ -314,6 +314,14 @@ impl Audio {
         self.ctl().note_off(track, pitch);
     }
 
+    pub fn pitch_bend(&mut self, track: Id, bend: f32) {
+        self.ctl().pitch_bend(track, bend);
+    }
+
+    pub fn mod_wheel(&mut self, track: Id, amount: f32) {
+        self.ctl().mod_wheel(track, amount);
+    }
+
     /// Drops what the audio thread let go of and sends what is still queued.
     pub fn poll(&mut self) {
         self.ctl().poll();
@@ -344,7 +352,6 @@ pub fn transport_msg(s: TransportStatus) -> Value {
 /// Below this (-80 dBFS) a meter shows nothing.
 const SILENT: f32 = 1e-4;
 
-/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r]}` (linear peaks), and whether any is lit.
 /// The engine's meters as the MCP's `get_meters` reads them (dBFS, the louder channel; `None`
 /// below the silence floor). Clears the master's clip flag.
 pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
@@ -370,6 +377,9 @@ pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
     }
 }
 
+/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
+/// (linear peaks and RMS; correlation, balance, width and band levels of the master), and
+/// whether any is lit.
 pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
     let frame = monitor.meters().frame();
     let lit = |p: &[f32; 2]| p[0].max(p[1]) >= SILENT;
@@ -380,7 +390,18 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
         .map(|(id, p)| (id.to_string(), json!(quiet(p))))
         .collect();
     let any = lit(&frame.master) || frame.tracks.values().any(lit);
-    let msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
+    let mut msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
+    let master_lit = lit(&frame.master);
+    msg["master_rms"] = json!(if master_lit {
+        frame.master_rms
+    } else {
+        [0.0; 2]
+    });
+    msg["master_analysis"] = json!(if master_lit {
+        frame.master_analysis
+    } else {
+        Default::default()
+    });
     (msg, any)
 }
 

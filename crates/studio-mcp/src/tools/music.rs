@@ -136,7 +136,7 @@ pub fn tools() -> Vec<Tool> {
 }
 
 /// The schema of a writer tool: its own properties plus the target and placement ones.
-fn writer_schema(own: &[(&str, Value)], required: &[&str]) -> Value {
+pub(crate) fn writer_schema(own: &[(&str, Value)], required: &[&str]) -> Value {
     let mut p = Map::new();
     for (k, v) in own {
         p.insert(k.to_string(), v.clone());
@@ -177,11 +177,11 @@ fn writer_schema(own: &[(&str, Value)], required: &[&str]) -> Value {
     json!({ "type": "object", "properties": p, "required": required })
 }
 
-fn key_arg(a: &Value) -> Result<Key, String> {
+pub(crate) fn key_arg(a: &Value) -> Result<Key, String> {
     parse_key(args::opt_str(a, "key")?.unwrap_or("C major"))
 }
 
-fn spans(a: &Value, key: &Key, bpb: f64) -> Result<(Vec<Span>, Vec<String>), String> {
+pub(crate) fn spans(a: &Value, key: &Key, bpb: f64) -> Result<(Vec<Span>, Vec<String>), String> {
     let text = args::str(a, "progression")?;
     let prog = progression::parse_progression(key, progression::expand(text), bpb)?;
     let per = length_arg(a, "beats_per_chord", bpb)?.unwrap_or(bpb);
@@ -189,14 +189,14 @@ fn spans(a: &Value, key: &Key, bpb: f64) -> Result<(Vec<Span>, Vec<String>), Str
     Ok((lines::layout(&prog, per), names))
 }
 
-fn bpb_of(ctx: &Ctx) -> f64 {
+pub(crate) fn bpb_of(ctx: &Ctx) -> f64 {
     beats_per_bar(ctx.session.project().time_signature)
 }
 
 /// Writes notes where a writer tool's arguments say: into `clip` (replacing its notes), onto
 /// `track` (created when missing), or onto a new track named `default_name`. `span` is the
 /// part's length in beats.
-fn place(
+pub(crate) fn place(
     ctx: &mut Ctx,
     a: &Value,
     mut notes: Vec<NoteSpec>,
@@ -336,7 +336,7 @@ fn progression_info(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             json!({
                 "chord": s.chord.name(),
                 "notes": s.chord.note_names(),
-                "pitches": v.iter().map(|p| pitch::name(*p as u8)).collect::<Vec<_>>(),
+                "pitches": v.iter().map(|p| pitch::name_spelled(*p as u8, s.chord.flats)).collect::<Vec<_>>(),
                 "start": s.start,
                 "length": s.length,
             })
@@ -345,7 +345,7 @@ fn progression_info(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     Ok(json!({ "key": key.name(), "chords": list }))
 }
 
-fn total(spans: &[Span]) -> f64 {
+pub(crate) fn total(spans: &[Span]) -> f64 {
     spans.last().map_or(0.0, |s| s.start + s.length)
 }
 
@@ -404,7 +404,7 @@ fn write_arpeggio(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 }
 
 /// The instrument a new drum track gets: a kit from the catalogue.
-fn drum_kit() -> Option<&'static str> {
+pub(crate) fn drum_kit() -> Option<&'static str> {
     catalog::resolve_kind(Some(DeviceRole::Instrument), "drums")
         .ok()
         .or_else(|| {
@@ -456,7 +456,7 @@ fn write_drums(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 }
 
 /// Rewrites a clip's notes through `f` as one undo step and reports the new text.
-fn rewrite(
+pub(crate) fn rewrite(
     ctx: &mut Ctx,
     a: &Value,
     f: impl FnOnce(&mut Vec<NoteSpec>) -> Result<(), String>,
@@ -533,6 +533,17 @@ fn transpose_in_key(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
+
+    #[test]
+    fn progression_pitches_are_spelt_like_the_chord() {
+        let mut s = Studio::new();
+        let v = s.ok(
+            "progression_info",
+            json!({ "key": "F major", "progression": "V9" }),
+        );
+        let pitches = v["chords"][0]["pitches"].to_string();
+        assert!(pitches.contains("Bb") && !pitches.contains('#'), "{v}");
+    }
 
     #[test]
     fn writes_a_progression_bass_and_drums() {

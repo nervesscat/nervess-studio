@@ -123,6 +123,10 @@ async fn playing_streams_the_playhead_and_real_meters() {
     let lvl = m["tracks"][&key][0].as_f64().unwrap();
     assert!(lvl > 0.01 && lvl <= 1.0, "track meter {lvl}: {m}");
     assert!(m["master"][0].as_f64().unwrap() > 0.01, "{m}");
+    assert!(m["master_rms"][0].as_f64().unwrap() > 0.0, "{m}");
+    let a = &m["master_analysis"];
+    assert!(a["correlation"].as_f64().unwrap() > 0.5, "{m}");
+    assert_eq!(a["bands"].as_array().unwrap().len(), 31, "{m}");
 
     let s = post(&c, &r, "/api/transport", json!({ "action": "stop" })).await;
     assert_eq!(s["playing"], false);
@@ -189,6 +193,21 @@ async fn auditioned_notes_light_the_meters_while_stopped() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 404);
+
+    // The wheels: a held bend is accepted; out-of-range positions and unknown tracks are not.
+    let wheels = |body: Value| c.post(format!("{}/api/wheels", r.url())).json(&body).send();
+    let ok = wheels(json!({ "track": track, "bend": 0.5, "mod_wheel": 1.0 }))
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), 200);
+    let bad = wheels(json!({ "track": track, "bend": 2.0 }))
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400);
+    let missing = wheels(json!({ "track": 999_999, "bend": 0.0 }))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
 
     let audio: Value = c
         .get(format!("{}/api/audio", r.url()))

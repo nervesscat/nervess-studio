@@ -49,6 +49,7 @@ fn execute(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let commands: Vec<Command> =
         serde_json::from_value(args.get("commands").cloned().unwrap_or(Value::Null))
             .map_err(|e| format!("bad commands: {e}"))?;
+    studio_engine::check_device_kinds(&commands)?;
     let actor = ctx.actor.clone();
     let outcomes = ctx
         .session

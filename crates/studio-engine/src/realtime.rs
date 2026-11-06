@@ -13,6 +13,7 @@
 //! [`Processor::process`] is what an audio callback calls; the cpal output in `output.rs`
 //! (feature `realtime`) is one such callback. Tests drive the processor directly.
 
+use crate::master_analysis::Analyzer;
 use crate::meters::Meters;
 use crate::renderer::{tempo_span, Garbage, Prepared, Renderer, Syncer, BLOCK};
 use serde::Serialize;
@@ -32,6 +33,8 @@ enum Msg {
     /// Plays after `beats` of count-in (the position stays put meanwhile).
     PlayAfter(Beats),
     Stop,
+    /// Stops and moves back to where playback last started (or was last sought to).
+    StopAndReturn,
     Seek(Beats),
     Panic,
     NoteOn {
@@ -42,6 +45,14 @@ enum Msg {
     NoteOff {
         track: Id,
         pitch: u8,
+    },
+    PitchBend {
+        track: Id,
+        bend: f32,
+    },
+    ModWheel {
+        track: Id,
+        amount: f32,
     },
 }
 
@@ -172,8 +183,10 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         playing: false,
         pre_roll: 0.0,
         position: 0.0,
+        play_start: 0.0,
         cpu_load: 0.0,
         fall: Meters::fall(BLOCK, sample_rate),
+        analyzer: Analyzer::new(sample_rate),
         left: vec![0.0; BLOCK],
         right: vec![0.0; BLOCK],
         cue_left: vec![0.0; BLOCK],
@@ -244,6 +257,14 @@ impl Controller {
         self.send(Msg::Stop);
     }
 
+    /// Stops and moves back to where playback last started, or was last sought to while
+    /// playing: the usual stop of a DAW's transport. Stopped already, it just moves back there.
+    pub fn stop_and_return(&mut self) {
+        self.send(Msg::StopAndReturn);
+    }
+
+    /// Moves the transport (cancelling a count-in). Where it moves to is also where
+    /// [`Controller::stop_and_return`] goes back to.
     pub fn seek(&mut self, beats: Beats) {
         self.send(Msg::Seek(beats));
     }
@@ -265,6 +286,16 @@ impl Controller {
 
     pub fn note_off(&mut self, track: Id, pitch: u8) {
         self.send(Msg::NoteOff { track, pitch });
+    }
+
+    /// Moves a track's pitch wheel, -1..1 (live input); it stays until moved again.
+    pub fn pitch_bend(&mut self, track: Id, bend: f32) {
+        self.send(Msg::PitchBend { track, bend });
+    }
+
+    /// Moves a track's mod wheel, 0..1 (live input).
+    pub fn mod_wheel(&mut self, track: Id, amount: f32) {
+        self.send(Msg::ModWheel { track, amount });
     }
 
     pub fn transport(&self) -> TransportState {
@@ -309,8 +340,11 @@ pub struct Processor {
     /// Beats of count-in left before the position starts moving.
     pre_roll: Beats,
     position: Beats,
+    /// Where playback last started or was sought to: where [`Msg::StopAndReturn`] goes back to.
+    play_start: Beats,
     cpu_load: f32,
     fall: f32,
+    analyzer: Analyzer,
     left: Vec<f32>,
     right: Vec<f32>,
     cue_left: Vec<f32>,
@@ -415,6 +449,8 @@ impl Processor {
                     Meters::fall(n, sr as f32)
                 },
             );
+            let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
+            self.shared.meters.publish_analysis(&analysis);
             let dst = &mut out[done * channels..(done + n) * channels];
             for (i, frame) in dst.chunks_exact_mut(channels).enumerate() {
                 let (a, b) = (
@@ -477,11 +513,17 @@ impl Processor {
                         let _ = self.old_hooks.push(old);
                     }
                 }
-                Msg::Play => self.playing = true,
+                Msg::Play => {
+                    if !self.playing {
+                        self.playing = true;
+                        self.play_start = self.position;
+                    }
+                }
                 Msg::PlayAfter(beats) => {
                     if !self.playing {
                         self.playing = true;
                         self.pre_roll = beats;
+                        self.play_start = self.position;
                     }
                 }
                 Msg::Stop => {
@@ -491,8 +533,17 @@ impl Processor {
                         self.renderer.release_notes();
                     }
                 }
+                Msg::StopAndReturn => {
+                    self.pre_roll = 0.0;
+                    if self.playing {
+                        self.playing = false;
+                        self.renderer.release_notes();
+                    }
+                    self.position = self.play_start;
+                }
                 Msg::Seek(beats) => {
                     self.position = beats.max(0.0);
+                    self.play_start = self.position;
                     self.pre_roll = 0.0;
                     if self.playing {
                         self.renderer.release_notes();
@@ -500,6 +551,7 @@ impl Processor {
                 }
                 Msg::Panic => {
                     self.renderer.panic();
+                    self.analyzer.reset();
                     self.shared.meters.clear();
                 }
                 Msg::NoteOn {
@@ -508,6 +560,8 @@ impl Processor {
                     velocity,
                 } => self.renderer.note_on(track, pitch, velocity),
                 Msg::NoteOff { track, pitch } => self.renderer.note_off(track, pitch),
+                Msg::PitchBend { track, bend } => self.renderer.pitch_bend(track, bend),
+                Msg::ModWheel { track, amount } => self.renderer.mod_wheel(track, amount),
             }
         }
     }
@@ -593,6 +647,8 @@ mod tests {
         assert!((tr.position_beats - 0.49).abs() < 0.01, "{tr:?}");
         let frame = c.monitor().meters().frame();
         assert!(frame.tracks[&t][0] > 0.01 && frame.master[0] > 0.01);
+        assert!(frame.master_rms[0] > 0.0 && frame.master_analysis.correlation > 0.5);
+        assert!(frame.master_analysis.bands.iter().any(|&b| b > 0.01));
         c.stop();
         pump(&mut p, 1.0);
         let at = c.transport();
@@ -622,6 +678,41 @@ mod tests {
         c.seek(0.5);
         pump(&mut p, 0.05);
         assert!(c.transport().position_beats < 0.6);
+    }
+
+    #[test]
+    fn stop_and_return_goes_back_to_where_playback_started() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.seek(2.0);
+        c.play();
+        pump(&mut p, 0.5);
+        c.stop_and_return();
+        pump(&mut p, 0.05);
+        let t = c.transport();
+        assert!(!t.playing && t.position_beats == 2.0, "{t:?}");
+        // A plain stop stays put; playing again from there makes that the return point.
+        c.play();
+        pump(&mut p, 0.5);
+        c.stop();
+        pump(&mut p, 0.05);
+        let stopped_at = c.transport().position_beats;
+        assert!(stopped_at > 2.9, "{stopped_at}");
+        c.play();
+        pump(&mut p, 0.5);
+        // A seek while playing moves the return point too.
+        c.seek(8.0);
+        pump(&mut p, 0.5);
+        c.stop_and_return();
+        pump(&mut p, 0.05);
+        assert_eq!(c.transport().position_beats, 8.0);
+        // A count-in returns to the start, not to where the count-in began.
+        c.play_after(4.0);
+        pump(&mut p, 1.0);
+        c.stop_and_return();
+        pump(&mut p, 0.05);
+        assert_eq!(c.transport().position_beats, 8.0);
     }
 
     #[test]

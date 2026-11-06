@@ -4,6 +4,7 @@
 use studio_device::{DeviceInfo, Effect};
 
 pub mod amp;
+pub mod beat_repeat;
 pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
@@ -24,10 +25,12 @@ pub mod glue;
 pub mod hall;
 pub mod limiter;
 pub mod lofi;
+pub mod master_limiter;
 pub mod ms_eq;
 pub mod multiband;
 pub mod opto;
 pub mod phaser;
+pub mod pitch;
 pub mod plate;
 pub mod ringmod;
 pub mod rotary;
@@ -40,10 +43,15 @@ pub mod tremolo;
 pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
+pub mod vocoder;
+pub mod widener;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&bitcrush::INFO, |sr| Box::new(bitcrush::Bitcrush::new(sr))),
+    (&beat_repeat::INFO, |sr| {
+        Box::new(beat_repeat::BeatRepeat::new(sr))
+    }),
     (&chorus::INFO, |sr| Box::new(chorus::Chorus::new(sr))),
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),
@@ -51,6 +59,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
+    (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),
     (&rotary::INFO, |sr| Box::new(rotary::Rotary::new(sr))),
     (&compressor::INFO, |sr| {
         Box::new(compressor::Compressor::new(sr))
@@ -69,6 +78,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
     (&clipper::INFO, |sr| Box::new(clipper::Clipper::new(sr))),
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
+    (&master_limiter::INFO, |sr| {
+        Box::new(master_limiter::MasterLimiter::new(sr))
+    }),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
@@ -94,6 +106,8 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(channel_strip::ChannelStrip::new(sr))
     }),
     (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
+    (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),
+    (&widener::INFO, |sr| Box::new(widener::Widener::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

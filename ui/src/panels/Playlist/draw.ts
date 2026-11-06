@@ -2,7 +2,7 @@
 
 import type { Clip, Id, Marker, Note, Track } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
-import { beatToX, clipRect, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
+import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { flagWidth, MARKER_STRIP } from "./markers";
 import { peaksFor } from "../../lib/peaks";
 import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx, waveColumns } from "./waveform";
@@ -61,6 +61,10 @@ export interface ClipDraw {
   length: number;
   row: number;
   ghost?: boolean;
+  /** While trimming the start: how far the start moved (notes stay put in the song). */
+  shift?: number;
+  /** While dragging an audio clip's gain line: the gain shown. */
+  gain?: number;
 }
 
 /** A clip inside a group, as drawn on the group's lane: one thin lane per track that has clips. */
@@ -185,6 +189,7 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
     const r = clipRect({ start: d.start, length: d.length }, d.row, v);
     if (r.x > w || r.x + r.w < 0 || r.y > h || r.y + r.h < 0) continue;
     drawClip(ctx, d, r, t, s.selected.has(d.clip.id), p, s);
+    if (d.clip.content.type === "audio" && !d.ghost) drawGainLine(ctx, r, d.gain ?? d.clip.content.gain_db, d.gain !== undefined, p);
   }
 
   // Marquee
@@ -196,6 +201,27 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
     ctx.lineWidth = 1;
     ctx.strokeRect(Math.min(m.x, m.x + m.w) + 0.5, Math.min(m.y, m.y + m.h) + 0.5, Math.abs(m.w), Math.abs(m.h));
   }
+}
+
+/** An audio clip's gain as a thin line across its body (dragged: brighter, with the dB). */
+function drawGainLine(ctx: CanvasRenderingContext2D, r: Rect, gainDb: number, active: boolean, p: Palette) {
+  if (r.h < 30 || r.w < 8) return;
+  const y = Math.round(gainY(r, gainDb)) + 0.5;
+  ctx.save();
+  ctx.strokeStyle = active ? p.text : "rgba(255,255,255,.45)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(r.x + 2, y);
+  ctx.lineTo(r.x + r.w - 2, y);
+  ctx.stroke();
+  if (active || gainDb !== 0) {
+    const label = `${gainDb > 0 ? "+" : ""}${gainDb.toFixed(1)} dB`;
+    ctx.font = "600 9px Inter, system-ui, sans-serif";
+    ctx.textBaseline = "bottom";
+    ctx.fillStyle = active ? p.text : "rgba(255,255,255,.7)";
+    if (r.w > 50) ctx.fillText(label, r.x + r.w - ctx.measureText(label).width - 4, y - 1);
+  }
+  ctx.restore();
 }
 
 function drawClip(
@@ -247,10 +273,11 @@ function drawClip(
       const rows = Math.ceil(span);
       const cells = notes.length > cols && cols * rows <= MAX_CELLS ? cellsFor(cols * rows) : null;
       for (const n of notes) {
-        if (n.start >= d.length) continue;
-        const nx = r.x + n.start * ppb;
+        const ns = n.start - (d.shift ?? 0);
+        if (ns >= d.length || ns < 0) continue;
+        const nx = r.x + ns * ppb;
         if (nx > right) continue;
-        const nw = Math.max(1, Math.min(n.length, d.length - n.start) * ppb - 0.5);
+        const nw = Math.max(1, Math.min(n.length, d.length - ns) * ppb - 0.5);
         if (nx + nw < left) continue;
         if (cells && nw <= 1) {
           const col = Math.max(0, Math.floor(nx - left));
@@ -265,10 +292,28 @@ function drawClip(
         ctx.fillRect(nx, ny, nw, nh);
       }
     } else {
-      drawWaveform(ctx, d.clip.content, r, top, ch, color, s);
+      // A trim or gain drag in progress shows the sound where it will be.
+      const a = d.clip.content;
+      const offset = Math.max(0, a.offset_seconds + ((d.shift ?? 0) * 60) / (s.bpm || 120));
+      drawWaveform(ctx, { ...a, offset_seconds: offset, gain_db: d.gain ?? a.gain_db }, r, top, ch, color, s);
     }
   }
   ctx.restore();
+  // Takes badge (a loop recording's passes): "2/3", right of the title strip
+  const label = takeBadge(d.clip);
+  if (label && r.w > 40 && head >= 9) {
+    ctx.save();
+    ctx.font = "600 9px 'JetBrains Mono', ui-monospace, monospace";
+    const bw = ctx.measureText(label).width + 6;
+    const bx = r.x + r.w - bw - 2;
+    ctx.fillStyle = "rgba(0,0,0,.55)";
+    roundRect(ctx, bx, r.y + 1.5, bw, head - 3, 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, bx + 3, r.y + head / 2 + 0.5);
+    ctx.restore();
+  }
   // Outline
   ctx.strokeStyle = selected ? "#fff" : shade(color, -0.25);
   ctx.lineWidth = 1;
@@ -325,6 +370,14 @@ function drawWaveform(
     ctx.rect(x0 + c.x, y0, step, Math.max(step, y1 - y0));
   }
   ctx.fill();
+}
+
+/** "2/3" for a clip playing its second of three takes; null with fewer than two. */
+export function takeBadge(clip: Pick<Clip, "takes" | "active_take">): string | null {
+  const takes = clip.takes ?? [];
+  if (takes.length < 2) return null;
+  const at = takes.findIndex((t) => t.id === clip.active_take);
+  return `${at < 0 ? "?" : at + 1}/${takes.length}`;
 }
 
 export interface RulerScene {

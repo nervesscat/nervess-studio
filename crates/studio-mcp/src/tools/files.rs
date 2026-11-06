@@ -48,7 +48,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_projects",
-            description: "Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}; plus `projects_dir`, where save_project puts files by default. Pass a path from here to open_project.",
+            description: "Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}; plus `projects_dir`, where save_project puts new files, and `current`, the file the studio has open (null when unsaved or outside the studio). Pass a path from here to open_project.",
             input_schema: || json!({ "type": "object", "properties": {} }),
             call: list_projects,
         },
@@ -119,7 +119,7 @@ fn sample_dir(ctx: &Ctx) -> PathBuf {
         .unwrap_or_else(|| data_dir(ctx).join("projects"))
 }
 
-fn data_dir(ctx: &Ctx) -> PathBuf {
+pub(crate) fn data_dir(ctx: &Ctx) -> PathBuf {
     std::path::absolute(&ctx.data_dir).unwrap_or_else(|_| ctx.data_dir.clone())
 }
 
@@ -184,19 +184,32 @@ fn note_event(ctx: &mut Ctx, what: &str, detail: Value) {
     ctx.session.note_event(&actor, Source::Mcp, what, detail);
 }
 
-/// Replaces the session's project, autosaving the old one first if it has anything in it.
-/// Returns the autosave's path.
-fn load(ctx: &mut Ctx, project: Project, path: Option<&Path>) -> Result<Option<PathBuf>, String> {
+/// The file the studio has open (opened from or last saved to), when a host keeps one.
+fn current_file(ctx: &Ctx) -> Option<PathBuf> {
+    ctx.host.as_ref().and_then(|h| h.project_file())
+}
+
+/// Replaces the session's project, autosaving the old one first if it has anything in it, and
+/// makes `path` the studio's open file. Returns the autosave's path.
+pub(crate) fn load(
+    ctx: &mut Ctx,
+    project: Project,
+    path: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     let old = ctx.session.project();
     let previous = if old.tracks.is_empty() && old.clips.is_empty() {
         None
     } else {
-        Some(doc::autosave(&data_dir(ctx), None, old).map_err(|e| e.to_string())?)
+        let current = current_file(ctx);
+        Some(doc::autosave(&data_dir(ctx), current.as_deref(), old).map_err(|e| e.to_string())?)
     };
     ctx.session.load(project);
     let revision = ctx.session.revision();
     if let Some(host) = ctx.host.as_mut() {
         host.set_project_file(path.map(Path::to_path_buf), revision);
+    }
+    if let Some(h) = ctx.host.as_deref_mut() {
+        h.project_loaded();
     }
     let detail = json!({ "project": ctx.session.project(), "path": path });
     note_event(ctx, "project_loaded", detail);
@@ -298,6 +311,7 @@ fn list_projects(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
         "recent": doc::recent(&data),
         "autosaves": doc::autosaves(&data),
         "projects_dir": projects_dir(ctx),
+        "current": current_file(ctx),
     }))
 }
 
@@ -635,6 +649,9 @@ mod tests {
         let (file, rev) = s.host.as_ref().unwrap().file.clone().unwrap();
         assert!(file.unwrap().ends_with("mine/custom.nervess"));
         assert_eq!(rev, s.session.revision());
+        assert_eq!(s.host.as_ref().unwrap().loads, 3);
+        let open = s.host.as_ref().unwrap().file.clone().unwrap().0;
+        assert_eq!(s.ok("list_projects", json!({}))["current"], json!(open));
     }
 
     #[test]

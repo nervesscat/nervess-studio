@@ -56,3 +56,12 @@
 .dv-gr-live .dv-gr-in { color: var(--text); }
 .dv-gr-live .dv-gr-bar > span { background: var(--danger); }
 .dv-gr-solo { min-width: 150px; justify-content: flex-start; }
+
+/* The hovered or focused handle's values, in the graph's top-right corner. */
+.dv-readout { fill: var(--text-bright, var(--text)); font: 600 9px var(--mono); text-anchor: end; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+
+/* Delay echoes and reverb decay. */
+.dv-tap line, line.dv-tap { stroke: var(--dv-curve, var(--accent)); stroke-width: 2; pointer-events: none; }
+.dv-tap.is-r line { stroke: var(--accent-2); }
+line.dv-tap.is-early { stroke: var(--accent-2); stroke-width: 1; }
+.dv-tap-dry { stroke: var(--text); stroke-width: 2; pointer-events: none; }

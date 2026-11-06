@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.sampler` · category Sampler
 
-WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. Overlaps: zones that cover the same key and velocity layer, take turns (round robin) or alternate at random.
+WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] [tune=st] [gain=dB] [pan=-1..1] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character. Overlaps: zones that cover the same key and velocity layer, take turns (round robin) or alternate at random. Pitch Env: a decaying pitch offset per note (drum drops, zaps); Vel > Start: soft notes start later in the sample, skipping the attack.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (34)
+## Parameters (37)
 
 ### Sample
 
@@ -31,6 +31,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `reverse` | Reverse | off / on | off | on/off |
 | `one_shot` | One Shot | off / on | off | on/off |
 | `builtin` | Built-in | 0 Tone · 1 Piano · 2 Strings · 3 Organ · 4 Pad · 5 Vox · 6 Bell · 7 Pluck · 8 Sub · 9 Brass | Tone | choice |
+| `vel_start` | Vel > Start | 0–100 % | 0 % | % (0..1) |
 
 ### Loop
 
@@ -87,7 +88,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| `retro` | Retro | 0 Off · 1 SP-1200 · 2 MPC60 · 3 8-bit | Off | choice |
+| `retro` | Retro | 0 Off · 1 SP-1200 · 2 MPC60 · 3 8-bit · 4 S950 · 5 Mirage | Off | choice |
 
 ### Zones
 
@@ -95,7 +96,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `layers` | Overlaps | 0 Layer · 1 Round robin · 2 Random | Layer | choice |
 
-## Presets (25)
+### Pitch Env
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `pitch_env` | Pitch Env | -48 – 48 | 0 | semitones |
+| `pitch_decay` | Pitch Decay | 0.001 – 5 | 0.1 | s |
+
+## Presets (28)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -105,15 +113,15 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Velocity Keys | keys, piano, dynamic, velocity | decay 3 s, sustain 0 %, release 0.5 s, vel_sens 90 %, filter Low-pass, cutoff 1500 Hz, env_amt 24 semitones, vel_cutoff 70 %, key_follow 50 %, f_decay 2 s, f_sustain 20 % |
 | Soft Pad Loop | pad, loop, soft, warm, ambient | loop_mode Forward, loop_start 20 %, loop_end 90 %, crossfade 30 %, attack 1.2 s, release 2 s, filter Low-pass, cutoff 2500 Hz, resonance 15 %, vel_sens 30 % |
 | Pluck | pluck, short, bright, percussive | loop_mode Forward, decay 0.35 s, sustain 0 %, release 0.15 s, filter Low-pass, cutoff 600 Hz, resonance 35 %, env_amt 36 semitones, f_decay 0.18 s, key_follow 60 % |
-| Lo-fi Drop | lofi, crunchy, retro, aliased, dusty | interp Drop, filter Low-pass, cutoff 4000 Hz, resonance 20 %, vel_sens 40 % |
-| One-shot Hit | drum, one-shot, hit, fx, percussion | keytrack off, one_shot on, release 0.05 s, vel_sens 80 % |
+| Lo-fi Drop | lofi, crunchy, retro, aliased, dusty | interp Drop, filter Low-pass, cutoff 4000 Hz, resonance 20 %, vel_sens 40 %, gain -8 dB |
+| One-shot Hit | drum, one-shot, hit, fx, percussion | keytrack off, one_shot on, release 0.05 s, vel_sens 80 %, gain -10 dB |
 | Reverse Swell | reverse, swell, fx, cinematic, riser | reverse on, attack 0.6 s, release 0.4 s, filter Low-pass, cutoff 900 Hz, env_amt 30 semitones, f_attack 0.8 s, f_sustain 100 % |
 | Ping-pong Texture | texture, loop, ping-pong, evolving, ambient | loop_mode Ping-pong, loop_start 30 %, loop_end 60 %, attack 0.4 s, release 1.5 s, filter Band-pass, cutoff 1800 Hz, resonance 30 %, pan -0.2 |
 | Glide Bass | bass, mono, glide, sub, deep | voices Mono, glide 0.08 s, loop_mode Forward, tune -12 semitones, decay 0.6 s, sustain 60 %, release 0.08 s, filter Low-pass, cutoff 350 Hz, resonance 30 %, env_amt 24 semitones, f_decay 0.25 s |
 | Legato Lead | lead, legato, mono, glide, expressive | voices Legato, glide 0.12 s, loop_mode From file, attack 0.02 s, release 0.3 s, filter Low-pass, cutoff 3000 Hz, resonance 25 %, key_follow 50 % |
 | Telephone | telephone, band-pass, thin, lofi, radio | filter Band-pass, cutoff 1400 Hz, resonance 45 %, interp Linear, gain 0 dB |
 | Airy Highs | air, high-pass, thin, shimmer, bright | filter High-pass, cutoff 1200 Hz, resonance 20 %, loop_mode Forward, crossfade 20 %, attack 0.3 s, release 1.2 s, tune 12 semitones |
-| Sustained Loop | loop, sustain, strings, organ, file-loop | loop_mode From file, attack 0.05 s, release 0.6 s, vel_sens 30 % |
+| Sustained Loop | loop, sustain, strings, organ, file-loop | loop_mode From file, attack 0.05 s, release 0.6 s, vel_sens 30 %, gain -8 dB |
 | Factory Piano | keys, piano, acoustic, factory, dynamic | builtin Piano, decay 4 s, sustain 0 %, release 0.4 s, vel_sens 80 %, filter Low-pass, cutoff 2500 Hz, vel_cutoff 60 %, key_follow 50 % |
 | Factory Strings | strings, ensemble, pad, factory, warm | builtin Strings, loop_mode From file, attack 0.35 s, release 1 s, filter Low-pass, cutoff 5000 Hz, vel_sens 30 % |
 | Drawbar Organ | organ, drawbar, keys, factory, gospel | builtin Organ, loop_mode From file, release 0.05 s, vel_sens 0 % |
@@ -125,4 +133,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Brass Section | brass, stab, horns, factory, bright | builtin Brass, loop_mode From file, attack 0.04 s, release 0.25 s, filter Low-pass, cutoff 900 Hz, env_amt 30 semitones, f_attack 0.05 s, f_decay 0.4 s, f_sustain 50 %, vel_cutoff 50 % |
 | SP-1200 Keys | retro, sp-1200, lofi, hip-hop, keys, gritty | builtin Piano, retro SP-1200, decay 3 s, sustain 0 %, release 0.3 s, vel_sens 60 % |
 | MPC60 Strings | retro, mpc60, strings, boom-bap, warm | builtin Strings, retro MPC60, loop_mode From file, attack 0.2 s, release 0.8 s, filter Low-pass, cutoff 6000 Hz |
+| Zap Drop | fx, zap, laser, pitch, drop | builtin Sub, loop_mode From file, pitch_env 36 semitones, pitch_decay 0.06 s, decay 0.3 s, sustain 0 %, release 0.05 s |
 | 8-bit Choir | retro, 8-bit, choir, 80s, lofi | builtin Vox, retro 8-bit, loop_mode From file, attack 0.15 s, release 0.8 s |
+| S950 Strings | retro, s950, strings, house, smooth | builtin Strings, retro S950, loop_mode From file, attack 0.25 s, release 1 s |
+| Mirage Keys | retro, mirage, keys, 80s, grainy | builtin Piano, retro Mirage, decay 2.5 s, sustain 20 %, release 0.4 s |

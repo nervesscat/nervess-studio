@@ -56,7 +56,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [x] Desktop bundles: Linux AppImage/.deb, Windows .msi/NSIS, tagged releases
 
 ## UI (professional, dense)
-- [ ] Transport bar: play/stop/loop, tempo, time signature, position, undo/redo, CPU (all but CPU)
+- [x] Transport bar: play/stop/loop, tempo, time signature, position, undo/redo, CPU
 - [x] Playlist: tracks, clips, drag/resize/duplicate, zoom, snap, loop region
 - [x] Piano roll: draw, move, resize, velocity, snap, scale highlight, preview notes
 - [x] Device rack: knobs generated from parameters, presets, bypass, reorder

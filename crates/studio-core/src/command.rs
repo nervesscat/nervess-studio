@@ -222,6 +222,37 @@ pub enum Command {
     RemoveClip {
         clip: Id,
     },
+    /// Cuts a clip in two at song beat `at`: the clip keeps the left part, the right part is a
+    /// new clip (MIDI notes that start after the cut move to it; audio carries on in its sample).
+    SplitClip {
+        clip: Id,
+        at: Beats,
+    },
+    /// Joins MIDI clips on one track into the earliest of them, spanning from the first start
+    /// to the last end; the others are removed. Their notes keep their song positions.
+    JoinClips {
+        clips: Vec<Id>,
+    },
+
+    // Arrangement time: whole stretches of the song, across every track
+    /// Opens a gap of `length` beats at `at`: clips, markers and the loop region from there on
+    /// move later; a clip across `at` is cut in two around the gap.
+    InsertTime {
+        at: Beats,
+        length: Beats,
+    },
+    /// Takes out `start..end`: what lies inside goes (clips are cut at the edges), and
+    /// everything after moves earlier to close the gap.
+    RemoveTime {
+        start: Beats,
+        end: Beats,
+    },
+    /// Repeats `start..end` right after itself: a gap is opened at `end` and the clips and
+    /// markers inside the stretch are copied into it.
+    DuplicateTime {
+        start: Beats,
+        end: Beats,
+    },
 
     // Notes
     AddNotes {
@@ -815,6 +846,126 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             p.clips.push(copy);
             out.created.push(id);
         }
+        SplitClip { clip, at } => {
+            let c = clip_mut(p, *clip)?.clone();
+            let end = c.start + c.length;
+            if !(at.is_finite() && *at > c.start + CUT_EPS && *at < end - CUT_EPS) {
+                return Err(CommandError::Invalid(
+                    "the split point must lie inside the clip".into(),
+                ));
+            }
+            let left = slice(p, &c, c.start, *at, Some(c.id));
+            let right = slice(p, &c, *at, end, None);
+            out.created.push(right.id);
+            let i = p.clips.iter().position(|x| x.id == c.id).unwrap();
+            p.clips[i] = left;
+            p.clips.insert(i + 1, right);
+        }
+        JoinClips { clips } => {
+            let mut parts = Vec::new();
+            for id in clips {
+                if !parts.iter().any(|c: &Clip| c.id == *id) {
+                    parts.push(clip_mut(p, *id)?.clone());
+                }
+            }
+            if parts.len() < 2 {
+                return Err(CommandError::Invalid("join takes two clips or more".into()));
+            }
+            if parts.iter().any(|c| c.track != parts[0].track) {
+                return Err(CommandError::Invalid(
+                    "joined clips must be on one track".into(),
+                ));
+            }
+            if parts
+                .iter()
+                .any(|c| !matches!(c.content, ClipContent::Midi { .. }))
+            {
+                return Err(CommandError::Invalid("only MIDI clips join".into()));
+            }
+            parts.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let start = parts[0].start;
+            let end = parts
+                .iter()
+                .map(|c| c.start + c.length)
+                .fold(f64::MIN, f64::max);
+            let mut notes = Vec::new();
+            for c in &parts {
+                let ClipContent::Midi { notes: ns } = &c.content else {
+                    unreachable!()
+                };
+                // Notes past their clip's end were silent there; they stay silent.
+                for n in ns.iter().filter(|n| n.start < c.length) {
+                    notes.push(Note {
+                        start: n.start + c.start - start,
+                        length: n.length.min(c.length - n.start),
+                        ..n.clone()
+                    });
+                }
+            }
+            notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let keep = parts[0].id;
+            p.clips
+                .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
+            let c = clip_mut(p, keep)?;
+            c.length = end - start;
+            c.content = ClipContent::Midi { notes };
+        }
+        InsertTime { at, length } => {
+            check_time(*at, *length)?;
+            insert_time(p, *at, *length);
+        }
+        RemoveTime { start, end } => {
+            check_time(*start, end - start)?;
+            remove_time(p, *start, *end);
+        }
+        DuplicateTime { start, end } => {
+            check_time(*start, end - start)?;
+            check_time(*end, end - start)?;
+            let (a, b) = (*start, *end);
+            let d = b - a;
+            let copies: Vec<Clip> = p
+                .clips
+                .iter()
+                .filter(|c| c.start < b && c.start + c.length > a)
+                .cloned()
+                .collect();
+            let marks: Vec<Marker> = p
+                .markers
+                .iter()
+                .filter(|m| m.beat >= a && m.beat < b)
+                .cloned()
+                .collect();
+            let tempos: Vec<TempoChange> = p
+                .tempo_changes
+                .iter()
+                .filter(|c| c.beat > a && c.beat < b)
+                .cloned()
+                .collect();
+            let (at_start, at_end) = (p.tempo_at(a), p.tempo_at(b));
+            insert_time(p, b, d);
+            // The copy plays at the tempos the original did, then the song carries on as before.
+            tempo_from(p, b + d, at_end);
+            tempo_from(p, b, at_start);
+            for c in tempos {
+                tempo_from(p, c.beat + d, c.bpm);
+            }
+            tempo_from(p, b + d, at_end);
+            for c in &copies {
+                let mut part = slice(p, c, c.start.max(a), (c.start + c.length).min(b), None);
+                part.start += d;
+                out.created.push(part.id);
+                p.clips.push(part);
+            }
+            for m in marks {
+                let id = p.alloc_id();
+                p.markers.push(Marker {
+                    id,
+                    beat: m.beat + d,
+                    ..m
+                });
+            }
+            sort_markers(p);
+        }
         RemoveClip { clip } => {
             let before = p.clips.len();
             p.clips.retain(|c| c.id != *clip);
@@ -1017,6 +1168,184 @@ fn marker_mut(p: &mut Project, id: Id) -> Result<&mut Marker, CommandError> {
 /// Markers stay in time order; equal beats keep their order (stable sort).
 fn sort_markers(p: &mut Project) {
     p.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+}
+
+/// Clips closer than this to a cut are not cut (no sliver clips from rounding).
+const CUT_EPS: Beats = 1e-6;
+
+/// The part of `c` between song beats `from` and `to` as a clip of its own (the same id if
+/// given, else a new one): MIDI keeps the notes starting inside, shortened to the end; audio
+/// starts that much later in its sample.
+fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> Clip {
+    let id = id.unwrap_or_else(|| p.alloc_id());
+    let cut = from - c.start;
+    let length = to - from;
+    let content = match &c.content {
+        ClipContent::Midi { notes } => {
+            let mut kept = Vec::new();
+            for n in notes {
+                if n.start < cut - CUT_EPS || n.start >= cut + length - CUT_EPS {
+                    continue;
+                }
+                let start = (n.start - cut).max(0.0);
+                kept.push(Note {
+                    id: p.alloc_id(),
+                    start,
+                    length: n.length.min(length - start),
+                    ..n.clone()
+                });
+            }
+            ClipContent::Midi { notes: kept }
+        }
+        ClipContent::Audio {
+            source,
+            offset_seconds,
+            gain_db,
+            fade_in_beats,
+            fade_out_beats,
+        } => ClipContent::Audio {
+            source: source.clone(),
+            offset_seconds: offset_seconds + p.beats_to_seconds(from) - p.beats_to_seconds(c.start),
+            gain_db: *gain_db,
+            // A fade stays with the part that keeps the clip's edge it belongs to.
+            fade_in_beats: if cut <= CUT_EPS {
+                fade_in_beats.min(length)
+            } else {
+                0.0
+            },
+            fade_out_beats: if to >= c.start + c.length - CUT_EPS {
+                fade_out_beats.min(length)
+            } else {
+                0.0
+            },
+        },
+    };
+    Clip {
+        id,
+        start: from,
+        length,
+        content,
+        ..c.clone()
+    }
+}
+
+fn insert_time(p: &mut Project, at: Beats, d: Beats) {
+    let clips = std::mem::take(&mut p.clips);
+    for c in clips {
+        let end = c.start + c.length;
+        if c.start >= at - CUT_EPS {
+            p.clips.push(Clip {
+                start: c.start + d,
+                ..c
+            });
+        } else if end <= at + CUT_EPS {
+            p.clips.push(c);
+        } else {
+            let left = slice(p, &c, c.start, at, Some(c.id));
+            let mut right = slice(p, &c, at, end, None);
+            right.start += d;
+            p.clips.push(left);
+            p.clips.push(right);
+        }
+    }
+    for m in &mut p.markers {
+        if m.beat >= at {
+            m.beat += d;
+        }
+    }
+    for c in &mut p.tempo_changes {
+        if c.beat >= at {
+            c.beat += d;
+        }
+    }
+    if let Some((a, b)) = &mut p.loop_region {
+        if *a >= at {
+            *a += d;
+        }
+        if *b > at {
+            *b += d;
+        }
+    }
+}
+
+fn remove_time(p: &mut Project, a: Beats, b: Beats) {
+    let d = b - a;
+    let clips = std::mem::take(&mut p.clips);
+    for c in clips {
+        let end = c.start + c.length;
+        if end <= a + CUT_EPS {
+            p.clips.push(c);
+        } else if c.start >= b - CUT_EPS {
+            p.clips.push(Clip {
+                start: c.start - d,
+                ..c
+            });
+        } else {
+            // Cut at the edges: what was before `a` keeps the id, what was after `b` closes up.
+            let mut id = Some(c.id);
+            if c.start < a - CUT_EPS {
+                let left = slice(p, &c, c.start, a, id.take());
+                p.clips.push(left);
+            }
+            if end > b + CUT_EPS {
+                let mut right = slice(p, &c, b, end, id.take());
+                right.start = a;
+                p.clips.push(right);
+            }
+        }
+    }
+    // What follows keeps its tempo: the tempo in force at `b` now starts at `a`.
+    let after = p.tempo_at(b);
+    p.tempo_changes.retain(|c| c.beat < a || c.beat > b);
+    for c in &mut p.tempo_changes {
+        if c.beat > b {
+            c.beat -= d;
+        }
+    }
+    tempo_from(p, a, after);
+    p.markers.retain(|m| m.beat < a || m.beat >= b);
+    for m in &mut p.markers {
+        if m.beat >= b {
+            m.beat -= d;
+        }
+    }
+    if let Some((s, e)) = p.loop_region {
+        let map = |x: Beats| if x >= b { x - d } else { x.min(a) };
+        let (s, e) = (map(s), map(e));
+        p.loop_region = (e > s).then_some((s, e));
+    }
+}
+
+/// Makes the tempo from `beat` on (until the next change) `bpm`, adding a change if needed.
+fn tempo_from(p: &mut Project, beat: Beats, bpm: f64) {
+    if beat <= CUT_EPS {
+        p.tempo_bpm = bpm;
+    } else if p.tempo_at(beat) != bpm {
+        p.tempo_changes.retain(|c| c.beat != beat);
+        let i = p.tempo_changes.partition_point(|c| c.beat < beat);
+        p.tempo_changes.insert(i, TempoChange { beat, bpm });
+    }
+    // A change to the tempo already in force says nothing.
+    let mut last = p.tempo_bpm;
+    p.tempo_changes.retain(|c| {
+        let keep = c.bpm != last;
+        last = c.bpm;
+        keep
+    });
+}
+
+/// Longest song a time edit works on, in beats: far past any real song, and small enough that
+/// moving by it keeps every beat distinct in f64.
+const MAX_SONG_BEATS: Beats = 1e7;
+
+fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
+    check_span(start, length)?;
+    if start + length > MAX_SONG_BEATS {
+        return Err(CommandError::Invalid(format!(
+            "time edits stay within {MAX_SONG_BEATS} beats"
+        )));
+    }
+    Ok(())
 }
 
 fn check_beat(beat: Beats) -> Result<(), CommandError> {

@@ -161,13 +161,36 @@ export function clampShift(notes: readonly Note[], delta: number): number {
   return Math.max(-Math.min(...notes.map((n) => n.start)), delta);
 }
 
-/** Notes with starts (and, if asked, ends) on the grid; only the ones that change. */
-export function quantise(notes: readonly Note[], grid: number, ends = false): Note[] {
+export interface QuantiseOptions {
+  /** 0..1: how far each note moves toward its grid line (1 = all the way). */
+  strength?: number;
+  /** 0..0.75: every off-beat grid step sits this fraction of a step late. */
+  swing?: number;
+}
+
+/** The nearest grid line to `beat`, with every odd step pushed late by `swing` of a step. */
+export function swingRound(beat: number, grid: number, swing = 0): number {
+  if (grid <= 0) return beat;
+  if (swing <= 0) return snapRound(beat, grid);
+  const pair = Math.floor(beat / (2 * grid) + 1e-9) * 2 * grid;
+  const lines = [pair, pair + grid * (1 + swing), pair + 2 * grid];
+  return tidy(lines.reduce((best, l) => (Math.abs(l - beat) < Math.abs(best - beat) ? l : best)));
+}
+
+/**
+ * Notes with starts (and, if asked, ends) moved `strength` of the way to the (swung) grid;
+ * only the ones that change.
+ */
+export function quantise(notes: readonly Note[], grid: number, ends = false, opts: QuantiseOptions = {}): Note[] {
   if (grid <= 0) return [];
+  const strength = Math.min(1, Math.max(0, opts.strength ?? 1));
+  const swing = Math.min(0.75, Math.max(0, opts.swing ?? 0));
+  const toward = (b: number) => tidy(b + (swingRound(b, grid, swing) - b) * strength);
   const out: Note[] = [];
   for (const n of notes) {
-    const start = snapRound(n.start, grid);
-    const length = ends ? Math.max(grid, snapRound(n.start + n.length, grid) - start) : n.length;
+    const start = Math.max(0, toward(n.start));
+    const end = ends ? toward(n.start + n.length) : start + n.length;
+    const length = ends ? Math.max(strength >= 1 ? grid : MIN_LENGTH, tidy(end - start)) : n.length;
     if (start !== n.start || length !== n.length) out.push({ ...n, start, length });
   }
   return out;

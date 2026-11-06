@@ -1,13 +1,16 @@
 //! HTTP routes, one module per area. Each module exposes `router()`; add one line in [`app`].
 
 pub mod bounce;
+pub mod errors;
 pub mod files;
+pub mod inbox;
 pub mod log;
 pub mod mcp;
 pub mod midi;
 pub mod peaks;
 pub mod project;
 pub mod samples;
+pub mod semantic;
 pub mod taste;
 pub mod transport;
 pub mod ui;
@@ -31,9 +34,12 @@ pub fn app(state: AppState) -> Router {
         .merge(samples::router())
         .merge(peaks::router())
         .merge(taste::router())
+        .merge(semantic::router())
+        .merge(inbox::router())
         .merge(ws::router())
         .merge(mcp::router())
         .fallback(ui::serve)
+        .layer(axum::middleware::from_fn(errors::json_errors))
         .with_state(state)
 }
 

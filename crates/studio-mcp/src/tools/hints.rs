@@ -89,7 +89,13 @@ fn note_render(ctx: &mut Ctx, tool: &str, from: f64, seconds: f64, extra: Value)
 // ---- render_track ----
 
 /// A clone of `p` in which only `track` sounds, optionally dry, unfaded or pre-master.
-fn isolate(p: &Project, track: Id, effects: bool, fader: bool, post_master: bool) -> Project {
+pub(crate) fn isolate(
+    p: &Project,
+    track: Id,
+    effects: bool,
+    fader: bool,
+    post_master: bool,
+) -> Project {
     let mut p = solo(p, track);
     if let Some(t) = p.tracks.iter_mut().find(|t| t.id == track) {
         if !effects {

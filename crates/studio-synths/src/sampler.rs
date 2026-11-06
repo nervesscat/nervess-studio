@@ -10,10 +10,18 @@
 //! - `folder` = a directory of WAVs whose names end in a note (`Piano_C4.wav`, `bass-F#2.wav`,
 //!   `60.wav`): each file becomes a zone at its note, split half-way to its neighbours.
 //!
-//! Zones from `zone.*` and `folder` win over `sample`; with neither, a built-in looped tone at
-//! C4 plays so the instrument (and its presets) sound before anything is loaded.
+//! Wherever a path goes, `factory:<name>` names one of the synthesised [`crate::factory`]
+//! samples instead (`factory:piano`, `factory:kick`).
+//!
+//! Zones from `zone.*` and `folder` win over `sample`; with neither, the factory sample picked
+//! by the `builtin` param plays, so the instrument (and its presets) sound with no files. The
+//! `retro` param gives the output an SP-1200, MPC60 or 8-bit sampler's character.
 
 use std::path::Path;
+use std::sync::Arc;
+
+use crate::factory::{self, Kind};
+use crate::retro::{self, Retro};
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::{Adsr, Glide, Svf};
@@ -26,7 +34,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
     description: "WAV multisample player: data `sample` = a WAV path (root key from Root), \
                   `zone.<name>` = \"root lo hi [vel_lo vel_hi] path\", or `folder` = a directory \
                   of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, \
-                  reverse, one-shot, amp and filter envelopes, mono/legato glide.",
+                  reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may \
+                  be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in \
+                  factory sample plays. Retro: SP-1200, MPC60 or 8-bit character.",
     params: &[
         ParamInfo::new("root", "Root Key", 0.0, 127.0, 60.0, Unit::Generic).group("Sample"),
         ParamInfo::new("tune", "Tune", -24.0, 24.0, 0.0, Unit::Semitones).group("Sample"),
@@ -72,6 +82,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("glide", "Glide", 0.0, 2.0, 0.0, Unit::Seconds).group("Voice"),
         ParamInfo::new("pan", "Pan", -1.0, 1.0, 0.0, Unit::Generic).group("Voice"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
+        ParamInfo::choice("builtin", "Built-in", factory::TONAL_LABELS, 0).group("Sample"),
+        ParamInfo::choice("retro", "Retro", retro::LABELS, 0).group("Character"),
     ],
 };
 
@@ -86,7 +98,7 @@ const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 /// A decoded sample: float frames at the file's rate, mono or stereo.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct SampleBuf {
+pub struct SampleBuf {
     pub left: Vec<f32>,
     /// Empty for mono.
     pub right: Vec<f32>,
@@ -105,7 +117,7 @@ impl SampleBuf {
 
 /// Reads a WAV file (8/16/24/32-bit integer or 32-bit float, any channel count; channels past
 /// the second are dropped) and its `smpl` chunk's root key and first loop, if any.
-pub(crate) fn load_wav(path: &Path) -> Result<SampleBuf, String> {
+pub fn load_wav(path: &Path) -> Result<SampleBuf, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_BYTES {
         return Err(format!(
@@ -233,28 +245,11 @@ fn parse_note(t: &str) -> Option<u8> {
     (0..=127).contains(&n).then_some(n as u8)
 }
 
-/// A one-second looped tone at C4, so the sampler sounds before anything is loaded: a soft
-/// saw-like spectrum with an exact whole number of cycles, so it loops without a click.
-fn builtin() -> SampleBuf {
-    const PERIOD: usize = 184;
-    const CYCLES: usize = 260;
-    let len = PERIOD * CYCLES;
-    let mut cycle = [0f32; PERIOD];
-    for (i, s) in cycle.iter_mut().enumerate() {
-        let ph = i as f32 / PERIOD as f32 * std::f32::consts::TAU;
-        *s = (1..=24)
-            .map(|k| (ph * k as f32).sin() / (k as f32).powf(1.4))
-            .sum();
-    }
-    let peak = cycle.iter().fold(0f32, |m, s| m.max(s.abs()));
-    let left = (0..len).map(|i| cycle[i % PERIOD] * 0.7 / peak).collect();
-    SampleBuf {
-        left,
-        right: Vec::new(),
-        // So the tone's pitch is exactly C4 (261.63 Hz) at its root.
-        rate: PERIOD as f32 * 261.625_57,
-        file_loop: Some((0, len)),
-        file_root: Some(60),
+/// Loads a sample from a WAV path or a `factory:<name>`.
+pub fn load_source(value: &str) -> Result<Arc<SampleBuf>, String> {
+    match factory::parse(value) {
+        Some(name) => factory::get(name).ok_or_else(|| format!("no factory sample {name:?}")),
+        None => load_wav(Path::new(value.trim())).map(Arc::new),
     }
 }
 
@@ -278,7 +273,7 @@ struct Zone {
     hi: u8,
     vel_lo: u8,
     vel_hi: u8,
-    buf: SampleBuf,
+    buf: Arc<SampleBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -290,7 +285,7 @@ enum LoopMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Interp {
+pub(crate) enum Interp {
     Cubic,
     Linear,
     Drop,
@@ -377,11 +372,20 @@ pub struct Sampler {
     pan: (f32, f32),
     gain: f32,
     params: [f32; 2],
+    /// The tonal factory samples, made up front so picking one never allocates.
+    builtins: Vec<Arc<SampleBuf>>,
+    retro: Retro,
+    /// Voices render here before the retro stage.
+    scratch: [Vec<f32>; 2],
 }
+
+/// The most frames rendered at once through the retro stage.
+const CHUNK: usize = 1024;
 
 impl Sampler {
     pub fn new(sample_rate: f32) -> Self {
-        let b = builtin();
+        let builtins = factory::all(Kind::Tonal);
+        let b = builtins[0].clone();
         let mut s = Self {
             sr: sample_rate,
             zones: vec![Zone {
@@ -426,6 +430,9 @@ impl Sampler {
             ),
             gain: db_to_gain(-6.0),
             params: [0.0, 0.0],
+            builtins,
+            retro: Retro::new(sample_rate),
+            scratch: [vec![0.0; CHUNK], vec![0.0; CHUNK]],
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -493,7 +500,7 @@ impl Sampler {
         root: f32,
         keys: (u8, u8),
         vel: (u8, u8),
-        buf: SampleBuf,
+        buf: Arc<SampleBuf>,
     ) {
         self.zones.push(Zone {
             key: key.to_string(),
@@ -529,7 +536,7 @@ impl Sampler {
                 ))
             }
         };
-        let buf = load_wav(Path::new(rest))?;
+        let buf = load_source(rest)?;
         self.add_zone(key, Source::Multi, root as f32, keys, vel, buf);
         Ok(())
     }
@@ -561,7 +568,7 @@ impl Sampler {
                 Some((next, _)) => ((root as u16 + *next as u16) / 2) as u8,
                 None => 127,
             };
-            let buf = load_wav(&found[i].1)?;
+            let buf = Arc::new(load_wav(&found[i].1)?);
             self.add_zone(key, Source::Multi, root as f32, (lo, hi), (0, 127), buf);
             lo = hi.saturating_add(1);
         }
@@ -647,7 +654,7 @@ impl Sampler {
     }
 
     #[inline]
-    fn read(buf: &[f32], pos: f64, reverse: bool, interp: Interp) -> f32 {
+    pub(crate) fn read(buf: &[f32], pos: f64, reverse: bool, interp: Interp) -> f32 {
         let n = buf.len() as isize;
         let tap = |i: isize| -> f32 {
             if i < 0 || i >= n {
@@ -675,167 +682,18 @@ impl Sampler {
             }
         }
     }
-}
 
-impl Instrument for Sampler {
-    fn info(&self) -> &'static DeviceInfo {
-        &INFO
-    }
-
-    fn set_param(&mut self, id: &str, value: f32) {
-        match id {
-            "root" => self.root = value.round().clamp(0.0, 127.0),
-            "tune" => self.params[0] = value,
-            "fine" => self.params[1] = value,
-            "keytrack" => self.keytrack = value >= 0.5,
-            "interp" => {
-                self.interp = match value.round() as i32 {
-                    1 => Interp::Linear,
-                    2 => Interp::Drop,
-                    _ => Interp::Cubic,
-                }
-            }
-            "start" => self.start = value.clamp(0.0, 1.0),
-            "reverse" => self.reverse = value >= 0.5,
-            "one_shot" => self.one_shot = value >= 0.5,
-            "loop_mode" => {
-                self.loop_mode = match value.round() as i32 {
-                    1 => LoopMode::Forward,
-                    2 => LoopMode::PingPong,
-                    3 => LoopMode::File,
-                    _ => LoopMode::Off,
-                }
-            }
-            "loop_start" => self.loop_start = value.clamp(0.0, 1.0),
-            "loop_end" => self.loop_end = value.clamp(0.0, 1.0),
-            "crossfade" => self.crossfade = value.clamp(0.0, 0.5),
-            "attack" => self.amp_adsr[0] = value.max(0.0),
-            "decay" => self.amp_adsr[1] = value.max(0.001),
-            "sustain" => self.amp_adsr[2] = value.clamp(0.0, 1.0),
-            "release" => self.amp_adsr[3] = value.max(0.001),
-            "vel_sens" => self.vel_sens = value.clamp(0.0, 1.0),
-            "filter" => self.filter = value.round().clamp(0.0, 3.0) as usize,
-            "cutoff" => self.cutoff = value.clamp(20.0, 20_000.0),
-            "resonance" => self.resonance = value.clamp(0.0, 1.0),
-            "env_amt" => self.env_amt = value,
-            "key_follow" => self.key_follow = value.clamp(0.0, 1.0),
-            "vel_cutoff" => self.vel_cutoff = value.clamp(0.0, 1.0),
-            "f_attack" => self.f_adsr[0] = value.max(0.0),
-            "f_decay" => self.f_adsr[1] = value.max(0.001),
-            "f_sustain" => self.f_adsr[2] = value.clamp(0.0, 1.0),
-            "f_release" => self.f_adsr[3] = value.max(0.001),
-            "voices" => {
-                let mode = match value.round() as i32 {
-                    1 => VoiceMode::Mono,
-                    2 => VoiceMode::Legato,
-                    _ => VoiceMode::Poly,
-                };
-                if mode != self.mode {
-                    self.mode = mode;
-                    self.all_notes_off();
-                }
-            }
-            "glide" => self.glide = value.clamp(0.0, 2.0),
-            "pan" => {
-                let a = (value.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
-                self.pan = (a.cos(), a.sin());
-            }
-            "gain" => self.gain = db_to_gain(value),
-            _ => return,
-        }
-        self.tune = self.params[0] + self.params[1] / 100.0;
-        self.update_envs();
-    }
-
-    fn note_on(&mut self, pitch: u8, velocity: f32) {
-        let velocity = velocity.clamp(0.0, 1.0);
-        match self.mode {
-            VoiceMode::Poly => {
-                // Retriggering a held note restarts it rather than stacking copies.
-                for v in self
-                    .voices
-                    .iter_mut()
-                    .filter(|v| v.active && v.note == pitch)
-                {
-                    v.held = false;
-                    v.amp.gate_off();
-                    v.fenv.gate_off();
-                }
-                let vel = (velocity * 127.0).round() as u8;
-                let mut zones = [0usize; 8];
-                let mut n = 0;
-                self.for_zones(pitch, vel, |z| {
-                    if n < zones.len() {
-                        zones[n] = z;
-                        n += 1;
-                    }
-                });
-                for &z in &zones[..n] {
-                    let i = self.free_voice();
-                    self.voices[i].active = false;
-                    self.start_voice(i, pitch, z, velocity);
-                }
-            }
-            VoiceMode::Mono | VoiceMode::Legato => {
-                if let Some(k) = self.held[..self.held_len].iter().position(|&n| n == pitch) {
-                    self.held.copy_within(k + 1..self.held_len, k);
-                    self.held_len -= 1;
-                }
-                if self.held_len == self.held.len() {
-                    self.held.copy_within(1.., 0);
-                    self.held_len -= 1;
-                }
-                let legato = self.mode == VoiceMode::Legato && self.held_len > 0;
-                self.held[self.held_len] = pitch;
-                self.held_len += 1;
-                self.mono_note_on(pitch, velocity, legato);
-            }
-        }
-    }
-
-    fn note_off(&mut self, pitch: u8) {
-        if self.mode != VoiceMode::Poly {
-            let Some(k) = self.held[..self.held_len].iter().position(|&n| n == pitch) else {
-                return;
-            };
-            self.held.copy_within(k + 1..self.held_len, k);
-            self.held_len -= 1;
-            if self.voices[0].note != pitch {
-                return;
-            }
-            if self.held_len > 0 {
-                // Back to the last key still held.
-                let back = self.held[self.held_len - 1];
-                let v = &mut self.voices[0];
-                v.note = back;
-                v.pitch.set_target(back as f32);
-                return;
-            }
-        }
-        let looping = self.loop_mode != LoopMode::Off;
-        let one_shot = self.one_shot && !looping;
-        for v in self.voices.iter_mut().filter(|v| v.note == pitch && v.held) {
-            v.held = false;
-            if !one_shot {
-                v.amp.gate_off();
-                v.fenv.gate_off();
-            }
-        }
-    }
-
-    fn all_notes_off(&mut self) {
-        for v in &mut self.voices {
-            v.held = false;
-            v.amp.gate_off();
-            v.fenv.gate_off();
-        }
-        self.held_len = 0;
-    }
-
-    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+    /// Adds every voice into `left`/`right` (the same length).
+    fn render_voices(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
         let filter = self.filter;
-        let (interp, reverse) = (self.interp, self.reverse);
+        let reverse = self.reverse;
+        // The vintage machines played their samples back without interpolation.
+        let interp = if self.retro.mode() == retro::Mode::Off {
+            self.interp
+        } else {
+            Interp::Drop
+        };
         let gain = self.gain;
         let (pl, pr) = self.pan;
         for vi in 0..VOICES {
@@ -936,6 +794,206 @@ impl Instrument for Sampler {
             }
         }
     }
+}
+
+impl Instrument for Sampler {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "root" => self.root = value.round().clamp(0.0, 127.0),
+            "tune" => self.params[0] = value,
+            "fine" => self.params[1] = value,
+            "keytrack" => self.keytrack = value >= 0.5,
+            "interp" => {
+                self.interp = match value.round() as i32 {
+                    1 => Interp::Linear,
+                    2 => Interp::Drop,
+                    _ => Interp::Cubic,
+                }
+            }
+            "start" => self.start = value.clamp(0.0, 1.0),
+            "reverse" => self.reverse = value >= 0.5,
+            "one_shot" => self.one_shot = value >= 0.5,
+            "loop_mode" => {
+                self.loop_mode = match value.round() as i32 {
+                    1 => LoopMode::Forward,
+                    2 => LoopMode::PingPong,
+                    3 => LoopMode::File,
+                    _ => LoopMode::Off,
+                }
+            }
+            "loop_start" => self.loop_start = value.clamp(0.0, 1.0),
+            "loop_end" => self.loop_end = value.clamp(0.0, 1.0),
+            "crossfade" => self.crossfade = value.clamp(0.0, 0.5),
+            "attack" => self.amp_adsr[0] = value.max(0.0),
+            "decay" => self.amp_adsr[1] = value.max(0.001),
+            "sustain" => self.amp_adsr[2] = value.clamp(0.0, 1.0),
+            "release" => self.amp_adsr[3] = value.max(0.001),
+            "vel_sens" => self.vel_sens = value.clamp(0.0, 1.0),
+            "filter" => self.filter = value.round().clamp(0.0, 3.0) as usize,
+            "cutoff" => self.cutoff = value.clamp(20.0, 20_000.0),
+            "resonance" => self.resonance = value.clamp(0.0, 1.0),
+            "env_amt" => self.env_amt = value,
+            "key_follow" => self.key_follow = value.clamp(0.0, 1.0),
+            "vel_cutoff" => self.vel_cutoff = value.clamp(0.0, 1.0),
+            "f_attack" => self.f_adsr[0] = value.max(0.0),
+            "f_decay" => self.f_adsr[1] = value.max(0.001),
+            "f_sustain" => self.f_adsr[2] = value.clamp(0.0, 1.0),
+            "f_release" => self.f_adsr[3] = value.max(0.001),
+            "voices" => {
+                let mode = match value.round() as i32 {
+                    1 => VoiceMode::Mono,
+                    2 => VoiceMode::Legato,
+                    _ => VoiceMode::Poly,
+                };
+                if mode != self.mode {
+                    self.mode = mode;
+                    self.all_notes_off();
+                }
+            }
+            "glide" => self.glide = value.clamp(0.0, 2.0),
+            "pan" => {
+                let a = (value.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
+                self.pan = (a.cos(), a.sin());
+            }
+            "gain" => self.gain = db_to_gain(value),
+            "builtin" => {
+                let i = (value.round().max(0.0) as usize).min(self.builtins.len() - 1);
+                for z in self
+                    .zones
+                    .iter_mut()
+                    .filter(|z| z.source == Source::Builtin)
+                {
+                    if !Arc::ptr_eq(&z.buf, &self.builtins[i]) {
+                        z.buf = self.builtins[i].clone();
+                        for v in &mut self.voices {
+                            v.active = false;
+                        }
+                    }
+                }
+            }
+            "retro" => {
+                let mode = retro::Mode::from_param(value);
+                if mode != self.retro.mode() {
+                    self.retro.set_mode(mode);
+                    self.retro.reset();
+                }
+            }
+            _ => return,
+        }
+        self.tune = self.params[0] + self.params[1] / 100.0;
+        self.update_envs();
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        let velocity = velocity.clamp(0.0, 1.0);
+        match self.mode {
+            VoiceMode::Poly => {
+                // Retriggering a held note restarts it rather than stacking copies.
+                for v in self
+                    .voices
+                    .iter_mut()
+                    .filter(|v| v.active && v.note == pitch)
+                {
+                    v.held = false;
+                    v.amp.gate_off();
+                    v.fenv.gate_off();
+                }
+                let vel = (velocity * 127.0).round() as u8;
+                let mut zones = [0usize; 8];
+                let mut n = 0;
+                self.for_zones(pitch, vel, |z| {
+                    if n < zones.len() {
+                        zones[n] = z;
+                        n += 1;
+                    }
+                });
+                for &z in &zones[..n] {
+                    let i = self.free_voice();
+                    self.voices[i].active = false;
+                    self.start_voice(i, pitch, z, velocity);
+                }
+            }
+            VoiceMode::Mono | VoiceMode::Legato => {
+                if let Some(k) = self.held[..self.held_len].iter().position(|&n| n == pitch) {
+                    self.held.copy_within(k + 1..self.held_len, k);
+                    self.held_len -= 1;
+                }
+                if self.held_len == self.held.len() {
+                    self.held.copy_within(1.., 0);
+                    self.held_len -= 1;
+                }
+                let legato = self.mode == VoiceMode::Legato && self.held_len > 0;
+                self.held[self.held_len] = pitch;
+                self.held_len += 1;
+                self.mono_note_on(pitch, velocity, legato);
+            }
+        }
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        if self.mode != VoiceMode::Poly {
+            let Some(k) = self.held[..self.held_len].iter().position(|&n| n == pitch) else {
+                return;
+            };
+            self.held.copy_within(k + 1..self.held_len, k);
+            self.held_len -= 1;
+            if self.voices[0].note != pitch {
+                return;
+            }
+            if self.held_len > 0 {
+                // Back to the last key still held.
+                let back = self.held[self.held_len - 1];
+                let v = &mut self.voices[0];
+                v.note = back;
+                v.pitch.set_target(back as f32);
+                return;
+            }
+        }
+        let looping = self.loop_mode != LoopMode::Off;
+        let one_shot = self.one_shot && !looping;
+        for v in self.voices.iter_mut().filter(|v| v.note == pitch && v.held) {
+            v.held = false;
+            if !one_shot {
+                v.amp.gate_off();
+                v.fenv.gate_off();
+            }
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        for v in &mut self.voices {
+            v.held = false;
+            v.amp.gate_off();
+            v.fenv.gate_off();
+        }
+        self.held_len = 0;
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        if self.retro.mode() == retro::Mode::Off {
+            self.render_voices(&mut left[..n], &mut right[..n]);
+            return;
+        }
+        let [mut sl, mut sr] = std::mem::take(&mut self.scratch);
+        for start in (0..n).step_by(CHUNK) {
+            let m = (n - start).min(CHUNK);
+            let (a, b) = (&mut sl[..m], &mut sr[..m]);
+            a.fill(0.0);
+            b.fill(0.0);
+            self.render_voices(a, b);
+            self.retro.process(a, b);
+            for j in 0..m {
+                left[start + j] += a[j];
+                right[start + j] += b[j];
+            }
+        }
+        self.scratch = [sl, sr];
+    }
 
     fn presets(&self) -> &'static [Preset] {
         PRESETS
@@ -956,7 +1014,7 @@ impl Instrument for Sampler {
             return;
         }
         let loaded = match (source, key) {
-            (Source::Single, _) => load_wav(Path::new(value)).map(|buf| {
+            (Source::Single, _) => load_source(value).map(|buf| {
                 let root = buf.file_root.unwrap_or(60) as f32;
                 self.add_zone(key, Source::Single, root, (0, 127), (0, 127), buf);
             }),
@@ -1140,6 +1198,153 @@ static PRESETS: &[Preset] = &[
             ("attack", 0.05),
             ("release", 0.6),
             ("vel_sens", 0.3),
+        ],
+    },
+    Preset {
+        name: "Factory Piano",
+        tags: &["keys", "piano", "acoustic", "factory", "dynamic"],
+        params: &[
+            ("builtin", 1.0),
+            ("decay", 4.0),
+            ("sustain", 0.0),
+            ("release", 0.4),
+            ("vel_sens", 0.8),
+            ("filter", 1.0),
+            ("cutoff", 2_500.0),
+            ("vel_cutoff", 0.6),
+            ("key_follow", 0.5),
+        ],
+    },
+    Preset {
+        name: "Factory Strings",
+        tags: &["strings", "ensemble", "pad", "factory", "warm"],
+        params: &[
+            ("builtin", 2.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.35),
+            ("release", 1.0),
+            ("filter", 1.0),
+            ("cutoff", 5_000.0),
+            ("vel_sens", 0.3),
+        ],
+    },
+    Preset {
+        name: "Drawbar Organ",
+        tags: &["organ", "drawbar", "keys", "factory", "gospel"],
+        params: &[
+            ("builtin", 3.0),
+            ("loop_mode", 3.0),
+            ("release", 0.05),
+            ("vel_sens", 0.0),
+        ],
+    },
+    Preset {
+        name: "Warm Pad",
+        tags: &["pad", "warm", "soft", "factory", "ambient"],
+        params: &[
+            ("builtin", 4.0),
+            ("loop_mode", 3.0),
+            ("attack", 1.0),
+            ("release", 2.0),
+            ("filter", 1.0),
+            ("cutoff", 2_000.0),
+            ("f_attack", 1.5),
+            ("f_sustain", 0.6),
+            ("env_amt", 12.0),
+        ],
+    },
+    Preset {
+        name: "Choir Aah",
+        tags: &["choir", "vox", "vocal", "pad", "factory"],
+        params: &[
+            ("builtin", 5.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.3),
+            ("release", 1.0),
+            ("vel_sens", 0.3),
+        ],
+    },
+    Preset {
+        name: "Glass Bell",
+        tags: &["bell", "fm", "glass", "factory", "bright"],
+        params: &[("builtin", 6.0), ("release", 1.5), ("vel_sens", 0.7)],
+    },
+    Preset {
+        name: "Nylon Pluck",
+        tags: &["pluck", "guitar", "nylon", "factory", "short"],
+        params: &[
+            ("builtin", 7.0),
+            ("release", 0.4),
+            ("vel_sens", 0.7),
+            ("filter", 1.0),
+            ("cutoff", 4_000.0),
+            ("vel_cutoff", 0.5),
+        ],
+    },
+    Preset {
+        name: "Sub Bass",
+        tags: &["bass", "sub", "mono", "factory", "deep"],
+        params: &[
+            ("builtin", 8.0),
+            ("loop_mode", 3.0),
+            ("voices", 2.0),
+            ("glide", 0.05),
+            ("tune", -24.0),
+            ("release", 0.08),
+            ("gain", -3.0),
+        ],
+    },
+    Preset {
+        name: "Brass Section",
+        tags: &["brass", "stab", "horns", "factory", "bright"],
+        params: &[
+            ("builtin", 9.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.04),
+            ("release", 0.25),
+            ("filter", 1.0),
+            ("cutoff", 900.0),
+            ("env_amt", 30.0),
+            ("f_attack", 0.05),
+            ("f_decay", 0.4),
+            ("f_sustain", 0.5),
+            ("vel_cutoff", 0.5),
+        ],
+    },
+    Preset {
+        name: "SP-1200 Keys",
+        tags: &["retro", "sp-1200", "lofi", "hip-hop", "keys", "gritty"],
+        params: &[
+            ("builtin", 1.0),
+            ("retro", 1.0),
+            ("decay", 3.0),
+            ("sustain", 0.0),
+            ("release", 0.3),
+            ("vel_sens", 0.6),
+        ],
+    },
+    Preset {
+        name: "MPC60 Strings",
+        tags: &["retro", "mpc60", "strings", "boom-bap", "warm"],
+        params: &[
+            ("builtin", 2.0),
+            ("retro", 2.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.2),
+            ("release", 0.8),
+            ("filter", 1.0),
+            ("cutoff", 6_000.0),
+        ],
+    },
+    Preset {
+        name: "8-bit Choir",
+        tags: &["retro", "8-bit", "choir", "80s", "lofi"],
+        params: &[
+            ("builtin", 5.0),
+            ("retro", 3.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.15),
+            ("release", 0.8),
         ],
     },
 ];
@@ -1363,6 +1568,84 @@ mod tests {
             }
             let (l, _) = render(&mut s, 1_000);
             assert!(peak(&l) < 1e-3, "{} releases", p.name);
+        }
+    }
+
+    #[test]
+    fn factory_samples_load_by_name_and_by_builtin_param() {
+        let mut s = Sampler::new(48_000.0);
+        s.set_data("sample", "factory:bell");
+        assert_eq!(
+            s.zones
+                .iter()
+                .filter(|z| z.source == Source::Single)
+                .count(),
+            1
+        );
+        s.note_on(60, 1.0);
+        let (l, _) = render(&mut s, 4_800);
+        assert!(peak(&l) > 0.05);
+        // An unknown name loads nothing; the built-in plays.
+        s.set_data("sample", "factory:nope");
+        assert!(s.zones.iter().all(|z| z.source == Source::Builtin));
+
+        // The piano decays, the looped tone does not.
+        let tail = |builtin: f32| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("builtin", builtin);
+            s.set_param("loop_mode", 3.0);
+            s.note_on(60, 1.0);
+            let (l, _) = render(&mut s, 48_000);
+            peak(&l[43_200..]) / peak(&l[..4_800])
+        };
+        assert!(tail(0.0) > 0.8, "{}", tail(0.0));
+        assert!(tail(1.0) < 0.6, "{}", tail(1.0));
+        // Every built-in pick sounds near C4 at its root.
+        for i in [0.0, 2.0, 3.0, 4.0, 8.0] {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("builtin", i);
+            s.set_param("loop_mode", 3.0);
+            s.note_on(60, 1.0);
+            let (l, _) = render(&mut s, 24_000);
+            assert!(peak(&l) > 0.05, "{i}");
+        }
+    }
+
+    #[test]
+    fn zones_take_factory_paths() {
+        let mut s = Sampler::new(48_000.0);
+        s.set_data("zone.kick", "60 36 36 factory:kick");
+        s.set_data("zone.keys", "60 48 96 factory:piano");
+        assert_eq!(
+            s.zones.iter().filter(|z| z.source == Source::Multi).count(),
+            2
+        );
+        s.note_on(36, 1.0);
+        let (l, _) = render(&mut s, 4_800);
+        assert!(peak(&l) > 0.05);
+    }
+
+    #[test]
+    fn retro_sp1200_quantises_the_output_and_mode_off_is_unchanged() {
+        let play = |retro: f32| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("retro", retro);
+            s.set_param("loop_mode", 3.0);
+            s.note_on(60, 0.8);
+            render(&mut s, 9_600).0
+        };
+        let clean = play(0.0);
+        let sp = play(1.0);
+        assert!(sp
+            .iter()
+            .all(|x| ((x * 2048.0).round() - x * 2048.0).abs() < 1e-3));
+        assert!(sp.iter().all(|x| x.abs() < 1.0));
+        let changes = sp.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!(changes < 9_600 * 6 / 10, "{changes}");
+        assert!(clean.windows(2).filter(|w| w[0] != w[1]).count() > 9_000);
+        for mode in [2.0, 3.0] {
+            let x = play(mode);
+            assert!(peak(&x) > 0.05 && peak(&x) < 1.0, "{mode}");
         }
     }
 }

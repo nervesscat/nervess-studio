@@ -530,26 +530,25 @@ fn add_effect(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let given = a.get("params").filter(|v| !v.is_null());
     // Taste sets what the agent left out, unless a preset says how the device should sound.
     let mut from_taste = None;
+    // The agent's params by their ids (it may name them as the device shows them).
+    let given = given.map(|v| params_arg(info, v)).transpose()?;
     let merged = if crate::tools::taste_apply::wanted(a) && loaded.is_none() {
-        let t = crate::tools::taste_apply::Taste::load(ctx).params(info.kind);
-        let given_keys: Vec<&String> = given
-            .and_then(Value::as_object)
-            .map(|m| m.keys().collect())
-            .unwrap_or_default();
-        let taken: std::collections::BTreeMap<_, _> = t
-            .iter()
-            .filter(|(k, _)| !given_keys.contains(k))
-            .map(|(k, v)| (k.clone(), *v))
-            .collect();
+        let taken: std::collections::BTreeMap<String, f32> =
+            crate::tools::taste_apply::Taste::load(ctx)
+                .params(info.kind)
+                .into_iter()
+                .filter(|(k, _)| given.as_ref().is_none_or(|g| !g.contains_key(k)))
+                .collect();
         if !taken.is_empty() {
             from_taste = Some(json!(taken));
         }
-        crate::tools::taste_apply::merge_params(t, given)
+        let mut all = taken;
+        all.extend(given.unwrap_or_default());
+        Some(all).filter(|m| !m.is_empty())
     } else {
-        given.cloned()
+        given
     };
-    if let Some(v) = &merged {
-        let params = params_arg(info, v)?;
+    if let Some(params) = merged {
         plan.push(Command::SetParams { device, params })?;
     }
     let at = where_is(plan.project(), device);

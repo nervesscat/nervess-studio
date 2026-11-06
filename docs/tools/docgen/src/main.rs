@@ -566,11 +566,25 @@ fn tool_page(t: &Value, area: Option<(&str, &str)>, examples: Option<&Vec<Exampl
                 } else {
                     s.push_str("Result (`structuredContent`; `content[0].text` carries the same as text):\n\n");
                 }
-                s.push_str("```json\n");
-                s.push_str(&truncate(
-                    &serde_json::to_string_pretty(result).unwrap(),
-                    60,
-                ));
+                // A result that is just text (markdown summaries) reads better as text.
+                let text = match result {
+                    Value::String(t) => Some(t.as_str()),
+                    Value::Object(o) if o.len() == 1 => o.get("text").and_then(Value::as_str),
+                    _ => None,
+                };
+                match text {
+                    Some(t) => {
+                        s.push_str("```text\n");
+                        s.push_str(&truncate(t.trim_end(), 60));
+                    }
+                    None => {
+                        s.push_str("```json\n");
+                        s.push_str(&truncate(
+                            &serde_json::to_string_pretty(result).unwrap(),
+                            60,
+                        ));
+                    }
+                }
                 s.push_str("\n```\n\n");
             }
         }

@@ -8,9 +8,9 @@ Every tool, resource and prompt the studio's MCP server offers (protocol `2025-0
 
 Sent with `initialize`; what an agent reads first:
 
-> nervess-studio is a DAW. Start with get_project to see tracks, clips and devices, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's; read_actions shows what the human did, so you can follow their taste.
+> nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's; read_actions shows what the human did, so you can follow their taste. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (49)
+## Tools (57)
 
 ### Project, commands, undo
 
@@ -20,6 +20,12 @@ Sent with `initialize`; what an agent reads first:
 | [`execute`](execute.md) | Apply commands to the project, as one undoable step (all or nothing). |
 | [`undo`](undo.md) | Undo the last change (yours or the human's). |
 | [`redo`](redo.md) | Redo the last undone change. |
+
+### Reading the arrangement
+
+| Tool | What it does |
+| --- | --- |
+| [`describe_project`](describe_project.md) | A readable summary of the whole project, as markdown text: tempo, meter, length in bars, loop region, sections (markers) and an estimated key; then one block per track with its instrument and the parameters changed from their defaults, effects chain, volume (dB), pan, mute/solo, an activity strip with one character per bar (`#` notes start in that bar, `-` a clip is there but no note starts, `.` nothing; `\|` every 4 bars), note count, pitch range, and for chordal tracks the chord heard in each bar ("C \| Am \| F \| G", `–` silent, `?` unnamed). |
 
 ### Tracks
 
@@ -115,6 +121,18 @@ Sent with `initialize`; what an agent reads first:
 | [`taste_for_device`](taste_for_device.md) | The human's history with one device kind (e.g. |
 | [`recent_feedback`](recent_feedback.md) | Recent feedback, newest first: what the human said (logged with log_feedback) and how they treated agent edits that did not stay as made (undone, reverted, adjusted). |
 | [`log_feedback`](log_feedback.md) | Record something the human told you about their taste, in their words ("less reverb on pads", "I like the darker bass"), so later sessions and other agents know it. |
+| [`logging`](logging.md) | The human's privacy switch for the action log. |
+| [`forget_actions`](forget_actions.md) | Delete from the action log everything logged in a time range (Unix ms, inclusive), rotated files included, so the taste profile no longer learns from it. |
+| [`replay_log`](replay_log.md) | Rebuild a project from the action log as it was at some point: replays every logged command up to a seq or a time (default: the end). |
+
+### Other
+
+| Tool | What it does |
+| --- | --- |
+| [`render_track`](render_track.md) | Render one `track` (id or name) alone, whatever the mute/solo state, and measure it like render_and_analyze: peak_db, rms_db, loudness_lufs (BS.1770 gated, null for silence), clipped_samples, stereo_correlation, silent (peak below -100 dB) and dominant bands (within 6 dB of the loudest of sub/bass/low_mid/mid/high_mid/air). |
+| [`key_hint`](key_hint.md) | Estimate the key and feel from the notes (no rendering) of the whole project (default; drum tracks, synth.drums, are left out of the key), one `track`, or one `clip` (ids or names). |
+| [`snapshot_render`](snapshot_render.md) | Render the project (or a range) and save its measurements under `label` (letters, digits, - and _; up to 64 characters; an existing label is overwritten) in <data dir>/analysis/<label>.json, for compare_renders. |
+| [`compare_renders`](compare_renders.md) | A/B two renders: snapshot `a` (a label saved by snapshot_render) against snapshot `b`, or against the current project when `b` is omitted (rendered over a's range). |
 
 ## Resources
 
@@ -124,9 +142,16 @@ Read with `resources/read`.
 | --- | --- | --- |
 | `studio://project` | application/json | The whole project as JSON (same as get_project). |
 | `studio://devices` | application/json | Every instrument and effect with its parameters, as JSON (same as list_devices). |
+| `studio://project/summary` | text/markdown | The project as readable markdown: tracks, sounds, mix, which bars play, chords per bar (same as describe_project). |
+| `studio://guide/notation` | text/markdown | The compact note text ("C4:1/8 E4 G4 \| [C4 E4 G4]:2") and step grid ("x...x...") syntax that add_notes, set_notes and the writers accept. |
+| `studio://guide/theory` | text/markdown | Every scale, chord symbol, named progression, chord rhythm, bass style, arpeggio mode and drum genre the music tools know. |
 
 ## Prompts
 
 Listed by `prompts/list`, filled in by `prompts/get`.
 
-None yet.
+| Prompt | Arguments | What it does |
+| --- | --- | --- |
+| `make_a_track` | `genre`, `mood?`, `key?`, `bars?`, `tempo?` | Produce a complete track from an empty or existing project: tempo, drums, bass, chords, lead, arrangement, mix, then check the render. |
+| `mix_check` | `target_lufs?`, `fix?` | Listen-without-ears review of the current mix: levels, clipping, loudness, frequency balance, masking, stereo; then fix what is clearly wrong and report. |
+| `continue_track` | `section?` | Extend the current project in the style the human has set up: read it and their recent actions, then add the next section. |

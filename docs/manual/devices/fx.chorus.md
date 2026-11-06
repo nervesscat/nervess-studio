@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Effect** · kind `fx.chorus` · category Modulation
 
-Juno-style bucket-brigade chorus: modes I, II and I+II, warm, wide and slightly hissy; Free mode for custom rate and depth.
+Juno-style bucket-brigade chorus: modes I, II and I+II, warm, wide and slightly hissy; Free mode for custom rate (free or tempo-synced) and depth.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track's device rack or a mixer insert
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (8)
+## Parameters (10)
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
@@ -31,6 +31,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `rate` | Rate | 0.05 – 10 | 0.5 | Hz |
 | `depth` | Depth | 0–100 % | 50 % | % (0..1) |
 | `delay` | Delay | 1 – 20 | 3.5 | ms |
+| `sync` | Sync | off / on | off | on/off |
+| `division` | Division | 0 2 bars · 1 1 bar · 2 1/2 · 3 1/4 · 4 1/8 · 5 1/16 · 6 1/4T · 7 1/8T | 1/4 | choice |
 
 ### BBD
 
@@ -39,7 +41,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `tone` | Tone | 2000 – 16000 | 9000 | Hz |
 | `noise` | Noise | 0–100 % | 15 % | % (0..1) |
 
-## Presets (8)
+## Presets (9)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -53,3 +55,4 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Clean Guitar Chorus | guitar, clean, wide | mode Free, rate 0.8 Hz, depth 45 %, delay 6 ms, tone 7000 Hz, noise 5 %, mix 50 % |
 | Bass Chorus | bass, subtle | mode Free, rate 0.6 Hz, depth 40 %, delay 5 ms, width 50 %, noise 0 %, mix 35 % |
 | Seasick | wobbly, lofi, extreme | mode Free, rate 2.5 Hz, depth 100 %, delay 8 ms, tone 5000 Hz, noise 40 %, mix 60 % |
+| Synced Quarter Swirl | sync, tempo, rhythmic, synth | mode Free, sync on, division 1/4, depth 60 %, delay 5 ms, mix 50 % |

@@ -60,7 +60,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "kind": "human",
       "name": "human"
     },
-    "at_ms": 1767229020000,
+    "at_ms": 1767229260000,
     "command": {
       "device": 66,
       "params": {
@@ -72,7 +72,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "created": []
     },
     "project": "Night Drive",
-    "seq": 57,
+    "seq": 61,
     "source": "mcp",
     "tempo_bpm": 112.0
   },
@@ -82,7 +82,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "kind": "human",
       "name": "human"
     },
-    "at_ms": 1767229080000,
+    "at_ms": 1767229320000,
     "command": {
       "device": 300,
       "type": "remove_device"
@@ -91,7 +91,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "created": []
     },
     "project": "Night Drive",
-    "seq": 58,
+    "seq": 62,
     "source": "mcp",
     "tempo_bpm": 112.0
   },
@@ -101,14 +101,14 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "kind": "agent",
       "name": "docs"
     },
-    "at_ms": 1767229140000,
+    "at_ms": 1767229380000,
     "detail": {
       "about": "synth.fm4",
       "sentiment": "like",
       "text": "love that bass, keep it"
     },
     "project": "Night Drive",
-    "seq": 59,
+    "seq": 63,
     "source": "mcp",
     "tempo_bpm": 112.0,
     "what": "feedback"

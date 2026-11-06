@@ -56,15 +56,15 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 {
   "agents": [
     {
-      "acceptance": 0.94,
+      "acceptance": 0.9411764705882353,
       "adjusted": 2,
       "agent": "docs",
       "by_command": {
         "add_effect": {
           "adjusted": 0,
-          "kept": 1,
+          "kept": 2,
           "reverted": 1,
-          "steps": 2,
+          "steps": 3,
           "undone": 0,
           "withdrawn": 0
         },
@@ -113,6 +113,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           "kept": 1,
           "reverted": 0,
           "steps": 1,
-… (1262 more lines)
+… (1276 more lines)
 ```
 

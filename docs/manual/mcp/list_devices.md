@@ -115,7 +115,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "FM",
-    "description": "4-operator FM in the DX100/TX81Z/Mega Drive mould: 8 algorithms, feedback, per-op ratio/level/ADSR. E-pianos, slap basses, bells, brass, 80s leads.",
-… (46 more lines)
+    "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
+… (54 more lines)
 ```
 

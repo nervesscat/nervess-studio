@@ -57,10 +57,10 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 [
   {
     "about": "synth.fm4",
-    "at_ms": 1767229140000,
+    "at_ms": 1767229380000,
     "by": "docs",
     "sentiment": "like",
-    "seq": 59,
+    "seq": 63,
     "text": "love that bass, keep it",
     "type": "said"
   },
@@ -70,7 +70,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "at_ms": 1767228240000,
     "command_type": "add_effect",
     "commands": 1,
-    "decided_by": 58,
+    "decided_by": 62,
     "fate": "reverted",
     "seq": 44,
     "type": "edit"
@@ -81,7 +81,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "at_ms": 1767228060000,
     "command_type": "set_params",
     "commands": 1,
-    "decided_by": 57,
+    "decided_by": 61,
     "fate": "adjusted",
     "seq": 41,
     "type": "edit"
@@ -92,7 +92,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "at_ms": 1767228180000,
     "command_type": "set_params",
     "commands": 1,
-    "decided_by": 57,
+    "decided_by": 61,
     "fate": "adjusted",
     "seq": 43,
     "type": "edit"

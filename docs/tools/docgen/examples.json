@@ -13,6 +13,7 @@
   { "tool": "write_bassline", "arguments": { "progression": "i bVI bIII bVII", "key": "A minor", "track": "Sub", "instrument": "synth.mono", "style": "octave", "name": "Sub line" } },
   { "tool": "write_arpeggio", "arguments": { "progression": "i bVI bIII bVII", "key": "A minor", "track": "Arp", "instrument": "synth.chip", "mode": "updown", "rate": "1/16", "octaves": 2, "name": "Arp" } },
   { "tool": "list_tracks" },
+  { "tool": "describe_project", "arguments": { "detail": "brief" } },
   { "tool": "update_track", "arguments": { "track": "Arp", "volume_db": -9, "pan": 0.3 } },
   { "tool": "list_clips", "arguments": { "track": "Bass" } },
   { "tool": "get_notes", "arguments": { "clip": "Riff" } },
@@ -42,6 +43,12 @@
   { "tool": "render_and_analyze", "arguments": { "seconds": 2, "envelope": "1s" }, "volatile": true },
   { "tool": "analyze_mix", "arguments": { "seconds": 2 }, "volatile": true },
   { "tool": "spectrum", "arguments": { "track": "Bass", "seconds": 2 }, "volatile": true },
+  { "tool": "render_track", "arguments": { "track": "Bass", "seconds": 2 }, "volatile": true },
+  { "tool": "snapshot_render", "arguments": { "label": "before-eq", "seconds": 2 }, "volatile": true },
+  { "tool": "add_effect", "shown": false, "arguments": { "track": "master", "effect": "fx.eq" } },
+  { "tool": "compare_renders", "arguments": { "a": "before-eq" }, "volatile": true },
+  { "tool": "key_hint", "arguments": { "track": "Pads" } },
+  { "tool": "logging", "arguments": { "action": "status" } },
   { "tool": "set_params", "as": "human", "shown": false, "arguments": { "device": "Bass", "params": { "feedback": "30%" } } },
   { "tool": "edit_device", "as": "human", "shown": false, "arguments": { "device": "Pads/1", "remove": true } },
   { "tool": "log_feedback", "arguments": { "text": "love that bass, keep it", "sentiment": "like", "about": "synth.fm4" } },
@@ -51,5 +58,7 @@
   { "tool": "taste_profile", "arguments": { "format": "json" } },
   { "tool": "taste_for_device", "arguments": { "kind": "synth.fm4" } },
   { "tool": "recent_feedback", "arguments": { "limit": 5 } },
+  { "tool": "replay_log", "arguments": { "until_seq": 3 } },
+  { "tool": "forget_actions", "arguments": { "since_ms": 1767225600000 } },
   { "tool": "remove_track", "arguments": { "track": "Arp" } }
 ]

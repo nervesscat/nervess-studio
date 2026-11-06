@@ -53,18 +53,18 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "docs"
     ],
     "by_action": {
-      "command": 52,
-      "event": 5,
+      "command": 53,
+      "event": 8,
       "redo": 1,
       "undo": 1
     },
     "by_actor": {
-      "agent": 57,
+      "agent": 61,
       "human": 2
     },
-    "end_ms": 1767229140000,
-    "end_seq": 59,
-    "entries": 59,
+    "end_ms": 1767229380000,
+    "end_seq": 63,
+    "entries": 63,
     "index": 0,
     "projects": [
       "Night Drive"

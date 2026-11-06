@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track's device rack or a mixer insert
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (16)
+## Parameters (17)
 
 ### Filter
 
@@ -53,6 +53,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `mix` | Mix | 0–100 % | 100 % | % (0..1) |
+| `oversampling` | Oversampling | 0 1x · 1 2x · 2 4x | 2x | choice |
 
 ## Presets (9)
 

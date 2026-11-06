@@ -54,7 +54,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "clips_removed": 1,
   "name": "Arp",
   "removed": 123,
-  "revision": 32
+  "revision": 33
 }
 ```
 

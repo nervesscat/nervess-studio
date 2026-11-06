@@ -17,6 +17,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | [Game Boy](synth.gameboy.md) | `synth.gameboy` | Chip | 20 | 14 | Game Boy-style chip synth: pulse with duty, volume envelope and sweep, a 4-bit 32-sample wave channel with 10 tables, LFSR noise, chord arpeggio, hard panning. |
 | [SID 6581](synth.sid.md) | `synth.sid` | Chip | 41 | 12 | C64 SID-style synth: 3 oscillators (tri/saw/pulse/noise, combined waves) with ring mod and sync, SID ADSR rates (0-15), 12 dB multimode filter, 6581/8580 models, PWM, vibrato and 50 Hz chord arpeggio. Osc 1 is modulated by osc 3. |
 | [Drum Machine](synth.drums.md) | `synth.drums` | Drums | 39 | 10 | Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. Per-sound tune, decay and level. |
+| [DX](synth.dx.md) | `synth.dx` | FM | 106 | 13 | DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO. Tine pianos, rubber basses, brass, bells, glassy 80s pads. |
 | [FM4](synth.fm4.md) | `synth.fm4` | FM | 39 | 12 | 4-operator FM in the DX100/TX81Z/Mega Drive mould: 8 algorithms, feedback, per-op ratio/level/ADSR. E-pianos, slap basses, bells, brass, 80s leads. |
 | [Organ](synth.organ.md) | `synth.organ` | Organ | 21 | 12 | Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker. Jazz, gospel, rock, soul. |
 | [Sampler](synth.sampler.md) | `synth.sampler` | Sampler | 31 | 13 | WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. |
@@ -28,21 +29,25 @@ Every device that ships with nervess-studio, generated from its own description 
 | --- | --- | --- | ---: | ---: | --- |
 | [Delay](fx.delay.md) | `fx.delay` | Delay | 14 | 9 | Stereo / ping-pong delay with tempo sync (straight, dotted, triplet), filtered and saturated feedback, wobble and ducking: clean to dub. |
 | [Drive](fx.drive.md) | `fx.drive` | Distortion | 8 | 9 | Overdrive, distortion, fuzz, tube and wavefold saturation with tighten and tone, oversampled to keep aliasing down. |
-| [Compressor](fx.compressor.md) | `fx.compressor` | Dynamics | 11 | 9 | Clean VCA bus compressor or aggressive 1176-style FET with all-buttons smash; parallel mix and sidechain high-pass. |
+| [Compressor](fx.compressor.md) | `fx.compressor` | Dynamics | 12 | 9 | Clean VCA bus compressor or aggressive 1176-style FET with all-buttons smash; parallel mix and sidechain high-pass. |
 | [De-Esser](fx.deesser.md) | `fx.deesser` | Dynamics | 6 | 7 | Tames harsh s, t and sh sounds by turning down the sibilance band only when it gets loud. |
 | [Gate](fx.gate.md) | `fx.gate` | Dynamics | 9 | 7 | Noise gate with hold, hysteresis and key filters, for tight drums and clean takes. |
 | [Limiter](fx.limiter.md) | `fx.limiter` | Dynamics | 6 | 7 | Transparent lookahead brickwall limiter for the master, with a soft clip mode for loud, dense mixes. |
 | [Multiband Compressor](fx.multiband.md) | `fx.multiband` | Dynamics | 19 | 7 | Three-band compressor with phase-aligned crossovers: tighten lows, smooth mids, control highs separately. |
 | [Transient Shaper](fx.transient.md) | `fx.transient` | Dynamics | 5 | 7 | Boost or soften attacks and lengthen or tighten sustain, whatever the level: punchy drums, dry rooms. |
 | [Parametric EQ](fx.eq.md) | `fx.eq` | EQ | 21 | 9 | Clean four-band parametric EQ with shelving end bands and 12/24 dB low and high cuts. |
-| [Vintage EQ](fx.vintage_eq.md) | `fx.vintage_eq` | EQ | 10 | 8 | Pultec-style passive EQ: fat broad low boost with the dip-boost trick, silky high boost, tube warmth. |
-| [Filter](fx.filter.md) | `fx.filter` | Filter | 16 | 9 | Resonant multimode filter with drive, synced LFO and envelope follower: DJ sweeps, auto-wah and wobble. |
+| [Vintage EQ](fx.vintage_eq.md) | `fx.vintage_eq` | EQ | 11 | 8 | Pultec-style passive EQ: fat broad low boost with the dip-boost trick, silky high boost, tube warmth. |
+| [Exciter](fx.exciter.md) | `fx.exciter` | Enhancer | 9 | 9 | Aural exciter: generates new upper harmonics of the highs (tube, tape or transistor character) and psychoacoustic bass harmonics of the sub, mixed in under the dry signal. |
+| [Filter](fx.filter.md) | `fx.filter` | Filter | 17 | 9 | Resonant multimode filter with drive, synced LFO and envelope follower: DJ sweeps, auto-wah and wobble. |
 | [Bitcrush](fx.bitcrush.md) | `fx.bitcrush` | Lo-fi | 3 | 0 | Reduces bit depth and sample rate for gritty 8-bit and early-sampler textures. |
 | [Lo-Fi](fx.lofi.md) | `fx.lofi` | Lo-fi | 13 | 9 | Vinyl crackle, hiss and hum, radio band-limit, wow and flutter, warm saturation: instant old-record and dusty-sampler character. |
-| [BBD Chorus](fx.chorus.md) | `fx.chorus` | Modulation | 8 | 8 | Juno-style bucket-brigade chorus: modes I, II and I+II, warm, wide and slightly hissy; Free mode for custom rate and depth. |
+| [BBD Chorus](fx.chorus.md) | `fx.chorus` | Modulation | 10 | 9 | Juno-style bucket-brigade chorus: modes I, II and I+II, warm, wide and slightly hissy; Free mode for custom rate (free or tempo-synced) and depth. |
 | [Flanger](fx.flanger.md) | `fx.flanger` | Modulation | 11 | 8 | Tape and BBD flanger: swept comb filtering from subtle motion to screaming jet sweeps, positive or negative feedback, through-zero mode, tempo sync. |
 | [Phaser](fx.phaser.md) | `fx.phaser` | Modulation | 11 | 9 | Analog-style phaser with 4, 8 or 12 allpass stages: swirling Phase 90 and Small Stone sweeps, deep resonant whooshes, Uni-Vibe throb, tempo sync. |
 | [String Ensemble](fx.ensemble.md) | `fx.ensemble` | Modulation | 8 | 7 | Solina-style three-phase BBD ensemble: slow and fast modulation on three delay lines turns thin strings, organs and pads into a lush, moving section. |
+| [Hall](fx.hall.md) | `fx.hall` | Reverb | 16 | 9 | 80s digital hall (Lexicon 224/480L, REV7 spirit): diffused, chorused tail with bass multiplier and treble damping, early reflections, synced predelay, vintage converter grain and freeze. |
+| [Plate Reverb](fx.plate.md) | `fx.plate` | Reverb | 12 | 9 | EMT 140-style plate: instantly dense, bright and smooth, with predelay (free or tempo-synced), size, damping, diffusion and a gently modulated tank. |
+| [Spring Reverb](fx.spring.md) | `fx.spring` | Reverb | 9 | 8 | Two- or three-spring tank reverb: chirpy dispersive drip, boingy surf splash, dub and amp-style springs, with dwell, tension and tone. |
 | [Tape](fx.tape.md) | `fx.tape` | Saturation | 11 | 8 | Tape machine colour: warm saturation, head bump, soft highs, wow, flutter and hiss. Glue for buses and masters. |
 | [Utility](fx.utility.md) | `fx.utility` | Utility | 9 | 8 | Gain, balance, stereo width, mono and bass mono, phase invert, L/R swap and DC block. |
 

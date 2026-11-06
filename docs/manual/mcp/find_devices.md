@@ -58,6 +58,20 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 {
   "devices": [
     {
+      "category": "FM",
+      "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
+      "kind": "synth.dx",
+      "matching_presets": [
+        "String Section",
+        "Choir Pad",
+        "Glass Bell Pad"
+      ],
+      "name": "DX",
+      "presets": 13,
+      "role": "instrument",
+      "score": 8
+    },
+    {
       "category": "Analog",
       "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO and the lush BBD chorus I/II.",
       "kind": "synth.poly",
@@ -101,20 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "score": 8
     },
     {
-      "category": "Chip",
-      "description": "C64 SID-style synth: 3 oscillators (tri/saw/pulse/noise, combined waves) with ring mod and sync, SID ADSR rates (0-15), 12 dB multimode filter, 6581/8580 models, PWM, vibrato and 50 Hz chord arpeggio. Osc 1 is modulated by osc 3.",
-      "kind": "synth.sid",
-      "matching_presets": [
-        "Filter Sweep Pad"
-      ],
-      "name": "SID 6581",
-      "presets": 12,
-      "role": "instrument",
-      "score": 8
-    },
-    {
-      "category": "Analog",
-      "description": "70s string machine (Solina / RS-505 style): violin, viola and bass registers through a lush three-line BBD ensemble. Oxygene pads, disco strings.",
-… (31 more lines)
+… (45 more lines)
 ```
 

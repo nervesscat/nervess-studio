@@ -221,6 +221,8 @@ export interface AudioInfo {
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** Playing, but the device stopped calling back (it is being reopened). */
+  stalled: boolean;
 }
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */

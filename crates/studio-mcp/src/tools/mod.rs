@@ -39,6 +39,7 @@ pub mod project;
 pub mod recording;
 pub mod recovery;
 pub mod reference;
+pub mod refmatch;
 pub mod render;
 pub mod resonance;
 pub mod samples;
@@ -111,6 +112,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(reference::tools());
     v.extend(resonance::tools());
     v.extend(mixfix::tools());
+    v.extend(refmatch::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
     v.extend(log::tools());

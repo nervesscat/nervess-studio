@@ -492,6 +492,10 @@ impl Processor {
         self.out_changes.drain(|id, v| edits.record(id, v, false));
         self.context.projectTimeSamples += n as i64;
         self.context.continousTimeSamples += n as i64;
+        if self.context.state & StatesAndFlags_::kPlaying as u32 != 0 {
+            self.context.projectTimeMusic +=
+                n as f64 * self.context.tempo / 60.0 / self.context.sampleRate;
+        }
         if r != kResultOk {
             return;
         }
@@ -549,6 +553,19 @@ impl Instrument for Vst3Instrument {
     fn set_tempo(&mut self, bpm: f32) {
         if bpm > 0.0 {
             self.0.context.tempo = bpm as f64;
+        }
+    }
+    fn set_position(&mut self, beats: Option<f64>) {
+        // The plugin's own sequencer or arpeggiator follows the song; `run_chunk` advances the
+        // position through the block.
+        let c = &mut self.0.context;
+        let flags = (StatesAndFlags_::kPlaying | StatesAndFlags_::kProjectTimeMusicValid) as u32;
+        match beats {
+            Some(b) => {
+                c.state |= flags;
+                c.projectTimeMusic = b;
+            }
+            None => c.state &= !flags,
         }
     }
     fn take_data(&mut self) -> Vec<(String, String)> {

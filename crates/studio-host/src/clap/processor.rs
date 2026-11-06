@@ -696,7 +696,18 @@ impl Instrument for ClapInstrument {
         self.0.mod_wheel(amount);
     }
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let start = self.0.position;
         self.0.run(left, right, true);
+        // The engine may render a block in several calls (at note events) but tells the
+        // position once: the next call carries on from where this one ended.
+        if let Some(beats) = start {
+            let frames = left.len().min(right.len()) as f64;
+            self.0.position =
+                Some(beats + frames / self.0.sample_rate * self.0.transport.tempo / 60.0);
+        }
+    }
+    fn set_position(&mut self, beats: Option<f64>) {
+        self.0.position = beats;
     }
     fn set_data(&mut self, key: &str, value: &str) {
         self.0.set_data(key, value);
@@ -753,6 +764,28 @@ mod tests {
     use super::*;
     use crate::leak_info;
     use std::path::Path;
+
+    #[test]
+    fn an_instrument_rendered_in_pieces_keeps_playing_through_the_block() {
+        let desc = describe_entry(fake::entry(), Path::new("/fake.clap"))
+            .unwrap()
+            .remove(1);
+        let plugin = Plugin::create(fake::entry(), &desc.id).unwrap();
+        let p = Processor::new(plugin, leak_info(&desc), 48_000.0, true, 0).unwrap();
+        let mut i = ClapInstrument(p);
+        let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
+        i.set_position(Some(4.0));
+        // Split at a note event, as the engine does: the second piece starts 96 frames on.
+        i.render(&mut l[..96], &mut r[..96]);
+        i.render(&mut l[96..], &mut r[96..]);
+        let t = i.0.transport;
+        assert_ne!(t.flags & CLAP_TRANSPORT_IS_PLAYING, 0);
+        let beats = t.song_pos_beats as f64 / CLAP_BEATTIME_FACTOR as f64;
+        assert!((beats - (4.0 + 96.0 / 24_000.0)).abs() < 1e-6, "{beats}");
+        i.set_position(None);
+        i.render(&mut l, &mut r);
+        assert_eq!(i.0.transport.flags & CLAP_TRANSPORT_IS_PLAYING, 0);
+    }
 
     #[test]
     fn transport_plays_where_the_engine_says_and_stops_when_it_says_nothing() {

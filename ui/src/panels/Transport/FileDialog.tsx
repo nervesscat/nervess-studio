@@ -1,0 +1,121 @@
+import { useEffect, useState } from "react";
+import { api } from "../../api/client";
+import type { FileEntry } from "../../api/types";
+import { useStudio } from "../../store";
+
+const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+/** Modal "Open project" (recent, autosaves, a path) and "Save as" (a name or path). */
+export function FileDialog() {
+  const dialog = useStudio((s) => s.dialog);
+  const setDialog = useStudio((s) => s.setDialog);
+  const projectName = useStudio((s) => s.project?.name ?? "Untitled");
+  const [recent, setRecent] = useState<FileEntry[]>([]);
+  const [autosaves, setAutosaves] = useState<FileEntry[]>([]);
+  const [dir, setDir] = useState("");
+  const [path, setPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!dialog) return;
+    setError(null);
+    setPath(dialog === "saveAs" ? projectName : "");
+    api.files.current().then((c) => setDir(c.projects_dir ?? ""), () => {});
+    if (dialog === "open") {
+      api.files.recent().then(setRecent, () => setRecent([]));
+      api.files.autosaves().then(setAutosaves, () => setAutosaves([]));
+    }
+  }, [dialog, projectName]);
+
+  if (!dialog) return null;
+  const close = () => setDialog(null);
+
+  const go = async (target: string) => {
+    if (!target.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (dialog === "open") {
+        await api.files.open(target);
+        useStudio.getState().note("project_open", { path: target });
+      } else {
+        await api.files.saveAs(target);
+      }
+      close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const list = (title: string, entries: FileEntry[]) =>
+    entries.length > 0 && (
+      <section>
+        <h4>{title}</h4>
+        <div className="fd-list">
+          {entries.map((f) => (
+            <button
+              key={f.path}
+              className={`fd-item${path === f.path ? " is-selected" : ""}`}
+              onClick={() => setPath(f.path)}
+              onDoubleClick={() => void go(f.path)}
+              title={f.path}
+            >
+              <span className="fd-name">{f.name}</span>
+              <span className="fd-path">{f.path}</span>
+              <span className="fd-when">{when(f.at)}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+
+  return (
+    <div className="overlay" onPointerDown={close}>
+      <div
+        className="fd"
+        role="dialog"
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") close();
+        }}
+      >
+        <div className="help-head">
+          {dialog === "open" ? "Open project" : "Save project as"}
+          <button className="icon-btn" onClick={close}>
+            ×
+          </button>
+        </div>
+        <div className="fd-body">
+          {dialog === "open" && list("Recent", recent)}
+          {dialog === "open" && list("Autosaves", autosaves)}
+          {dialog === "open" && recent.length === 0 && autosaves.length === 0 && (
+            <div className="muted">No recent projects yet. Type a path below.</div>
+          )}
+          <label className="fd-path-row">
+            <span>{dialog === "open" ? "Path" : "Name or path"}</span>
+            <input
+              autoFocus
+              value={path}
+              placeholder={dialog === "open" ? "song.nervess or /full/path.nervess" : "My song"}
+              onChange={(e) => setPath(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void go(path);
+              }}
+            />
+          </label>
+          {dir && <div className="fd-dir">Relative paths go in {dir}; “.nervess” is added when missing.</div>}
+          {error && <div className="fd-error">{error}</div>}
+        </div>
+        <div className="fd-foot">
+          <button onClick={close}>Cancel</button>
+          <button className="on" disabled={busy || !path.trim()} onClick={() => void go(path)}>
+            {dialog === "open" ? "Open" : "Save"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

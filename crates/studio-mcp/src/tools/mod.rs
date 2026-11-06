@@ -12,6 +12,7 @@ pub mod controllers;
 pub mod describe;
 pub mod devices;
 pub mod edit_ops;
+pub mod fades;
 pub mod files;
 pub mod gainstage;
 pub mod groups;
@@ -78,6 +79,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(strip_silence::tools());
     v.extend(consolidate::tools());
     v.extend(audio_clips::tools());
+    v.extend(fades::tools());
     v.extend(sections::tools());
     v.extend(edit_ops::tools());
     v.extend(links::tools());

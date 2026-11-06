@@ -13,6 +13,7 @@ pub mod compressor;
 pub mod console;
 pub mod deesser;
 pub mod delay;
+pub mod dimension;
 pub mod drive;
 pub mod ducker;
 pub mod dynamic_eq;
@@ -61,6 +62,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),
     (&drive::INFO, |sr| Box::new(drive::Drive::new(sr))),
+    (&dimension::INFO, |sr| {
+        Box::new(dimension::Dimension::new(sr))
+    }),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),

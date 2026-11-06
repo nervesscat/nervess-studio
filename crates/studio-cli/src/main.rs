@@ -12,6 +12,7 @@ mod convert;
 mod devices;
 mod diff;
 mod flac;
+mod image;
 mod log;
 mod play;
 mod qc;
@@ -164,6 +165,20 @@ enum Cmd {
         /// Replace an existing output file.
         #[arg(long)]
         force: bool,
+    },
+    /// Draw a waveform (or --spectrogram) of a WAV, FLAC or project as a PNG.
+    Image {
+        input: PathBuf,
+        /// The PNG (default: next to the input).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// A spectrogram (log frequency) instead of the waveform.
+        #[arg(long)]
+        spectrogram: bool,
+        #[arg(long, default_value_t = 1600)]
+        width: usize,
+        #[arg(long, default_value_t = 400)]
+        height: usize,
     },
     /// Convert a standard MIDI file into a project (or add it to one with --into).
     Midi(MidiArgs),
@@ -654,6 +669,38 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             return Ok(failed as i32);
         }
         Cmd::Midi(a) => return cmd_midi(a),
+        Cmd::Image {
+            input,
+            out,
+            spectrogram,
+            width,
+            height,
+        } => {
+            let audio = if is_project(&input) {
+                let p = open(&input)?;
+                if p.length_beats() <= 0.0 {
+                    bail!("{}: the project has no clips", input.display());
+                }
+                let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
+                render::render_audio(&p, base_dir(&input).as_deref(), 48_000, 0.0, seconds)
+            } else {
+                analyse::read_audio(&input)?
+            };
+            let out = out.unwrap_or_else(|| {
+                let stem = input
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "audio".into());
+                let suffix = if spectrogram {
+                    " spectrogram"
+                } else {
+                    " waveform"
+                };
+                input.with_file_name(format!("{stem}{suffix}.png"))
+            });
+            image::render(&audio, &out, spectrogram, width, height)?;
+            print_json(&json!({ "saved": out, "width": width, "height": height }));
+        }
         Cmd::Convert {
             input,
             output,

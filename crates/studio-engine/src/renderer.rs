@@ -11,8 +11,10 @@
 
 use crate::automation::Automation;
 use crate::pdc::{DelayLine, MAX_COMPENSATION};
+use crate::pool::{Pool, Tasks, MAX_TASKS};
 use crate::samples::{AudioClipPlan, FrozenPlan, SampleCache};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ptr::NonNull;
 use std::sync::Arc;
 use studio_core::{ClipContent, Device, Id, Project, TrackKind};
 use studio_device::{db_to_gain, DeviceInfo, Effect, Instrument, ParamInfo};
@@ -24,6 +26,14 @@ pub const BLOCK: usize = 256;
 const MAX_EVENTS: usize = 1024;
 /// Notes one track can hold at once; further note-ons are dropped until some end.
 const MAX_SOUNDING: usize = 512;
+/// Seconds of silence, with nothing to play, after which a track sleeps: its devices are
+/// skipped until a note, a live note or a project update. Longer than any gap between the
+/// echoes of a built-in delay (at most 6 s), so tails are never cut.
+const SLEEP_AFTER_SECONDS: f32 = 10.0;
+/// What counts as silence: -200 dBFS, far below any converter's noise floor. Not exact zero,
+/// because a decaying feedback path can settle into a limit cycle at the smallest normal floats
+/// and never reach it.
+const SILENCE: f32 = 1e-10;
 
 /// Loads a hosted plugin for a `clap:` / `vst3:` kind. A failure is reported once (the host
 /// remembers it and does not retry until a rescan) and leaves the slot silent.
@@ -94,9 +104,38 @@ struct TrackState {
     sending: bool,
     /// A group's input: the sum of its tracks for this block. Empty for other tracks.
     input: [Vec<f32>; 2],
+    /// What rendering this track has been costing (ns per block, smoothed), measured when
+    /// tracks render in parallel: the most expensive go first, so no thread is left with a
+    /// heavy track at the end of the block.
+    cost: f32,
+    /// Whether the track may sleep (see [`SLEEP_AFTER_SECONDS`]): only built-in devices, whose
+    /// silence in means silence out, and no audio clips.
+    can_sleep: bool,
+    /// Frames its output has been silent (see [`SILENCE`]) with no notes to play or sounding.
+    quiet_frames: u32,
+    /// This track's own output for the block (instrument, clips, chain, compensation), before
+    /// fader and pan, so leaf tracks can render in parallel and be mixed afterwards.
+    buf: [Vec<f32>; 2],
+    events: Vec<Event>,
+    lane: Lane,
+    /// Depends on no other track this block (an instrument or audio track whose chain listens to
+    /// no sidechain): its instrument, clips and effects render into `buf` before the ordered
+    /// pass, on a worker when there are any.
+    early: bool,
 }
 
 /// A send resolved off the audio thread: which return buffer it feeds, at what linear gain.
+/// The live devices one track renders through, in chain order (bypassed effects left out).
+/// Pointers into the renderer's boxed devices, set by [`Renderer::apply`]: a track's devices
+/// belong to it alone, so whichever thread renders the track has them to itself.
+struct Lane {
+    instrument: Option<NonNull<dyn Instrument>>,
+    effects: Vec<NonNull<dyn Effect>>,
+}
+
+// SAFETY: the pointees are `Send` devices owned by the renderer, used by one thread at a time.
+unsafe impl Send for Lane {}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct SendRoute {
     slot: usize,
@@ -153,12 +192,41 @@ impl TrackState {
             sending: false,
             input: [Vec::new(), Vec::new()],
             frozen: None,
+            cost: 0.0,
+            can_sleep: false,
+            quiet_frames: 0,
+            buf: std::array::from_fn(|_| vec![0.0; BLOCK]),
+            events: Vec::with_capacity(MAX_EVENTS),
+            lane: Lane {
+                instrument: None,
+                effects: Vec::new(),
+            },
+            early: false,
         }
+    }
+
+    /// Silent long enough that its devices can be skipped while it has nothing to play.
+    fn asleep(&self, sleep_after: u32) -> bool {
+        self.can_sleep && self.quiet_frames >= sleep_after
     }
 
     /// One state per track of `project`, with its note index.
     fn for_project(project: &Project) -> Vec<Self> {
-        let mut tracks: Vec<Self> = project.tracks.iter().map(|t| Self::new(t.id)).collect();
+        let mut tracks: Vec<Self> = project
+            .tracks
+            .iter()
+            .map(|t| {
+                let mut s = Self::new(t.id);
+                s.lane.effects.reserve_exact(t.bus.effects.len());
+                // Hosted plugins may make sound on their own (an internal sequencer, a drone).
+                s.can_sleep = t.kind == TrackKind::Instrument
+                    && t.instrument
+                        .iter()
+                        .chain(&t.bus.effects)
+                        .all(|d| !studio_host::is_hosted_kind(&d.kind));
+                s
+            })
+            .collect();
         let slot: HashMap<Id, usize> = project
             .tracks
             .iter()
@@ -166,8 +234,12 @@ impl TrackState {
             .map(|(i, t)| (t.id, i))
             .collect();
         for (i, clip) in project.clips.iter().enumerate() {
-            let (Some(&t), ClipContent::Midi { notes }) = (slot.get(&clip.track), &clip.content)
-            else {
+            let Some(&t) = slot.get(&clip.track) else {
+                continue;
+            };
+            let ClipContent::Midi { notes } = &clip.content else {
+                // Audio plays without note events: never put such a track to sleep.
+                tracks[t].can_sleep = false;
                 continue;
             };
             let mut order: Vec<u32> = (0..notes.len() as u32).collect();
@@ -363,6 +435,8 @@ pub struct Prepared {
     /// One stereo input buffer per return track, [`BLOCK`] long.
     returns: Vec<[Vec<f32>; 2]>,
     sidechains: Sidechains,
+    /// Room for the order the leaf tracks render in, one entry per instrument or audio track.
+    jobs: Vec<u32>,
     automation: Automation,
 }
 
@@ -385,6 +459,7 @@ pub struct Garbage {
     order: Vec<usize>,
     returns: Vec<[Vec<f32>; 2]>,
     sidechains: Sidechains,
+    jobs: Vec<u32>,
     automation: Automation,
 }
 
@@ -454,8 +529,14 @@ impl Syncer {
                 .map(|_| std::array::from_fn(|_| vec![0.0; BLOCK]))
                 .collect(),
             sidechains: Sidechains::for_project(project),
+            jobs: (0..project.tracks.len() as u32)
+                .filter(|&i| renders_early(&project.tracks[i as usize]))
+                .collect(),
             automation: Automation::default(),
         };
+        for &i in &p.jobs {
+            p.tracks[i as usize].early = true;
+        }
         // New tracks get their delay line here; the renderer moves existing ones over.
         for t in &mut p.tracks {
             if !self.tracks.contains(&t.id) {
@@ -645,11 +726,11 @@ pub struct Renderer {
     instruments: HashMap<Id, Box<dyn Instrument>>,
     effects: HashMap<Id, Box<dyn Effect>>,
     tracks: Vec<TrackState>,
-    events: Vec<Event>,
-    scratch: [Vec<f32>; 2],
-    /// Input of each return track: the sum of the sends to it, rebuilt every block.
+    /// Leaf tracks (instrument and audio) by descending cost: the order workers take them in.
+    jobs: Vec<u32>,
     /// Source track indices in render order: every track before its group.
     order: Vec<usize>,
+    /// Input of each return track: the sum of the sends to it, rebuilt every block.
     returns: Vec<[Vec<f32>; 2]>,
     sidechains: Sidechains,
     master_level: Level,
@@ -657,6 +738,10 @@ pub struct Renderer {
     latency: usize,
     /// The tempo the effects were last told (NaN: tell them on the next block).
     effect_tempo: f64,
+    /// Workers that render tracks alongside the audio thread; none renders them in turn.
+    pool: Option<Pool>,
+    events: Vec<Event>,
+    scratch: [Vec<f32>; 2],
     automation: Automation,
 }
 
@@ -671,6 +756,16 @@ pub fn tempo_span(project: &Project, position: f64, max: usize, sample_rate: f64
     (n, bpf)
 }
 
+/// Threads to render tracks on unless told otherwise: `NERVESS_AUDIO_THREADS` if set, else the
+/// machine's parallelism, at most 4 (more rarely pays off for one block of a few tracks).
+pub fn default_threads() -> usize {
+    std::env::var("NERVESS_AUDIO_THREADS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(4)))
+        .max(1)
+}
+
 impl Renderer {
     pub fn new(sample_rate: f32) -> Self {
         Self {
@@ -679,16 +774,41 @@ impl Renderer {
             instruments: HashMap::new(),
             effects: HashMap::new(),
             tracks: Vec::new(),
-            events: Vec::with_capacity(MAX_EVENTS),
-            scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
+            jobs: Vec::new(),
             order: Vec::new(),
             returns: Vec::new(),
             sidechains: Sidechains::default(),
             master_level: Level::default(),
             latency: 0,
             effect_tempo: f64::NAN,
+            pool: None,
+            events: Vec::with_capacity(MAX_EVENTS),
+            scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             automation: Automation::default(),
         }
+    }
+
+    /// Renders tracks on `threads` threads in all: the caller of `render_block` plus
+    /// `threads - 1` workers (1 = in turn, on the caller's thread). The output is the same
+    /// either way. Spawns threads: call it off the audio thread.
+    pub fn set_threads(&mut self, threads: usize) {
+        self.make_pool(threads, false);
+    }
+
+    /// As [`Renderer::set_threads`], for a renderer driven by a realtime audio callback: the
+    /// workers run at the callback's priority.
+    pub fn set_realtime_threads(&mut self, threads: usize) {
+        self.make_pool(threads, true);
+    }
+
+    fn make_pool(&mut self, threads: usize, realtime: bool) {
+        let workers = threads.saturating_sub(1);
+        self.pool = (workers > 0).then(|| Pool::new(workers, realtime));
+    }
+
+    /// Threads tracks render on (see [`Renderer::set_threads`]).
+    pub fn threads(&self) -> usize {
+        1 + self.pool.as_ref().map_or(0, Pool::workers)
     }
 
     pub fn sample_rate(&self) -> f32 {
@@ -762,9 +882,10 @@ impl Renderer {
                     std::mem::swap(&mut new.compensation, &mut old.compensation);
                 }
                 new.level = old.level;
+                new.cost = old.cost;
             }
         }
-        Garbage {
+        let garbage = Garbage {
             project: std::mem::replace(&mut self.project, p.project),
             instruments: std::mem::replace(&mut self.instruments, p.instruments),
             effects: std::mem::replace(&mut self.effects, p.effects),
@@ -775,7 +896,34 @@ impl Renderer {
             order: std::mem::replace(&mut self.order, p.order),
             returns: std::mem::replace(&mut self.returns, p.returns),
             sidechains: std::mem::replace(&mut self.sidechains, p.sidechains),
+            jobs: std::mem::replace(&mut self.jobs, p.jobs),
             automation: std::mem::replace(&mut self.automation, p.automation),
+        };
+        self.link_lanes();
+        garbage
+    }
+
+    /// Points every source track's lane at its live devices. No allocation: `prepare` reserved
+    /// room. (Return tracks run their chains on the audio thread, after the sources.)
+    fn link_lanes(&mut self) {
+        for (track, state) in self.project.tracks.iter().zip(self.tracks.iter_mut()) {
+            let lane = &mut state.lane;
+            lane.instrument = None;
+            lane.effects.clear();
+            if track.kind == TrackKind::Return {
+                continue;
+            }
+            if let (TrackKind::Instrument, Some(d)) = (&track.kind, &track.instrument) {
+                lane.instrument = self
+                    .instruments
+                    .get_mut(&d.id)
+                    .map(|i| NonNull::from(i.as_mut()));
+            }
+            for d in track.bus.effects.iter().filter(|d| !d.bypass) {
+                if let Some(fx) = self.effects.get_mut(&d.id) {
+                    lane.effects.push(NonNull::from(fx.as_mut()));
+                }
+            }
         }
     }
 
@@ -807,6 +955,9 @@ impl Renderer {
 
     /// Plays a note on a track's instrument now (live input, auditioning). The caller ends it.
     pub fn note_on(&mut self, track: Id, pitch: u8, velocity: f32) {
+        if let Some(t) = self.tracks.iter_mut().find(|t| t.id == track) {
+            t.quiet_frames = 0;
+        }
         if let Some(i) = self.track_instrument(track) {
             i.note_on(pitch, velocity);
         }
@@ -976,6 +1127,47 @@ impl Renderer {
             }
         }
 
+        // Tracks that depend on nothing else this block render first, in parallel when there
+        // are workers; everything that needs an order (sidechain keys, groups, returns, sends,
+        // the mix) follows in order, so the result does not depend on who rendered what.
+        let n = if self.tracks.len() == project.tracks.len() {
+            self.jobs.len()
+        } else {
+            0
+        };
+        let sleep_after = (SLEEP_AFTER_SECONDS * self.sample_rate) as u32;
+        let awake = self.jobs[..n]
+            .iter()
+            .filter(|&&i| {
+                self.tracks
+                    .get(i as usize)
+                    .is_some_and(|t| !t.asleep(sleep_after))
+            })
+            .count();
+        // A block where at most one track has work does not wake the workers.
+        let parallel = self.pool.is_some() && awake > 1 && n <= MAX_TASKS;
+        if parallel {
+            let tracks = &self.tracks;
+            self.jobs[..n].sort_unstable_by(|&a, &b| {
+                tracks[b as usize].cost.total_cmp(&tracks[a as usize].cost)
+            });
+        }
+        let job = TrackJob {
+            project: &project,
+            tracks: self.tracks.as_mut_ptr(),
+            order: &self.jobs[..n],
+            timed: parallel,
+            sleep_after,
+            start,
+            frames,
+            beats_per_frame,
+            sample_rate: self.sample_rate as f64,
+        };
+        match &mut self.pool {
+            Some(pool) if parallel => pool.run(&job, n),
+            _ => (0..n).for_each(|i| job.run(i)),
+        }
+
         let sc = &mut self.sidechains;
         for &ti in &sc.order {
             // A group's tracks are already lined up when they reach it.
@@ -1027,76 +1219,81 @@ impl Renderer {
             };
             let (audible, sending, parent) = (state.audible, state.sending, state.parent);
             let [tl, tr] = &mut self.scratch;
-            if track.kind == TrackKind::Group {
-                // A group plays what its tracks sent it this block.
-                tl[..frames].copy_from_slice(&state.input[0][..frames]);
-                tr[..frames].copy_from_slice(&state.input[1][..frames]);
+            if state.early && n > 0 {
+                tl[..frames].copy_from_slice(&state.buf[0][..frames]);
+                tr[..frames].copy_from_slice(&state.buf[1][..frames]);
             } else {
-                tl[..frames].fill(0.0);
-                tr[..frames].fill(0.0);
-            }
-
-            let frozen = state.frozen.is_some();
-            if let (Some(f), Some(start)) = (&state.frozen, start) {
-                let seconds = project.beats_to_seconds(start);
-                f.render(
-                    seconds,
-                    self.sample_rate as f64,
-                    &mut tl[..frames],
-                    &mut tr[..frames],
-                );
-            }
-            if !frozen && track.kind == TrackKind::Instrument {
-                if let Some(inst) = track
-                    .instrument
-                    .as_ref()
-                    .and_then(|d| self.instruments.get_mut(&d.id))
-                {
-                    let events = &mut self.events;
-                    events.clear();
-                    if let Some(start) = start {
-                        schedule_notes(&project, state, events, start, frames, beats_per_frame);
-                    }
-                    // Rendered in sub-blocks between events, so timing is sample-exact.
-                    let mut pos = 0;
-                    for e in events.iter() {
-                        if e.at > pos {
-                            inst.render(&mut tl[pos..e.at], &mut tr[pos..e.at]);
-                            pos = e.at;
-                        }
-                        if e.on {
-                            inst.note_on(e.pitch, e.velocity);
-                        } else {
-                            inst.note_off(e.pitch);
-                        }
-                    }
-                    inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
+                if track.kind == TrackKind::Group {
+                    // A group plays what its tracks sent it this block.
+                    tl[..frames].copy_from_slice(&state.input[0][..frames]);
+                    tr[..frames].copy_from_slice(&state.input[1][..frames]);
+                } else {
+                    tl[..frames].fill(0.0);
+                    tr[..frames].fill(0.0);
                 }
-            }
-            if let (false, Some(start)) = (frozen, start) {
-                let seconds = project.beats_to_seconds(start);
-                for clip in &state.audio {
-                    clip.render(
+
+                let frozen = state.frozen.is_some();
+                if let (Some(f), Some(start)) = (&state.frozen, start) {
+                    let seconds = project.beats_to_seconds(start);
+                    f.render(
                         seconds,
                         self.sample_rate as f64,
                         &mut tl[..frames],
                         &mut tr[..frames],
                     );
                 }
-            }
+                if !frozen && track.kind == TrackKind::Instrument {
+                    if let Some(inst) = track
+                        .instrument
+                        .as_ref()
+                        .and_then(|d| self.instruments.get_mut(&d.id))
+                    {
+                        let events = &mut self.events;
+                        events.clear();
+                        if let Some(start) = start {
+                            schedule_notes(&project, state, events, start, frames, beats_per_frame);
+                        }
+                        // Rendered in sub-blocks between events, so timing is sample-exact.
+                        let mut pos = 0;
+                        for e in events.iter() {
+                            if e.at > pos {
+                                inst.render(&mut tl[pos..e.at], &mut tr[pos..e.at]);
+                                pos = e.at;
+                            }
+                            if e.on {
+                                inst.note_on(e.pitch, e.velocity);
+                            } else {
+                                inst.note_off(e.pitch);
+                            }
+                        }
+                        inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
+                    }
+                }
+                if let (false, Some(start)) = (frozen, start) {
+                    let seconds = project.beats_to_seconds(start);
+                    for clip in &state.audio {
+                        clip.render(
+                            seconds,
+                            self.sample_rate as f64,
+                            &mut tl[..frames],
+                            &mut tr[..frames],
+                        );
+                    }
+                }
 
-            let (fl, fr) = (&mut tl[..frames], &mut tr[..frames]);
-            // A frozen track's audio already went through its effects.
-            if !frozen {
-                run_chain(
-                    &track.bus.effects,
-                    &mut self.effects,
-                    &sc.slots,
-                    &sc.keys,
-                    fl,
-                    fr,
-                );
+                // A frozen track's audio already went through its effects.
+                if !frozen {
+                    run_chain(
+                        &track.bus.effects,
+                        &mut self.effects,
+                        &sc.slots,
+                        &sc.keys,
+                        &mut tl[..frames],
+                        &mut tr[..frames],
+                    );
+                }
             }
+            let (fl, fr) = (&mut tl[..frames], &mut tr[..frames]);
             store_key(&mut sc.keys, key, fl, fr);
             state
                 .compensation
@@ -1158,6 +1355,134 @@ impl Renderer {
         }
         self.master_level = Level::measure(&left[..frames], &right[..frames]);
     }
+}
+
+/// One block of every track, each into its own buffer.
+struct TrackJob<'a> {
+    project: &'a Project,
+    tracks: *mut TrackState,
+    /// Task `i` renders track `order[i]`.
+    order: &'a [u32],
+    /// Measure each track's cost (only worth it when there is an order to choose).
+    timed: bool,
+    sleep_after: u32,
+    start: Option<f64>,
+    frames: usize,
+    beats_per_frame: f64,
+    sample_rate: f64,
+}
+
+// SAFETY: each task touches only its own track's state and devices (see `Lane`), and every
+// index runs once per block.
+unsafe impl Sync for TrackJob<'_> {}
+
+impl Tasks for TrackJob<'_> {
+    fn run(&self, i: usize) {
+        let t = self.order[i] as usize;
+        if self.project.tracks[t].kind == TrackKind::Return {
+            return;
+        }
+        // SAFETY: `order` is a permutation of the track indices and every task runs once per
+        // block, so no other task has track `t`.
+        let state = unsafe { &mut *self.tracks.add(t) };
+        let t0 = self.timed.then(std::time::Instant::now);
+        render_track(
+            self.project,
+            state,
+            self.start,
+            self.frames,
+            self.beats_per_frame,
+            self.sample_rate,
+            self.sleep_after,
+        );
+        if let Some(t0) = t0 {
+            let ns = t0.elapsed().as_nanos() as f32;
+            state.cost += 0.25 * (ns - state.cost);
+        }
+    }
+}
+
+/// Whether a track depends on no other track this block, so it can render before the ordered
+/// pass (see `TrackState::early`).
+fn renders_early(track: &studio_core::Track) -> bool {
+    matches!(track.kind, TrackKind::Instrument | TrackKind::Audio)
+        && track.frozen.is_none()
+        && track
+            .bus
+            .effects
+            .iter()
+            .all(|d| d.bypass || d.sidechain.is_none())
+}
+
+/// Renders an early track's instrument (notes sample-exact), audio clips and effect chain into
+/// `state.buf`. Delay compensation, sends and the mix happen in the ordered pass.
+fn render_track(
+    project: &Project,
+    state: &mut TrackState,
+    start: Option<f64>,
+    frames: usize,
+    beats_per_frame: f64,
+    sample_rate: f64,
+    sleep_after: u32,
+) {
+    let asleep = state.asleep(sleep_after);
+    let [mut tl, mut tr] = std::mem::take(&mut state.buf);
+    tl[..frames].fill(0.0);
+    tr[..frames].fill(0.0);
+    let mut events = std::mem::take(&mut state.events);
+    events.clear();
+    if let (Some(start), Some(_)) = (start, state.lane.instrument) {
+        schedule_notes(project, state, &mut events, start, frames, beats_per_frame);
+    }
+    let nothing_to_play = events.is_empty() && state.sounding.is_empty();
+    if asleep && nothing_to_play {
+        // Its devices were silent and still would be: silence is the output.
+        state.quiet_frames = state.quiet_frames.saturating_add(frames as u32);
+        state.events = events;
+        state.buf = [tl, tr];
+        return;
+    }
+    if let Some(inst) = state.lane.instrument {
+        // SAFETY: see `Lane`.
+        let inst = unsafe { &mut *inst.as_ptr() };
+        // Rendered in sub-blocks between events, so timing is sample-exact.
+        let mut pos = 0;
+        for e in events.iter() {
+            if e.at > pos {
+                inst.render(&mut tl[pos..e.at], &mut tr[pos..e.at]);
+                pos = e.at;
+            }
+            if e.on {
+                inst.note_on(e.pitch, e.velocity);
+            } else {
+                inst.note_off(e.pitch);
+            }
+        }
+        inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
+        state.events = events;
+    }
+    if let Some(start) = start {
+        let seconds = project.beats_to_seconds(start);
+        for clip in &state.audio {
+            clip.render(seconds, sample_rate, &mut tl[..frames], &mut tr[..frames]);
+        }
+    }
+    for fx in &state.lane.effects {
+        // SAFETY: see `Lane`.
+        let fx = unsafe { &mut *fx.as_ptr() };
+        fx.process(&mut tl[..frames], &mut tr[..frames]);
+    }
+    if state.can_sleep {
+        let silent = nothing_to_play
+            && tl[..frames].iter().all(|&x| x.abs() <= SILENCE)
+            && tr[..frames].iter().all(|&x| x.abs() <= SILENCE);
+        state.quiet_frames = if silent {
+            state.quiet_frames.saturating_add(frames as u32)
+        } else {
+            0
+        };
+    }
+    state.buf = [tl, tr];
 }
 
 /// Collects the note-ons of the track's MIDI clips and the note-offs of its sounding notes that
@@ -1625,6 +1950,151 @@ mod tests {
         r.release_notes();
         block(&mut r, 15.0);
         assert_eq!(r.tracks[0].sounding.len(), 1);
+    }
+
+    /// Renders `seconds` of `s`'s project from beat 0; returns the left channel and the
+    /// renderer.
+    fn render_seconds(s: &Session, seconds: f64) -> (Vec<f32>, Renderer) {
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let bpf = s.project().tempo_bpm / 60.0 / 48_000.0;
+        let mut out = Vec::new();
+        let blocks = (seconds * 48_000.0 / BLOCK as f64) as usize;
+        for b in 0..blocks {
+            let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+            r.render_block((b * BLOCK) as f64 * bpf, &mut l, &mut rr);
+            out.extend_from_slice(&l);
+        }
+        (out, r)
+    }
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn a_silent_track_sleeps_and_wakes_for_its_next_note() {
+        let mut s = Session::new(Project::default());
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let c = run(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 64.0,
+                name: None,
+            },
+        )[0];
+        // A note at 0 s and one at 25 s (120 bpm), silence in between.
+        let notes = [0.0, 50.0]
+            .map(|start| NoteSpec {
+                pitch: 57,
+                start,
+                length: 1.0,
+                velocity: 1.0,
+            })
+            .to_vec();
+        run(&mut s, Command::AddNotes { clip: c, notes });
+        let (out, r) = render_seconds(&s, 24.0);
+        let sleep_after = (SLEEP_AFTER_SECONDS * 48_000.0) as u32;
+        assert!(
+            r.tracks[0].asleep(sleep_after),
+            "asleep after 23 s of silence"
+        );
+        assert!(peak(&out[..24_000]) > 0.05);
+        assert_eq!(peak(&out[48_000..]), 0.0);
+
+        let (out, r) = render_seconds(&s, 26.5);
+        let second = peak(&out[25 * 48_000..]);
+        assert!(
+            (second - peak(&out[..24_000])).abs() < 0.01,
+            "same note: {second}"
+        );
+        assert!(!r.tracks[0].asleep(sleep_after));
+        // A live note wakes it too.
+        let (_, mut r) = render_seconds(&s, 24.0);
+        r.note_on(t, 60, 1.0);
+        assert!(!r.tracks[0].asleep(sleep_after));
+        assert!(block(&mut r, 48.5) > 0.01);
+    }
+
+    #[test]
+    fn long_delay_echoes_are_not_cut_by_sleeping() {
+        let mut s = Session::new(Project::default());
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let fx = run(
+            &mut s,
+            Command::AddEffect {
+                track: Some(t),
+                kind: "fx.delay".into(),
+                index: None,
+                name: None,
+            },
+        )[0];
+        for (param, value) in [("sync", 0.0), ("time", 4_000.0), ("feedback", 0.7)] {
+            run(
+                &mut s,
+                Command::SetParam {
+                    device: fx,
+                    param: param.into(),
+                    value,
+                },
+            );
+        }
+        let c = run(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 1.0,
+                name: None,
+            },
+        )[0];
+        let notes = vec![NoteSpec {
+            pitch: 57,
+            start: 0.0,
+            length: 0.25,
+            velocity: 1.0,
+        }];
+        run(&mut s, Command::AddNotes { clip: c, notes });
+        let (out, _) = render_seconds(&s, 13.0);
+        // Echoes at 4, 8 and 12 s, with about 3.5 s of silence before each.
+        for k in [4, 8, 12] {
+            let echo = peak(&out[k * 48_000..k * 48_000 + 24_000]);
+            assert!(echo > 1e-3, "echo at {k} s: {echo}");
+        }
     }
 
     #[test]
@@ -2222,15 +2692,13 @@ mod tests {
                 }),
             );
         }
+        // The lanes point at the devices `apply` installed: relink them to the clicks.
+        r.link_lanes();
         let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
         r.render_block(0.0, &mut l, &mut rr);
         assert_eq!(r.latency(), N);
         let clicks: Vec<usize> = (0..BLOCK).filter(|&i| l[i] != 0.0).collect();
         assert_eq!(clicks, vec![N], "both clicks land together, N frames late");
-    }
-
-    fn peak(x: &[f32]) -> f32 {
-        x.iter().fold(0f32, |m, v| m.max(v.abs()))
     }
 
     fn lane(s: &mut Session, target: studio_core::AutomationTarget, points: &[(f64, f32)]) -> Id {

@@ -7,9 +7,12 @@ import type { DeviceInfo } from "../api/types";
 import { ArpView } from "./ArpView";
 import { arpLayout } from "./arps";
 import { CompressorView } from "./CompressorView";
+import { DelayView } from "./DelayView";
 import { DynamicsView } from "./DynamicsView";
+import { delayLayout, reverbLayout } from "./echoes";
 import { EqView } from "./EqView";
 import { FilterView } from "./FilterView";
+import { ReverbView } from "./ReverbView";
 import { compLayout, eqLayout, filterLayout, isDynamics } from "./layouts";
 import type { DeviceView, DeviceViewProps } from "./types";
 import { WaveView } from "./WaveView";
@@ -27,6 +30,8 @@ export const VIEWS: DeviceView[] = [
   { name: "compressor", matches: (i) => isEffect(i) && compLayout(i.params) !== null, component: CompressorView },
   { name: "dynamics", matches: (i) => isEffect(i) && isDynamics(i.params), component: DynamicsView },
   { name: "filter", matches: (i) => isEffect(i) && filterLayout(i.params) !== null, component: FilterView },
+  { name: "delay", matches: (i) => isEffect(i) && delayLayout(i.params) !== null, component: DelayView },
+  { name: "reverb", matches: (i) => isEffect(i) && reverbLayout(i.params) !== null, component: ReverbView },
   { name: "arp", matches: (i) => isInstrument(i) && arpLayout(i.params) !== null, component: ArpView },
   { name: "wavetable", matches: (i) => isInstrument(i) && waveLayout(i.params) !== null, component: WaveView },
 ];

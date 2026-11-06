@@ -609,7 +609,12 @@ impl Learner {
         }
 
         match (&e.action, v.kind) {
-            (Action::Command { command, outcome }, VisitKind::Applied { step, .. }) => {
+            (
+                Action::Command {
+                    command, outcome, ..
+                },
+                VisitKind::Applied { step, .. },
+            ) => {
                 let ctype = command_type(command);
                 if human {
                     *self.human_commands.entry(ctype.clone()).or_default() += 1;
@@ -1280,10 +1285,11 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
                 }
             }
         }
-        if let Some(k) = detect_key_with_bass(&pc, first.map(|(_, p)| p % 12)) {
-            if let Some(sc) = detect_scale(&pc, k.tonic) {
+        let bass = first.map(|(_, p)| p % 12);
+        if let Some(k) = detect_key_with_bass(&pc, bass) {
+            if let Some((tonic, sc)) = scale_centre(&pc, k.tonic, bass) {
                 *scales
-                    .entry(format!("{} {}", NOTE_NAMES[k.tonic as usize], sc.name))
+                    .entry(format!("{} {}", NOTE_NAMES[tonic as usize], sc.name))
                     .or_default() += 1;
             }
             *keys.entry(k.name).or_default() += 1;
@@ -1525,6 +1531,23 @@ pub fn detect_scale(pc: &[f64; 12], tonic: u8) -> Option<ScaleFit> {
         .filter(|f| f.coverage >= best - SCALE_SLACK)
         // The fewest notes that explain the tune; list order breaks ties (major, minor first).
         .min_by_key(|f| size(f))
+}
+
+/// The tonal centre and scale of a tune in `key_tonic`: the key's tonic, unless the first bass
+/// note (a pitch class) is a mode of the same notes that fits as well and weighs more than the
+/// key's tonic. D dorian has C major's notes; a tune that starts on D and dwells there reads as
+/// D dorian, not C major.
+pub fn scale_centre(pc: &[f64; 12], key_tonic: u8, bass: Option<u8>) -> Option<(u8, ScaleFit)> {
+    let at_key = detect_scale(pc, key_tonic);
+    let Some(b) = bass.filter(|b| *b != key_tonic && pc[*b as usize] > pc[key_tonic as usize])
+    else {
+        return at_key.map(|f| (key_tonic, f));
+    };
+    match (detect_scale(pc, b), &at_key) {
+        (Some(m), Some(k)) if m.coverage >= k.coverage - SCALE_SLACK => Some((b, m)),
+        (Some(m), None) => Some((b, m)),
+        _ => at_key.map(|f| (key_tonic, f)),
+    }
 }
 
 /// Scores within this of each other are too close to call between a key and its relative.
@@ -2101,6 +2124,35 @@ mod tests {
         assert_eq!(detect_scale(&c, 0).unwrap().name, "major");
         // Every note equally: no scale.
         assert!(detect_scale(&[1.0; 12], 0).is_none());
+    }
+
+    #[test]
+    fn a_tune_that_dwells_on_its_bass_note_reads_in_that_mode() {
+        // D dorian: C major's notes, with D (and A) weighing most.
+        let mut pc = [0.0; 12];
+        for s in MAJOR_SCALE {
+            pc[s] = 1.0;
+        }
+        pc[2] = 6.0;
+        pc[9] = 3.0;
+        let key = detect_key_with_bass(&pc, Some(2)).unwrap();
+        let (tonic, sc) = scale_centre(&pc, key.tonic, Some(2)).unwrap();
+        assert_eq!((NOTE_NAMES[tonic as usize], sc.name), ("D", "dorian"));
+        // Even when the key reads as the relative major.
+        let (tonic, sc) = scale_centre(&pc, 0, Some(2)).unwrap();
+        assert_eq!((tonic, sc.name), (2, "dorian"));
+        assert_eq!(detect_scale(&pc, 0).unwrap().name, "major");
+        // A plain C major tune that happens to start on its G stays in C.
+        let mut c = [0.0; 12];
+        for s in MAJOR_SCALE {
+            c[s] = 1.0;
+        }
+        c[0] = 6.0;
+        c[7] = 3.0;
+        let (tonic, sc) = scale_centre(&c, 0, Some(7)).unwrap();
+        assert_eq!((tonic, sc.name), (0, "major"));
+        // No bass note: the key's tonic.
+        assert_eq!(scale_centre(&c, 0, None).unwrap().0, 0);
     }
 
     #[test]

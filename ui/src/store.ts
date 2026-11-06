@@ -4,7 +4,7 @@ import type { Beats, Command, DeviceInfoWithPresets, Id, Project, TransportState
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {
@@ -12,6 +12,8 @@ export interface UiState {
   bottomOpen: boolean;
   browserOpen: boolean;
   logOpen: boolean;
+  /** The agent panel (above the action log) unfolded. */
+  agentOpen: boolean;
   /** Pane sizes in px. */
   browserWidth: number;
   logWidth: number;
@@ -35,6 +37,7 @@ export const DEFAULT_UI: UiState = {
   bottomOpen: true,
   browserOpen: true,
   logOpen: true,
+  agentOpen: true,
   browserWidth: 230,
   logWidth: 260,
   bottomHeight: 300,

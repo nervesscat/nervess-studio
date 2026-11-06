@@ -15,7 +15,7 @@ use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::fm_op::{level_to_gain, MAX_INDEX};
-use studio_dsp::{Adsr, FmOp, Glide, Lfo, LfoShape};
+use studio_dsp::{Adsr, DcBlocker, FmOp, Glide, Lfo, LfoShape};
 
 macro_rules! fm4_params {
     ($(($op:literal, $group:literal, $level:expr)),* ; $($global:expr),* $(,)?) => {
@@ -187,6 +187,8 @@ struct Voice {
 
 pub struct Fm4 {
     sr: f32,
+    /// Output coupling: feedback and some algorithms leave an offset.
+    dc: [DcBlocker; 2],
     voices: Vec<Voice>,
     clock: u64,
     ops: [OpParams; 4],
@@ -233,6 +235,7 @@ impl Fm4 {
             .collect();
         let mut s = Self {
             sr: sample_rate,
+            dc: [DcBlocker::new(5.0, sample_rate); 2],
             voices,
             clock: 0,
             ops: [OpParams::default(); 4],
@@ -632,8 +635,8 @@ impl Instrument for Fm4 {
                 }
             }
             for i in 0..len {
-                left[start + i] += buf_l[i] * self.gain;
-                right[start + i] += buf_r[i] * self.gain;
+                left[start + i] += self.dc[0].process(buf_l[i]) * self.gain;
+                right[start + i] += self.dc[1].process(buf_r[i]) * self.gain;
             }
             start += len;
         }

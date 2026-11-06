@@ -4,6 +4,7 @@
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
+import { sameStep } from "../../overlays/UndoHistory/history";
 
 export interface Context {
   project: Project | null;
@@ -262,6 +263,26 @@ export function describeCommand(c: Command, ctx: Context): string {
   }
 }
 
+/** A sound macro: "Made Mono brighter", "Made Bass a bit warmer and wider", "Set Plate to 70% more space". */
+function describeMacro(d: Record<string, unknown>, ctx: Context): string {
+  const word = (str(d.phrase) ?? str(d.adjective) ?? "different").replace(/_/g, " ");
+  const target =
+    d.device !== undefined
+      ? deviceName(d.device, ctx)
+      : d.track !== undefined
+        ? trackName(d.track, ctx)
+        : d.master
+          ? "the master"
+          : Array.isArray(d.kinds) && d.kinds.length
+            ? d.kinds.map((k) => kindName(k, ctx)).join(", ")
+            : "the sound";
+  const to = num(d.to);
+  if (to !== undefined) return `Set ${target} to ${Math.round(to * 100)}% ${word}`;
+  const amount = num(d.amount) ?? 1;
+  const how = amount === 1 || str(d.phrase) ? "" : amount === 0.5 ? " (half a step)" : amount < 0 ? ` (the other way, ×${trimNum(-amount)})` : ` (×${trimNum(amount)})`;
+  return `Made ${target} ${word}${how}`;
+}
+
 function describeEvent(what: string, detail: unknown, ctx: Context): string {
   const d = (detail && typeof detail === "object" ? detail : {}) as Record<string, unknown>;
   const beats = num(d.from_beats) ?? num(d.at_beats) ?? num(d.beats) ?? num(d.position_beats);
@@ -284,6 +305,8 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       return num(d.pitch) !== undefined ? `Auditioned ${pitchName(num(d.pitch)!)}` : "Auditioned a note";
     case "preset_load":
       return `Loaded preset ${quote(str(d.preset) ?? "?")}${d.device !== undefined ? ` on ${deviceName(d.device, ctx)}` : ""}`;
+    case "macro":
+      return describeMacro(d, ctx);
     case "preset_browse":
       return `Browsed presets of ${kindName(d.kind, ctx)}`;
     case "solo_listen":
@@ -302,6 +325,12 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       // The detail also carries a project snapshot; only the count is worth a line.
       const n = num(d.entries);
       return n !== undefined ? `Forgot ${plural(n, "action")}` : "Forgot some actions";
+    }
+    case "agent_accepted":
+    case "agent_rejected": {
+      const n = num(d.edits);
+      const whose = str(d.agent) ? `${str(d.agent)}'s` : "an agent's";
+      return `${what === "agent_accepted" ? "Accepted" : "Rejected"} ${whose} ${n !== undefined ? plural(n, "edit") : "edits"}`;
     }
     case "session_start":
       return "Session started";
@@ -454,7 +483,7 @@ export function stats(entries: readonly ActionEntry[]): Stats {
   for (const e of entries) {
     if (e.action === "command") {
       out.edits[e.actor.name] = (out.edits[e.actor.name] ?? 0) + 1;
-      const continues = last && last.actor.name === e.actor.name && last.actor.kind === e.actor.kind && last.source === e.source && last.at_ms === e.at_ms;
+      const continues = last !== null && sameStep(last, e);
       if (!continues) {
         undo.push(e);
         redo.length = 0;

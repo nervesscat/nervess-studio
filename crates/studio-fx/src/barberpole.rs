@@ -218,6 +218,15 @@ impl Effect for BarberPole {
         self.update_rate();
     }
 
+    /// Synced, the cycle is locked to the song, so a riser lands on the same bar line however
+    /// playback starts or loops.
+    fn set_position(&mut self, beats: f64) {
+        if self.sync {
+            let cycles = beats / DIVISION_BEATS[self.division] as f64;
+            self.phase = cycles.rem_euclid(1.0) as f32;
+        }
+    }
+
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let ms = self.sr * 0.001;
         let (up, fb, mix) = (self.up, self.feedback, self.mix);
@@ -376,5 +385,8 @@ mod tests {
         b.process(&mut l, &mut r);
         // A quarter second of a two-second bar.
         assert!((b.phase - 0.125).abs() < 1e-3, "{}", b.phase);
+        // Locked to the song: beat 6 of a one-bar cycle is halfway through.
+        b.set_position(6.0);
+        assert!((b.phase - 0.5).abs() < 1e-6, "{}", b.phase);
     }
 }

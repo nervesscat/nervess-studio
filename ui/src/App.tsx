@@ -6,6 +6,7 @@ import { Shell } from "./layout/Shell";
 import { globalShortcuts } from "./shortcuts/global";
 import { installShortcuts, registerShortcuts } from "./shortcuts";
 import { installDesktopMenu } from "./desktop";
+import { installFileDrop } from "./lib/fileDrop";
 import { TransportBar } from "./panels/Transport";
 import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
@@ -16,6 +17,7 @@ import { ActionLog } from "./panels/ActionLog";
 import { Inbox } from "./panels/Inbox";
 import { AgentPanel } from "./panels/Agent";
 import { InputPanel } from "./panels/Input";
+import { ControllersPanel } from "./panels/Controllers";
 import { MidiMonitor } from "./panels/MidiMonitor";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
@@ -41,7 +43,9 @@ export function App() {
     const uninstall = installShortcuts();
     const unregister = registerShortcuts("global", globalShortcuts());
     const uninstallMenu = installDesktopMenu(globalShortcuts);
+    const uninstallDrop = installFileDrop();
     return () => {
+      uninstallDrop();
       uninstallMenu();
       unsubscribe();
       uninstall();
@@ -65,7 +69,7 @@ export function App() {
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, input: <InputPanel />, midimon: <MidiMonitor /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor /> }}
         log={
           <div className="side-stack">
             <Inbox />

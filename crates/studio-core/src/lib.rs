@@ -7,6 +7,7 @@
 pub mod audio_clip;
 pub mod command;
 pub mod comp;
+pub mod controllers;
 pub mod links;
 pub mod live;
 pub mod model;

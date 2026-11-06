@@ -14,6 +14,7 @@ mod diff;
 mod doctor;
 mod flac;
 mod image;
+mod info;
 mod log;
 mod ls;
 mod play;
@@ -1535,6 +1536,10 @@ fn info_json(p: &Project) -> serde_json::Value {
         "length_beats": p.length_beats(),
         "length_seconds": (p.beats_to_seconds(p.length_beats()) * 100.0).round() / 100.0,
         "markers": p.markers.iter().map(|m| json!({"beat": m.beat, "name": m.name})).collect::<Vec<_>>(),
+        "sections": info::sections(p),
+        "loop_region": p.loop_region,
+        "tempo_changes": p.tempo_changes.iter().map(|t| json!({"beat": t.beat, "bpm": t.bpm})).collect::<Vec<_>>(),
+        "totals": info::totals(p),
         "master": p.master.effects.iter().map(device_label).collect::<Vec<_>>(),
         "tracks": p.tracks.iter().map(|t| {
             let clips: Vec<_> = p.clips.iter().filter(|c| c.track == t.id).collect();
@@ -1591,5 +1596,6 @@ fn info_markdown(p: &Project) -> String {
         let fx: Vec<_> = p.master.effects.iter().map(|d| d.kind.as_str()).collect();
         s.push_str(&format!("\nMaster: {}\n", fx.join(", ")));
     }
+    s.push_str(&info::sections_markdown(p));
     s
 }

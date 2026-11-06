@@ -209,6 +209,7 @@ pub(crate) fn record_midi(
                 takes: Vec::new(),
                 active_take: None,
                 link: None,
+                controllers: Vec::new(),
             });
             created.push(id);
             id
@@ -338,6 +339,7 @@ pub(crate) fn record_audio(
         active_take: clip_takes.last().map(|t| t.id),
         takes: clip_takes,
         link: None,
+        controllers: Vec::new(),
     });
     Ok(())
 }

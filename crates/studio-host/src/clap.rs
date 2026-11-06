@@ -280,6 +280,27 @@ mod tests {
     }
 
     #[test]
+    fn a_sidechain_reaches_the_aux_input() {
+        let desc = described().remove(1);
+        let mut gain = effect_from(fake::entry(), &desc, leak_info(&desc), 44_100.0, 0).unwrap();
+        assert!(gain.accepts_sidechain());
+        gain.set_param("10", 2.0);
+        // Longer than one plugin block, with a key shorter than the block: the rest is silent.
+        let n = 3000;
+        let (mut l, mut r) = (vec![0.5; n], vec![-0.25; n]);
+        let (kl, kr) = (vec![0.25; n - 10], vec![0.125; n - 10]);
+        gain.process_sidechain(&mut l, &mut r, &kl, &kr);
+        assert!((l[0] - 1.25).abs() < 1e-6, "{}", l[0]);
+        assert!((r[0] + 0.375).abs() < 1e-6, "{}", r[0]);
+        assert!((l[n - 11] - 1.25).abs() < 1e-6, "{}", l[n - 11]);
+        assert!((l[n - 1] - 1.0).abs() < 1e-6, "{}", l[n - 1]);
+        // Without a key the aux input is silent again.
+        let (mut l, mut r) = (vec![0.5; 64], vec![0.5; 64]);
+        gain.process(&mut l, &mut r);
+        assert!((l[0] - 1.0).abs() < 1e-6, "{}", l[0]);
+    }
+
+    #[test]
     fn effect_processes_in_place() {
         let desc = described().remove(1);
         let mut gain = effect_from(fake::entry(), &desc, leak_info(&desc), 44_100.0, 0).unwrap();

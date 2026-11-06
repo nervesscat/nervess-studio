@@ -77,7 +77,7 @@ pub fn tools() -> Vec<Tool> {
 
 /// Where audio clips' relative sample paths resolve: next to the open project's file, else in
 /// `<data>/projects`, as the studio's engine resolves them.
-fn sample_dir(ctx: &Ctx) -> PathBuf {
+pub(crate) fn sample_dir(ctx: &Ctx) -> PathBuf {
     let data = std::path::absolute(&ctx.data_dir).unwrap_or_else(|_| ctx.data_dir.clone());
     ctx.host
         .as_ref()

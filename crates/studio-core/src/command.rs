@@ -564,6 +564,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                         n.id = p.alloc_id();
                     }
                 }
+                live::fresh_take_ids(p, &mut c);
                 out.created.push(c.id);
                 p.clips.push(c);
             }
@@ -922,18 +923,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     n.id = p.alloc_id();
                 }
             }
-            for t in copy.takes.iter_mut() {
-                let old = t.id;
-                t.id = p.alloc_id();
-                if copy.active_take == Some(old) {
-                    copy.active_take = Some(t.id);
-                }
-                if let ClipContent::Midi { notes } = &mut t.content {
-                    for n in notes.iter_mut() {
-                        n.id = p.alloc_id();
-                    }
-                }
-            }
+            live::fresh_take_ids(p, &mut copy);
             p.clips.push(copy);
             out.created.push(id);
         }

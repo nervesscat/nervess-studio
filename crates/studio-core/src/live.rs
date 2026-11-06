@@ -138,6 +138,22 @@ pub struct AudioTake {
 
 const EPS: f64 = 1e-9;
 
+/// Gives a copied clip's takes (and their notes) ids of their own, keeping which one is active.
+pub(crate) fn fresh_take_ids(p: &mut Project, clip: &mut Clip) {
+    for t in clip.takes.iter_mut() {
+        let old = t.id;
+        t.id = p.alloc_id();
+        if clip.active_take == Some(old) {
+            clip.active_take = Some(t.id);
+        }
+        if let ClipContent::Midi { notes } = &mut t.content {
+            for n in notes.iter_mut() {
+                n.id = p.alloc_id();
+            }
+        }
+    }
+}
+
 fn notes_of(c: &ClipContent) -> Vec<Note> {
     match c {
         ClipContent::Midi { notes } => notes.clone(),
@@ -471,6 +487,47 @@ mod tests {
         match &s.project().clip(clip).unwrap().content {
             ClipContent::Midi { notes } => notes.iter().map(|n| (n.pitch, n.start)).collect(),
             ClipContent::Audio { .. } => panic!("not midi"),
+        }
+    }
+
+    #[test]
+    fn duplicated_clips_and_tracks_give_takes_ids_of_their_own() {
+        let mut s = session();
+        let me = Actor::human();
+        let t = add_synth_track(&mut s);
+        let rec = Command::RecordMidi {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            mode: RecordMode::Overdub,
+            takes: vec![vec![note(60, 0.0)], vec![note(62, 1.0)]],
+        };
+        s.execute(&me, Source::Ui, rec).unwrap();
+        let clip = s.project().clips[0].id;
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateClip { clip, start: None },
+        )
+        .unwrap();
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        )
+        .unwrap();
+        let p = s.project();
+        assert_eq!(p.clips.len(), 4);
+        let mut ids = std::collections::BTreeSet::new();
+        for c in &p.clips {
+            assert_eq!(c.takes.len(), 2);
+            assert_eq!(c.active_take, Some(c.takes[1].id));
+            for t in &c.takes {
+                assert!(ids.insert(t.id), "take id {} used twice", t.id);
+            }
         }
     }
 

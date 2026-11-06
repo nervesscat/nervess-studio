@@ -3,6 +3,7 @@
 // inside that area. Text fields keep their keys, and a key a panel already handled
 // (`preventDefault`) is left alone.
 
+import { keysFor, onBindingsChange } from "../commands/bindings";
 import { isTextTarget, matches, parseCombo, type Combo, type KeyLike } from "./keys";
 
 export const GLOBAL = "global";
@@ -32,11 +33,7 @@ const listeners = new Set<() => void>();
 
 /** Registers shortcuts under `scope`; returns the unregister. Later registrations win ties. */
 export function registerShortcuts(scope: string, defs: Shortcut[]): () => void {
-  const r: Registration = {
-    scope,
-    defs,
-    combos: defs.map((d) => (Array.isArray(d.keys) ? d.keys : [d.keys]).map(parseCombo)),
-  };
+  const r: Registration = { scope, defs, combos: combosOf(scope, defs) };
   registrations = [...registrations, r];
   listeners.forEach((l) => l());
   return () => {
@@ -45,9 +42,29 @@ export function registerShortcuts(scope: string, defs: Shortcut[]): () => void {
   };
 }
 
-/** Every registered shortcut with its scope (the cheat sheet). */
-export function listShortcuts(): { scope: string; def: Shortcut }[] {
-  return registrations.flatMap((r) => r.defs.map((def) => ({ scope: r.scope, def })));
+/** The keys each def answers to: the person's own bindings (localStorage) over the defaults. */
+function combosOf(scope: string, defs: readonly Shortcut[]): Combo[][] {
+  return defs.map((d) => keysFor(scope, d.label, d.keys).map(parseCombo));
+}
+
+// A rebinding takes effect at once: every registration re-reads its keys.
+onBindingsChange(() => {
+  for (const r of registrations) r.combos = combosOf(r.scope, r.defs);
+  listeners.forEach((l) => l());
+});
+
+/**
+ * Every registered shortcut with its scope (the cheat sheet, the palette). `def.keys` are the
+ * keys in effect, after the person's rebinding; `defaults` are the ones it was registered with.
+ */
+export function listShortcuts(): { scope: string; def: Shortcut; defaults: string[] }[] {
+  return registrations.flatMap((r) =>
+    r.defs.map((def) => ({
+      scope: r.scope,
+      def: { ...def, keys: keysFor(r.scope, def.label, def.keys) },
+      defaults: Array.isArray(def.keys) ? def.keys : [def.keys],
+    })),
+  );
 }
 
 export function onShortcutsChange(l: () => void): () => void {

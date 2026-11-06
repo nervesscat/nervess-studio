@@ -5,6 +5,7 @@ use studio_device::{DeviceInfo, Instrument};
 
 pub mod acid;
 pub mod additive;
+pub mod alphajuno;
 pub mod amiga;
 pub mod arp;
 pub mod basic;
@@ -54,6 +55,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
         Box::new(memorymoog::Memorymoog::new(sr))
     }),
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
+    (&alphajuno::INFO, |sr| {
+        Box::new(alphajuno::AlphaJuno::new(sr))
+    }),
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&cs80::INFO, |sr| Box::new(cs80::Cs80::new(sr))),
     (&obx::INFO, |sr| Box::new(obx::Obx::new(sr))),

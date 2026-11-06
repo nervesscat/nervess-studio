@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (159)
+## Tools (161)
 
 ### Project, commands, undo
 
@@ -216,6 +216,8 @@ Sent with `initialize`; what an agent reads first:
 | [`arrange`](arrange.md) | Lay out a song structure from existing material, in one undoable step. |
 | [`get_tempo_map`](get_tempo_map.md) | The project's tempo map: `bpm` (the starting tempo) and `changes`, each {at ("bar.beat"), beat, bpm, seconds (clock time it happens)}, in order; plus the song's length in beats and seconds through the map. |
 | [`set_tempo_map`](set_tempo_map.md) | Lay out the tempo map in one undoable step. |
+| [`get_meter_map`](get_meter_map.md) | The project's meter map: `time_signature` [numerator, denominator] at the start and `changes`, each {bar (1-based, counted through the changes before it), beat, time_signature}, in order. |
+| [`set_meter_map`](set_meter_map.md) | Lay out time signature changes in one undoable step. |
 | [`apply_adjective`](apply_adjective.md) | Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). |
 | [`list_adjectives`](list_adjectives.md) | The words apply_adjective understands, each with what it does. |
 | [`describe_sound`](describe_sound.md) | Where each enabled device of a track (or one `device`) sits along the macro words, as words: "bright" or "dark", "warm" or "thin", "punchy" or "soft", "wide" or "narrow", "spacious" or "dry", "dirty" or "clean" (only the ends it is near), with each position 0..1. |

@@ -195,7 +195,31 @@ async fn post_save_as(State(st): State<AppState>, Json(body): Json<PathBody>) ->
         return error(StatusCode::BAD_REQUEST, "path is empty");
     }
     let data_dir = st.studio.lock().unwrap().data_dir.clone();
-    save_to(&st, resolve(&data_dir, &body.path)).await
+    let path = resolve(&data_dir, &body.path);
+    if name_after_file(&st, &path) {
+        st.changed();
+    }
+    save_to(&st, path).await
+}
+
+/// A project still called "Untitled" takes the name it is saved under ("My Song.nervess" →
+/// "My Song"), so the title bar and the export's file name follow, as in other DAWs. A project
+/// the human or an agent named keeps its name. The rename is a command (one undo step).
+fn name_after_file(st: &AppState, path: &Path) -> bool {
+    let Some(stem) = files::with_extension(path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().trim().to_string())
+    else {
+        return false;
+    };
+    let mut s = st.studio.lock().unwrap();
+    if stem.is_empty() || s.session.project().name != Project::default().name {
+        return false;
+    }
+    let rename = studio_core::Command::SetProjectName { name: stem };
+    s.session
+        .execute(&Actor::human(), Source::Ui, rename)
+        .is_ok()
 }
 
 async fn save_to(st: &AppState, path: PathBuf) -> Response {

@@ -1,8 +1,12 @@
 //! MOS 6581/8580 (SID) oscillator: a 24-bit phase accumulator read as triangle, sawtooth,
 //! pulse or the 23-bit LFSR noise, the combined waveforms (the chip ANDs the selected outputs),
 //! ring modulation (the triangle's fold flips with the previous oscillator's top bit) and hard
-//! sync (reset when the previous oscillator's top bit rises). Pure saw and pulse get PolyBLEP
-//! edges; everything else is as gritty as the chip.
+//! sync (reset when the previous oscillator's top bit rises). Pure saw, pulse and triangle get
+//! band-limited edges and corners ([`Blep`]: the real chip reaches the speaker through analog
+//! filtering), sync resets included; the combined waves, noise and ring modulation are as
+//! gritty as the chip. The output is [`BLEP_LATENCY`](crate::BLEP_LATENCY) samples late.
+
+use crate::blep::Blep;
 
 pub const TRI: u8 = 1;
 pub const SAW: u8 = 2;
@@ -23,6 +27,14 @@ pub struct SidOsc {
     pub ring: bool,
     pub sync: bool,
     lfsr: u32,
+    /// Accumulator before the last `step`, and whether that step wrapped.
+    prev: u32,
+    wrapped: bool,
+    /// How far past the top bit's last rise this sample is, in samples (0..1).
+    rise_past: f32,
+    /// A reset since the last output: (how far past it, the accumulator just before it).
+    synced: Option<(f32, u32)>,
+    blep: Blep,
 }
 
 impl Default for SidOsc {
@@ -35,20 +47,12 @@ impl Default for SidOsc {
             ring: false,
             sync: false,
             lfsr: 0x7f_fff8,
+            prev: 0,
+            wrapped: false,
+            rise_past: 0.0,
+            synced: None,
+            blep: Blep::default(),
         }
-    }
-}
-
-#[inline]
-fn blep(t: f32, dt: f32) -> f32 {
-    if t < dt {
-        let x = t / dt;
-        2.0 * x - x * x - 1.0
-    } else if t > 1.0 - dt {
-        let x = (t - 1.0) / dt;
-        x * x + 2.0 * x + 1.0
-    } else {
-        0.0
     }
 }
 
@@ -57,8 +61,24 @@ impl SidOsc {
         self.inc = ((hz / sample_rate).clamp(0.0, 0.49) * ACC) as u32;
     }
 
+    /// Restarts the cycle (a note on).
     pub fn reset(&mut self) {
-        self.acc = 0;
+        self.sync(0.5);
+    }
+
+    /// Hard sync: restart the cycle as the master's top bit rose, `past` of a sample ago (the
+    /// master's [`rise_past`](Self::rise_past)).
+    pub fn sync(&mut self, past: f32) {
+        let past = past.clamp(0.0, 1.0);
+        let before = self.acc.wrapping_sub((past * self.inc as f32) as u32) & MASK;
+        self.synced = Some((past, before));
+        self.acc = (past * self.inc as f32) as u32 & MASK;
+    }
+
+    /// After a `step` that returned true: how far past the rise this sample is (0..1).
+    #[inline]
+    pub fn rise_past(&self) -> f32 {
+        self.rise_past
     }
 
     /// The accumulator's top bit, the ring-modulation and sync source for the next oscillator.
@@ -78,8 +98,14 @@ impl SidOsc {
             let bit = ((self.lfsr >> 22) ^ (self.lfsr >> 17)) & 1;
             self.lfsr = ((self.lfsr << 1) | bit) & 0x7f_ffff;
         }
+        self.prev = old as u32;
         self.acc = (new as u32) & MASK;
-        ((new + 0x80_0000) >> 24) > ((old + 0x80_0000) >> 24)
+        self.wrapped = new > MASK as u64;
+        let rose = ((new + 0x80_0000) >> 24) > ((old + 0x80_0000) >> 24);
+        if rose && self.inc > 0 {
+            self.rise_past = (self.acc.wrapping_sub(0x80_0000) & MASK) as f32 / self.inc as f32;
+        }
+        rose
     }
 
     fn noise8(&self) -> u32 {
@@ -94,21 +120,32 @@ impl SidOsc {
             | ((r >> 2) & 1)
     }
 
-    /// Output -1..1. `ring_msb` is the previous oscillator's [`msb`](Self::msb).
-    #[inline]
-    pub fn output(&self, ring_msb: bool) -> f32 {
-        let t = self.acc as f32 / ACC;
-        let dt = self.inc as f32 / ACC;
+    /// The naive (chip) level of one pure wave at accumulator `acc`.
+    fn level(&self, acc: u32) -> f32 {
+        let t = acc as f32 / ACC;
         match self.wave {
-            0 => 0.0,
-            SAW => 2.0 * t - 1.0 - blep(t, dt),
+            SAW => 2.0 * t - 1.0,
             PULSE => {
-                let pw = self.pulse_width.clamp(0.01, 0.99);
-                let mut y = if t >= pw { 1.0 } else { -1.0 };
-                y -= blep(t, dt);
-                y += blep(crate::math::wrap01(t - pw), dt);
-                y
+                if t >= self.pulse_width.clamp(0.01, 0.99) {
+                    1.0
+                } else {
+                    -1.0
+                }
             }
+            _ => 1.0 - 4.0 * (t - 0.5).abs(),
+        }
+    }
+
+    /// Output -1..1. `ring_msb` is the previous oscillator's [`msb`](Self::msb). Call once per
+    /// sample after [`step`](Self::step) (and any sync).
+    #[inline]
+    pub fn output(&mut self, ring_msb: bool) -> f32 {
+        let dt = self.inc as f32 / ACC;
+        let t = self.acc as f32 / ACC;
+        let pure = matches!(self.wave, SAW | PULSE) || (self.wave == TRI && !self.ring);
+        let naive = match self.wave {
+            0 => 0.0,
+            SAW | PULSE => self.level(self.acc),
             NOISE => self.noise8() as f32 / 127.5 - 1.0,
             _ => {
                 let msb = self.msb() ^ (self.ring && ring_msb);
@@ -129,7 +166,44 @@ impl SidOsc {
                 }
                 v as f32 / 2047.5 - 1.0
             }
+        };
+        if let Some((past, before)) = self.synced.take() {
+            // A reset: one jump from where the old cycle was to where the new one starts.
+            if pure {
+                self.blep.step(past, self.level(0) - self.level(before));
+                if self.wave == TRI && (before as f32 / ACC) >= 0.5 {
+                    // The triangle was falling; it starts rising again.
+                    self.blep.ramp(past, 8.0 * dt);
+                }
+            }
+        } else if pure && dt > 0.0 {
+            match self.wave {
+                SAW if self.wrapped => self.blep.step(t / dt, -2.0),
+                PULSE => {
+                    let pw = self.pulse_width.clamp(0.01, 0.99);
+                    if self.wrapped {
+                        self.blep.step(t / dt, -2.0);
+                    }
+                    let since = crate::math::wrap01(t - pw);
+                    if since < dt && (t >= pw || self.wrapped) {
+                        self.blep.step(since / dt, 2.0);
+                    }
+                }
+                TRI => {
+                    // Corners: the slope (4 per cycle) turns down at half way, up at the wrap.
+                    if self.wrapped {
+                        self.blep.ramp(t / dt, 8.0 * dt);
+                    }
+                    let prev = self.prev as f32 / ACC;
+                    if prev < 0.5 && (t >= 0.5 || self.wrapped) {
+                        let past = crate::math::wrap01(t - 0.5) / dt;
+                        self.blep.ramp(past.min(1.0), -8.0 * dt);
+                    }
+                }
+                _ => {}
+            }
         }
+        self.blep.push(naive)
     }
 }
 
@@ -144,6 +218,7 @@ mod tests {
                 wave,
                 ..Default::default()
             };
+            o.reset();
             o.set_freq(440.0, 48_000.0);
             let mut sum = 0.0;
             for _ in 0..4800 {

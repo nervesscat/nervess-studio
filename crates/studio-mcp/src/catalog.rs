@@ -24,8 +24,9 @@ fn role_name(role: Option<DeviceRole>) -> &'static str {
     }
 }
 
-/// The presets of a device kind. Devices only list presets on an instance, so each kind is
-/// instantiated once (off the audio thread) and its list kept.
+/// The presets of a device kind. Built-in devices only list presets on an instance, so each
+/// kind is instantiated once (off the audio thread) and its list kept; hosted plugins' presets
+/// were read when they were scanned.
 pub fn presets(kind: &str) -> &'static [Preset] {
     static CACHE: OnceLock<HashMap<&'static str, &'static [Preset]>> = OnceLock::new();
     CACHE
@@ -43,7 +44,8 @@ pub fn presets(kind: &str) -> &'static [Preset] {
         })
         .get(kind)
         .copied()
-        .unwrap_or(&[])
+        // Hosted plugins' presets come from their scan, without an instance.
+        .unwrap_or_else(|| studio_host::presets(kind))
 }
 
 /// A preset of `kind` by name (case-insensitive; a unique prefix or substring also matches).

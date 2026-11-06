@@ -303,6 +303,42 @@ async fn sample_peaks() {
     .await;
     assert_eq!(coarse["min"].as_array().unwrap().len(), 3);
 
+    // The fine level as bytes: the same peaks as its JSON, i16 after a 32-byte header.
+    let (_, fine) = call(
+        &app,
+        "GET",
+        &uri(&format!("path={}&per_second=1000", enc(&source))),
+        None,
+    )
+    .await;
+    let req = Request::get(uri(&format!(
+        "path={}&per_second=1000&format=bin",
+        enc(&source)
+    )))
+    .body(Body::empty())
+    .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()[header::CONTENT_TYPE],
+        "application/octet-stream"
+    );
+    let b = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(&b[..4], b"NPK1");
+    let n = fine["min"].as_array().unwrap().len();
+    assert_eq!(n, 250);
+    assert_eq!(
+        u32::from_le_bytes(b[16..20].try_into().unwrap()) as usize,
+        n
+    );
+    assert_eq!(
+        u32::from_le_bytes(b[12..16].try_into().unwrap()),
+        fine["frames_per_bucket"].as_u64().unwrap() as u32
+    );
+    assert_eq!(b.len(), 32 + n * 4);
+    let max_last = i16::from_le_bytes(b[32 + n * 4 - 2..].try_into().unwrap());
+    assert_eq!(max_last, 16384, "0.5 of full scale");
+
     let (s, _) = call(&app, "GET", &uri("path=missing.wav"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (s, _) = call(&app, "GET", &uri("path="), None).await;

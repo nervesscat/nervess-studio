@@ -64,6 +64,7 @@ import type {
   MidiInEvent,
   RecordSettings,
   RecordStopResult, MidiOutputs, InputRoute } from "./types";
+import { decodePeaks } from "./peaksBinary";
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
@@ -219,7 +220,12 @@ export const api = {
   samplePeaks: (source: string, perSecond?: number) => {
     const q = new URLSearchParams({ path: source });
     if (perSecond !== undefined) q.set("per_second", String(perSecond));
-    return fetch(`/api/samples/peaks?${q}`).then((r) => json<SamplePeaks>(r));
+    // As bytes (decodePeaks): far smaller than the JSON, and no parse.
+    q.set("format", "bin");
+    return fetch(`/api/samples/peaks?${q}`).then(async (r): Promise<SamplePeaks> => {
+      if (!r.ok || !(r.headers.get("content-type") ?? "").includes("octet-stream")) return json<SamplePeaks>(r);
+      return decodePeaks(await r.arrayBuffer(), source);
+    });
   },
   /** The samples stored in the studio's data folder, by name. */
   samples: () => fetch("/api/samples").then((r) => json<SampleEntry[]>(r)),

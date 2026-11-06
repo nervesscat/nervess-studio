@@ -561,6 +561,7 @@ impl Syncer {
                 .filter(|c| c.track == t.id)
                 .filter_map(|c| AudioClipPlan::new(c, project, &mut self.samples))
                 .collect();
+            crate::crossfade::auto_crossfade(&mut state.audio);
             state.frozen = t
                 .frozen
                 .as_deref()

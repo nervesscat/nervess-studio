@@ -385,3 +385,44 @@ fn an_edit_while_the_input_loop_polls_does_not_deadlock() {
     editor.join().unwrap();
     poller.join().unwrap();
 }
+
+#[tokio::test]
+async fn io_capture_turns_notes_played_while_stopped_into_a_clip() {
+    let (app, _st, _midi, _mic, dir) = studio_with_ports("io-capture");
+    let (s, _) = call(&app, "POST", "/api/io/capture", None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "nothing armed");
+    let t = add_armed_track(&app, "instrument").await;
+    let (s, v) = call(&app, "POST", "/api/io/capture", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "nothing played: {v}");
+    for (pitch, on) in [(60, true), (60, false), (67, true), (67, false)] {
+        let (s, _) = call(
+            &app,
+            "POST",
+            "/api/io/note",
+            Some(json!({ "pitch": pitch, "on": on })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    let (_, v) = call(&app, "GET", "/api/io", None).await;
+    assert_eq!(v["capture_notes"], 2);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/capture",
+        Some(json!({ "start": 8.0 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["notes"], 2);
+    assert_eq!(v["status"]["capture_notes"], 0);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let clip = &p["clips"][0];
+    assert_eq!(clip["track"].as_u64(), Some(t));
+    assert_eq!(clip["start"], 8.0);
+    assert_eq!(clip["content"]["notes"][0]["start"], 0.0);
+    assert!(logged_events(&dir).contains(&"recording".to_string()));
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert!(p["clips"].as_array().unwrap().is_empty());
+}

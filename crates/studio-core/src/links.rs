@@ -131,7 +131,8 @@ pub(crate) fn follow(p: &mut Project, cmd: &Command, out: &Outcome) {
         | SetAudioClipProps { clip, .. }
         | SetClipGainEnvelope { clip, .. }
         | SelectTake { clip, .. }
-        | RemoveTake { clip, .. } => sync_from(p, *clip),
+        | RemoveTake { clip, .. }
+        | CompTakes { clip, .. } => sync_from(p, *clip),
         RecordMidi {
             track,
             start,

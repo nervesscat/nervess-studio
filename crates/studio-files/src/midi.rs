@@ -58,23 +58,25 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
 
     // Every tempo event as (tick, microseconds per beat), in time order.
     let mut tempos: Vec<(u64, u32)> = Vec::new();
-    let mut time_sig: Option<(u8, u8)> = None;
+    // Every time signature as (tick, numerator, denominator), in time order.
+    let mut meters: Vec<(u64, u8, u8)> = Vec::new();
     for track in &smf.tracks {
         let mut tick: u64 = 0;
         for ev in track {
             tick += ev.delta.as_int() as u64;
             match ev.kind {
                 TrackEventKind::Meta(MetaMessage::Tempo(t)) => tempos.push((tick, t.as_int())),
-                TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _))
-                    if time_sig.is_none() =>
-                {
-                    time_sig = Some((n, 1u8.checked_shl(d as u32).unwrap_or(4)))
+                TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _)) => {
+                    if let Some(den) = 1u8.checked_shl(d as u32).filter(|_| d < 8 && n > 0) {
+                        meters.push((tick, n, den));
+                    }
                 }
                 _ => {}
             }
         }
     }
     tempos.sort_by_key(|(tick, _)| *tick);
+    meters.sort_by_key(|(tick, ..)| *tick);
     let bpm_of = |us: u32| 60_000_000.0 / us.max(1) as f64;
     let file_bpm = tempos.first().map(|(_, us)| bpm_of(*us));
     let ticks_per_beat = match smf.header.timing {
@@ -212,14 +214,31 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 last = bpm;
             }
         }
-        if let Some((numerator, denominator)) = time_sig.filter(|(n, d)| *n > 0 && *d > 0) {
-            run(
-                &mut scratch,
-                Command::SetTimeSignature {
-                    numerator,
-                    denominator,
-                },
-            )?;
+        // The first time signature is the project's; later ones are its meter changes.
+        let mut meter = None;
+        for &(tick, numerator, denominator) in &meters {
+            let beat = opts.at + tick as f64 / ticks_per_beat;
+            if meter.is_none() {
+                run(
+                    &mut scratch,
+                    Command::SetTimeSignature {
+                        numerator,
+                        denominator,
+                    },
+                )?;
+            } else if meter != Some((numerator, denominator)) && beat > 0.0 {
+                run(
+                    &mut scratch,
+                    Command::AddMeterChange {
+                        beat,
+                        numerator,
+                        denominator,
+                    },
+                )?;
+            } else {
+                continue;
+            }
+            meter = Some((numerator, denominator));
         }
     }
 
@@ -333,13 +352,26 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
         meta(tempo(project.tempo_bpm)),
         meta(MetaMessage::TimeSignature(num, den_pow, 24, 8)),
     ];
-    // The tempo map: one tempo event at each change.
+    // The tempo map and the meter changes, in time order.
+    let mut changes: Vec<(u64, MetaMessage)> = project
+        .tempo_changes
+        .iter()
+        .map(|c| (to_tick(c.beat), tempo(c.bpm)))
+        .chain(project.meter_changes.iter().map(|c| {
+            let pow = (c.denominator.max(1) as f32).log2().round() as u8;
+            (
+                to_tick(c.beat),
+                MetaMessage::TimeSignature(c.numerator, pow, 24, 8),
+            )
+        }))
+        .collect();
+    changes.sort_by_key(|(t, _)| *t);
     let mut tick = 0u64;
-    for c in &project.tempo_changes {
-        let at = to_tick(c.beat).max(tick);
+    for (at, m) in changes {
+        let at = at.max(tick);
         conductor.push(TrackEvent {
             delta: u28::new((at - tick).min(0x0FFF_FFFF) as u32),
-            kind: TrackEventKind::Meta(tempo(c.bpm)),
+            kind: TrackEventKind::Meta(m),
         });
         tick = at;
     }
@@ -513,6 +545,50 @@ mod tests {
             .commands
             .iter()
             .any(|c| matches!(c, Command::AddTempoChange { .. })));
+    }
+
+    #[test]
+    fn meter_changes_go_out_and_come_back() {
+        let mut song = song();
+        apply(
+            &mut song,
+            &Command::AddMeterChange {
+                beat: 9.0,
+                numerator: 7,
+                denominator: 8,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut song,
+            &Command::AddMeterChange {
+                beat: 12.5,
+                numerator: 4,
+                denominator: 4,
+            },
+        )
+        .unwrap();
+        apply(
+            &mut song,
+            &Command::AddTempoChange {
+                beat: 9.0,
+                bpm: 140.0,
+            },
+        )
+        .unwrap();
+        let bytes = export(&song, None);
+        let imp = import(&Project::default(), &bytes, &ImportOptions::default()).unwrap();
+        let mut p = Project::default();
+        for c in &imp.commands {
+            apply(&mut p, c).unwrap();
+        }
+        assert_eq!(p.time_signature, (3, 4));
+        assert_eq!(p.meter_changes, song.meter_changes);
+        assert_eq!(p.meter_at(10.0), (7, 8));
+        assert_eq!(p.meter_at(20.0), (4, 4));
+        assert_eq!(p.tempo_changes, song.tempo_changes);
+        // Exported again, the file is the same.
+        assert_eq!(export(&p, None).len(), bytes.len());
     }
 
     #[test]

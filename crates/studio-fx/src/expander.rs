@@ -7,7 +7,7 @@
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{db_to_lin, lin_to_db, time_coeff, Detect, EnvelopeFollower};
-use studio_dsp::Svf;
+use studio_dsp::{Smoother, Svf};
 
 const MODES: &[&str] = &["Downward", "Upward"];
 /// Longest lookahead.
@@ -176,7 +176,12 @@ pub struct Expander {
     att: f32,
     rel: f32,
     lookahead: usize,
-    output: f32,
+    max_lookahead: usize,
+    /// The audio path's delay in samples, gliding to `lookahead` so a change moves the read
+    /// smoothly (a brief pitch bend) instead of jumping it.
+    delay_time: Smoother,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     // State.
     detector: [EnvelopeFollower; 2],
     hpf: [Svf; 2],
@@ -189,7 +194,9 @@ pub struct Expander {
 
 impl Expander {
     pub fn new(sample_rate: f32) -> Self {
-        let len = (MAX_LOOKAHEAD_MS * 0.001 * sample_rate).ceil() as usize + 1;
+        let max_lookahead = (MAX_LOOKAHEAD_MS * 0.001 * sample_rate).ceil() as usize;
+        // One spare sample for the interpolated read.
+        let len = max_lookahead + 2;
         let mut e = Self {
             sr: sample_rate,
             upward: false,
@@ -207,7 +214,9 @@ impl Expander {
             att: 0.0,
             rel: 0.0,
             lookahead: 0,
-            output: 1.0,
+            max_lookahead,
+            delay_time: Smoother::new(0.0, 20.0, sample_rate),
+            output: Smoother::new(1.0, 10.0, sample_rate),
             // Fast peak detection; attack/release shape the gain itself.
             detector: [
                 EnvelopeFollower::new(0.05, 20.0, Detect::Peak, sample_rate),
@@ -219,6 +228,8 @@ impl Expander {
             pos: 0,
         };
         e.update();
+        e.delay_time.snap();
+        e.output.snap();
         e
     }
 
@@ -226,8 +237,9 @@ impl Expander {
         self.att = time_coeff(self.attack, self.sr);
         self.rel = time_coeff(self.release, self.sr);
         self.lookahead =
-            ((self.lookahead_ms * 0.001 * self.sr).round() as usize).min(self.delay.len() - 1);
-        self.output = db_to_gain(self.output_db);
+            ((self.lookahead_ms * 0.001 * self.sr).round() as usize).min(self.max_lookahead);
+        self.delay_time.target = self.lookahead as f32;
+        self.output.target = db_to_gain(self.output_db);
         for f in &mut self.hpf {
             f.set(self.key_hpf, 0.0, self.sr);
         }
@@ -281,7 +293,7 @@ impl Expander {
     fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
         let filter_key = self.key_hpf > 20.5;
         let len = self.delay.len();
-        let (mix, out) = (self.mix, self.output);
+        let mix = self.mix;
         for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let (mut kl, mut kr) = match key {
                 Some((a, b)) => (
@@ -306,8 +318,17 @@ impl Expander {
             };
             // The audio runs `lookahead` samples behind the key.
             self.delay[self.pos] = [*l, *r];
-            let [dl, dr] = self.delay[(self.pos + len - self.lookahead) % len];
+            let d = self.delay_time.next();
+            let (n, frac) = (d as usize, d.fract());
+            let [al, ar] = self.delay[(self.pos + len - n) % len];
+            let [dl, dr] = if frac > 0.0 {
+                let [bl, br] = self.delay[(self.pos + len - n - 1) % len];
+                [al + (bl - al) * frac, ar + (br - ar) * frac]
+            } else {
+                [al, ar]
+            };
             self.pos = (self.pos + 1) % len;
+            let out = self.output.next();
             *l = (dl + (dl * gl - dl) * mix) * out;
             *r = (dr + (dr * gr - dr) * mix) * out;
         }
@@ -362,6 +383,8 @@ impl Effect for Expander {
         self.gain_db = [0.0; 2];
         self.delay.iter_mut().for_each(|s| *s = [0.0; 2]);
         self.pos = 0;
+        self.delay_time.snap();
+        self.output.snap();
     }
 
     fn latency(&self) -> usize {
@@ -478,6 +501,8 @@ mod tests {
         assert!(peak(&l).max(peak(&r)) <= db_to_lin(84.0));
         e.set_param("mode", 0.0);
         e.set_param("output", 0.0);
+        // The output gain glides; settle it so only the downward mode is measured.
+        e.reset();
         let (mut l, mut r) = (sine(1.0, 4800), sine(1.0, 4800));
         e.process(&mut l, &mut r);
         assert!(peak(&l) <= 1.0 + 1e-4 && peak(&r) <= 1.0 + 1e-4);

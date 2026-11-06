@@ -6,6 +6,8 @@
 
 pub mod analysis;
 mod automation;
+pub mod clip_audio;
+pub mod crossfade;
 pub mod loudness;
 pub mod master_analysis;
 pub mod meters;
@@ -16,6 +18,7 @@ mod pool;
 pub mod realtime;
 pub mod renderer;
 pub mod samples;
+pub mod transients;
 pub mod wav;
 
 pub use master_analysis::{Analyzer, MasterAnalysis};

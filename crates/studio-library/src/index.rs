@@ -657,6 +657,22 @@ impl Index {
     }
 }
 
+/// The process's index of `data_dir`, opened once and shared by the server and the MCP tools;
+/// its background thread starts with the first call.
+pub fn shared(data_dir: &Path) -> Arc<Index> {
+    static ALL: std::sync::OnceLock<Mutex<HashMap<PathBuf, Arc<Index>>>> =
+        std::sync::OnceLock::new();
+    let key = std::path::absolute(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    let mut all = ALL.get_or_init(Default::default).lock().unwrap();
+    all.entry(key.clone())
+        .or_insert_with(|| {
+            let index = Index::open(&key);
+            index.start();
+            index
+        })
+        .clone()
+}
+
 /// Analyses one file into an entry; `None` if it cannot be read.
 fn describe(
     place: &Place,

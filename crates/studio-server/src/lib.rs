@@ -211,6 +211,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let state = AppState::new(studio, audio, ui_dir.clone());
     let addr = listener.local_addr()?;
     plugins::spawn(&state);
+    routes::browser::start(&state);
     let background = vec![
         tokio::spawn(transport::run(state.clone())),
         tokio::spawn(routes::files::autosave_loop(state.clone())),

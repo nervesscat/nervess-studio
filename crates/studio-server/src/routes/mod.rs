@@ -1,6 +1,7 @@
 //! HTTP routes, one module per area. Each module exposes `router()`; add one line in [`app`].
 
 pub mod bounce;
+pub mod browser;
 pub mod errors;
 pub mod files;
 pub mod inbox;
@@ -35,6 +36,7 @@ pub fn app(state: AppState) -> Router {
         .merge(midi::router())
         .merge(bounce::router())
         .merge(samples::router())
+        .merge(browser::router())
         .merge(presets::router())
         .merge(peaks::router())
         .merge(taste::router())

@@ -30,7 +30,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | Device | Kind | Category | Params | Presets | What it is |
 | --- | --- | --- | ---: | ---: | --- |
 | [Channel Strip](fx.channel_strip.md) | `fx.channel_strip` | Channel | 28 | 9 | Large-format console channel: preamp drive, high/low-pass filters, four-band EQ, compressor, gate/expander and output trim, with a dynamics-before-EQ switch. |
-| [Delay](fx.delay.md) | `fx.delay` | Delay | 14 | 9 | Stereo / ping-pong delay with tempo sync (straight, dotted, triplet), filtered and saturated feedback, wobble and ducking: clean to dub. |
+| [Delay](fx.delay.md) | `fx.delay` | Delay | 15 | 9 | Stereo / ping-pong delay with tempo sync (straight, dotted, triplet), filtered and saturated feedback, wobble, ducking and freeze: clean to dub. |
 | [Tape Echo](fx.tape_echo.md) | `fx.tape_echo` | Delay | 13 | 8 | Space Echo-style tape loop with three playback heads and a mode selector, free repeat rate or tempo sync, saturated runaway feedback, wow, flutter, dark repeats and hiss: slapback to dub. |
 | [Amp](fx.amp.md) | `fx.amp` | Distortion | 13 | 9 | Guitar and bass amplifier: clean, crunch, high-gain lead and tube bass models with a tone stack, presence, power-amp sag and speaker cabinet simulation, oversampled. |
 | [Drive](fx.drive.md) | `fx.drive` | Distortion | 8 | 9 | Overdrive, distortion, fuzz, tube and wavefold saturation with tighten and tone, oversampled to keep aliasing down. |

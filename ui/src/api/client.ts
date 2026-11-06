@@ -61,6 +61,8 @@ export const api = {
   audition: (track: number, pitch: number, on: boolean, velocity = 0.8) =>
     post("/api/audition", { track, pitch, on, velocity }).then((r) => json<{ ok: boolean }>(r)),
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
+  /** Reopens the audio output (a new default device, or the silent clock). */
+  reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),

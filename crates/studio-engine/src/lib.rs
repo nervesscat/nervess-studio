@@ -14,7 +14,7 @@ pub mod renderer;
 pub mod samples;
 pub mod wav;
 
-pub use meters::{MeterFrame, MeterLevels, Meters};
+pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};
 pub use realtime::{BlockInfo, Controller, LiveHook, Monitor, Processor, TransportState};

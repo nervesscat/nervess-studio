@@ -15,6 +15,7 @@ import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
 import { Inbox } from "./panels/Inbox";
 import { AgentPanel } from "./panels/Agent";
+import { InputPanel } from "./panels/Input";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
@@ -29,7 +30,12 @@ export function App() {
     const unsubscribe = subscribe({
       project: s.setProject,
       transport: s.setTransport,
-      connection: s.setConnected,
+      io: s.setIo,
+      connection: (connected) => {
+        s.setConnected(connected);
+        // Ask again on every (re)connect: the studio may have been restarted or upgraded.
+        if (connected) void s.loadIo();
+      },
     });
     const uninstall = installShortcuts();
     const unregister = registerShortcuts("global", globalShortcuts());
@@ -58,7 +64,7 @@ export function App() {
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, input: <InputPanel /> }}
         log={
           <div className="side-stack">
             <Inbox />

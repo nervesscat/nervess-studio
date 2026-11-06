@@ -1,0 +1,434 @@
+//! A CLAP plugin running as a studio device: preallocated event and audio buffers, notes and
+//! parameter changes queued as events, and the device traits on top.
+//!
+//! Nothing here allocates after construction: the event queue has a fixed capacity (excess notes
+//! are dropped, a repeated parameter overwrites its queued value) and the audio buffers are
+//! sized for [`MAX_FRAMES`]; longer blocks are processed in pieces.
+
+use super::plugin::{Plugin, Port};
+use clap_sys::audio_buffer::clap_audio_buffer;
+use clap_sys::events::{
+    clap_event_header, clap_event_midi, clap_event_note, clap_event_param_value,
+    clap_event_transport, clap_input_events, clap_output_events, CLAP_CORE_EVENT_SPACE_ID,
+    CLAP_EVENT_MIDI, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_ON, CLAP_EVENT_PARAM_VALUE,
+    CLAP_EVENT_TRANSPORT, CLAP_TRANSPORT_HAS_TEMPO, CLAP_TRANSPORT_HAS_TIME_SIGNATURE,
+};
+use clap_sys::ext::note_ports::{CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_MIDI};
+use clap_sys::id::clap_id;
+use clap_sys::process::{clap_process, CLAP_PROCESS_ERROR};
+use std::ffi::c_void;
+use std::mem::size_of;
+use std::ptr;
+use studio_device::{DeviceInfo, Effect, Instrument};
+
+/// Most frames handed to the plugin in one process call.
+pub(crate) const MAX_FRAMES: usize = 1024;
+/// Events queued between two blocks.
+const MAX_EVENTS: usize = 2048;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+union Event {
+    header: clap_event_header,
+    note: clap_event_note,
+    midi: clap_event_midi,
+    param: clap_event_param_value,
+}
+
+fn header(size: usize, type_: u16) -> clap_event_header {
+    clap_event_header {
+        size: size as u32,
+        time: 0,
+        space_id: CLAP_CORE_EVENT_SPACE_ID,
+        type_,
+        flags: 0,
+    }
+}
+
+struct Events {
+    list: Vec<Event>,
+}
+
+impl Events {
+    fn push(&mut self, e: Event) -> bool {
+        if self.list.len() < self.list.capacity() {
+            self.list.push(e);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn set_param(&mut self, id: clap_id, cookie: *mut c_void, value: f64) {
+        // A value already queued for the parameter is replaced: only the latest one matters.
+        for e in &mut self.list {
+            // SAFETY: every event starts with its header.
+            if unsafe { e.header.type_ } == CLAP_EVENT_PARAM_VALUE
+                && unsafe { e.param.param_id } == id
+            {
+                e.param.value = value;
+                return;
+            }
+        }
+        self.push(Event {
+            param: clap_event_param_value {
+                header: header(size_of::<clap_event_param_value>(), CLAP_EVENT_PARAM_VALUE),
+                param_id: id,
+                cookie,
+                note_id: -1,
+                port_index: -1,
+                channel: -1,
+                key: -1,
+                value,
+            },
+        });
+    }
+}
+
+unsafe extern "C" fn events_size(list: *const clap_input_events) -> u32 {
+    let ev = &*((*list).ctx as *const Events);
+    ev.list.len() as u32
+}
+
+unsafe extern "C" fn events_get(
+    list: *const clap_input_events,
+    index: u32,
+) -> *const clap_event_header {
+    let ev = &*((*list).ctx as *const Events);
+    ev.list
+        .get(index as usize)
+        .map_or(ptr::null(), |e| &e.header as *const _)
+}
+
+/// Events the plugin sends back (parameter changes from its own UI, note ends) are accepted and
+/// dropped for now.
+unsafe extern "C" fn events_push(
+    _: *const clap_output_events,
+    _: *const clap_event_header,
+) -> bool {
+    true
+}
+
+/// One side's audio ports: a flat sample store, per-channel pointers into it, and the CLAP
+/// buffers pointing at those.
+struct Ports {
+    _samples: Vec<f32>,
+    _channels: Vec<*mut f32>,
+    buffers: Vec<clap_audio_buffer>,
+    /// The main port's channel pointers (empty when there is no port).
+    main: Vec<*mut f32>,
+    all: Vec<*mut f32>,
+}
+
+impl Ports {
+    fn new(ports: &[Port]) -> Ports {
+        let total: usize = ports.iter().map(|p| p.channels as usize).sum();
+        let mut samples = vec![0.0f32; total * MAX_FRAMES];
+        let base = samples.as_mut_ptr();
+        let all: Vec<*mut f32> = (0..total)
+            .map(|c| unsafe { base.add(c * MAX_FRAMES) })
+            .collect();
+        let mut channels = all.clone();
+        let main_index = ports.iter().position(|p| p.main).unwrap_or(0);
+        let mut buffers = Vec::with_capacity(ports.len());
+        let mut main = Vec::new();
+        let mut at = 0;
+        for (i, p) in ports.iter().enumerate() {
+            let n = p.channels as usize;
+            if i == main_index {
+                main = all[at..at + n].to_vec();
+            }
+            buffers.push(clap_audio_buffer {
+                data32: unsafe { channels.as_mut_ptr().add(at) },
+                data64: ptr::null_mut(),
+                channel_count: p.channels,
+                latency: 0,
+                constant_mask: 0,
+            });
+            at += n;
+        }
+        Ports {
+            _samples: samples,
+            _channels: channels,
+            buffers,
+            main,
+            all,
+        }
+    }
+
+    fn clear(&mut self, frames: usize) {
+        for c in &self.all {
+            unsafe { std::slice::from_raw_parts_mut(*c, frames) }.fill(0.0);
+        }
+    }
+
+    /// Channel `i` of the main port (its last channel when it has fewer: a mono port serves
+    /// both sides).
+    fn main_channel(&self, i: usize) -> Option<*mut f32> {
+        self.main
+            .get(i.min(self.main.len().saturating_sub(1)))
+            .copied()
+    }
+}
+
+pub(crate) struct Processor {
+    plugin: Plugin,
+    info: &'static DeviceInfo,
+    events: Box<Events>,
+    inputs: Ports,
+    outputs: Ports,
+    /// Parameter cookies by id, sorted, for building value events.
+    cookies: Vec<(clap_id, *mut c_void)>,
+    transport: clap_event_transport,
+    held: [bool; 128],
+    midi: bool,
+    steady_time: i64,
+    latency: usize,
+}
+
+// SAFETY: see `Plugin`; the raw pointers point into buffers this struct owns.
+unsafe impl Send for Processor {}
+
+impl Processor {
+    /// Activates `plugin` at `sample_rate` and prepares its buffers. Main thread.
+    pub fn new(
+        mut plugin: Plugin,
+        info: &'static DeviceInfo,
+        sample_rate: f32,
+        effect: bool,
+    ) -> Result<Processor, String> {
+        let ins = plugin.audio_ports(true, effect);
+        let outs = plugin.audio_ports(false, effect);
+        if outs.iter().all(|p| p.channels == 0) {
+            return Err(format!("{} has no audio output", info.name));
+        }
+        let dialects = plugin.note_dialects();
+        let midi = dialects & CLAP_NOTE_DIALECT_CLAP == 0 && dialects & CLAP_NOTE_DIALECT_MIDI != 0;
+        let mut cookies: Vec<(clap_id, *mut c_void)> = info
+            .params
+            .iter()
+            .filter_map(|p| p.id.parse().ok())
+            .map(|id| (id, ptr::null_mut()))
+            .collect();
+        cookies.sort_by_key(|c| c.0);
+        plugin.activate(sample_rate as f64, MAX_FRAMES as u32)?;
+        let latency = plugin.latency() as usize;
+        Ok(Processor {
+            plugin,
+            info,
+            events: Box::new(Events {
+                list: Vec::with_capacity(MAX_EVENTS),
+            }),
+            inputs: Ports::new(&ins),
+            outputs: Ports::new(&outs),
+            cookies,
+            transport: clap_event_transport {
+                header: header(size_of::<clap_event_transport>(), CLAP_EVENT_TRANSPORT),
+                flags: CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_TIME_SIGNATURE,
+                song_pos_beats: 0,
+                song_pos_seconds: 0,
+                tempo: 120.0,
+                tempo_inc: 0.0,
+                loop_start_beats: 0,
+                loop_end_beats: 0,
+                loop_start_seconds: 0,
+                loop_end_seconds: 0,
+                bar_start: 0,
+                bar_number: 0,
+                tsig_num: 4,
+                tsig_denom: 4,
+            },
+            held: [false; 128],
+            midi,
+            steady_time: 0,
+            latency,
+        })
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        let Ok(id) = id.parse::<clap_id>() else {
+            return;
+        };
+        let Ok(i) = self.cookies.binary_search_by_key(&id, |c| c.0) else {
+            return;
+        };
+        let cookie = self.cookies[i].1;
+        self.events.set_param(id, cookie, value as f64);
+    }
+
+    fn note(&mut self, pitch: u8, velocity: f32, on: bool) {
+        let key = pitch.min(127);
+        self.held[key as usize] = on;
+        let e = if self.midi {
+            let vel = (velocity.clamp(0.0, 1.0) * 127.0).round() as u8;
+            Event {
+                midi: clap_event_midi {
+                    header: header(size_of::<clap_event_midi>(), CLAP_EVENT_MIDI),
+                    port_index: 0,
+                    data: [
+                        if on { 0x90 } else { 0x80 },
+                        key,
+                        if on { vel.max(1) } else { 0 },
+                    ],
+                },
+            }
+        } else {
+            Event {
+                note: clap_event_note {
+                    header: header(
+                        size_of::<clap_event_note>(),
+                        if on {
+                            CLAP_EVENT_NOTE_ON
+                        } else {
+                            CLAP_EVENT_NOTE_OFF
+                        },
+                    ),
+                    note_id: -1,
+                    port_index: 0,
+                    channel: 0,
+                    key: key as i16,
+                    velocity: velocity.clamp(0.0, 1.0) as f64,
+                },
+            }
+        };
+        self.events.push(e);
+    }
+
+    fn all_notes_off(&mut self) {
+        for k in 0..128u8 {
+            if self.held[k as usize] {
+                self.note(k, 0.0, false);
+            }
+        }
+    }
+
+    /// Runs the plugin over `left`/`right`: their samples are its main input; its main output is
+    /// added to them (`add`) or replaces them.
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+        if !self.plugin.is_processing() && !self.plugin.start_processing() {
+            return;
+        }
+        let frames = left.len().min(right.len());
+        let mut at = 0;
+        while at < frames {
+            let n = (frames - at).min(MAX_FRAMES);
+            self.run_chunk(&mut left[at..at + n], &mut right[at..at + n], add);
+            at += n;
+        }
+    }
+
+    fn run_chunk(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+        let n = left.len();
+        self.inputs.clear(n);
+        // SAFETY (here and below): channel pointers address `MAX_FRAMES` samples each and
+        // `n <= MAX_FRAMES`; input channels are distinct, so one is written at a time.
+        if self.inputs.main.len() == 1 {
+            let l = unsafe { std::slice::from_raw_parts_mut(self.inputs.main[0], n) };
+            for (o, (a, b)) in l.iter_mut().zip(left.iter().zip(right.iter())) {
+                *o = 0.5 * (a + b);
+            }
+        } else if self.inputs.main.len() >= 2 {
+            unsafe { std::slice::from_raw_parts_mut(self.inputs.main[0], n) }.copy_from_slice(left);
+            unsafe { std::slice::from_raw_parts_mut(self.inputs.main[1], n) }
+                .copy_from_slice(right);
+        }
+        self.outputs.clear(n);
+        let in_events = clap_input_events {
+            ctx: (&*self.events as *const Events).cast_mut().cast(),
+            size: Some(events_size),
+            get: Some(events_get),
+        };
+        let out_events = clap_output_events {
+            ctx: ptr::null_mut(),
+            try_push: Some(events_push),
+        };
+        let process = clap_process {
+            steady_time: self.steady_time,
+            frames_count: n as u32,
+            transport: &self.transport,
+            audio_inputs: self.inputs.buffers.as_ptr(),
+            audio_outputs: self.outputs.buffers.as_mut_ptr(),
+            audio_inputs_count: self.inputs.buffers.len() as u32,
+            audio_outputs_count: self.outputs.buffers.len() as u32,
+            in_events: &in_events,
+            out_events: &out_events,
+        };
+        let status = self.plugin.process(&process);
+        self.events.list.clear();
+        self.steady_time += n as i64;
+        if status == CLAP_PROCESS_ERROR {
+            return;
+        }
+        let (Some(l), Some(r)) = (self.outputs.main_channel(0), self.outputs.main_channel(1))
+        else {
+            return;
+        };
+        let (l, r) = unsafe {
+            (
+                std::slice::from_raw_parts(l, n),
+                std::slice::from_raw_parts(r, n),
+            )
+        };
+        if add {
+            for (o, s) in left.iter_mut().zip(l.iter()) {
+                *o += s;
+            }
+            for (o, s) in right.iter_mut().zip(r.iter()) {
+                *o += s;
+            }
+        } else {
+            left.copy_from_slice(l);
+            right.copy_from_slice(r);
+        }
+    }
+}
+
+pub(crate) struct ClapInstrument(pub Processor);
+
+impl Instrument for ClapInstrument {
+    fn info(&self) -> &'static DeviceInfo {
+        self.0.info
+    }
+    fn set_param(&mut self, id: &str, value: f32) {
+        self.0.set_param(id, value);
+    }
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        self.0.note(pitch, velocity, true);
+    }
+    fn note_off(&mut self, pitch: u8) {
+        self.0.note(pitch, 0.0, false);
+    }
+    fn all_notes_off(&mut self) {
+        self.0.all_notes_off();
+    }
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.0.run(left, right, true);
+    }
+}
+
+pub(crate) struct ClapEffect(pub Processor);
+
+impl Effect for ClapEffect {
+    fn info(&self) -> &'static DeviceInfo {
+        self.0.info
+    }
+    fn set_param(&mut self, id: &str, value: f32) {
+        self.0.set_param(id, value);
+    }
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.0.run(left, right, false);
+    }
+    fn reset(&mut self) {
+        if self.0.plugin.is_processing() {
+            self.0.plugin.reset();
+        }
+    }
+    fn latency(&self) -> usize {
+        self.0.latency
+    }
+    fn set_tempo(&mut self, bpm: f32) {
+        if bpm > 0.0 {
+            self.0.transport.tempo = bpm as f64;
+        }
+    }
+}

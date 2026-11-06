@@ -5,6 +5,7 @@
 
 pub mod sysex;
 
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
@@ -139,6 +140,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("pms", "Pitch Mod Sens", 0.0, 7.0, 3.0, Unit::Generic).group("LFO"),
         ParamInfo::new("lfo_sync", "Key Sync", 0.0, 1.0, 1.0, Unit::Toggle).group("LFO"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
+        wheels::WHEEL_VIB,
     ),
 };
 
@@ -442,6 +445,7 @@ pub struct Dx {
     pms: usize,
     rng: u32,
     gain: f32,
+    wheels: Wheels,
 }
 
 impl Dx {
@@ -484,6 +488,7 @@ impl Dx {
             pms: 3,
             rng: 0x2F6B_1D3A,
             gain: 1.0,
+            wheels: Wheels::new(sample_rate / CONTROL as f32),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -654,7 +659,9 @@ impl Instrument for Dx {
             "lfo_amd" => self.amd = value / 99.0,
             "pms" => self.pms = value.round().clamp(0.0, 7.0) as usize,
             "gain" => self.gain = db_to_gain(value),
-            _ => {}
+            _ => {
+                self.wheels.set_param(id, value);
+            }
         }
     }
 
@@ -724,6 +731,14 @@ impl Instrument for Dx {
         }
     }
 
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
         let algo = ALGOS[self.algo];
@@ -733,7 +748,7 @@ impl Instrument for Dx {
         while start < n {
             let len = (n - start).min(CONTROL);
             let (lfo, fade) = self.lfo_tick(len);
-            let pitch_mod = lfo * fade * self.pmd * PMS[self.pms];
+            let pitch_mod = lfo * fade * self.pmd * PMS[self.pms] + self.wheels.tick();
             let am = (0.5 + 0.5 * lfo) * fade * self.amd;
             let dt = len as f32 / self.sr;
             let inv_len = 1.0 / len as f32;
@@ -1829,6 +1844,12 @@ mod tests {
             s.render(&mut l, &mut r);
         }
         assert!(peak(&l) < 1e-3);
+    }
+
+    #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Dx::new(48_000.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
     }
 
     #[test]

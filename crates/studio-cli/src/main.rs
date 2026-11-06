@@ -20,6 +20,7 @@ mod log;
 mod ls;
 mod play;
 mod qc;
+mod recordings;
 mod render;
 mod replay;
 mod run;
@@ -106,6 +107,19 @@ enum Cmd {
         genre: Option<String>,
         #[arg(long)]
         data: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
+    /// The WAV files in a recordings folder and which of the projects use them (as a clip or a
+    /// take); `--prune` deletes the ones none of the given projects uses.
+    Recordings {
+        /// The recordings folder (the studio's data dir has one: `recordings/`).
+        dir: PathBuf,
+        /// Every project that may use them: a file only these projects ignore is "unused".
+        #[arg(required = true)]
+        projects: Vec<PathBuf>,
+        #[arg(long)]
+        prune: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
@@ -477,7 +491,7 @@ struct RenderArgs {
     /// Title tag (default: the project's name).
     #[arg(long)]
     title: Option<String>,
-    /// Artist tag.
+    /// Artist tag (default: the project info's artist).
     #[arg(long)]
     artist: Option<String>,
     /// Album tag.
@@ -524,6 +538,9 @@ struct RunArgs {
 #[derive(Args)]
 struct MidiArgs {
     midi: PathBuf,
+    /// Only show what the file holds (tracks, notes, ranges, tempo, length); write nothing.
+    #[arg(long, conflicts_with_all = ["out", "into", "force"])]
+    info: bool,
     /// The project to write (default: next to the MIDI file, `<name>.nervess`).
     #[arg(short, long)]
     out: Option<PathBuf>,
@@ -746,6 +763,30 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                     }
                     print!("{s}");
                 }
+            }
+        }
+        Cmd::Recordings {
+            dir,
+            projects,
+            prune,
+            format,
+        } => {
+            let mut used = Vec::new();
+            for path in &projects {
+                let p = open(path)?;
+                let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                used.push((
+                    path.display().to_string(),
+                    recordings::used_sources(&p, &base),
+                ));
+            }
+            let rows = recordings::scan(&dir, &used)?;
+            if prune {
+                recordings::prune(&rows)?;
+            }
+            match format {
+                OutFormat::Json => print_json(&json!({ "files": rows, "pruned": prune })),
+                OutFormat::Md => out(&recordings::markdown(&rows, prune)),
             }
         }
         Cmd::Info { project, format } => {
@@ -1287,6 +1328,9 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             if no_audio {
                 opts.audio = studio_server::transport::AudioMode::Silent;
             }
+            // The server logs (where it listens, warnings) through tracing, as the studio
+            // binary does: to stderr and the rotating file in the data folder.
+            let _log = studio_server::logging::init(&opts.log_level, Some(&opts.log_dir()));
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?
@@ -1415,7 +1459,11 @@ fn render_project(a: &RenderArgs, path: &Path) -> Result<serde_json::Value> {
         fixed_gain_db: None,
         tags: (!a.no_tags).then(|| tags::Tags {
             title: a.title.clone(),
-            artist: a.artist.clone(),
+            // The project's own credits when the command line names none.
+            artist: a
+                .artist
+                .clone()
+                .or_else(|| Some(project.info.artist.clone()).filter(|s| !s.trim().is_empty())),
             album: a.album.clone(),
             comment: a.comment.clone(),
             bpm: Some(project.tempo_bpm),
@@ -1545,7 +1593,7 @@ fn cmd_midi(a: MidiArgs) -> Result<i32> {
         (None, Some(b)) => b.clone(),
         (None, None) => a.midi.with_extension(studio_files::project::EXTENSION),
     };
-    if base.as_ref() != Some(&out) && out.exists() && !a.force {
+    if !a.info && base.as_ref() != Some(&out) && out.exists() && !a.force {
         bail!("{} exists (--force to replace it)", out.display());
     }
     let opts = studio_files::midi::ImportOptions {
@@ -1563,6 +1611,46 @@ fn cmd_midi(a: MidiArgs) -> Result<i32> {
         }
     }
     let import = studio_files::midi::import_file(&project, &a.midi, &opts)?;
+    if a.info {
+        // The import applied to a scratch copy: what each part would become.
+        let mut scratch = project.clone();
+        for c in &import.commands {
+            studio_core::apply(&mut scratch, c).map_err(|e| anyhow::anyhow!("{e}"))?;
+        }
+        let parts: Vec<serde_json::Value> = scratch
+            .tracks
+            .iter()
+            .filter(|t| !project.tracks.iter().any(|x| x.id == t.id))
+            .map(|t| {
+                let notes: Vec<&studio_core::Note> = scratch
+                    .clips
+                    .iter()
+                    .filter(|c| c.track == t.id)
+                    .flat_map(|c| match &c.content {
+                        studio_core::ClipContent::Midi { notes } => notes.iter().collect(),
+                        _ => Vec::new(),
+                    })
+                    .collect();
+                let lo = notes.iter().map(|n| n.pitch).min();
+                let hi = notes.iter().map(|n| n.pitch).max();
+                json!({
+                    "name": t.name,
+                    "instrument": t.instrument.as_ref().map(|d| d.kind.clone()),
+                    "notes": notes.len(),
+                    "lowest": lo,
+                    "highest": hi,
+                })
+            })
+            .collect();
+        print_json(&json!({
+            "file": a.midi,
+            "tracks": parts,
+            "notes": import.notes,
+            "tempo_bpm": import.tempo_bpm,
+            "length_beats": import.length_beats,
+        }));
+        return Ok(0);
+    }
     let mut session = Session::new(project);
     let mut commands = Vec::new();
     if base.is_none() {

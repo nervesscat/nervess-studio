@@ -159,7 +159,7 @@ impl Audio {
             AudioMode::Auto => match Self::device() {
                 Ok(a) => return a,
                 Err(e) => {
-                    eprintln!("no audio output ({e}); playing on a silent clock");
+                    tracing::warn!("no audio output ({e}); playing on a silent clock");
                     e
                 }
             },
@@ -537,7 +537,7 @@ pub async fn run(st: AppState) {
                 };
                 st.broadcast(&transport_msg(s));
                 if stalled && last_reopen.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
-                    eprintln!("audio output stalled; reopening it");
+                    tracing::warn!("audio output stalled; reopening it");
                     last_reopen = Some(Instant::now());
                     let st = st.clone();
                     let _ = tokio::task::spawn_blocking(move || reopen(&st, None)).await;

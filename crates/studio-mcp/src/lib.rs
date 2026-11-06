@@ -93,6 +93,12 @@ pub trait Host {
     /// the UI opens a file.
     fn project_loaded(&mut self) {}
 
+    /// The live input's record settings (mode, quantize, punch, count-in, input monitoring,
+    /// latency compensation) after changing the fields of `patch` (an object; `{}` reads them).
+    fn record_settings(&mut self, _patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        Err("no live input here: this MCP server is not running inside the studio".into())
+    }
+
     /// The realtime engine's meters right now; reading them clears the master's clip flag.
     fn meters(&mut self) -> Result<LiveMeters, String> {
         Err("no live meters here: this MCP server is not running inside the studio".into())

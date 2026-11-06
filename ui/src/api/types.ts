@@ -848,6 +848,8 @@ export interface IoStatus {
   learn: MappingTarget | null;
   /** The MIDI output the studio sends its clock to (the studio as clock master). */
   clock_out?: string | null;
+  /** The MIDI input the studio follows as clock master, and what it hears from it. */
+  clock_in?: { port: string; running: boolean; bpm: number | null; beat: number } | null;
 }
 
 /** `POST /api/io/audio-input` body. */

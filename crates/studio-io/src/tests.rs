@@ -717,3 +717,52 @@ fn an_input_route_filters_remaps_and_transposes_what_plays() {
     r.midi.send("Keystation", &[0x90, 64, 100]);
     assert_eq!(*r.played.lock().unwrap(), vec![(k, 64, true)]);
 }
+
+#[test]
+fn the_transport_follows_an_external_clock_master() {
+    use crate::sync::ClockEvent;
+    let mut r = rig();
+    r.live.connect_midi("Knobs").unwrap();
+    r.live.set_clock_in(Some("Knobs".into()));
+    r.drain();
+    // A drum machine at 100 BPM: a tick every 25 ms.
+    fn tick(r: &Rig, t: &mut u64, n: u32) {
+        for _ in 0..n {
+            *t += 25_000;
+            r.midi.send_at("Knobs", *t, &[0xf8]);
+        }
+    }
+    let mut t = 0u64;
+    tick(&r, &mut t, 48);
+    r.midi.send_at("Knobs", t, &[0xfa]);
+    tick(&r, &mut t, 24);
+    r.midi.send_at("Knobs", t, &[0xfc]);
+    let syncs: Vec<_> = r
+        .drain()
+        .into_iter()
+        .filter_map(|e| match e {
+            LiveEvent::Sync { event, bpm } => Some((event, bpm)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(syncs.len(), 2, "{syncs:?}");
+    assert_eq!(syncs[0].0, ClockEvent::Started { beat: 0.0 });
+    assert_eq!(syncs[0].1, Some(100.0));
+    assert_eq!(syncs[1].0, ClockEvent::Stopped { beat: 1.0 });
+    let st = r.live.status();
+    let c = st.clock_in.unwrap();
+    assert_eq!(
+        (c.port.as_str(), c.running, c.bpm),
+        ("Knobs", false, Some(100.0))
+    );
+    // Clock plays nothing and stays out of the monitor; Start and Stop are shown.
+    assert!(r.played.lock().unwrap().is_empty());
+    assert_eq!(r.live.midi_monitor(0).messages.len(), 2);
+    // Not the master any more: clock is ignored.
+    r.live.set_clock_in(None);
+    r.midi.send_at("Knobs", t, &[0xfa]);
+    assert!(!r
+        .drain()
+        .iter()
+        .any(|e| matches!(e, LiveEvent::Sync { .. })));
+}

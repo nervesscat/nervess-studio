@@ -178,7 +178,62 @@ pub fn handle(st: &AppState, e: LiveEvent) -> bool {
             true
         }
         LiveEvent::Status => true,
+        LiveEvent::Sync { event, bpm } => {
+            follow_clock(st, event, bpm);
+            true
+        }
     }
+}
+
+/// The transport follows the clock master: it starts where the master starts (taking the
+/// master's tempo when it differs by more than half a BPM), stops when it stops, and moves
+/// where it locates.
+fn follow_clock(st: &AppState, event: studio_io::sync::ClockEvent, bpm: Option<f64>) {
+    use studio_io::sync::ClockEvent;
+    let me = Actor::human();
+    let note = |what: &str, detail: Value| {
+        st.studio
+            .lock()
+            .unwrap()
+            .session
+            .note_event(&me, Source::Ui, what, detail);
+    };
+    let t = match event {
+        ClockEvent::Started { beat } => {
+            if let Some(bpm) = bpm.filter(|b| (20.0..=999.0).contains(b)) {
+                let mut studio = st.studio.lock().unwrap();
+                if (studio.session.project().tempo_bpm - bpm).abs() > 0.5 {
+                    let ok = studio
+                        .session
+                        .execute(&me, Source::Ui, studio_core::Command::SetTempo { bpm })
+                        .is_ok();
+                    drop(studio);
+                    if ok {
+                        st.changed();
+                    }
+                }
+            }
+            let mut audio = st.audio.lock().unwrap();
+            audio.seek(beat);
+            let t = audio.play();
+            drop(audio);
+            note(
+                "play",
+                json!({ "position_beats": beat, "from": "midi_clock" }),
+            );
+            t
+        }
+        ClockEvent::Stopped { beat } => {
+            let t = st.audio.lock().unwrap().stop();
+            note(
+                "stop",
+                json!({ "position_beats": beat, "from": "midi_clock" }),
+            );
+            t
+        }
+        ClockEvent::Located { beat } => st.audio.lock().unwrap().seek(beat),
+    };
+    st.broadcast(&crate::transport::transport_msg(t));
 }
 
 /// Runs live input: every 10 ms executes what it asked for, drives recordings (`tick`), and

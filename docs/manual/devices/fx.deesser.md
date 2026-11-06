@@ -34,7 +34,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `listen` | Listen | off / on | off | on/off |
 
-## Presets (7)
+## Presets (10)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -47,3 +47,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Hi-Hat Tamer | drums, hats, harsh | freq 9000 Hz, threshold -30 dB, range 8 dB, release 30 ms |
 | Wideband Smooth | vocal, wideband, smooth | mode Wideband, freq 6000 Hz, threshold -28 dB, range 6 dB |
 | Bus Harshness | bus, master, harsh, subtle | freq 4500 Hz, threshold -22 dB, range 4 dB, release 120 ms |
+| Vocal Air Polish | vocal, bright, subtle | freq 10000 Hz, threshold -30 dB, range 6 dB, release 50 ms |
+| Acoustic Guitar Squeak | guitar, clean, subtle | freq 3500 Hz, threshold -28 dB, range 8 dB, release 70 ms |
+| Synth Fizz Tamer | synth, bright, dark | mode Wideband, freq 8000 Hz, threshold -32 dB, range 12 dB, release 40 ms |

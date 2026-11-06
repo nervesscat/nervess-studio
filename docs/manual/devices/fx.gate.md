@@ -42,7 +42,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `mix` | Mix | 0–100 % | 100 % | % (0..1) |
 
-## Presets (7)
+## Presets (10)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -55,3 +55,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Guitar Hum Killer | guitar, noise, cleanup | threshold -45 dB, attack 1 ms, hold 20 ms, release 150 ms, key_hpf 200 Hz |
 | 80s Gated Reverb | 80s, drums, reverb, snare, retro | threshold -24 dB, attack 0.05 ms, hold 220 ms, release 15 ms, hysteresis 0 dB |
 | Trance Chop | pad, rhythmic, chop, trance | threshold -18 dB, attack 0.5 ms, hold 0 ms, release 20 ms, hysteresis 1 dB |
+| Hat Spill Cut | drums, bright, clean | threshold -28 dB, attack 0.05 ms, hold 10 ms, release 40 ms, key_hpf 1500 Hz |
+| Bass DI Cleanup | bass, clean, subtle | threshold -48 dB, range -24 dB, attack 3 ms, hold 60 ms, release 200 ms, key_lpf 400 Hz |
+| Stutter Gate | fx, synth, aggressive | threshold -14 dB, range -60 dB, attack 0.2 ms, hold 0 ms, release 8 ms, hysteresis 0 dB |

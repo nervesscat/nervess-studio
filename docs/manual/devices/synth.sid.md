@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.sid` · category Chip
 
-C64 SID-style synth: 3 oscillators (tri/saw/pulse/noise, combined waves) with ring mod and sync, SID ADSR rates (0-15), 12 dB multimode filter, 6581/8580 models, PWM, vibrato and 50 Hz chord arpeggio. Osc 1 is modulated by osc 3.
+C64 SID-style synth: 3 oscillators (tri/saw/pulse/noise, combined waves) with ring mod and sync, SID ADSR rates (0-15), 12 dB multimode filter, 6581/8580 models, PWM, vibrato, chord or held-key arpeggio, poly/mono/legato and a register-stepped glide. Osc 1 is modulated by osc 3.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (41)
+## Parameters (50)
 
 ### Osc 1
 
@@ -84,15 +84,34 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `pwm_depth` | PWM Depth | 0–45 % | 0 % | % (0..1) |
 | `vib_depth` | Vibrato | 0 – 2 | 0 | semitones |
 | `vib_rate` | Vibrato Rate | 0.5 – 12 | 6 | Hz |
-| `arp` | Arpeggio | 0 Off · 1 Major · 2 Minor · 3 Octave · 4 Maj7 · 5 Min7 | Off | choice |
+
+### Arp
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `arp` | Arpeggio | 0 Off · 1 Major · 2 Minor · 3 Octave · 4 Maj7 · 5 Min7 · 6 Power · 7 Dom7 · 8 Sus4 · 9 Dim | Off | choice |
 | `arp_rate` | Arp Rate | 1 – 60 | 50 | Hz |
+| `arp_mode` | Arp Notes | 0 Chord Shape · 1 Held Notes | Chord Shape | choice |
+| `arp_dir` | Arp Direction | 0 Up · 1 Down · 2 Up-Down · 3 Random | Up | choice |
+| `arp_octaves` | Arp Octaves | 1 – 3 | 1 |  |
+| `arp_sync` | Arp Clock | 0 Hz · 1 Frames (60 Hz) | Hz | choice |
+| `arp_frames` | Arp Frames/Step | 1 – 8 | 2 |  |
+| `arp_retrig` | Arp Retrigger | off / on | on | on/off |
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `voices` | Voices | 1 – 8 | 3 |  |
+| `voice_mode` | Voice Mode | 0 Poly · 1 Mono · 2 Legato | Poly | choice |
 | `gain` | Gain | -48 – 12 | -6 | dB |
 
-## Presets (12)
+### Glide
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `glide` | Glide | 0 – 2 | 0 | s |
+| `glide_mode` | Glide Mode | 0 Always · 1 Legato only | Always | choice |
+
+## Presets (14)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -110,3 +129,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Combined Buzz | lead, c64, sid, gritty | osc1_wave Pulse + Tri, osc1_pw 40 %, osc2_wave Saw + Tri, osc2_level 60 %, osc2_fine -10 cents, cutoff 5000 Hz, sustain 12 |
 | Noise Snare | snare, drum, c64, sid | osc1_wave Noise, osc1_coarse 24 semitones, osc3_wave Triangle, osc3_level 60 %, filter_mode High-pass, cutoff 800 Hz, decay 6, sustain 0, release 6 |
 | Band Wah | lead, c64, sid, funky | osc1_wave Saw, filter_mode Band-pass, cutoff 300 Hz, resonance 80 %, env_amount 4.5, decay 8, sustain 4 |
+| Galway Glide Lead | lead, c64, sid, glide, mono | osc1_wave Pulse, osc1_pw 40 %, osc2_wave Saw, osc2_level 50 %, osc2_fine 7 cents, pwm_depth 20 %, pwm_rate 0.8 Hz, vib_depth 0.25 semitones, cutoff 5000 Hz, sustain 12, release 4, voice_mode Legato, glide 0.12 s, glide_mode Legato only |
+| Held Key Arp | arp, c64, sid, chiptune, bright | osc1_wave Pulse, osc1_pw 25 %, cutoff 7000 Hz, sustain 11, release 3, arp_mode Held Notes, arp_dir Up-Down, arp_octaves 2, arp_sync Frames (60 Hz), arp_frames 2 |

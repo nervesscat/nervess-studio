@@ -64,9 +64,42 @@ macro_rules! dx_op_params {
     };
 }
 
+/// DX7 algorithms in the notation device faces draw: `a>b` means a modulates b, `+` and `,` put
+/// operators side by side, a group feeds or is fed by every member, and what leaves the whole
+/// expression is a carrier. Pairs that differ only in where the feedback loop sits read alike.
 const ALGO_NAMES: &[&str] = &[
-    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
-    "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32",
+    "1: 6>5>4>3 + 2>1",
+    "2: 6>5>4>3 + 2>1",
+    "3: 6>5>4 + 3>2>1",
+    "4: 6>5>4 + 3>2>1",
+    "5: 6>5 + 4>3 + 2>1",
+    "6: 6>5 + 4>3 + 2>1",
+    "7: (6>5 + 4)>3 + 2>1",
+    "8: (6>5 + 4)>3 + 2>1",
+    "9: (6>5 + 4)>3 + 2>1",
+    "10: (6 + 5)>4 + 3>2>1",
+    "11: (6 + 5)>4 + 3>2>1",
+    "12: (6 + 5 + 4)>3 + 2>1",
+    "13: (6 + 5 + 4)>3 + 2>1",
+    "14: (6 + 5)>4>3 + 2>1",
+    "15: (6 + 5)>4>3 + 2>1",
+    "16: (6>5 + 4>3 + 2)>1",
+    "17: (6>5 + 4>3 + 2)>1",
+    "18: (6>5>4 + 3 + 2)>1",
+    "19: 6>(5, 4) + 3>2>1",
+    "20: (6 + 5)>4 + 3>(2, 1)",
+    "21: 6>(5, 4) + 3>(2, 1)",
+    "22: 6>(5, 4, 3) + 2>1",
+    "23: 6>(5, 4) + 3>2 + 1",
+    "24: 6>(5, 4, 3) + 2 + 1",
+    "25: 6>(5, 4) + 3 + 2 + 1",
+    "26: (6 + 5)>4 + 3>2 + 1",
+    "27: (6 + 5)>4 + 3>2 + 1",
+    "28: 6 + 5>4>3 + 2>1",
+    "29: 6>5 + 4>3 + 2 + 1",
+    "30: 6 + 5>4>3 + 2 + 1",
+    "31: 6>5 + 4 + 3 + 2 + 1",
+    "32: 6 + 5 + 4 + 3 + 2 + 1",
 ];
 const LFO_WAVES: &[&str] = &["Triangle", "Saw Down", "Saw Up", "Square", "Sine", "S/Hold"];
 /// Keyboard level scaling curves, in the DX7's order (its SysEx values 0..3).
@@ -1867,6 +1900,70 @@ mod tests {
         s.lfo_phase = 0.2;
         s.note_on(64, 1.0);
         assert_eq!(s.lfo_phase, 0.2, "free-running LFO");
+    }
+
+    /// Edges and carriers of an algorithm label (see `ALGO_NAMES`), as the faces parse it.
+    fn parse_label(label: &str) -> ([u8; 6], u8) {
+        let src: Vec<char> = label
+            .split_once(':')
+            .unwrap()
+            .1
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let mut mods = [0u8; 6];
+        // (ops reached as inputs, ops whose output leaves)
+        fn list(s: &[char], i: &mut usize, mods: &mut [u8; 6]) -> (u8, u8) {
+            let (mut ins, mut outs) = chain(s, i, mods);
+            while *i < s.len() && (s[*i] == '+' || s[*i] == ',') {
+                *i += 1;
+                let (a, b) = chain(s, i, mods);
+                ins |= a;
+                outs |= b;
+            }
+            (ins, outs)
+        }
+        fn chain(s: &[char], i: &mut usize, mods: &mut [u8; 6]) -> (u8, u8) {
+            let (ins, mut outs) = term(s, i, mods);
+            while *i < s.len() && s[*i] == '>' {
+                *i += 1;
+                let (to_ins, to_outs) = term(s, i, mods);
+                for t in 0..6 {
+                    if to_ins & (1 << t) != 0 {
+                        mods[t] |= outs;
+                    }
+                }
+                outs = to_outs;
+            }
+            (ins, outs)
+        }
+        fn term(s: &[char], i: &mut usize, mods: &mut [u8; 6]) -> (u8, u8) {
+            if s[*i] == '(' {
+                *i += 1;
+                let r = list(s, i, mods);
+                assert_eq!(s[*i], ')');
+                *i += 1;
+                return r;
+            }
+            let d = s[*i].to_digit(10).unwrap() as u8;
+            *i += 1;
+            (1 << (d - 1), 1 << (d - 1))
+        }
+        let mut i = 0;
+        let (_, carriers) = list(&src, &mut i, &mut mods);
+        assert_eq!(i, src.len(), "{label}");
+        (mods, carriers)
+    }
+
+    #[test]
+    fn algorithm_labels_describe_the_routing() {
+        assert_eq!(ALGO_NAMES.len(), 32);
+        for (k, (label, a)) in ALGO_NAMES.iter().zip(ALGOS.iter()).enumerate() {
+            assert!(label.starts_with(&format!("{}: ", k + 1)), "{label}");
+            let (mods, carriers) = parse_label(label);
+            assert_eq!(mods, a.mods, "{label}");
+            assert_eq!(carriers, a.carriers, "{label}");
+        }
     }
 
     #[test]

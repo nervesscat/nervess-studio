@@ -10,6 +10,7 @@ pub mod meters;
 pub mod output;
 pub mod realtime;
 pub mod renderer;
+pub mod samples;
 pub mod wav;
 
 pub use meters::{MeterFrame, MeterLevels, Meters};
@@ -59,12 +60,29 @@ pub fn render(
     from_beats: f64,
     seconds: Option<f64>,
 ) -> Stereo {
+    render_with(
+        &mut Syncer::new(sample_rate as f32),
+        project,
+        from_beats,
+        seconds,
+    )
+}
+
+/// [`render`] with a given syncer: its sample rate, and its sample cache (base dir, loaded
+/// samples) for audio clips.
+pub fn render_with(
+    syncer: &mut Syncer,
+    project: &Project,
+    from_beats: f64,
+    seconds: Option<f64>,
+) -> Stereo {
+    let sample_rate = syncer.sample_rate() as u32;
     let seconds = seconds.unwrap_or_else(|| {
         (project.beats_to_seconds(project.length_beats() - from_beats)).max(0.0) + 2.0
     });
     let total = (seconds * sample_rate as f64).round() as usize;
-    let mut r = Renderer::new(sample_rate as f32);
-    drop(r.apply(Syncer::new(sample_rate as f32).prepare(project)));
+    let mut r = Renderer::new(syncer.sample_rate());
+    drop(r.apply(syncer.prepare(project)));
     let mut out = Stereo {
         sample_rate,
         left: vec![0.0; total],
@@ -147,5 +165,56 @@ mod tests {
         // 120 bpm: the note ends at 0.5 s, release 0.3 s. The last second is silent.
         let tail = &audio.left[2 * 48_000..];
         assert!(tail.iter().all(|x| x.abs() < 1e-3));
+    }
+
+    #[test]
+    fn an_audio_clip_renders_its_sample_at_its_place() {
+        let dir = std::env::temp_dir().join(format!("studio-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone = Stereo {
+            sample_rate: 44_100,
+            left: vec![0.5; 44_100],
+            right: vec![0.5; 44_100],
+        };
+        wav::write(&dir.join("hit.wav"), &tone).unwrap();
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let t = s
+            .execute(
+                &me,
+                Source::Api,
+                Command::AddTrack {
+                    name: "Audio".into(),
+                    kind: TrackKind::Audio,
+                    color: None,
+                    index: None,
+                },
+            )
+            .unwrap()
+            .created[0];
+        s.execute(
+            &me,
+            Source::Api,
+            Command::AddAudioClip {
+                track: t,
+                start: 2.0,
+                length: 1.0,
+                source: "hit.wav".into(),
+                name: None,
+            },
+        )
+        .unwrap();
+        let mut sy = Syncer::new(48_000.0);
+        sy.samples().set_base_dir(Some(dir.clone()));
+        let audio = render_with(&mut sy, s.project(), 0.0, Some(2.0));
+        // 120 bpm: beats 2..3 are 1.0..1.5 s. Constant-power pan at centre is unity gain.
+        assert!(audio.left[..48_000].iter().all(|x| *x == 0.0));
+        assert!(
+            (audio.left[60_000] - 0.5).abs() < 1e-3,
+            "{}",
+            audio.left[60_000]
+        );
+        assert!(audio.left[72_100..].iter().all(|x| *x == 0.0));
+        std::fs::remove_dir_all(dir).ok();
     }
 }

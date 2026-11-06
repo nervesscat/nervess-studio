@@ -173,6 +173,16 @@ pub enum Command {
         clip: Id,
         notes: Vec<NoteSpec>,
     },
+
+    // Audio clips
+    /// Changes how an audio clip plays its sample; fields left out stay as they are.
+    SetAudioClip {
+        clip: Id,
+        offset_seconds: Option<f64>,
+        gain_db: Option<f32>,
+        fade_in_beats: Option<Beats>,
+        fade_out_beats: Option<Beats>,
+    },
 }
 
 /// A note without an id, as given in commands; ids are allocated when it is added.
@@ -430,6 +440,8 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     source: source.clone(),
                     offset_seconds: 0.0,
                     gain_db: 0.0,
+                    fade_in_beats: 0.0,
+                    fade_out_beats: 0.0,
                 },
             });
             out.created.push(id);
@@ -532,6 +544,49 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 .collect();
             out.created.extend(new.iter().map(|n| n.id));
             *midi_notes(p, *clip)? = new;
+        }
+
+        SetAudioClip {
+            clip,
+            offset_seconds,
+            gain_db,
+            fade_in_beats,
+            fade_out_beats,
+        } => {
+            let non_negative = |v: &Option<f64>, what: &str| match v {
+                Some(v) if !(v.is_finite() && *v >= 0.0) => {
+                    Err(CommandError::Invalid(format!("{what} must be >= 0")))
+                }
+                _ => Ok(()),
+            };
+            non_negative(offset_seconds, "offset_seconds")?;
+            non_negative(fade_in_beats, "fade_in_beats")?;
+            non_negative(fade_out_beats, "fade_out_beats")?;
+            if let Some(g) = gain_db {
+                check_finite(*g)?;
+            }
+            let ClipContent::Audio {
+                offset_seconds: o,
+                gain_db: g,
+                fade_in_beats: fi,
+                fade_out_beats: fo,
+                ..
+            } = &mut clip_mut(p, *clip)?.content
+            else {
+                return Err(CommandError::Invalid("not an audio clip".into()));
+            };
+            if let Some(v) = offset_seconds {
+                *o = *v;
+            }
+            if let Some(v) = gain_db {
+                *g = v.clamp(-144.0, 24.0);
+            }
+            if let Some(v) = fade_in_beats {
+                *fi = *v;
+            }
+            if let Some(v) = fade_out_beats {
+                *fo = *v;
+            }
         }
     }
     Ok(out)

@@ -73,7 +73,14 @@ export interface Clip {
 
 export type ClipContent =
   | { type: "midi"; notes: Note[] }
-  | { type: "audio"; source: string; offset_seconds: number; gain_db: number };
+  | {
+      type: "audio";
+      source: string;
+      offset_seconds: number;
+      gain_db: number;
+      fade_in_beats: number;
+      fade_out_beats: number;
+    };
 
 export interface Note {
   id: Id;

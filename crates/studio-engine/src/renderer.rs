@@ -9,6 +9,7 @@
 //!   [`Garbage`], to be dropped on the control side.
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
+use crate::samples::{AudioClipPlan, SampleCache};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use studio_core::{ClipContent, Device, Id, Project, TrackKind};
@@ -53,6 +54,8 @@ struct TrackState {
     sounding: Vec<(u8, f64)>,
     /// Level of the last block, after fader and pan.
     level: Level,
+    /// The track's audio clips with their samples.
+    audio: Vec<AudioClipPlan>,
 }
 
 /// Level of one block of stereo audio, linear (1.0 = 0 dBFS).
@@ -85,6 +88,7 @@ impl TrackState {
             id,
             sounding: Vec::with_capacity(MAX_SOUNDING),
             level: Level::default(),
+            audio: Vec::new(),
         }
     }
 }
@@ -128,6 +132,7 @@ pub struct Syncer {
     instruments: HashMap<Id, Mirror>,
     effects: HashMap<Id, Mirror>,
     tempo: f64,
+    samples: SampleCache,
 }
 
 impl Syncer {
@@ -137,7 +142,17 @@ impl Syncer {
             instruments: HashMap::new(),
             effects: HashMap::new(),
             tempo: 0.0,
+            samples: SampleCache::new(),
         }
+    }
+
+    pub fn sample_rate(&self) -> f32 {
+        self.sample_rate
+    }
+
+    /// The samples audio clips play; set its base dir to the project's folder.
+    pub fn samples(&mut self) -> &mut SampleCache {
+        &mut self.samples
     }
 
     /// Builds the update that brings a renderer (one that applied every earlier update from this
@@ -169,6 +184,14 @@ impl Syncer {
                 .map(|t| TrackState::new(t.id))
                 .collect(),
         };
+        for (t, state) in project.tracks.iter().zip(&mut p.tracks) {
+            state.audio = project
+                .clips
+                .iter()
+                .filter(|c| c.track == t.id)
+                .filter_map(|c| AudioClipPlan::new(c, &mut self.samples))
+                .collect();
+        }
         let sr = self.sample_rate;
 
         let mut mirror = HashMap::with_capacity(inst_devices.len());
@@ -478,7 +501,17 @@ impl Renderer {
                     inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
                 }
             }
-            // Audio clips: rendered by the sample player (not yet implemented).
+            if let Some(start) = start {
+                for clip in &state.audio {
+                    clip.render(
+                        start,
+                        beats_per_frame,
+                        self.sample_rate as f64,
+                        &mut tl[..frames],
+                        &mut tr[..frames],
+                    );
+                }
+            }
 
             for d in &track.bus.effects {
                 if d.bypass {

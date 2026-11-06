@@ -1,0 +1,130 @@
+//! The project and its edits: get, commands, undo/redo, devices, the action log, offline render,
+//! and taste events from the UI.
+
+use super::error;
+use crate::state::AppState;
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use studio_core::{Actor, Command, Source};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/project", get(get_project))
+        .route("/api/commands", post(post_commands))
+        .route("/api/undo", post(post_undo))
+        .route("/api/redo", post(post_redo))
+        .route("/api/devices", get(get_devices))
+        .route("/api/actions", get(get_actions))
+        .route("/api/render", post(post_render))
+        .route("/api/event", post(post_event))
+}
+
+async fn get_project(State(st): State<AppState>) -> Json<Value> {
+    Json(st.studio.lock().unwrap().project_json())
+}
+
+#[derive(Deserialize)]
+struct CommandsBody {
+    commands: Vec<Command>,
+}
+
+async fn post_commands(State(st): State<AppState>, Json(body): Json<CommandsBody>) -> Response {
+    let res = {
+        let mut s = st.studio.lock().unwrap();
+        s.session
+            .execute_batch(&Actor::human(), Source::Ui, body.commands)
+    };
+    match res {
+        Ok(outcomes) => {
+            st.changed();
+            Json(json!({ "outcomes": outcomes })).into_response()
+        }
+        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, e),
+    }
+}
+
+async fn post_undo(State(st): State<AppState>) -> Json<Value> {
+    let done = st
+        .studio
+        .lock()
+        .unwrap()
+        .session
+        .undo(&Actor::human(), Source::Ui);
+    st.changed();
+    Json(json!({ "undone": done }))
+}
+
+async fn post_redo(State(st): State<AppState>) -> Json<Value> {
+    let done = st
+        .studio
+        .lock()
+        .unwrap()
+        .session
+        .redo(&Actor::human(), Source::Ui);
+    st.changed();
+    Json(json!({ "redone": done }))
+}
+
+async fn get_devices() -> Json<Value> {
+    Json(serde_json::to_value(studio_engine::device_infos()).unwrap_or(Value::Null))
+}
+
+#[derive(Deserialize)]
+struct ActionsQuery {
+    limit: Option<usize>,
+}
+
+async fn get_actions(State(st): State<AppState>, Query(q): Query<ActionsQuery>) -> Json<Value> {
+    let path = st.studio.lock().unwrap().data_dir.join("actions.jsonl");
+    let entries = studio_log::read_all(&path).unwrap_or_default();
+    let start = entries.len().saturating_sub(q.limit.unwrap_or(200));
+    Json(serde_json::to_value(&entries[start..]).unwrap_or(Value::Null))
+}
+
+#[derive(Deserialize)]
+struct RenderBody {
+    from_beats: Option<f64>,
+    seconds: Option<f64>,
+}
+
+async fn post_render(State(st): State<AppState>, Json(body): Json<RenderBody>) -> Json<Value> {
+    let project = st.studio.lock().unwrap().session.project().clone();
+    let analysis = tokio::task::spawn_blocking(move || {
+        let audio = studio_engine::render(
+            &project,
+            48_000,
+            body.from_beats.unwrap_or(0.0),
+            body.seconds,
+        );
+        studio_engine::analysis::analyze(&audio)
+    })
+    .await
+    .ok();
+    Json(serde_json::to_value(analysis).unwrap_or(Value::Null))
+}
+
+#[derive(Deserialize)]
+struct EventBody {
+    what: String,
+    #[serde(default)]
+    detail: Value,
+}
+
+/// A taste event from the UI (audition, solo, preset browsing...): logged, not an edit.
+async fn post_event(State(st): State<AppState>, Json(body): Json<EventBody>) -> Response {
+    let what = body.what.trim();
+    if what.is_empty() || what.len() > 64 {
+        return error(StatusCode::BAD_REQUEST, "what: 1 to 64 characters");
+    }
+    st.studio
+        .lock()
+        .unwrap()
+        .session
+        .note_event(&Actor::human(), Source::Ui, what, body.detail);
+    Json(json!({ "ok": true })).into_response()
+}

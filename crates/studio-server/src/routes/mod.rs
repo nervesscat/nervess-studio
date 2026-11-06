@@ -1,0 +1,35 @@
+//! HTTP routes, one module per area. Each module exposes `router()`; add one line in [`app`].
+
+pub mod bounce;
+pub mod files;
+pub mod mcp;
+pub mod midi;
+pub mod project;
+pub mod transport;
+pub mod ui;
+pub mod ws;
+
+use crate::state::AppState;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use axum::Router;
+use serde_json::json;
+
+pub fn app(state: AppState) -> Router {
+    Router::new()
+        .merge(project::router())
+        .merge(transport::router())
+        .merge(files::router())
+        .merge(midi::router())
+        .merge(bounce::router())
+        .merge(ws::router())
+        .merge(mcp::router())
+        .fallback(ui::serve)
+        .with_state(state)
+}
+
+/// `{error}` with a status: the shape every route answers failures with.
+pub fn error(status: StatusCode, message: impl std::fmt::Display) -> Response {
+    (status, Json(json!({ "error": message.to_string() }))).into_response()
+}

@@ -20,6 +20,7 @@ studio-fx = { path = "crates/studio-fx" }
 studio-engine = { path = "crates/studio-engine" }
 studio-log = { path = "crates/studio-log" }
 studio-mcp = { path = "crates/studio-mcp" }
+studio-files = { path = "crates/studio-files" }
 
 # Light debug builds: this project is built on a slow laptop.
 [profile.dev]

@@ -188,7 +188,11 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         "nervess-studio on http://{addr} (MCP at /mcp, data in {}, audio {}, UI {})",
         opts.data.display(),
         output.as_deref().unwrap_or("silent"),
-        ui_dir.map_or("not built".into(), |d| d.display().to_string()),
+        match ui_dir {
+            Some(d) => d.display().to_string(),
+            None if routes::ui::embedded() => "embedded".into(),
+            None => "not built".into(),
+        },
     );
     Ok(Running {
         addr,

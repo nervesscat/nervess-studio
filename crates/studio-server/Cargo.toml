@@ -20,12 +20,16 @@ anyhow.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "io-std", "io-util", "time", "fs", "signal"] }
 axum = { version = "0.8", features = ["ws"] }
 futures-util = "0.3"
+include_dir = { version = "0.7", optional = true }
 
 [features]
 default = ["audio"]
 # Play on the default audio device (cpal; ALSA headers on Linux). Without it, or without a
 # device, the engine runs on a silent clock.
 audio = ["studio-engine/realtime"]
+# Carry the built UI (ui/dist, so `pnpm build` first) inside the binary: one file that serves
+# the whole studio. A UI found on disk (--ui, NERVESS_UI_DIR, ui/dist) still wins.
+embed-ui = ["dep:include_dir"]
 
 [[bin]]
 name = "nervess-studio"

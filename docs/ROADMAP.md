@@ -7,7 +7,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [ ] Realtime output (cpal), transport play/stop/seek/loop, position reporting (engine side landed in `studio-engine::realtime`; the server's transport still runs on a wall clock, with no audio)
 - [ ] Audio clips: sample playback with offset, gain, fades; resampling (clips can be imported and placed; they do not sound yet)
 - [ ] Automation lanes (model + commands + engine), per-parameter
-- [ ] Send/return buses, sidechain input (sidechain source on effects landed)
+- [x] Send/return buses, sidechain input
 - [ ] Metering (peak/RMS per track and master) streamed to the UI (the `meters` message and UI meters exist; levels stay silent until realtime output is wired in)
 - [ ] Latency compensation, tempo changes (plugin delay compensation landed)
 

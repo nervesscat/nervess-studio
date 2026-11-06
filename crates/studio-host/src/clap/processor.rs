@@ -6,6 +6,7 @@
 //! sized for [`MAX_FRAMES`]; longer blocks are processed in pieces.
 
 use super::plugin::{Plugin, Port};
+use crate::live::{self, main_thread, Control, Registration, Shared};
 use crate::state::{decode, encode, STATE_KEY};
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{
@@ -20,6 +21,8 @@ use clap_sys::process::{clap_process, CLAP_PROCESS_ERROR};
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use studio_device::{DeviceInfo, Effect, Instrument};
 
 /// Most frames handed to the plugin in one process call.
@@ -101,12 +104,24 @@ unsafe extern "C" fn events_get(
         .map_or(ptr::null(), |e| &e.header as *const _)
 }
 
-/// Events the plugin sends back (parameter changes from its own UI, note ends) are accepted and
-/// dropped for now.
+/// Events the plugin sends back: parameter values it changed itself (from its editor) are
+/// recorded for the control side; the rest (note ends, gestures) are dropped.
 unsafe extern "C" fn events_push(
-    _: *const clap_output_events,
-    _: *const clap_event_header,
+    list: *const clap_output_events,
+    e: *const clap_event_header,
 ) -> bool {
+    let (Some(list), Some(h)) = (list.as_ref(), e.as_ref()) else {
+        return false;
+    };
+    if h.space_id == CLAP_CORE_EVENT_SPACE_ID
+        && h.type_ == CLAP_EVENT_PARAM_VALUE
+        && h.size as usize >= size_of::<clap_event_param_value>()
+    {
+        let p = &*(e as *const clap_event_param_value);
+        if let Some(shared) = (list.ctx as *const Shared).as_ref() {
+            shared.edits.record(p.param_id, p.value, false);
+        }
+    }
     true
 }
 
@@ -172,8 +187,47 @@ impl Ports {
     }
 }
 
+/// The control side of a CLAP instance (see [`live`]).
+struct ClapControl {
+    plugin: Arc<Plugin>,
+    sample_rate: f64,
+}
+
+impl Control for ClapControl {
+    fn idle(&mut self, shared: &Shared) {
+        let host = self.plugin.host();
+        if host.callback.swap(false, Ordering::AcqRel) {
+            self.plugin.on_main_thread();
+        }
+        if host.restart.swap(false, Ordering::AcqRel) {
+            shared.restart.store(true, Ordering::Release);
+        }
+        shared.restart_if_parked(|| {
+            self.plugin.deactivate();
+            self.plugin
+                .activate(self.sample_rate, MAX_FRAMES as u32)
+                .ok()?;
+            Some(self.plugin.latency() as usize)
+        });
+    }
+
+    fn studio_value(&self, _id: u32, raw: f64) -> f32 {
+        raw as f32
+    }
+
+    fn save(&mut self) -> Vec<(String, String)> {
+        self.plugin
+            .save_state()
+            .map(|b| vec![(STATE_KEY.to_string(), encode(&b))])
+            .unwrap_or_default()
+    }
+}
+
 pub(crate) struct Processor {
-    plugin: Plugin,
+    /// First, so the control side lets go before the plugin is destroyed.
+    _registration: Registration,
+    shared: Arc<Shared>,
+    plugin: Arc<Plugin>,
     info: &'static DeviceInfo,
     events: Box<Events>,
     inputs: Ports,
@@ -184,7 +238,6 @@ pub(crate) struct Processor {
     held: [bool; 128],
     midi: bool,
     steady_time: i64,
-    latency: usize,
     /// The state last loaded from or handed to the project, to report only changes.
     state: Option<Vec<u8>>,
 }
@@ -193,12 +246,24 @@ pub(crate) struct Processor {
 unsafe impl Send for Processor {}
 
 impl Processor {
-    /// Activates `plugin` at `sample_rate` and prepares its buffers. Main thread.
+    /// Activates `plugin` at `sample_rate`, prepares its buffers and registers it with the
+    /// control side under `tag`. Main thread.
     pub fn new(
-        mut plugin: Plugin,
+        plugin: Plugin,
         info: &'static DeviceInfo,
         sample_rate: f32,
         effect: bool,
+        tag: u64,
+    ) -> Result<Processor, String> {
+        main_thread(|| Self::new_main(plugin, info, sample_rate, effect, tag))
+    }
+
+    fn new_main(
+        plugin: Plugin,
+        info: &'static DeviceInfo,
+        sample_rate: f32,
+        effect: bool,
+        tag: u64,
     ) -> Result<Processor, String> {
         let ins = plugin.audio_ports(true, effect);
         let outs = plugin.audio_ports(false, effect);
@@ -216,7 +281,23 @@ impl Processor {
         cookies.sort_by_key(|c| c.0);
         plugin.activate(sample_rate as f64, MAX_FRAMES as u32)?;
         let latency = plugin.latency() as usize;
+        let plugin = Arc::new(plugin);
+        let shared = Shared::new(
+            tag,
+            info.kind,
+            latency,
+            cookies.iter().map(|c| c.0).collect(),
+        );
+        let registration = live::register(
+            shared.clone(),
+            Box::new(ClapControl {
+                plugin: plugin.clone(),
+                sample_rate: sample_rate as f64,
+            }),
+        );
         Ok(Processor {
+            _registration: registration,
+            shared,
             plugin,
             info,
             events: Box::new(Events {
@@ -244,7 +325,6 @@ impl Processor {
             held: [false; 128],
             midi,
             steady_time: 0,
-            latency,
             state: None,
         })
     }
@@ -256,13 +336,15 @@ impl Processor {
         match decode(value) {
             // Our own state coming back from the project (after `take_data`): nothing to load.
             Some(bytes) if self.state.as_ref() == Some(&bytes) => {}
-            Some(bytes) if self.plugin.load_state(&bytes) => self.state = Some(bytes),
+            Some(bytes) if main_thread(|| self.plugin.load_state(&bytes)) => {
+                self.state = Some(bytes)
+            }
             _ => eprintln!("{}: could not restore the plugin state", self.info.name),
         }
     }
 
     fn take_data(&mut self) -> Vec<(String, String)> {
-        match self.plugin.save_state() {
+        match main_thread(|| self.plugin.save_state()) {
             Some(now) if self.state.as_ref() != Some(&now) => {
                 let text = encode(&now);
                 self.state = Some(now);
@@ -331,7 +413,12 @@ impl Processor {
 
     /// Runs the plugin over `left`/`right`: their samples are its main input; its main output is
     /// added to them (`add`) or replaces them.
+    /// Returns false (leaving the buffers alone) while the plugin is parked for a restart.
     fn run(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+        let plugin = &self.plugin;
+        if !self.shared.may_process(|| plugin.stop_processing()) {
+            return;
+        }
         if !self.plugin.is_processing() && !self.plugin.start_processing() {
             return;
         }
@@ -366,7 +453,7 @@ impl Processor {
             get: Some(events_get),
         };
         let out_events = clap_output_events {
-            ctx: ptr::null_mut(),
+            ctx: Arc::as_ptr(&self.shared).cast_mut().cast(),
             try_push: Some(events_push),
         };
         let process = clap_process {
@@ -457,7 +544,7 @@ impl Effect for ClapEffect {
         }
     }
     fn latency(&self) -> usize {
-        self.0.latency
+        self.0.shared.latency.load(Ordering::Relaxed)
     }
     fn set_tempo(&mut self, bpm: f32) {
         if bpm > 0.0 {

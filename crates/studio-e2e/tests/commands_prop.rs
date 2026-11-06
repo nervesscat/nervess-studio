@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 47;
+const VARIANTS: usize = 48;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -74,11 +74,12 @@ fn variant_index(c: &Command) -> usize {
         RemoveTempoChange { .. } => 44,
         SetTrackGroup { .. } => 45,
         GroupTracks { .. } => 46,
+        DuplicateTrack { .. } => 47,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -616,6 +617,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 vec![track, resolve(&s.picks[1], &ids.tracks)]
             },
             name,
+        },
+        47 => DuplicateTrack {
+            track,
+            name: opt(s.some[0], s.text.clone()),
         },
         _ => unreachable!(),
     }

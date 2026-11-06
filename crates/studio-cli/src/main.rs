@@ -134,6 +134,12 @@ enum Cmd {
         /// Check that no sample clips.
         #[arg(long)]
         no_clip: bool,
+        /// For a project: measure each marker section too (loudness against the song's).
+        #[arg(long)]
+        sections: bool,
+        /// Add the short-term loudness once a second.
+        #[arg(long)]
+        envelope: bool,
     },
     /// Convert an audio file between WAV and FLAC, bit depths and sample rates.
     Convert {
@@ -556,6 +562,8 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             tolerance,
             max_true_peak,
             no_clip,
+            sections,
+            envelope,
         } => {
             let spec = qc::Spec {
                 lufs,
@@ -565,18 +573,42 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             };
             let files = expand_audio(&files)?;
             let mut rows = Vec::new();
+            let mut extras = Vec::new();
             for file in &files {
+                let mut section_list = Vec::new();
                 let audio = if is_project(file) {
                     let p = open(file)?;
                     if p.length_beats() <= 0.0 {
                         bail!("{}: the project has no clips", file.display());
                     }
+                    if sections {
+                        section_list = render::sections(&p)
+                            .into_iter()
+                            .map(|(n, a, b)| {
+                                let (sa, sb) = (p.beats_to_seconds(a), p.beats_to_seconds(b));
+                                (n, a, b, sa, sb)
+                            })
+                            .collect();
+                        if section_list.is_empty() {
+                            bail!("{}: no sections (add markers)", file.display());
+                        }
+                    }
                     let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
                     render::render_audio(&p, base_dir(file).as_deref(), rate, 0.0, seconds)
                 } else {
+                    if sections {
+                        bail!(
+                            "--sections needs a project file: {} is audio",
+                            file.display()
+                        );
+                    }
                     analyse::read_audio(file)?
                 };
                 let r = analyse::analyse(&file.display().to_string(), &audio)?;
+                let secs = (!section_list.is_empty())
+                    .then(|| analyse::sections(&audio, r.loudness_lufs, &section_list));
+                let env = envelope.then(|| analyse::short_term_envelope(&audio));
+                extras.push((secs, env));
                 let checks = qc::check(&r, &spec);
                 rows.push((r, checks));
             }
@@ -584,8 +616,14 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => {
                     let mut out: Vec<serde_json::Value> = Vec::new();
-                    for (r, checks) in &rows {
+                    for ((r, checks), (secs, env)) in rows.iter().zip(&extras) {
                         let mut v = serde_json::to_value(r)?;
+                        if let Some(secs) = secs {
+                            v["sections"] = serde_json::to_value(secs)?;
+                        }
+                        if let Some(env) = env {
+                            v["short_term_envelope_lufs"] = serde_json::to_value(env)?;
+                        }
                         if !spec.is_empty() {
                             v["checks"] = serde_json::to_value(checks)?;
                             v["pass"] = json!(checks.iter().all(|c| c.pass));
@@ -599,7 +637,17 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                     }
                 }
                 OutFormat::Md if rows.len() == 1 && spec.is_empty() => {
-                    print!("{}", analyse::markdown(&rows[0].0))
+                    print!("{}", analyse::markdown(&rows[0].0));
+                    if let Some(secs) = &extras[0].0 {
+                        print!("{}", analyse::sections_markdown(secs));
+                    }
+                    if let Some(env) = &extras[0].1 {
+                        let line: Vec<String> = env
+                            .iter()
+                            .map(|v| v.map_or("-".into(), |v| v.to_string()))
+                            .collect();
+                        println!("\nShort-term loudness per second: {}", line.join(" "));
+                    }
                 }
                 OutFormat::Md => print!("{}", qc::table(&rows)),
             }

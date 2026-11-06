@@ -15,6 +15,8 @@ mod audio;
 mod close;
 mod drop;
 #[cfg(target_os = "linux")]
+mod gpu;
+#[cfg(target_os = "linux")]
 mod inhibit;
 mod menu;
 #[cfg(target_os = "linux")]
@@ -44,6 +46,8 @@ fn main() {
         print!("{text}");
         return;
     }
+    #[cfg(target_os = "linux")]
+    gpu::apply();
     tauri::Builder::default()
         // First, so a second launch hands over its arguments before it builds anything.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {

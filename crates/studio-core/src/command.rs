@@ -70,6 +70,13 @@ pub enum Command {
     RemoveTrack {
         track: Id,
     },
+    /// Copies a track right below itself: its instrument and effects (settings and all), its
+    /// clips and notes, its mixer settings and sends, under "<name> 2" (or the name given).
+    /// Creates the new track's id first, then its devices' and clips' ids.
+    DuplicateTrack {
+        track: Id,
+        name: Option<String>,
+    },
     RenameTrack {
         track: Id,
         name: String,
@@ -427,6 +434,42 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     t.group = removed.group;
                 }
             }
+        }
+        DuplicateTrack { track, name } => {
+            let i = track_index(p, *track)?;
+            let mut copy = p.tracks[i].clone();
+            copy.id = p.alloc_id();
+            out.created.push(copy.id);
+            copy.name = name.clone().unwrap_or_else(|| copy_name(p, &copy.name));
+            // A return's sends are none, and a track never sends to itself, so sends copy as is.
+            copy.solo = false;
+            copy.armed = false;
+            if let Some(d) = &mut copy.instrument {
+                d.id = p.alloc_id();
+                out.created.push(d.id);
+            }
+            for d in &mut copy.bus.effects {
+                d.id = p.alloc_id();
+                out.created.push(d.id);
+            }
+            let clips: Vec<Clip> = p
+                .clips
+                .iter()
+                .filter(|c| c.track == *track)
+                .cloned()
+                .collect();
+            for mut c in clips {
+                c.id = p.alloc_id();
+                c.track = copy.id;
+                if let ClipContent::Midi { notes } = &mut c.content {
+                    for n in notes.iter_mut() {
+                        n.id = p.alloc_id();
+                    }
+                }
+                out.created.push(c.id);
+                p.clips.push(c);
+            }
+            p.tracks.insert(i + 1, copy);
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
         SetTrackColor { track, color } => track_mut(p, *track)?.color = color.clone(),
@@ -881,6 +924,18 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
     }
     Ok(out)
+}
+
+/// "Bass" → "Bass 2", "Bass 2" → "Bass 3", skipping names already taken.
+fn copy_name(p: &Project, name: &str) -> String {
+    let base = match name.rsplit_once(' ') {
+        Some((b, n)) if !b.is_empty() && n.parse::<u32>().is_ok() => b,
+        _ => name,
+    };
+    (2..)
+        .map(|n| format!("{base} {n}"))
+        .find(|c| p.tracks.iter().all(|t| &t.name != c))
+        .unwrap_or_else(|| format!("{base} copy"))
 }
 
 fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {

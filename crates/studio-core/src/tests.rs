@@ -980,3 +980,117 @@ fn return_tracks_stay_out_of_groups() {
         )
         .is_err());
 }
+
+#[test]
+fn duplicating_a_track_copies_its_devices_and_clips_with_new_ids() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetInstrument {
+            track: t,
+            kind: "synth.basic".into(),
+            name: None,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddEffect {
+            track: Some(t),
+            kind: "fx.bitcrush".into(),
+            name: None,
+            index: None,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: -6.0,
+        },
+    )
+    .unwrap();
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddNotes {
+            clip: c,
+            notes: vec![NoteSpec {
+                pitch: 60,
+                start: 0.0,
+                length: 1.0,
+                velocity: 0.8,
+            }],
+        },
+    )
+    .unwrap();
+    let other = add_synth_track(&mut s);
+    let out = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        )
+        .unwrap();
+    let p = s.project();
+    let copy = p.track(out.created[0]).unwrap();
+    assert_eq!(
+        p.tracks.iter().map(|x| x.id).collect::<Vec<_>>(),
+        vec![t, copy.id, other],
+        "right below"
+    );
+    assert_eq!(copy.name, "Lead 2");
+    assert_eq!(copy.bus.volume_db, -6.0);
+    let orig = p.track(t).unwrap();
+    assert_ne!(
+        copy.instrument.as_ref().unwrap().id,
+        orig.instrument.as_ref().unwrap().id
+    );
+    assert_ne!(copy.bus.effects[0].id, orig.bus.effects[0].id);
+    let copied: Vec<&Clip> = p.clips.iter().filter(|x| x.track == copy.id).collect();
+    assert_eq!(copied.len(), 1);
+    let (ClipContent::Midi { notes: a }, ClipContent::Midi { notes: b }) =
+        (&copied[0].content, &p.clip(c).unwrap().content)
+    else {
+        panic!()
+    };
+    assert_eq!((a[0].pitch, a[0].start), (b[0].pitch, b[0].start));
+    assert_ne!(a[0].id, b[0].id);
+    // Again: the next free name.
+    let again = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert_eq!(s.project().track(again).unwrap().name, "Lead 3");
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().track(again).is_none());
+}

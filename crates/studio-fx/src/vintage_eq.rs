@@ -1,9 +1,11 @@
 //! Passive program EQ in the style of the Pultec EQP-1A: broad low boost and attenuation
 //! (both at once gives the classic "dip under the boost"), a resonant high boost with a
-//! bandwidth control, a high shelf cut, and a gentle tube output stage.
+//! bandwidth control, a high shelf cut, and a gentle tube output stage, oversampled so the
+//! tube's harmonics do not fold back.
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::biquad::{Biquad, Shape};
+use studio_dsp::oversample::Oversampler;
 use studio_dsp::OnePole;
 
 const LOW_FREQS: &[&str] = &["20 Hz", "30 Hz", "60 Hz", "100 Hz"];
@@ -15,6 +17,7 @@ const HIGH_HZ: [f32; 7] = [3000.0, 4000.0, 5000.0, 8000.0, 10_000.0, 12_000.0, 1
 const ATTEN_FREQS: &[&str] = &["5 kHz", "10 kHz", "20 kHz"];
 const ATTEN_HZ: [f32; 3] = [5000.0, 10_000.0, 20_000.0];
 const BANDWIDTHS: &[&str] = &["Sharp", "Broad"];
+const OVERSAMPLING: &[&str] = &["1x", "2x", "4x"];
 
 /// dB per step of the 0..10 knobs, roughly the hardware's maximums.
 const LOW_BOOST_DB: f32 = 1.35;
@@ -39,6 +42,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("high_atten", "Atten", 0.0, 10.0, 0.0, Unit::Generic).group("High Atten"),
         ParamInfo::new("drive", "Tube Drive", 0.0, 1.0, 0.2, Unit::Normal).group("Output"),
         ParamInfo::new("output", "Output", -18.0, 18.0, 0.0, Unit::Db).group("Output"),
+        ParamInfo::choice("oversampling", "Oversampling", OVERSAMPLING, 1).group("Output"),
     ],
 };
 
@@ -153,6 +157,7 @@ pub struct VintageEq {
     output: f32,
     chains: [Chain; 2],
     dc_block: [OnePole; 2],
+    os: [Oversampler; 2],
 }
 
 impl VintageEq {
@@ -174,6 +179,7 @@ impl VintageEq {
                 OnePole::new(8.0, sample_rate),
                 OnePole::new(8.0, sample_rate),
             ],
+            os: [Oversampler::new(2), Oversampler::new(2)],
         };
         eq.update();
         eq
@@ -239,6 +245,11 @@ impl Effect for VintageEq {
             "high_atten" => self.high_atten = value.clamp(0.0, 10.0),
             "drive" => self.drive = value.clamp(0.0, 1.0),
             "output" => self.output = db_to_gain(value.clamp(-18.0, 18.0)),
+            "oversampling" => {
+                let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
+                self.os.iter_mut().for_each(|o| o.set_factor(f));
+                return;
+            }
             _ => return,
         }
         self.update();
@@ -249,12 +260,14 @@ impl Effect for VintageEq {
         for (c, buf) in [&mut *left, &mut *right].into_iter().enumerate() {
             let ch = &mut self.chains[c];
             let dc = &mut self.dc_block[c];
+            let os = &mut self.os[c];
             for s in buf.iter_mut() {
                 let mut x = ch.low_boost.process(*s);
                 x = ch.low_atten.process(x);
                 x = ch.high_boost.process(x);
                 x = ch.high_atten.process(x);
-                x = Self::tube(drive, x);
+                // Through the oversampler even when clean, so the latency never changes.
+                x = os.process(x, |v| Self::tube(drive, v));
                 if drive > 0.0 {
                     x = dc.highpass(x);
                 }
@@ -271,6 +284,11 @@ impl Effect for VintageEq {
             ch.high_atten.reset();
         }
         self.dc_block.iter_mut().for_each(OnePole::reset);
+        self.os.iter_mut().for_each(Oversampler::reset);
+    }
+
+    fn latency(&self) -> usize {
+        self.os[0].latency()
     }
 
     fn presets(&self) -> &'static [Preset] {
@@ -317,6 +335,41 @@ mod tests {
         fx.set_param("drive", 1.0);
         fx.set_param("output", 18.0);
         gain_db(&mut fx, 60.0);
+    }
+
+    /// Amplitude at `freq` over the second half (single-bin DFT).
+    fn bin(v: &[f32], freq: f32) -> f32 {
+        let half = &v[v.len() / 2..];
+        let (mut re, mut im) = (0.0f32, 0.0f32);
+        for (i, x) in half.iter().enumerate() {
+            let p = studio_dsp::TAU * freq * i as f32 / SR;
+            re += x * p.cos();
+            im += x * p.sin();
+        }
+        2.0 * (re * re + im * im).sqrt() / half.len() as f32
+    }
+
+    #[test]
+    fn oversampling_keeps_tube_harmonics_from_aliasing() {
+        // A hot 15 kHz tone: its 2nd and 3rd harmonics fold to 18 kHz and 3 kHz at 1x.
+        let x: Vec<f32> = (0..24_000)
+            .map(|i| 0.8 * (studio_dsp::TAU * 15_000.0 * i as f32 / SR).sin())
+            .collect();
+        let mut fx = VintageEq::new(SR);
+        fx.set_param("drive", 1.0);
+        let mut alias = Vec::new();
+        for os in 0..3 {
+            fx.set_param("oversampling", os as f32);
+            let (mut l, mut r) = (x.clone(), x.clone());
+            fx.reset();
+            fx.process(&mut l, &mut r);
+            alias.push(bin(&l, 18_000.0) + bin(&l, 3000.0));
+        }
+        assert!(alias[0] > 1e-3 && alias[1] < alias[0] * 0.1, "{alias:?}");
+        assert!(alias[2] <= alias[1] * 1.5, "{alias:?}");
+        assert_eq!(fx.latency(), 20);
+        fx.set_param("oversampling", 0.0);
+        assert_eq!(fx.latency(), 0);
     }
 
     #[test]

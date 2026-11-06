@@ -159,11 +159,13 @@ export interface MeterFrame {
   master: StereoLevel;
 }
 
-/** A saved project file (GET /api/files). */
-export interface ProjectFile {
+/** The open project's file (GET /api/files/current and every files call). */
+export interface FileStatus {
+  path: string | null;
   name: string;
-  path: string;
-  modified_ms?: number;
+  dirty: boolean;
+  revision: number;
+  projects_dir?: string;
 }
 
 /** Messages the studio sends over /ws. */

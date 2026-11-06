@@ -5,7 +5,8 @@ import type {
   MeterFrame,
   PresetInfo,
   Project,
-  ProjectFile,
+  FileEntry,
+  FileStatus,
   ServerMessage,
   TransportAction,
   TransportState,
@@ -50,12 +51,17 @@ export const api = {
   /** Logs a non-edit that says something about taste (audition, solo, preset browse...). */
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
-    list: () => fetch("/api/files").then((r) => json<ProjectFile[]>(r)),
-    new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<unknown>(r)),
-    open: (path: string) => post("/api/files/open", { path }).then((r) => json<unknown>(r)),
-    /** Saves to `path`, or to the project's current file when omitted. */
-    save: (path?: string) => post("/api/files/save", path ? { path } : {}).then((r) => json<unknown>(r)),
+    current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
+    recent: () => fetch("/api/files/recent").then((r) => json<FileEntry[]>(r)),
+    autosaves: () => fetch("/api/files/autosaves").then((r) => json<FileEntry[]>(r)),
+    new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r)),
+    /** Absolute, or relative to the studio's projects folder. */
+    open: (path: string) => post("/api/files/open", { path }).then((r) => json<FileStatus>(r)),
+    /** Saves to the project's file; fails (409) while it has none: use `saveAs`. */
+    save: () => post("/api/files/save").then((r) => json<FileStatus>(r)),
+    saveAs: (path: string) => post("/api/files/save-as", { path }).then((r) => json<FileStatus>(r)),
   },
+
 };
 
 /** A preset's params as a plain map, whichever shape the server sent. */

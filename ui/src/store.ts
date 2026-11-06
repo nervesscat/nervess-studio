@@ -80,6 +80,8 @@ export interface StudioState {
   /** The last loop region, so the loop button can switch it off and back on. */
   lastLoop: [Beats, Beats] | null;
   ui: UiState;
+  /** The modal file dialog, if one is open. */
+  dialog: "open" | "saveAs" | null;
 
   setProject: (p: Project) => void;
   setDevices: (d: DeviceInfoWithPresets[]) => void;
@@ -112,6 +114,11 @@ export interface StudioState {
   toggleBottom: (tab: BottomTab) => void;
   /** Selects a clip and opens it in the piano roll. */
   openClip: (clip: Id) => void;
+
+  // Files
+  setDialog: (d: StudioState["dialog"]) => void;
+  /** Saves to the project's file, or opens "save as" when it has none. */
+  saveProject: () => Promise<void>;
 }
 
 export const useStudio = create<StudioState>((set, get) => {
@@ -139,6 +146,7 @@ export const useStudio = create<StudioState>((set, get) => {
     transport: { playing: false, position_beats: 0, at: 0, recording: false },
     lastLoop: null,
     ui: loadUi(),
+    dialog: null,
 
     setProject: (project) => {
       const s = get();
@@ -188,28 +196,50 @@ export const useStudio = create<StudioState>((set, get) => {
 
     setTransport: (t) => set((s) => ({ transport: { ...s.transport, ...t, at: now() } })),
     play: () => {
+      get().note("play", { from_beats: get().transport.position_beats });
       set((s) => ({ transport: { ...s.transport, playing: true, at: now() } }));
       return transportCall("play");
     },
     stop: () => {
       const s = get();
       const back = !s.transport.playing;
+      if (!back) s.note("stop", { at_beats: currentBeat() });
       set({ transport: { ...s.transport, playing: false, at: now(), ...(back ? { position_beats: 0 } : {}) } });
       return back ? transportCall("seek", 0) : transportCall("stop");
     },
     togglePlay: () => (get().transport.playing ? get().stop() : get().play()),
     seek: (beats) => {
       const b = Math.max(0, beats);
+      get().note("seek", { beats: b });
       set((s) => ({ transport: { ...s.transport, position_beats: b, at: now() } }));
       return transportCall("seek", b);
     },
     toggleLoop: async () => {
-      const { project, lastLoop, run } = get();
+      const { project, lastLoop, run, note } = get();
       if (!project) return;
       if (project.loop_region) {
+        note("loop", { enabled: false, region: project.loop_region });
         await run({ type: "set_loop_region", region: null });
       } else {
-        await run({ type: "set_loop_region", region: lastLoop ?? [0, beatsPerBar(project.time_signature) * 4] });
+        const region = lastLoop ?? [0, beatsPerBar(project.time_signature) * 4];
+        note("loop", { enabled: true, region });
+        await run({ type: "set_loop_region", region });
+      }
+    },
+    setDialog: (dialog) => set({ dialog }),
+    saveProject: async () => {
+      const { project, setError } = get();
+      if (project?.file && !project.file.path) {
+        set({ dialog: "saveAs" });
+        return;
+      }
+      try {
+        await api.files.save();
+        setError(null);
+      } catch (e) {
+        // No file yet (409): ask where to save it.
+        if (String(e).includes("save-as")) set({ dialog: "saveAs" });
+        else setError(`Save failed: ${e instanceof Error ? e.message : e}`);
       }
     },
     toggleRecord: () => set((s) => ({ transport: { ...s.transport, recording: !s.transport.recording } })),

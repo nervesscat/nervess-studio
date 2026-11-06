@@ -231,6 +231,22 @@ export interface SampleInfo {
   bits_per_sample: number;
 }
 
+/**
+ * GET /api/samples/peaks: a sample's waveform overview (studio-files `Peaks` + the resolved
+ * path). `min[i]` / `max[i]` are the lowest / highest value of any channel in bucket `i` of
+ * `frames_per_bucket` frames, in -1..1.
+ */
+export interface SamplePeaks {
+  path: string;
+  seconds: number;
+  sample_rate: number;
+  channels: number;
+  frames: number;
+  frames_per_bucket: number;
+  min: number[];
+  max: number[];
+}
+
 /** POST /api/export/wav body (studio-files `BounceOptions` + path). */
 export interface BounceOptions {
   path?: string;

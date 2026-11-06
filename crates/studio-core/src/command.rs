@@ -33,6 +33,17 @@ pub enum Command {
         numerator: u8,
         denominator: u8,
     },
+    /// Sets the meter from `beat` on (until the next change); replaces a change at that beat.
+    /// The meter at the start is [`Command::SetTimeSignature`].
+    AddMeterChange {
+        beat: Beats,
+        numerator: u8,
+        denominator: u8,
+    },
+    /// Removes the meter change at `beat`.
+    RemoveMeterChange {
+        beat: Beats,
+    },
     SetLoopRegion {
         region: Option<(Beats, Beats)>,
     },
@@ -583,6 +594,39 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 return Err(CommandError::Invalid("bad time signature".into()));
             }
             p.time_signature = (*numerator, *denominator);
+        }
+        AddMeterChange {
+            beat,
+            numerator,
+            denominator,
+        } => {
+            if *numerator == 0 || !denominator.is_power_of_two() {
+                return Err(CommandError::Invalid("bad time signature".into()));
+            }
+            if !(beat.is_finite() && *beat > 0.0) {
+                return Err(CommandError::Invalid(format!(
+                    "meter change at beat {beat}: must be after 0 (use set_time_signature for the start)"
+                )));
+            }
+            p.meter_changes.retain(|c| (c.beat - beat).abs() > 1e-9);
+            let i = p.meter_changes.partition_point(|c| c.beat < *beat);
+            p.meter_changes.insert(
+                i,
+                MeterChange {
+                    beat: *beat,
+                    numerator: *numerator,
+                    denominator: *denominator,
+                },
+            );
+        }
+        RemoveMeterChange { beat } => {
+            let before = p.meter_changes.len();
+            p.meter_changes.retain(|c| (c.beat - beat).abs() > 1e-9);
+            if p.meter_changes.len() == before {
+                return Err(CommandError::Invalid(format!(
+                    "no meter change at beat {beat}"
+                )));
+            }
         }
         SetLoopRegion { region } => {
             if let Some((a, b)) = region {
@@ -2008,6 +2052,11 @@ fn insert_time(p: &mut Project, at: Beats, d: Beats) {
             c.beat += d;
         }
     }
+    for c in &mut p.meter_changes {
+        if c.beat >= at {
+            c.beat += d;
+        }
+    }
     if let Some((a, b)) = &mut p.loop_region {
         if *a >= at {
             *a += d;
@@ -2152,6 +2201,12 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         }
     }
     tempo_from(p, a, after);
+    p.meter_changes.retain(|c| c.beat < a || c.beat >= b);
+    for c in &mut p.meter_changes {
+        if c.beat >= b {
+            c.beat -= d;
+        }
+    }
     p.markers.retain(|m| m.beat < a || m.beat >= b);
     for m in &mut p.markers {
         if m.beat >= b {

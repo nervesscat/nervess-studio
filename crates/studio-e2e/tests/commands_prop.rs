@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 77;
+const VARIANTS: usize = 79;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -104,6 +104,8 @@ fn variant_index(c: &Command) -> usize {
         SetAudioClipProps { .. } => 74,
         SetClipGainEnvelope { .. } => 75,
         CompTakes { .. } => 76,
+        AddMeterChange { .. } => 77,
+        RemoveMeterChange { .. } => 78,
     }
 }
 
@@ -969,6 +971,22 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 }],
             }
         }
+        77 => AddMeterChange {
+            beat: b0,
+            numerator: s.u8s[0] % 17,
+            denominator: if s.flag {
+                [1, 2, 4, 8, 16, 32][s.u8s[1] as usize % 6]
+            } else {
+                s.u8s[1] % 33
+            },
+        },
+        78 => RemoveMeterChange {
+            beat: match p.meter_changes.len() {
+                0 => b0,
+                n if s.flag => p.meter_changes[s.index % n].beat,
+                _ => b0,
+            },
+        },
         _ => unreachable!(),
     }
 }
@@ -1188,6 +1206,14 @@ fn furnished() -> Project {
         AddTempoChange {
             beat: 16.0,
             bpm: 96.0,
+        },
+    );
+    run(
+        &mut s,
+        AddMeterChange {
+            beat: 24.0,
+            numerator: 7,
+            denominator: 8,
         },
     );
     let lead = run(
@@ -1665,7 +1691,7 @@ fn random_command_sequences_keep_every_property() {
 fn single_commands_on_a_furnished_project() {
     // One command at a time from the same start, so every variant meets real ids often (about
     // twenty tries each).
-    let mut r = runner(1024);
+    let mut r = runner(1536);
     run(
         &mut r,
         (

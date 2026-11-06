@@ -2327,6 +2327,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-qa"
+version = "0.1.0"
+dependencies = [
+ "studio-device",
+ "studio-dsp",
+ "studio-fx",
+ "studio-synths",
+]
+
+[[package]]
 name = "studio-semantic"
 version = "0.1.0"
 dependencies = [

@@ -3,15 +3,32 @@ import type { Command, Id, Project } from "../../api/types";
 import { Toggle, useShared } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
-import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
+import {
+  armToggleCommand,
+  clearCommands,
+  type ClickMode,
+  dropIndex,
+  isAudible,
+  loadNarrow,
+  muteCommands,
+  outputCommand,
+  outputOf,
+  outputTargets,
+  saveNarrow,
+  soloCommands,
+  splitReturns,
+  unityCommand,
+  volumeNudgeCommand,
+} from "./helpers";
+import { MasterSection } from "./MasterSection";
 import { Strip } from "./Strip";
 import "./mixer.css";
 import { Connecting } from "../../components/EmptyState";
 
 /** Space the strip uses above and below the fader (colour, name, inserts, pan, buttons, peak, the
- * gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
- * wrong the strips no longer fit the panel and it scrolls. */
-const STRIP_CHROME = 226;
+ * output selector, the gaps between them, its padding and the fader cap that overhangs the
+ * track). Measured; when it is wrong the strips no longer fit the panel and it scrolls. */
+const STRIP_CHROME = 246;
 /** The sends box, when there are returns to send to. */
 const SENDS_H = 66;
 
@@ -75,12 +92,33 @@ export function Mixer() {
     select({ selectedTrack: next.id });
   };
 
+  /** Runs a command for the selected track, if there is one and it means a change. */
+  const onSelected = (make: (p: Project, track: Id) => Command | null) => {
+    if (!project || selectedTrack === null) return;
+    const cmd = make(project, selectedTrack);
+    if (cmd) void run(cmd);
+  };
+  const nudge = (by: number) => onSelected((p, t) => volumeNudgeCommand(p, t, by));
+  const clearAll = (what: "solo" | "mute") => {
+    const cmds = project ? clearCommands(project, what) : [];
+    if (cmds.length) void run(...cmds);
+  };
+
   const shortcuts: Shortcut[] = (
     [
       { keys: "M", label: "Mute the selected track", run: () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, "single")) },
       { keys: "S", label: "Solo the selected track", run: () => project && selectedTrack !== null && solo(project, selectedTrack, "single") },
       { keys: "ArrowLeft", label: "Previous track", repeat: true, run: () => step(-1) },
       { keys: "ArrowRight", label: "Next track", repeat: true, run: () => step(1) },
+      // One run per press: each nudge is its own undo step.
+      { keys: "ArrowUp", label: "Fader up 1 dB", repeat: true, run: () => nudge(1) },
+      { keys: "ArrowDown", label: "Fader down 1 dB", repeat: true, run: () => nudge(-1) },
+      { keys: "Shift+ArrowUp", label: "Fader up 0.1 dB", repeat: true, run: () => nudge(0.1) },
+      { keys: "Shift+ArrowDown", label: "Fader down 0.1 dB", repeat: true, run: () => nudge(-0.1) },
+      { keys: "0", label: "Fader to unity (0 dB)", run: () => onSelected(unityCommand) },
+      { keys: "A", label: "Arm the selected track", run: () => onSelected(armToggleCommand) },
+      { keys: "Shift+S", label: "Clear every solo", run: () => clearAll("solo") },
+      { keys: "Shift+M", label: "Clear every mute", run: () => clearAll("mute") },
     ] as Shortcut[]
   ).map((s) => ({ ...s, group: "Mixer" }));
   useShortcuts("mixer", shortcuts);
@@ -132,6 +170,14 @@ export function Mixer() {
                   narrow={narrow}
                   faderHeight={faderHeight}
                   peakReset={peakReset}
+                  output={{
+                    group: outputOf(project.tracks, t.id),
+                    targets: outputTargets(project.tracks, t.id).map((g) => ({ id: g.id, name: g.name })),
+                  }}
+                  onOutput={(group) => {
+                    const cmd = outputCommand(project.tracks, t.id, group);
+                    if (cmd) void run(cmd);
+                  }}
                   onMute={(mode) => void run(...muteCommands(project, t.id, mode))}
                   onSolo={(mode) => solo(project, t.id, mode)}
                   onDropStrip={(dragged, after) => {
@@ -146,6 +192,7 @@ export function Mixer() {
                 />
               ))}
             </div>
+            <MasterSection />
             <Strip
               track={null}
               alignSends={returnList.length > 0}

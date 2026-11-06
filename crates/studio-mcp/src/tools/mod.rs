@@ -14,6 +14,7 @@ pub mod project;
 pub mod render;
 pub mod taste;
 pub mod tracks;
+pub mod transport;
 
 use crate::Tool;
 
@@ -29,6 +30,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(mixer::tools());
     v.extend(render::tools());
     v.extend(files::tools());
+    v.extend(transport::tools());
     v.extend(analysis::tools());
     v.extend(hints::tools());
     v.extend(log::tools());

@@ -321,3 +321,22 @@ async fn a_render_is_logged() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(logged_events(&dir), ["render"]);
 }
+
+#[tokio::test]
+async fn mcp_transport_tools_drive_the_studio_transport() {
+    let (app, dir) = studio("mcp-transport");
+    let play = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "play", "arguments": { "from": "2.1" } } });
+    let (s, r) = call(&app, "POST", "/mcp", Some(play)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r["result"]["structuredContent"]["playing"], true, "{r}");
+    let (_, t) = call(&app, "GET", "/api/transport", None).await;
+    assert_eq!(t["playing"], true);
+    assert!(t["position_beats"].as_f64().unwrap() >= 4.0);
+    let stop = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": "stop", "arguments": {} } });
+    call(&app, "POST", "/mcp", Some(stop)).await;
+    let (_, t) = call(&app, "GET", "/api/transport", None).await;
+    assert_eq!(t["playing"], false);
+    assert_eq!(logged_events(&dir), ["play", "stop"]);
+}

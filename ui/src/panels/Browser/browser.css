@@ -27,3 +27,6 @@
 .br-icon.sample { background: var(--ok); }
 .br-sample { cursor: grab; font-size: var(--fs-small); }
 .br-empty { color: var(--dim); font-size: var(--fs-small); padding: 2px 8px 6px 18px; white-space: normal; }
+.br-tabs { display: flex; gap: 2px; }
+.br-tab { background: none; border: none; padding: 0 6px; font: inherit; color: var(--dim); cursor: pointer; text-transform: inherit; letter-spacing: inherit; }
+.br-tab.on { color: var(--text-bright); box-shadow: inset 0 -2px 0 var(--accent); }

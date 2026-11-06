@@ -81,6 +81,7 @@ fn check_contents(i: usize, p: &Project) {
         gain_db,
         fade_in_beats,
         fade_out_beats,
+        ..
     } = &loop_clip.content
     else {
         panic!("{at}: the loop is not audio");

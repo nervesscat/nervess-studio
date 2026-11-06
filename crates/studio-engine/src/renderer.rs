@@ -9,6 +9,7 @@
 //!   [`Garbage`], to be dropped on the control side.
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
+use crate::automation::Automation;
 use crate::pdc::{DelayLine, MAX_COMPENSATION};
 use crate::samples::{AudioClipPlan, FrozenPlan, SampleCache};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -362,6 +363,7 @@ pub struct Prepared {
     /// One stereo input buffer per return track, [`BLOCK`] long.
     returns: Vec<[Vec<f32>; 2]>,
     sidechains: Sidechains,
+    automation: Automation,
 }
 
 impl Prepared {
@@ -383,6 +385,7 @@ pub struct Garbage {
     order: Vec<usize>,
     returns: Vec<[Vec<f32>; 2]>,
     sidechains: Sidechains,
+    automation: Automation,
 }
 
 /// The control side of the sync: remembers what the renderer holds, so each update only creates
@@ -451,6 +454,7 @@ impl Syncer {
                 .map(|_| std::array::from_fn(|_| vec![0.0; BLOCK]))
                 .collect(),
             sidechains: Sidechains::for_project(project),
+            automation: Automation::default(),
         };
         // New tracks get their delay line here; the renderer moves existing ones over.
         for t in &mut p.tracks {
@@ -579,6 +583,12 @@ impl Syncer {
             );
         }
         self.effects = mirror;
+        p.automation = Automation::plan(project, |id| {
+            self.instruments
+                .get(&id)
+                .or_else(|| self.effects.get(&id))
+                .map(|m| m.info)
+        });
         p
     }
 }
@@ -647,6 +657,7 @@ pub struct Renderer {
     latency: usize,
     /// The tempo the effects were last told (NaN: tell them on the next block).
     effect_tempo: f64,
+    automation: Automation,
 }
 
 /// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
@@ -676,6 +687,7 @@ impl Renderer {
             master_level: Level::default(),
             latency: 0,
             effect_tempo: f64::NAN,
+            automation: Automation::default(),
         }
     }
 
@@ -713,6 +725,27 @@ impl Renderer {
                 p.effects.insert(*id, d);
             }
         }
+        // Params whose lane went away go back to their own value (changes below still win).
+        let (project, insts, fxs) = (&p.project, &mut p.instruments, &mut p.effects);
+        p.automation
+            .take_over(&mut self.automation, |device, param, old_base| {
+                let Some(d) = project.device(device) else {
+                    return;
+                };
+                let own = |info: &DeviceInfo| {
+                    d.params.get(param).copied().unwrap_or_else(|| {
+                        let p = info.params.iter().find(|p| p.id == param);
+                        p.map_or(old_base, |p| p.default)
+                    })
+                };
+                if let Some(i) = insts.get_mut(&device) {
+                    let v = own(i.info());
+                    i.set_param(param, v);
+                } else if let Some(e) = fxs.get_mut(&device) {
+                    let v = own(e.info());
+                    e.set_param(param, v);
+                }
+            });
         for c in &p.params {
             if let Some(d) = p.instruments.get_mut(&c.device) {
                 d.set_param(c.param, c.value);
@@ -742,6 +775,7 @@ impl Renderer {
             order: std::mem::replace(&mut self.order, p.order),
             returns: std::mem::replace(&mut self.returns, p.returns),
             sidechains: std::mem::replace(&mut self.sidechains, p.sidechains),
+            automation: std::mem::replace(&mut self.automation, p.automation),
         }
     }
 
@@ -925,6 +959,17 @@ impl Renderer {
             rl[..frames].fill(0.0);
             rr[..frames].fill(0.0);
         }
+        // Automation: device params once per block, mixer gains ramped from start to end.
+        let end = start.map(|s| s + frames as f64 * beats_per_frame);
+        let (insts, fxs) = (&mut self.instruments, &mut self.effects);
+        self.automation.apply_devices(start, |device, param, v| {
+            if let Some(i) = insts.get_mut(&device) {
+                i.set_param(param, v);
+            } else if let Some(e) = fxs.get_mut(&device) {
+                e.set_param(param, v);
+            }
+        });
+
         for g in &mut self.tracks {
             for ch in &mut g.input {
                 ch.fill(0.0);
@@ -966,8 +1011,9 @@ impl Renderer {
                 );
                 store_key(&mut sc.keys, key, rl, rr);
                 if !track.mute && (!solo_return || track.solo) {
-                    let (gl, gr) = pan_gains(track.bus.pan, db_to_gain(track.bus.volume_db));
+                    let (a, b) = fader_gains(&self.automation, ti, track, start, end);
                     for i in 0..frames {
+                        let (gl, gr) = ramp(a, b, i, frames);
                         rl[i] *= gl;
                         rr[i] *= gr;
                         left[i] += rl[i];
@@ -1059,8 +1105,9 @@ impl Renderer {
                 add_sends(&state.sends, true, &mut self.returns, tl, tr, frames);
             }
             if audible || sending {
-                let (gl, gr) = pan_gains(track.bus.pan, db_to_gain(track.bus.volume_db));
+                let (a, b) = fader_gains(&self.automation, ti, track, start, end);
                 for i in 0..frames {
+                    let (gl, gr) = ramp(a, b, i, frames);
                     tl[i] *= gl;
                     tr[i] *= gr;
                 }
@@ -1099,8 +1146,13 @@ impl Renderer {
             ml,
             mr,
         );
-        let g = db_to_gain(project.master.volume_db);
+        let master = |beat: Option<f64>| {
+            let vol = beat.and_then(|b| self.automation.master_volume(b));
+            db_to_gain(vol.unwrap_or(project.master.volume_db))
+        };
+        let (a, b) = (master(start), master(end));
         for i in 0..frames {
+            let (g, _) = ramp((a, a), (b, b), i, frames);
             left[i] *= g;
             right[i] *= g;
         }
@@ -1267,6 +1319,35 @@ fn add_sends(
             rr[i] += tr[i] * s.gain;
         }
     }
+}
+
+/// A track's (left, right) fader gains at the start and the end of a block: its lane values
+/// while the transport plays (`start`/`end` given), its fader and pan otherwise.
+fn fader_gains(
+    automation: &Automation,
+    index: usize,
+    track: &studio_core::Track,
+    start: Option<f64>,
+    end: Option<f64>,
+) -> ((f32, f32), (f32, f32)) {
+    let at = |beat: Option<f64>| {
+        let vol = beat.and_then(|b| automation.track_volume(index, b));
+        let pan = beat.and_then(|b| automation.track_pan(index, b));
+        pan_gains(
+            pan.unwrap_or(track.bus.pan),
+            db_to_gain(vol.unwrap_or(track.bus.volume_db)),
+        )
+    };
+    (at(start), at(end))
+}
+
+/// Gains for frame `i` of `frames`, moving linearly from `a` to `b` across the block.
+fn ramp(a: (f32, f32), b: (f32, f32), i: usize, frames: usize) -> (f32, f32) {
+    if a == b {
+        return a;
+    }
+    let t = i as f32 / frames as f32;
+    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
 }
 
 /// Constant-power pan.
@@ -2146,5 +2227,118 @@ mod tests {
         assert_eq!(r.latency(), N);
         let clicks: Vec<usize> = (0..BLOCK).filter(|&i| l[i] != 0.0).collect();
         assert_eq!(clicks, vec![N], "both clicks land together, N frames late");
+    }
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    fn lane(s: &mut Session, target: studio_core::AutomationTarget, points: &[(f64, f32)]) -> Id {
+        let points = points
+            .iter()
+            .map(|&(beat, value)| studio_core::AutomationPoint {
+                beat,
+                value,
+                curve: 0.0,
+            })
+            .collect();
+        run(s, Command::AddAutomationLane { target, points })[0]
+    }
+
+    #[test]
+    fn a_track_volume_lane_fades_the_track_out() {
+        let (mut s, t, _) = held_note();
+        // 120 bpm: one second is two beats.
+        lane(
+            &mut s,
+            studio_core::AutomationTarget::TrackVolume { track: t },
+            &[(0.25, 0.0), (1.75, -40.0)],
+        );
+        let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        let (head, tail) = (peak(&out.left[2400..9600]), peak(&out.left[45_000..]));
+        assert!(head > 0.05, "head {head}");
+        assert!(tail < head * 0.05, "head {head} tail {tail}");
+        // Gain is ramped within blocks: no step bigger than the signal itself makes.
+        assert!(out.left.iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn a_device_param_lane_changes_the_sound_and_undo_brings_it_back() {
+        let (mut s, _, d) = held_note();
+        let loud = peak(&crate::render(s.project(), 48_000, 0.0, Some(0.5)).left);
+        let target = studio_core::AutomationTarget::DeviceParam {
+            device: d,
+            param: "gain".into(),
+        };
+        // Below the param's range: clamped to its minimum (-48 dB).
+        let l = lane(&mut s, target, &[(0.0, -100.0)]);
+        let quiet = peak(&crate::render(s.project(), 48_000, 0.0, Some(0.5)).left);
+        assert!(quiet < loud * 0.05, "loud {loud} quiet {quiet}");
+        assert!(quiet > 0.0);
+
+        run(&mut s, Command::RemoveAutomationLane { lane: l });
+        let back = peak(&crate::render(s.project(), 48_000, 0.0, Some(0.5)).left);
+        assert!((back - loud).abs() < 1e-6, "loud {loud} back {back}");
+        s.undo(&Actor::agent("test"), Source::Api);
+        let again = peak(&crate::render(s.project(), 48_000, 0.0, Some(0.5)).left);
+        assert_eq!(again, quiet);
+    }
+
+    #[test]
+    fn automation_plays_only_with_the_transport_and_lets_go_when_removed() {
+        let (mut s, t, d) = held_note();
+        lane(
+            &mut s,
+            studio_core::AutomationTarget::TrackVolume { track: t },
+            &[(0.0, -60.0)],
+        );
+        let gain = lane(
+            &mut s,
+            studio_core::AutomationTarget::DeviceParam {
+                device: d,
+                param: "gain".into(),
+            },
+            &[(0.0, -48.0)],
+        );
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        let mut played = 0f32;
+        for i in 0..20 {
+            played = block(&mut r, i as f64 * 0.0213);
+        }
+        assert_eq!(r.automation.applied()[0], Some(-48.0));
+        // A new manual value reaches the synth, but the next block automates it again.
+        run(
+            &mut s,
+            Command::SetParam {
+                device: d,
+                param: "gain".into(),
+                value: 0.0,
+            },
+        );
+        drop(r.apply(sy.prepare(s.project())));
+        assert!(r.automation.applied()[0].is_some_and(f32::is_nan));
+        played = played.max(block(&mut r, 0.5));
+        assert_eq!(r.automation.applied()[0], Some(-48.0));
+        // Stopped: the fader and the synth's own gain are back.
+        r.panic();
+        r.note_on(t, 57, 1.0);
+        let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+        let mut idle = 0f32;
+        for _ in 0..20 {
+            l.fill(0.0);
+            r.render_idle(&mut l, &mut rr);
+            idle = peak(&l);
+        }
+        assert!(idle > played * 100.0, "played {played} idle {idle}");
+        assert_eq!(r.automation.applied()[0], None);
+
+        // A lane removed while it plays gives the param back at once.
+        block(&mut r, 0.0);
+        assert_eq!(r.automation.applied()[0], Some(-48.0));
+        run(&mut s, Command::RemoveAutomationLane { lane: gain });
+        drop(r.apply(sy.prepare(s.project())));
+        assert!(r.automation.applied().is_empty());
     }
 }

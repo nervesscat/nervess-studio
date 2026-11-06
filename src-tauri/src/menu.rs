@@ -163,6 +163,7 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&ui("help-keys")?)
         .item(&MenuItemBuilder::with_id("agents", "Connect an Agent (MCP)…").build(app)?)
         .item(&MenuItemBuilder::with_id("docs", "Documentation").build(app)?)
+        .item(&MenuItemBuilder::with_id("log-file", "Show Log File").build(app)?)
         .separator()
         .item(&PredefinedMenuItem::about(
             app,
@@ -227,6 +228,13 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         "data-folder" => {
             let dir = app.state::<Shell>().data_dir.clone();
             let _ = app.opener().open_path(dir.to_string_lossy(), None::<&str>);
+        }
+        "log-file" => {
+            // In the desktop's viewer for text files.
+            let path = crate::logfile::path();
+            if let Err(e) = app.opener().open_path(path.to_string_lossy(), None::<&str>) {
+                crate::error_dialog(app, format!("{}: {e}", path.display()));
+            }
         }
         "docs" => {
             let _ = app.opener().open_url(DOCS, None::<&str>);

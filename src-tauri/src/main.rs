@@ -18,6 +18,7 @@ mod drop;
 mod gpu;
 #[cfg(target_os = "linux")]
 mod inhibit;
+mod logfile;
 mod menu;
 #[cfg(target_os = "linux")]
 mod mpris;
@@ -48,6 +49,7 @@ fn main() {
         print!("{text}");
         return;
     }
+    logfile::tee_stderr();
     #[cfg(target_os = "linux")]
     gpu::apply();
     tauri::Builder::default()

@@ -10,6 +10,7 @@ const KINDS: &[&str] = &[
     "synth.prophet",
     "synth.mono",
     "synth.strings",
+    "synth.sh101",
     "synth.organ",
 ];
 const SR: f32 = 48_000.0;

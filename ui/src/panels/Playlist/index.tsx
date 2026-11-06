@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Command, Id } from "../../api/types";
 import { onFrame } from "../../components";
+import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { beatsPerBar, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -44,6 +45,7 @@ type Preview =
   | { kind: "marquee"; rect: Rect }
   | { kind: "loop"; region: [number, number] | null }
   | { kind: "reorder"; track: Id; to: number }
+  | { kind: "drop"; row: number }
   | null;
 
 const firstIds = (created: number[][]) => created.map((o) => o[0]).filter((id): id is number => id !== undefined);
@@ -161,7 +163,7 @@ export function Playlist() {
       selectedTrack,
       loop: preview?.kind === "loop" ? preview.region : loop,
       marquee: preview?.kind === "marquee" ? preview.rect : null,
-      dropRow: preview?.kind === "reorder" ? preview.to : null,
+      dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
     });
   }, [drawn, size, view, sig, tracks, selected, selectedTrack, loop, preview]);
 
@@ -475,6 +477,33 @@ export function Playlist() {
     window.addEventListener("pointerup", up);
   };
 
+  // ---- Devices dropped from the browser: on a track, or below the tracks for a new one ----
+  const dropRowAt = (clientY: number) => {
+    const top = wrapRef.current?.getBoundingClientRect().top ?? 0;
+    const row = yToRow(clientY - top, view);
+    return row >= 0 && row < tracks.length ? row : tracks.length;
+  };
+  const onDragOver = (e: React.DragEvent) => {
+    if (!isDeviceDrag(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    const row = dropRowAt(e.clientY);
+    if (previewRef.current?.kind !== "drop" || previewRef.current.row !== row) setPreview({ kind: "drop", row });
+  };
+  const onDragLeave = (e: React.DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null) && previewRef.current?.kind === "drop") setPreview(null);
+  };
+  const onDrop = (e: React.DragEvent) => {
+    const payload = readDevicePayload(e.dataTransfer);
+    setPreview(null);
+    if (!payload) return;
+    e.preventDefault();
+    const t = tracks[dropRowAt(e.clientY)];
+    if (t) void addDevice(payload, { track: t.id });
+    else if (payload.role === "instrument") void addDevice(payload, { newTrack: true });
+    else void addDevice(payload, { master: true });
+  };
+
   // ---- Keys while the playlist has focus ----
   const removeSelected = () => {
     if (selectedClips.length) void run(...selectedClips.map((clip): Command => ({ type: "remove_clip", clip })));
@@ -615,7 +644,7 @@ export function Playlist() {
           dbl-click lane: new clip · ctrl-drag: copy · right-click: delete
         </span>
       </div>
-      <div className="pl-body" ref={bodyRef}>
+      <div className="pl-body" ref={bodyRef} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <div className="pl-headers" style={{ width: HEADER_W }}>
           <div className="pl-corner" style={{ height: RULER_H }}>
             <button title="Add an instrument track" onClick={() => void addTrack("instrument")}>
@@ -640,9 +669,17 @@ export function Playlist() {
                   selected={t.id === selectedTrack}
                   implicitMute={anySolo && !t.solo}
                   onGrab={onGrab(t.id, i)}
-                  dropTarget={preview?.kind === "reorder" && preview.to === i && preview.track !== t.id}
+                  dropTarget={
+                    (preview?.kind === "reorder" && preview.to === i && preview.track !== t.id) ||
+                    (preview?.kind === "drop" && preview.row === i)
+                  }
                 />
               ))}
+              {preview?.kind === "drop" && preview.row === tracks.length && (
+                <div className="pl-drop-new" style={{ height: view.trackH }}>
+                  Drop: new track
+                </div>
+              )}
               {tracks.length === 0 && (
                 <div className="muted">No tracks yet. Add one above, or drag an instrument here from the browser.</div>
               )}

@@ -1,12 +1,213 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { DeviceInfoWithPresets } from "../../api/types";
+import { addDevice, presetParams, setDevicePayload, type DevicePayload, type DeviceTarget } from "../../lib/devices";
 import { useStudio } from "../../store";
+import { buildRows, parentRow, stepRow, type Row } from "./tree";
+import "./browser.css";
 
-/** Browser panel. Placeholder: build it out in this folder. */
+const BROWSE_MS = 800;
+const lastBrowse = new Map<string, number>();
+/** A taste event at most once per `BROWSE_MS` for the same thing. */
+function browseNote(what: string, detail: Record<string, unknown>, key: string) {
+  const now = Date.now();
+  if (now - (lastBrowse.get(key) ?? -Infinity) < BROWSE_MS) return;
+  lastBrowse.set(key, now);
+  useStudio.getState().note(what, detail);
+}
+
+/** Where Enter / double-click puts a device; Shift puts an instrument on the selected track. */
+function defaultTarget(role: Row["role"], replace: boolean): DeviceTarget {
+  const { project, selectedTrack } = useStudio.getState();
+  const track = project?.tracks.find((t) => t.id === selectedTrack);
+  if (role === "effect") return track ? { track: track.id } : { master: true };
+  if (track && track.kind === "instrument" && (replace || !track.instrument)) return { track: track.id };
+  return { newTrack: true };
+}
+
+/** The device browser: instruments and effects by category, presets, search, drag to add. */
 export function Browser() {
+  const devices = useStudio((s) => s.devices);
   const project = useStudio((s) => s.project);
+  const selectedTrack = useStudio((s) => s.selectedTrack);
+  const selectedDevice = useStudio((s) => s.selectedDevice);
+  const [query, setQuery] = useState("");
+  const [flipped, setFlipped] = useState<Set<string>>(new Set());
+  const [cursor, setCursor] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const rows = useMemo(() => buildRows(devices, query, flipped), [devices, query, flipped]);
+  const current = rows.find((r) => r.key === cursor) ?? null;
+  const shownInfo: DeviceInfoWithPresets | undefined = current?.info;
+
+  // The device the selection points at, to apply presets to it in place.
+  const selected = useMemo(() => {
+    if (!project || selectedDevice === null) return null;
+    for (const t of project.tracks) {
+      if (t.instrument?.id === selectedDevice) return t.instrument;
+      const fx = t.bus.effects.find((d) => d.id === selectedDevice);
+      if (fx) return fx;
+    }
+    return project.master.effects.find((d) => d.id === selectedDevice) ?? null;
+  }, [project, selectedDevice]);
+
+  useEffect(() => {
+    listRef.current?.querySelector(".br-row.is-cursor")?.scrollIntoView({ block: "nearest" });
+  }, [cursor]);
+
+  const toggle = (key: string) =>
+    setFlipped((f) => {
+      const n = new Set(f);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
+
+  const moveTo = (r: Row | null) => {
+    if (!r) return;
+    setCursor(r.key);
+    if (r.type === "device" && r.info) browseNote("device_browse", { kind: r.info.kind }, r.key);
+    if (r.type === "preset" && r.info) browseNote("preset_browse", { kind: r.info.kind, preset: r.preset }, r.key);
+  };
+
+  /** A preset on the selected device of the same kind applies in place; anything else adds. */
+  const activate = (r: Row, replace = false) => {
+    if (r.type === "section" || r.type === "category") return toggle(r.key);
+    if (!r.info) return;
+    if (r.type === "preset" && selected && selected.kind === r.info.kind) {
+      const params = presetParams(r.info, r.preset);
+      if (params) {
+        void useStudio.getState().run({ type: "set_params", device: selected.id, params });
+        useStudio.getState().note("preset_load", { device: selected.id, kind: r.info.kind, preset: r.preset });
+      }
+      return;
+    }
+    const payload: DevicePayload = { kind: r.info.kind, role: r.role, preset: r.preset };
+    void addDevice(payload, defaultTarget(r.role, replace));
+  };
+
+  const onKey = (e: React.KeyboardEvent) => {
+    const r = current;
+    switch (e.key) {
+      case "ArrowDown":
+        moveTo(stepRow(rows, cursor, 1));
+        break;
+      case "ArrowUp":
+        moveTo(stepRow(rows, cursor, -1));
+        break;
+      case "ArrowRight":
+        if (r && r.type !== "preset" && !r.open) toggle(r.key);
+        else moveTo(stepRow(rows, cursor, 1));
+        break;
+      case "ArrowLeft":
+        if (r && r.open && r.type !== "preset") toggle(r.key);
+        else if (r) moveTo(parentRow(rows, r));
+        break;
+      case "Enter":
+        if (r) activate(r, e.shiftKey);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const target = (() => {
+    const t = project?.tracks.find((x) => x.id === selectedTrack);
+    const role = current?.role ?? "instrument";
+    if (role === "effect") return t ? `effect → ${t.name}` : "effect → Master";
+    return t && t.kind === "instrument" && !t.instrument ? `instrument → ${t.name}` : "instrument → new track";
+  })();
+
   return (
-    <div className="panel">
+    <div className="panel br">
       <div className="panel-title">Browser</div>
-      {!project && <div className="muted">Connecting to the studio…</div>}
+      <div className="br-search">
+        <input
+          type="search"
+          placeholder="Search devices and presets"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" || e.key === "Enter") {
+              const first = rows.find((r) => r.type === "device" || r.type === "preset");
+              if (first && e.key === "Enter") activate(first, e.shiftKey);
+              else moveTo(first ?? null);
+              listRef.current?.focus();
+              e.preventDefault();
+            }
+            if (e.key === "Escape") setQuery("");
+            e.stopPropagation();
+          }}
+        />
+      </div>
+      <div className="br-list" ref={listRef} tabIndex={0} onKeyDown={onKey}>
+        {devices.length === 0 && <div className="muted">Loading devices…</div>}
+        {devices.length > 0 && rows.length === 0 && <div className="muted">Nothing matches “{query}”.</div>}
+        {rows.map((r) => {
+          const draggable = r.type === "device" || r.type === "preset";
+          const applies = r.type === "preset" && selected?.kind === r.info?.kind;
+          return (
+            <div
+              key={r.key}
+              className={`br-row br-${r.type}${r.key === cursor ? " is-cursor" : ""}${applies ? " applies" : ""}`}
+              style={{ paddingLeft: 4 + r.depth * 12 }}
+              draggable={draggable}
+              onDragStart={(e) => {
+                if (!r.info) return;
+                setDevicePayload(e.dataTransfer, { kind: r.info.kind, role: r.role, preset: r.preset });
+              }}
+              onClick={() => {
+                moveTo(r);
+                if (r.type === "section" || r.type === "category") toggle(r.key);
+              }}
+              onDoubleClick={() => (r.type === "device" || r.type === "preset") && activate(r)}
+              title={
+                r.type === "device"
+                  ? `${r.info?.description ?? ""}\nDouble-click or Enter: add (${target}). Shift+Enter: replace the selected track's instrument. Drag onto a track.`
+                  : r.type === "preset"
+                    ? applies
+                      ? "Click: apply to the selected device"
+                      : "Double-click: add with this preset"
+                    : undefined
+              }
+            >
+              {r.type !== "preset" && (
+                <span
+                  className={`br-caret${r.open ? " open" : ""}${r.type === "device" && !r.count ? " none" : ""}`}
+                  onClick={(e) => {
+                    if (r.type !== "device") return;
+                    e.stopPropagation();
+                    toggle(r.key);
+                  }}
+                >
+                  ▸
+                </span>
+              )}
+              {r.type === "device" && <span className={`br-icon ${r.role}`}>{r.role === "instrument" ? "♪" : "fx"}</span>}
+              <span className="br-label">{r.label}</span>
+              {r.count !== undefined && r.count > 0 && <span className="br-count">{r.count}</span>}
+            </div>
+          );
+        })}
+      </div>
+      <div className="br-info">
+        {shownInfo ? (
+          <>
+            <div className="br-info-name">
+              {shownInfo.name}
+              {current?.preset && <span className="br-info-preset"> · {current.preset}</span>}
+            </div>
+            <div className="br-info-kind">
+              {shownInfo.kind} · {shownInfo.category} · {shownInfo.params.length} params
+              {shownInfo.presets?.length ? ` · ${shownInfo.presets.length} presets` : ""}
+            </div>
+            <div className="br-info-desc">{shownInfo.description}</div>
+          </>
+        ) : (
+          <div className="br-info-desc">Double-click or drag a device onto a track. {target}.</div>
+        )}
+      </div>
     </div>
   );
 }

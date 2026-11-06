@@ -19,6 +19,7 @@ failure exits with 1.
 | `nervess stems stems/ -o song.nervess [--tempo 120] [--name N]` | A folder of stems (WAV or FLAC) into a new project: one audio track per file, numbering dropped from the names, FLAC decoded to WAV next to the project. |
 | `nervess devices [query] [--role instrument\|effect] [--params \| --kinds]` | The device catalogue, from the devices' own `DeviceInfo`. |
 | `nervess ls [folder] [--uses fx.hall] [--depth 4]` | The projects under a folder: name, tempo, length, tracks and devices used, filtered by a device kind or namespace; unreadable files listed. |
+| `nervess preset dx "E.Piano"` | One preset in full: every parameter in its unit, marked where it moves from the default. |
 | `nervess presets [query] [--role ...] [--tag bass]` | Factory presets with their full parameter values; `--tag` (repeatable) finds them by what they are, across devices. |
 | `nervess midi in.mid [-o song.nervess] [--into existing.nervess] [--instrument synth.fm4] [--drums synth.drums] [--at B]` | A standard MIDI file to a project. |
 | `nervess export-midi song.nervess [-o song.mid] [--track Bass] [--split]` | The project's MIDI clips to a standard MIDI file: all of them, chosen tracks, or one file per track. |

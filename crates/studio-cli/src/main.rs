@@ -143,6 +143,15 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
+    /// Show one factory preset: every parameter in its unit, and what it moves from the default.
+    Preset {
+        /// Device kind, short name or search words (synth.dx, dx, "tape echo").
+        kind: String,
+        /// Preset name (case-insensitive; a unique part also matches).
+        name: String,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
     /// List factory presets, optionally of devices matching a kind or search words.
     Presets {
         query: Option<String>,
@@ -800,6 +809,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => print_json(&devices::devices_json(&infos, params)),
                 OutFormat::Md => out(&devices::devices_markdown(&infos, params)),
+            }
+        }
+        Cmd::Preset { kind, name, format } => {
+            let (v, md) = devices::preset_show(&kind, &name)?;
+            match format {
+                OutFormat::Json => print_json(&v),
+                OutFormat::Md => print!("{md}"),
             }
         }
         Cmd::Presets {

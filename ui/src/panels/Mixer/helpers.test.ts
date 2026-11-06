@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import type { Project, Track } from "../../api/types";
+import { isAudible, levelFrom, muteCommands, soloCommands } from "./helpers";
+
+const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
+const project = (...tracks: Track[]) => ({ tracks }) as Project;
+
+describe("mixer helpers", () => {
+  it("reads levels and treats stale frames as silence", () => {
+    const frame = { tracks: { "3": [0.5, 0.25] as [number, number] }, master: [1, 1] as [number, number] };
+    expect(levelFrom(frame, 1000, 1100, 3)).toEqual([0.5, 0.25]);
+    expect(levelFrom(frame, 1000, 1100, "master")).toEqual([1, 1]);
+    expect(levelFrom(frame, 1000, 1100, 7)).toBeNull();
+    expect(levelFrom(frame, 1000, 2000, 3)).toBeNull();
+    expect(levelFrom(null, 0, 0, 3)).toBeNull();
+  });
+
+  it("knows who is heard", () => {
+    expect(isAudible(track(1), false)).toBe(true);
+    expect(isAudible(track(1, false, true), false)).toBe(false);
+    expect(isAudible(track(1), true)).toBe(false);
+    expect(isAudible(track(1, true), true)).toBe(true);
+  });
+
+  it("solos exclusively and clears it on a second exclusive click", () => {
+    const p = project(track(1, true), track(2), track(3));
+    expect(soloCommands(p, 2, false)).toEqual([{ type: "SetTrackSolo", track: 2, solo: true }]);
+    expect(soloCommands(p, 2, true)).toEqual([
+      { type: "SetTrackSolo", track: 1, solo: false },
+      { type: "SetTrackSolo", track: 2, solo: true },
+    ]);
+    expect(soloCommands(project(track(1, true), track(2)), 1, true)).toEqual([{ type: "SetTrackSolo", track: 1, solo: false }]);
+  });
+
+  it("mutes every other track exclusively", () => {
+    expect(muteCommands(project(track(1), track(2, false, true)), 2, true)).toEqual([
+      { type: "SetTrackMute", track: 1, mute: true },
+      { type: "SetTrackMute", track: 2, mute: false },
+    ]);
+  });
+});

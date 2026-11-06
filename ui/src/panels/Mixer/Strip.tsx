@@ -1,0 +1,152 @@
+import { useState } from "react";
+import { meters } from "../../api/client";
+import type { Bus, Device, DeviceInfo, Id } from "../../api/types";
+import { Fader, Meter, PanKnob, Toggle } from "../../components";
+import { useStudio } from "../../store";
+import { levelFrom } from "./helpers";
+
+export interface StripProps {
+  /** Track id, or null for master. */
+  track: Id | null;
+  name: string;
+  color: string;
+  bus: Bus;
+  instrument?: Device | null;
+  mute?: boolean;
+  solo?: boolean;
+  armed?: boolean;
+  /** Dimmed: muted, or silenced by another track's solo. */
+  silent?: boolean;
+  selected: boolean;
+  faderHeight: number;
+  onMute?: (exclusive: boolean) => void;
+  onSolo?: (exclusive: boolean) => void;
+}
+
+/** One channel strip: name, inserts, pan, mute/solo/arm, fader and meter. */
+export function Strip(p: StripProps) {
+  const run = useStudio((s) => s.run);
+  const select = useStudio((s) => s.select);
+  const devices = useStudio((s) => s.devices);
+  const selectedDevice = useStudio((s) => s.selectedDevice);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const isMaster = p.track === null;
+  const key = p.track ?? "master";
+
+  const pick = (device?: Id) =>
+    select(isMaster ? { selectedDevice: device ?? null } : { selectedTrack: p.track, ...(device !== undefined ? { selectedDevice: device } : {}) });
+
+  return (
+    <div
+      className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}`}
+      onPointerDown={() => !isMaster && !p.selected && pick()}
+    >
+      <div className="mx-color" style={{ background: p.color }} />
+      {renaming !== null ? (
+        <input
+          className="mx-rename"
+          autoFocus
+          value={renaming}
+          onChange={(e) => setRenaming(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => {
+            if (renaming.trim() && renaming !== p.name && p.track !== null) void run({ type: "RenameTrack", track: p.track, name: renaming.trim() });
+            setRenaming(null);
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") setRenaming(null);
+          }}
+        />
+      ) : (
+        <div className="mx-name" title={isMaster ? "Master" : `${p.name} (double-click to rename)`} onDoubleClick={() => !isMaster && setRenaming(p.name)}>
+          {p.name}
+        </div>
+      )}
+
+      <div className="mx-inserts">
+        {p.instrument && (
+          <div
+            className={`mx-insert is-instrument${selectedDevice === p.instrument.id ? " is-selected" : ""}`}
+            title={`Instrument: ${p.instrument.name}`}
+            onClick={() => pick(p.instrument!.id)}
+          >
+            {p.instrument.name}
+          </div>
+        )}
+        {p.bus.effects.map((d) => (
+          <div
+            key={d.id}
+            className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
+            title={`${d.name}${d.bypass ? " (bypassed)" : ""}: click to open in the rack`}
+            onClick={() => pick(d.id)}
+          >
+            <span
+              className="mx-dot"
+              title={d.bypass ? "Enable" : "Bypass"}
+              onClick={(e) => {
+                e.stopPropagation();
+                void run({ type: "SetBypass", device: d.id, bypass: !d.bypass });
+              }}
+            />
+            {d.name}
+          </div>
+        ))}
+        <AddInsert devices={devices} onPick={(kind) => void run({ type: "AddEffect", track: p.track, kind, name: null, index: null })} />
+      </div>
+
+      <div className="mx-pan">
+        {isMaster ? (
+          <div className="mx-pan-spacer" />
+        ) : (
+          <PanKnob value={p.bus.pan} onCommit={(pan) => p.track !== null && void run({ type: "SetTrackPan", track: p.track, pan })} />
+        )}
+      </div>
+
+      <div className="mx-buttons">
+        {!isMaster && (
+          <>
+            <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl-click: mute all others)" onChange={(_, e) => p.onMute?.(e.ctrlKey || e.metaKey || e.altKey)} />
+            <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl-click: solo only this)" onChange={(_, e) => p.onSolo?.(e.ctrlKey || e.metaKey || e.altKey)} />
+            <Toggle
+              on={!!p.armed}
+              label="●"
+              color="var(--danger)"
+              title="Arm for recording"
+              onChange={(armed) => p.track !== null && void run({ type: "SetTrackArmed", track: p.track, armed })}
+            />
+          </>
+        )}
+      </div>
+
+      <div className="mx-fader">
+        <Fader
+          value={p.bus.volume_db}
+          height={p.faderHeight}
+          label={p.name}
+          onCommit={(volume_db) =>
+            void run(isMaster ? { type: "SetMasterVolume", volume_db } : { type: "SetTrackVolume", track: p.track, volume_db })
+          }
+        />
+        <Meter height={p.faderHeight} width={10} getLevel={() => levelFrom(meters.latest, meters.at, performance.now(), key)} />
+      </div>
+    </div>
+  );
+}
+
+function AddInsert({ devices, onPick }: { devices: DeviceInfo[]; onPick: (kind: string) => void }) {
+  const effects = devices.filter((d) => d.role === "effect").sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+  if (!effects.length) return null;
+  return (
+    <select className="mx-add" value="" title="Add an effect" onChange={(e) => e.target.value && onPick(e.target.value)} onKeyDown={(e) => e.stopPropagation()}>
+      <option value="">+</option>
+      {effects.map((d) => (
+        <option key={d.kind} value={d.kind}>
+          {d.category ? `${d.category} · ` : ""}
+          {d.name}
+        </option>
+      ))}
+    </select>
+  );
+}

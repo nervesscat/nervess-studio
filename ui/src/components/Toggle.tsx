@@ -1,9 +1,10 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import "./widgets.css";
 
 export interface ToggleProps {
   on: boolean;
-  onChange: (on: boolean) => void;
+  /** The new state; the click comes along for modifiers (Ctrl-click exclusive solo…). */
+  onChange: (on: boolean, e: MouseEvent) => void;
   /** Text inside the button ("M", "S", "⏻"…). */
   label: ReactNode;
   /** Colour when on: a CSS colour or token, e.g. "var(--accent)" for mute. */
@@ -27,7 +28,7 @@ export function Toggle({ on, onChange, label, color, title, disabled, wide }: To
       aria-pressed={on}
       onClick={(e) => {
         e.stopPropagation();
-        onChange(!on);
+        onChange(!on, e);
       }}
     >
       {label}

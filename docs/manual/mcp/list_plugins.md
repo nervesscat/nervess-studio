@@ -4,13 +4,14 @@
 
 [MCP reference](README.md)
 
-Installed CLAP and VST3 plugins: kind (for create_track / add_effect), name, vendor, version, format, role, category, file and parameter count. Also lists plugin files that failed to scan and files that are blocked (crashed the scanner, or blocked by the user), with the reason. Filter by `format` or `role`.
+Installed CLAP, VST3 and LV2 plugins: kind (for create_track / add_effect), name, vendor, version, format, role, category, file and parameter count. Also lists plugin files that failed to scan and files that are blocked (crashed the scanner, or blocked by the user), with the reason. Filter by `format`, `role`, or `query` (words all found in name, vendor or category).
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `format` | string: "clap", "vst3" |  |  |
+| `format` | string: "clap", "vst3", "lv2" |  |  |
+| `query` | string |  | e.g. "surge", "calf reverb" |
 | `role` | string: "instrument", "effect" |  |  |
 
 <details><summary>Input schema</summary>
@@ -21,8 +22,13 @@ Installed CLAP and VST3 plugins: kind (for create_track / add_effect), name, ven
     "format": {
       "enum": [
         "clap",
-        "vst3"
+        "vst3",
+        "lv2"
       ],
+      "type": "string"
+    },
+    "query": {
+      "description": "e.g. \"surge\", \"calf reverb\"",
       "type": "string"
     },
     "role": {

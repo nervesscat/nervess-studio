@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Command, Id, Project } from "../../api/types";
-import { Toggle } from "../../components";
+import { Toggle, useShared } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
 import { Strip } from "./Strip";
 import "./mixer.css";
+import { Connecting } from "../../components/EmptyState";
 
 /** Space the strip uses above and below the fader (colour, name, inserts, pan, buttons, peak, the
  * gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
@@ -44,7 +45,7 @@ export function Mixer() {
   };
   const [peakReset, setPeakReset] = useState(0);
   const split = splitReturns(project?.tracks ?? []);
-  const returnList = split.returns.map((r) => ({ id: r.id, name: r.name }));
+  const returnList = useShared(split.returns.map((r) => ({ id: r.id, name: r.name })));
   const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (returnList.length ? SENDS_H : 0)));
 
   const anySolo = !!project?.tracks.some((t) => t.solo);
@@ -104,7 +105,7 @@ export function Mixer() {
       </div>
       <div className="mx-body" ref={body}>
         {!project ? (
-          <div className="muted">Connecting to the studio…</div>
+          <Connecting />
         ) : (
           <>
             <div className="mx-tracks">
@@ -121,6 +122,7 @@ export function Mixer() {
                   solo={t.solo}
                   armed={t.armed}
                   isReturn={t.kind === "return"}
+                  monitorTrack={t}
                   sends={t.sends}
                   returns={t.kind === "return" ? undefined : returnList}
                   firstReturn={t.kind === "return" && i === split.tracks.length}

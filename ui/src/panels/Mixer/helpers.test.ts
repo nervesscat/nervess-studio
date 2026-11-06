@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, Project, Track } from "../../api/types";
-import { clickMode, dspBand, dspShare, dspText, insertDropCommands, dropIndex, isAudible, isClip, levelFrom, loadNarrow, meterTicks, muteCommands, NARROW_KEY, peakText, saveNarrow, soloCommands, tickLabel } from "./helpers";
+import { clickMode, monitorState, dspBand, dspShare, dspText, insertDropCommands, dropIndex, isAudible, isClip, levelFrom, loadNarrow, meterTicks, muteCommands, NARROW_KEY, peakText, saveNarrow, soloCommands, tickLabel } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -178,5 +178,17 @@ describe("track DSP readout", () => {
     expect(dspText(0.004)).toBe("<1%");
     expect(dspText(0)).toBe("");
     expect([dspBand(0.05), dspBand(0.2), dspBand(0.4)]).toEqual(["low", "mid", "high"]);
+  });
+});
+
+describe("monitor switch", () => {
+  const io = (audio_input: unknown, monitoring: boolean) => ({ audio_input, monitoring });
+  it("shows on armed audio tracks only, and follows the studio", () => {
+    expect(monitorState({ kind: "instrument", armed: true }, io({}, false))).toBe("hidden");
+    expect(monitorState({ kind: "audio", armed: false }, io({}, false))).toBe("hidden");
+    expect(monitorState({ kind: "audio", armed: true }, null)).toBe("hidden");
+    expect(monitorState({ kind: "audio", armed: true }, io(null, false))).toBe("no-input");
+    expect(monitorState({ kind: "audio", armed: true }, io({ device: "x" }, true))).toBe("on");
+    expect(monitorState({ kind: "audio", armed: true }, io({ device: "x" }, false))).toBe("off");
   });
 });

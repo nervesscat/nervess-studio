@@ -13,7 +13,7 @@ pub const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 pub const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Node {
     Iri(String),
     Blank(u32),
@@ -69,6 +69,9 @@ pub struct Triple {
 pub struct Graph {
     pub triples: Vec<Triple>,
     next_blank: u32,
+    /// Triple indexes by subject and by object, so lookups stay fast in big bundles.
+    by_subject: HashMap<Node, Vec<usize>>,
+    by_object: HashMap<Node, Vec<usize>>,
 }
 
 impl Graph {
@@ -92,9 +95,12 @@ impl Graph {
         subject: &'b Node,
         predicate: &'b str,
     ) -> impl Iterator<Item = &'a Node> + 'b {
-        self.triples
+        self.by_subject
+            .get(subject)
+            .map_or(&[][..], |v| v.as_slice())
             .iter()
-            .filter(move |t| &t.subject == subject && t.predicate == predicate)
+            .map(|i| &self.triples[*i])
+            .filter(move |t| t.predicate == predicate)
             .map(|t| &t.object)
     }
 
@@ -108,9 +114,12 @@ impl Graph {
         predicate: &'b str,
         object: &'b Node,
     ) -> impl Iterator<Item = &'a Node> + 'b {
-        self.triples
+        self.by_object
+            .get(object)
+            .map_or(&[][..], |v| v.as_slice())
             .iter()
-            .filter(move |t| &t.object == object && t.predicate == predicate)
+            .map(|i| &self.triples[*i])
+            .filter(move |t| t.predicate == predicate)
             .map(|t| &t.subject)
     }
 
@@ -137,6 +146,9 @@ impl Graph {
     }
 
     fn add(&mut self, subject: Node, predicate: String, object: Node) {
+        let i = self.triples.len();
+        self.by_subject.entry(subject.clone()).or_default().push(i);
+        self.by_object.entry(object.clone()).or_default().push(i);
         self.triples.push(Triple {
             subject,
             predicate,

@@ -31,6 +31,9 @@ const KINDS: &[&str] = &[
     "fx.plate",
     "fx.hall",
     "fx.shimmer",
+    "fx.dimension",
+    "fx.freqshift",
+    "fx.ringmod",
 ];
 
 /// Parameters whose sweep is allowed to be heard as a jump: noise floors that add their own

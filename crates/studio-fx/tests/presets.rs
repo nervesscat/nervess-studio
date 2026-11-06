@@ -19,6 +19,9 @@ const BANKED: &[&str] = &[
     "fx.plate",
     "fx.hall",
     "fx.shimmer",
+    "fx.dimension",
+    "fx.freqshift",
+    "fx.ringmod",
 ];
 
 #[test]

@@ -758,7 +758,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.2),
             ("o1_saw", 0.0),
             ("o1_pulse", 1.0),
-            ("o1_pw", 0.6),
+            ("o1_pw", 0.0),
             ("o2_detune", 12.0),
             ("lfo_rate", 0.7),
             ("lfo_pw", 0.4),

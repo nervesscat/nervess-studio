@@ -598,4 +598,6 @@ export interface AdjectiveResult {
   /** Every device's changes. */
   changes: ParamChange[];
   devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
+  /** On a track: the sends to reverb and delay returns that "more space" moved. */
+  sends?: { to: string; from_db: number; to_db: number }[];
 }

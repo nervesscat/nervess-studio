@@ -5,6 +5,7 @@ use studio_device::{DeviceInfo, Effect};
 
 pub mod bitcrush;
 pub mod chorus;
+pub mod delay;
 pub mod ensemble;
 pub mod flanger;
 pub mod phaser;
@@ -13,6 +14,7 @@ pub mod phaser;
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&bitcrush::INFO, |sr| Box::new(bitcrush::Bitcrush::new(sr))),
     (&chorus::INFO, |sr| Box::new(chorus::Chorus::new(sr))),
+    (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),

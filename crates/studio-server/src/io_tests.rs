@@ -348,3 +348,40 @@ async fn io_a_recording_lands_when_the_transport_stops_another_way() {
     // Nothing more to land.
     assert!(!crate::io::land_if_stopped(&st, &mut seen));
 }
+
+/// An edit (`AppState::changed`) and the input loop (`Live::status`, which reads the engine's
+/// clock) take the live-input and audio locks. They used to take them in opposite orders, so
+/// an edit landing while the loop polled hung the whole studio for good.
+#[test]
+fn an_edit_while_the_input_loop_polls_does_not_deadlock() {
+    let (_app, state, _midi, _mic, _dir) = studio_with_ports("lock-order");
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let poller = {
+        let (state, stop) = (state.clone(), stop.clone());
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = state.io.live.status();
+            }
+        })
+    };
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let editor = {
+        let state = state.clone();
+        std::thread::spawn(move || {
+            for _ in 0..20_000 {
+                state.changed();
+            }
+            let _ = done_tx.send(());
+        })
+    };
+    let finished = done_rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .is_ok();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(
+        finished,
+        "the studio deadlocked: an edit and the input loop waited on each other"
+    );
+    editor.join().unwrap();
+    poller.join().unwrap();
+}

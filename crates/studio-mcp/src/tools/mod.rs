@@ -24,6 +24,7 @@ pub mod music_groove;
 pub mod music_harmony;
 pub mod notes;
 pub mod phase;
+pub mod placement;
 pub mod plugins;
 pub mod presets;
 pub mod project;
@@ -40,6 +41,7 @@ pub mod taste;
 pub mod tempo;
 pub mod tempo_map;
 pub mod tracks;
+pub mod translation;
 pub mod transport;
 
 use crate::Tool;
@@ -69,6 +71,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(mixer::tools());
     v.extend(gainstage::tools());
     v.extend(phase::tools());
+    v.extend(placement::tools());
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(recovery::tools());
@@ -77,6 +80,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(live::tools());
     v.extend(recording::tools());
     v.extend(analysis::tools());
+    v.extend(translation::tools());
     v.extend(master_chain::tools());
     v.extend(reference::tools());
     v.extend(resonance::tools());

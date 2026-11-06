@@ -8,6 +8,7 @@
 
 mod analyse;
 mod devices;
+mod diff;
 mod flac;
 mod render;
 mod run;
@@ -99,6 +100,13 @@ enum Cmd {
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
+    /// What changed between two project files. Exits 1 when they differ.
+    Diff {
+        a: PathBuf,
+        b: PathBuf,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
     /// Check project files: devices, parameters, ids and references. Exits 1 on errors.
     Validate {
         #[arg(required = true)]
@@ -159,8 +167,20 @@ struct RenderArgs {
     #[arg(long)]
     stems_dry_master: bool,
     /// Normalise each file's peak to this level (dBFS).
-    #[arg(long, allow_hyphen_values = true)]
+    #[arg(long, allow_hyphen_values = true, conflicts_with = "lufs")]
     normalize: Option<f32>,
+    /// Gain the mix to this integrated loudness, e.g. -14 (stems get the same gain).
+    #[arg(long, allow_hyphen_values = true)]
+    lufs: Option<f32>,
+    /// With --lufs: the highest true peak allowed, in dBTP.
+    #[arg(long, allow_hyphen_values = true, default_value_t = -1.0)]
+    ceiling: f32,
+    /// Render one section: a marker's name (or its number, from 1) to the next marker.
+    #[arg(long, conflicts_with_all = ["from", "to", "loop_region"])]
+    section: Option<String>,
+    /// Render the loop region.
+    #[arg(long = "loop", conflicts_with_all = ["from", "to"])]
+    loop_region: bool,
 }
 
 #[derive(Args)]
@@ -252,21 +272,28 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 .out
                 .clone()
                 .unwrap_or_else(|| a.project.with_extension("wav"));
+            let (from, to) = match render::range_of(&project, a.section.as_deref(), a.loop_region)?
+            {
+                Some((f, t)) => (f, Some(t)),
+                None => (a.from, a.to),
+            };
             let opts = render::RenderOptions {
                 format: a.format.as_deref().map(render::Format::parse).transpose()?,
                 bits: a.bits,
                 sample_rate: a.rate,
-                from_beats: a.from,
-                to_beats: a.to,
+                from_beats: from,
+                to_beats: to,
                 tail_seconds: a.tail,
                 mix: !a.no_mix,
                 stems: a.stems,
                 tracks: a.tracks,
                 master_fx_on_stems: !a.stems_dry_master,
                 normalize_db: a.normalize,
+                lufs: a.lufs,
+                ceiling_db: a.ceiling,
             };
-            let files = render::render(&project, base_dir(&a.project).as_deref(), &out, &opts)?;
-            print_json(&render::report(&files));
+            let report = render::render(&project, base_dir(&a.project).as_deref(), &out, &opts)?;
+            print_json(&serde_json::to_value(&report)?);
         }
         Cmd::Run(a) => return cmd_run(a),
         Cmd::New {
@@ -348,6 +375,14 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let out = out.unwrap_or_else(|| project.with_extension("mid"));
             studio_files::midi::export_file(&p, None, &out)?;
             print_json(&json!({ "saved": out }));
+        }
+        Cmd::Diff { a, b, format } => {
+            let changes = diff::diff(&open(&a)?, &open(&b)?);
+            match format {
+                OutFormat::Json => print_json(&serde_json::to_value(&changes)?),
+                OutFormat::Md => print!("{}", diff::markdown(&changes)),
+            }
+            return Ok(!changes.is_empty() as i32);
         }
         Cmd::Validate {
             projects,

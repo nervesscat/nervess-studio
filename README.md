@@ -6,6 +6,8 @@ action, human or agent, is logged, so agents can learn the human's taste.
 
 - Studio: `cargo run -p studio-server` → http://127.0.0.1:7340 (MCP at `/mcp`, or `--stdio`)
 - UI: `cd ui && pnpm install && pnpm dev`
+- One file: `(cd ui && pnpm build) && cargo build --release -p studio-server --features embed-ui`
+  gives `target/release/nervess-studio` with the UI inside, to copy anywhere and run.
 
 ## Features
 

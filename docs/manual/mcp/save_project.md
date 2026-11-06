@@ -4,13 +4,13 @@
 
 [MCP reference](README.md)
 
-Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. `path` is optional: absolute, relative to the studio's data directory, or a bare file name (goes in <data>/projects); ".nervess" is added when it has no extension. Default: <data>/projects/<project name>.nervess (overwritten if it exists). Saving is not an edit and does not touch undo history. Returns the absolute path written, the project name and the revision saved.
+Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. `path` is optional: absolute, relative to the studio's data directory, or a bare file name (goes in <data>/projects); ".nervess" is added when it has no extension. Default: the file the project was opened from or last saved to, when the studio knows one, else <data>/projects/<project name>.nervess (overwritten if it exists). The studio then counts the project as saved. Saving is not an edit and does not touch undo history. Returns the absolute path written, the project name and the revision saved.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | string |  | Where to save; default <data>/projects/<project name>.nervess |
+| `path` | string |  | Where to save; default the open file, else <data>/projects/<project name>.nervess |
 
 <details><summary>Input schema</summary>
 
@@ -18,7 +18,7 @@ Save the current project as a .nervess file (JSON, atomic write) and put it at t
 {
   "properties": {
     "path": {
-      "description": "Where to save; default <data>/projects/<project name>.nervess",
+      "description": "Where to save; default the open file, else <data>/projects/<project name>.nervess",
       "type": "string"
     }
   },

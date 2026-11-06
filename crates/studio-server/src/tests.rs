@@ -521,3 +521,27 @@ async fn unknown_or_misplaced_device_kinds_are_rejected() {
     let (s, v) = call(&app, "POST", "/api/commands", Some(ok)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
 }
+
+#[tokio::test]
+async fn saves_keep_the_replaced_version_as_a_backup() {
+    let (app, dir) = studio("backups");
+    let (_, b) = call(&app, "GET", "/api/files/backups", None).await;
+    assert_eq!(b, json!([]), "no file, no backups");
+    let save_as = json!({ "path": "keep" });
+    call(&app, "POST", "/api/files/save-as", Some(save_as)).await;
+    let tempo = json!({ "commands": [{ "type": "set_tempo", "bpm": 133.0 }] });
+    call(&app, "POST", "/api/commands", Some(tempo)).await;
+    let (s, _) = call(&app, "POST", "/api/files/save", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, b) = call(&app, "GET", "/api/files/backups", None).await;
+    let b = b.as_array().unwrap();
+    assert_eq!(b.len(), 1, "{b:?}");
+    let backup = std::path::PathBuf::from(b[0]["path"].as_str().unwrap());
+    assert!(backup.starts_with(dir.join("projects").join("Backup")));
+    assert!(b[0]["name"].as_str().unwrap().starts_with("keep ["));
+    let old = studio_files::project::open(&backup).unwrap();
+    assert_ne!(
+        old.tempo_bpm, 133.0,
+        "the backup is the version before the save"
+    );
+}

@@ -4,6 +4,7 @@
 use studio_device::{DeviceInfo, Effect};
 
 pub mod amp;
+pub mod beat_repeat;
 pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
@@ -32,6 +33,7 @@ pub mod opto;
 pub mod phaser;
 pub mod pitch;
 pub mod plate;
+pub mod pro_eq;
 pub mod ringmod;
 pub mod rotary;
 pub mod shimmer;
@@ -49,6 +51,9 @@ pub mod widener;
 /// Every built-in effect: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&bitcrush::INFO, |sr| Box::new(bitcrush::Bitcrush::new(sr))),
+    (&beat_repeat::INFO, |sr| {
+        Box::new(beat_repeat::BeatRepeat::new(sr))
+    }),
     (&chorus::INFO, |sr| Box::new(chorus::Chorus::new(sr))),
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),
@@ -69,6 +74,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&dynamic_eq::INFO, |sr| {
         Box::new(dynamic_eq::DynamicEq::new(sr))
     }),
+    (&pro_eq::INFO, |sr| Box::new(pro_eq::ProEq::new(sr))),
     (&vintage_eq::INFO, |sr| {
         Box::new(vintage_eq::VintageEq::new(sr))
     }),

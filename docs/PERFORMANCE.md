@@ -14,7 +14,10 @@ tracked here. Numbers come from `crates/studio-bench`:
   `--bench renderer`).
 - `cargo test -p studio-bench` includes the **real-time-safety test**: a counting global
   allocator fails the test if `render_block`, `render_idle`, `release_notes` or `panic`
-  allocates or frees while rendering the stress project.
+  allocates or frees while rendering the stress project. A second test sweeps every
+  parameter of every built-in synth and effect (both ends, the default, points between),
+  plus tempo changes, `reset` and the sidechain path, since `Renderer::apply` runs those
+  on the audio thread too. A new device passes it or names the parameter that allocated.
 
 "CPU (one core)" is the share of one core the device needs to keep up in real time at
 48 kHz; the real-time factor is how many times faster than real time it renders. Effects are

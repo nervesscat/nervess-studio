@@ -70,43 +70,43 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
             "weight": 1.0
           }
         },
-        "bend_range": {
+        "arp": {
           "human_tweaks": 0,
           "settled": {
             "count": 1,
-            "max": 2.0,
-            "mean": 2.0,
-            "median": 2.0,
-            "min": 2.0,
-            "recent": 2.0,
+            "max": 0.0,
+            "mean": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "recent": 0.0,
             "weight": 1.0
           }
         },
-        "detune": {
+        "arp_gate": {
           "human_tweaks": 0,
           "settled": {
             "count": 1,
-            "max": 12.0,
-            "mean": 12.0,
-            "median": 12.0,
-            "min": 12.0,
-            "recent": 12.0,
+            "max": 0.5,
+            "mean": 0.5,
+            "median": 0.5,
+            "min": 0.5,
+            "recent": 0.5,
             "weight": 1.0
           }
         },
-        "feedback": {
-          "human_tweaks": 1,
+        "arp_hold": {
+          "human_tweaks": 0,
           "settled": {
             "count": 1,
-            "max": 0.30000001192092896,
-            "mean": 0.30000001192092896,
-            "median": 0.30000001192092896,
-            "min": 0.30000001192092896,
-            "recent": 0.30000001192092896,
+            "max": 0.0,
+            "mean": 0.0,
+            "median": 0.0,
+            "min": 0.0,
+            "recent": 0.0,
             "weight": 1.0
           }
         },
-        "gain": {
-… (497 more lines)
+        "arp_range": {
+… (557 more lines)
 ```
 

@@ -25,6 +25,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/files/current", get(get_current))
         .route("/api/files/recent", get(get_recent))
         .route("/api/files/autosaves", get(get_autosaves))
+        .route("/api/files/backups", get(get_backups))
         .route("/api/files/new", post(post_new))
         .route("/api/files/open", post(post_open))
         .route("/api/files/recover", post(post_recover))
@@ -105,6 +106,13 @@ async fn get_recent(State(st): State<AppState>) -> Json<Value> {
 async fn get_autosaves(State(st): State<AppState>) -> Json<Value> {
     let dir = st.studio.lock().unwrap().data_dir.clone();
     Json(json!(files::autosaves(&dir)))
+}
+
+/// The open project's backups (the versions its saves replaced), newest first; none while it
+/// has no file.
+async fn get_backups(State(st): State<AppState>) -> Json<Value> {
+    let path = st.studio.lock().unwrap().path.clone();
+    Json(json!(path.map(|p| files::backups(&p)).unwrap_or_default()))
 }
 
 #[derive(Deserialize, Default)]

@@ -1,5 +1,9 @@
 import type {
   ActionEntry,
+  AdjectiveId,
+  Id,
+  AdjectiveInfo,
+  ParamChange,
   AudioInfo,
   Command,
   DeviceInfoWithPresets,
@@ -51,6 +55,10 @@ export const api = {
     post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  adjectives: (device?: Id) =>
+    fetch(device === undefined ? "/api/adjectives" : `/api/adjectives?device=${device}`).then((r) => json<AdjectiveInfo[]>(r)),
+  adjective: (device: Id, adjective: AdjectiveId, amount = 1) =>
+    post("/api/adjective", { device, adjective, amount }).then((r) => json<{ adjective: AdjectiveId; changes: ParamChange[] }>(r)),
   devices: () => fetch("/api/devices").then((r) => json<DeviceInfoWithPresets[]>(r)),
   actions: (limit = 200) => fetch(`/api/actions?limit=${limit}`).then((r) => json<ActionEntry[]>(r)),
   /** Play, stop, toggle or seek the realtime transport. */
@@ -77,6 +85,8 @@ export const api = {
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
     recent: () => fetch("/api/files/recent").then((r) => json<FileEntry[]>(r)),
     autosaves: () => fetch("/api/files/autosaves").then((r) => json<FileEntry[]>(r)),
+    /** The open project's backups (versions its saves replaced), newest first. */
+    backups: () => fetch("/api/files/backups").then((r) => json<FileEntry[]>(r)),
     new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r)),
     /** Absolute, or relative to the studio's projects folder. */
     open: (path: string) => post("/api/files/open", { path }).then((r) => json<FileStatus>(r)),

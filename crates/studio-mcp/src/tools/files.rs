@@ -190,7 +190,9 @@ fn current_file(ctx: &Ctx) -> Option<PathBuf> {
 }
 
 /// Replaces the session's project, autosaving the old one first if it has anything in it, and
-/// makes `path` the studio's open file. Returns the autosave's path.
+/// makes `path` the studio's open file. Returns the autosave's path. Every tool that replaces
+/// the project goes through here, so the host stops the transport and the action log gets the
+/// `project_loaded` snapshot it replays from.
 pub(crate) fn load(
     ctx: &mut Ctx,
     project: Project,

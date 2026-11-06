@@ -31,6 +31,14 @@
 
 .pl-arrange { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
 .pl-ruler { display: block; flex: none; cursor: pointer; }
+/* Arranger lane: the sections as blocks */
+.pl-arranger { flex: none; position: relative; overflow: hidden; background: var(--panel-2); border-bottom: 1px solid var(--line); user-select: none; }
+.pl-arranger-hint { position: absolute; left: 6px; top: 2px; color: var(--muted); font-size: var(--fs-tiny); pointer-events: none; }
+.pl-section { position: absolute; top: 2px; bottom: 2px; padding: 0 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-tiny); line-height: 13px; color: #111; background: var(--accent); border-radius: 2px; cursor: grab; opacity: .85; }
+.pl-section:hover { opacity: 1; }
+.pl-section.dragging { opacity: .6; cursor: grabbing; z-index: 1; }
+.pl-section.empty { opacity: .45; cursor: default; }
+.pl-section-slot { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-2, var(--accent)); pointer-events: none; }
 .pl-lanes { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pl-lanes canvas { display: block; position: absolute; inset: 0; }
 .pl-playhead { position: absolute; top: 0; bottom: 27px; left: 0; width: 1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 4px rgba(224, 160, 48, .6); }

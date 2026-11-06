@@ -265,6 +265,9 @@ enum Cmd {
     Diff {
         a: PathBuf,
         b: PathBuf,
+        /// Only the counts: added, removed, changed.
+        #[arg(long)]
+        stat: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
@@ -322,6 +325,9 @@ enum Cmd {
     Tools {
         /// Only tools whose name or description contains this.
         query: Option<String>,
+        /// Only the names, one per line.
+        #[arg(long)]
+        names: bool,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -1052,9 +1058,18 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 print_json(&json!({ "saved": out, "tracks": ids }));
             }
         }
-        Cmd::Diff { a, b, format } => {
+        Cmd::Diff { a, b, stat, format } => {
             let changes = diff::diff(&open(&a)?, &open(&b)?);
+            let count = |op: &str| changes.iter().filter(|c| c.op == op).count();
             match format {
+                _ if stat => {
+                    let (add, rem, chg) = (count("added"), count("removed"), count("changed"));
+                    if format == OutFormat::Json {
+                        print_json(&json!({ "added": add, "removed": rem, "changed": chg }));
+                    } else {
+                        println!("{add} added, {rem} removed, {chg} changed");
+                    }
+                }
                 OutFormat::Json => print_json(&serde_json::to_value(&changes)?),
                 OutFormat::Md => out(&diff::markdown(&changes)),
             }
@@ -1152,7 +1167,20 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             };
             print_json(&json!({ "saved": saved, "changed": changed, "result": result }));
         }
-        Cmd::Tools { query, format } => match format {
+        Cmd::Tools {
+            query,
+            names,
+            format,
+        } => match format {
+            _ if names => {
+                for t in call::tools_json(query.as_deref())
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    println!("{}", t["name"].as_str().unwrap_or(""));
+                }
+            }
             OutFormat::Json => print_json(&call::tools_json(query.as_deref())),
             OutFormat::Md => out(&call::tools_markdown(query.as_deref())),
         },

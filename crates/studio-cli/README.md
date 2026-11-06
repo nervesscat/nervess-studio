@@ -23,12 +23,12 @@ failure exits with 1.
 | `nervess midi in.mid [-o song.nervess] [--into existing.nervess] [--instrument synth.fm4] [--drums synth.drums] [--at B]` | A standard MIDI file to a project. |
 | `nervess export-midi song.nervess [-o song.mid] [--track Bass] [--split]` | The project's MIDI clips to a standard MIDI file: all of them, chosen tracks, or one file per track. |
 | `nervess validate a.nervess b.nervess [--strict]` | Device kinds, parameter ranges, ids, references (clips, sends, groups, sidechains), notes, audio files. Exits 1 on errors (or warnings, with `--strict`). |
-| `nervess diff a.nervess b.nervess [--format json]` | What changed, by id: project settings, tracks, devices and parameters, mixer, clips, notes, markers. Exits 1 when they differ. |
+| `nervess diff a.nervess b.nervess [--format json] [--stat]` | What changed, by id: project settings, tracks, devices and parameters, mixer, clips, notes, markers. Exits 1 when they differ. |
 | `nervess replay actions.jsonl -o song.nervess [--until-seq N] [--until-ms T] [--last-session] [--rotated]` | Rebuilds the project an action log describes, up to a point (undo and redo followed), and reports steps, undone steps and drift. |
 | `nervess log show|sessions|taste actions.jsonl [--actor agent] [--agent name] [--type set_param] [--event play] [--limit N]` | Reads an action log: filtered entries as lines or JSON, its sessions as a table, and the taste profile agents learn from. |
 | `nervess info song.nervess` | Tempo, length, tracks, devices and clips at a glance. |
 | `nervess call song.nervess create_track '{"instrument": "fm4", "notes": "C4:1 E4:1"}' [--new] [--dry-run] [--batch calls.json]` | Runs any of the studio's MCP tools on a project file, without a server, and saves it when the tool changed it. |
-| `nervess tools [query] [--format md]` | The MCP tools with their argument schemas. |
+| `nervess tools [query] [--format md \| --names]` | The MCP tools with their argument schemas. |
 | `nervess completions bash|zsh|fish|powershell`, `nervess man [dir]` | Shell completions on stdout; man pages (`nervess.1` and one per subcommand). |
 | `nervess serve [--port 7340] [--project song.nervess] [--data dir] [--ui dir] [--no-audio]` | The studio server (HTTP API, live updates, MCP over HTTP), the same as `nervess-studio`. |
 | `nervess doctor [--no-audio] [--format json]` | What this install sees: version, data folder and action log, audio output, plugin folders, the UI build, devices and MCP tools, with problems listed. |

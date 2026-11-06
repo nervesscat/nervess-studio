@@ -115,6 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "presets": 17,
       "role": "instrument",
       "score": 8
-… (127 more lines)
+… (130 more lines)
 ```
 

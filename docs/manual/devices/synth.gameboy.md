@@ -91,7 +91,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `glide` | Glide | 0 – 2 | 0 | s |
 | `glide_mode` | Glide Mode | 0 Always · 1 Legato only | Always | choice |
 
-## Presets (16)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -113,3 +113,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Buzzy Hat | hat, drum, gameboy, 8bit, metallic | mode Noise, noise_width 7-bit (buzzy), env_pace 1 |
 | Held-Chord Arp | arp, chord, held, chiptune, gameboy, 8bit | duty 25%, arp_mode Held Notes, arp_sync Frames (60 Hz), arp_frames 2, release 0.08 s |
 | Portamento Lead | lead, glide, portamento, legato, gameboy, 8bit | duty 50%, voices Legato, glide 0.12 s, glide_mode Legato only, vib_depth 0.2 semitones, release 0.08 s |
+| Wave Bell | bell, keys, chiptune | mode Wave, wave Bell, vib_depth 0.05 semitones, release 0.4 s, gain -6 dB |
+| Growl Bass | bass, mono, aggressive, chiptune | mode Wave, wave Growl, voices Mono, release 0.03 s, gain -1.5 dB |

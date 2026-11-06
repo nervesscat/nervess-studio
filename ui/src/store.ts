@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api } from "./api/client";
 import type { Beats, Command, DeviceInfoWithPresets, Id, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
+import { isThemeId, type ThemeId } from "./layout/theme";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack";
 
@@ -21,6 +22,10 @@ export interface UiState {
   metronome: boolean;
   /** The shortcut cheat sheet. */
   helpOpen: boolean;
+  /** Colour theme (layout/theme.ts). */
+  theme: ThemeId;
+  /** Group tracks folded shut in the playlist. */
+  collapsedGroups: Id[];
 }
 
 export const DEFAULT_UI: UiState = {
@@ -34,6 +39,8 @@ export const DEFAULT_UI: UiState = {
   snap: "auto",
   metronome: false,
   helpOpen: false,
+  theme: "graphite",
+  collapsedGroups: [],
 };
 
 const UI_KEY = "nervess.ui.v1";
@@ -41,7 +48,10 @@ const UI_KEY = "nervess.ui.v1";
 function loadUi(): UiState {
   try {
     const raw = globalThis.localStorage?.getItem(UI_KEY);
-    if (raw) return { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
+    if (raw) {
+      const ui: UiState = { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
+      return isThemeId(ui.theme) ? ui : { ...ui, theme: DEFAULT_UI.theme };
+    }
   } catch {
     /* no storage (tests, private mode) */
   }

@@ -195,7 +195,7 @@ export function TransportBar() {
       <div className="tp-group">
         <div className="tp-field" title="Snap grid (Alt while dragging bypasses it)">
           <span className="tp-unit">SNAP</span>
-          <Select<SnapId> value={snap} options={SNAPS} width={78} onChange={(s) => st().setUi({ snap: s })} />
+          <Select<SnapId> value={snap} options={SNAPS} width={96} onChange={(s) => st().setUi({ snap: s })} />
         </div>
         <button className={`tp-btn${metronome ? " on" : ""}`} title={`Metronome (${formatCombo("Ctrl+M")})`} onClick={() => st().toggleMetronome()}>
           ♩

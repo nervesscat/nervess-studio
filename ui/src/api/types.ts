@@ -24,6 +24,18 @@ export interface ProjectFileStatus {
   dirty: boolean;
 }
 
+/** `GET /api/files/current` (and the reply of new, open, recover, save, save-as). */
+export interface FilesCurrent {
+  path: string | null;
+  name: string;
+  dirty: boolean;
+  revision: number;
+  /** Only on `GET current`. */
+  projects_dir?: string;
+  /** Only on `GET current`: an autosave newer than the saved file, for `POST /api/files/recover`. */
+  recovery?: FileEntry | null;
+}
+
 /** A recent project or an autosave, from `/api/files/recent` and `/api/files/autosaves`. */
 export interface FileEntry {
   path: string;

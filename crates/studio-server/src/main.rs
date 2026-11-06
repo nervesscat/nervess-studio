@@ -12,6 +12,9 @@ mod state;
 mod stdio;
 mod transport;
 
+#[cfg(test)]
+mod tests;
+
 use serde_json::json;
 use state::{AppState, Studio};
 use std::path::PathBuf;

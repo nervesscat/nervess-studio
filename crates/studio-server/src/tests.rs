@@ -1,0 +1,201 @@
+//! The HTTP API end to end, through the router (no socket): requests in, JSON and the action log
+//! out.
+
+use crate::routes;
+use crate::state::{AppState, Studio};
+use crate::transport::Transport;
+use axum::body::{to_bytes, Body};
+use axum::http::{header, Request, StatusCode};
+use axum::Router;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use studio_core::{Project, Session};
+use studio_log::ActionLog;
+use tower::ServiceExt;
+
+fn studio(tag: &str) -> (Router, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("studio-http-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let log = ActionLog::open(dir.join("actions.jsonl")).unwrap();
+    let session = Session::new(Project::default()).with_sink(Box::new(log));
+    let state = AppState::new(Studio::new(session, dir.clone()), Transport::new(), None);
+    (routes::app(state), dir)
+}
+
+async fn call(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let req = Request::builder().method(method).uri(uri);
+    let req = match body {
+        Some(b) => req
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(b.to_string())),
+        None => req.body(Body::empty()),
+    }
+    .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+fn logged_events(dir: &std::path::Path) -> Vec<String> {
+    studio_log::read_all(&dir.join("actions.jsonl"))
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.action {
+            studio_core::Action::Event { what, .. } => Some(what),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn events_and_transport() {
+    let (app, dir) = studio("events");
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/event",
+        Some(json!({ "what": "audition", "detail": { "pitch": 60 } })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = call(&app, "POST", "/api/event", Some(json!({ "what": " " }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    let (_, t) = call(
+        &app,
+        "POST",
+        "/api/transport",
+        Some(json!({ "action": "seek", "beats": 8.0 })),
+    )
+    .await;
+    assert_eq!(t, json!({ "playing": false, "position_beats": 8.0 }));
+    let (_, t) = call(
+        &app,
+        "POST",
+        "/api/transport",
+        Some(json!({ "action": "toggle" })),
+    )
+    .await;
+    assert_eq!(t["playing"], true);
+    let (_, t) = call(
+        &app,
+        "POST",
+        "/api/transport",
+        Some(json!({ "action": "stop" })),
+    )
+    .await;
+    assert_eq!(t["playing"], false);
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/transport",
+        Some(json!({ "action": "seek" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    assert_eq!(logged_events(&dir), ["audition", "play", "stop"]);
+}
+
+#[tokio::test]
+async fn save_new_open_and_recover() {
+    let (app, dir) = studio("files");
+    let add = json!({ "commands": [{ "type": "add_track", "name": "Keys", "kind": "instrument", "color": null, "index": null }] });
+    let (s, _) = call(&app, "POST", "/api/commands", Some(add)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(
+        (cur["dirty"].clone(), cur["path"].clone()),
+        (json!(true), Value::Null)
+    );
+    let (s, _) = call(&app, "POST", "/api/files/save", None).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    let (s, saved) = call(
+        &app,
+        "POST",
+        "/api/files/save-as",
+        Some(json!({ "path": "song" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let path = dir.join("projects/song.nervess");
+    assert_eq!(saved["path"], json!(path));
+    assert_eq!(saved["dirty"], false);
+    assert!(path.is_file());
+
+    let (_, fresh) = call(
+        &app,
+        "POST",
+        "/api/files/new",
+        Some(json!({ "name": "Two" })),
+    )
+    .await;
+    assert_eq!(
+        (fresh["name"].clone(), fresh["dirty"].clone()),
+        (json!("Two"), json!(false))
+    );
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tracks"], json!([]));
+
+    let (_, opened) = call(
+        &app,
+        "POST",
+        "/api/files/open",
+        Some(json!({ "path": "song.nervess" })),
+    )
+    .await;
+    assert_eq!(opened["dirty"], false);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tracks"][0]["name"], "Keys");
+    assert_eq!(p["file"]["path"], json!(path));
+    let (_, recent) = call(&app, "GET", "/api/files/recent", None).await;
+    assert_eq!(recent.as_array().unwrap().len(), 1);
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/files/open",
+        Some(json!({ "path": "nope" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // An autosave newer than the file is offered, and recovering keeps the file, unsaved.
+    let mut newer: Project = studio_files::project::open(&path).unwrap();
+    newer.tempo_bpm = 140.0;
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    studio_files::project::autosave(&dir, Some(&path), &newer).unwrap();
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert!(cur["recovery"]["path"].is_string(), "{cur}");
+    let (s, rec) = call(&app, "POST", "/api/files/recover", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        (rec["path"].clone(), rec["dirty"].clone()),
+        (json!(path), json!(true))
+    );
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tempo_bpm"], 140.0);
+
+    let events = logged_events(&dir);
+    assert!(events.contains(&"project_saved".to_string()));
+    assert_eq!(events.iter().filter(|e| *e == "project_loaded").count(), 3);
+}
+
+#[tokio::test]
+async fn devices_and_midi_export() {
+    let (app, _) = studio("devices");
+    let (_, devices) = call(&app, "GET", "/api/devices", None).await;
+    assert!(devices.as_array().is_some_and(|d| !d.is_empty()));
+    let req = Request::post("/api/export/midi")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()[header::CONTENT_TYPE], "audio/midi");
+    let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(&bytes[..4], b"MThd");
+}

@@ -664,6 +664,7 @@ dependencies = [
  "studio-mcp",
  "studio-synths",
  "tokio",
+ "tower",
 ]
 
 [[package]]

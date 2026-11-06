@@ -22,3 +22,6 @@ axum = { version = "0.8", features = ["ws"] }
 [[bin]]
 name = "nervess-studio"
 path = "src/main.rs"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

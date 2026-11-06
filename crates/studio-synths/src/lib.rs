@@ -39,6 +39,7 @@ pub mod prophet;
 pub mod retro;
 pub mod sampler;
 pub mod sem;
+pub mod sf2;
 pub mod sfz;
 pub mod sh101;
 pub mod sid;

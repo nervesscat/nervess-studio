@@ -12,7 +12,9 @@
 //! - `sfz` = the path of an `.sfz` file (sample paths resolve against its folder);
 //! - `region.<name>` = one zone as inline SFZ opcodes, e.g.
 //!   `"sample=/kits/kick.wav key=36 loop_mode=one_shot"`; `sample` may be `factory:<name>`
-//!   or a generator (`*sine`, `*saw`, `*square`, `*triangle`, `*noise`, `*silence`).
+//!   or a generator (`*sine`, `*saw`, `*square`, `*triangle`, `*noise`, `*silence`);
+//! - `sf2` = the path of a SoundFont 2 file and `sf2_preset` = which preset (empty: the first;
+//!   an index, `bank:program` or a name), read by [`crate::sf2`].
 //!
 //! With no zones, the factory tone plays across the keyboard. Device params scale what every
 //! zone does: the amp envelope and filter used by zones that set none of their own, a
@@ -40,7 +42,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "Sampler",
     description: "Zone-based sampler for multisampled libraries. Data `sfz` = an .sfz file \
-                  path; `region.<name>` = one zone as SFZ opcodes (\"sample=<path|factory:name|\
+                  path; `sf2` = a SoundFont (.sf2) path with `sf2_preset` = index, bank:program or name; \
+                  `region.<name>` = one zone as SFZ opcodes (\"sample=<path|factory:name|\
                   *sine> lokey= hikey= pitch_keycenter= lovel= hivel= ...\"). Per zone: key/\
                   velocity ranges, round robin (seq_length/seq_position), random layers \
                   (lorand/hirand), loops with crossfade (loop_mode/loop_start/loop_end/\
@@ -373,6 +376,8 @@ pub struct Multisampler {
     gain: f32,
     retro: Retro,
     scratch: [Vec<f32>; 2],
+    /// The `sf2` file and `sf2_preset` selector.
+    sf2: (String, String),
 }
 
 impl Multisampler {
@@ -419,6 +424,7 @@ impl Multisampler {
             gain: db_to_gain(-6.0),
             retro: Retro::new(sample_rate),
             scratch: [vec![0.0; CHUNK], vec![0.0; CHUNK]],
+            sf2: (String::new(), String::new()),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -748,6 +754,7 @@ impl Multisampler {
         let mut pool: HashMap<String, Arc<SampleBuf>> = self
             .zones
             .iter()
+            .filter(|z| z.key != "sf2")
             .map(|z| (z.region.sample.clone(), Arc::clone(&z.buf)))
             .collect();
         let mut errors = Vec::new();
@@ -945,6 +952,28 @@ impl Instrument for Multisampler {
     }
 
     fn set_data(&mut self, key: &str, value: &str) {
+        if key == "sf2" || key == "sf2_preset" {
+            self.kill_all();
+            let value = value.trim().to_string();
+            if key == "sf2" {
+                self.sf2.0 = value;
+            } else {
+                self.sf2.1 = value;
+            }
+            self.zones.retain(|z| z.key != "sf2");
+            if self.sf2.0.is_empty() {
+                return;
+            }
+            match crate::sf2::load(Path::new(&self.sf2.0), &self.sf2.1) {
+                Ok(l) => {
+                    for (r, buf) in l.zones {
+                        self.zones.push(Zone::new("sf2", r, buf));
+                    }
+                }
+                Err(e) => eprintln!("synth.multisampler: sf2: {e}"),
+            }
+            return;
+        }
         if key != "sfz" && !key.starts_with("region.") {
             return;
         }
@@ -1268,6 +1297,32 @@ mod tests {
         s.set_data("sfz", "");
         assert_eq!(s.zone_count(), 0);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn plays_a_soundfont_preset() {
+        let p = crate::sf2::tests::write_tiny("msamp-sf2");
+        let mut s = Multisampler::new(SR);
+        s.set_data("sf2", p.to_str().unwrap());
+        assert_eq!(s.zone_count(), 2);
+        // The sample is ten cycles in 1000 frames at 44.1 kHz (441 Hz) with root 69 (440 Hz).
+        s.note_on(57, 1.0);
+        let (l, _) = render(&mut s, 48_000);
+        let c = crossings(&l[4_800..]) as f32 / 0.9;
+        assert!((c - 220.5).abs() < 3.0, "{c} Hz: loops, an octave under the root");
+        s.all_notes_off();
+        // Upper zone: an octave higher and exclusive class 2 chokes itself.
+        s.note_on(81, 1.0);
+        s.note_on(81, 1.0);
+        render(&mut s, 2_400);
+        assert_eq!(s.voices.iter().filter(|v| v.active).count(), 1);
+        s.set_data("sf2_preset", "nope");
+        assert_eq!(s.zone_count(), 0);
+        s.set_data("sf2_preset", "Test");
+        assert_eq!(s.zone_count(), 2);
+        s.set_data("sf2", "");
+        assert_eq!(s.zone_count(), 0);
+        std::fs::remove_file(p).ok();
     }
 
     #[test]

@@ -1,6 +1,8 @@
 //! The action log: every action on a session, by whom, from where, appended as one JSON line.
 //! Agents read it back to learn the human's taste (what they keep, undo, tweak, solo, replay).
 
+pub mod replay;
+
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};

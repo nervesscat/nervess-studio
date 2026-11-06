@@ -13,7 +13,11 @@ impl DcBlocker {
     /// A blocker with its corner at `hz` (5-20 Hz keeps the bass intact).
     pub fn new(hz: f32, sample_rate: f32) -> Self {
         let r = (1.0 - std::f32::consts::TAU * hz / sample_rate).clamp(0.9, 0.99999);
-        DcBlocker { r, x1: 0.0, y1: 0.0 }
+        DcBlocker {
+            r,
+            x1: 0.0,
+            y1: 0.0,
+        }
     }
 
     #[inline]

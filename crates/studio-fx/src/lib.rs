@@ -9,6 +9,7 @@ pub mod channel_strip;
 pub mod chorus;
 pub mod clipper;
 pub mod compressor;
+pub mod console;
 pub mod deesser;
 pub mod delay;
 pub mod drive;
@@ -88,6 +89,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(channel_strip::ChannelStrip::new(sr))
     }),
     (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
+    (&console::INFO, |sr| Box::new(console::Console::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

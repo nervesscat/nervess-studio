@@ -225,6 +225,12 @@ pub enum ClipContent {
         /// Where in the sample playback starts, in seconds.
         offset_seconds: f64,
         gain_db: f32,
+        /// Linear fade-in from the clip's start, in beats (0 = none).
+        #[serde(default)]
+        fade_in_beats: Beats,
+        /// Linear fade-out to the clip's end, in beats (0 = none).
+        #[serde(default)]
+        fade_out_beats: Beats,
     },
 }
 

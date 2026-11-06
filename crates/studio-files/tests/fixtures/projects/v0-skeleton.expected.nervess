@@ -1,0 +1,144 @@
+{
+  "format": "nervess-studio",
+  "project": {
+    "clips": [
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 5,
+              "length": 0.5,
+              "pitch": 60,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 6,
+              "length": 0.5,
+              "pitch": 63,
+              "start": 1.0,
+              "velocity": 0.6000000238418579
+            },
+            {
+              "id": 7,
+              "length": 1.25,
+              "pitch": 67,
+              "start": 2.5,
+              "velocity": 1.0
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 4,
+        "length": 4.0,
+        "name": "Riff",
+        "start": 0.0,
+        "track": 1
+      },
+      {
+        "content": {
+          "fade_in_beats": 0.0,
+          "fade_out_beats": 0.0,
+          "gain_db": 0.0,
+          "offset_seconds": 0.0,
+          "source": "Samples/loop.wav",
+          "type": "audio"
+        },
+        "id": 9,
+        "length": 8.0,
+        "name": "loop",
+        "start": 0.0,
+        "track": 8
+      }
+    ],
+    "loop_region": [
+      0.0,
+      8.0
+    ],
+    "markers": [],
+    "master": {
+      "effects": [
+        {
+          "bypass": false,
+          "data": {},
+          "id": 10,
+          "kind": "fx.delay",
+          "name": "fx.delay",
+          "params": {}
+        }
+      ],
+      "pan": 0.0,
+      "volume_db": -1.0
+    },
+    "metronome": {
+      "accent": true,
+      "count_in_bars": 1,
+      "enabled": false,
+      "only_while_recording": false,
+      "output": {
+        "type": "master"
+      },
+      "sound": "click",
+      "volume_db": -6.0
+    },
+    "midi_mappings": [],
+    "name": "Golden",
+    "next_id": 11,
+    "tempo_bpm": 98.0,
+    "time_signature": [
+      3,
+      4
+    ],
+    "tracks": [
+      {
+        "armed": false,
+        "bus": {
+          "effects": [
+            {
+              "bypass": true,
+              "data": {},
+              "id": 3,
+              "kind": "fx.chorus",
+              "name": "fx.chorus",
+              "params": {}
+            }
+          ],
+          "pan": 0.25,
+          "volume_db": -3.5
+        },
+        "color": "#e0a030",
+        "id": 1,
+        "instrument": {
+          "bypass": false,
+          "data": {},
+          "id": 2,
+          "kind": "synth.fm4",
+          "name": "synth.fm4",
+          "params": {
+            "cutoff": 0.25
+          }
+        },
+        "kind": "instrument",
+        "mute": false,
+        "name": "Lead",
+        "solo": false
+      },
+      {
+        "armed": false,
+        "bus": {
+          "effects": [],
+          "pan": 0.0,
+          "volume_db": 0.0
+        },
+        "color": "#d0563b",
+        "id": 8,
+        "instrument": null,
+        "kind": "audio",
+        "mute": true,
+        "name": "Drums",
+        "solo": false
+      }
+    ]
+  },
+  "version": 1
+}

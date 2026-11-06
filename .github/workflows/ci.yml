@@ -23,6 +23,7 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       ui: ${{ steps.filter.outputs.ui }}
+      host: ${{ steps.filter.outputs.host }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -35,6 +36,10 @@ jobs:
               - '.github/workflows/**'
             ui:
               - 'ui/**'
+              - '.github/workflows/**'
+            host:
+              - 'crates/studio-host/**'
+              - 'crates/studio-device/**'
               - '.github/workflows/**'
 
   rust:
@@ -138,16 +143,55 @@ jobs:
             ui/playwright-report/
           retention-days: 7
 
+  # The plugin host against real plugins: nih-plug's gain and sine examples, built as CLAP and
+  # VST3 (pinned commit, cached), run through scan, load, process, parameters and state.
+  plugins:
+    needs: changes
+    if: needs.changes.outputs.host == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NIH_PLUG_REV: de421011f41a6d10fc8c7a6084e4f4dee0143683
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev libjack-jackd2-dev libx11-xcb-dev libxcursor-dev libgl-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: plugins
+      - id: plugins-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/test-plugins
+          key: nih-plug-${{ runner.os }}-${{ env.NIH_PLUG_REV }}
+      - if: steps.plugins-cache.outputs.cache-hit != 'true'
+        name: Build nih-plug example plugins
+        run: |
+          git init -q "$RUNNER_TEMP/nih-plug"
+          cd "$RUNNER_TEMP/nih-plug"
+          git remote add origin https://github.com/robbert-vdh/nih-plug
+          git fetch -q --depth 1 origin "$NIH_PLUG_REV"
+          git checkout -q FETCH_HEAD
+          cargo xtask bundle gain sine --release
+          mkdir -p ${{ runner.temp }}/test-plugins
+          cp -r target/bundled/*.clap target/bundled/*.vst3 ${{ runner.temp }}/test-plugins/
+      - run: ls -R ${{ runner.temp }}/test-plugins
+      - run: cargo test -p studio-host --test real_plugins -- --ignored --nocapture
+        env:
+          NERVESS_TEST_PLUGIN_DIR: ${{ runner.temp }}/test-plugins
+          NERVESS_TEST_EXPECT: clap:Gain,vst3:Gain,clap:Sine Test Tone,vst3:Sine Test Tone
+
   # Ready PRs from this repo merge themselves once every check that ran is green.
   automerge:
-    needs: [changes, rust, ui, ui-e2e]
+    needs: [changes, rust, ui, ui-e2e, plugins]
     if: >-
       always() && github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       needs.changes.result == 'success' &&
       (needs.rust.result == 'success' || needs.rust.result == 'skipped') &&
       (needs.ui.result == 'success' || needs.ui.result == 'skipped') &&
-      (needs['ui-e2e'].result == 'success' || needs['ui-e2e'].result == 'skipped')
+      (needs['ui-e2e'].result == 'success' || needs['ui-e2e'].result == 'skipped') &&
+      (needs.plugins.result == 'success' || needs.plugins.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - run: gh pr merge "$PR" --squash --repo "$GITHUB_REPOSITORY"

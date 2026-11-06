@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, Project, Track } from "../../api/types";
-import { clickMode, monitorState, insertDropCommands, dropIndex, isAudible, isClip, levelFrom, loadNarrow, meterTicks, muteCommands, NARROW_KEY, peakText, saveNarrow, soloCommands, tickLabel } from "./helpers";
+import { clickMode, monitorState, insertDropCommands, dropIndex, isAudible, isClip, levelFrom, loadNarrow, meterTicks, muteCommands, NARROW_KEY, peakText, saveNarrow, sendTargets, soloCommands, tickLabel } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -174,5 +174,14 @@ describe("monitor switch", () => {
     expect(monitorState({ kind: "audio", armed: true }, io(null, false))).toBe("no-input");
     expect(monitorState({ kind: "audio", armed: true }, io({ device: "x" }, true))).toBe("on");
     expect(monitorState({ kind: "audio", armed: true }, io({ device: "x" }, false))).toBe("off");
+  });
+});
+
+describe("sendTargets", () => {
+  it("lists every return, then every group but the channel itself", () => {
+    const t = (id: number, kind: string) => ({ id, name: `T${id}`, kind }) as unknown as Track;
+    const tracks = [t(1, "group"), t(2, "instrument"), t(3, "return"), t(4, "group")];
+    expect(sendTargets(tracks, 2).map((x) => x.id)).toEqual([3, 1, 4]);
+    expect(sendTargets(tracks, 1).map((x) => x.id)).toEqual([3, 4]);
   });
 });

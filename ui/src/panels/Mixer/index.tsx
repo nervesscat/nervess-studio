@@ -3,7 +3,7 @@ import type { Command, Id, Project } from "../../api/types";
 import { Toggle, useShared } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
-import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
+import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, sendTargets, soloCommands, splitReturns } from "./helpers";
 import { Strip } from "./Strip";
 import "./mixer.css";
 import { Connecting } from "../../components/EmptyState";
@@ -46,7 +46,10 @@ export function Mixer() {
   const [peakReset, setPeakReset] = useState(0);
   const split = splitReturns(project?.tracks ?? []);
   const returnList = useShared(split.returns.map((r) => ({ id: r.id, name: r.name })));
-  const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (returnList.length ? SENDS_H : 0)));
+  // Sends go to returns and to groups (buses); shared so strips only re-render when they change.
+  const anySendTarget = returnList.length > 0 || split.tracks.some((t) => t.kind === "group");
+  const targets = useShared(Object.fromEntries((project?.tracks ?? []).map((t) => [t.id, sendTargets(project?.tracks ?? [], t.id)])));
+  const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (anySendTarget ? SENDS_H : 0)));
 
   const anySolo = !!project?.tracks.some((t) => t.solo);
 
@@ -124,9 +127,9 @@ export function Mixer() {
                   isReturn={t.kind === "return"}
                   monitorTrack={t}
                   sends={t.sends}
-                  returns={t.kind === "return" ? undefined : returnList}
+                  returns={t.kind === "return" ? undefined : targets[t.id]}
                   firstReturn={t.kind === "return" && i === split.tracks.length}
-                  alignSends={returnList.length > 0}
+                  alignSends={anySendTarget}
                   silent={!isAudible(t, anySolo)}
                   selected={selectedTrack === t.id}
                   narrow={narrow}
@@ -148,7 +151,7 @@ export function Mixer() {
             </div>
             <Strip
               track={null}
-              alignSends={returnList.length > 0}
+              alignSends={anySendTarget}
               name="Master"
               color="var(--accent)"
               bus={project.master}

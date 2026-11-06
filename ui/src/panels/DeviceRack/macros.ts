@@ -61,3 +61,25 @@ export function dragAmount(dyUp: number): number {
 export function formatAmount(a: number): string {
   return `${a > 0 ? "+" : a < 0 ? "−" : "±"}${Math.abs(a)}`;
 }
+
+/** The words for each end of an axis, as studio_semantic::describe names them. */
+const ENDS: Partial<Record<AdjectiveId, [string, string]>> = {
+  brighter: ["bright", "dark"],
+  warmer: ["warm", "thin"],
+  punchier: ["punchy", "soft"],
+  wider: ["wide", "narrow"],
+  more_space: ["spacious", "dry"],
+  dirtier: ["dirty", "clean"],
+};
+
+/** "bright · dry": the ends of the macro axes a device sits near, from the strip's positions. */
+export function soundWords(adjectives: readonly AdjectiveInfo[]): string[] {
+  const out: string[] = [];
+  for (const a of adjectives) {
+    const ends = ENDS[a.id];
+    if (!ends || a.position === undefined || a.available === false) continue;
+    if (a.position >= 0.7) out.push(ends[0]);
+    else if (a.position <= 0.3) out.push(ends[1]);
+  }
+  return out;
+}

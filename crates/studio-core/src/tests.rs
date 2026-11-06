@@ -1818,6 +1818,67 @@ fn moving_time_swaps_sections_and_undoes_in_one_step() {
 }
 
 #[test]
+fn split_audio_joins_back_into_one_take() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Vox".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let take = |s: &mut Session, start, source: &str| {
+        s.execute(
+            &Actor::human(),
+            Source::Ui,
+            Command::AddAudioClip {
+                track: t,
+                start,
+                length: 8.0,
+                source: source.into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    };
+    let c = take(&mut s, 0.0, "vox.wav");
+    let whole = s.project().clip(c).unwrap().clone();
+    let right = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip: c, at: 3.0 })
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::JoinClips {
+            clips: vec![c, right],
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        s.project().clip(c).unwrap(),
+        &whole,
+        "split then join is a no-op"
+    );
+    assert_eq!(s.project().clips.len(), 1);
+
+    // Another take, or the same sample out of line, does not join.
+    let other = take(&mut s, 8.0, "gtr.wav");
+    let join = |a, b| Command::JoinClips { clips: vec![a, b] };
+    assert!(s.execute(&me, Source::Ui, join(c, other)).is_err());
+    let again = take(&mut s, 16.0, "vox.wav");
+    assert!(s.execute(&me, Source::Ui, join(c, again)).is_err());
+}
+
+#[test]
 fn trimming_a_clip_start_keeps_the_end_and_the_notes_in_place() {
     let mut s = session();
     let me = Actor::human();

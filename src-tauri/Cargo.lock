@@ -3731,7 +3731,25 @@ dependencies = [
  "studio-fx",
  "studio-host",
  "studio-log",
+ "studio-music",
+ "studio-semantic",
  "studio-synths",
+]
+
+[[package]]
+name = "studio-music"
+version = "0.1.0"
+dependencies = [
+ "studio-core",
+]
+
+[[package]]
+name = "studio-semantic"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "studio-core",
+ "studio-device",
 ]
 
 [[package]]
@@ -3740,6 +3758,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "futures-util",
  "serde",
  "serde_json",
  "studio-core",
@@ -3750,6 +3769,7 @@ dependencies = [
  "studio-host",
  "studio-log",
  "studio-mcp",
+ "studio-semantic",
  "studio-synths",
  "tokio",
 ]

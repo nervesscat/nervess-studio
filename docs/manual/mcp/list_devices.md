@@ -62,7 +62,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "description": "Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR.",
     "kind": "synth.basic",
     "name": "Basic",
-    "presets": 0,
+    "presets": 16,
     "role": "instrument"
   },
   {
@@ -78,7 +78,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "description": "Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads.",
     "kind": "synth.mono",
     "name": "Mono",
-    "presets": 13,
+    "presets": 17,
     "role": "instrument"
   },
   {
@@ -86,7 +86,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "description": "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker, with an optional pedal-bass split (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.",
     "kind": "synth.organ",
     "name": "Organ",
-    "presets": 14,
+    "presets": 18,
     "role": "instrument"
   },
   {
@@ -94,7 +94,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
     "kind": "synth.poly",
     "name": "Poly",
-    "presets": 16,
+    "presets": 18,
     "role": "instrument"
   },
   {
@@ -102,7 +102,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "description": "Prophet-5-style 10-voice poly: two VCOs with sync, Poly-Mod (filter env and osc B into osc A and the filter), 4-pole filter, unison. Brass, sync leads, bells, pads.",
     "kind": "synth.prophet",
     "name": "Prophet",
-    "presets": 12,
+    "presets": 17,
     "role": "instrument"
   },
   {

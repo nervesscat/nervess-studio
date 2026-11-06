@@ -12,3 +12,4 @@
 .rack-macro.is-dragging { color: var(--bg); background: var(--accent-2); border-color: var(--accent-2); cursor: ns-resize; min-width: 36px; }
 .rack-macro { position: relative; overflow: hidden; }
 .rack-macro-pos { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent-2); opacity: .7; pointer-events: none; }
+.rack-macro-words-now { margin-left: 4px; font-size: 9.5px; color: var(--muted); font-style: italic; white-space: nowrap; }

@@ -89,8 +89,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
     description: "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, \
                   snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. \
                   With Accent up, notes at velocity 100 and over are louder and punchier, \
-                  like the machines' accent step. Per-sound tune, decay, level, pan and choke group (a pad cuts the others \
-                  sounding in its group; the hats share group 1).",
+                  like the machines' accent step. Per-sound tune, decay, level, pan and \
+                  choke group (a pad cuts the others sounding in its group; the hats share \
+                  group 1).",
     params: kit_params!(
         "kick" "Kick" 0.0 0, "snare" "Snare" 0.0 0, "clap" "Clap" 0.05 0, "rim" "Rim" -0.2 0,
         "closed_hat" "Closed Hat" 0.3 1, "open_hat" "Open Hat" 0.3 1,

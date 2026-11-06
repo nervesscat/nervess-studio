@@ -11,7 +11,7 @@ Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR.
 In the UI, drag it from the browser onto a track, or pick it in a track's instrument slot. From an agent:
 
 ```json
-{ "name": "create_track", "arguments": { "name": "Basic", "instrument": "synth.basic" } }
+{ "name": "create_track", "arguments": { "name": "Basic", "instrument": "synth.basic", "preset": "Warm Saw Pad" } }
 ```
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
@@ -44,6 +44,25 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | -12 | dB |
 
-## Presets (0)
+## Presets (16)
 
-None yet.
+Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
+
+| Preset | Tags | Sets |
+| --- | --- | --- |
+| Warm Saw Pad | pad, warm, soft | wave Saw, cutoff 1200 Hz, resonance 10 %, attack 0.8 s, decay 1 s, sustain 85 %, release 1.2 s, gain -10 dB |
+| Hollow Square Lead | lead, mono, clean | wave Square, cutoff 3000 Hz, resonance 15 %, attack 0.01 s, decay 0.2 s, sustain 90 %, release 0.2 s, gain -19 dB |
+| Sine Sub Bass | bass, dark, clean | wave Sine, cutoff 1000 Hz, resonance 0 %, attack 0.002 s, decay 0.2 s, sustain 100 %, release 0.1 s, gain -16 dB |
+| Triangle Flute | lead, soft, clean | wave Triangle, cutoff 5000 Hz, resonance 0 %, attack 0.06 s, decay 0.2 s, sustain 80 %, release 0.25 s, gain -13 dB |
+| Saw Pluck | pluck, bright, arp | wave Saw, cutoff 1500 Hz, resonance 30 %, attack 0.001 s, decay 0.5 s, sustain 0 %, release 0.2 s, gain -8 dB |
+| Chip Square | lead, chiptune, bright | wave Square, cutoff 20000 Hz, resonance 0 %, attack 0.001 s, decay 0.05 s, sustain 100 %, release 0.05 s, gain -20.5 dB |
+| Dark Saw Bass | bass, dark, warm | wave Saw, cutoff 400 Hz, resonance 35 %, attack 0.002 s, decay 0.3 s, sustain 60 %, release 0.1 s, gain -8.5 dB |
+| Resonant Saw | lead, aggressive, vintage | wave Saw, cutoff 900 Hz, resonance 85 %, attack 0.005 s, decay 0.3 s, sustain 80 %, release 0.2 s, gain -16.5 dB |
+| Sine Bell | bell, clean, soft | wave Sine, cutoff 20000 Hz, resonance 0 %, attack 0.001 s, decay 1.5 s, sustain 0 %, release 1.2 s, gain -10.5 dB |
+| Muted Keys | keys, soft, warm | wave Triangle, cutoff 2500 Hz, resonance 10 %, attack 0.002 s, decay 0.8 s, sustain 50 %, release 0.3 s, gain -13 dB |
+| Bright Strings | strings, pad, bright | wave Saw, cutoff 6000 Hz, resonance 5 %, attack 0.3 s, decay 0.5 s, sustain 90 %, release 0.8 s, gain -13 dB |
+| Lofi Square Keys | keys, lofi, vintage | wave Square, cutoff 1800 Hz, resonance 20 %, attack 0.003 s, decay 0.8 s, sustain 40 %, release 0.4 s, gain -14 dB |
+| Soft Sine Pad | pad, ambient, soft | wave Sine, cutoff 20000 Hz, resonance 0 %, attack 1.2 s, decay 1 s, sustain 100 %, release 1.5 s, gain -10.5 dB |
+| Squelch Bass | bass, aggressive, mono | wave Saw, cutoff 600 Hz, resonance 90 %, attack 0.001 s, decay 0.2 s, sustain 50 %, release 0.08 s, gain -14 dB |
+| Square Bass | bass, 80s, warm | wave Square, cutoff 700 Hz, resonance 20 %, attack 0.002 s, decay 0.3 s, sustain 70 %, release 0.1 s, gain -16 dB |
+| Triangle Arp | pluck, arp, chiptune | wave Triangle, cutoff 4000 Hz, resonance 0 %, attack 0.001 s, decay 0.4 s, sustain 25 %, release 0.15 s, gain -8.5 dB |

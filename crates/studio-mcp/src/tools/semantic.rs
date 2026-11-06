@@ -35,6 +35,15 @@ pub fn tools() -> Vec<Tool> {
             call: list_adjectives,
         },
         Tool {
+            name: "describe_sound",
+            description: "Where each enabled device of a track (or one `device`) sits along the macro words, as words: \"bright\" or \"dark\", \"warm\" or \"thin\", \"punchy\" or \"soft\", \"wide\" or \"narrow\", \"spacious\" or \"dry\", \"dirty\" or \"clean\" (only the ends it is near), with each position 0..1. A quick read of a sound before changing it with apply_adjective.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "track": { "type": ["integer", "string"], "description": "Track id or name, or \"master\"" },
+                "device": { "type": ["integer", "string"], "description": "Device id or path" },
+            } }),
+            call: describe_sound,
+        },
+        Tool {
             name: "macro_taste",
             description: "How the human uses the sound macros, from the action log: per adjective, how often they applied it, how often they kept it (did not undo it next), their usual amount, and the device kinds they used it on. Optional `kind` narrows to one device kind. Use it to pick the words and amounts they like.",
             input_schema: || json!({ "type": "object", "properties": {
@@ -383,6 +392,24 @@ fn listen(before: &Project, after: &Project, track: &Option<Id>, seconds: f64) -
     }))
 }
 
+fn describe_sound(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let p = ctx.session.project();
+    let (ids, _) = targets(p, a)?;
+    let list: Vec<Value> = ids
+        .into_iter()
+        .filter_map(|id| {
+            let d = p.device(id)?;
+            let info = catalog::info(&d.kind)?;
+            let words: Vec<Value> = studio_semantic::describe(info, &d.params)
+                .into_iter()
+                .map(|(w, pos)| json!({ "word": w, "position": (pos * 100.0).round() / 100.0 }))
+                .collect();
+            Some(json!({ "device": id, "name": d.name, "kind": d.kind, "words": words }))
+        })
+        .collect();
+    Ok(json!({ "devices": list }))
+}
+
 #[derive(Default)]
 struct MacroUse {
     applied: u32,
@@ -649,6 +676,29 @@ mod tests {
             json!({ "track": "Empty", "adjective": "brighter", "dry_run": true, "listen": true, "seconds": 1 }),
         );
         assert_eq!(e["heard"]["silent"], true, "{e}");
+    }
+
+    #[test]
+    fn describe_sound_reads_a_track_in_words() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Pad", "instrument": "synth.poly" }),
+        );
+        s.ok(
+            "add_effect",
+            json!({ "track": "Pad", "effect": "fx.plate" }),
+        );
+        for _ in 0..3 {
+            s.ok(
+                "apply_adjective",
+                json!({ "track": "Pad", "adjective": "much more space" }),
+            );
+        }
+        let v = s.ok("describe_sound", json!({ "track": "Pad" }));
+        let plate = &v["devices"][1];
+        assert_eq!(plate["kind"], "fx.plate");
+        assert!(plate["words"].to_string().contains("spacious"), "{v}");
     }
 
     #[test]

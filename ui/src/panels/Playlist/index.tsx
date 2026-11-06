@@ -740,6 +740,16 @@ export function Playlist() {
   };
 
   // ---- Keys while the playlist has focus ----
+  /**
+   * Runs commands that make clips, then selects the new ones, unless the human changed the
+   * selection while the reply was on its way (a click on another clip right after Ctrl+D):
+   * a late reply must not take that choice back.
+   */
+  const runThenSelect = async (cmds: Command[], pick: (outcomes: Id[][]) => Promise<Id[]> | Id[]) => {
+    const before = useStudio.getState().selectedClips.join();
+    const ids = await pick(await run(...cmds));
+    if (ids.length && useStudio.getState().selectedClips.join() === before) select({ selectedClips: ids, selectedClip: ids[0] });
+  };
   const removeSelected = () => {
     if (selectedClips.length) void run(...selectedClips.map((clip): Command => ({ type: "remove_clip", clip })));
   };
@@ -749,8 +759,10 @@ export function Playlist() {
     const start = Math.min(...sel.map((c) => c.start));
     const end = Math.max(...sel.map((c) => c.start + c.length));
     const span = snapTo(end - start, bar, "ceil") || bar;
-    const ids = firstIds(await run(...sel.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span }))));
-    if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
+    await runThenSelect(
+      sel.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span })),
+      firstIds,
+    );
   };
   const copySelected = (list = selectedList()) => {
     if (list.length) setClipboard(list.map((c) => structuredClone(c)));
@@ -769,11 +781,12 @@ export function Playlist() {
       useStudio.getState().setError("Nowhere to paste: the copied clips' tracks are gone");
       return;
     }
-    const ids = (await run(...plan.first)).map((o) => o[0]);
-    const fill = plan.second(ids);
-    if (fill.length) await run(...fill);
-    const made = ids.filter((id): id is number => id !== undefined);
-    if (made.length) select({ selectedClips: made, selectedClip: made[0] });
+    await runThenSelect(plan.first, async (outcomes) => {
+      const ids = outcomes.map((o) => o[0]);
+      const fill = plan.second(ids);
+      if (fill.length) await run(...fill);
+      return ids.filter((id): id is number => id !== undefined);
+    });
   };
   const nudge = (dir: 1 | -1) => {
     const step = snapStep(snap, sig, view.pxPerBeat) || 0.25;
@@ -788,8 +801,7 @@ export function Playlist() {
       useStudio.getState().setError("Put the playhead inside a selected clip to split it");
       return;
     }
-    const ids = firstIds(await run(...sel.map((c) => splitCommand(c, at))));
-    if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
+    await runThenSelect(sel.map((c) => splitCommand(c, at)), firstIds);
   };
   const renameClip = () => {
     const c = clips.find((x) => x.id === useStudio.getState().selectedClip);

@@ -27,6 +27,23 @@ fn binary(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+/// Opens a plugin's shared library. On Windows its own folder is searched for the DLLs it
+/// depends on (plugins ship them next to the binary), as `LOAD_WITH_ALTERED_SEARCH_PATH` does.
+///
+/// # Safety
+/// Loading a library runs its initialisers.
+pub(crate) unsafe fn open_library(path: &Path) -> Result<libloading::Library, String> {
+    #[cfg(windows)]
+    let lib = libloading::os::windows::Library::load_with_flags(
+        path,
+        libloading::os::windows::LOAD_WITH_ALTERED_SEARCH_PATH,
+    )
+    .map(libloading::Library::from);
+    #[cfg(not(windows))]
+    let lib = libloading::Library::new(path);
+    lib.map_err(|e| e.to_string())
+}
+
 /// Loads a `.clap` file and initialises its entry, or returns the entry loaded before.
 pub(crate) fn load(path: &Path) -> Result<Entry, String> {
     let loaded = LOADED.get_or_init(Default::default);
@@ -35,7 +52,7 @@ pub(crate) fn load(path: &Path) -> Result<Entry, String> {
         return Ok(*e);
     }
     // SAFETY: loading a plugin runs its initialisers; that is what hosting a plugin means.
-    let lib = unsafe { libloading::Library::new(binary(path)) }.map_err(|e| e.to_string())?;
+    let lib = unsafe { open_library(&binary(path)) }?;
     let entry: *const clap_plugin_entry = unsafe {
         *lib.get::<*const clap_plugin_entry>(b"clap_entry\0")
             .map_err(|e| format!("not a CLAP plugin: {e}"))?

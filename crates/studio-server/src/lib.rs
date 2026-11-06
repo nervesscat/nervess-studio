@@ -311,16 +311,14 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let state = AppState::new(studio, audio, ui_dir.clone());
     let addr = listener.local_addr()?;
     plugins::spawn(&state);
-    let mut background = vec![
-        tokio::spawn(transport::run(state.clone())),
-        tokio::spawn(io::run(state.clone())),
-    ];
+    let mut background = vec![tokio::spawn(transport::run(state.clone()))];
     if opts.autosave_secs > 0 {
         background.push(tokio::spawn(routes::files::autosave_loop(
             state.clone(),
             std::time::Duration::from_secs(opts.autosave_secs),
         )));
     }
+    background.push(tokio::spawn(io::run(state.clone())));
     let app = routes::app(state.clone());
     let (stop, stopped) = oneshot::channel::<()>();
     let task = tokio::spawn(async move {

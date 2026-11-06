@@ -21,6 +21,7 @@ mod render;
 mod replay;
 mod run;
 mod stems;
+mod tags;
 mod validate;
 
 use anyhow::{bail, Context, Result};
@@ -400,6 +401,21 @@ struct RenderArgs {
     /// Render the loop region.
     #[arg(long = "loop", conflicts_with_all = ["from", "to"])]
     loop_region: bool,
+    /// Title tag (default: the project's name).
+    #[arg(long)]
+    title: Option<String>,
+    /// Artist tag.
+    #[arg(long)]
+    artist: Option<String>,
+    /// Album tag.
+    #[arg(long)]
+    album: Option<String>,
+    /// Comment tag.
+    #[arg(long)]
+    comment: Option<String>,
+    /// Write no metadata (title, artist, BPM, software) into the files.
+    #[arg(long, conflicts_with_all = ["title", "artist", "album", "comment"])]
+    no_tags: bool,
     /// One file per marker section: `<out> NN <section>.<ext>` (with --lufs, all at the whole
     /// song's gain).
     #[arg(long, conflicts_with_all = ["from", "to", "section", "loop_region"])]
@@ -487,6 +503,16 @@ pub(crate) fn out(s: &str) {
 
 fn open(path: &Path) -> Result<Project> {
     Ok(studio_files::project::open(path)?)
+}
+
+/// The project `--new` starts from: empty, named after its file (as `nervess new` names it).
+fn new_project(path: &Path) -> Project {
+    let mut p = Project::default();
+    if let Some(stem) = path.file_stem() {
+        let name = stem.to_string_lossy().into_owned();
+        let _ = studio_core::apply(&mut p, &Command::SetProjectName { name });
+    }
+    p
 }
 
 fn base_dir(path: &Path) -> Option<PathBuf> {
@@ -930,7 +956,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             };
             let path = studio_files::project::with_extension(&project);
             let p = if !path.exists() && new {
-                Project::default()
+                new_project(&path)
             } else {
                 open(&path)?
             };
@@ -1129,6 +1155,14 @@ fn render_project(a: &RenderArgs, path: &Path) -> Result<serde_json::Value> {
         lufs: a.lufs,
         ceiling_db: a.ceiling,
         fixed_gain_db: None,
+        tags: (!a.no_tags).then(|| tags::Tags {
+            title: a.title.clone(),
+            artist: a.artist.clone(),
+            album: a.album.clone(),
+            comment: a.comment.clone(),
+            bpm: Some(project.tempo_bpm),
+            track_number: None,
+        }),
     };
     let base = base_dir(path);
     Ok(if a.split_sections {
@@ -1195,7 +1229,7 @@ fn cmd_run(a: RunArgs) -> Result<i32> {
     };
     let project_path = studio_files::project::with_extension(&a.project);
     let project = if !project_path.exists() && a.new {
-        Project::default()
+        new_project(&project_path)
     } else {
         open(&project_path)?
     };

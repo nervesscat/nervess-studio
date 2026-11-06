@@ -303,10 +303,12 @@ fn dispatch(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
     })
 }
 
+/// A result as the text an agent reads: compact JSON, since every character is a token it pays
+/// for and indentation is a third of a pretty-printed reply.
 fn text_of(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        _ => serde_json::to_string_pretty(v).unwrap_or_default(),
+        _ => serde_json::to_string(v).unwrap_or_default(),
     }
 }
 
@@ -349,5 +351,23 @@ mod guard_tests {
         for msg in [ping, note, answer] {
             assert_eq!(invalid_request(&msg), None, "{msg}");
         }
+    }
+}
+
+#[cfg(test)]
+mod result_text_tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_result_reads_as_compact_json_of_its_structured_content() {
+        let mut session = Session::new(Project::default());
+        let mut ctx = Ctx::new(&mut session, Actor::agent("t"), std::env::temp_dir());
+        let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "set_song", "arguments": { "tempo": 120 } } });
+        let reply = handle(&mut ctx, &msg).unwrap();
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(!text.contains('\n') && !text.contains("  "), "{text}");
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(parsed, reply["result"]["structuredContent"]);
     }
 }

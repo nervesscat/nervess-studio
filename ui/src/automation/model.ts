@@ -3,7 +3,7 @@
 // one, how its values map to a lane's height, and the commands an edit sends. Lanes live in
 // arrangement time; the piano roll shows them in the clip's time (beat 0 = the clip's start).
 
-import type { AutomationLane, AutomationPoint, AutomationTarget, Beats, Bus, Command, DeviceInfo, Project, Track } from "../api/types";
+import type { AutomationLane, AutomationPoint, AutomationTarget, Beats, Bus, Command, CurveShape, DeviceInfo, Project, Track } from "../api/types";
 import { dbToFader, faderToDb, formatDb, formatPan, formatValue, fromNorm, SILENT_DB, toNorm, type ScaleParam } from "../components";
 
 export interface LaneTarget {
@@ -95,14 +95,64 @@ export function valueAt(points: readonly AutomationPoint[], beat: Beats, fallbac
   while (points[i].beat < beat) i++;
   const a = points[i - 1];
   const b = points[i];
-  let t = b.beat > a.beat ? (beat - a.beat) / (b.beat - a.beat) : 1;
-  if (a.curve) t = Math.pow(t, Math.pow(4, a.curve));
-  return a.value + (b.value - a.value) * t;
+  const t = b.beat > a.beat ? (beat - a.beat) / (b.beat - a.beat) : 1;
+  if (t >= 1) return b.value;
+  return a.value + (b.value - a.value) * ease(a.shape ?? "linear", a.curve ?? 0, t);
+}
+
+/** Segment shapes, in menu order, with their names. */
+export const SHAPES: readonly { shape: CurveShape; label: string }[] = [
+  { shape: "linear", label: "Linear" },
+  { shape: "exponential", label: "Exponential" },
+  { shape: "s_curve", label: "S-curve" },
+  { shape: "step", label: "Step" },
+  { shape: "bezier", label: "Bezier" },
+];
+
+/**
+ * Where `t` (0..1 through a segment) sits between its values, for a shape and its tension
+ * `curve` (-1..1): exactly studio-core's `CurveShape::ease`, which the engine plays.
+ */
+export function ease(shape: CurveShape, curve: number, t: number): number {
+  t = Math.max(0, Math.min(1, t));
+  switch (shape) {
+    case "exponential": {
+      const k = 5 * Math.pow(2, curve);
+      return (1 - Math.exp(-k * t)) / (1 - Math.exp(-k));
+    }
+    case "s_curve": {
+      const p = 2 * Math.pow(2, curve);
+      const a = Math.pow(t, p);
+      const b = Math.pow(1 - t, p);
+      return a + b === 0 ? t : a / (a + b);
+    }
+    case "step":
+      return 0;
+    case "bezier": {
+      const c1 = (1 - curve) / 3;
+      const c2 = (2 + curve) / 3;
+      const u = 1 - t;
+      return 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t;
+    }
+    default:
+      return curve ? Math.pow(t, Math.pow(4, curve)) : t;
+  }
+}
+
+/** The lane with point `index`'s segment (to the next point) given `shape`. */
+export function setShape(lane: AutomationLane, index: number, shape: CurveShape): Command {
+  const points = lane.points.map((p, i) => (i === index ? clean({ ...p, shape }) : p));
+  return { type: "set_automation_points", lane: lane.id, points };
 }
 
 const tidy = (b: number) => Math.round(b * 1e6) / 1e6;
 const sorted = (ps: AutomationPoint[]) => [...ps].sort((a, b) => a.beat - b.beat);
-const clean = (p: AutomationPoint): AutomationPoint => (p.curve ? { beat: tidy(p.beat), value: p.value, curve: p.curve } : { beat: tidy(p.beat), value: p.value });
+const clean = (p: AutomationPoint): AutomationPoint => ({
+  beat: tidy(p.beat),
+  value: p.value,
+  ...(p.curve ? { curve: p.curve } : {}),
+  ...(p.shape && p.shape !== "linear" ? { shape: p.shape } : {}),
+});
 
 /** A new point: a lane for the target with it, or the point added to the lane. */
 export function addPoint(lane: AutomationLane | null, target: AutomationTarget, point: AutomationPoint): Command {

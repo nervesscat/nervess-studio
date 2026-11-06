@@ -24,3 +24,8 @@
 .auto-point:hover, .auto-point:focus-visible, .auto-point.is-drag { fill: var(--accent-2); }
 .auto-readout { font: 9px var(--mono); fill: var(--text-bright); pointer-events: none; }
 .auto-playhead { stroke: var(--accent); stroke-width: 1; pointer-events: none; }
+
+/* The segment shape menu (right-click between two points) */
+.auto-shape-item { fill: var(--panel-2); stroke: var(--line-2); cursor: pointer; }
+.auto-shape-item.is-on { fill: var(--accent-2); stroke: var(--accent-2); }
+.auto-shape-menu text { font-size: 10px; fill: var(--text); pointer-events: none; }

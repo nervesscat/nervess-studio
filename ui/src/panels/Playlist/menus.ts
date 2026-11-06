@@ -52,9 +52,12 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
 /** Most copies "Duplicate N times" makes in one go. */
 const MAX_COPIES = 64;
 
-/** Whether clips can be joined: two or more MIDI clips, all on one track. */
+/**
+ * Whether clips may be joined: two or more of one type on one track (audio clips must also be
+ * pieces of one take; the command checks that and says so).
+ */
 export const joinable = (clips: Clip[]) =>
-  clips.length > 1 && clips.every((c) => c.content.type === "midi" && c.track === clips[0].track);
+  clips.length > 1 && clips.every((c) => c.content.type === clips[0].content.type && c.track === clips[0].track);
 
 /** Note transforms for every target MIDI clip, all in one undo step. */
 function noteItems(midi: Clip[], d: ClipMenuDeps): MenuEntry[] {

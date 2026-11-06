@@ -346,6 +346,15 @@ impl Opto {
 }
 
 impl Effect for Opto {
+    fn gain_reduction_db(&self) -> f32 {
+        let red = self.cell.fast + self.cell.slow;
+        if red.is_finite() {
+            red.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }

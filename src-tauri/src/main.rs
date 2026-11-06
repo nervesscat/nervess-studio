@@ -14,6 +14,8 @@ mod args;
 mod audio;
 mod close;
 mod drop;
+#[cfg(target_os = "linux")]
+mod inhibit;
 mod menu;
 #[cfg(target_os = "linux")]
 mod mpris;
@@ -123,6 +125,8 @@ async fn boot(app: AppHandle, project: Option<PathBuf>) {
     audio::check(&app, &state);
     #[cfg(target_os = "linux")]
     mpris::start(&app);
+    #[cfg(target_os = "linux")]
+    inhibit::start(&app);
 }
 
 /// Starts the studio in-process on a free port. A project that fails to open is reported and

@@ -152,13 +152,7 @@ pub const GAIN_EXEMPT: &[(&str, &str)] = &[
 pub const GAIN_EXEMPT_CATEGORIES: &[&str] = &["Filter"];
 
 /// Open defects: (kind, check). Printed, not failed; the PR that fixes one removes its line.
-pub const OPEN: &[(&str, &str)] = &[
-    // Instrument envelopes click on note off, note on or voice steal.
-    // Amp attack slower than its knob says.
-    // Ring modulator drive.
-    // Plate size jumps its delay lines.
-    // Reverb tails shorter than their Decay knob.
-];
+pub const OPEN: &[(&str, &str)] = &[];
 
 pub fn exempt<'a>(list: &'a [(&str, &str)], kind: &str) -> Option<&'a str> {
     list.iter().find(|(k, _)| *k == kind).map(|(_, why)| *why)

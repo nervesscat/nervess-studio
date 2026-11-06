@@ -122,7 +122,7 @@ export function buildMenus(
         { label: "Unsaved work and autosave…", run: actions.unsavedWork },
         { label: "Start page…", run: actions.startPage },
         SEPARATOR,
-        "Import MIDI, audio or a project (DAWproject, FL Studio)…",
+        "Import MIDI, audio or a project (DAWproject, FL Studio, Live, REAPER)…",
         "Export audio (WAV)…",
         { label: "Export MIDI", disabled: noProject, run: actions.exportMidi },
         { label: "Export DAWproject (Bitwig, Studio One, Cubase)", disabled: noProject, run: actions.exportDawProject },

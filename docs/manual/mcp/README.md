@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (133)
+## Tools (136)
 
 ### Project, commands, undo
 
@@ -198,6 +198,9 @@ Sent with `initialize`; what an agent reads first:
 | [`import_sample`](import_sample.md) | Import a WAV file into the studio's sample library (copied to <data>/samples, named by content so the same file is stored once). |
 | [`load_sample`](load_sample.md) | Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler), checked by decoding it first. |
 | [`list_factory_samples`](list_factory_samples.md) | The built-in factory samples (synthesised, no files needed): name, label and kind ("tonal" for the sampler, "drum" for pads). |
+| [`search_samples`](search_samples.md) | Search the sample browser: the built-in library (808/909/707/Linn kits, percussion, drum and musical loops at several tempos and keys, bass and chord one-shots, risers, impacts, FX), samples imported into the studio, and the user's own folders (places). |
+| [`preview_sample`](preview_sample.md) | Preview a sample from the browser without changing the project: its length, rate, channels, tempo, key, loop, tags, and how it sounds: peak and RMS level (dBFS), attack (ms to its peak), whether it decays (one-shot) or sustains, brightness (spectral centroid, Hz) and a 16-step loudness envelope (0..1). |
+| [`place_sample`](place_sample.md) | Put a browser sample into the project, as one undoable step. |
 | [`transport_status`](transport_status.md) | Whether the studio is playing and where the playhead is: `playing`, `position_beats` (from the song start) and `position` ("bar.beat", 1-based), plus the loop region if one is set. |
 | [`play`](play.md) | Start playback through the studio's audio output, so the human hears the project: from `from` if given, else from the playhead. |
 | [`stop`](stop.md) | Stop playback; the playhead stays where it stopped. |

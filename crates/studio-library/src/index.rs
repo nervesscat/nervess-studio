@@ -137,6 +137,8 @@ pub struct Index {
     /// Serialises scans.
     scan_lock: Mutex<()>,
     stop: AtomicBool,
+    /// Whether a scan has finished since the index was opened.
+    scanned: AtomicBool,
 }
 
 fn mtime_secs(t: SystemTime) -> u64 {
@@ -184,6 +186,7 @@ impl Index {
             library_progress: crate::Progress::default(),
             scan_lock: Mutex::new(()),
             stop: AtomicBool::new(false),
+            scanned: AtomicBool::new(false),
         })
     }
 
@@ -287,6 +290,14 @@ impl Index {
         }
     }
 
+    /// Scans now unless a scan already finished (or is running: then waits for it), so a
+    /// search right after start-up sees the files.
+    pub fn ensure_scanned(&self) {
+        if !self.scanned.load(Ordering::Relaxed) {
+            self.scan();
+        }
+    }
+
     /// Scans every place now (blocking): new and changed files are analysed, gone ones dropped.
     pub fn scan(&self) {
         let _guard = self.scan_lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -313,6 +324,7 @@ impl Index {
         }
         *self.dirs.lock().unwrap() = dirs;
         self.scanning.store(false, Ordering::Relaxed);
+        self.scanned.store(true, Ordering::Relaxed);
         if changed {
             self.bump();
             self.save_cache();

@@ -2,6 +2,7 @@
 
 pub mod analysis;
 pub mod arrange;
+pub mod browser;
 pub mod clips;
 pub mod describe;
 pub mod devices;
@@ -64,6 +65,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(samples::tools());
+    v.extend(browser::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(recording::tools());

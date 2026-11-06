@@ -3,8 +3,9 @@
 use crate::transport::Audio;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use studio_core::{Actor, Project, Session, Source};
 use tokio::sync::broadcast;
 
@@ -52,6 +53,17 @@ impl Studio {
             .note_event(actor, source, "project_loaded", detail);
     }
 
+    /// Where audio clips' relative sample paths resolve: next to the project's file, else in
+    /// `<data>/projects` (where a relative save would put it), as the waveform peaks resolve them.
+    pub fn sample_dir(&self) -> PathBuf {
+        self.path
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .filter(|d| !d.as_os_str().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.data_dir.join("projects"))
+    }
+
     /// `{path, name, dirty, revision}`: the file status the UI shows in its title bar.
     pub fn file_json(&self) -> Value {
         json!({
@@ -73,28 +85,66 @@ impl Studio {
     }
 }
 
+/// A mutex that a panic does not poison. A handler that panics while it holds the studio is
+/// answered with a 500 (`routes::errors`); with a plain mutex every later request would then
+/// panic too. The state stays usable: commands replace the project only once they all applied.
+///
+/// `lock()` answers a `Result` that cannot fail, so call sites read like a `std` mutex's.
+#[derive(Default)]
+pub struct Shared<T>(Mutex<T>);
+
+impl<T> Shared<T> {
+    pub fn new(value: T) -> Self {
+        Self(Mutex::new(value))
+    }
+
+    pub fn lock(&self) -> Result<MutexGuard<'_, T>, Infallible> {
+        Ok(self.0.lock().unwrap_or_else(|poisoned| {
+            self.0.clear_poison();
+            poisoned.into_inner()
+        }))
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
-    pub studio: Arc<Mutex<Studio>>,
+    pub studio: Arc<Shared<Studio>>,
     /// The transport and the realtime engine it drives. Lock order: `studio` before `audio`.
-    pub audio: Arc<Mutex<Audio>>,
+    pub audio: Arc<Shared<Audio>>,
     /// Project changes: the new revision. Each socket then sends the whole project.
     pub changes: broadcast::Sender<u64>,
     /// Live messages for every socket, already serialised: transport position, meters.
     pub live: broadcast::Sender<Arc<str>>,
     /// The built UI (`ui/dist`), served at `/` when present.
     pub ui_dir: Option<PathBuf>,
+    /// Live input: MIDI and audio inputs, recording, MIDI learn (`studio-io`).
+    pub io: Arc<crate::io::Io>,
 }
 
 impl AppState {
     pub fn new(studio: Studio, mut audio: Audio, ui_dir: Option<PathBuf>) -> Self {
-        audio.set_project(studio.session.project());
+        audio.set_sample_dir(Some(studio.sample_dir()));
+        let audio = Arc::new(Shared::new(audio));
+        let io = crate::io::Io::new(audio.clone(), &studio.data_dir);
+        Self::with_io(studio, audio, io, ui_dir)
+    }
+
+    /// With live input on given ports (tests use fakes).
+    pub fn with_io(
+        studio: Studio,
+        audio: Arc<Shared<Audio>>,
+        io: crate::io::Io,
+        ui_dir: Option<PathBuf>,
+    ) -> Self {
+        audio.lock().unwrap().set_project(studio.session.project());
+        io.set_project(studio.session.project());
         Self {
-            studio: Arc::new(Mutex::new(studio)),
-            audio: Arc::new(Mutex::new(audio)),
+            studio: Arc::new(Shared::new(studio)),
+            audio,
             changes: broadcast::channel(64).0,
             live: broadcast::channel(256).0,
             ui_dir,
+            io: Arc::new(io),
         }
     }
 
@@ -103,7 +153,10 @@ impl AppState {
     pub fn changed(&self) {
         let rev = {
             let s = self.studio.lock().unwrap();
-            self.audio.lock().unwrap().set_project(s.session.project());
+            let mut a = self.audio.lock().unwrap();
+            a.set_sample_dir(Some(s.sample_dir()));
+            a.set_project(s.session.project());
+            self.io.set_project(s.session.project());
             s.session.revision()
         };
         let _ = self.changes.send(rev);
@@ -125,5 +178,25 @@ impl AppState {
     /// Sends a live message (`{type: ...}`) to every socket.
     pub fn broadcast(&self, msg: &Value) {
         let _ = self.live.send(msg.to_string().into());
+    }
+}
+
+#[cfg(test)]
+mod shared_tests {
+    use super::Shared;
+
+    #[test]
+    fn a_panic_while_locked_does_not_poison_it() {
+        let m = std::sync::Arc::new(Shared::new(1));
+        let m2 = m.clone();
+        let r = std::thread::spawn(move || {
+            let mut g = m2.lock().unwrap();
+            *g = 2;
+            panic!("while locked");
+        })
+        .join();
+        assert!(r.is_err());
+        *m.lock().unwrap() += 1;
+        assert_eq!(*m.lock().unwrap(), 3);
     }
 }

@@ -49,13 +49,21 @@ const IDS: [&str; 11] = [
     "cowbell",
     "crash",
 ];
-/// Stereo position of each sound, -1..1, like a drum machine's fixed mixer.
+/// Default stereo position of each sound, -1..1, like a drum machine's fixed mixer.
 const PAN: [f32; 11] = [0.0, 0.0, 0.05, -0.2, 0.3, 0.3, -0.35, 0.0, 0.35, -0.2, 0.25];
+/// Choke group choices: a pad cuts every other sounding pad in its group.
+const CHOKES: &[&str] = &["Off", "1", "2", "3", "4"];
+/// Default choke groups: the closed and open hats share one, as on the machines.
+const CHOKE: [u8; 11] = [0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0];
+/// Hits at or above this velocity (MIDI 100) take the accent.
+const ACCENT_VELOCITY: f32 = 100.0 / 127.0;
+/// How fast a choked pad dies away (s): quick, but long enough not to click.
+const CHOKE_FADE: f32 = 0.008;
 /// The 808's six hi-hat/cymbal square oscillators (Hz).
 const METAL: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
 
 macro_rules! kit_params {
-    ($($id:literal $name:literal),* ; $($extra:expr),* $(,)?) => {
+    ($($id:literal $name:literal $pan:literal $choke:literal),* ; $($extra:expr),* $(,)?) => {
         &[
             $(
                 ParamInfo::new(concat!($id, "_tune"), "Tune", -12.0, 12.0, 0.0, Unit::Semitones)
@@ -64,6 +72,9 @@ macro_rules! kit_params {
                     .group($name),
                 ParamInfo::new(concat!($id, "_level"), "Level", -48.0, 6.0, 0.0, Unit::Db)
                     .group($name),
+                ParamInfo::new(concat!($id, "_pan"), "Pan", -1.0, 1.0, $pan, Unit::Generic)
+                    .group($name),
+                ParamInfo::choice(concat!($id, "_choke"), "Choke", CHOKES, $choke).group($name),
             )*
             $($extra),*
         ]
@@ -77,15 +88,20 @@ pub static INFO: DeviceInfo = DeviceInfo {
     category: "Drums",
     description: "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, \
                   snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. \
-                  Per-sound tune, decay and level.",
+                  With Accent up, notes at velocity 100 and over are louder and punchier, \
+                  like the machines' accent step. Per-sound tune, decay, level, pan and \
+                  choke group (a pad cuts the others sounding in its group; the hats share \
+                  group 1).",
     params: kit_params!(
-        "kick" "Kick", "snare" "Snare", "clap" "Clap", "rim" "Rim", "closed_hat" "Closed Hat",
-        "open_hat" "Open Hat", "low_tom" "Low Tom", "mid_tom" "Mid Tom", "high_tom" "High Tom",
-        "cowbell" "Cowbell", "crash" "Crash";
+        "kick" "Kick" 0.0 0, "snare" "Snare" 0.0 0, "clap" "Clap" 0.05 0, "rim" "Rim" -0.2 0,
+        "closed_hat" "Closed Hat" 0.3 1, "open_hat" "Open Hat" 0.3 1,
+        "low_tom" "Low Tom" -0.35 0, "mid_tom" "Mid Tom" 0.0 0, "high_tom" "High Tom" 0.35 0,
+        "cowbell" "Cowbell" -0.2 0, "crash" "Crash" 0.25 0;
         ParamInfo::choice("model", "Model", &["808", "909"], 0).group("Kit"),
         ParamInfo::new("kick_attack", "Kick Click", 0.0, 1.0, 0.5, Unit::Normal).group("Kick"),
         ParamInfo::new("snare_snappy", "Snappy", 0.0, 1.0, 0.6, Unit::Normal).group("Snare"),
         ParamInfo::new("velocity", "Velocity", 0.0, 1.0, 0.8, Unit::Normal).group("Kit"),
+        ParamInfo::new("accent", "Accent", 0.0, 1.0, 0.0, Unit::Normal).group("Kit"),
         ParamInfo::new("drive", "Drive", 0.0, 1.0, 0.0, Unit::Normal).group("Kit"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
     ),
@@ -174,10 +190,13 @@ pub struct Drums {
     tune: [f32; 11],
     decay: [f32; 11],
     level: [f32; 11],
+    pan: [f32; 11],
+    choke: [u8; 11],
     is_909: bool,
     click: f32,
     snappy: f32,
     vel_sens: f32,
+    accent: f32,
     drive: f32,
     gain: f32,
     rng: u32,
@@ -191,10 +210,13 @@ impl Drums {
             tune: [0.0; 11],
             decay: [1.0; 11],
             level: [1.0; 11],
+            pan: PAN,
+            choke: CHOKE,
             is_909: false,
             click: 0.5,
             snappy: 0.6,
             vel_sens: 0.8,
+            accent: 0.0,
             drive: 0.0,
             gain: studio_device::db_to_gain(-6.0),
             rng: 0x2468_ace1,
@@ -216,14 +238,20 @@ impl Drums {
         let ratio = 2f32.powf((self.tune[d] + offset) / 12.0);
         let dec = self.decay[d];
         let is_909 = self.is_909;
+        // The accent: louder, and a deeper pitch envelope on the kick, snare and toms.
+        let accent = if velocity >= ACCENT_VELOCITY {
+            self.accent
+        } else {
+            0.0
+        };
         let h = &mut self.hits[d];
         h.active = true;
         h.t = 0;
-        h.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
+        h.vel = ((1.0 - self.vel_sens) + self.vel_sens * velocity) * (1.0 + 0.6 * accent);
         h.ratio = ratio;
         h.amp = 1.0;
         h.amp2 = 1.0;
-        h.pitch = 1.0;
+        h.pitch = 1.0 + 0.6 * accent;
         h.phase = [0.0; 2];
         // (main decay s, secondary decay s, pitch decay s)
         let (a, b, p): (f32, f32, f32) = match (DRUMS[d], is_909) {
@@ -281,12 +309,14 @@ impl Drums {
             }
             _ => {}
         }
-        if DRUMS[d] == Drum::ClosedHat {
-            // The closed hat chokes the open one, as on the machines.
-            let open = &mut self.hits[5];
-            if open.active {
-                open.amp_k = open.amp_k.min(decay_coef(0.01, sr));
-                open.amp2_k = open.amp2_k.min(decay_coef(0.01, sr));
+        let group = self.choke[d];
+        if group != 0 {
+            let fade = decay_coef(CHOKE_FADE, sr);
+            for (e, other) in self.hits.iter_mut().enumerate() {
+                if e != d && other.active && self.choke[e] == group {
+                    other.amp_k = other.amp_k.min(fade);
+                    other.amp2_k = other.amp2_k.min(fade);
+                }
             }
         }
     }
@@ -396,6 +426,7 @@ impl Instrument for Drums {
             "kick_attack" => self.click = value,
             "snare_snappy" => self.snappy = value,
             "velocity" => self.vel_sens = value.clamp(0.0, 1.0),
+            "accent" => self.accent = value.clamp(0.0, 1.0),
             "drive" => self.drive = value.clamp(0.0, 1.0),
             "gain" => self.gain = studio_device::db_to_gain(value),
             _ => {
@@ -409,6 +440,8 @@ impl Instrument for Drums {
                     "tune" => self.tune[d] = value,
                     "decay" => self.decay[d] = value.max(0.05),
                     "level" => self.level[d] = studio_device::db_to_gain(value),
+                    "pan" => self.pan[d] = value.clamp(-1.0, 1.0),
+                    "choke" => self.choke[d] = value.round().clamp(0.0, 4.0) as u8,
                     _ => {}
                 }
             }
@@ -442,8 +475,9 @@ impl Instrument for Drums {
                     continue;
                 }
                 let s = self.sample(d) * self.level[d] * self.hits[d].vel;
-                sl += s * (1.0 - PAN[d]).min(1.0);
-                sr += s * (1.0 + PAN[d]).min(1.0);
+                let pan = self.pan[d];
+                sl += s * (1.0 - pan).min(1.0);
+                sr += s * (1.0 + pan).min(1.0);
             }
             *l += (g * sl).tanh() * makeup * self.gain;
             *r += (g * sr).tanh() * makeup * self.gain;
@@ -497,6 +531,7 @@ static PRESETS: &[Preset] = &[
             ("closed_hat_decay", 0.7),
             ("cowbell_level", -4.0),
             ("open_hat_decay", 0.6),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -510,13 +545,18 @@ static PRESETS: &[Preset] = &[
             ("open_hat_tune", -4.0),
             ("velocity", 0.5),
             ("drive", 0.6),
-            ("gain", -9.0),
+            ("gain", -4.0),
         ],
     },
     Preset {
         name: "909 House",
         tags: &["909", "kit", "house", "dance", "classic"],
-        params: &[("model", 1.0), ("clap_level", 1.0), ("open_hat_decay", 0.8)],
+        params: &[
+            ("model", 1.0),
+            ("clap_level", 1.0),
+            ("open_hat_decay", 0.8),
+            ("accent", 0.5),
+        ],
     },
     Preset {
         name: "909 Techno",
@@ -529,6 +569,7 @@ static PRESETS: &[Preset] = &[
             ("closed_hat_decay", 0.6),
             ("open_hat_decay", 0.5),
             ("drive", 0.45),
+            ("accent", 0.6),
         ],
     },
     Preset {
@@ -554,7 +595,7 @@ static PRESETS: &[Preset] = &[
             ("snare_tune", -3.0),
             ("low_tom_decay", 1.5),
             ("drive", 1.0),
-            ("gain", -9.0),
+            ("gain", -4.0),
         ],
     },
     Preset {
@@ -569,6 +610,128 @@ static PRESETS: &[Preset] = &[
             ("low_tom_decay", 0.6),
             ("mid_tom_decay", 0.6),
             ("high_tom_decay", 0.6),
+            ("gain", -3.0),
+        ],
+    },
+    Preset {
+        name: "Wide Toms 808",
+        tags: &["808", "kit", "electro", "wide", "stereo"],
+        params: &[
+            ("low_tom_pan", -0.8),
+            ("mid_tom_pan", 0.0),
+            ("high_tom_pan", 0.8),
+            ("low_tom_decay", 1.4),
+            ("mid_tom_decay", 1.4),
+            ("high_tom_decay", 1.4),
+            ("closed_hat_pan", 0.55),
+            ("open_hat_pan", 0.55),
+            ("cowbell_pan", -0.6),
+            ("rim_pan", -0.45),
+        ],
+    },
+    Preset {
+        name: "909 Garage",
+        tags: &["909", "kit", "garage", "house", "tight"],
+        params: &[
+            ("model", 1.0),
+            ("kick_decay", 0.7),
+            ("rim_level", 2.0),
+            ("rim_pan", -0.35),
+            ("snare_decay", 0.6),
+            ("open_hat_decay", 0.45),
+            ("closed_hat_decay", 0.8),
+            ("clap_pan", 0.15),
+        ],
+    },
+    Preset {
+        name: "Acid House 909",
+        tags: &["909", "kit", "acid", "house", "classic"],
+        params: &[
+            ("model", 1.0),
+            ("kick_attack", 0.7),
+            ("kick_level", 1.0),
+            ("clap_level", 2.0),
+            ("open_hat_decay", 0.7),
+            ("crash_level", -4.0),
+            ("drive", 0.2),
+        ],
+    },
+    Preset {
+        name: "Choked Cymbals",
+        tags: &["909", "kit", "techno", "tight", "choke"],
+        params: &[
+            ("model", 1.0),
+            ("crash_choke", 1.0),
+            ("crash_decay", 2.0),
+            ("open_hat_decay", 1.5),
+            ("closed_hat_decay", 0.7),
+            ("kick_decay", 0.7),
+            ("drive", 0.3),
+        ],
+    },
+    Preset {
+        name: "Boom Bap 808",
+        tags: &["808", "kit", "hiphop", "dusty", "boomy"],
+        params: &[
+            ("kick_decay", 1.8),
+            ("kick_tune", -4.0),
+            ("snare_tune", -3.0),
+            ("snare_snappy", 0.75),
+            ("rim_level", 1.0),
+            ("closed_hat_decay", 0.8),
+            ("velocity", 0.6),
+            ("drive", 0.4),
+            ("gain", -8.0),
+        ],
+    },
+    Preset {
+        name: "Deep Dub",
+        tags: &["drums", "808", "dark", "warm"],
+        params: &[
+            ("kick_tune", -4.0),
+            ("kick_decay", 2.2),
+            ("snare_tune", -4.0),
+            ("snare_decay", 1.4),
+            ("snare_snappy", 0.3),
+            ("rim_level", 2.0),
+            ("rim_tune", -3.0),
+            ("closed_hat_tune", -5.0),
+            ("closed_hat_decay", 1.3),
+            ("open_hat_tune", -5.0),
+        ],
+    },
+    Preset {
+        name: "Synthpop Kit",
+        tags: &["drums", "808", "80s", "bright"],
+        params: &[
+            ("snare_snappy", 0.9),
+            ("snare_decay", 1.5),
+            ("snare_tune", 1.0),
+            ("clap_level", 1.0),
+            ("low_tom_decay", 1.8),
+            ("mid_tom_decay", 1.8),
+            ("high_tom_decay", 1.8),
+            ("low_tom_tune", 2.0),
+            ("mid_tom_tune", 2.0),
+            ("high_tom_tune", 2.0),
+            ("crash_decay", 1.3),
+        ],
+    },
+    Preset {
+        name: "Toy Box",
+        tags: &["drums", "lofi", "chiptune", "fx"],
+        params: &[
+            ("gain", -2.5),
+            ("kick_tune", 7.0),
+            ("kick_decay", 0.4),
+            ("snare_tune", 7.0),
+            ("snare_decay", 0.4),
+            ("clap_tune", 7.0),
+            ("closed_hat_tune", 9.0),
+            ("closed_hat_decay", 0.4),
+            ("open_hat_tune", 9.0),
+            ("cowbell_tune", 5.0),
+            ("drive", 0.2),
         ],
     },
 ];
@@ -615,6 +778,73 @@ mod tests {
                 assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
             }
         }
-        assert!((8..=16).contains(&PRESETS.len()));
+        assert!((12..=32).contains(&PRESETS.len()));
+    }
+
+    /// The open hat's envelope a while after `then` (if any) is struck.
+    fn open_hat_tail(choke: Option<(&str, f32)>, then: u8) -> f32 {
+        let mut s = Drums::new(48_000.0);
+        if let Some((id, v)) = choke {
+            s.set_param(id, v);
+        }
+        s.note_on(46, 1.0);
+        render_peak(&mut s, 1);
+        s.note_on(then, 1.0);
+        render_peak(&mut s, 2);
+        let h = &s.hits[5];
+        if h.active {
+            h.amp
+        } else {
+            0.0
+        }
+    }
+
+    #[test]
+    fn choke_groups_cut_pads_in_the_same_group_only() {
+        // By default the closed hat chokes the open one.
+        let choked = open_hat_tail(None, 42);
+        let free = open_hat_tail(Some(("closed_hat_choke", 0.0)), 42);
+        assert!(
+            choked < 1e-3,
+            "open hat still rings after closed hat: {choked}"
+        );
+        assert!(
+            free > 10.0 * choked.max(1e-5),
+            "free {free} choked {choked}"
+        );
+        // A kick in no group leaves it alone; put it in the hats' group and it cuts them.
+        assert!(open_hat_tail(None, 36) > 1e-3);
+        assert!(open_hat_tail(Some(("kick_choke", 1.0)), 36) < 1e-3);
+    }
+
+    #[test]
+    fn pan_places_a_pad_in_the_stereo_field() {
+        let mut s = Drums::new(48_000.0);
+        s.set_param("snare_pan", -1.0);
+        s.note_on(38, 1.0);
+        let (mut l, mut r) = (vec![0.0; 4800], vec![0.0; 4800]);
+        s.render(&mut l, &mut r);
+        let energy = |b: &[f32]| b.iter().map(|x| x * x).sum::<f32>();
+        assert!(energy(&l) > 0.01);
+        assert!(energy(&r) < 1e-9, "hard left leaks right: {}", energy(&r));
+    }
+
+    #[test]
+    fn accented_hits_are_louder_than_unaccented_ones() {
+        let peak_at = |velocity: f32, accent: f32| {
+            let mut s = Drums::new(48_000.0);
+            s.set_param("velocity", 0.0); // no velocity scaling: only the accent differs
+            s.set_param("accent", accent);
+            // Quiet enough that the output stage's soft clip stays out of the way.
+            s.set_param("snare_level", -18.0);
+            s.note_on(38, velocity);
+            render_peak(&mut s, 1)
+        };
+        let plain = peak_at(99.0 / 127.0, 1.0);
+        let accented = peak_at(1.0, 1.0);
+        assert!(accented > 1.3 * plain, "accent {accented} vs plain {plain}");
+        assert!(accented < 1.0);
+        // Accent at zero: velocity 127 is no louder than 99.
+        assert!((peak_at(1.0, 0.0) - plain).abs() < 0.05 * plain);
     }
 }

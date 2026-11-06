@@ -13,10 +13,12 @@ agent, is one undoable step and lands in the action log.
 | [Piano roll](piano-roll.md) | Drawing and editing notes, chords, scales, quantise, note functions, velocity. |
 | [Mixer](mixer.md) | Channel strips, faders, pan, mute/solo, inserts, master. |
 | [Device rack](device-rack.md) | A track's instrument and effect chain: parameters, presets, faces. |
+| [Sound macros](macros.md) | Brighter, warmer, more space...: changing a sound in words, on a device or a whole track. |
 | [Browser](browser.md) | Finding instruments, effects and presets and adding them. |
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
 | [Recording](recording.md) | What exists today (not live recording) and what to use instead. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |
+| [Command line](cli.md) | `nervess`: new, edit (tools and command scripts), render with a loudness target, analyse, MIDI, validate, diff, replay. |
 | [Keyboard shortcuts](shortcuts.md) | Every binding, by context. |
 | [Agents (MCP)](mcp.md) | Connecting Claude Code, Claude Desktop or another MCP client. |
 

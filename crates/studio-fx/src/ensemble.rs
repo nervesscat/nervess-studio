@@ -96,6 +96,46 @@ static PRESETS: &[Preset] = &[
             ("mix", 1.0),
         ],
     },
+    Preset {
+        name: "Wide Keys Chorus",
+        tags: &["keys", "wide", "subtle"],
+        params: &[
+            ("slow_rate", 0.5),
+            ("slow_depth", 0.4),
+            ("fast_rate", 4.0),
+            ("fast_depth", 0.2),
+            ("delay", 6.0),
+            ("tone", 12_000.0),
+            ("spread", 1.0),
+            ("mix", 0.5),
+        ],
+    },
+    Preset {
+        name: "80s Poly Chorus",
+        tags: &["80s", "synth", "bright", "wide"],
+        params: &[
+            ("slow_rate", 0.9),
+            ("slow_depth", 0.5),
+            ("fast_depth", 0.1),
+            ("delay", 4.0),
+            ("tone", 14_000.0),
+            ("mix", 0.6),
+        ],
+    },
+    Preset {
+        name: "Mono Tape Warble",
+        tags: &["vintage", "warm", "guitar", "fx"],
+        params: &[
+            ("slow_rate", 1.6),
+            ("slow_depth", 0.8),
+            ("fast_rate", 3.5),
+            ("fast_depth", 0.5),
+            ("delay", 9.0),
+            ("tone", 4500.0),
+            ("spread", 0.0),
+            ("mix", 0.4),
+        ],
+    },
 ];
 
 const MAX_DELAY_MS: f32 = 22.0;

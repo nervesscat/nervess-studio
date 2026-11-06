@@ -1,5 +1,6 @@
 //! Plugin delay compensation: every track's output is delayed so all of them line up with the
-//! track whose effect chain adds the most latency ([`studio_device::Effect::latency`]).
+//! track whose chain adds the most latency: its instrument ([`studio_device::Instrument::latency`])
+//! plus its effects ([`studio_device::Effect::latency`]).
 //!
 //! The delay lines are allocated on the control side when a track first appears and move from
 //! one renderer snapshot to the next, so the audio thread only reads and writes them.

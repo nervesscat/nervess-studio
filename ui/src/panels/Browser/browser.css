@@ -19,8 +19,13 @@
 .br-icon.effect { background: var(--accent-2); }
 .br-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .br-count { color: var(--dim); font: var(--fs-tiny) var(--mono); }
-.br-info { flex: none; border-top: 1px solid var(--line); padding: 6px 8px; background: var(--panel-2); min-height: 64px; max-height: 120px; overflow: auto; }
+/* A fixed height: the list must not shrink when a row is selected, or a double-click near its
+   bottom lands on the info pane instead. */
+.br-info { flex: none; border-top: 1px solid var(--line); padding: 6px 8px; background: var(--panel-2); height: 120px; overflow: auto; }
 .br-info-name { font-weight: 600; color: var(--text-bright); }
 .br-info-preset { color: var(--accent); font-weight: 400; }
 .br-info-kind { font: var(--fs-tiny) var(--mono); color: var(--muted); margin: 2px 0; }
 .br-info-desc { color: var(--muted); font-size: var(--fs-small); user-select: text; }
+.br-icon.sample { background: var(--ok); }
+.br-sample { cursor: grab; font-size: var(--fs-small); }
+.br-empty { color: var(--dim); font-size: var(--fs-small); padding: 2px 8px 6px 18px; white-space: normal; }

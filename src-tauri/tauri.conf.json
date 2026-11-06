@@ -29,6 +29,7 @@
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
     ],
@@ -53,7 +54,9 @@
         ],
         "desktopTemplate": "linux/nervess-studio.desktop",
         "files": {
-          "/usr/share/mime/packages/nervess-studio.xml": "linux/nervess-studio-mime.xml"
+          "/usr/share/mime/packages/nervess-studio.xml": "linux/nervess-studio-mime.xml",
+          "/usr/share/metainfo/com.nervesscat.nervess-studio.metainfo.xml": "linux/com.nervesscat.nervess-studio.metainfo.xml",
+          "/usr/share/icons/hicolor/scalable/apps/nervess-studio-desktop.svg": "icons/icon.svg"
         }
       }
     },

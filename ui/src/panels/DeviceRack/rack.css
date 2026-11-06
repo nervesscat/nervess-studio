@@ -40,3 +40,14 @@
 .rack-unknown-row, .rack-data-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); }
 .rack-data { width: 160px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: 10.5px var(--mono); user-select: text; }
 .rack-data:focus { outline: none; border-color: var(--accent-2); }
+.rack-ab { display: inline-flex; align-items: center; gap: 1px; }
+.rack-ab-slot { font-weight: 600; }
+.rack-ab-slot.is-active { color: var(--bg); background: var(--accent-2); border-color: var(--accent-2); }
+
+.rack-tools { flex: none; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.rack-filter { width: 84px; height: 18px; padding: 0 4px; border: 1px solid var(--line); border-radius: 2px; background: none; color: var(--text); font-size: 10px; }
+button.rack-group-name { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+button.rack-group-name:hover { color: var(--text); }
+.rack-changed-count { font-size: 8px; color: var(--accent-2); }
+.rack-param { position: relative; }
+.rack-param.is-changed::after { content: ""; position: absolute; top: 0; right: 0; width: 4px; height: 4px; border-radius: 50%; background: var(--accent-2); pointer-events: none; }

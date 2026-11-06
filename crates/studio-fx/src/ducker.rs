@@ -122,10 +122,10 @@ static PRESETS: &[Preset] = &[
         params: &[
             ("mode", 1.0),
             ("division", 1.0),
-            ("depth", -36.0),
+            ("depth", -30.0),
             ("attack", 5.0),
             ("hold", 0.0),
-            ("release", 1200.0),
+            ("release", 600.0),
             ("curve", 1.0),
         ],
     },

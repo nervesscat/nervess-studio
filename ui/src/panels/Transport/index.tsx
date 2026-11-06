@@ -5,6 +5,7 @@ import { Knob, Meter, NumberDrag, Select } from "../../components";
 import { SNAP_OPTIONS, type SnapId } from "../../lib/time";
 import { formatCombo, GLOBAL, useShortcuts } from "../../shortcuts";
 import { useStudio } from "../../store";
+import { CpuMeter } from "./Cpu";
 import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
 import { FileMenu } from "./FileMenu";
@@ -203,6 +204,10 @@ export function TransportBar() {
       </div>
 
       <span className="tp-fill" />
+
+      <div className="tp-group">
+        <CpuMeter />
+      </div>
 
       <div className="tp-group tp-master">
         <span className="tp-unit">MASTER</span>

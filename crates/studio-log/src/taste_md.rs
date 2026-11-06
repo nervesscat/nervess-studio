@@ -29,6 +29,8 @@ pub fn to_markdown(p: &TasteProfile) -> String {
         }
     );
 
+    in_short(&mut s, p);
+
     s.push_str("## Tempo and time\n\n");
     match &p.tempo {
         Some(t) => line(&mut s, format!("Tempo: {}", stats(t, " BPM"))),
@@ -73,6 +75,9 @@ pub fn to_markdown(p: &TasteProfile) -> String {
         }
         if !n.keys.is_empty() {
             line(&mut s, format!("Keys of projects: {}", counts(&n.keys)));
+        }
+        if !n.scales.is_empty() {
+            line(&mut s, format!("Scales of projects: {}", counts(&n.scales)));
         }
         for r in n.by_instrument.iter().take(8) {
             if let Some(range) = note_range(r) {
@@ -351,6 +356,40 @@ pub fn role_markdown(r: &RoleTaste) -> String {
     parts.join("; ")
 }
 
+/// The few things to act on first: where to start and what to stay away from, the same picks
+/// `suggest_from_taste` makes for a new project.
+fn in_short(s: &mut String, p: &TasteProfile) {
+    let sg = crate::suggest::suggest(p, &crate::suggest::Request::default());
+    let mut start: Vec<String> = Vec::new();
+    if let Some(t) = &sg.project.tempo_bpm {
+        start.push(format!("{} BPM", num(t.value)));
+    }
+    if let Some(k) = &sg.project.key {
+        start.push(k.name.clone());
+    }
+    let instruments: Vec<String> = sg
+        .instruments
+        .iter()
+        // Not one the human also tends to throw out: that would say two things at once.
+        .filter(|i| sg.avoid.iter().all(|a| a.what != i.name))
+        .map(|i| format!("`{}`", i.name))
+        .collect();
+    if !instruments.is_empty() {
+        start.push(instruments.join(", "));
+    }
+    if start.is_empty() && sg.avoid.is_empty() {
+        return;
+    }
+    s.push_str("## In short\n\n");
+    if !start.is_empty() {
+        line(s, format!("Start from: {}", start.join("; ")));
+    }
+    for a in sg.avoid.iter().take(5) {
+        line(s, format!("Avoid `{}`: {}", a.what, a.why));
+    }
+    s.push('\n');
+}
+
 fn line(s: &mut String, text: String) {
     let _ = writeln!(s, "- {text}");
 }
@@ -505,5 +544,23 @@ mod tests {
         assert!(md.contains("the human turns cutoff (4)"), "{md}");
         assert!(md.contains("Edits most: set_param ×5"), "{md}");
         assert!(device_markdown(&p.devices[0]).starts_with("`synth.basic`: added 2 times"));
+
+        // The summary up top: where to start, what to stay away from.
+        p.devices.push(DeviceTaste {
+            kind: "fx.reverb".into(),
+            added: 4,
+            added_by_human: 4,
+            removed: 4,
+            ..Default::default()
+        });
+        let md = to_markdown(&p);
+        let short = &md[md.find("## In short").expect("a summary")..md.find("## Tempo").unwrap()];
+        assert!(short.contains("Start from: 94 BPM"), "{short}");
+        assert!(
+            !short.contains("Start from: 94 BPM; `synth.basic`"),
+            "{short}"
+        );
+        assert!(short.contains("Avoid `fx.reverb`"), "{short}");
+        assert!(!to_markdown(&TasteProfile::default()).contains("In short"));
     }
 }

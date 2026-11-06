@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 62;
+const VARIANTS: usize = 63;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -89,6 +89,7 @@ fn variant_index(c: &Command) -> usize {
         AddMidiMapping { .. } => 59,
         RemoveMidiMapping { .. } => 60,
         SetMetronome { .. } => 61,
+        MoveEffectToTrack { .. } => 62,
     }
 }
 
@@ -754,6 +755,11 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 count_in_bars: s.u8s[0] % 12,
                 ..Metronome::default()
             },
+        },
+        62 => MoveEffectToTrack {
+            device: if s.flag { effect } else { device },
+            track: opt(s.some[1], track),
+            index: s.index,
         },
         _ => unreachable!(),
     }

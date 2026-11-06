@@ -1962,6 +1962,7 @@ dependencies = [
  "studio-host",
  "studio-log",
  "studio-mcp",
+ "studio-semantic",
  "studio-synths",
  "tokio",
  "tokio-tungstenite",

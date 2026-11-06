@@ -384,3 +384,24 @@ export type ServerMessage =
   | { type: "project"; project: Project }
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame);
+
+/** An adjective of `studio-semantic` (`GET /api/adjectives`). */
+export type AdjectiveId =
+  | "brighter" | "darker" | "warmer" | "punchier" | "wider" | "more_space" | "dirtier" | "softer";
+
+export interface AdjectiveInfo {
+  id: AdjectiveId;
+  label: string;
+  description: string;
+  /** With `?device=`: whether it would move anything on that device now. */
+  available?: boolean;
+}
+
+/** One parameter an adjective moved (`studio_semantic::Change`). */
+export interface ParamChange {
+  param: string;
+  name: string;
+  unit: Unit;
+  from: number;
+  to: number;
+}

@@ -30,6 +30,8 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 | `GET /api/actions?limit=200` | the latest action-log entries |
 | `POST /api/render {from_beats?, seconds?}` | an offline render's analysis (peak, RMS, LUFS, spectrum) |
 | `POST /api/event {what, detail?}` | `{ok}`; logs a taste event (`what`: 1 to 64 characters) |
+| `GET /api/adjectives?device=` | `[{id, label, description, available?}]`: the semantic macros (brighter, warmer, more_space...); with a device, whether each would move anything on it |
+| `POST /api/adjective {device, adjective, amount?}` | `{adjective, changes: [{param, name, unit, from, to}]}`; one undoable `set_params` (amount -3..3, default 1) |
 
 ## Transport and live playing
 

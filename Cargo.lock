@@ -2280,8 +2280,10 @@ dependencies = [
 name = "studio-library"
 version = "0.1.0"
 dependencies = [
+ "hound",
  "serde",
  "serde_json",
+ "studio-core",
  "studio-device",
  "studio-engine",
  "studio-files",

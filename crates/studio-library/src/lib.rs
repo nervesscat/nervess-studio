@@ -4,9 +4,14 @@
 //! nothing to license) into `<data>/library` as 24-bit FLAC, with a `library.json` manifest of
 //! tags, tempo and key.
 //!
+//! [`index`] keeps the browser's index of the library, imported samples and the user's own
+//! folders, with tempo, key and tags from [`analysis`].
+//!
 //! [`ensure`] generates it on first run (and again when [`VERSION`] changes); every kit folder
 //! doubles as a `synth.drumsampler` kit and is saved as a user preset for it.
 
+pub mod analysis;
+pub mod index;
 pub mod recipes;
 pub mod render;
 

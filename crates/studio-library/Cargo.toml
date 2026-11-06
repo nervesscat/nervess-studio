@@ -12,3 +12,7 @@ studio-engine.workspace = true
 studio-files.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+hound = "3"
+studio-core.workspace = true

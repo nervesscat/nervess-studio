@@ -59,6 +59,13 @@ cd ui && pnpm install && pnpm build && cd ..   # once, and after UI changes
 cargo run -p studio-server                     # http://127.0.0.1:7340, serves ui/dist at /
 ```
 
+Dev builds are optimised enough to play audio in real time: `[profile.dev]` in `Cargo.toml` is
+`opt-level = 1` with no debug info, dependencies build at `opt-level = 2`, and the crates on the
+audio path (`studio-dsp`, `studio-synths`, `studio-fx`, `studio-engine` at 3; `studio-device`,
+`studio-host`, `studio-io` at 2) are named explicitly, because `[profile.dev.package."*"]` only
+matches non-workspace packages. If a big project still crackles, use a release build:
+`make dev PROFILE=--release` (or `cargo run --release -p studio-server`).
+
 The server finds the UI by `--ui <dir>`, then `NERVESS_UI_DIR`, then `ui/dist`. For UI work run
 `cd ui && pnpm dev` instead: Vite proxies `/api`, `/ws` and `/mcp` to the server on 7340.
 
@@ -91,6 +98,11 @@ To check a bundle comes up without a display, `scripts/smoke-desktop.sh <the .Ap
 checks that the studio serves the bundled UI and answers `/api/project`, and leaves the log and
 a screenshot behind; `desktop.yml` runs it on both Linux bundles.
 
+`scripts/smoke-wayland.sh <app> [scale]` does the same under Wayland: it starts a headless
+Weston with a HiDPI output (scale 2 unless given), runs the app there as a native Wayland client
+(no `DISPLAY`, so no XWayland fallback) and checks the studio answers and the screenshot is drawn
+at the output's full resolution. Needs `weston` (`apt-get install weston`).
+
 Building an AppImage downloads `linuxdeploy` from GitHub on first use. Under WSL, or anywhere
 FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 
@@ -108,7 +120,20 @@ FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
   the studio's commands; the clipboard items on macOS), View (panels, zoom, full screen), Help (keyboard map, MCP,
   about). Menu items that the UI also has a key for run the UI's own action, so the key and the
   menu always agree.
-- Quitting (or SIGTERM at logout) autosaves unsaved changes and logs `session_end`.
+- The window opens at once on a splash while the studio starts. If it cannot start, an error
+  window says why; if no audio output could be opened, a window offers to try again or to go on
+  without sound.
+- Closing the window or File › Quit (Ctrl+Q) with unsaved changes asks Save / Don't Save /
+  Cancel. Quitting (or SIGTERM at logout) autosaves unsaved changes and logs `session_end`.
+- The window's size, position, maximized and full-screen state come back at the next launch
+  (under Wayland the compositor places it).
+- Media keys (Linux): the app is an MPRIS player, so play/pause, stop and previous keys drive
+  the transport and status bars show the project. GNOME and KDE route the keys themselves; on
+  Hyprland bind them to `playerctl` (`bindl = , XF86AudioPlay, exec, playerctl play-pause`,
+  likewise `XF86AudioStop` → `playerctl stop`, `XF86AudioPrev` → `playerctl previous`), on Sway
+  with `bindsym --locked`.
+- HiDPI under Wayland follows the output's scale (GTK 3 draws a fractional scale such as 1.5 at 2×
+  and the compositor scales it down); under X11 set `GDK_SCALE=2`.
 
 ## CI and releases
 

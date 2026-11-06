@@ -278,6 +278,196 @@ async fn io_counts_in_on_the_engine_and_live_notes_sound() {
 }
 
 #[tokio::test]
+async fn io_panic_releases_the_live_notes() {
+    let (app, st, midi, _mic, _dir) = studio_with_ports("io-panic");
+    call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": "Keys" })),
+    )
+    .await;
+    add_armed_track(&app, "instrument").await;
+    midi.send("Keys", &[0xb0, 64, 127]); // pedal down
+    midi.send("Keys", &[0x90, 60, 100]);
+    midi.send("Keys", &[0x80, 60, 0]);
+    // Answers (no lock taken twice), and live input still plays afterwards.
+    let (s, _) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        call(
+            &app,
+            "POST",
+            "/api/transport",
+            Some(json!({ "action": "panic" })),
+        ),
+    )
+    .await
+    .expect("panic answered");
+    assert_eq!(s, StatusCode::OK);
+    assert!(midi.send("Keys", &[0x90, 62, 100]));
+    assert!(st.io.live.status().midi_inputs[0].connected);
+}
+
+#[tokio::test]
+async fn io_a_recording_lands_when_the_transport_stops_another_way() {
+    let (app, st, midi, _mic, _dir) = studio_with_ports("io-stop-elsewhere");
+    call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": "Keys" })),
+    )
+    .await;
+    let t = add_armed_track(&app, "instrument").await;
+    call(
+        &app,
+        "POST",
+        "/api/io/settings",
+        Some(json!({ "count_in": false })),
+    )
+    .await;
+    let mut seen = false;
+    let (s, v) = call(&app, "POST", "/api/io/record", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(!crate::io::land_if_stopped(&st, &mut seen), "still playing");
+    assert!(seen);
+    midi.send("Keys", &[0x90, 60, 100]);
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    midi.send("Keys", &[0x80, 60, 0]);
+    // An agent stops the transport through MCP, not through the record routes.
+    let stop = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "stop", "arguments": {} } });
+    call(&app, "POST", "/mcp", Some(stop)).await;
+    assert!(st.io.live.is_recording());
+    assert!(crate::io::land_if_stopped(&st, &mut seen));
+    assert!(!st.io.live.is_recording());
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let clip = &p["clips"][0];
+    assert_eq!(clip["track"].as_u64(), Some(t));
+    assert_eq!(clip["content"]["notes"].as_array().unwrap().len(), 1);
+    // Nothing more to land.
+    assert!(!crate::io::land_if_stopped(&st, &mut seen));
+}
+
+/// An edit (`AppState::changed`) and the input loop (`Live::status`, which reads the engine's
+/// clock) take the live-input and audio locks. They used to take them in opposite orders, so
+/// an edit landing while the loop polled hung the whole studio for good.
+#[test]
+fn an_edit_while_the_input_loop_polls_does_not_deadlock() {
+    let (_app, state, _midi, _mic, _dir) = studio_with_ports("lock-order");
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let poller = {
+        let (state, stop) = (state.clone(), stop.clone());
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = state.io.live.status();
+            }
+        })
+    };
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let editor = {
+        let state = state.clone();
+        std::thread::spawn(move || {
+            for _ in 0..20_000 {
+                state.changed();
+            }
+            let _ = done_tx.send(());
+        })
+    };
+    let finished = done_rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .is_ok();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(
+        finished,
+        "the studio deadlocked: an edit and the input loop waited on each other"
+    );
+    editor.join().unwrap();
+    poller.join().unwrap();
+}
+
+#[tokio::test]
+async fn io_capture_turns_notes_played_while_stopped_into_a_clip() {
+    let (app, _st, _midi, _mic, dir) = studio_with_ports("io-capture");
+    let (s, _) = call(&app, "POST", "/api/io/capture", None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "nothing armed");
+    let t = add_armed_track(&app, "instrument").await;
+    let (s, v) = call(&app, "POST", "/api/io/capture", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "nothing played: {v}");
+    for (pitch, on) in [(60, true), (60, false), (67, true), (67, false)] {
+        let (s, _) = call(
+            &app,
+            "POST",
+            "/api/io/note",
+            Some(json!({ "pitch": pitch, "on": on })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+    }
+    let (_, v) = call(&app, "GET", "/api/io", None).await;
+    assert_eq!(v["capture_notes"], 2);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/capture",
+        Some(json!({ "start": 8.0 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["notes"], 2);
+    assert_eq!(v["status"]["capture_notes"], 0);
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    let clip = &p["clips"][0];
+    assert_eq!(clip["track"].as_u64(), Some(t));
+    assert_eq!(clip["start"], 8.0);
+    assert_eq!(clip["content"]["notes"][0]["start"], 0.0);
+    assert!(logged_events(&dir).contains(&"recording".to_string()));
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert!(p["clips"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_midi_monitor_lists_incoming_messages_after_a_sequence_number() {
+    let (app, _st, midi, _mic, _dir) = studio_with_ports("io-monitor");
+    let (s, v) = call(&app, "GET", "/api/io/midi/monitor", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({ "messages": [], "next": 0, "dropped": 0 }));
+    call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": "Keys" })),
+    )
+    .await;
+    midi.send("Keys", &[0x91, 64, 90]);
+    midi.send("Keys", &[0xe0, 0x7f, 0x7f]);
+    midi.send("Keys", &[0xc0, 12]);
+    let (s, v) = call(&app, "GET", "/api/io/midi/monitor?since=0", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let m = &v["messages"];
+    assert_eq!(m.as_array().unwrap().len(), 3);
+    assert_eq!(m[0]["seq"], 1);
+    assert_eq!(m[0]["port"], "Keys");
+    assert_eq!(m[0]["bytes"], json!([0x91, 64, 90]));
+    assert_eq!(m[0]["kind"], "note_on");
+    assert_eq!(m[0]["channel"], 2);
+    assert_eq!(m[0]["note"], 64);
+    assert_eq!(m[0]["velocity"], 90);
+    assert!(m[0]["at_ms"].is_number());
+    assert_eq!(m[1]["kind"], "pitch_bend");
+    assert_eq!(m[1]["value"], 8191);
+    assert_eq!(m[2]["kind"], "program_change");
+    assert_eq!(m[2]["program"], 12);
+    assert_eq!(v["next"], 3);
+    let (_, v) = call(&app, "GET", "/api/io/midi/monitor?since=2", None).await;
+    assert_eq!(v["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(v["messages"][0]["seq"], 3);
+    let (s, _) = call(&app, "GET", "/api/io/midi/monitor?since=x", None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn io_an_agent_lists_the_humans_inputs() {
     let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-mcp-inputs");
     call(

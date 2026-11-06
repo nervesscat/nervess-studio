@@ -70,6 +70,17 @@ describe("undoStack", () => {
     ]);
     expect(names(s.done)).toEqual(["a+b", "c", "e"]);
   });
+
+  it("follows `joins` when the log records it, whatever the times", () => {
+    const s = undoStack([
+      ev("project_loaded"),
+      cmd("a", { at_ms: 1, joins: false }),
+      cmd("b", { at_ms: 2, joins: true }),
+      cmd("c", { at_ms: 2, joins: false }),
+      cmd("d", { at_ms: 2, joins: false }),
+    ]);
+    expect(names(s.done)).toEqual(["a+b", "c", "d"]);
+  });
 });
 
 describe("historyRows", () => {

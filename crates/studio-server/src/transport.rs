@@ -7,7 +7,7 @@
 //! and meters behave exactly as with a device.
 //!
 //! [`run`] pushes `{type:"transport"}` (~30/s) while playing and `{type:"meters"}` (~20/s)
-//! while anything sounds to every socket.
+//! while anything sounds (stopped: while the UI's meters would show something) to every socket.
 
 use crate::state::AppState;
 use serde::Serialize;
@@ -18,6 +18,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use studio_core::{Beats, Id, Project};
 use studio_engine::realtime::{channel, Controller, Monitor, Processor};
+use studio_engine::MeterFrame;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TransportStatus {
@@ -36,6 +37,17 @@ pub enum AudioMode {
     Auto,
     /// The silent clock only (tests, headless servers, `--no-audio`).
     Silent,
+}
+
+/// The output device and buffer size the next device open asks for (`--audio-device`,
+/// `--buffer-size`, `[audio]` in the config file).
+static OUTPUT: std::sync::RwLock<(Option<String>, Option<u32>)> =
+    std::sync::RwLock::new((None, None));
+
+/// Sets the device (by name; `None` is the default) and the buffer size in frames (`None` is
+/// the device's default) that opening the output asks for from now on.
+pub fn set_output(device: Option<String>, buffer_frames: Option<u32>) {
+    *OUTPUT.write().unwrap_or_else(|e| e.into_inner()) = (device, buffer_frames);
 }
 
 /// What the studio plays on: `GET /api/audio`.
@@ -157,7 +169,12 @@ impl Audio {
 
     #[cfg(feature = "audio")]
     fn device() -> Result<Self, String> {
-        let engine = studio_engine::output::AudioEngine::start().map_err(|e| e.0)?;
+        let (device, buffer_frames) = OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let config = studio_engine::output::OutputConfig {
+            device,
+            buffer_frames,
+        };
+        let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
         let i = engine.info().clone();
         let monitor = engine.monitor();
         Ok(Self::with(
@@ -411,6 +428,13 @@ pub fn transport_msg(s: TransportStatus) -> Value {
 
 /// Below this (-80 dBFS) a meter shows nothing.
 const SILENT: f32 = 1e-4;
+/// A few pixels above the bottom of the UI's meter scale (-60 dBFS): -54 dBFS. While stopped,
+/// meter frames are streamed only when something reaches it: a tape machine's hiss on the
+/// master (-62 dBFS, peaks to -59) would otherwise keep every client drawing frames for ever
+/// for a meter that hardly moves. A tail that falls under it falls on in the UI's meters.
+const SHOWN: f32 = 2e-3;
+/// Gain reduction (dB) a dynamics view shows (it reads to 0.1 dB).
+const SHOWN_REDUCTION_DB: f32 = 0.05;
 
 /// `{type:"meters", tracks:{id:[l,r]}, master:[l,r]}` (linear peaks, plus `reduction:{id:dB}`
 /// while effects reduce gain), and whether any is lit.
@@ -439,10 +463,25 @@ pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
     }
 }
 
+/// Whether a meter frame is worth streaming: anything above silence while playing; while
+/// `stopped`, only what the UI's meters can show (a peak on their scale, gain reduction a
+/// dynamics view reads), so a hissing master does not stream for ever.
+pub fn lit_frame(frame: &MeterFrame, stopped: bool) -> bool {
+    let (floor, reduction) = if stopped {
+        (SHOWN, SHOWN_REDUCTION_DB)
+    } else {
+        (SILENT, f32::MIN_POSITIVE)
+    };
+    let lit = |p: &[f32; 2]| p[0].max(p[1]) >= floor;
+    lit(&frame.master)
+        || frame.tracks.values().any(lit)
+        || frame.reduction.values().any(|db| *db >= reduction)
+}
+
 /// `{type:"meters", tracks:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
 /// (linear peaks and RMS; correlation, balance, width and band levels of the master), and
-/// whether any is lit.
-pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
+/// whether any is lit (see [`lit_frame`]).
+pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
     let frame = monitor.meters().frame();
     let lit = |p: &[f32; 2]| p[0].max(p[1]) >= SILENT;
     let quiet = |p: &[f32; 2]| if lit(p) { *p } else { [0.0; 2] };
@@ -451,7 +490,7 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
         .iter()
         .map(|(id, p)| (id.to_string(), json!(quiet(p))))
         .collect();
-    let any = lit(&frame.master) || frame.tracks.values().any(lit) || !frame.reduction.is_empty();
+    let any = lit_frame(&frame, stopped);
     let mut msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
     let master_lit = lit(&frame.master);
     msg["master_rms"] = json!(if master_lit {
@@ -505,8 +544,13 @@ pub async fn run(st: AppState) {
                 }
             }
             _ = meter_tick.tick() => {
-                let monitor = st.audio.lock().unwrap().monitor();
-                let (msg, lit) = meters_msg(&monitor);
+                let (monitor, playing) = {
+                    let a = st.audio.lock().unwrap();
+                    (a.monitor(), a.is_playing())
+                };
+                // Playing: every frame down to silence (the mixer's peak readouts go below the
+                // meters' scale). Stopped: only what the meters can show (tails, auditions).
+                let (msg, lit) = meters_msg(&monitor, !playing);
                 if lit || was_lit {
                     st.broadcast(&msg);
                 }
@@ -519,6 +563,37 @@ pub async fn run(st: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hissing_master_streams_while_playing_but_not_while_stopped() {
+        // Tape hiss on the master, about -62 dBFS, every track silent.
+        let hiss = MeterFrame {
+            master: [8e-4, 7e-4],
+            tracks: [(1, [0.0, 0.0])].into(),
+            ..Default::default()
+        };
+        assert!(lit_frame(&hiss, false));
+        assert!(!lit_frame(&hiss, true));
+        // A reverb tail on a track that the meters show still streams after stop.
+        let tail = MeterFrame {
+            tracks: [(1, [0.0, 0.02])].into(),
+            ..hiss.clone()
+        };
+        assert!(lit_frame(&tail, true));
+        // A compressor still letting go streams; one at rest (a few thousandths of a dB) does not.
+        let letting_go = MeterFrame {
+            reduction: [(4, 1.5)].into(),
+            ..Default::default()
+        };
+        assert!(lit_frame(&letting_go, true));
+        let at_rest = MeterFrame {
+            reduction: [(4, 0.004)].into(),
+            ..Default::default()
+        };
+        assert!(!lit_frame(&at_rest, true));
+        assert!(lit_frame(&at_rest, false));
+        assert!(!lit_frame(&MeterFrame::default(), false));
+    }
 
     fn wait_until(mut f: impl FnMut() -> bool) -> bool {
         let t0 = Instant::now();

@@ -2,13 +2,14 @@ import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
-import { DevicePicker, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
+import { DevicePicker, Learnable, LearnDevice, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
+import { api } from "../../api/client";
 import { useStudio } from "../../store";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
-import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
   device: Device;
@@ -78,6 +79,13 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
   const presets = presetsOf(info);
   const current = info ? matchingPreset(device, info) : "";
   const isEffect = role === "effect";
+  const hosted = isHostedKind(device.kind);
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const openEditor = () =>
+    api.plugins.editor(device.id, true).then(
+      () => setEditorError(null),
+      (e: unknown) => setEditorError(e instanceof Error ? e.message : String(e)),
+    );
 
   const moveTo = (target: Record<string, number>) => {
     const cmd = info && setParamsCommand(device, info, target);
@@ -126,13 +134,15 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
           openContextMenu(e.clientX, e.clientY, deviceMenu(ctx, { run: (...c) => void run(...c), applyPreset, moveTo }));
         }}
       >
-        <Toggle
-          on={!device.bypass}
-          label="⏻"
-          color="var(--ok)"
-          title={device.bypass ? "Bypassed: click to enable" : "On: click to bypass"}
-          onChange={(on) => void run({ type: "set_bypass", device: device.id, bypass: !on })}
-        />
+        <Learnable target={{ type: "bypass", device: device.id }} altClick={false}>
+          <Toggle
+            on={!device.bypass}
+            label="⏻"
+            color="var(--ok)"
+            title={device.bypass ? "Bypassed: click to enable" : "On: click to bypass"}
+            onChange={(on) => void run({ type: "set_bypass", device: device.id, bypass: !on })}
+          />
+        </Learnable>
         <button className="rack-fold" title={folded ? "Expand" : "Collapse"} onClick={() => setFolded(!folded)}>
           {folded ? "▸" : "▾"}
         </button>
@@ -233,6 +243,16 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
             {showFace ? "◎" : "▦"}
           </button>
         )}
+        {hosted && (
+          <button
+            className="rack-btn"
+            title={editorError ? `Plugin editor: ${editorError}` : "Open the plugin's own editor"}
+            aria-label="Open the plugin's editor"
+            onClick={() => void openEditor()}
+          >
+            ⧉
+          </button>
+        )}
         <button className="rack-btn" title="Reset all to defaults" disabled={!info || !info.params.some((p) => isChanged(device, p))} onClick={() => info && moveTo(presetValues(info, null))}>
           ↺
         </button>
@@ -242,35 +262,37 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
       </div>
       {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
-        <div className="rack-card-body">
-          {info && info.params.length === 0 && Object.keys(device.data ?? {}).length === 0 && <div className="muted">No parameters.</div>}
-          {info && <DeviceViewStrip device={device} info={info} value={(p) => paramValue(device, p)} setMany={moveTo} />}
-          {info && showFace && (
-            <DeviceFace
-              device={device}
-              info={info}
-              value={(p) => paramValue(device, p)}
-              set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
-              setMany={moveTo}
-              usual={(p) => usual[p.id]}
-            />
-          )}
-          {info && !showFace && info.params.length > 0 && (
-            <KnobGroups
-              device={device}
-              info={info}
-              usual={usual}
-              filter={filter}
-              setFilter={setFilter}
-              closed={closedGroups}
-              setClosed={setClosedGroups}
-              moveTo={moveTo}
-              onCommit={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
-            />
-          )}
-          {!info && <UnknownParams device={device} />}
-          <DataFields device={device} />
-        </div>
+        <LearnDevice.Provider value={device.id}>
+          <div className="rack-card-body">
+            {info && info.params.length === 0 && Object.keys(device.data ?? {}).length === 0 && <div className="muted">No parameters.</div>}
+            {info && <DeviceViewStrip device={device} info={info} value={(p) => paramValue(device, p)} setMany={moveTo} />}
+            {info && showFace && (
+              <DeviceFace
+                device={device}
+                info={info}
+                value={(p) => paramValue(device, p)}
+                set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
+                setMany={moveTo}
+                usual={(p) => usual[p.id]}
+              />
+            )}
+            {info && !showFace && info.params.length > 0 && (
+              <KnobGroups
+                device={device}
+                info={info}
+                usual={usual}
+                filter={filter}
+                setFilter={setFilter}
+                closed={closedGroups}
+                setClosed={setClosedGroups}
+                moveTo={moveTo}
+                onCommit={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
+              />
+            )}
+            {!info && <UnknownParams device={device} />}
+            <DataFields device={device} />
+          </div>
+        </LearnDevice.Provider>
       )}
     </div>
   );

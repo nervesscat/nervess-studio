@@ -108,6 +108,8 @@ pub struct Band {
 /// Measures [`BANDS`]: each band is the signal through a 4th-order Butterworth high pass at the
 /// low edge and a 4th-order low pass at the high edge (24 dB/octave), both channels averaged.
 pub fn spectrum_bands(a: &Stereo) -> Vec<Band> {
+    // A part that stops leaves the filters ringing down into denormals, which are ~10x slower.
+    let _ftz = studio_dsp::FlushDenormals::new();
     let sr = a.sample_rate as f32;
     let q = std::f32::consts::FRAC_1_SQRT_2;
     let n = a.len().max(1) as f64;

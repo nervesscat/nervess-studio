@@ -8,6 +8,7 @@ import { DeviceCard } from "./DeviceCard";
 import { chainOf, ownerOf } from "./helpers";
 import { bypassCommand, moveCommand, neighbour, presetStep, selectedIn } from "./keys";
 import "./rack.css";
+import { Connecting, EmptyState } from "../../components/EmptyState";
 
 /** The selected track's (or master's) instrument and effect chain, as a rack of device cards. */
 export function DeviceRack() {
@@ -67,7 +68,7 @@ export function DeviceRack() {
     return (
       <div className="panel rack">
         <div className="panel-title">Device rack</div>
-        <div className="muted">Connecting to the studio…</div>
+        <Connecting />
       </div>
     );
   }
@@ -123,7 +124,7 @@ export function DeviceRack() {
         {chain && (master || selectedTrack !== null) && <ChainMacros track={chain.track} />}
       </div>
       {!chain ? (
-        <div className="muted">Select a track (or Master) to see its devices.</div>
+        <EmptyState glyph="⧉" title="No track selected" hint="Select a track (or Master) to see its instrument and effects." />
       ) : (
         <div className="rack-chain">
           {chain.canHoldInstrument &&

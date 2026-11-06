@@ -1,6 +1,6 @@
 //! Drum sampler: 16 pads on General MIDI drum notes 36..51, each a one-shot sample with its own
 //! tune, decay, pan, level, choke group, low-pass, start and reverse; and an SP-1200 / MPC60 /
-//! 8-bit retro mode.
+//! 8-bit / S950 / Mirage retro mode.
 //!
 //! Each pad plays the factory drum its `p<n>_sound` param picks, unless the device's data sets
 //! `pad.<n>` (1..16) to a WAV path or `factory:<name>`, or `kit` names a folder of WAVs that
@@ -94,7 +94,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
                   group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV \
                   path or factory:<name> replaces pad n's sound; `kit` = a folder of WAVs fills the \
                   pads by leading number (01..16) or name (kick, snare, clap, hat, open hat, tom, \
-                  crash, ride, ...). Retro: SP-1200, MPC60 or 8-bit character.",
+                  crash, ride, ...). Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character.",
     params: &PARAMS,
 };
 
@@ -267,32 +267,33 @@ impl DrumSampler {
     }
 }
 
-impl DrumSampler {
-    fn load_kit(&mut self, dir: &str) -> Result<(), String> {
-        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
-            .map_err(|e| format!("{dir}: {e}"))?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")))
-            .collect();
-        files.sort();
-        let names: Vec<String> = files
-            .iter()
-            .map(|p| {
-                p.file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            })
-            .collect();
-        for (pad, file) in kit_layout(&names).into_iter().enumerate() {
-            if let Some(f) = file {
-                match crate::sampler::load_wav(&files[f]) {
-                    Ok(b) => self.kit[pad] = Some(Arc::new(b)),
-                    Err(e) => eprintln!("synth.drumsampler: {}: {e}", files[f].display()),
-                }
+/// Loads a kit folder onto the pads (see [`kit_layout`]). Files that fail to load are reported
+/// (as `who`) and leave their pad empty. Off the audio thread: reads files and allocates.
+pub(crate) fn load_kit(dir: &str, who: &str) -> Result<[Option<Arc<SampleBuf>>; PADS], String> {
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{dir}: {e}"))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")))
+        .collect();
+    files.sort();
+    let names: Vec<String> = files
+        .iter()
+        .map(|p| {
+            p.file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut kit: [Option<Arc<SampleBuf>>; PADS] = Default::default();
+    for (pad, file) in kit_layout(&names).into_iter().enumerate() {
+        if let Some(f) = file {
+            match crate::sampler::load_wav(&files[f]) {
+                Ok(b) => kit[pad] = Some(Arc::new(b)),
+                Err(e) => eprintln!("{who}: {}: {e}", files[f].display()),
             }
         }
-        Ok(())
     }
+    Ok(kit)
 }
 
 /// Which file (index into `names`, file stems in name order) each pad plays from a kit folder.
@@ -522,8 +523,9 @@ impl Instrument for DrumSampler {
             }
             self.kit = Default::default();
             if !value.trim().is_empty() {
-                if let Err(e) = self.load_kit(value.trim()) {
-                    eprintln!("synth.drumsampler: kit: {e}");
+                match load_kit(value.trim(), INFO.kind) {
+                    Ok(kit) => self.kit = kit,
+                    Err(e) => eprintln!("synth.drumsampler: kit: {e}"),
                 }
             }
             return;
@@ -629,6 +631,16 @@ static PRESETS: &[Preset] = &[
             ("p13_tune", 7.0),
             ("p15_sound", 14.0),
         ],
+    },
+    Preset {
+        name: "S950 House Kit",
+        tags: &["retro", "s950", "house", "kit", "smooth"],
+        params: &[("retro", 4.0), ("p1_decay", 0.5), ("p7_decay", 0.08)],
+    },
+    Preset {
+        name: "Mirage Kit",
+        tags: &["retro", "mirage", "80s", "grainy", "kit"],
+        params: &[("retro", 5.0), ("p3_decay", 0.3), ("vel_sens", 0.5)],
     },
 ];
 

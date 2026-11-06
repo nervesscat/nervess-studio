@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { meters } from "../../api/client";
 import type { Id } from "../../api/types";
-import { onFrame } from "../../components";
+import { onFrame, wakeFrames } from "../../components";
 import { levelFrom, peakText } from "./helpers";
 
 /** The loudest peak since the last reset (click), updated per frame without re-rendering. */
@@ -11,6 +11,7 @@ export function Peak({ meterKey, resetToken }: { meterKey: Id | "master"; resetT
 
   useEffect(() => {
     peak.current = 0;
+    wakeFrames();
   }, [resetToken]);
 
   useEffect(() => {
@@ -24,6 +25,8 @@ export function Peak({ meterKey, resetToken }: { meterKey: Id | "master"; resetT
         el.current.textContent = text;
         el.current.classList.toggle("is-hot", peak.current >= 1);
       }
+      // Only new meter frames change it, and every one wakes the loop.
+      return false;
     });
   }, [meterKey]);
 
@@ -35,6 +38,7 @@ export function Peak({ meterKey, resetToken }: { meterKey: Id | "master"; resetT
       onClick={(e) => {
         e.stopPropagation();
         peak.current = 0;
+        wakeFrames();
       }}
     >
       -inf

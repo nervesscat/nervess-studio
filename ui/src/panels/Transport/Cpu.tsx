@@ -62,7 +62,7 @@ export function CpuMeter() {
     >
       <span className="tp-unit">CPU</span>
       <span className="tp-cpu-bar">
-        <span className="tp-cpu-fill" style={{ width: `${pct}%` }} />
+        <span className="tp-cpu-fill" style={{ transform: `scaleX(${pct / 100})` }} />
       </span>
       <span className="tp-cpu-val">{info ? formatCpu(load) : "—"}</span>
       {info && info.xruns > 0 && <span className="tp-cpu-xruns">{info.xruns}</span>}

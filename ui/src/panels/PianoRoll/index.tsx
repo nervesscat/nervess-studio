@@ -103,7 +103,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const project = useStudio((s) => s.project)!;
   const run = useStudio((s) => s.run);
   const playing = useStudio((s) => s.transport.playing);
-  const position = useStudio((s) => s.transport.position_beats);
+  // Only while stopped: a playing transport's reports (~30 a second) must not re-render the editor.
+  const position = useStudio((s) => (s.transport.playing ? 0 : s.transport.position_beats));
   const notes = clip.content.type === "midi" ? clip.content.notes : [];
   const track = project.tracks.find((t) => t.id === clip.track);
   const color = track?.color ?? "#4ea1d3";
@@ -293,16 +294,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   };
   const followRef = useRef(follow);
   followRef.current = follow;
-  useEffect(
-    () =>
-      playing
-        ? onFrame(() => {
-            followRef.current();
-            paintRef.current();
-          })
-        : undefined,
-    [playing],
-  );
+  // While playing, repaint only when the playhead lands on another pixel (or the view pages).
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  const clipStart = useRef(clip.start);
+  clipStart.current = clip.start;
+  useEffect(() => {
+    if (!playing) return undefined;
+    let drawn = "";
+    return onFrame(() => {
+      followRef.current();
+      const v = viewNow.current;
+      const key = `${Math.round(g.beatToX(currentBeat() - clipStart.current, v))}|${v.scrollBeat}|${v.beatPx}`;
+      if (key === drawn) return;
+      drawn = key;
+      paintRef.current();
+    }, canvas.current);
+  }, [playing]);
 
   // ---- Wheel: scroll, Shift horizontal, Ctrl zoom time, Alt zoom pitch ----
   useEffect(() => {

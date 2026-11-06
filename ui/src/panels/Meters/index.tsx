@@ -68,7 +68,7 @@ function useCanvas(paint: (ctx: CanvasRenderingContext2D, w: number, h: number, 
         col = colours(cv);
       }
       paintRef.current(ctx, w, h, dpr, now, col);
-    });
+    }, cv);
   }, []);
   return ref;
 }
@@ -231,7 +231,7 @@ function useReadouts(fill: (m: MasterReading | null) => Record<string, string>) 
         const node = el.querySelector<HTMLElement>(`[data-k="${k}"]`);
         if (node) node.textContent = v;
       }
-    });
+    }, root.current);
   }, []);
   return root;
 }

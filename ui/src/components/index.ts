@@ -7,7 +7,7 @@ export { Select, type SelectProps, type SelectOption } from "./Select";
 export { NumberDrag, type NumberDragProps } from "./NumberDrag";
 export { ParamControl, type ParamControlProps } from "./ParamControl";
 export { useDragValue } from "./useDragValue";
-export { onFrame } from "./ticker";
+export { onFrame, wakeFrames } from "./ticker";
 export { memoLatest, useShared } from "./memoLatest";
 export * from "./scale";
 export { noteEvent, noteEventThrottled } from "./taste";

@@ -78,10 +78,12 @@ export interface CompLayout {
   release?: ParamInfo;
 }
 
-/** Threshold (dB) and Ratio: a compressor's transfer curve. */
+/** Threshold (dB) and a single Ratio: a compressor's transfer curve. */
 export function compLayout(params: readonly ParamInfo[]): CompLayout | null {
   const threshold = byName(params, "threshold");
-  const ratio = byName(params, "ratio");
+  const ratios = params.filter((p) => p.unit === "ratio" && /ratio/i.test(p.name));
+  // One curve per device: a multiband's per-band ratios get no single transfer curve.
+  const ratio = ratios.length === 1 ? ratios[0] : undefined;
   if (!threshold || !ratio || threshold.unit !== "db") return null;
   return {
     threshold,

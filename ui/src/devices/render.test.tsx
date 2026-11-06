@@ -43,6 +43,11 @@ describe("device views", () => {
     expect(viewFor({ ...FILTER, role: "instrument" })).toBeNull();
     expect(viewFor(fx("fx.utility", [p("gain", "Gain", "", { unit: "db" })]))).toBeNull();
     expect(viewFor(EQ, undefined, { "fx.eq": "none" })).toBeNull();
+    const band = (b: string) => [
+      p(`${b}_threshold`, "Threshold", b, { min: -60, max: 0, unit: "db" }),
+      p(`${b}_ratio`, "Ratio", b, { min: 1, max: 20, unit: "ratio" }),
+    ];
+    expect(viewFor(fx("fx.multiband", [...band("lo"), ...band("hi")]))).toBeNull();
   });
 
   it("EQ: a handle per band and cut, a flat curve at defaults, cuts off until switched on", () => {

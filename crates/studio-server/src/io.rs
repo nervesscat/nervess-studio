@@ -59,6 +59,7 @@ impl Io {
         let (midi, audio_in, hardware) = studio_io::system_ports();
         let mut io = Self::with_ports(audio, data_dir, midi, audio_in, hardware);
         io.midi_out = studio_io::OutputPump::start(studio_io::system_outputs());
+        io.live.set_midi_outputs(studio_io::system_outputs());
         io
     }
 
@@ -222,6 +223,10 @@ pub async fn run(st: AppState) {
                 eprintln!("midi rescan: {}", failed.as_deref().unwrap_or_default());
             }
             rescan_error = failed;
+        }
+        if n % 10 == 0 {
+            // Play and record lights follow the transport.
+            st.io.live.refresh_feedback();
         }
         if n % 10 == 0 && (recording || st.io.live.status().monitoring) {
             st.broadcast(&st.io.status_msg());

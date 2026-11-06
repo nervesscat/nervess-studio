@@ -144,6 +144,22 @@ impl studio_mcp::Host for Host<'_> {
         self.loaded = true;
     }
 
+    fn audio_status(&mut self) -> Result<serde_json::Value, String> {
+        Ok(super::transport::audio_json(self.st))
+    }
+
+    fn record_settings(&mut self, patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let live = &self.st.io.live;
+        let s = live.settings().patched(patch)?;
+        if patch.as_object().is_some_and(|o| !o.is_empty()) {
+            live.set_settings(s);
+            self.st.broadcast(&self.st.io.status_msg());
+        }
+        let st = live.status();
+        serde_json::to_value(serde_json::json!({ "settings": s, "monitoring": st.monitoring }))
+            .map_err(|e| e.to_string())
+    }
+
     fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {
         let monitor = self.st.audio.lock().unwrap().monitor();
         Ok(crate::transport::live_meters(&monitor))
@@ -172,6 +188,35 @@ impl studio_mcp::Host for Host<'_> {
             }
         });
         Ok(())
+    }
+
+    /// Lock order holds: the studio lock is held here, then `Live`'s, then the audio lock.
+    fn capture_midi(
+        &mut self,
+        track: Option<studio_core::Id>,
+        start: Option<studio_core::Beats>,
+    ) -> Result<Option<studio_mcp::CapturedMidi>, String> {
+        let cap = self
+            .st
+            .io
+            .live
+            .capture(track, start)
+            .map_err(|e| e.to_string())?;
+        if cap.is_some() {
+            self.st.broadcast(&self.st.io.status_msg());
+        }
+        Ok(cap.map(|c| studio_mcp::CapturedMidi {
+            commands: c.commands,
+            detail: c.detail,
+        }))
+    }
+
+    fn capture_notes(&mut self) -> Option<usize> {
+        Some(self.st.io.live.capture_notes())
+    }
+
+    fn live_inputs(&self) -> Option<Value> {
+        serde_json::to_value(self.st.io.live.status()).ok()
     }
 }
 

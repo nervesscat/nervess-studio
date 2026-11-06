@@ -7,6 +7,7 @@
 
 use super::plugin::{Plugin, Port};
 use crate::live::{self, main_thread, Control, Registration, Shared};
+use crate::sidechain::{fill_bus, key_part};
 use crate::state::{decode, encode, STATE_KEY};
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{
@@ -140,10 +141,12 @@ struct Ports {
     /// The main port's channel pointers (empty when there is no port).
     main: Vec<*mut f32>,
     all: Vec<*mut f32>,
+    /// The sidechain port's channel pointers: the first non-main port (empty without one).
+    aux: Vec<*mut f32>,
 }
 
 impl Ports {
-    fn new(ports: &[Port]) -> Ports {
+    fn new(ports: &[Port], sidechain: bool) -> Ports {
         let total: usize = ports.iter().map(|p| p.channels as usize).sum();
         let mut samples = vec![0.0f32; total * MAX_FRAMES];
         let base = samples.as_mut_ptr();
@@ -153,12 +156,19 @@ impl Ports {
         let mut channels = all.clone();
         let main_index = ports.iter().position(|p| p.main).unwrap_or(0);
         let mut buffers = Vec::with_capacity(ports.len());
+        let aux_index = sidechain
+            .then(|| ports.iter().position(|p| !p.main && p.channels > 0))
+            .flatten();
         let mut main = Vec::new();
+        let mut aux = Vec::new();
         let mut at = 0;
         for (i, p) in ports.iter().enumerate() {
             let n = p.channels as usize;
             if i == main_index {
                 main = all[at..at + n].to_vec();
+            }
+            if Some(i) == aux_index {
+                aux = all[at..at + n].to_vec();
             }
             buffers.push(clap_audio_buffer {
                 data32: unsafe { channels.as_mut_ptr().add(at) },
@@ -175,6 +185,7 @@ impl Ports {
             buffers,
             main,
             all,
+            aux,
         }
     }
 
@@ -197,6 +208,8 @@ impl Ports {
 struct ClapControl {
     plugin: Arc<Plugin>,
     sample_rate: f64,
+    /// Parameter values as last read from the plugin, to tell which a rescan changed.
+    values: Vec<(clap_id, f64)>,
     #[cfg(feature = "editor")]
     name: &'static str,
     #[cfg(feature = "editor")]
@@ -218,6 +231,26 @@ impl Control for ClapControl {
         let host = plugin.host();
         if host.callback.swap(false, Ordering::AcqRel) {
             self.plugin.on_main_thread();
+        }
+        if host.tail_changed.swap(false, Ordering::AcqRel) {
+            let tail = match self.plugin.tail() {
+                Some(u32::MAX) => usize::MAX,
+                Some(t) => t as usize,
+                None => 0,
+            };
+            shared.tail.store(tail, Ordering::Relaxed);
+        }
+        // Values the plugin changed itself (it loaded a state or a preset of its own) become
+        // edits, so the project follows.
+        if host.params_rescan.swap(false, Ordering::AcqRel) {
+            for (id, last) in &mut self.values {
+                if let Some(now) = self.plugin.param_value(*id) {
+                    if now != *last {
+                        *last = now;
+                        shared.edits.record(*id, now, false);
+                    }
+                }
+            }
         }
         #[cfg(feature = "editor")]
         {
@@ -357,6 +390,10 @@ impl Processor {
         let registration = live::register(
             shared.clone(),
             Box::new(ClapControl {
+                values: cookies
+                    .iter()
+                    .map(|c| (c.0, plugin.param_value(c.0).unwrap_or(f64::NAN)))
+                    .collect(),
                 plugin: plugin.clone(),
                 sample_rate: sample_rate as f64,
                 #[cfg(feature = "editor")]
@@ -373,8 +410,8 @@ impl Processor {
             events: Box::new(Events {
                 list: Vec::with_capacity(MAX_EVENTS),
             }),
-            inputs: Ports::new(&ins),
-            outputs: Ports::new(&outs),
+            inputs: Ports::new(&ins, true),
+            outputs: Ports::new(&outs, false),
             cookies,
             transport: clap_event_transport {
                 header: header(size_of::<clap_event_transport>(), CLAP_EVENT_TRANSPORT),
@@ -571,7 +608,18 @@ impl Processor {
     /// Runs the plugin over `left`/`right`: their samples are its main input; its main output is
     /// added to them (`add`) or replaces them.
     /// Returns false (leaving the buffers alone) while the plugin is parked for a restart.
-    fn run(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+    /// Whether the plugin has a sidechain input port.
+    pub(crate) fn has_sidechain(&self) -> bool {
+        !self.inputs.aux.is_empty()
+    }
+
+    fn run(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        add: bool,
+        key: Option<(&[f32], &[f32])>,
+    ) {
         let plugin = &self.plugin;
         if !self.shared.may_process(|| plugin.stop_processing()) {
             return;
@@ -587,14 +635,24 @@ impl Processor {
             if at > 0 {
                 self.advance_transport(MAX_FRAMES);
             }
-            self.run_chunk(&mut left[at..at + n], &mut right[at..at + n], add);
+            let key = key.map(|(l, r)| (key_part(l, at, n), key_part(r, at, n)));
+            self.run_chunk(&mut left[at..at + n], &mut right[at..at + n], add, key);
             at += n;
         }
     }
 
-    fn run_chunk(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+    fn run_chunk(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        add: bool,
+        key: Option<(&[f32], &[f32])>,
+    ) {
         let n = left.len();
         self.inputs.clear(n);
+        if let Some((kl, kr)) = key {
+            fill_bus(&self.inputs.aux, kl, kr, n);
+        }
         // SAFETY (here and below): channel pointers address `MAX_FRAMES` samples each and
         // `n <= MAX_FRAMES`; input channels are distinct, so one is written at a time.
         if self.inputs.main.len() == 1 {
@@ -696,7 +754,18 @@ impl Instrument for ClapInstrument {
         self.0.mod_wheel(amount);
     }
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.0.run(left, right, true);
+        let start = self.0.position;
+        self.0.run(left, right, true, None);
+        // The engine may render a block in several calls (at note events) but tells the
+        // position once: the next call carries on from where this one ended.
+        if let Some(beats) = start {
+            let frames = left.len().min(right.len()) as f64;
+            self.0.position =
+                Some(beats + frames / self.0.sample_rate * self.0.transport.tempo / 60.0);
+        }
+    }
+    fn set_position(&mut self, beats: Option<f64>) {
+        self.0.position = beats;
     }
     fn set_data(&mut self, key: &str, value: &str) {
         self.0.set_data(key, value);
@@ -721,7 +790,19 @@ impl Effect for ClapEffect {
         self.0.set_param(id, value);
     }
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.0.run(left, right, false);
+        self.0.run(left, right, false, None);
+    }
+    fn accepts_sidechain(&self) -> bool {
+        self.0.has_sidechain()
+    }
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.0.run(left, right, false, Some((key_left, key_right)));
     }
     fn set_position(&mut self, beats: f64) {
         self.0.position = Some(beats);
@@ -755,6 +836,28 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn an_instrument_rendered_in_pieces_keeps_playing_through_the_block() {
+        let desc = describe_entry(fake::entry(), Path::new("/fake.clap"))
+            .unwrap()
+            .remove(1);
+        let plugin = Plugin::create(fake::entry(), &desc.id).unwrap();
+        let p = Processor::new(plugin, leak_info(&desc), 48_000.0, true, 0).unwrap();
+        let mut i = ClapInstrument(p);
+        let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
+        i.set_position(Some(4.0));
+        // Split at a note event, as the engine does: the second piece starts 96 frames on.
+        i.render(&mut l[..96], &mut r[..96]);
+        i.render(&mut l[96..], &mut r[96..]);
+        let t = i.0.transport;
+        assert_ne!(t.flags & CLAP_TRANSPORT_IS_PLAYING, 0);
+        let beats = t.song_pos_beats as f64 / CLAP_BEATTIME_FACTOR as f64;
+        assert!((beats - (4.0 + 96.0 / 24_000.0)).abs() < 1e-6, "{beats}");
+        i.set_position(None);
+        i.render(&mut l, &mut r);
+        assert_eq!(i.0.transport.flags & CLAP_TRANSPORT_IS_PLAYING, 0);
+    }
+
+    #[test]
     fn transport_plays_where_the_engine_says_and_stops_when_it_says_nothing() {
         let desc = describe_entry(fake::entry(), Path::new("/fake.clap"))
             .unwrap()
@@ -763,7 +866,7 @@ mod tests {
         let mut p = Processor::new(plugin, leak_info(&desc), 48_000.0, true, 0).unwrap();
         let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
         p.position = Some(9.5);
-        p.run(&mut l, &mut r, false);
+        p.run(&mut l, &mut r, false, None);
         let t = p.transport;
         assert_ne!(t.flags & CLAP_TRANSPORT_IS_PLAYING, 0);
         assert_eq!(t.song_pos_beats, (9.5 * CLAP_BEATTIME_FACTOR as f64) as i64);
@@ -773,13 +876,13 @@ mod tests {
         // A block longer than the plugin's maximum moves the position on between pieces.
         let (mut l, mut r) = (vec![0.0; MAX_FRAMES + 10], vec![0.0; MAX_FRAMES + 10]);
         p.position = Some(0.0);
-        p.run(&mut l, &mut r, false);
+        p.run(&mut l, &mut r, false, None);
         let beats = p.transport.song_pos_beats as f64 / CLAP_BEATTIME_FACTOR as f64;
         let want = MAX_FRAMES as f64 / 48_000.0 * 2.0; // 120 bpm
         assert!((beats - want).abs() < 1e-6, "{beats}");
 
         let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
-        p.run(&mut l, &mut r, false);
+        p.run(&mut l, &mut r, false, None);
         assert_eq!(p.transport.flags & CLAP_TRANSPORT_IS_PLAYING, 0);
     }
 

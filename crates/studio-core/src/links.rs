@@ -77,6 +77,7 @@ pub(crate) fn sync_from(p: &mut Project, clip: Id) {
         return;
     }
     let content = p.clip(clip).unwrap().content.clone();
+    let controllers = p.clip(clip).unwrap().controllers.clone();
     for id in others {
         let old: Vec<Id> = match &p.clip(id).unwrap().content {
             ClipContent::Midi { notes } => notes.iter().map(|n| n.id).collect(),
@@ -91,7 +92,9 @@ pub(crate) fn sync_from(p: &mut Project, clip: Id) {
                 };
             }
         }
-        p.clip_mut(id).unwrap().content = new;
+        let c = p.clip_mut(id).unwrap();
+        c.content = new;
+        c.controllers = controllers.clone();
     }
 }
 
@@ -126,10 +129,14 @@ pub(crate) fn follow(p: &mut Project, cmd: &Command, out: &Outcome) {
         | UpdateNote { clip, .. }
         | RemoveNotes { clip, .. }
         | SetNotes { clip, .. }
+        | SetControllerLane { clip, .. }
         | TransformNotes { clip, .. }
         | SetAudioClip { clip, .. }
+        | SetAudioClipProps { clip, .. }
+        | SetClipGainEnvelope { clip, .. }
         | SelectTake { clip, .. }
-        | RemoveTake { clip, .. } => sync_from(p, *clip),
+        | RemoveTake { clip, .. }
+        | CompTakes { clip, .. } => sync_from(p, *clip),
         RecordMidi {
             track,
             start,
@@ -245,6 +252,28 @@ mod tests {
         let b = dup(&mut s, 4.0);
         let c = dup(&mut s, 8.0);
         (s, [a, b, c])
+    }
+
+    #[test]
+    fn linked_clips_share_their_controller_lanes() {
+        use crate::{ControlPoint, Controller};
+        let (mut s, [a, b, c]) = pattern();
+        run(&mut s, Command::LinkClips { clips: vec![a, b] });
+        run(
+            &mut s,
+            Command::SetControllerLane {
+                clip: a,
+                controller: Controller::PitchBend,
+                points: vec![ControlPoint {
+                    beat: 1.0,
+                    value: 0.5,
+                }],
+            },
+        );
+        let lanes = |id| s.project().clip(id).unwrap().controllers.clone();
+        assert_eq!(lanes(b), lanes(a));
+        assert_eq!(lanes(b).len(), 1);
+        assert!(lanes(c).is_empty(), "an unlinked copy keeps its own");
     }
 
     #[test]

@@ -15,7 +15,7 @@ use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::fm_op::{level_to_gain, MAX_INDEX};
-use studio_dsp::{Adsr, DcBlocker, FmOp, Glide, Lfo, LfoShape};
+use studio_dsp::{Adsr, DcBlocker, FmOp, Glide, Lfo, LfoShape, StealFade};
 
 macro_rules! fm4_params {
     ($(($op:literal, $group:literal, $level:expr)),* ; $($global:expr),* $(,)?) => {
@@ -136,6 +136,8 @@ const ALGOS: [Algo; 8] = [
 ];
 
 const VOICES: usize = 12;
+/// Spare slots where stolen voices fade out (see [`StealFade`]): enough for a unison stack.
+const TAILS: usize = MAX_UNISON;
 /// Most voices one note can stack.
 const MAX_UNISON: usize = 4;
 const CONTROL: usize = 16;
@@ -183,6 +185,18 @@ struct Voice {
     envs: [Adsr; 4],
     /// The pitch it sounds at (semitones), gliding to `pitch` with portamento.
     glide: Glide,
+    /// Fading out after being stolen (only in a tail slot).
+    fade: StealFade,
+}
+
+impl Voice {
+    /// Silent, envelopes from zero.
+    fn reset(&mut self) {
+        for e in &mut self.envs {
+            e.reset();
+        }
+        self.fade.clear();
+    }
 }
 
 pub struct Fm4 {
@@ -219,7 +233,7 @@ pub struct Fm4 {
 
 impl Fm4 {
     pub fn new(sample_rate: f32) -> Self {
-        let voices = (0..VOICES)
+        let voices = (0..VOICES + TAILS)
             .map(|_| Voice {
                 pitch: 0,
                 velocity: 0.0,
@@ -231,6 +245,7 @@ impl Fm4 {
                 ops: Default::default(),
                 envs: Default::default(),
                 glide: Glide::new(60.0),
+                fade: StealFade::default(),
             })
             .collect();
         let mut s = Self {
@@ -300,6 +315,24 @@ impl Fm4 {
                 .filter(|i| !slots.contains(i))
                 .min_by_key(|&i| self.voices[i].age)
                 .unwrap_or(0);
+            if self.voice_active(&self.voices[oldest]) {
+                // Stealing: the old note fades out in a tail slot (a free one, else the one
+                // furthest along) and this note starts afresh where it was.
+                let rank = |s: &Self, t: usize| {
+                    if s.voice_active(&s.voices[t]) {
+                        s.voices[t].fade.progress()
+                    } else {
+                        2.0
+                    }
+                };
+                let t = (VOICES..VOICES + TAILS)
+                    .max_by(|&a, &b| rank(self, a).total_cmp(&rank(self, b)))
+                    .unwrap_or(VOICES);
+                self.voices.swap(oldest, t);
+                self.voices[t].fade.start(self.sr);
+                self.voices[t].held = false;
+                self.voices[oldest].reset();
+            }
             slots[count] = oldest;
             count += 1;
         }
@@ -494,7 +527,7 @@ impl Instrument for Fm4 {
             }
             p.factor = p.ratio * (p.detune / 1200.0).exp2();
             if env {
-                for v in 0..VOICES {
+                for v in 0..self.voices.len() {
                     self.set_env(op, v);
                 }
             }
@@ -630,8 +663,12 @@ impl Instrument for Fm4 {
                             sum += o[k];
                         }
                     }
-                    *out_l += sum * gl;
-                    *out_r += sum * gr;
+                    let f = v.fade.next();
+                    *out_l += sum * gl * f;
+                    *out_r += sum * gr * f;
+                }
+                if v.fade.is_done() {
+                    v.reset();
                 }
             }
             for i in 0..len {
@@ -1122,6 +1159,31 @@ static PRESETS: &[Preset] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stolen_unison_stack_fades_out_while_the_new_note_starts_afresh() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("unison", 2.0);
+        for p in 0..(VOICES / 2) as u8 {
+            s.note_on(40 + p, 0.8);
+        }
+        let (mut l, mut r) = (vec![0.0; 4_800], vec![0.0; 4_800]);
+        s.render(&mut l, &mut r);
+        s.note_on(70, 0.8);
+        let fading: Vec<u8> = s.voices[VOICES..]
+            .iter()
+            .filter(|v| v.fade.is_fading())
+            .map(|v| v.pitch)
+            .collect();
+        assert_eq!(fading, [40, 40]);
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        s.render(&mut l, &mut r);
+        assert!(s.voices[VOICES..].iter().all(|v| !s.voice_active(v)));
+        assert_eq!(
+            s.voices[..VOICES].iter().filter(|v| v.pitch == 70).count(),
+            2
+        );
+    }
 
     fn peak(x: &[f32]) -> f32 {
         x.iter().fold(0f32, |m, v| m.max(v.abs()))

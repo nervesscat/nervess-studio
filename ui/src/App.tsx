@@ -6,6 +6,7 @@ import { Shell } from "./layout/Shell";
 import { globalShortcuts } from "./shortcuts/global";
 import { installShortcuts, registerShortcuts } from "./shortcuts";
 import { installDesktopMenu } from "./desktop";
+import { installFileDrop } from "./lib/fileDrop";
 import { TransportBar } from "./panels/Transport";
 import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
@@ -15,11 +16,25 @@ import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
 import { Inbox } from "./panels/Inbox";
 import { AgentPanel } from "./panels/Agent";
+import { InputPanel } from "./panels/Input";
+import { ControllersPanel } from "./panels/Controllers";
+import { MidiMonitor } from "./panels/MidiMonitor";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
+import { ConnectAgent } from "./overlays/ConnectAgent";
 import { Toasts } from "./overlays/Toasts";
 import { Presets } from "./panels/Presets";
+
+/** The window title: project name and an unsaved-changes mark. Its own component, so the first
+ *  edit of a saved project (which flips the mark) does not re-render the whole studio. */
+function WindowTitle() {
+  const title = useStudio((s) => (s.project ? `${s.project.file?.dirty ? "● " : ""}${s.project.name} — nervess studio` : "nervess studio"));
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+  return null;
+}
 
 /** The studio window: transport on top, browser left, arrangement centre, editors below, agent inbox, agent panel and log right. */
 export function App() {
@@ -29,12 +44,19 @@ export function App() {
     const unsubscribe = subscribe({
       project: s.setProject,
       transport: s.setTransport,
-      connection: s.setConnected,
+      io: s.setIo,
+      connection: (connected) => {
+        s.setConnected(connected);
+        // Ask again on every (re)connect: the studio may have been restarted or upgraded.
+        if (connected) void s.loadIo();
+      },
     });
     const uninstall = installShortcuts();
     const unregister = registerShortcuts("global", globalShortcuts());
     const uninstallMenu = installDesktopMenu(globalShortcuts);
+    const uninstallDrop = installFileDrop();
     return () => {
+      uninstallDrop();
       uninstallMenu();
       unsubscribe();
       uninstall();
@@ -46,19 +68,14 @@ export function App() {
   // Before any panel's paint effect, so canvases read the new colours.
   useLayoutEffect(() => applyTheme(theme), [theme]);
 
-  // The window title: project name and an unsaved-changes mark.
-  const title = useStudio((s) => (s.project ? `${s.project.file?.dirty ? "● " : ""}${s.project.name} — nervess studio` : "nervess studio"));
-  useEffect(() => {
-    document.title = title;
-  }, [title]);
-
   return (
     <>
+      <WindowTitle />
       <Shell
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, input: <InputPanel />, controllers: <ControllersPanel />, midimon: <MidiMonitor /> }}
         log={
           <div className="side-stack">
             <Inbox />
@@ -71,6 +88,7 @@ export function App() {
       <ContextMenuHost />
       <Toasts />
       <AskAgent />
+      <ConnectAgent />
     </>
   );
 }

@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import { api } from "./api/client";
-import type { Beats, Command, DeviceInfoWithPresets, Id, Project, TransportState } from "./api/types";
+import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
+import { share } from "./lib/share";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers" | "midimon";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {
@@ -20,8 +21,6 @@ export interface UiState {
   bottomHeight: number;
   /** Snap grid of the playlist (and the default for editors). */
   snap: SnapId;
-  /** Metronome look; the engine may honour it later. */
-  metronome: boolean;
   /** The shortcut cheat sheet. */
   helpOpen: boolean;
   /** Colour theme (layout/theme.ts). */
@@ -40,7 +39,6 @@ export const DEFAULT_UI: UiState = {
   logWidth: 260,
   bottomHeight: 300,
   snap: "auto",
-  metronome: false,
   helpOpen: false,
   theme: "graphite",
   collapsedGroups: [],
@@ -78,8 +76,15 @@ let seekTimer: ReturnType<typeof setTimeout> | undefined;
 export interface Transport extends TransportState {
   /** now() of the last report, to extrapolate the playhead between reports. */
   at: number;
-  /** Record arm look (no recording engine yet). */
-  recording: boolean;
+}
+
+/** The computer keyboard as piano (lib/keyboardPiano.ts): off by default, not persisted. */
+export interface PianoKeysState {
+  on: boolean;
+  /** Octave of the A key (C4 = MIDI 60). */
+  octave: number;
+  /** 0..1. */
+  velocity: number;
 }
 
 export interface StudioState {
@@ -97,8 +102,13 @@ export interface StudioState {
   /** The last loop region, so the loop button can switch it off and back on. */
   lastLoop: [Beats, Beats] | null;
   ui: UiState;
+  /** Live input and recording; null until known, or when the studio has no IO (older server). */
+  io: IoStatus | null;
+  /** Whether the studio has `/api/io`: null until asked. IO controls hide when false. */
+  ioAvailable: boolean | null;
+  pianoKeys: PianoKeysState;
   /** The modal file dialog, if one is open. */
-  dialog: "open" | "saveAs" | "export" | "palette" | "unsaved" | null;
+  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | "info" | null;
 
   setProject: (p: Project) => void;
   setDevices: (d: DeviceInfoWithPresets[]) => void;
@@ -123,9 +133,20 @@ export interface StudioState {
   seek: (beats: Beats) => Promise<void>;
   /** Switches the loop region off, or back on (the last one, else the first 4 bars). */
   toggleLoop: () => Promise<void>;
-  toggleRecord: () => void;
-  /** Metronome on / off (logged: listening with or without a click). */
-  toggleMetronome: () => void;
+  /** Starts recording on the armed tracks, or stops and lands it (count-in counts as recording). */
+  toggleRecord: () => Promise<void>;
+  /** Switches the project's metronome on / off (a `set_metronome` command). */
+  toggleMetronome: () => Promise<void>;
+  /** Changes some of the project's metronome settings (one `set_metronome`). */
+  setMetronome: (patch: Partial<Metronome>) => Promise<void>;
+
+  // Live input
+  setIo: (s: IoStatus | null) => void;
+  /** Asks the studio for its IO status; marks IO unavailable when it has none. */
+  loadIo: () => Promise<void>;
+  /** Runs an IO call that replies with the new status, and applies it. */
+  ioCall: (call: () => Promise<IoStatus>) => Promise<void>;
+  setPianoKeys: (patch: Partial<PianoKeysState>) => void;
 
   // Layout
   setUi: (patch: Partial<UiState>) => void;
@@ -174,7 +195,10 @@ export const useStudio = create<StudioState>((set, get) => {
     selectedDevice: null,
     selectedClips: [],
     error: null,
-    transport: { playing: false, position_beats: 0, at: 0, recording: false },
+    transport: { playing: false, position_beats: 0, at: 0, counting_in: false },
+    io: null,
+    ioAvailable: null,
+    pianoKeys: { on: false, octave: 4, velocity: 0.8 },
     lastLoop: null,
     ui: loadUi(),
     dialog: null,
@@ -184,6 +208,8 @@ export const useStudio = create<StudioState>((set, get) => {
       // Drop selections that no longer exist.
       const clipIds = new Set(project.clips.map((c) => c.id));
       const trackIds = new Set(project.tracks.map((t) => t.id));
+      // Unchanged tracks, clips and devices keep their objects: memoized rows skip their render.
+      project = share(s.project, project);
       set({
         project,
         lastLoop: project.loop_region ?? s.lastLoop,
@@ -195,7 +221,14 @@ export const useStudio = create<StudioState>((set, get) => {
     setDevices: (devices) => set({ devices }),
     setConnected: (connected) => set({ connected }),
     setError: (error) => set({ error }),
-    select: (s) => set(s),
+    select: (s) => {
+      const before = get();
+      set(s);
+      // Hardware controller knobs follow the selected device (and a track alone, its first one).
+      const { selectedTrack: track, selectedDevice: device, ioAvailable } = get();
+      if (ioAvailable && (device !== before.selectedDevice || (s.selectedTrack !== undefined && track !== before.selectedTrack)))
+        api.io.focus(track, device).catch(() => {});
+    },
     run: async (...commands) => {
       if (commands.length === 0) return [];
       try {
@@ -225,7 +258,7 @@ export const useStudio = create<StudioState>((set, get) => {
       api.event(what, detail).catch(() => {});
     },
 
-    setTransport: (t) => set((s) => ({ transport: { ...s.transport, ...t, at: now() } })),
+    setTransport: (t) => set((s) => ({ transport: { ...s.transport, ...t, counting_in: t.counting_in ?? false, at: now() } })),
     // Play and stop are logged by the studio when the transport really changes, not here.
     play: () => {
       set((s) => ({ transport: { ...s.transport, playing: true, at: now() } }));
@@ -273,12 +306,45 @@ export const useStudio = create<StudioState>((set, get) => {
         else setError(`Save failed: ${e instanceof Error ? e.message : e}`);
       }
     },
-    toggleRecord: () => set((s) => ({ transport: { ...s.transport, recording: !s.transport.recording } })),
-    toggleMetronome: () => {
-      const enabled = !get().ui.metronome;
-      get().setUi({ metronome: enabled });
-      get().note("metronome", { enabled });
+    toggleRecord: async () => {
+      const { io, ioAvailable, setIo } = get();
+      if (!ioAvailable || !io) return;
+      try {
+        if (io.state === "idle") setIo(await api.io.record());
+        else setIo((await api.io.stop()).status);
+        set({ error: null });
+      } catch (e) {
+        fail(e);
+      }
     },
+    toggleMetronome: () => {
+      const m = get().project?.metronome;
+      return m ? get().setMetronome({ enabled: !m.enabled }) : Promise.resolve();
+    },
+    setMetronome: async (patch) => {
+      const m = get().project?.metronome;
+      if (!m) return;
+      await get().run({ type: "set_metronome", metronome: { ...m, ...patch } });
+    },
+
+    setIo: (io) => set(io ? { io, ioAvailable: true } : { io: null }),
+    loadIo: async () => {
+      try {
+        set({ io: await api.io.status(), ioAvailable: true });
+      } catch {
+        // An older studio (404) or no IO: the UI works without it.
+        set({ io: null, ioAvailable: false });
+      }
+    },
+    ioCall: async (call) => {
+      try {
+        get().setIo(await call());
+        set({ error: null });
+      } catch (e) {
+        fail(e);
+      }
+    },
+    setPianoKeys: (patch) => set((s) => ({ pianoKeys: { ...s.pianoKeys, ...patch } })),
 
     setUi: (patch) => {
       const ui = { ...get().ui, ...patch };

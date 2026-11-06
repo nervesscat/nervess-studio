@@ -42,7 +42,7 @@ export function pastePlan(
   target: Id | null,
 ): PastePlan {
   const first: Command[] = [];
-  const fill: ((id: Id) => Command | null)[] = [];
+  const fill: ((id: Id) => Command[])[] = [];
   if (!snaps.length) return { first, second: () => [] };
   const origin = Math.min(...snaps.map((c) => c.start));
   for (const s of snaps) {
@@ -52,31 +52,53 @@ export function pastePlan(
     const now = live.find((c) => c.id === s.id);
     if (now && now.track === track.id && same(now, s)) {
       first.push({ type: "duplicate_clip", clip: s.id, start });
-      fill.push(() => null);
+      fill.push(() => []);
       continue;
     }
     const c = s.content;
     if (c.type === "midi") {
       first.push({ type: "add_midi_clip", track: track.id, start, length: s.length, name: s.name });
       const notes = c.notes.map(({ pitch, start, length, velocity }) => ({ pitch, start, length, velocity }));
-      fill.push((id) => (notes.length ? { type: "set_notes", clip: id, notes } : null));
+      fill.push((id) => (notes.length ? [{ type: "set_notes", clip: id, notes }] : []));
     } else {
       first.push({ type: "add_audio_clip", track: track.id, start, length: s.length, source: c.source, name: s.name });
-      fill.push((id) => ({
-        type: "set_audio_clip",
-        clip: id,
-        offset_seconds: c.offset_seconds,
-        gain_db: c.gain_db,
-        fade_in_beats: c.fade_in_beats,
-        fade_out_beats: c.fade_out_beats,
-      }));
+      const props = c.props;
+      fill.push((id) => [
+        {
+          type: "set_audio_clip",
+          clip: id,
+          offset_seconds: c.offset_seconds,
+          gain_db: c.gain_db,
+          fade_in_beats: c.fade_in_beats,
+          fade_out_beats: c.fade_out_beats,
+        },
+        ...(props
+          ? [
+              {
+                type: "set_audio_clip_props",
+                clip: id,
+                fade_in_curve: props.fade_in_curve,
+                fade_out_curve: props.fade_out_curve,
+                reversed: props.reversed,
+                reverse_anchor: props.reverse_anchor,
+                normalize: props.normalize,
+                normalize_peak_db: props.normalize_peak_db,
+                normalize_mode: props.normalize_mode,
+                normalize_loudness_db: props.normalize_loudness_db,
+                remove_dc: props.remove_dc,
+              },
+              ...(props.gain_envelope?.length
+                ? [{ type: "set_clip_gain_envelope", clip: id, points: props.gain_envelope }]
+                : []),
+            ]
+          : []),
+      ]);
     }
   }
   const second = (ids: readonly (Id | undefined)[]) =>
     fill.flatMap((f, i) => {
       const id = ids[i];
-      const cmd = id === undefined ? null : f(id);
-      return cmd ? [cmd] : [];
+      return id === undefined ? [] : f(id);
     });
   return { first, second };
 }

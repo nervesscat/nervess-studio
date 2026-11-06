@@ -135,6 +135,7 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.monopoly", "attack time"),
     ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),
+    ("synth.taurus", "attack time"),
     // Dynamics: output, makeup and threshold gains step per block.
     ("fx.compressor", "zipper"),
     ("fx.opto", "zipper"),

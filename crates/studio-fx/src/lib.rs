@@ -17,6 +17,7 @@ pub mod gate;
 pub mod limiter;
 pub mod lofi;
 pub mod phaser;
+pub mod tape;
 pub mod transient;
 pub mod utility;
 pub mod vintage_eq;
@@ -46,6 +47,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(transient::Transient::new(sr))
     }),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
+    (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

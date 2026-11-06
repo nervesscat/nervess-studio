@@ -57,3 +57,34 @@
 .fx-panel.theme-prophet { --fx-panel-bg: #101012; --fx-panel-line: #2a2a2e; --fx-name-text: #d8b45a; --fx-name-bg: #1c1c20; --w-slider-cap: #c9c9c9; --w-slider: #d8b45a; --w-seg-on: #8a6f2e; --fx-env: #d8b45a; }
 /* Chip: handheld green. */
 .fx-panel.theme-chip { --fx-panel-bg: #1d2a1b; --fx-panel-line: #34492f; --fx-panel-text: #b8d7a0; --fx-name-text: #0f1a0d; --fx-name-bg: #8bac0f; --w-slider-cap: #9bbc0f; --w-slider: #8bac0f; --w-seg-on: #306230; --fx-env: #9bbc0f; }
+
+/* ---- Drum machine: pads with knobs, a sixteen-step row each ---- */
+.fx-drums { gap: 8px; }
+.fx-drums-globals { display: flex; flex-direction: column; gap: 6px; padding-right: 8px; border-right: 1px solid var(--line); }
+.fx-drums-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fx-drums-bar { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: var(--fs-tiny); color: var(--muted); }
+.fx-drums-bar .w-seg-wrap { flex-direction: row; align-items: center; gap: 4px; }
+.fx-drums-clip { font: 600 10px var(--mono); color: var(--text); }
+.fx-drums-new { border-color: var(--line-2); color: var(--text); }
+.fx-drums-grid { display: grid; grid-template-columns: auto repeat(16, 18px); gap: 2px 2px; align-items: center; }
+.fx-drums-row { display: contents; }
+.fx-drums-pad { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
+.fx-drums-name { width: 76px; padding: 0; border: 0; background: none; color: var(--text); font: 600 10px var(--font); text-align: left; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-drums-name:disabled { cursor: default; color: var(--muted); }
+.fx-drums-name:not(:disabled):hover { color: var(--danger); }
+.fx-drums-knobs { display: flex; gap: 2px; align-items: end; }
+.fx-drums-knobs .w-param-label { max-width: 40px; }
+.fx-step { display: block; width: 18px; height: 22px; padding: 0; border: 1px solid var(--line-2); border-radius: 2px; background: var(--panel-2); cursor: pointer; }
+.fx-step.is-beat { background: var(--panel-3); }
+.fx-step.is-on { background: color-mix(in srgb, var(--accent) calc(45% + var(--vel, .8) * 55%), var(--panel-2)); border-color: var(--accent); }
+.fx-step.is-accent { box-shadow: inset 0 -3px 0 var(--danger); }
+.fx-step.is-play { outline: 1px solid var(--text-bright); outline-offset: -1px; }
+.fx-step:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 0; }
+.fx-step.is-out { visibility: hidden; }
+.fx-step:hover:not(.is-on) { background: var(--hover); }
+.fx-drums-empty { grid-column: span 16; }
+/* Tune/Decay/Level are labelled once, on the first row (the value still shows while turning);
+   a sound's extra knobs keep their labels. */
+.fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) { position: relative; }
+.fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) .w-knob-label { position: absolute; top: 100%; z-index: 1; padding: 0 2px; background: var(--panel); visibility: hidden; }
+.fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) .w-knob-label.is-value { visibility: visible; }

@@ -9,11 +9,11 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [ ] Automation lanes (model + commands + engine), per-parameter
 - [ ] Send/return buses, sidechain input (sidechain source on effects landed)
 - [ ] Metering (peak/RMS per track and master) streamed to the UI (the `meters` message and UI meters exist; levels stay silent until realtime output is wired in)
-- [ ] Latency compensation, tempo changes
+- [ ] Latency compensation, tempo changes (plugin delay compensation landed)
 
 ## Built-in instruments (retro first)
 - [x] Basic subtractive (reference)
-- [ ] FM: 4-op and DX7-style 6-op with algorithms, envelopes per operator (4-op landed: `synth.fm4`)
+- [x] FM: 4-op and DX7-style 6-op with algorithms, envelopes per operator
 - [x] Analog poly in the Juno spirit: DCO, sub, noise, HPF, ladder/OTA low-pass, BBD chorus
 - [x] Analog mono in the Minimoog spirit: 3 osc, ladder filter, glide
 - [x] Chip: NES-style pulse/triangle/noise, Game Boy wave, SID-style with ring mod and sync
@@ -26,7 +26,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [x] Bitcrush (reference)
 - [x] BBD chorus / ensemble, flanger, phaser
 - [ ] Tape echo (Space Echo style) and clean delay (clean/ping-pong delay landed: `fx.delay`)
-- [ ] Spring reverb, plate reverb, 80s digital hall
+- [x] Spring reverb, plate reverb, 80s digital hall
 - [x] Compressor (VCA / FET), limiter, gate
 - [x] EQ (parametric, vintage shelving), filter
 - [x] Tape saturation, overdrive, distortion, vinyl/lo-fi
@@ -42,8 +42,8 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [x] get_project, execute, undo/redo, list_devices, render_and_analyze, read_actions
 - [x] Ergonomic tools: tracks, clips, notes, devices, mixer, presets
 - [x] Music helpers: scales, chords, progressions, drum patterns, humanise, quantise
-- [ ] describe_project: a readable summary of the arrangement
-- [ ] Analysis: per-track render, spectrum bands, key/tempo hints (per-track and spectrum landed: `analyze_mix`, `spectrum`)
+- [x] describe_project: a readable summary of the arrangement
+- [x] Analysis: per-track render, spectrum bands, key/tempo hints
 - [x] Taste profile from the action log
 - [ ] Project save/open/new, MIDI import/export, bounce to WAV
 
@@ -67,8 +67,8 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 ## Taste and the action log
 - [x] JSONL log with actor and source
 - [x] Taste profile: devices/presets kept, parameter ranges, undo-after-agent signals
-- [ ] Session events: play, audition, render, solo
+- [x] Session events: play, audition, render, solo
 
 ## Documentation
 - [ ] Device pages and MCP reference generated from the code, checked in CI (`docs/tools/docgen`)
-- [ ] User manual, agent guide, developer guide
+- [x] User manual, agent guide, developer guide

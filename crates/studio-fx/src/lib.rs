@@ -28,6 +28,7 @@ pub mod spring;
 pub mod tape;
 pub mod transient;
 pub mod utility;
+pub mod vibrato;
 pub mod vintage_eq;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
@@ -52,6 +53,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
+    (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))

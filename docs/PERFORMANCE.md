@@ -21,6 +21,11 @@ tracked here. Numbers come from `crates/studio-bench`:
 fed a stereo saw with noise in half-second bursts and silences, so tails and decays to silence
 are part of the cost.
 
+Wall-clock numbers on a shared machine move by ±15 %. For a small change to one device,
+compare instruction counts instead, which are deterministic: build a tiny binary that calls
+`studio_bench::time_instrument` / `time_effect` for one device and run it under
+`valgrind --tool=callgrind` before and after.
+
 ## Rules of thumb for device code
 
 - Flush denormals: a filter or feedback path decaying to silence makes x87/SSE math up to ~100x
@@ -29,6 +34,9 @@ are part of the cost.
 - Update coefficients per block (or every N samples), not per sample; smooth parameters with
   a one-pole, not by recomputing filters.
 - No `sin`/`exp`/`pow` per sample per voice when a table or polynomial will do.
+- No `f32::round`/`floor`/`fract`/`rem_euclid` per sample: on baseline x86-64 they are calls
+  into software libm (and `rem_euclid` into `fmodf`). Use `studio_dsp::math` (exact, inline)
+  or a compare-and-subtract phase wrap.
 - Nothing on the audio thread allocates, locks or blocks; the safety test checks the renderer.
 
 ## Current numbers

@@ -8,15 +8,18 @@ pub mod analysis;
 pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;
+pub mod pdc;
 pub mod realtime;
 pub mod renderer;
+pub mod samples;
 pub mod wav;
 
 pub use meters::{MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};
-pub use realtime::{Controller, Monitor, Processor, TransportState};
+pub use realtime::{BlockInfo, Controller, LiveHook, Monitor, Processor, TransportState};
 pub use renderer::{Garbage, Level, Prepared, Renderer, Syncer, BLOCK};
+pub use samples::SampleCache;
 use studio_core::Project;
 use studio_device::DeviceInfo;
 
@@ -67,6 +70,23 @@ pub fn render(
     from_beats: f64,
     seconds: Option<f64>,
 ) -> Stereo {
+    render_with(
+        &mut Syncer::new(sample_rate as f32),
+        project,
+        from_beats,
+        seconds,
+    )
+}
+
+/// [`render`] with a given syncer: its sample rate, and its sample cache (base dir, loaded
+/// samples) for audio clips.
+pub fn render_with(
+    syncer: &mut Syncer,
+    project: &Project,
+    from_beats: f64,
+    seconds: Option<f64>,
+) -> Stereo {
+    let sample_rate = syncer.sample_rate() as u32;
     let from_beats = if from_beats.is_finite() {
         from_beats.max(0.0)
     } else {
@@ -81,8 +101,8 @@ pub fn render(
         0.0
     };
     let total = (seconds * sample_rate as f64).round() as usize;
-    let mut r = Renderer::new(sample_rate as f32);
-    drop(r.apply(Syncer::new(sample_rate as f32).prepare(project)));
+    let mut r = Renderer::new(syncer.sample_rate());
+    drop(r.apply(syncer.prepare(project)));
     let mut out = Stereo {
         sample_rate,
         left: vec![0.0; total],
@@ -103,7 +123,7 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use studio_core::{Actor, Command, NoteSpec, Session, Source, TrackKind};
+    use studio_core::{Actor, Command, Id, NoteSpec, Session, Source, TrackKind};
 
     #[test]
     fn out_of_range_starts_and_lengths_stay_bounded() {
@@ -229,5 +249,135 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         assert!(quiet.is_empty(), "silent seconds: {quiet:?}");
+    }
+
+    #[test]
+    fn delay_compensation_lines_tracks_up_with_the_slowest_chain() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let mut tracks = Vec::new();
+        for name in ["Limited", "Dry"] {
+            let t = add(
+                &mut s,
+                Command::AddTrack {
+                    name: name.into(),
+                    kind: TrackKind::Instrument,
+                    color: None,
+                    index: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::SetInstrument {
+                    track: t,
+                    kind: "synth.basic".into(),
+                    name: None,
+                },
+            );
+            let c = add(
+                &mut s,
+                Command::AddMidiClip {
+                    track: t,
+                    start: 0.0,
+                    length: 2.0,
+                    name: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::AddNotes {
+                    clip: c,
+                    notes: vec![NoteSpec {
+                        pitch: 60,
+                        start: 0.5,
+                        length: 0.5,
+                        velocity: 0.5,
+                    }],
+                },
+            );
+            tracks.push(t);
+        }
+        // A lookahead limiter (1.5 ms default: 72 frames at 48 kHz) on the first track only.
+        add(
+            &mut s,
+            Command::AddEffect {
+                track: Some(tracks[0]),
+                kind: "fx.limiter".into(),
+                index: None,
+                name: None,
+            },
+        );
+        let onset_with_only = |s: &mut Session, t: Id| {
+            for &other in &tracks {
+                s.execute(
+                    &me,
+                    Source::Api,
+                    Command::SetTrackMute {
+                        track: other,
+                        mute: other != t,
+                    },
+                )
+                .unwrap();
+            }
+            let audio = render(s.project(), 48_000, 0.0, Some(1.0));
+            audio.left.iter().position(|x| x.abs() > 1e-4).unwrap()
+        };
+        let limited = onset_with_only(&mut s, tracks[0]);
+        let dry = onset_with_only(&mut s, tracks[1]);
+        // The note is at 0.25 s; both arrive 72 frames later.
+        assert_eq!(limited, dry);
+        assert!((12_000 + 70..12_000 + 80).contains(&dry), "{dry}");
+    }
+
+    #[test]
+    fn an_audio_clip_renders_its_sample_at_its_place() {
+        let dir = std::env::temp_dir().join(format!("studio-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone = Stereo {
+            sample_rate: 44_100,
+            left: vec![0.5; 44_100],
+            right: vec![0.5; 44_100],
+        };
+        wav::write(&dir.join("hit.wav"), &tone).unwrap();
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let t = s
+            .execute(
+                &me,
+                Source::Api,
+                Command::AddTrack {
+                    name: "Audio".into(),
+                    kind: TrackKind::Audio,
+                    color: None,
+                    index: None,
+                },
+            )
+            .unwrap()
+            .created[0];
+        s.execute(
+            &me,
+            Source::Api,
+            Command::AddAudioClip {
+                track: t,
+                start: 2.0,
+                length: 1.0,
+                source: "hit.wav".into(),
+                name: None,
+            },
+        )
+        .unwrap();
+        let mut sy = Syncer::new(48_000.0);
+        sy.samples().set_base_dir(Some(dir.clone()));
+        let audio = render_with(&mut sy, s.project(), 0.0, Some(2.0));
+        // 120 bpm: beats 2..3 are 1.0..1.5 s. Constant-power pan at centre is unity gain.
+        assert!(audio.left[..48_000].iter().all(|x| *x == 0.0));
+        assert!(
+            (audio.left[60_000] - 0.5).abs() < 1e-3,
+            "{}",
+            audio.left[60_000]
+        );
+        assert!(audio.left[72_100..].iter().all(|x| *x == 0.0));
+        std::fs::remove_dir_all(dir).ok();
     }
 }

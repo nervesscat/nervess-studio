@@ -68,6 +68,7 @@ export function DeviceRack() {
         <span>Device rack</span>
         <select
           className="w-select rack-target"
+          aria-label="Show the devices of"
           value={master ? "master" : selectedTrack ?? ""}
           onChange={(e) => {
             if (e.target.value === "master") setMaster(true);

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { useStudio, withDeviceNames } from "./store";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "./api/client";
+import { SEEK_LOG_MS, useStudio, withDeviceNames } from "./store";
 
 describe("store", () => {
   it("keeps the selection", () => {
@@ -30,5 +31,32 @@ describe("withDeviceNames", () => {
       { type: "add_track", name: "", kind: "instrument", color: null, index: null },
     ];
     expect(withDeviceNames(cmds, devices)).toEqual([cmds[0], { ...cmds[1], name: null }, cmds[2]]);
+  });
+});
+
+describe("taste events", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("logs a burst of seeks once, where it landed", async () => {
+    vi.useFakeTimers();
+    const event = vi.spyOn(api, "event").mockResolvedValue(null);
+    vi.spyOn(api, "transport").mockResolvedValue(null as never);
+    for (const b of [4, 8, 12]) void useStudio.getState().seek(b);
+    expect(event).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(SEEK_LOG_MS);
+    expect(event.mock.calls).toEqual([["seek", { beats: 12 }]]);
+  });
+
+  it("logs the metronome switch, and play is left to the studio", () => {
+    const event = vi.spyOn(api, "event").mockResolvedValue(null);
+    vi.spyOn(api, "transport").mockResolvedValue(null as never);
+    const was = useStudio.getState().ui.metronome;
+    useStudio.getState().toggleMetronome();
+    expect(useStudio.getState().ui.metronome).toBe(!was);
+    void useStudio.getState().play();
+    expect(event.mock.calls).toEqual([["metronome", { enabled: !was }]]);
   });
 });

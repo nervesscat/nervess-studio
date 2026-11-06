@@ -2,6 +2,8 @@
 //! devices and the renderer. Used by the `budget` binary (`cargo run -p studio-bench --release
 //! --bin budget`) and the criterion benches; the numbers go in `docs/PERFORMANCE.md`.
 
+pub mod rt;
+
 use std::time::{Duration, Instant};
 use studio_core::{Actor, Command, Id, NoteSpec, Project, Session, Source, TrackKind};
 use studio_device::{Effect, Instrument};

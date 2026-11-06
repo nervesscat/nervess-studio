@@ -970,6 +970,47 @@ static TABLES: &[(&str, Table)] = &[
     ),
     // ---- effects ----
     (
+        "synth.taurus",
+        &[
+            (
+                Brighter,
+                &[
+                    mul("cutoff", 1.6, 100.0, 8000.0),
+                    add("contour", 0.08, 0.0, 0.85),
+                ],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 40.0, 8000.0),
+                    add("contour", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[mul("cutoff", 0.8, 60.0, 8000.0), add("beat", 0.1, 0.0, 0.6)],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("attack", 0.4, 0.001, 5.0),
+                    mul("f_decay", 0.75, 0.05, 5.0),
+                    add("contour", 0.15, 0.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("release", 1.5, 0.05, 3.0)]),
+            (Dirtier, &[add("emphasis", 0.15, 0.0, 0.8)]),
+            (
+                Softer,
+                &[
+                    mul("attack", 3.0, 0.01, 1.0),
+                    mul("release", 1.5, 0.05, 3.0),
+                    mul("cutoff", 0.8, 60.0, 8000.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.bitcrush",
         &[
             (Brighter, &[mul("rate", 1.5, 4000.0, 48_000.0)]),
@@ -1021,6 +1062,84 @@ static TABLES: &[(&str, Table)] = &[
             (
                 Softer,
                 &[add("depth", -0.1, 0.1, 1.0), add("noise", -0.1, 0.0, 1.0)],
+            ),
+        ],
+    ),
+    (
+        "fx.multi_chorus",
+        &[
+            (Brighter, &[mul("high_cut", 1.3, 4000.0, 20_000.0)]),
+            (Darker, &[mul("high_cut", 0.75, 2000.0, 20_000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("high_cut", 0.85, 3000.0, 20_000.0),
+                    mul("low_cut", 0.75, 20.0, 1000.0),
+                ],
+            ),
+            (
+                Wider,
+                &[
+                    add("width", 0.2, 0.0, 1.0),
+                    steps("voices", 1.0, 0.0, 6.0),
+                    add("mix", 0.08, 0.0, 0.8),
+                ],
+            ),
+            (
+                MoreSpace,
+                &[mul("delay", 1.3, 4.0, 30.0), add("mix", 0.1, 0.0, 0.8)],
+            ),
+            (Dirtier, &[add("feedback", 0.15, 0.0, 0.6)]),
+            (
+                Softer,
+                &[add("depth", -0.1, 0.05, 1.0), add("mix", -0.1, 0.1, 1.0)],
+            ),
+        ],
+    ),
+    (
+        "synth.jx8p",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("env_amt", 0.08, 0.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("env_amt", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("d2_level", 0.1, 0.0, 0.9),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("e2_attack", 0.4, 0.001, 10.0),
+                    mul("e1_decay", 0.75, 0.05, 10.0),
+                    add("env_amt", 0.15, 0.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("e2_release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("xmod_depth", 0.1, 0.0, 0.6),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("e2_attack", 3.0, 0.01, 1.0),
+                    mul("e2_release", 1.5, 0.1, 3.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                ],
             ),
         ],
     ),

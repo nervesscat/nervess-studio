@@ -19,6 +19,7 @@ pub mod dx;
 pub mod factory;
 pub mod fm4;
 pub mod gameboy;
+pub mod jx8p;
 pub mod matrix;
 pub mod memorymoog;
 pub mod mono;
@@ -32,6 +33,7 @@ pub mod sampler;
 pub mod sh101;
 pub mod sid;
 pub mod strings;
+pub mod taurus;
 pub mod vector;
 pub mod wave;
 pub mod wheels;
@@ -61,8 +63,10 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&wave::INFO, |sr| Box::new(wave::Wave::new(sr))),
     (&vector::INFO, |sr| Box::new(vector::Vector::new(sr))),
     (&gameboy::INFO, |sr| Box::new(gameboy::Gameboy::new(sr))),
+    (&jx8p::INFO, |sr| Box::new(jx8p::Jx8p::new(sr))),
     (&amiga::INFO, |sr| Box::new(amiga::Amiga::new(sr))),
     (&drumkit::INFO, |sr| Box::new(drumkit::DrumKit::new(sr))),
+    (&taurus::INFO, |sr| Box::new(taurus::Taurus::new(sr))),
     (&sampler::INFO, |sr| Box::new(sampler::Sampler::new(sr))),
     (&drumsampler::INFO, |sr| {
         Box::new(drumsampler::DrumSampler::new(sr))

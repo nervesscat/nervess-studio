@@ -6,6 +6,7 @@
 //! The `nervess-studio` binary and the desktop shell both start it with [`start`]. Every route
 //! and message is listed in `PROTOCOL.md` next to this crate.
 
+pub mod autosave;
 pub mod config;
 pub mod io;
 pub mod plugins;
@@ -287,6 +288,7 @@ impl Running {
         routes::files::autosave_if_dirty(&mut s);
         s.session
             .note_event(&Actor::human(), Source::Api, "session_end", json!({}));
+        studio_files::recovery::end_session(&s.data_dir);
         served??;
         Ok(())
     }
@@ -301,6 +303,14 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
     let studio = open_studio(opts)?;
+    autosave::begin_session(&opts.data);
+    studio_files::recovery::set_default_settings(
+        &opts.data,
+        studio_files::recovery::Settings {
+            interval_secs: opts.autosave_secs.max(1),
+            ..Default::default()
+        },
+    );
     let ui_dir = routes::ui::find_ui_dir(opts.ui.clone());
     let audio = tokio::task::spawn_blocking({
         let mode = opts.audio;
@@ -313,10 +323,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     plugins::spawn(&state);
     let mut background = vec![tokio::spawn(transport::run(state.clone()))];
     if opts.autosave_secs > 0 {
-        background.push(tokio::spawn(routes::files::autosave_loop(
-            state.clone(),
-            std::time::Duration::from_secs(opts.autosave_secs),
-        )));
+        background.push(tokio::spawn(autosave::run(state.clone())));
     }
     background.push(tokio::spawn(io::run(state.clone())));
     let app = routes::app(state.clone());

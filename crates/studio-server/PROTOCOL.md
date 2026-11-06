@@ -77,6 +77,11 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `POST /api/files/open {path}` | the file status |
 | `POST /api/files/recover` | opens the newer autosave, keeping the file it belongs to, unsaved |
 | `POST /api/files/save` | the file status; 409 when the project has no path yet |
+| `GET /api/files/unsaved` | `{crashed, items}`: `crashed` is `{pid, started}` of a last session that did not stop cleanly (until dismissed) or null; `items` the autosaves newer than their file (or never saved), `[{autosave, source, name, at, saved_at, tracks, clips}]` newest first |
+| `POST /api/files/unsaved/open {autosave}` | opens that autosave as unsaved changes to its `source` file; the file status |
+| `POST /api/files/unsaved/discard {autosave?}` | deletes that autosave (all of them without `autosave`); the unsaved list |
+| `POST /api/files/unsaved/dismiss` | forgets the crash, keeping the autosaves; the unsaved list |
+| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); a POST changes any of them and keeps them for later sessions |
 | `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
 
 ## Import and export

@@ -276,7 +276,7 @@ fn clear_recent(app: &AppHandle) {
 }
 
 /// Runs the UI's own action (a global shortcut, by label) in the page.
-fn ui_action(app: &AppHandle, label: &str) {
+pub fn ui_action(app: &AppHandle, label: &str) {
     let Some(w) = app.get_webview_window(MAIN) else {
         return;
     };

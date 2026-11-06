@@ -10,3 +10,8 @@ Categories={{categories}}
 {{#if mime_type}}MimeType={{mime_type}};
 {{/if}}StartupWMClass={{exec}}
 Keywords=DAW;music;synth;MIDI;MCP;
+Actions=new-project;
+
+[Desktop Action new-project]
+Name=New Project
+Exec={{exec}} --new

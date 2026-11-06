@@ -270,6 +270,40 @@ fn main() {
         .unwrap();
     }
 
+    writeln!(w, "\n## Reverb and delay times\n").unwrap();
+    writeln!(
+        w,
+        "RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 \
+         extrapolated) against the Decay knob, window ×{:.2}-×{:.2}; the first echo of fx.delay \
+         against its Time, free and synced, within 3 %.\n",
+        studio_qa::timing::RT60_RATIO.0,
+        studio_qa::timing::RT60_RATIO.1
+    )
+    .unwrap();
+    writeln!(w, "| Effect | Check | Knob | Measured | Verdict |").unwrap();
+    writeln!(w, "| --- | --- | ---: | ---: | --- |").unwrap();
+    for c in studio_qa::timing::time_checks() {
+        let open = OPEN.iter().any(|(k, n)| *k == c.kind && *n == c.check);
+        writeln!(
+            w,
+            "| `{}` | {} | {:.1} {} | {} | {} |",
+            c.kind,
+            c.what,
+            c.nominal,
+            c.unit,
+            c.measured
+                .map_or("—".into(), |m| format!("{m:.2} {}", c.unit)),
+            if c.pass() {
+                "pass"
+            } else if open {
+                "open"
+            } else {
+                "FAIL"
+            }
+        )
+        .unwrap();
+    }
+
     writeln!(w, "\n## Excused by design\n").unwrap();
     for (k, why) in ALIASING_EXEMPT {
         writeln!(w, "- `{k}` aliasing: {why}").unwrap();

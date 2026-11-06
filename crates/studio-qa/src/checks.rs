@@ -579,6 +579,22 @@ fn par_map<T: Send>(kinds: Vec<&'static str>, f: fn(&'static str) -> T) -> Vec<T
 }
 
 /// Splits failures into (new, open) and lists open entries that no longer fail.
+/// The checks the instrument and effect benches make (other suites own the rest of OPEN).
+pub const BENCH_CHECKS: &[&str] = &[
+    "aliasing",
+    "driven aliasing",
+    "release click",
+    "attack click",
+    "steal click",
+    "dc",
+    "stereo",
+    "attack time",
+    "release time",
+    "zipper",
+    "gain",
+    "ringing",
+];
+
 pub fn triage(
     failures: &[Failure],
     kinds: &[&str],
@@ -591,7 +607,9 @@ pub fn triage(
     let stale = crate::limits::OPEN
         .iter()
         .filter(|(k, c)| {
-            kinds.contains(k) && !failures.iter().any(|f| f.kind == *k && f.check == *c)
+            kinds.contains(k)
+                && BENCH_CHECKS.contains(c)
+                && !failures.iter().any(|f| f.kind == *k && f.check == *c)
         })
         .copied()
         .collect();

@@ -184,6 +184,27 @@ Pitch of a held key with the detune and drift knobs at zero (the strongest of it
 | `synth.additive` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 0.99 / 1.00 | pass |
 | `synth.cz` | +0.1 | -0.0 | -0.0 | +0.3 / +0.0 | 0.98 / 1.00 | pass |
 
+## Reverb and delay times
+
+RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 extrapolated) against the Decay knob, window ×0.75-×1.33; the first echo of fx.delay against its Time, free and synced, within 3 %.
+
+| Effect | Check | Knob | Measured | Verdict |
+| --- | --- | ---: | ---: | --- |
+| `fx.hall` | RT60 at Decay 1 s | 1.0 s | 0.92 s | pass |
+| `fx.hall` | RT60 at Decay 3 s | 3.0 s | 2.84 s | pass |
+| `fx.plate` | RT60 at Decay 1 s | 1.0 s | 1.04 s | pass |
+| `fx.plate` | RT60 at Decay 3 s | 3.0 s | 2.77 s | pass |
+| `fx.spring` | RT60 at Decay 1 s | 1.0 s | 0.71 s | open |
+| `fx.spring` | RT60 at Decay 3 s | 3.0 s | 2.04 s | open |
+| `fx.shimmer` | RT60 at Decay 1 s | 1.0 s | 0.92 s | pass |
+| `fx.shimmer` | RT60 at Decay 3 s | 3.0 s | 2.01 s | open |
+| `fx.delay` | echo at Time 10 ms | 10.0 ms | 10.00 ms | pass |
+| `fx.delay` | echo at Time 250 ms | 250.0 ms | 250.00 ms | pass |
+| `fx.delay` | echo at Time 1000 ms | 1000.0 ms | 1000.00 ms | pass |
+| `fx.delay` | echo synced 1/4 at 120 BPM | 500.0 ms | 500.00 ms | pass |
+| `fx.delay` | echo synced 1/8. at 100 BPM | 450.0 ms | 450.00 ms | pass |
+| `fx.delay` | echo synced 1/16T at 90 BPM | 111.1 ms | 111.10 ms | pass |
+
 ## Excused by design
 
 - `synth.amiga` aliasing: by design: Paula plays 8-bit samples by sample-and-hold with no interpolation; its aliasing is the sound (the `filter` LED emulation softens it)

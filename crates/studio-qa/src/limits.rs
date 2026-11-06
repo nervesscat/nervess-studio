@@ -148,6 +148,9 @@ pub const OPEN: &[(&str, &str)] = &[
     ("fx.ringmod", "zipper"),
     // Plate size jumps its delay lines.
     ("fx.plate", "zipper"),
+    // Reverb tails shorter than their Decay knob.
+    ("fx.spring", "rt60"),
+    ("fx.shimmer", "rt60"),
     // Saturators alias when driven hard: the clipper needs more oversampling or ADAA.
     ("fx.drive", "driven aliasing"),
     ("fx.exciter", "driven aliasing"),

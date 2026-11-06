@@ -1,0 +1,316 @@
+// Readable action-log lines: every command (and undo, redo, taste event) in words, with names
+// from the current project and parameter names and units from the device descriptions.
+
+import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
+import { formatDb, formatPan, formatValue } from "../../components/scale";
+
+export interface Context {
+  project: Project | null;
+  devices: readonly DeviceInfo[];
+}
+
+/** What a log line points at; clicking it selects these. */
+export interface Target {
+  track?: Id;
+  clip?: Id;
+  device?: Id;
+}
+
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+export const pitchName = (p: number): string => `${NOTE_NAMES[((p % 12) + 12) % 12]}${Math.floor(p / 12) - 1}`;
+
+const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const quote = (s: string) => `“${s}”`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const trimNum = (n: number) => String(Math.round(n * 1000) / 1000);
+const basename = (p: string) => p.split(/[\\/]/).pop() || p;
+
+/** "set_track_volume" → "Set track volume". */
+export const humanise = (s: string): string => {
+  const t = s.replace(/[_.-]+/g, " ").trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : s;
+};
+
+function barBeats(ctx: Context): number {
+  const [n, d] = ctx.project?.time_signature ?? [4, 4];
+  return (n * 4) / d;
+}
+
+/** Beats → "bar 3" or "bar 3 beat 2" (1-based). */
+export function where(beats: number, ctx: Context): string {
+  const bb = barBeats(ctx);
+  const bar = Math.floor(beats / bb + 1e-9);
+  const beat = beats - bar * bb;
+  return Math.abs(beat) < 1e-6 ? `bar ${bar + 1}` : `bar ${bar + 1} beat ${trimNum(beat + 1)}`;
+}
+
+/** Beats → "2 bars" / "6 beats". */
+function span(beats: number, ctx: Context): string {
+  const bb = barBeats(ctx);
+  const bars = beats / bb;
+  return Number.isInteger(Math.round(bars * 1e6) / 1e6) ? plural(Math.round(bars), "bar") : plural(Number(trimNum(beats)), "beat");
+}
+
+const trackName = (id: unknown, ctx: Context): string => {
+  if (id === null || id === undefined) return "Master";
+  const t = ctx.project?.tracks.find((x) => x.id === id);
+  return t ? t.name : `track #${id}`;
+};
+
+const clipName = (id: unknown, ctx: Context): string => {
+  const c = ctx.project?.clips.find((x) => x.id === id);
+  return c ? quote(c.name) : `clip #${id}`;
+};
+
+/** The device with `id` in the current project, and the track holding it (null = master). */
+export function findDevice(id: unknown, project: Project | null): { device: Device; track: Id | null } | null {
+  if (!project) return null;
+  for (const d of project.master.effects) if (d.id === id) return { device: d, track: null };
+  for (const t of project.tracks) {
+    if (t.instrument && t.instrument.id === id) return { device: t.instrument, track: t.id };
+    for (const d of t.bus.effects) if (d.id === id) return { device: d, track: t.id };
+  }
+  return null;
+}
+
+const kindName = (kind: unknown, ctx: Context): string => {
+  const k = str(kind) ?? "?";
+  return ctx.devices.find((d) => d.kind === k)?.name ?? k;
+};
+
+const deviceName = (id: unknown, ctx: Context): string => findDevice(id, ctx.project)?.device.name ?? `device #${id}`;
+
+/** "Cutoff → 2.4 kHz", from the device's own param description when it is known. */
+function paramText(deviceId: unknown, param: string, value: number, ctx: Context): string {
+  const kind = findDevice(deviceId, ctx.project)?.device.kind;
+  const p = ctx.devices.find((d) => d.kind === kind)?.params.find((x) => x.id === param);
+  return p ? `${p.name} → ${formatValue(value, p.unit, p.choices)}` : `${param} → ${trimNum(value)}`;
+}
+
+/** One command in words. */
+export function describeCommand(c: Command, ctx: Context): string {
+  const f = c as Record<string, unknown>;
+  const track = () => trackName(f.track, ctx);
+  const clip = () => clipName(f.clip, ctx);
+  const dev = () => deviceName(f.device, ctx);
+  const onOff = (v: unknown, on: string, off: string) => (v ? on : off);
+  switch (c.type) {
+    case "set_project_name":
+      return `Renamed the project to ${quote(str(f.name) ?? "")}`;
+    case "set_tempo":
+      return `Tempo → ${trimNum(num(f.bpm) ?? 0)} BPM`;
+    case "set_time_signature":
+      return `Time signature → ${f.numerator}/${f.denominator}`;
+    case "set_loop_region": {
+      const r = f.region as [number, number] | null;
+      return r ? `Loop ${where(r[0], ctx)} → ${where(r[1], ctx)}` : "Loop off";
+    }
+    case "add_track":
+      return `Added ${str(f.kind) ?? ""} track ${quote(str(f.name) ?? "")}`.replace("  ", " ");
+    case "remove_track":
+      return ctx.project?.tracks.some((t) => t.id === f.track) ? `Removed track ${track()}` : `Removed ${track()}`;
+    case "rename_track":
+      return `Renamed a track to ${quote(str(f.name) ?? "")}`;
+    case "set_track_color":
+      return `Recoloured ${track()}`;
+    case "move_track":
+      return `Moved ${track()} to position ${(num(f.index) ?? 0) + 1}`;
+    case "set_track_volume":
+      return `${track()} volume → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_track_pan":
+      return `${track()} pan → ${formatPan(num(f.pan) ?? 0)}`;
+    case "set_track_mute":
+      return `${onOff(f.mute, "Muted", "Unmuted")} ${track()}`;
+    case "set_track_solo":
+      return `${onOff(f.solo, "Soloed", "Unsoloed")} ${track()}`;
+    case "set_track_armed":
+      return `${onOff(f.armed, "Armed", "Disarmed")} ${track()}`;
+    case "set_master_volume":
+      return `Master volume → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_instrument":
+      return `${track()} instrument → ${kindName(f.kind, ctx)}`;
+    case "add_effect":
+      return `Added ${kindName(f.kind, ctx)} to ${trackName(f.track, ctx)}`;
+    case "remove_device":
+      return `Removed ${dev()}`;
+    case "move_effect":
+      return `Moved ${dev()} to slot ${(num(f.index) ?? 0) + 1}`;
+    case "set_param":
+      return `${dev()} ${paramText(f.device, str(f.param) ?? "?", num(f.value) ?? 0, ctx)}`;
+    case "set_params": {
+      const ps = Object.entries((f.params ?? {}) as Record<string, number>);
+      if (ps.length === 1) return `${dev()} ${paramText(f.device, ps[0][0], ps[0][1], ctx)}`;
+      return `${dev()}: set ${plural(ps.length, "parameter")}`;
+    }
+    case "set_bypass":
+      return `${onOff(f.bypass, "Bypassed", "Enabled")} ${dev()}`;
+    case "set_device_data": {
+      const v = str(f.value) ?? "";
+      return v ? `${dev()} ${str(f.key)} → ${quote(basename(v))}` : `${dev()}: cleared ${str(f.key)}`;
+    }
+    case "add_midi_clip":
+      return `Added a MIDI clip on ${track()} at ${where(num(f.start) ?? 0, ctx)} (${span(num(f.length) ?? 0, ctx)})`;
+    case "add_audio_clip":
+      return `Added audio ${quote(basename(str(f.source) ?? ""))} on ${track()} at ${where(num(f.start) ?? 0, ctx)}`;
+    case "move_clip":
+      return `Moved ${clip()} to ${where(num(f.start) ?? 0, ctx)}${f.track != null ? ` on ${track()}` : ""}`;
+    case "resize_clip":
+      return `Resized ${clip()} to ${span(num(f.length) ?? 0, ctx)}`;
+    case "rename_clip":
+      return `Renamed a clip to ${quote(str(f.name) ?? "")}`;
+    case "duplicate_clip":
+      return `Duplicated ${clip()}${num(f.start) !== undefined ? ` to ${where(num(f.start)!, ctx)}` : ""}`;
+    case "remove_clip":
+      return `Removed ${clip()}`;
+    case "add_notes": {
+      const ns = (f.notes ?? []) as { pitch: number }[];
+      const names = ns.length <= 4 ? ` (${ns.map((n) => pitchName(n.pitch)).join(" ")})` : "";
+      return `Added ${plural(ns.length, "note")} to ${clip()}${names}`;
+    }
+    case "update_note": {
+      const parts: string[] = [];
+      if (num(f.pitch) !== undefined) parts.push(`pitch ${pitchName(num(f.pitch)!)}`);
+      if (num(f.start) !== undefined) parts.push(`start ${where(num(f.start)!, ctx)}`);
+      if (num(f.length) !== undefined) parts.push(`length ${trimNum(num(f.length)!)} beats`);
+      if (num(f.velocity) !== undefined) parts.push(`velocity ${Math.round(num(f.velocity)! * 100)}%`);
+      return `Edited a note in ${clip()}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+    }
+    case "remove_notes":
+      return `Removed ${plural(((f.notes ?? []) as unknown[]).length, "note")} from ${clip()}`;
+    case "set_notes":
+      return `Replaced the notes of ${clip()} (${plural(((f.notes ?? []) as unknown[]).length, "note")})`;
+    default:
+      return humanise(c.type);
+  }
+}
+
+function describeEvent(what: string, detail: unknown, ctx: Context): string {
+  const d = (detail && typeof detail === "object" ? detail : {}) as Record<string, unknown>;
+  const beats = num(d.from_beats) ?? num(d.at_beats) ?? num(d.beats);
+  switch (what) {
+    case "play":
+      return beats !== undefined ? `Played from ${where(beats, ctx)}` : "Played";
+    case "stop":
+      return beats !== undefined ? `Stopped at ${where(beats, ctx)}` : "Stopped";
+    case "seek":
+      return beats !== undefined ? `Jumped to ${where(beats, ctx)}` : "Jumped";
+    case "loop":
+      return d.enabled === false ? "Loop off (listening)" : "Loop on (listening)";
+    case "audition":
+      return num(d.pitch) !== undefined ? `Auditioned ${pitchName(num(d.pitch)!)}` : "Auditioned a note";
+    case "preset_load":
+      return `Loaded preset ${quote(str(d.preset) ?? "?")}${d.device !== undefined ? ` on ${deviceName(d.device, ctx)}` : ""}`;
+    case "preset_browse":
+      return `Browsed presets of ${kindName(d.kind, ctx)}`;
+    case "solo_listen":
+      return `Soloed ${trackName(d.track, ctx)} to listen`;
+    case "device_browse":
+      return `Previewed ${kindName(d.kind, ctx)}`;
+    case "render":
+      return "Rendered the mix";
+    default:
+      return humanise(what);
+  }
+}
+
+/** A log entry in words. */
+export function describe(e: ActionEntry, ctx: Context): string {
+  switch (e.action) {
+    case "command":
+      return e.command ? describeCommand(e.command, ctx) : "Edit";
+    case "rejected":
+      return `Rejected: ${e.command ? describeCommand(e.command, ctx) : "edit"}${e.error ? ` (${e.error})` : ""}`;
+    case "undo":
+      return "Undo";
+    case "redo":
+      return "Redo";
+    case "event":
+      return describeEvent(e.what ?? "event", e.detail, ctx);
+    default:
+      return humanise(String(e.action));
+  }
+}
+
+/** What an entry points at, for selecting it from the log. */
+export function targetOf(e: ActionEntry, project: Project | null): Target {
+  const c = (e.command ?? {}) as Record<string, unknown>;
+  const t: Target = {};
+  const d = (e.detail && typeof e.detail === "object" ? e.detail : {}) as Record<string, unknown>;
+  const device = num(c.device) ?? num(d.device);
+  if (device !== undefined) {
+    t.device = device;
+    const owner = findDevice(device, project);
+    if (owner && owner.track !== null) t.track = owner.track;
+  }
+  const clip = num(c.clip);
+  if (clip !== undefined) {
+    t.clip = clip;
+    const owner = project?.clips.find((x) => x.id === clip);
+    if (owner) t.track = owner.track;
+  }
+  const track = num(c.track) ?? num(d.track);
+  if (track !== undefined) t.track = track;
+  // What it created: a new track or clip.
+  const created = e.outcome?.created?.[0];
+  if (created !== undefined && e.command?.type === "add_track") t.track = created;
+  if (created !== undefined && (e.command?.type === "add_midi_clip" || e.command?.type === "add_audio_clip" || e.command?.type === "duplicate_clip")) t.clip = created;
+  return t;
+}
+
+// ---- Filtering and grouping ----------------------------------------------------------------
+
+export type Kind = "edit" | "history" | "event" | "rejected";
+
+export const kindOf = (e: ActionEntry): Kind =>
+  e.action === "command" ? "edit" : e.action === "rejected" ? "rejected" : e.action === "event" ? "event" : "history";
+
+export interface Filter {
+  /** "all", "human", "agent", or an agent's name. */
+  actor: string;
+  kinds: ReadonlySet<Kind>;
+  text: string;
+}
+
+export function matches(e: ActionEntry, line: string, f: Filter): boolean {
+  if (f.actor === "human" && e.actor.kind !== "human") return false;
+  if (f.actor === "agent" && e.actor.kind !== "agent") return false;
+  if (f.actor !== "all" && f.actor !== "human" && f.actor !== "agent" && e.actor.name !== f.actor) return false;
+  if (!f.kinds.has(kindOf(e))) return false;
+  const q = f.text.trim().toLowerCase();
+  return !q || line.toLowerCase().includes(q) || e.actor.name.toLowerCase().includes(q);
+}
+
+/** Two entries are "the same action again" (a knob tweaked twice) when this key matches. */
+export function repeatKey(e: ActionEntry): string {
+  const c = (e.command ?? {}) as Record<string, unknown>;
+  const params = e.command?.type === "set_params" ? Object.keys((c.params ?? {}) as object).sort().join(",") : "";
+  return [e.actor.kind, e.actor.name, e.action, e.command?.type ?? e.what ?? "", c.track, c.clip, c.device, c.param, c.note, params].join("|");
+}
+
+export interface Row {
+  entry: ActionEntry;
+  line: string;
+  /** How many consecutive identical actions this row stands for. */
+  count: number;
+}
+
+/** Newest first, consecutive repeats folded into one row (showing the newest). */
+export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): Row[] {
+  const out: Row[] = [];
+  let lastKey = "";
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    const line = describe(e, ctx);
+    if (!matches(e, line, f)) continue;
+    const key = repeatKey(e);
+    if (out.length && key === lastKey) out[out.length - 1].count++;
+    else out.push({ entry: e, line, count: 1 });
+    lastKey = key;
+  }
+  return out;
+}
+
+/** Agent names seen in the log, sorted. */
+export const agentNames = (entries: readonly ActionEntry[]): string[] =>
+  [...new Set(entries.filter((e) => e.actor.kind === "agent").map((e) => e.actor.name))].sort();

@@ -124,8 +124,12 @@ export interface ActionEntry {
   source: "ui" | "mcp" | "api" | "script";
   action: "command" | "rejected" | "undo" | "redo" | "event";
   command?: Command;
+  /** What a `command` action created (ids), as studio-core's `Outcome`. */
+  outcome?: { created: Id[] };
   error?: string;
   what?: string;
+  /** A taste `event`'s free-form detail. */
+  detail?: unknown;
   project: string;
   tempo_bpm: number;
 }

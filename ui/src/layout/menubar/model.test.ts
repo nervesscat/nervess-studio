@@ -21,7 +21,6 @@ const actions: MenuActions = {
   addTrack: vi.fn(),
   deleteTrack: vi.fn(),
   openDocs: vi.fn(),
-  connectAgent: vi.fn(),
   openRecent: vi.fn(),
   exportMidi: vi.fn(),
   saveTemplate: vi.fn(),

@@ -34,7 +34,6 @@ export interface MenuActions {
   addTrack: (kind: "instrument" | "audio" | "return" | "group") => void;
   deleteTrack: () => void;
   openDocs: () => void;
-  connectAgent: () => void;
   openRecent: (path: string) => void;
   exportMidi: () => void;
   /** File's sheets with no key: save as template, unsaved work and autosave. */
@@ -233,7 +232,7 @@ export function buildMenus(
         sc("Command palette", { label: "Find any action…" }),
         SEPARATOR,
         "Ask the agent…",
-        { label: "Connect an agent (MCP)…", run: actions.connectAgent },
+        sc("Connect an agent…", { label: "Connect an agent (MCP)…" }),
         { label: "Documentation", run: actions.openDocs },
       ]),
     },

@@ -1972,10 +1972,7 @@ static TABLES: &[(&str, Table)] = &[
         &[
             (Brighter, &[add("pedal", 0.15, 0.0, 1.0)]),
             (Darker, &[add("pedal", -0.15, 0.0, 1.0)]),
-            (
-                Warmer,
-                &[add("pedal", -0.1, 0.0, 1.0), add("mix", -0.1, 0.4, 1.0)],
-            ),
+            (Warmer, &[add("pedal", -0.1, 0.0, 1.0)]),
             (
                 Punchier,
                 &[mul("attack", 0.6, 1.0, 50.0), add("sens", 0.1, 0.0, 1.0)],

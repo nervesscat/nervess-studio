@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (96)
+## Tools (97)
 
 ### Project, commands, undo
 
@@ -165,6 +165,7 @@ Sent with `initialize`; what an agent reads first:
 | [`seek`](seek.md) | Move the playhead to `to`, playing or not. |
 | [`get_meters`](get_meters.md) | The realtime engine's meters right now: peak and RMS in dBFS per track and for the master (null while silent), whether the transport plays, and whether the master clipped since the last get_meters. |
 | [`audition`](audition.md) | Play notes on a track's instrument now, through the studio's audio output, for the human to hear: a chord or a single note, released after `seconds`. |
+| [`master_chain`](master_chain.md) | Put a complete mastering chain on the master bus in one undoable step: `style` streaming (default), transparent, loud, club, warm, acoustic or broadcast. |
 | [`render_track`](render_track.md) | Render one `track` (id or name) alone, whatever the mute/solo state, and measure it like render_and_analyze: peak_db, rms_db, loudness_lufs (BS.1770 gated, null for silence), clipped_samples, stereo_correlation, silent (peak below -100 dB) and dominant bands (within 6 dB of the loudest of sub/bass/low_mid/mid/high_mid/air). |
 | [`key_hint`](key_hint.md) | Estimate the key and feel from the notes (no rendering) of the whole project (default; drum tracks, synth.drums, are left out of the key), one `track`, or one `clip` (ids or names). |
 | [`snapshot_render`](snapshot_render.md) | Render the project (or a range) and save its measurements under `label` (letters, digits, - and _; up to 64 characters; an existing label is overwritten) in <data dir>/analysis/<label>.json, for compare_renders. |

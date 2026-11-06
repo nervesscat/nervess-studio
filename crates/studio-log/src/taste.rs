@@ -221,6 +221,9 @@ pub struct PresetTaste {
     pub kept: usize,
     /// Loaded last on a device that was removed.
     pub removed: usize,
+    /// Loaded, then swapped for another preset on the same device: tried and not kept.
+    #[serde(default)]
+    pub replaced: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -626,6 +629,8 @@ struct Learner {
     tweaks: HashMap<String, HashMap<String, usize>>,
     /// kind → preset → (browsed, loaded).
     presets: HashMap<String, HashMap<String, (usize, usize)>>,
+    /// (kind, preset) → times another preset was loaded over it on the same device.
+    replaced: HashMap<(String, String), usize>,
     /// Project name → the project as last left, and when.
     finals: BTreeMap<String, (Project, u64)>,
     open: Vec<OpenStep>,
@@ -807,7 +812,11 @@ impl Learner {
                 counts.1 += 1;
                 let device = detail.get("device").and_then(|d| d.as_u64());
                 if let Some(life) = device.and_then(|d| self.lives.get_mut(&d)) {
-                    life.preset = Some(preset.to_owned());
+                    if let Some(old) = life.preset.replace(preset.to_owned()) {
+                        if old != preset {
+                            *self.replaced.entry((kind.to_owned(), old)).or_default() += 1;
+                        }
+                    }
                 }
             }
             _ => {}
@@ -1092,6 +1101,11 @@ impl Learner {
                                 loaded: *loaded,
                                 kept,
                                 removed,
+                                replaced: self
+                                    .replaced
+                                    .get(&(t.kind.clone(), name.clone()))
+                                    .copied()
+                                    .unwrap_or(0),
                             }
                         })
                         .collect();
@@ -1842,6 +1856,10 @@ mod tests {
         })[0];
         r.event(
             "preset_load",
+            serde_json::json!({ "device": synth, "kind": "synth.basic", "preset": "Cold Lead" }),
+        );
+        r.event(
+            "preset_load",
             serde_json::json!({ "device": synth, "kind": "synth.basic", "preset": "Warm Pad" }),
         );
         r.human(set_param(synth, "cutoff", 0.3));
@@ -1863,6 +1881,16 @@ mod tests {
         assert!((cutoff.settled.as_ref().unwrap().median - 0.35).abs() < 1e-6);
         assert_eq!(synth.presets[0].name, "Warm Pad");
         assert_eq!((synth.presets[0].loaded, synth.presets[0].kept), (1, 1));
+        let cold = synth
+            .presets
+            .iter()
+            .find(|p| p.name == "Cold Lead")
+            .unwrap();
+        assert_eq!(
+            (cold.loaded, cold.kept, cold.replaced),
+            (1, 0, 1),
+            "tried, then swapped"
+        );
         let reverb = p.device("fx.reverb").unwrap();
         assert_eq!(
             (reverb.added_by_agent, reverb.removed, reverb.kept),

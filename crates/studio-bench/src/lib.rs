@@ -1,0 +1,214 @@
+//! Performance harness: a stress project that uses every built-in device, and helpers to time
+//! devices and the renderer. Used by the `budget` binary (`cargo run -p studio-bench --release
+//! --bin budget`) and the criterion benches; the numbers go in `docs/PERFORMANCE.md`.
+
+use std::time::{Duration, Instant};
+use studio_core::{Actor, Command, Id, NoteSpec, Project, Session, Source, TrackKind};
+use studio_device::{Effect, Instrument};
+use studio_engine::{Renderer, Syncer, BLOCK};
+
+pub const SAMPLE_RATE: f32 = 48_000.0;
+/// Tracks in the stress project.
+pub const TRACKS: usize = 16;
+/// Length of the stress project's clips, in beats.
+pub const BARS: usize = 8;
+
+fn run(s: &mut Session, cmd: Command) -> Vec<Id> {
+    s.execute(&Actor::agent("bench"), Source::Api, cmd)
+        .expect("bench command")
+        .created
+}
+
+/// Dense notes for track `t`: sixteenths with a 3-note chord on every beat, spread over the
+/// keyboard, deterministic.
+pub fn dense_notes(t: usize, beats: usize) -> Vec<NoteSpec> {
+    let root = 36 + (t as u8 * 5) % 36;
+    let mut notes = Vec::new();
+    for step in 0..beats * 4 {
+        let start = step as f64 * 0.25;
+        let pitch = root + [0, 7, 12, 3, 10, 5, 15, 2][step % 8];
+        notes.push(NoteSpec {
+            pitch,
+            start,
+            length: 0.2,
+            velocity: 0.6 + 0.4 * ((step * 7 + t) % 5) as f32 / 4.0,
+        });
+        if step % 4 == 0 {
+            for iv in [4, 7, 11] {
+                notes.push(NoteSpec {
+                    pitch: root + 12 + iv,
+                    start,
+                    length: 0.9,
+                    velocity: 0.7,
+                });
+            }
+        }
+    }
+    notes
+}
+
+/// 16 instrument tracks cycling through every built-in synth, every built-in effect spread over
+/// the track buses (the rest on the master), dense notes on every track for [`BARS`] bars.
+pub fn stress_project() -> Project {
+    let mut s = Session::new(Project::default());
+    let synths: Vec<&str> = studio_synths::infos().map(|i| i.kind).collect();
+    let effects: Vec<&str> = studio_fx::infos().map(|i| i.kind).collect();
+    let beats = BARS * 4;
+    let mut tracks = Vec::new();
+    for t in 0..TRACKS {
+        let kind = synths[t % synths.len()];
+        let track = run(
+            &mut s,
+            Command::AddTrack {
+                name: format!("{t} {kind}"),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track,
+                kind: kind.into(),
+                name: None,
+            },
+        );
+        let clip = run(
+            &mut s,
+            Command::AddMidiClip {
+                track,
+                start: 0.0,
+                length: beats as f64,
+                name: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::AddNotes {
+                clip,
+                notes: dense_notes(t, beats),
+            },
+        );
+        run(
+            &mut s,
+            Command::SetTrackVolume {
+                track,
+                volume_db: -12.0,
+            },
+        );
+        tracks.push(track);
+    }
+    // One effect per track first, then the rest on the master.
+    for (i, kind) in effects.iter().enumerate() {
+        run(
+            &mut s,
+            Command::AddEffect {
+                track: tracks.get(i).copied(),
+                kind: (*kind).into(),
+                name: None,
+                index: None,
+            },
+        );
+    }
+    s.project().clone()
+}
+
+/// A renderer holding `project`, ready to play.
+pub fn renderer_for(project: &Project) -> Renderer {
+    let mut r = Renderer::new(SAMPLE_RATE);
+    drop(r.apply(Syncer::new(SAMPLE_RATE).prepare(project)));
+    r
+}
+
+/// Renders `seconds` of `project` from beat 0 in [`BLOCK`]-frame blocks; returns the wall time
+/// and the output peak (so the work cannot be optimised away).
+pub fn time_render(r: &mut Renderer, project: &Project, seconds: f64) -> (Duration, f32) {
+    let total = (seconds * SAMPLE_RATE as f64) as usize;
+    let bpf = project.tempo_bpm / 60.0 / SAMPLE_RATE as f64;
+    let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+    let mut peak = 0f32;
+    let t0 = Instant::now();
+    let mut pos = 0;
+    while pos < total {
+        l.fill(0.0);
+        rr.fill(0.0);
+        r.render_block(pos as f64 * bpf, &mut l, &mut rr);
+        peak = l.iter().fold(peak, |m, x| m.max(x.abs()));
+        pos += BLOCK;
+    }
+    (t0.elapsed(), peak)
+}
+
+/// Drives one instrument with the dense pattern (note-ons/offs at block boundaries, at 120 bpm),
+/// for `seconds`. Returns the time spent in the device.
+pub fn time_instrument(inst: &mut dyn Instrument, seconds: f64) -> Duration {
+    let notes = dense_notes(0, 64);
+    let total = (seconds * SAMPLE_RATE as f64) as usize;
+    let bpf = 2.0 / SAMPLE_RATE as f64;
+    let (mut l, mut r) = ([0f32; BLOCK], [0f32; BLOCK]);
+    let mut on: Vec<(u8, f64)> = Vec::with_capacity(64);
+    let mut next = 0;
+    let mut spent = Duration::ZERO;
+    let mut pos = 0;
+    while pos < total {
+        let (b0, b1) = (pos as f64 * bpf, (pos + BLOCK) as f64 * bpf);
+        let t0 = Instant::now();
+        on.retain(|&(p, off)| {
+            let keep = off >= b1;
+            if !keep {
+                inst.note_off(p);
+            }
+            keep
+        });
+        while next < notes.len() && notes[next].start < b1 {
+            let n = &notes[next];
+            if n.start >= b0 {
+                inst.note_on(n.pitch, n.velocity);
+                on.push((n.pitch, n.start + n.length));
+            }
+            next += 1;
+        }
+        l.fill(0.0);
+        r.fill(0.0);
+        inst.render(&mut l, &mut r);
+        spent += t0.elapsed();
+        std::hint::black_box((&l, &r));
+        pos += BLOCK;
+    }
+    spent
+}
+
+/// Feeds one effect a bright, varying stereo signal for `seconds`; returns the time spent in it.
+pub fn time_effect(fx: &mut dyn Effect, seconds: f64) -> Duration {
+    let total = (seconds * SAMPLE_RATE as f64) as usize;
+    let (mut l, mut r) = ([0f32; BLOCK], [0f32; BLOCK]);
+    let mut phase = 0f32;
+    let mut noise = 0x1234_5678u32;
+    let mut spent = Duration::ZERO;
+    let mut pos = 0;
+    while pos < total {
+        // Bursts and silence, so gates, compressors and tails all get exercised.
+        let loud = (pos / 12_000) % 2 == 0;
+        for i in 0..BLOCK {
+            phase = (phase + 110.0 / SAMPLE_RATE).fract();
+            noise ^= noise << 13;
+            noise ^= noise >> 17;
+            noise ^= noise << 5;
+            let n = (noise as f32 / u32::MAX as f32) * 2.0 - 1.0;
+            let v = if loud {
+                (phase * 2.0 - 1.0) * 0.5 + n * 0.1
+            } else {
+                0.0
+            };
+            l[i] = v;
+            r[i] = v * 0.9;
+        }
+        let t0 = Instant::now();
+        fx.process(&mut l, &mut r);
+        spent += t0.elapsed();
+        std::hint::black_box((&l, &r));
+        pos += BLOCK;
+    }
+    spent
+}

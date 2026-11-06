@@ -26,6 +26,7 @@ failure exits with 1.
 | `nervess call song.nervess create_track '{"instrument": "fm4", "notes": "C4:1 E4:1"}' [--new] [--dry-run] [--batch calls.json]` | Runs any of the studio's MCP tools on a project file, without a server, and saves it when the tool changed it. |
 | `nervess tools [query] [--format md]` | The MCP tools with their argument schemas. |
 | `nervess completions bash|zsh|fish|powershell`, `nervess man [dir]` | Shell completions on stdout; man pages (`nervess.1` and one per subcommand). |
+| `nervess serve [--port 7340] [--project song.nervess] [--data dir] [--ui dir] [--no-audio]` | The studio server (HTTP API, live updates, MCP over HTTP), the same as `nervess-studio`. |
 | `nervess mcp [--data dir] [--project file] [--no-audio]` | The MCP server on stdin/stdout, the same as `nervess-studio --stdio`. |
 
 Example: a script an agent can write without knowing ids in advance.

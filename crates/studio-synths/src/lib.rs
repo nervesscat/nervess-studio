@@ -5,6 +5,7 @@ use studio_device::{DeviceInfo, Instrument};
 
 pub mod basic;
 pub mod chip;
+pub mod drums;
 pub mod poly;
 
 /// Every built-in instrument: its info and a constructor taking the sample rate.
@@ -12,6 +13,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&basic::INFO, |sr| Box::new(basic::Basic::new(sr))),
     (&chip::INFO, |sr| Box::new(chip::Chip::new(sr))),
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
+    (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

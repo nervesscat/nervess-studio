@@ -26,6 +26,10 @@ interface Props {
   childCount?: number;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
+  /** Automation: lanes shown under the track, how many it has, and the show toggle. */
+  automationOpen?: boolean;
+  laneCount?: number;
+  onToggleAutomation?: () => void;
 }
 
 /** Indent per group level, px. */
@@ -44,6 +48,9 @@ export function TrackHeader({
   childCount = 0,
   collapsed = false,
   onToggleCollapsed,
+  automationOpen = false,
+  laneCount = 0,
+  onToggleAutomation,
 }: Props) {
   const isGroup = track.kind === "group";
   const run = useStudio((s) => s.run);
@@ -163,6 +170,17 @@ export function TrackHeader({
         )}
       </div>
       <div className="pl-track-ctl">
+        {onToggleAutomation && (
+          <button
+            className={`pl-auto-toggle${automationOpen ? " on" : ""}${laneCount ? " has-lanes" : ""}`}
+            title={`${automationOpen ? "Hide" : "Show"} automation (A)${laneCount ? `: ${laneCount} ${laneCount === 1 ? "lane" : "lanes"}` : ""}`}
+            aria-label={`Automation of ${track.name}`}
+            aria-pressed={automationOpen}
+            onClick={onToggleAutomation}
+          >
+            A{laneCount > 0 && <sup>{laneCount}</sup>}
+          </button>
+        )}
         <Toggle
           on={track.mute}
           label="M"

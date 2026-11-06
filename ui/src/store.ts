@@ -26,6 +26,8 @@ export interface UiState {
   theme: ThemeId;
   /** Group tracks folded shut in the playlist. */
   collapsedGroups: Id[];
+  /** Tracks whose automation lanes the playlist shows. */
+  automationOpen: Id[];
 }
 
 export const DEFAULT_UI: UiState = {
@@ -41,6 +43,7 @@ export const DEFAULT_UI: UiState = {
   helpOpen: false,
   theme: "graphite",
   collapsedGroups: [],
+  automationOpen: [],
 };
 
 const UI_KEY = "nervess.ui.v1";

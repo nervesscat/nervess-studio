@@ -116,7 +116,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `arp_gate` | Gate | 5–100 % | 50 % | % (0..1) |
 | `arp_hold` | Hold | off / on | off | on/off |
 
-## Presets (16)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -124,17 +124,19 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | --- | --- | --- |
 | Brass Section | brass, 80s, bright, poly | cutoff 550 Hz, resonance 15 %, env_amt 55 %, attack 0.06 s, decay 0.6 s, sustain 60 %, release 0.3 s, chorus I |
 | Lush Strings | strings, pad, 80s, warm, wide | pulse on, pwm 60 %, pwm_src LFO, lfo_rate 0.8 Hz, cutoff 3500 Hz, env_amt 10 %, hpf 2, attack 0.6 s, decay 2 s, sustain 90 %, release 1.2 s, chorus II |
-| Juno Bass | bass, 80s, warm, classic | range 16', saw off, pulse on, pwm 30 %, sub 100 %, cutoff 380 Hz, resonance 25 %, env_amt 45 %, key_follow 30 %, attack 0.001 s, decay 0.35 s, sustain 20 %, release 0.1 s, vel_sens 50 %, chorus Off, level 38 % |
+| Juno Bass | bass, 80s, warm, classic | range 16', saw off, pulse on, pwm 30 %, sub 100 %, cutoff 380 Hz, resonance 25 %, env_amt 45 %, key_follow 30 %, attack 0.001 s, decay 0.35 s, sustain 20 %, release 0.1 s, vel_sens 50 %, chorus Off, level 38 %, gain 1 dB |
 | Hoover | lead, rave, 90s, bright, wide | range 16', pulse on, pwm 90 %, pwm_src Env, sub 60 %, lfo_pitch 25 %, lfo_rate 5.5 Hz, cutoff 2500 Hz, resonance 20 %, env_amt 25 %, attack 0.05 s, decay 0.8 s, sustain 50 %, release 0.4 s, chorus I+II, level 55 % |
-| Glass Pluck | pluck, keys, 80s, bright | saw off, pulse on, pwm 40 %, cutoff 700 Hz, resonance 50 %, env_amt 60 %, attack 0.001 s, decay 0.45 s, sustain 0 %, release 0.4 s, chorus I |
+| Glass Pluck | pluck, keys, 80s, bright | saw off, pulse on, pwm 40 %, cutoff 700 Hz, resonance 50 %, env_amt 60 %, attack 0.001 s, decay 0.45 s, sustain 0 %, release 0.4 s, chorus I, gain 1 dB |
 | Poly Lead | lead, 80s, bright, vibrato | pulse on, pwm 25 %, lfo_pitch 30 %, lfo_rate 5.8 Hz, lfo_delay 0.8 s, cutoff 2200 Hz, resonance 30 %, env_amt 20 %, attack 0.01 s, decay 1 s, sustain 80 %, release 0.35 s, chorus I |
 | Warm Keys | keys, warm, soft, 80s | saw off, pulse on, pwm 50 %, sub 30 %, cutoff 1000 Hz, env_amt 35 %, vel_sens 60 %, attack 0.003 s, decay 1.4 s, sustain 30 %, release 0.5 s, chorus II, level 65 % |
-| Sweep Pad | pad, sweep, dark, wide | pulse on, pwm 50 %, pwm_src LFO, lfo_rate 0.18 Hz, cutoff 380 Hz, resonance 60 %, env_amt 15 %, vcf_lfo 60 %, attack 1.5 s, decay 3 s, sustain 80 %, release 2 s, chorus II |
+| Sweep Pad | pad, sweep, dark, wide | pulse on, pwm 50 %, pwm_src LFO, lfo_rate 0.18 Hz, cutoff 380 Hz, resonance 60 %, env_amt 15 %, vcf_lfo 60 %, attack 1.5 s, decay 3 s, sustain 80 %, release 2 s, chorus II, gain 2 dB |
 | Choir Pad | pad, choir, soft, airy | saw off, pulse on, pwm 70 %, pwm_src LFO, lfo_rate 0.6 Hz, noise 8 %, hpf 3, cutoff 1800 Hz, resonance 35 %, env_amt 0 %, attack 0.9 s, decay 2 s, sustain 100 %, release 1.5 s, chorus II |
-| Square Organ | organ, keys, gate | saw off, pulse on, sub 70 %, cutoff 4500 Hz, env_amt 0 %, vca_mode Gate, vel_sens 0 %, chorus I+II, level 70 % |
-| House Stab | stab, house, chord, 90s | pulse on, pwm 20 %, cutoff 1300 Hz, resonance 40 %, env_amt 35 %, attack 0.001 s, decay 0.25 s, sustain 0 %, release 0.2 s, chorus II |
+| Square Organ | organ, keys, gate | saw off, pulse on, sub 70 %, cutoff 4500 Hz, env_amt 0 %, vca_mode Gate, vel_sens 0 %, chorus I+II, level 70 %, gain -3 dB |
+| House Stab | stab, house, chord, 90s | pulse on, pwm 20 %, cutoff 1300 Hz, resonance 40 %, env_amt 35 %, attack 0.001 s, decay 0.25 s, sustain 0 %, release 0.2 s, chorus II, gain 7 dB |
 | Wind Noise | fx, noise, texture, wind | saw off, noise 100 %, cutoff 900 Hz, resonance 85 %, env_amt 0 %, key_follow 100 %, vcf_lfo 70 %, lfo_rate 0.25 Hz, attack 1 s, sustain 100 %, release 2.5 s, chorus I |
-| Acid Saw Bass | bass, acid, resonant, bright | range 16', cutoff 260 Hz, resonance 75 %, env_amt 60 %, key_follow 20 %, attack 0.001 s, decay 0.22 s, sustain 10 %, release 0.08 s, vel_sens 60 %, chorus Off, level 65 % |
+| Acid Saw Bass | bass, acid, resonant, bright | range 16', cutoff 260 Hz, resonance 75 %, env_amt 60 %, key_follow 20 %, attack 0.001 s, decay 0.22 s, sustain 10 %, release 0.08 s, vel_sens 60 %, chorus Off, level 65 %, gain 1 dB |
 | Fat Unison Pad | pad, warm, analog, wide | pulse on, pwm 35 %, pwm_src LFO, lfo_rate 0.4 Hz, sub 50 %, drift 80 %, unison 2, detune 12 cents, spread 70 %, hpf 0 (Boost), cutoff 1400 Hz, resonance 15 %, env_amt 20 %, attack 0.4 s, decay 2.5 s, sustain 85 %, release 1.6 s, chorus I, level 60 % |
 | Unison Lead | lead, wide, 80s, unison | pulse on, pwm 30 %, unison 4, detune 18 cents, spread 80 %, lfo_pitch 20 %, lfo_rate 5.5 Hz, lfo_delay 0.6 s, cutoff 2400 Hz, resonance 25 %, env_amt 25 %, attack 0.005 s, decay 0.9 s, sustain 75 %, release 0.3 s, chorus I, level 60 % |
 | Huge Unison Brass | brass, pad, wide, 80s, unison | sub 30 %, unison 3, detune 25 cents, spread 100 %, drift 50 %, cutoff 650 Hz, resonance 15 %, env_amt 50 %, attack 0.08 s, decay 0.8 s, sustain 70 %, release 0.5 s, chorus II, level 60 % |
+| Saw Arp Pluck | pluck, arp, 80s, bright | cutoff 600 Hz, resonance 35 %, env_amt 55 %, attack 0.001 s, decay 0.5 s, sustain 0 %, release 0.15 s, chorus I, gain 4.5 dB |
+| Soft Square Keys | keys, soft, 80s | saw off, pulse on, pwm 0 %, cutoff 1200 Hz, env_amt 35 %, key_follow 60 %, attack 0.002 s, decay 1.2 s, sustain 25 %, release 0.5 s, chorus I, gain -0.5 dB |

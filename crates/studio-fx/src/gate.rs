@@ -1,7 +1,7 @@
 //! Noise gate with hold, hysteresis and a filtered key: tightens drums, cleans up noisy
 //! takes, or chops pads rhythmically when keyed hard. Lookahead delays the audio behind the
 //! detector so the gate is already open when a transient arrives, instead of chopping its
-//! first milliseconds.
+//! first milliseconds. Flip turns it into a ducker: shut while the key is loud.
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{lin_to_db, time_coeff, Detect, EnvelopeFollower};
@@ -35,6 +35,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         .group("Key"),
         ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Output"),
         ParamInfo::new("key_listen", "Key Listen", 0.0, 1.0, 0.0, Unit::Toggle).group("Key"),
+        ParamInfo::new("flip", "Flip", 0.0, 1.0, 0.0, Unit::Toggle).group("Gate"),
         ParamInfo::new(
             "lookahead",
             "Lookahead",
@@ -155,6 +156,18 @@ static PRESETS: &[Preset] = &[
         ],
     },
     Preset {
+        name: "Keyed Duck",
+        tags: &["sidechain", "duck", "pump", "edm"],
+        params: &[
+            ("flip", 1.0),
+            ("threshold", -30.0),
+            ("range", -12.0),
+            ("attack", 2.0),
+            ("hold", 30.0),
+            ("release", 180.0),
+        ],
+    },
+    Preset {
         name: "Stutter Gate",
         tags: &["fx", "synth", "aggressive"],
         params: &[
@@ -182,6 +195,8 @@ pub struct Gate {
     lookahead_ms: f32,
     /// Output the filtered key the detector hears instead of the audio, to tune the filters.
     listen: bool,
+    /// Inverted: shut while the key is over the threshold, open while it is quiet (ducking).
+    flip: bool,
     // Derived.
     lookahead: usize,
     floor: f32,
@@ -215,6 +230,7 @@ impl Gate {
             mix: 1.0,
             lookahead_ms: 0.0,
             listen: false,
+            flip: false,
             lookahead: 0,
             floor: 0.0,
             att: 0.0,
@@ -282,10 +298,13 @@ impl Gate {
                     self.open = false;
                 }
             }
-            let (target, a) = if self.open {
-                (1.0, self.att)
+            // The attack follows the key crossing the threshold, the release its falling back:
+            // flipped, the attack ducks and the release recovers.
+            let a = if self.open { self.att } else { self.rel };
+            let target = if self.open != self.flip {
+                1.0
             } else {
-                (self.floor, self.rel)
+                self.floor
             };
             self.gain = target + (self.gain - target) * a;
             let g = 1.0 + (self.gain - 1.0) * self.mix;
@@ -333,6 +352,10 @@ impl Effect for Gate {
             "mix" => self.mix = value.clamp(0.0, 1.0),
             "key_listen" => {
                 self.listen = value >= 0.5;
+                return;
+            }
+            "flip" => {
+                self.flip = value >= 0.5;
                 return;
             }
             "lookahead" => {
@@ -504,6 +527,27 @@ mod tests {
         let (mut l, mut r) = (sine(0.5, 9600), sine(0.5, 9600));
         g.process(&mut l, &mut r);
         assert!((peak(&l[4800..]) - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn flip_shuts_while_the_key_is_loud() {
+        let mut g = Gate::new(SR);
+        g.set_param("threshold", -30.0);
+        g.set_param("range", -40.0);
+        g.set_param("flip", 1.0);
+        g.reset();
+        // A loud key turns a steady pad down by the range...
+        let key = sine(0.5, 9600);
+        let (mut l, mut r) = (sine(0.2, 9600), sine(0.2, 9600));
+        g.process_sidechain(&mut l, &mut r, &key, &key);
+        let down = lin_to_db(peak(&l[4800..]) / 0.2);
+        assert!((down + 40.0).abs() < 1.0, "{down}");
+        // ...and once it falls silent, the pad comes back over the release.
+        let silent = vec![0.0; 48_000];
+        let (mut l, mut r) = (sine(0.2, 48_000), sine(0.2, 48_000));
+        g.process_sidechain(&mut l, &mut r, &silent, &silent);
+        let back = peak(&l[36_000..]);
+        assert!((back - 0.2).abs() < 0.005, "{back}");
     }
 
     #[test]

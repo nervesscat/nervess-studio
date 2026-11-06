@@ -59,7 +59,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "devices": [
     {
       "category": "Additive",
-      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.",
+      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. The Custom shape plays partial levels drawn per harmonic (device data \"partials\"). Bells, choirs, glass, organs.",
       "kind": "synth.additive",
       "matching_presets": [
         "Fairlight Choir",
@@ -88,33 +88,33 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "score": 8
     },
     {
-      "category": "FM",
-      "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-      "kind": "synth.dx",
+      "category": "Analog",
+      "description": "Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR.",
+      "kind": "synth.basic",
       "matching_presets": [
-        "String Section",
-        "Choir Pad",
-        "Glass Bell Pad",
-        "Space Pad"
+        "Warm Saw Pad",
+        "Dark Saw Bass",
+        "Muted Keys",
+        "Bright Strings",
+        "Soft Sine Pad",
+        "Square Bass"
       ],
-      "name": "DX",
-      "presets": 17,
+      "name": "Basic",
+      "presets": 16,
       "role": "instrument",
       "score": 8
     },
     {
-      "category": "FM",
-      "description": "4-operator FM in the DX100/TX81Z/Mega Drive mould: 8 algorithms, feedback, per-op ratio/level/ADSR. E-pianos, slap basses, bells, brass, 80s leads.",
-      "kind": "synth.fm4",
+      "category": "Analog",
+      "description": "CS-80-style 8-voice poly with two full layers per voice: VCO (saw, square with PWM, sine, noise), resonant high-pass into low-pass, IL/AL filter envelope and ADSR per layer; sub-osc LFO, sweeping ring modulator, touch brilliance. Brass, pads, bells, expressive leads.",
+      "kind": "synth.cs80",
       "matching_presets": [
-        "Glass Pad",
-        "Super FM Pad",
-        "Dark Pad"
+        "Brass Swell",
+        "Velvet Strings",
+        "Sine Pad",
+        "Touch Keys",
+        "Breath Choir"
       ],
-      "name": "FM4",
-      "presets": 17,
-      "role": "instrument",
-      "score": 8
-… (130 more lines)
+… (121 more lines)
 ```
 

@@ -30,8 +30,8 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 | `GET /api/actions?limit=200` | the latest action-log entries |
 | `POST /api/render {from_beats?, seconds?}` | an offline render's analysis (peak, RMS, LUFS, spectrum) |
 | `POST /api/event {what, detail?}` | `{ok}`; logs a taste event (`what`: 1 to 64 characters) |
-| `GET /api/adjectives?device=` | `[{id, label, description, available?}]`: the semantic macros (brighter, warmer, more_space...); with a device, whether each would move anything on it |
-| `POST /api/adjective {device \| track \| master: true, adjective, amount?, dry_run?}` | `{adjective, changes: [{param, name, unit, from, to}], devices: [{device, changes, at_limit}]}`; one undo step over every enabled device it reaches; `adjective` may be a phrase (\"a bit brighter and much wider\"); amount -3..3, default 1 |
+| `GET /api/adjectives?device=` | `[{id, label, description, available?, steps_left?, position?}]`: the semantic macros (brighter, warmer, more_space...); with a device, whether each would move anything on it, how many steps it has left and where the device sits along it (0..1) |
+| `POST /api/adjective {device \| track \| master: true, adjective, amount?, to?, children?, dry_run?}` | `{adjective, changes: [{param, name, unit, from, to}], devices: [{device, changes, at_limit}], sends: [{to, from_db, to_db}]}`; one undo step over every enabled device it reaches (on a track, more space also moves its sends to reverb and delay returns, 2 dB a step); `adjective` may be a phrase (\"a bit brighter and much wider\"); amount -3..3, default 1; `to` (0..1) moves one adjective to that position along its axis instead; `children` on a group track also reaches the tracks inside |
 
 ## Transport and live playing
 
@@ -71,11 +71,17 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | --- | --- |
 | `GET /api/files/current` | `{path, name, dirty, revision, projects_dir, recovery}`; `recovery` is a newer autosave of this project or null |
 | `GET /api/files/recent`, `GET /api/files/autosaves` | `[{path, name, at}]`, newest first |
+| `POST /api/files/recent/forget {path?}` | the recent list after taking `path` off it (the file stays), or after clearing it without `path` |
 | `GET /api/files/backups` | the open project's backups, `[{path, name, at}]` newest first: each save keeps the version it replaces in `Backup/` next to the file (the last 10); open one with `POST /api/files/open` |
 | `POST /api/files/new {name?}` | the file status; unsaved changes are autosaved first |
 | `POST /api/files/open {path}` | the file status |
 | `POST /api/files/recover` | opens the newer autosave, keeping the file it belongs to, unsaved |
 | `POST /api/files/save` | the file status; 409 when the project has no path yet |
+| `GET /api/files/unsaved` | `{crashed, items}`: `crashed` is `{pid, started}` of a last session that did not stop cleanly (until dismissed) or null; `items` the autosaves newer than their file (or never saved), `[{autosave, source, name, at, saved_at, tracks, clips}]` newest first |
+| `POST /api/files/unsaved/open {autosave}` | opens that autosave as unsaved changes to its `source` file; the file status |
+| `POST /api/files/unsaved/discard {autosave?}` | deletes that autosave (all of them without `autosave`); the unsaved list |
+| `POST /api/files/unsaved/dismiss` | forgets the crash, keeping the autosaves; the unsaved list |
+| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); a POST changes any of them and keeps them for later sessions |
 | `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
 
 ## Import and export

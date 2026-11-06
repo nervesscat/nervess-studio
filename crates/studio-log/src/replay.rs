@@ -10,9 +10,10 @@
 //! shadow resets to an empty project. Anything else that fails to apply leaves the shadow
 //! unchanged and marks the visit out of sync, so readers can weigh it less.
 //!
-//! Undo steps: [`Session::execute_batch`](studio_core::Session::execute_batch) logs one entry
-//! per command but undoes them as one step. The log has no batch marker, so consecutive
-//! commands from the same actor and source within the same millisecond are taken as one step.
+//! Undo steps: [`Session::execute_batch`](studio_core::Session::execute_batch) and gestures log
+//! one entry per command but undo them as one step. Each command entry says whether it joined
+//! the step before it (`joins`); in logs written before it did, consecutive commands from the
+//! same actor and source within the same millisecond are taken as one step.
 
 use crate::Entry;
 use std::collections::{HashMap, VecDeque};
@@ -172,7 +173,9 @@ impl Replay {
     pub fn feed<'a>(&'a mut self, entry: &'a Entry) -> Visit<'a> {
         self.before = Arc::new(self.project.clone());
         let kind = match &entry.action {
-            Action::Command { command, outcome } => {
+            Action::Command {
+                command, outcome, ..
+            } => {
                 let step = self.step_for(entry);
                 let in_sync = self.apply_logged(command, &outcome.created);
                 VisitKind::Applied { step, in_sync }
@@ -250,7 +253,15 @@ impl Replay {
     fn step_for(&mut self, e: &Entry) -> StepId {
         if let Some(sid) = self.open {
             let s = &mut self.steps[sid];
-            if s.actor == e.actor && s.source == e.source && s.at_ms == e.at_ms {
+            // The session says whether a command joined the step before it; logs written before
+            // it did are read by the time: same actor, source and millisecond.
+            let joins = match &e.action {
+                Action::Command {
+                    joins: Some(joins), ..
+                } => *joins,
+                _ => s.actor == e.actor && s.source == e.source && s.at_ms == e.at_ms,
+            };
+            if joins {
                 s.seqs.push(e.seq);
                 return sid;
             }
@@ -355,6 +366,7 @@ pub(crate) mod tests {
         Action::Command {
             command,
             outcome: Outcome { created },
+            joins: None,
         }
     }
 

@@ -165,6 +165,18 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `${onOff(f.safe, "Made solo safe:", "No longer solo safe:")} ${track()}`;
     case "set_track_link":
       return typeof f.link === "number" ? `Linked ${track()} to group ${String.fromCharCode(65 + f.link)}` : `Unlinked ${track()}`;
+    case "add_vca":
+      return `Added ${quote(str(f.name) ?? "a VCA")}`;
+    case "remove_vca":
+      return `Removed a VCA`;
+    case "rename_vca":
+      return `Renamed a VCA to ${quote(str(f.name) ?? "")}`;
+    case "set_vca_volume":
+      return `VCA → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_vca_mute":
+      return `${onOff(f.mute, "Muted", "Unmuted")} a VCA`;
+    case "set_track_vca":
+      return typeof f.vca === "number" ? `Assigned ${track()} to a VCA` : `Took ${track()} off its VCA`;
     case "set_track_trim":
       return `${track()} trim → ${formatDb(num(f.trim_db) ?? 0)}`;
     case "set_track_phase":

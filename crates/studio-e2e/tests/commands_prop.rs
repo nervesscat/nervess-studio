@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 87;
+const VARIANTS: usize = 93;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -114,11 +114,17 @@ fn variant_index(c: &Command) -> usize {
         SetProjectInfo { .. } => 84,
         SetTrackSoloSafe { .. } => 85,
         SetTrackLink { .. } => 86,
+        AddVca { .. } => 87,
+        RemoveVca { .. } => 88,
+        RenameVca { .. } => 89,
+        SetVcaVolume { .. } => 90,
+        SetVcaMute { .. } => 91,
+        SetTrackVca { .. } => 92,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59, 87];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -443,6 +449,8 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
     let device = resolve(&s.picks[0], &ids.devices);
     let effect = resolve(&s.picks[0], &ids.effects);
     let marker = resolve(&s.picks[0], &ids.markers);
+    let vcas: Vec<Id> = p.vcas.iter().map(|v| v.id).collect();
+    let vca = resolve(&s.picks[1], &vcas);
     let lanes: Vec<Id> = p.automation.iter().map(|l| l.id).collect();
     let lane = resolve(&s.picks[1], &lanes);
     let kind = kinds[s.kind % kinds.len()].clone();
@@ -1053,6 +1061,24 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             track,
             link: opt(s.some[0], s.u8s[0] % 32),
         },
+        87 => AddVca {
+            name,
+            tracks: if s.flag { vec![track] } else { vec![] },
+        },
+        88 => RemoveVca { vca },
+        89 => RenameVca {
+            vca,
+            name: s.text.clone(),
+        },
+        90 => SetVcaVolume {
+            vca,
+            volume_db: s.level,
+        },
+        91 => SetVcaMute { vca, mute: s.flag },
+        92 => SetTrackVca {
+            track,
+            vca: opt(s.some[0], vca),
+        },
         _ => unreachable!(),
     }
 }
@@ -1104,6 +1130,12 @@ fn check_project(p: &Project) -> Result<(), String> {
             bad(format!("{what} id {id} >= next_id {}", p.next_id));
         }
     };
+    for v in &p.vcas {
+        id("vca", v.id, &mut bad);
+        if !(v.volume_db.is_finite() && (-144.0..=24.0).contains(&v.volume_db)) {
+            bad(format!("vca {} volume {}", v.id, v.volume_db));
+        }
+    }
     let mut devices: Vec<&Device> = p.master.effects.iter().collect();
     for t in &p.tracks {
         id("track", t.id, &mut bad);
@@ -1112,6 +1144,9 @@ fn check_project(p: &Project) -> Result<(), String> {
                 "track {} volume {} pan {}",
                 t.id, t.bus.volume_db, t.bus.pan
             ));
+        }
+        if t.vca.is_some_and(|v| p.vca(v).is_none()) {
+            bad(format!("track {} on a missing VCA {:?}", t.id, t.vca));
         }
         if t.link.is_some_and(|l| l > 25) {
             bad(format!("track {} link group {:?}", t.id, t.link));
@@ -1469,6 +1504,13 @@ fn furnished() -> Project {
             target: MappingTarget::TrackVolume { track: lead },
             min: None,
             max: None,
+        },
+    );
+    run(
+        &mut s,
+        AddVca {
+            name: None,
+            tracks: vec![lead],
         },
     );
     s.project().clone()

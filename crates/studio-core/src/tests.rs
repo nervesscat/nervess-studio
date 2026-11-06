@@ -2428,6 +2428,7 @@ fn old_projects_open_with_a_neutral_strip() {
         sends: Vec::new(),
         solo_safe: false,
         link: None,
+        vca: None,
     });
     let json = serde_json::to_string(&p).unwrap();
     // Defaults are left out, so a project saved before the strip had them reads the same.
@@ -2687,4 +2688,65 @@ fn removing_a_sliver_of_time_never_moves_a_clip_before_zero() {
     )
     .unwrap();
     assert!(s.project().clips.iter().all(|c| c.start >= 0.0));
+}
+
+#[test]
+fn vcas_assign_level_mute_and_go_without_moving_faders() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let before = s.project().clone();
+    let vca = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddVca {
+                name: None,
+                tracks: vec![a, b],
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetVcaVolume {
+            vca,
+            volume_db: -6.0,
+        },
+    )
+    .unwrap();
+    s.execute(&me, Source::Ui, Command::SetVcaMute { vca, mute: true })
+        .unwrap();
+    let p = s.project();
+    assert_eq!(p.vca(vca).unwrap().name, "VCA 1");
+    assert_eq!(p.vca_gain(p.track(a).unwrap()), (-6.0, true));
+    assert_eq!(p.track(b).unwrap().bus.volume_db, 0.0);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVca {
+            track: b,
+            vca: None,
+        },
+    )
+    .unwrap();
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetTrackVca {
+                track: b,
+                vca: Some(9999)
+            }
+        )
+        .is_err());
+    s.execute(&me, Source::Ui, Command::RemoveVca { vca })
+        .unwrap();
+    assert!(s.project().tracks.iter().all(|t| t.vca.is_none()));
+    for _ in 0..5 {
+        assert!(s.undo(&me, Source::Ui));
+    }
+    assert_eq!(s.project(), &before);
 }

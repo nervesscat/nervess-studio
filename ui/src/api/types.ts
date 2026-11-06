@@ -27,6 +27,8 @@ export interface Project {
   pan_law?: PanLaw;
   /** Credits and notes; left out while empty. */
   info?: ProjectInfo;
+  /** VCA faders; absent when there are none. */
+  vcas?: Vca[];
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -214,6 +216,8 @@ export interface Track {
   solo_safe?: boolean;
   /** Fader link group, 0-25 (A-Z): faders, mutes and solos of a group move together. */
   link?: number | null;
+  /** The VCA fader it is assigned to. */
+  vca?: Id | null;
 }
 
 /** A send from a track to a return track. */
@@ -235,6 +239,15 @@ export interface Bus {
   phase_invert?: boolean;
   /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
   width?: number;
+}
+
+/** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
+export interface Vca {
+  id: Id;
+  name: string;
+  color: string;
+  volume_db: number;
+  mute: boolean;
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */

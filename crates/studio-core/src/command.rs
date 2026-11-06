@@ -152,6 +152,33 @@ pub enum Command {
         track: Id,
         safe: bool,
     },
+    /// Makes a VCA fader at 0 dB and assigns `tracks` to it. Without a name it is "VCA <n>".
+    /// Creates the VCA's id.
+    AddVca {
+        name: Option<String>,
+        tracks: Vec<Id>,
+    },
+    /// Removes a VCA; its tracks keep their own faders.
+    RemoveVca {
+        vca: Id,
+    },
+    RenameVca {
+        vca: Id,
+        name: String,
+    },
+    SetVcaVolume {
+        vca: Id,
+        volume_db: f32,
+    },
+    SetVcaMute {
+        vca: Id,
+        mute: bool,
+    },
+    /// Assigns a track to a VCA, or takes it off with none.
+    SetTrackVca {
+        track: Id,
+        vca: Option<Id>,
+    },
     /// Puts a track into fader link group `link` (0-25, A-Z), or out of any with none.
     SetTrackLink {
         track: Id,
@@ -801,6 +828,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 frozen: None,
                 solo_safe: false,
                 link: None,
+                vca: None,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -966,6 +994,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 sends: Vec::new(),
                 solo_safe: false,
                 link: None,
+                vca: None,
             };
             for t in &tops {
                 track_mut(p, *t)?.group = Some(id);
@@ -997,6 +1026,52 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
         SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
         SetTrackSoloSafe { track, safe } => track_mut(p, *track)?.solo_safe = *safe,
+        AddVca { name, tracks } => {
+            for t in tracks {
+                track_index(p, *t)?;
+            }
+            let id = p.alloc_id();
+            let n = p.vcas.len() + 1;
+            p.vcas.push(Vca {
+                id,
+                name: name.clone().unwrap_or_else(|| format!("VCA {n}")),
+                color: TRACK_COLORS[(n - 1) % TRACK_COLORS.len()].into(),
+                volume_db: 0.0,
+                mute: false,
+            });
+            for t in tracks {
+                track_mut(p, *t)?.vca = Some(id);
+            }
+            out.created.push(id);
+        }
+        RemoveVca { vca } => {
+            let i = vca_index(p, *vca)?;
+            p.vcas.remove(i);
+            for t in &mut p.tracks {
+                if t.vca == Some(*vca) {
+                    t.vca = None;
+                }
+            }
+        }
+        RenameVca { vca, name } => {
+            let i = vca_index(p, *vca)?;
+            p.vcas[i].name = name.clone();
+        }
+        SetVcaVolume { vca, volume_db } => {
+            check_finite(*volume_db)?;
+            let i = vca_index(p, *vca)?;
+            p.vcas[i].volume_db = volume_db.clamp(-144.0, 24.0);
+        }
+        SetVcaMute { vca, mute } => {
+            let i = vca_index(p, *vca)?;
+            p.vcas[i].mute = *mute;
+        }
+        SetTrackVca { track, vca } => {
+            if let Some(v) = vca {
+                vca_index(p, *v)?;
+            }
+            track_mut(p, *track)?.vca = *vca;
+        }
         SetTrackLink { track, link } => {
             if link.is_some_and(|l| l > 25) {
                 return Err(CommandError::Invalid("link groups are 0-25 (A-Z)".into()));
@@ -2075,6 +2150,13 @@ fn track_index(p: &Project, id: Id) -> Result<usize, CommandError> {
         .iter()
         .position(|t| t.id == id)
         .ok_or(CommandError::NoTrack(id))
+}
+
+fn vca_index(p: &Project, id: Id) -> Result<usize, CommandError> {
+    p.vcas
+        .iter()
+        .position(|v| v.id == id)
+        .ok_or_else(|| CommandError::Invalid(format!("no VCA {id}")))
 }
 
 /// Checks that `group` is a group track that `track` can go into (not itself or inside it).

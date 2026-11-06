@@ -349,7 +349,11 @@ fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
             if t.kind == TrackKind::Return {
                 return st;
             }
-            let muted = t.mute || ancestors[i].iter().any(|&a| tracks[a].mute);
+            let muted = t.mute
+                || project.vca_gain(t).1
+                || ancestors[i]
+                    .iter()
+                    .any(|&a| tracks[a].mute || project.vca_gain(&tracks[a]).1);
             st.parent = ancestors[i].first().copied();
             st.audible = !muted && (!(solo_source || solo_return) || soloed[i]);
             // Where a new track starts; a track that stays keeps fading from where it was.
@@ -1286,10 +1290,12 @@ impl Renderer {
                     rr,
                 );
                 store_key(&mut sc.keys, key, rl, rr);
-                let on = !track.mute && (!solo_return || track.solo || track.solo_safe);
+                let (vca_db, vca_mute) = project.vca_gain(track);
+                let on =
+                    !track.mute && !vca_mute && (!solo_return || track.solo || track.solo_safe);
                 if on || state.heard > 0.0 {
                     crate::strip::apply_width(track.bus.width, rl, rr);
-                    let law = project.pan_law;
+                    let law = (project.pan_law, vca_db);
                     let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                     glide_gains(&mut state.gain, a, b, self.glide, rl, rr);
                     fade_heard(&mut state.heard, on, self.fade_step, rl, rr);
@@ -1393,7 +1399,7 @@ impl Renderer {
             let fading = state.heard > 0.0;
             if audible || sending || fading {
                 crate::strip::apply_width(track.bus.width, &mut tl[..frames], &mut tr[..frames]);
-                let law = project.pan_law;
+                let law = (project.pan_law, project.vca_gain(track).0);
                 let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                 glide_gains(
                     &mut state.gain,
@@ -1849,12 +1855,13 @@ fn add_sends(
 }
 
 /// A track's (left, right) fader gains at the start and the end of a block: its lane values
-/// while the transport plays (`start`/`end` given), its fader and pan otherwise, by `law`.
+/// while the transport plays (`start`/`end` given), its fader and pan otherwise; `law` is the
+/// pan law and the dB its VCA adds.
 fn fader_gains(
     automation: &Automation,
     index: usize,
     track: &studio_core::Track,
-    law: studio_core::PanLaw,
+    (law, vca_db): (studio_core::PanLaw, f32),
     start: Option<f64>,
     end: Option<f64>,
 ) -> ((f32, f32), (f32, f32)) {
@@ -1864,7 +1871,7 @@ fn fader_gains(
         crate::strip::pan_law_gains(
             law,
             pan.unwrap_or(track.bus.pan),
-            db_to_gain(vol.unwrap_or(track.bus.volume_db)),
+            db_to_gain(vol.unwrap_or(track.bus.volume_db) + vca_db),
         )
     };
     (at(start), at(end))
@@ -2686,6 +2693,33 @@ mod tests {
         );
         let (track, _, _) = peaks(&s, t, ret);
         assert!(track > 0.01, "solo safe: {track}");
+    }
+
+    #[test]
+    fn a_vca_moves_its_tracks_and_its_mute_mutes_them() {
+        let (s, t, ret) = with_return(0.0, false);
+        let (track, _, _) = peaks(&s, t, ret);
+        let (mut s, t, ret) = with_return(0.0, false);
+        let vca = run(
+            &mut s,
+            Command::AddVca {
+                name: None,
+                tracks: vec![t],
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetVcaVolume {
+                vca,
+                volume_db: -6.0206,
+            },
+        );
+        let (down, _, _) = peaks(&s, t, ret);
+        assert!((down - track / 2.0).abs() < 1e-3, "{track} -> {down}");
+        assert_eq!(s.project().track(t).unwrap().bus.volume_db, 0.0);
+        run(&mut s, Command::SetVcaMute { vca, mute: true });
+        let (muted, _, _) = peaks(&s, t, ret);
+        assert!(muted < 1e-6, "{muted}");
     }
 
     #[test]

@@ -11,3 +11,12 @@
 .ask-title { font-weight: 600; color: var(--text-bright); font-size: var(--fs-small); }
 .ask-input { margin: 8px 10px; resize: vertical; min-height: 54px; font: inherit; }
 .ask-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 8px; font-size: var(--fs-tiny); }
+
+/* Connect an agent */
+.ca-sheet { width: min(620px, 94vw); }
+.ca-body { display: flex; flex-direction: column; gap: 10px; padding: 10px; }
+.ca-label { font-size: var(--fs-tiny); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 3px; }
+.ca-value { display: flex; align-items: flex-start; gap: 6px; }
+.ca-code { flex: 1; min-width: 0; margin: 0; padding: 4px 6px; font: var(--fs-small) var(--mono); color: var(--text-bright); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); white-space: pre; overflow-x: auto; user-select: text; }
+.ca-copy { flex: none; }
+.ca-note { padding: 0; margin: 0; font-size: var(--fs-tiny); }

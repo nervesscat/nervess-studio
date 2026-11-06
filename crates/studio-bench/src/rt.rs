@@ -36,6 +36,9 @@ pub struct CountingAlloc;
 thread_local! {
     static ARMED: Cell<bool> = const { Cell::new(false) };
     static ALLOCS: Cell<usize> = const { Cell::new(0) };
+    /// Where the first counted allocation of a guarded run came from.
+    static FIRST: std::cell::RefCell<Option<std::backtrace::Backtrace>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Whether some test binary installed [`CountingAlloc`]: set by its first allocation.
@@ -46,6 +49,19 @@ fn note_alloc() {
     INSTALLED.store(1, Relaxed);
     if ARMED.try_with(|a| a.get()).unwrap_or(false) {
         let _ = ALLOCS.try_with(|n| n.set(n.get() + 1));
+        // The first one: note where it came from. Disarmed meanwhile, as capturing allocates
+        // (frames only; they are resolved to names later, off this thread).
+        let first = FIRST.try_with(|f| f.try_borrow().map_or(false, |f| f.is_none()));
+        if first.unwrap_or(false) {
+            ARMED.with(|a| a.set(false));
+            let bt = std::backtrace::Backtrace::force_capture();
+            let _ = FIRST.try_with(|f| {
+                if let Ok(mut f) = f.try_borrow_mut() {
+                    *f = Some(bt);
+                }
+            });
+            ARMED.with(|a| a.set(true));
+        }
     }
 }
 
@@ -72,7 +88,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
 const MAX_SYSCALLS: usize = 32;
 
 /// What a guarded closure did that an audio thread must not.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default)]
 pub struct Report {
     /// Allocations, reallocations and frees.
     pub allocations: usize,
@@ -82,6 +98,8 @@ pub struct Report {
     pub syscalls_watched: bool,
     /// The closure panicked (its message may be lost: writing it out is a system call).
     pub panicked: bool,
+    /// Where the first allocation came from, if there was one.
+    pub first_allocation: Option<std::sync::Arc<std::backtrace::Backtrace>>,
 }
 
 impl Report {
@@ -108,6 +126,9 @@ impl fmt::Display for Report {
         if self.panicked {
             write!(f, ", panicked")?;
         }
+        if let Some(bt) = &self.first_allocation {
+            write!(f, "\nthe first allocation:\n{bt}")?;
+        }
         Ok(())
     }
 }
@@ -127,10 +148,16 @@ pub fn guarded<S: Send + 'static>(
         },
         "install studio_bench::rt::CountingAlloc as the test binary's #[global_allocator]"
     );
+    // Load the symbol tables here, where files can be read: a backtrace taken on the guarded
+    // thread is resolved through the same cache, and must not be the one to fill it.
+    static SYMBOLS: std::sync::Once = std::sync::Once::new();
+    SYMBOLS.call_once(|| drop(std::backtrace::Backtrace::force_capture().to_string()));
     std::thread::Builder::new()
         .name("rt-guard".into())
         .spawn(move || {
             let mut state = state;
+            // Before the filter: the first touch of a thread local may register its destructor.
+            FIRST.with(|f| *f.borrow_mut() = None);
             let watched = sys::arm();
             let before = ALLOCS.with(|n| n.get());
             ARMED.with(|a| a.set(true));
@@ -139,6 +166,9 @@ pub fn guarded<S: Send + 'static>(
             ARMED.with(|a| a.set(false));
             let allocations = ALLOCS.with(|n| n.get()) - before;
             let syscalls = sys::disarm();
+            let first_allocation = FIRST
+                .with(|f| f.borrow_mut().take())
+                .map(std::sync::Arc::new);
             (
                 state,
                 Report {
@@ -146,6 +176,7 @@ pub fn guarded<S: Send + 'static>(
                     syscalls,
                     syscalls_watched: watched,
                     panicked,
+                    first_allocation,
                 },
             )
         })

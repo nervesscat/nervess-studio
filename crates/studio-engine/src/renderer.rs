@@ -226,7 +226,11 @@ impl Syncer {
 
         let mut mirror = HashMap::with_capacity(fx_devices.len());
         for d in fx_devices {
-            let kept = self.effects.remove(&d.id).filter(|m| m.kind == d.kind);
+            // As for instruments: new data (a hosted plugin's state) means a new instance.
+            let kept = self
+                .effects
+                .remove(&d.id)
+                .filter(|m| m.kind == d.kind && m.data == d.data);
             let m = match kept {
                 Some(m) => {
                     p.keep_effects.push(d.id);
@@ -242,12 +246,15 @@ impl Syncer {
                     let info = inner.info();
                     set_all(info, &d.params, |k, v| inner.set_param(k, v));
                     inner.set_tempo(bpm);
+                    for (k, v) in &d.data {
+                        inner.set_data(k, v);
+                    }
                     p.effects.insert(d.id, inner);
                     Mirror {
                         kind: d.kind.clone(),
                         info,
                         params: BTreeMap::new(),
-                        data: BTreeMap::new(),
+                        data: d.data.clone(),
                     }
                 }
             };
@@ -719,6 +726,37 @@ mod tests {
         assert_eq!(r.apply(p).instruments.len(), 1);
         let p = sy.prepare(s.project());
         assert_eq!(p.keep_instruments, vec![d], "unchanged data: kept");
+    }
+
+    #[test]
+    fn new_effect_data_means_a_fresh_instance() {
+        let (mut s, t, _) = held_note();
+        let fx = run(
+            &mut s,
+            Command::AddEffect {
+                track: Some(t),
+                kind: "fx.bitcrush".into(),
+                index: None,
+                name: None,
+            },
+        )[0];
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        run(
+            &mut s,
+            Command::SetDeviceData {
+                device: fx,
+                key: "plugin_state".into(),
+                value: "AAAA".into(),
+            },
+        );
+        let p = sy.prepare(s.project());
+        assert_eq!(p.effects.len(), 1);
+        assert!(p.keep_effects.is_empty());
+        drop(r.apply(p));
+        let p = sy.prepare(s.project());
+        assert_eq!(p.keep_effects, vec![fx], "unchanged data: kept");
     }
 
     #[test]

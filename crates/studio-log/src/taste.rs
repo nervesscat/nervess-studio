@@ -49,6 +49,9 @@ pub struct TasteProfile {
     pub agents: Vec<AgentAcceptance>,
     /// What the human said, newest last.
     pub feedback: Vec<Feedback>,
+    /// How the human edits agents' values afterwards, per key (most adjusted first).
+    #[serde(default)]
+    pub adjustments: Vec<crate::adjust::AdjustHabit>,
 }
 
 /// What the profile was learnt from.
@@ -628,6 +631,8 @@ struct Learner {
     open: Vec<OpenStep>,
     fates: Vec<EditFate>,
     feedback: Vec<Feedback>,
+    /// Agent values the human changed to others.
+    adjustments: Vec<crate::adjust::Adjustment>,
 }
 
 impl Learner {
@@ -887,6 +892,25 @@ impl Learner {
                         s.reverted.get_or_insert(seq);
                     } else {
                         s.adjusted.get_or_insert(seq);
+                        // What the agent left, and what the human made of it.
+                        if let (Some(key), Some(from), Some(to)) =
+                            (adjust_key(v, f), value_of(v.before, f), now)
+                        {
+                            let abs = |x: f64| {
+                                if matches!(f, Field::TrackPan(_)) {
+                                    x.abs()
+                                } else {
+                                    x
+                                }
+                            };
+                            self.adjustments.push(crate::adjust::Adjustment {
+                                key,
+                                agent: s.agent.clone(),
+                                from: abs(from),
+                                to: abs(to),
+                                at_ms: v.entry.at_ms,
+                            });
+                        }
                     }
                 }
             }
@@ -972,6 +996,7 @@ impl Learner {
             roles: role_tastes(&finals),
             agents: self.acceptance(&r),
             feedback,
+            adjustments: crate::adjust::habits(&self.adjustments, now),
         }
     }
 
@@ -1175,6 +1200,18 @@ fn fields(c: &Command) -> Vec<Field> {
         _ => return Vec::new(),
     };
     vec![f]
+}
+
+/// The key an adjustment of `f` is learnt under; none for switches (mute, bypass).
+fn adjust_key(v: &Visit, f: &Field) -> Option<String> {
+    Some(match f {
+        Field::Tempo => "tempo".into(),
+        Field::MasterVolume => "mix:master_level".into(),
+        Field::TrackVolume(_) => "mix:level".into(),
+        Field::TrackPan(_) => "mix:width".into(),
+        Field::Param(d, p) => format!("param:{}/{p}", v.device_kind(*d)?),
+        Field::TrackMute(_) | Field::Bypass(_) => return None,
+    })
 }
 
 fn value_of(p: &Project, f: &Field) -> Option<f64> {
@@ -2370,5 +2407,44 @@ mod tests {
 
         // The everything scope is the plain profile.
         assert_eq!(only(Scope::all()), all);
+    }
+
+    #[test]
+    fn how_the_human_edits_agents_values_afterwards() {
+        let mut r = Rig::new();
+        let t = r.track();
+        for (agent, human) in [(0.5, 0.3), (0.6, 0.35), (0.45, 0.3)] {
+            let fx = r.agent(add_fx(t, "fx.delay"))[0];
+            r.agent(set_param(fx, "mix", agent));
+            r.human(set_param(fx, "mix", human));
+        }
+        // An agent level the human brings up, once: not a habit yet.
+        r.agent(Command::SetTrackVolume {
+            track: t,
+            volume_db: -12.0,
+        });
+        r.human(Command::SetTrackVolume {
+            track: t,
+            volume_db: -6.0,
+        });
+        let p = TasteProfile::build(&r.entries());
+        assert_eq!(p.adjustments.len(), 1, "{:?}", p.adjustments);
+        let h = &p.adjustments[0];
+        assert_eq!(
+            (h.key.as_str(), h.count, h.direction.as_str()),
+            ("param:fx.delay/mix", 3, "down")
+        );
+        assert!((h.to.median - 0.3).abs() < 1e-6 && (h.from.median - 0.5).abs() < 1e-6);
+        assert_eq!(h.agents, ["claude"]);
+        let b = crate::brief::brief(&p, &crate::corrections::Corrections::default());
+        let f = b.get("adjust:param:fx.delay/mix").unwrap();
+        assert!(
+            f.text
+                .starts_with("you turn agents' values down: 0.5 → 0.3 (3×)"),
+            "{}",
+            f.text
+        );
+        let e = crate::brief::explain(&p, &Default::default(), "adjust:param:fx.delay/mix");
+        assert!(e.because[0].starts_with("3 agent values changed by the human, down"));
     }
 }

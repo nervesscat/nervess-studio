@@ -67,7 +67,7 @@ pub fn covers(forgot: &str, key: &str) -> bool {
         return true;
     }
     if let Some(kind) = forgot.strip_prefix("device:") {
-        for area in ["param:", "preset:"] {
+        for area in ["param:", "preset:", "adjust:param:"] {
             if key
                 .strip_prefix(area)
                 .and_then(|r| r.strip_prefix(kind))
@@ -262,6 +262,8 @@ impl Corrections {
         m.track_effects
             .retain(|e| !gone(&format!("device:{}", e.name)));
         p.agents.retain(|a| !gone(&format!("agent:{}", a.agent)));
+        p.adjustments
+            .retain(|h| !gone(&format!("adjust:{}", h.key)));
         p.feedback.retain(|f| !gone(&format!("said:{}", f.seq)));
     }
 }
@@ -420,6 +422,8 @@ mod tests {
         assert!(covers("mix", "mix:level"));
         assert!(!covers("said:1", "said:12"));
         assert!(!covers("tempo", "time_signature"));
+        assert!(covers("device:fx.delay", "adjust:param:fx.delay/mix"));
+        assert!(covers("adjust", "adjust:mix:level"));
     }
 
     #[test]

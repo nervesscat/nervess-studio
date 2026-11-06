@@ -481,3 +481,43 @@ async fn inbox_posts_lists_and_shows_replies() {
         ["agent_request", "agent_request_handled"]
     );
 }
+
+#[tokio::test]
+async fn unknown_or_misplaced_device_kinds_are_rejected() {
+    let (app, _dir) = studio("kinds");
+    let add =
+        json!({ "commands": [{ "type": "add_track", "name": "Lead", "kind": "instrument" }] });
+    let (s, v) = call(&app, "POST", "/api/commands", Some(add)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let track = v["outcomes"][0]["created"][0].clone();
+    let (_, before) = call(&app, "GET", "/api/project", None).await;
+    for (cmd, why) in [
+        (
+            json!({ "type": "set_instrument", "track": track, "kind": "synth.does-not-exist" }),
+            "unknown device kind",
+        ),
+        (
+            json!({ "type": "set_instrument", "track": track, "kind": "fx.bitcrush" }),
+            "not an instrument",
+        ),
+        (
+            json!({ "type": "add_effect", "track": track, "kind": "synth.basic" }),
+            "not an effect",
+        ),
+    ] {
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/commands",
+            Some(json!({ "commands": [cmd] })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert!(v["error"].as_str().unwrap().contains(why), "{v}");
+    }
+    let (_, after) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(before, after);
+    let ok = json!({ "commands": [{ "type": "set_instrument", "track": track, "kind": "synth.basic" }] });
+    let (s, v) = call(&app, "POST", "/api/commands", Some(ok)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+}

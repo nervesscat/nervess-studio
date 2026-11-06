@@ -39,6 +39,34 @@ pub fn device_info(kind: &str) -> Option<&'static DeviceInfo> {
     device_infos().into_iter().find(|i| i.kind == kind)
 }
 
+/// Checks that every device a batch adds is one the engine can instantiate, in the right role (an
+/// instrument for `SetInstrument`, an effect for `AddEffect`). The core does not know the device
+/// registries, so the HTTP API and MCP's `execute` check here before running a batch.
+pub fn check_device_kinds(commands: &[studio_core::Command]) -> Result<(), String> {
+    use studio_core::Command::{AddEffect, SetInstrument};
+    use studio_device::DeviceRole;
+    for c in commands {
+        let (kind, role) = match c {
+            SetInstrument { kind, .. } => (kind, DeviceRole::Instrument),
+            AddEffect { kind, .. } => (kind, DeviceRole::Effect),
+            _ => continue,
+        };
+        match device_info(kind) {
+            Some(info) if info.role == role => {}
+            Some(_) => return Err(format!("{kind} is not an {}", role_word(role))),
+            None => return Err(format!("unknown device kind {kind}")),
+        }
+    }
+    Ok(())
+}
+
+fn role_word(role: studio_device::DeviceRole) -> &'static str {
+    match role {
+        studio_device::DeviceRole::Instrument => "instrument",
+        studio_device::DeviceRole::Effect => "effect",
+    }
+}
+
 /// Stereo audio, non-interleaved.
 #[derive(Debug, Clone, Default)]
 pub struct Stereo {

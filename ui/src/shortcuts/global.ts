@@ -1,6 +1,7 @@
 import type { Command } from "../api/types";
 import { focusArea } from "../layout/focus";
 import { layoutPatch, type LayoutPreset } from "../layout/presets";
+import { applyWorkspace } from "../layout/workspaceController";
 import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
@@ -65,6 +66,8 @@ export function globalShortcuts(): Shortcut[] {
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },
     { keys: "Alt+5", label: "Agent panel", group: "View", run: showAgent },
     { keys: "Alt+6", label: "Input (MIDI, audio, mappings)", group: "View", run: () => showTab("input") },
+    { keys: "Alt+7", label: "Controllers (scripts, test, what the knobs control)", group: "View", run: () => showTab("controllers") },
+    { keys: "Alt+8", label: "MIDI monitor", group: "View", run: () => showTab("midimon") },
     {
       keys: "Ctrl+F",
       label: "Search devices and presets",
@@ -85,9 +88,11 @@ export function globalShortcuts(): Shortcut[] {
     { keys: ["F1", "?"], label: "Keyboard map", group: "View", run: () => st().setUi({ helpOpen: !st().ui.helpOpen }) },
 
     // Layout
-    { keys: "Ctrl+Alt+1", label: "Layout: arrange", group: "Layout", run: () => applyLayout("arrange") },
-    { keys: "Ctrl+Alt+2", label: "Layout: edit", group: "Layout", run: () => applyLayout("edit") },
-    { keys: "Ctrl+Alt+3", label: "Layout: mix", group: "Layout", run: () => applyLayout("mix") },
+    // Workspaces: each keeps the layout it was left in; its own key again starts it over.
+    { keys: "Ctrl+Alt+1", label: "Layout: arrange", group: "Layout", run: () => applyWorkspace("arrange") },
+    { keys: "Ctrl+Alt+2", label: "Layout: edit", group: "Layout", run: () => applyWorkspace("edit") },
+    { keys: "Ctrl+Alt+3", label: "Layout: mix", group: "Layout", run: () => applyWorkspace("mix") },
+    { keys: "Ctrl+Alt+4", label: "Layout: sound design", group: "Layout", run: () => applyWorkspace("sound") },
     { keys: "Ctrl+Shift+F", label: "Hide / show side panes", group: "Layout", run: () => applyLayout("focus") },
     { keys: "Ctrl+Alt+0", label: "Reset layout", group: "Layout", run: () => applyLayout("reset") },
   ];

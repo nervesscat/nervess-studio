@@ -27,7 +27,7 @@
 //!
 //! [log]
 //! level = "info"              # error, warn, info, debug, trace
-//! dir = "~/.local/state/nervess-studio/logs"
+//! dir = "~/.local/state/nervess-studio/logs"   # default: logs in the data dir
 //! ```
 
 use serde::Deserialize;

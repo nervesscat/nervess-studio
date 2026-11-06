@@ -140,6 +140,9 @@ export function kindName(kind: string, names: ReadonlyMap<string, string>): stri
   return names.get(kind) ?? kind;
 }
 
+/** Where the human is lately: the recency-weighted median, or the median when the profile has no recent figure. */
+export const lately = (s: Stats) => (typeof s.recent === "number" && Number.isFinite(s.recent) ? s.recent : s.median);
+
 export const percent = (x: number) => `${Math.round(Math.max(0, Math.min(1, x)) * 100)}%`;
 
 /** Devices worth showing: most used first (the profile's order), at most `n`. */

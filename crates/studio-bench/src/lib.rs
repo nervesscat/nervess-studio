@@ -303,3 +303,89 @@ pub fn time_effect(fx: &mut dyn Effect, seconds: f64) -> Duration {
     }
     spent
 }
+
+/// Tracks in the scale project.
+pub const SCALE_TRACKS: usize = 100;
+/// Effects on each of its tracks: with the instrument, 5 devices a track, 500 in all.
+pub const SCALE_EFFECTS_PER_TRACK: usize = 4;
+
+/// A big session: [`SCALE_TRACKS`] instrument tracks cycling through every built-in synth,
+/// each with [`SCALE_EFFECTS_PER_TRACK`] effects cycling through every built-in effect, and a
+/// part a real song has (a note on each beat, a chord every bar) for [`BARS`] bars.
+pub fn scale_project() -> Project {
+    let mut s = Session::new(Project::default());
+    let synths: Vec<&str> = studio_synths::infos().map(|i| i.kind).collect();
+    let effects: Vec<&str> = studio_fx::infos().map(|i| i.kind).collect();
+    let beats = BARS * 4;
+    let mut fx = 0;
+    for t in 0..SCALE_TRACKS {
+        let kind = synths[t % synths.len()];
+        let track = run(
+            &mut s,
+            Command::AddTrack {
+                name: format!("{t} {kind}"),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track,
+                kind: kind.into(),
+                name: None,
+            },
+        );
+        let clip = run(
+            &mut s,
+            Command::AddMidiClip {
+                track,
+                start: 0.0,
+                length: beats as f64,
+                name: None,
+            },
+        )[0];
+        let root = 36 + (t * 7 % 36) as u8;
+        let mut notes = Vec::new();
+        for beat in 0..beats {
+            notes.push(NoteSpec {
+                pitch: root + [0, 7, 12, 3][beat % 4],
+                start: beat as f64,
+                length: 0.8,
+                velocity: 0.7,
+            });
+            if beat % 4 == 0 {
+                for iv in [4, 7] {
+                    notes.push(NoteSpec {
+                        pitch: root + 12 + iv,
+                        start: beat as f64,
+                        length: 3.5,
+                        velocity: 0.6,
+                    });
+                }
+            }
+        }
+        run(&mut s, Command::AddNotes { clip, notes });
+        run(
+            &mut s,
+            Command::SetTrackVolume {
+                track,
+                volume_db: -24.0,
+            },
+        );
+        for _ in 0..SCALE_EFFECTS_PER_TRACK {
+            run(
+                &mut s,
+                Command::AddEffect {
+                    track: Some(track),
+                    kind: effects[fx % effects.len()].into(),
+                    name: None,
+                    index: None,
+                },
+            );
+            fx += 1;
+        }
+    }
+    s.project().clone()
+}

@@ -203,3 +203,33 @@ fn state_restores_into_a_new_instance() {
     b.render(&mut l, &mut r);
     assert!((peak(&l) - 0.25).abs() < 0.01, "{}", peak(&l));
 }
+
+#[test]
+fn voices_render_on_the_host_thread_pool_and_sum_like_serial_ones() {
+    let _s = serial();
+    let keys = [48u8, 55, 60, 64, 67, 72];
+    // Each note alone (one voice: rendered without the pool), summed.
+    let mut want = vec![0.0f32; 2048];
+    for k in keys {
+        let mut synth = sine();
+        synth.note_on(k, 0.5);
+        let (mut l, mut r) = (vec![0.0; 2048], vec![0.0; 2048]);
+        synth.render(&mut l, &mut r);
+        for (w, s) in want.iter_mut().zip(&l) {
+            *w += s;
+        }
+    }
+    let before = clap::pool::tasks_run().0;
+    let mut synth = sine();
+    for k in keys {
+        synth.note_on(k, 0.5);
+    }
+    let (mut l, mut r) = (vec![0.0; 2048], vec![0.0; 2048]);
+    synth.render(&mut l, &mut r);
+    let ran = clap::pool::tasks_run().0 - before;
+    // 2048 frames = two process calls of 1024, six voices each.
+    assert!(ran >= 12, "{ran} pool tasks");
+    for (i, (a, b)) in l.iter().zip(&want).enumerate() {
+        assert!((a - b).abs() < 1e-5, "frame {i}: {a} vs {b}");
+    }
+}

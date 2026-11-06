@@ -10,6 +10,7 @@
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
 use crate::pdc::{DelayLine, MAX_COMPENSATION};
+use crate::samples::{AudioClipPlan, SampleCache};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use studio_core::{ClipContent, Device, Id, Project, TrackKind};
@@ -64,6 +65,8 @@ struct TrackState {
     sounding: Vec<(u8, f64)>,
     /// Level of the last block, after fader and pan.
     level: Level,
+    /// The track's audio clips with their samples.
+    audio: Vec<AudioClipPlan>,
     /// This track's MIDI clips in the snapshot, by start. Built off the audio thread, so each
     /// block finds the clips and notes it plays by binary search instead of scanning them all.
     clips: Vec<ClipIndex>,
@@ -128,6 +131,7 @@ impl TrackState {
             compensation: DelayLine::default(),
             return_slot: None,
             sends: Vec::new(),
+            audio: Vec::new(),
         }
     }
 
@@ -229,6 +233,7 @@ pub struct Syncer {
     tempo: f64,
     /// Tracks the renderer already holds a delay line for.
     tracks: HashSet<Id>,
+    samples: SampleCache,
 }
 
 impl Syncer {
@@ -239,7 +244,17 @@ impl Syncer {
             effects: HashMap::new(),
             tempo: 0.0,
             tracks: HashSet::new(),
+            samples: SampleCache::new(),
         }
+    }
+
+    pub fn sample_rate(&self) -> f32 {
+        self.sample_rate
+    }
+
+    /// The samples audio clips play; set its base dir to the project's folder.
+    pub fn samples(&mut self) -> &mut SampleCache {
+        &mut self.samples
     }
 
     /// Builds the update that brings a renderer (one that applied every earlier update from this
@@ -280,6 +295,20 @@ impl Syncer {
             }
         }
         self.tracks = project.tracks.iter().map(|t| t.id).collect();
+        for (t, state) in project.tracks.iter().zip(&mut p.tracks) {
+            state.audio = project
+                .clips
+                .iter()
+                .filter(|c| c.track == t.id)
+                .filter_map(|c| AudioClipPlan::new(c, &mut self.samples))
+                .collect();
+        }
+        // Samples no clip uses any more are dropped here (the renderer holds its own `Arc`s).
+        self.samples
+            .retain_sources(project.clips.iter().filter_map(|c| match &c.content {
+                ClipContent::Audio { source, .. } => Some(source.as_str()),
+                ClipContent::Midi { .. } => None,
+            }));
         let sr = self.sample_rate;
 
         let mut mirror = HashMap::with_capacity(inst_devices.len());
@@ -649,7 +678,17 @@ impl Renderer {
                     inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
                 }
             }
-            // Audio clips: rendered by the sample player (not yet implemented).
+            if let Some(start) = start {
+                for clip in &state.audio {
+                    clip.render(
+                        start,
+                        beats_per_frame,
+                        self.sample_rate as f64,
+                        &mut tl[..frames],
+                        &mut tr[..frames],
+                    );
+                }
+            }
 
             for d in &track.bus.effects {
                 if d.bypass {

@@ -195,6 +195,20 @@ impl Controller {
 
     /// Brings the audio thread in step with `project` (devices created here, not there). Call
     /// after every change; only what changed is sent.
+    /// The folder audio clips' relative sample paths resolve against (the project's folder).
+    /// Takes effect on the next [`Controller::set_project`].
+    pub fn set_sample_dir(&mut self, dir: Option<std::path::PathBuf>) {
+        self.syncer.samples().set_base_dir(dir);
+    }
+
+    /// The sample cache: why a clip's sample failed to load, or [`SampleCache::forget`] to
+    /// reload a file that changed on disk.
+    ///
+    /// [`SampleCache::forget`]: crate::SampleCache::forget
+    pub fn samples(&mut self) -> &mut crate::SampleCache {
+        self.syncer.samples()
+    }
+
     pub fn set_project(&mut self, project: &Project) {
         let p = self.syncer.prepare(project);
         self.send(Msg::Update(p));

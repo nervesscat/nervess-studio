@@ -652,3 +652,68 @@ fn tracks_without_sends_serialise_as_before() {
     let back: Project = serde_json::from_value(v).unwrap();
     assert!(back.track(t).unwrap().sends.is_empty());
 }
+
+#[test]
+fn audio_clip_settings_change_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Drums".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAudioClip {
+                track: t,
+                start: 0.0,
+                length: 4.0,
+                source: "loop.wav".into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let set = |fade_in: Option<f64>| Command::SetAudioClip {
+        clip: c,
+        offset_seconds: Some(0.5),
+        gain_db: Some(-6.0),
+        fade_in_beats: fade_in,
+        fade_out_beats: None,
+    };
+    s.execute(&me, Source::Ui, set(Some(1.0))).unwrap();
+    let ClipContent::Audio {
+        offset_seconds,
+        gain_db,
+        fade_in_beats,
+        fade_out_beats,
+        ..
+    } = &s.project().clip(c).unwrap().content
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (*offset_seconds, *gain_db, *fade_in_beats, *fade_out_beats),
+        (0.5, -6.0, 1.0, 0.0)
+    );
+    assert!(s.execute(&me, Source::Ui, set(Some(-1.0))).is_err());
+    assert!(s.undo(&me, Source::Ui));
+    assert!(matches!(
+        s.project().clip(c).unwrap().content,
+        ClipContent::Audio { gain_db, .. } if gain_db == 0.0
+    ));
+    // Clips saved before fades existed still load.
+    let json = r#"{"type":"audio","source":"a.wav","offset_seconds":0.0,"gain_db":0.0}"#;
+    let content: ClipContent = serde_json::from_str(json).unwrap();
+    assert!(matches!(content, ClipContent::Audio { fade_in_beats, .. } if fade_in_beats == 0.0));
+}

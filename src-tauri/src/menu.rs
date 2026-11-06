@@ -83,13 +83,18 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let edit = SubmenuBuilder::new(app, "Edit")
         .item(&MenuItemBuilder::with_id("undo", "Undo").build(app)?)
-        .item(&MenuItemBuilder::with_id("redo", "Redo").build(app)?)
+        .item(&MenuItemBuilder::with_id("redo", "Redo").build(app)?);
+    // macOS text fields need the clipboard items to have Cmd+C/V at all. Elsewhere the webview
+    // handles them itself, and their Ctrl+C/V/X/A accelerators would take the playlist's and the
+    // piano roll's own copy, paste and select-all keys.
+    #[cfg(target_os = "macos")]
+    let edit = edit
         .separator()
         .item(&PredefinedMenuItem::cut(app, None)?)
         .item(&PredefinedMenuItem::copy(app, None)?)
         .item(&PredefinedMenuItem::paste(app, None)?)
-        .item(&PredefinedMenuItem::select_all(app, None)?)
-        .build()?;
+        .item(&PredefinedMenuItem::select_all(app, None)?);
+    let edit = edit.build()?;
 
     let view = SubmenuBuilder::new(app, "View")
         .item(&ui("view-playlist")?)

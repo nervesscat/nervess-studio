@@ -107,7 +107,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: ui/pnpm-lock.yaml
       - name: Build the studio crates
-        run: cargo build --workspace --all-targets
+        run: |
+          cargo build --workspace --all-targets
+          # Realtime output is a feature the default build leaves out: build cpal's WASAPI host.
+          cargo build -p studio-engine --features realtime --all-targets
       - name: Build the UI
         working-directory: ui
         run: pnpm install --frozen-lockfile && pnpm build

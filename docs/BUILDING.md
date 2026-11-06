@@ -72,9 +72,10 @@ cargo tauri build --bundles deb     # just one kind: deb, appimage, msi, nsis
 
 Bundles land in `src-tauri/target/release/bundle/`:
 
-- Linux: `appimage/nervess studio_<v>_amd64.AppImage` and `deb/nervess studio_<v>_amd64.deb`
-  (`sudo apt install ./…deb`).
-- Windows: `msi/nervess studio_<v>_x64_en-US.msi` and `nsis/nervess studio_<v>_x64-setup.exe`.
+- Linux: `appimage/nervess-studio_<v>_amd64.AppImage` and `deb/nervess-studio_<v>_amd64.deb`
+  (`sudo apt install ./…deb`; it installs `nervess-studio-desktop`, a desktop entry and the
+  `application/x-nervess-project` MIME type for `*.nervess`, from `src-tauri/linux/`).
+- Windows: `msi/nervess-studio_<v>_x64_en-US.msi` and `nsis/nervess-studio_<v>_x64-setup.exe`.
 
 Building an AppImage downloads `linuxdeploy` from GitHub on first use. Under WSL, or anywhere
 FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
@@ -90,7 +91,7 @@ FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 - Project files (`.nervess`) open with the app: the installers register the association, and
   `nervess-studio-desktop path/to/song.nervess` opens one from a terminal.
 - Native menus: File (new, open, recent, save, save as, import, export), Edit (undo/redo through
-  the studio's commands, clipboard), View (panels, zoom, full screen), Help (keyboard map, MCP,
+  the studio's commands; the clipboard items on macOS), View (panels, zoom, full screen), Help (keyboard map, MCP,
   about). Menu items that the UI also has a key for run the UI's own action, so the key and the
   menu always agree.
 - Quitting (or SIGTERM at logout) autosaves unsaved changes and logs `session_end`.

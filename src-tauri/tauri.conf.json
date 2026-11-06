@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "nervess studio",
+  "productName": "nervess-studio",
   "mainBinaryName": "nervess-studio-desktop",
   "version": "0.1.0",
   "identifier": "com.nervesscat.nervess-studio",
@@ -50,7 +50,11 @@
       "deb": {
         "depends": [
           "libasound2"
-        ]
+        ],
+        "desktopTemplate": "linux/nervess-studio.desktop",
+        "files": {
+          "/usr/share/mime/packages/nervess-studio.xml": "linux/nervess-studio-mime.xml"
+        }
       }
     },
     "windows": {

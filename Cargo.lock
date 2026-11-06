@@ -2434,6 +2434,7 @@ dependencies = [
  "studio-device",
  "studio-dsp",
  "studio-engine",
+ "studio-export",
  "studio-files",
  "studio-fx",
  "studio-host",

@@ -105,6 +105,29 @@ pub trait Host {
     ) -> Result<(), String> {
         Err("no audio output here: auditions need the studio's realtime engine".into())
     }
+
+    /// Capture MIDI: the commands that land the last phrase the human played while not
+    /// recording (on `track`, else the armed instrument tracks), with a summary for the log;
+    /// `None` when nothing was played. The tool runs the commands as one batch.
+    fn capture_midi(
+        &mut self,
+        _track: Option<studio_core::Id>,
+        _start: Option<Beats>,
+    ) -> Result<Option<CapturedMidi>, String> {
+        Err("no live input here: capture needs the studio's live input".into())
+    }
+
+    /// How many notes a capture would take now, when the studio has live input.
+    fn capture_notes(&mut self) -> Option<usize> {
+        None
+    }
+}
+
+/// What [`Host::capture_midi`] returns: `RecordMidi` commands and the `recording` event detail.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CapturedMidi {
+    pub commands: Vec<studio_core::Command>,
+    pub detail: Value,
 }
 
 /// One meter: peak and RMS in dBFS, `None` while silent.

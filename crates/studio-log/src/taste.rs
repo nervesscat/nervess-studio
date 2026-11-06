@@ -492,10 +492,14 @@ impl Scope {
 impl TasteBuilder {
     /// A builder that learns only from the entries `scope` admits.
     pub fn scoped(scope: Scope) -> TasteBuilder {
-        TasteBuilder {
+        let mut b = TasteBuilder {
             scope,
             ..Default::default()
-        }
+        };
+        // After a reset a project counts only once it is worked on again: its state as it
+        // stands still holds what was done before.
+        b.learner.require_edit = b.scope.since_ms.is_some();
+        b
     }
 
     pub fn scope(&self) -> &Scope {
@@ -638,6 +642,10 @@ struct Learner {
     feedback: Vec<Feedback>,
     /// Agent values the human changed to others.
     adjustments: Vec<crate::adjust::Adjustment>,
+    /// Keep a project's final state only once it was edited in scope (after a reset).
+    require_edit: bool,
+    /// Projects (by name) a command was applied to.
+    edited: HashSet<String>,
 }
 
 impl Learner {
@@ -686,6 +694,7 @@ impl Learner {
                 },
                 VisitKind::Applied { step, .. },
             ) => {
+                self.edited.insert(v.after.name.clone());
                 let ctype = command_type(command);
                 if human {
                     *self.human_commands.entry(ctype.clone()).or_default() += 1;
@@ -824,6 +833,9 @@ impl Learner {
     }
 
     fn keep_final(&mut self, project: &Project, at_ms: u64) {
+        if self.require_edit && !self.edited.contains(&project.name) {
+            return;
+        }
         if !project.tracks.is_empty() {
             self.finals
                 .insert(project.name.clone(), (project.clone(), at_ms));
@@ -889,6 +901,8 @@ impl Learner {
         } else {
             HashSet::new()
         };
+        // One human edit is one adjustment, however many agent steps touched the field.
+        let mut recorded: Vec<Field> = Vec::new();
         for s in self.open.iter_mut().filter(|s| s.undone_by.is_none()) {
             if s.created.iter().any(|id| gone.contains(id)) {
                 s.reverted.get_or_insert(seq);
@@ -902,6 +916,10 @@ impl Learner {
                     } else {
                         s.adjusted.get_or_insert(seq);
                         // What the agent left, and what the human made of it.
+                        if recorded.contains(f) {
+                            continue;
+                        }
+                        recorded.push(f.clone());
                         if let (Some(key), Some(from), Some(to)) =
                             (adjust_key(v, f), value_of(v.before, f), now)
                         {
@@ -2474,5 +2492,49 @@ mod tests {
         );
         let e = crate::brief::explain(&p, &Default::default(), "adjust:param:fx.delay/mix");
         assert!(e.because[0].starts_with("3 agent values changed by the human, down"));
+    }
+
+    #[test]
+    fn a_reset_does_not_learn_the_open_project_back() {
+        let mut r = Rig::new();
+        r.human(Command::SetTempo { bpm: 130.0 });
+        let t = r.track();
+        r.human(add_fx(t, "fx.delay"));
+        let reset = r.clock.load(Ordering::Relaxed);
+        r.event("play", serde_json::json!({}));
+        let since = |entries: &[Entry]| {
+            let mut b = TasteBuilder::scoped(Scope {
+                since_ms: Some(reset),
+                ..Default::default()
+            });
+            b.catch_up(entries);
+            b.profile()
+        };
+        let p = since(&r.entries());
+        assert!(
+            p.tempo.is_none() && p.mix.track_effects.is_empty(),
+            "{:?}",
+            p.tempo
+        );
+        // Worked on again after the reset, the project counts.
+        r.human(Command::SetTempo { bpm: 100.0 });
+        assert_eq!(since(&r.entries()).tempo.unwrap().median, 100.0);
+    }
+
+    #[test]
+    fn one_human_edit_is_one_adjustment() {
+        let mut r = Rig::new();
+        let t = r.track();
+        let fx = r.agent(add_fx(t, "fx.delay"))[0];
+        r.agent(set_param(fx, "mix", 0.5));
+        r.clock.fetch_add(5, Ordering::Relaxed);
+        r.agent(set_param(fx, "mix", 0.6));
+        r.human(set_param(fx, "mix", 0.3));
+        let p = TasteProfile::build(&r.entries());
+        assert!(
+            p.adjustments.is_empty(),
+            "one edit is no habit: {:?}",
+            p.adjustments
+        );
     }
 }

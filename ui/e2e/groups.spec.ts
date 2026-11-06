@@ -14,12 +14,15 @@ test("groups a track with Ctrl+G, drags another in, folds and ungroups", async (
   await expect(page.locator(header(group.id))).toContainText("Group · 1 track");
 
   // Drag the second track's header up onto the first: it joins the group.
-  const from = (await page.locator(header(b.id)).boundingBox())!;
+  // Grab by the name (the header's buttons and knobs never start a drag; where they sit
+  // depends on the fonts).
+  const from = (await page.locator(`${header(b.id)} .pl-track-name`).boundingBox())!;
   const to = (await page.locator(header(a.id)).boundingBox())!;
-  await page.mouse.move(from.x + 120, from.y + from.height / 2);
+  const x = from.x + from.width / 2;
+  await page.mouse.move(x, from.y + from.height / 2);
   await page.mouse.down();
-  await page.mouse.move(from.x + 120, from.y + from.height / 2 - 10, { steps: 3 });
-  await page.mouse.move(to.x + 120, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.move(x, from.y + from.height / 2 - 10, { steps: 3 });
+  await page.mouse.move(x, to.y + to.height / 2, { steps: 8 });
   await page.mouse.up();
   p = await expectProject(request, (p) => p.tracks.find((t) => t.id === b.id)?.group === group.id, "dragged into the group");
 

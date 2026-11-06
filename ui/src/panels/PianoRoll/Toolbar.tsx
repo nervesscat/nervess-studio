@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Note } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
@@ -53,6 +54,8 @@ export interface ToolbarProps {
   setGhostSource?: (s: string) => void;
   chords?: boolean;
   setChords?: (on: boolean) => void;
+  /** The arpeggiator's button (see ArpButton). */
+  arp?: ReactNode;
   follow: boolean;
   setFollow: (on: boolean) => void;
   onFunction: (fn: NoteFunction) => void;
@@ -102,6 +105,7 @@ function SubBar(p: ToolbarProps) {
           </option>
         ))}
       </select>
+      {p.arp}
       <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show other clips' notes behind" />
       {p.ghostSources && p.setGhostSource && (
         <Select value={p.ghostSource ?? "track"} options={p.ghostSources} onChange={p.setGhostSource} title="Ghost notes from" />

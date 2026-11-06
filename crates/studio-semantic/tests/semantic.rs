@@ -544,7 +544,7 @@ fn more_space_moves_sends_to_reverb_returns_only() {
     use studio_core::{apply, Project, TrackKind};
     use studio_semantic::sends::send_moves;
     let mut p = Project::default();
-    let mut add = |p: &mut Project, name: &str, kind: TrackKind| {
+    let add = |p: &mut Project, name: &str, kind: TrackKind| {
         apply(
             p,
             &Command::AddTrack {

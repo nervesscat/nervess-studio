@@ -23,6 +23,7 @@ pub mod matrix;
 pub mod memorymoog;
 pub mod mono;
 pub mod monopoly;
+pub mod obx;
 pub mod organ;
 pub mod poly;
 pub mod prophet;
@@ -49,6 +50,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&cs80::INFO, |sr| Box::new(cs80::Cs80::new(sr))),
+    (&obx::INFO, |sr| Box::new(obx::Obx::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
     (&dx::INFO, |sr| Box::new(dx::Dx::new(sr))),
     (&matrix::INFO, |sr| Box::new(matrix::Matrix::new(sr))),

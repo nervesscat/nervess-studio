@@ -111,9 +111,9 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Arp Blips | arp, sequence, pluck, bright | arp Up, arp_range 3, arp_gate 40 %, saw 0 %, pulse 100 %, pw 40 %, cutoff 900 Hz, resonance 45 %, env_amt 50 %, decay 0.15 s, sustain 0 %, release 0.08 s |
 | PWM Lead | lead, pwm, vintage, solo | saw 0 %, pulse 100 %, pw 80 %, pwm_src LFO, lfo_rate 2 Hz, cutoff 2000 Hz, resonance 25 %, env_amt 20 %, sustain 90 %, portamento Auto, glide 0.08 s |
 | Env PWM Pluck | pluck, pwm, percussive, funky | saw 0 %, pulse 100 %, pw 90 %, pwm_src Env, cutoff 700 Hz, resonance 35 %, env_amt 55 %, decay 0.3 s, sustain 0 %, release 0.1 s |
-| Squelch Mono | acid, squelch, resonant, bass | range 16', saw 100 %, cutoff 250 Hz, resonance 80 %, env_amt 70 %, decay 0.2 s, sustain 0 %, release 0.05 s, portamento Auto, glide 0.05 s |
-| LFO Trigger Pulse | sequence, rhythmic, gated, trance | trigger LFO, lfo_rate 8 Hz, saw 80 %, sub 50 %, cutoff 600 Hz, resonance 40 %, env_amt 60 %, decay 0.08 s, sustain 0 %, release 0.1 s |
-| Noise Hat | drum, noise, hat, percussive | saw 0 %, noise 100 %, cutoff 9000 Hz, resonance 20 %, kbd 0 %, env_amt 10 %, attack 0.001 s, decay 0.06 s, sustain 0 %, release 0.05 s |
+| Squelch Mono | acid, squelch, resonant, bass | range 16', saw 100 %, cutoff 250 Hz, resonance 80 %, env_amt 70 %, decay 0.2 s, sustain 0 %, release 0.05 s, portamento Auto, glide 0.05 s, gain 4 dB |
+| LFO Trigger Pulse | sequence, rhythmic, gated, trance | trigger LFO, lfo_rate 8 Hz, saw 80 %, sub 50 %, cutoff 600 Hz, resonance 40 %, env_amt 60 %, decay 0.08 s, sustain 0 %, release 0.1 s, gain 4 dB |
+| Noise Hat | drum, noise, hat, percussive | saw 0 %, noise 100 %, cutoff 9000 Hz, resonance 20 %, kbd 0 %, env_amt 10 %, attack 0.001 s, decay 0.06 s, sustain 0 %, release 0.05 s, gain 8 dB |
 | Gated Organ | keys, organ, gated, square | vca Gate, saw 0 %, pulse 80 %, sub 60 %, cutoff 3000 Hz, env_amt 0 %, resonance 0 % |
 | Siren Sweep | fx, siren, lfo, sweep | lfo_pitch 100 %, lfo_rate 1 Hz, lfo_wave Triangle, range 4', cutoff 4000 Hz, env_amt 0 %, sustain 100 %, release 0.3 s |
 | Random Bleeps | fx, random, sample-hold, sci-fi | lfo_wave Random, lfo_rate 9 Hz, lfo_filter 60 %, trigger LFO, saw 0 %, pulse 100 %, cutoff 1200 Hz, resonance 60 %, decay 0.1 s, sustain 0 %, release 0.1 s |

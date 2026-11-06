@@ -7,6 +7,7 @@ pub mod audio_clips;
 pub mod automation;
 pub mod clips;
 pub mod comping;
+pub mod console;
 pub mod consolidate;
 pub mod controllers;
 pub mod describe;
@@ -102,6 +103,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(phase::tools());
     v.extend(placement::tools());
     v.extend(sidechain::tools());
+    v.extend(console::tools());
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(recovery::tools());

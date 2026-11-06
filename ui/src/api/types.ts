@@ -241,7 +241,31 @@ export type ClipContent =
       gain_db: number;
       fade_in_beats: number;
       fade_out_beats: number;
+      /** Left out when every property is at its default. */
+      props?: AudioClipProps;
     };
+
+/** Mirrors `studio_core::FadeCurve`. */
+export type FadeCurve = "linear" | "equal_power" | "exponential" | "logarithmic" | "s_curve";
+
+/** One point of a clip's gain envelope, in content seconds (offset_seconds + time into the clip). */
+export interface GainPoint {
+  seconds: number;
+  db: number;
+}
+
+/** Mirrors `studio_core::AudioClipProps`: non-destructive clip processing. */
+export interface AudioClipProps {
+  fade_in_curve: FadeCurve;
+  fade_out_curve: FadeCurve;
+  reversed: boolean;
+  /** A reversed clip plays file second `reverse_anchor - q` for content second `q`. */
+  reverse_anchor: number;
+  normalize: boolean;
+  normalize_peak_db: number;
+  remove_dc: boolean;
+  gain_envelope?: GainPoint[];
+}
 
 export interface Note {
   id: Id;

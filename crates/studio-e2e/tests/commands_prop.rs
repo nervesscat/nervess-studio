@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 74;
+const VARIANTS: usize = 76;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -101,6 +101,8 @@ fn variant_index(c: &Command) -> usize {
         SetAutomationEnabled { .. } => 71,
         LinkClips { .. } => 72,
         MakeClipUnique { .. } => 73,
+        SetAudioClipProps { .. } => 74,
+        SetClipGainEnvelope { .. } => 75,
     }
 }
 
@@ -744,7 +746,15 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             },
         },
         56 => RecordAudio {
-            track,
+            // An audio track most of the time (on another kind it only ever fails).
+            track: resolve(
+                &s.picks[0],
+                &p.tracks
+                    .iter()
+                    .filter(|t| t.kind == TrackKind::Audio)
+                    .map(|t| t.id)
+                    .collect::<Vec<_>>(),
+            ),
             start: b0,
             length: b1,
             source: s.text.clone(),
@@ -883,6 +893,49 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             },
         },
         73 => MakeClipUnique { clip },
+        74 | 75 => {
+            // An audio clip most of the time; on a MIDI clip it only ever fails.
+            let audio: Vec<_> = p
+                .clips
+                .iter()
+                .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+                .map(|c| c.id)
+                .collect();
+            let clip = resolve(&s.picks[0], &audio);
+            if s.variant == 74 {
+                let curves = studio_core::FadeCurve::ALL;
+                SetAudioClipProps {
+                    clip,
+                    change: studio_core::AudioClipPropsChange {
+                        fade_in_curve: s.some[0].then(|| curves[s.index % curves.len()]),
+                        fade_out_curve: s.some[1].then(|| curves[s.kind % curves.len()]),
+                        reversed: s.some[2].then_some(s.flag),
+                        reverse_anchor: None,
+                        normalize: s.some[3].then_some(!s.flag),
+                        normalize_peak_db: s.some[0].then_some(s.level),
+                        remove_dc: s.some[1].then_some(s.flag),
+                    },
+                }
+            } else {
+                SetClipGainEnvelope {
+                    clip,
+                    points: if s.flag {
+                        vec![
+                            studio_core::GainPoint {
+                                seconds: b0,
+                                db: s.level,
+                            },
+                            studio_core::GainPoint {
+                                seconds: b1,
+                                db: -6.0,
+                            },
+                        ]
+                    } else {
+                        Vec::new()
+                    },
+                }
+            }
+        }
         _ => unreachable!(),
     }
 }

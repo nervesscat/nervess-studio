@@ -342,6 +342,19 @@ pub enum Command {
         fade_in_beats: Option<Beats>,
         fade_out_beats: Option<Beats>,
     },
+    /// Fade curves, reverse, normalize and DC removal of an audio clip; fields left out stay.
+    /// Reversing keeps the same audio under the clip, played backwards.
+    SetAudioClipProps {
+        clip: Id,
+        #[serde(flatten)]
+        change: crate::audio_clip::AudioClipPropsChange,
+    },
+    /// Replaces an audio clip's gain envelope (empty clears it). Points are in content seconds:
+    /// the clip's `offset_seconds` plus the time into the clip.
+    SetClipGainEnvelope {
+        clip: Id,
+        points: Vec<crate::audio_clip::GainPoint>,
+    },
     // Live input and recording (see `live.rs`)
     /// A MIDI recording on `track`, as one undo step. It lands in the MIDI clip under `start`
     /// (extended to fit) or in a new clip spanning `start..start + length`. Notes start relative
@@ -1042,6 +1055,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     gain_db: 0.0,
                     fade_in_beats: 0.0,
                     fade_out_beats: 0.0,
+                    props: Default::default(),
                 },
                 takes: Vec::new(),
                 active_take: None,
@@ -1465,6 +1479,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 *fo = *v;
             }
         }
+        SetAudioClipProps { clip, change } => crate::audio_clip::set_props(p, *clip, change)?,
+        SetClipGainEnvelope { clip, points } => {
+            crate::audio_clip::set_gain_envelope(p, *clip, points)?
+        }
         RecordMidi {
             track,
             start,
@@ -1695,6 +1713,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
         offset_seconds,
         gain_db,
         fade_in_beats,
+        props,
         ..
     } = &parts[0].content
     else {
@@ -1706,6 +1725,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
             source: s,
             offset_seconds: o,
             gain_db: g,
+            props: pr,
             ..
         } = &c.content
         else {
@@ -1713,14 +1733,24 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
                 "MIDI and audio clips do not join".into(),
             ));
         };
+        let same_props = AudioClipProps {
+            fade_in_curve: props.fade_in_curve,
+            fade_out_curve: props.fade_out_curve,
+            ..pr.clone()
+        } == *props;
         let lined_up = (p.beats_to_seconds(c.start) - o - t0).abs() < 1e-6;
-        if s != source || g != gain_db || !lined_up {
+        if s != source || g != gain_db || !lined_up || !same_props {
             return Err(CommandError::Invalid(
                 "audio clips join only when they are pieces of one take".into(),
             ));
         }
     }
-    let ClipContent::Audio { fade_out_beats, .. } = &parts[parts.len() - 1].content else {
+    let ClipContent::Audio {
+        fade_out_beats,
+        props: last,
+        ..
+    } = &parts[parts.len() - 1].content
+    else {
         unreachable!()
     };
     Ok(ClipContent::Audio {
@@ -1729,6 +1759,10 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
         gain_db: *gain_db,
         fade_in_beats: *fade_in_beats,
         fade_out_beats: *fade_out_beats,
+        props: AudioClipProps {
+            fade_out_curve: last.fade_out_curve,
+            ..props.clone()
+        },
     })
 }
 
@@ -1896,7 +1930,9 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
             gain_db,
             fade_in_beats,
             fade_out_beats,
+            props,
         } => ClipContent::Audio {
+            props: props.clone(),
             source: source.clone(),
             offset_seconds: offset_seconds + p.beats_to_seconds(from) - p.beats_to_seconds(c.start),
             gain_db: *gain_db,

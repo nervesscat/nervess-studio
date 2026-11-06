@@ -12,6 +12,7 @@ pub mod ensemble;
 pub mod eq;
 pub mod flanger;
 pub mod gate;
+pub mod lofi;
 pub mod phaser;
 pub mod vintage_eq;
 
@@ -32,6 +33,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&vintage_eq::INFO, |sr| {
         Box::new(vintage_eq::VintageEq::new(sr))
     }),
+    (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

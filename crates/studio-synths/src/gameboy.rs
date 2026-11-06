@@ -694,6 +694,28 @@ static PRESETS: &[Preset] = &[
             ("release", 0.08),
         ],
     },
+    Preset {
+        name: "Wave Bell",
+        tags: &["bell", "keys", "chiptune"],
+        params: &[
+            ("mode", 1.0),
+            ("wave", 8.0),
+            ("vib_depth", 0.05),
+            ("release", 0.4),
+            ("gain", -6.0),
+        ],
+    },
+    Preset {
+        name: "Growl Bass",
+        tags: &["bass", "mono", "aggressive", "chiptune"],
+        params: &[
+            ("mode", 1.0),
+            ("wave", 9.0),
+            ("voices", 1.0),
+            ("release", 0.03),
+            ("gain", -1.5),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -870,6 +892,6 @@ mod tests {
                 assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
             }
         }
-        assert!((8..=16).contains(&PRESETS.len()));
+        assert!((8..=32).contains(&PRESETS.len()));
     }
 }

@@ -143,15 +143,6 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),
     ("synth.taurus", "attack time"),
-    // Dynamics: output, makeup and threshold gains step per block.
-    ("fx.compressor", "zipper"),
-    ("fx.opto", "zipper"),
-    ("fx.expander", "zipper"),
-    ("fx.limiter", "zipper"),
-    ("fx.master_limiter", "zipper"),
-    ("fx.transient", "zipper"),
-    ("fx.channel_strip", "zipper"),
-    ("fx.glue", "zipper"),
     // EQ: band and output gains step per block.
     ("fx.eq", "zipper"),
     ("fx.dynamic_eq", "zipper"),

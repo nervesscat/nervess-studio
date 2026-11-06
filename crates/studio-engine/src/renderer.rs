@@ -63,6 +63,10 @@ struct TrackState {
     id: Id,
     /// Notes sounding: (pitch, end in beats).
     sounding: Vec<(u8, f64)>,
+    /// The next block played starts the notes already under way at its start (note chasing):
+    /// set when the track appears and whenever notes are released (stop, seek, loop wrap), so
+    /// playing from the middle of a held chord sounds the chord.
+    chase: bool,
     /// Level of the last block, after fader and pan.
     level: Level,
     /// The track's audio clips with their samples.
@@ -133,6 +137,7 @@ impl TrackState {
         Self {
             id,
             sounding: Vec::with_capacity(MAX_SOUNDING),
+            chase: true,
             level: Level::default(),
             clips: Vec::new(),
             max_clip_len: 0.0,
@@ -613,6 +618,7 @@ impl Renderer {
         for new in &mut p.tracks {
             if let Some(old) = self.tracks.iter_mut().find(|o| o.id == new.id) {
                 std::mem::swap(&mut new.sounding, &mut old.sounding);
+                new.chase = old.chase;
                 if new.compensation.is_unallocated() {
                     std::mem::swap(&mut new.compensation, &mut old.compensation);
                 }
@@ -642,6 +648,7 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.chase = true;
             t.compensation.clear();
         }
     }
@@ -653,6 +660,7 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.chase = true;
         }
     }
 
@@ -706,9 +714,13 @@ impl Renderer {
         let project = Arc::clone(&self.project);
         let tempo = start.map_or(project.tempo_bpm, |b| project.tempo_at(b));
         if tempo != self.effect_tempo {
-            // Tempo-synced effects (delays, LFOs) follow tempo changes as they play.
+            // Tempo-synced effects (delays, LFOs) and instruments (arpeggiators) follow tempo
+            // changes as they play.
             for e in self.effects.values_mut() {
                 e.set_tempo(tempo as f32);
+            }
+            for i in self.instruments.values_mut() {
+                i.set_tempo(tempo as f32);
             }
             self.effect_tempo = tempo;
         }
@@ -940,6 +952,39 @@ fn schedule_notes(
     // Clips are by start: skip the ones that ended for sure, stop at the first one after the block.
     let max_len = state.max_clip_len;
     let first = state.clips.partition_point(|c| c.start + max_len < start);
+    if std::mem::take(&mut state.chase) {
+        // Notes that began before the block and still have at least a frame to go start on its
+        // first frame. Their offs are scheduled below like any sounding note's.
+        for index in &state.clips[first..] {
+            if index.start >= start {
+                break;
+            }
+            let clip = &project.clips[index.clip];
+            let ClipContent::Midi { notes } = &clip.content else {
+                continue;
+            };
+            for &i in &index.notes {
+                let n = &notes[i as usize];
+                if clip.start + n.start >= start {
+                    break;
+                }
+                let off = clip.start + (n.start + n.length).min(clip.length);
+                if n.start >= clip.length || off <= start + 2.0 * half {
+                    continue;
+                }
+                if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
+                    break;
+                }
+                events.push(Event {
+                    at: 0,
+                    on: true,
+                    pitch: n.pitch,
+                    velocity: n.velocity,
+                });
+                sounding.push((n.pitch, off));
+            }
+        }
+    }
     for index in &state.clips[first..] {
         if index.start >= end {
             break;
@@ -1171,6 +1216,40 @@ mod tests {
             total += got.len();
         }
         assert!(total > 100, "{total} events");
+    }
+
+    #[test]
+    fn playing_from_inside_a_note_starts_it() {
+        let (mut s, _, d) = held_note();
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        // From beat 4 of a note held over beats 0..16: it sounds at once.
+        let peak = (0..8)
+            .map(|i| block(&mut r, 4.0 + (i * BLOCK) as f64 * bpf))
+            .fold(0f32, f32::max);
+        assert!(peak > 0.01, "{peak}");
+        assert_eq!(r.tracks[0].sounding.len(), 1);
+        // An edit while it plays does not start it a second time.
+        run(
+            &mut s,
+            Command::SetParam {
+                device: d,
+                param: "gain".into(),
+                value: -6.0,
+            },
+        );
+        drop(r.apply(sy.prepare(s.project())));
+        block(&mut r, 4.0 + (8 * BLOCK) as f64 * bpf);
+        assert_eq!(r.tracks[0].sounding.len(), 1);
+        // A seek after the note's end chases nothing; one onto its last beat does.
+        r.release_notes();
+        block(&mut r, 16.0);
+        assert!(r.tracks[0].sounding.is_empty());
+        r.release_notes();
+        block(&mut r, 15.0);
+        assert_eq!(r.tracks[0].sounding.len(), 1);
     }
 
     #[test]

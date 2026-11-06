@@ -524,6 +524,11 @@ impl Instrument for ClapInstrument {
     fn set_data(&mut self, key: &str, value: &str) {
         self.0.set_data(key, value);
     }
+    fn set_tempo(&mut self, bpm: f32) {
+        if bpm > 0.0 {
+            self.0.transport.tempo = bpm as f64;
+        }
+    }
     fn take_data(&mut self) -> Vec<(String, String)> {
         self.0.take_data()
     }

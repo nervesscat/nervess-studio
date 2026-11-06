@@ -444,6 +444,26 @@ fn describe_sound(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     Ok(json!({ "devices": list }))
 }
 
+/// The sound words of a track's enabled devices ("bright", "dry"...), each once, in chain
+/// order, for describe_project.
+pub(crate) fn track_words(t: &studio_core::Track) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for d in t.instrument.iter().chain(t.bus.effects.iter()) {
+        if d.bypass {
+            continue;
+        }
+        let Some(info) = catalog::info(&d.kind) else {
+            continue;
+        };
+        for (w, _) in studio_semantic::describe(info, &d.params) {
+            if !out.contains(&w) {
+                out.push(w);
+            }
+        }
+    }
+    out
+}
+
 #[derive(Default)]
 struct MacroUse {
     applied: u32,
@@ -819,6 +839,29 @@ mod tests {
             .map(|c| c["kind"].as_str().unwrap().to_string())
             .collect();
         assert!(kinds.contains(&"synth.drums".to_string()), "{all}");
+    }
+
+    #[test]
+    fn describe_project_says_how_a_track_sounds() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Pad", "instrument": "synth.poly" }),
+        );
+        s.ok(
+            "add_effect",
+            json!({ "track": "Pad", "effect": "fx.plate" }),
+        );
+        s.ok(
+            "apply_adjective",
+            json!({ "track": "Pad", "adjective": "more space", "to": 1.0 }),
+        );
+        let v = s.ok("describe_project", json!({}));
+        let text = v.to_string();
+        assert!(
+            text.contains("sound: ") && text.contains("spacious"),
+            "{text}"
+        );
     }
 
     #[test]

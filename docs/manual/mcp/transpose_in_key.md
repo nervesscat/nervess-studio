@@ -10,6 +10,7 @@ Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `all_named` | boolean |  | Every clip with this name (copies share it) |
 | `clip` | integer or string | yes |  |
 | `key` | string | yes |  |
 | `steps` | integer | yes |  |
@@ -19,6 +20,10 @@ Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a
 ```json
 {
   "properties": {
+    "all_named": {
+      "description": "Every clip with this name (copies share it)",
+      "type": "boolean"
+    },
     "clip": {
       "type": [
         "integer",

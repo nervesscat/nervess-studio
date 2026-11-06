@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (39)
+## Parameters (40)
 
 ### DCO
 
@@ -56,6 +56,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `env_pol` | Env Polarity | 0 + · 1 - | + | choice |
 | `vcf_lfo` | LFO | 0–100 % | 0 % | % (0..1) |
 | `key_follow` | Kybd | 0–100 % | 50 % | % (0..1) |
+| `vel_filter` | Velocity > Filter | 0–100 % | 0 % | % (0..1) |
 
 ### VCA
 

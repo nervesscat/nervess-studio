@@ -56,3 +56,6 @@
 .dv-gr-live .dv-gr-in { color: var(--text); }
 .dv-gr-live .dv-gr-bar > span { background: var(--danger); }
 .dv-gr-solo { min-width: 150px; justify-content: flex-start; }
+
+/* The hovered or focused handle's values, in the graph's top-right corner. */
+.dv-readout { fill: var(--text-bright, var(--text)); font: 600 9px var(--mono); text-anchor: end; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }

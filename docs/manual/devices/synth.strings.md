@@ -62,7 +62,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
 
-## Presets (16)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -84,3 +84,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Velvet Ballad | strings, soft, ballad, warm, expressive | violin 60 %, viola 80 %, bass 15 %, brightness 45 %, formant 45 %, attack 0.25 s, release 1.5 s, vel_sens 70 % |
 | Strings and Horns | strings, brass, 70s, disco, classic | violin 70 %, viola 40 %, brass 60 %, brass_tone 60 %, brass_swell 0.2 s, brightness 65 %, attack 0.08 s, release 0.5 s |
 | Solina Brass | brass, 70s, lead, warm, swell | violin 0 %, viola 0 %, brass 100 %, brass_tone 45 %, brass_swell 0.45 s, brightness 80 %, formant 45 %, attack 0.05 s, release 0.35 s, ens_depth 40 % |
+| Tape Warble Strings | strings, lofi, vintage, warm | violin 70 %, viola 50 %, brightness 25 %, formant 50 %, attack 0.2 s, release 1 s, ens_mode Solina, ens_depth 100 %, ens_speed 85 %, gain 1.5 dB |
+| Chamber Section | strings, clean, subtle | violin 80 %, viola 80 %, brightness 55 %, formant 70 %, attack 0.1 s, release 0.6 s, vel_sens 50 %, ens_mode Off, width 20 %, gain -6 dB |

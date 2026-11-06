@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (100)
+## Tools (103)
 
 ### Project, commands, undo
 
@@ -105,6 +105,13 @@ Sent with `initialize`; what an agent reads first:
 | [`analyze_mix`](analyze_mix.md) | Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. |
 | [`spectrum`](spectrum.md) | Energy in six frequency bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k) of the master, or of one `track` (id or name) rendered alone, before the master effects. |
 
+### Reference tracks
+
+| Tool | What it does |
+| --- | --- |
+| [`compare_to_reference`](compare_to_reference.md) | Mix against a reference: import a reference WAV (`path`, absolute or under the data directory; it is copied to <data>/references, so later calls can give just its file name), measure it and the current mix (rendered offline, or a range of it) the same way, and compare: integrated loudness (LUFS) and peak, tonal balance per band (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; each band relative to the whole, so loudness does not skew it), stereo width (correlation and side-vs-mid in dB, overall and for low/mid/high) and dynamics (crest factor and the spread between quiet and loud seconds). |
+| [`list_references`](list_references.md) | The reference WAVs imported so far (in <data>/references), with their length and sample rate: pass a `name` to compare_to_reference as its `path`. |
+
 ### Action log
 
 | Tool | What it does |
@@ -149,6 +156,7 @@ Sent with `initialize`; what an agent reads first:
 | [`set_tempo_map`](set_tempo_map.md) | Lay out the tempo map in one undoable step. |
 | [`apply_adjective`](apply_adjective.md) | Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). |
 | [`list_adjectives`](list_adjectives.md) | The words apply_adjective understands, each with what it does. |
+| [`macro_taste`](macro_taste.md) | How the human uses the sound macros, from the action log: per adjective, how often they applied it, how often they kept it (did not undo it next), their usual amount, and the device kinds they used it on. |
 | [`load_dx_sysex`](load_dx_sysex.md) | Read a Yamaha DX7 SysEx file (.syx: a 32-voice cartridge bank or a single voice). |
 | [`list_plugins`](list_plugins.md) | Installed CLAP and VST3 plugins: kind (for create_track / add_effect), name, vendor, version, format, role, category, file and parameter count. |
 | [`rescan_plugins`](rescan_plugins.md) | Scan the plugin folders again (after installing or removing a plugin). |
@@ -187,6 +195,7 @@ Read with `resources/read`.
 | `studio://devices` | application/json | Every instrument and effect with its parameters, as JSON (same as list_devices). |
 | `studio://project/summary` | text/markdown | The project as readable markdown: tracks, sounds, mix, which bars play, chords per bar (same as describe_project). |
 | `studio://taste` | text/markdown | What the human's action log says they like, as markdown: tempos, keys, devices, presets, parameter ranges, what they keep and undo (same as taste_profile). |
+| `studio://taste/profile` | application/json | The taste profile as JSON (same as taste_profile with format json): devices, settled parameters, presets, tempos, keys, note ranges, mix habits, agent edit acceptance. |
 | `studio://actions/recent` | application/json | The human's last 50 actions from the action log, oldest first, as JSON (same as read_actions with actor "human"): what they just did, so you can follow on from it. |
 | `studio://inbox` | application/json | The requests the human posted to agents that are still open, oldest first, as JSON (same as the inbox tool): do them, then mark each with inbox_done. |
 | `studio://guide/notation` | text/markdown | The compact note text ("C4:1/8 E4 G4 \| [C4 E4 G4]:2") and step grid ("x...x...") syntax that add_notes, set_notes and the writers accept. |

@@ -108,6 +108,17 @@ pub fn tools() -> Vec<Tool> {
 }
 
 /// The data directory, absolute.
+/// Where audio clips' relative sample paths resolve: next to the open project's file, else in
+/// `<data>/projects`, as the studio's engine resolves them.
+fn sample_dir(ctx: &Ctx) -> PathBuf {
+    ctx.host
+        .as_ref()
+        .and_then(|h| h.project_file())
+        .and_then(|f| f.parent().map(Path::to_path_buf))
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| data_dir(ctx).join("projects"))
+}
+
 fn data_dir(ctx: &Ctx) -> PathBuf {
     std::path::absolute(&ctx.data_dir).unwrap_or_else(|_| ctx.data_dir.clone())
 }
@@ -454,6 +465,7 @@ fn bounce(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         tracks: tracks_arg(p, args, "tracks")?,
         master_fx: args::bool_or(args, "master_fx", true)?,
         normalize_db: args::opt_f64(args, "normalize_db")?.map(|x| x as f32),
+        sample_dir: Some(sample_dir(ctx)),
     };
     if !opts.mix && !opts.stems {
         return Err("nothing to write: `mix` and `stems` are both false".into());

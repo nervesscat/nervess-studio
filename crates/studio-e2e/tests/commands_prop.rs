@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 63;
+const VARIANTS: usize = 66;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -89,7 +89,10 @@ fn variant_index(c: &Command) -> usize {
         AddMidiMapping { .. } => 59,
         RemoveMidiMapping { .. } => 60,
         SetMetronome { .. } => 61,
-        TrimClipStart { .. } => 62,
+        MoveEffectToTrack { .. } => 62,
+        TransformNotes { .. } => 63,
+        MoveTime { .. } => 64,
+        TrimClipStart { .. } => 65,
     }
 }
 
@@ -756,7 +759,38 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 ..Metronome::default()
             },
         },
-        62 => TrimClipStart {
+        62 => MoveEffectToTrack {
+            device: if s.flag { effect } else { device },
+            track: opt(s.some[1], track),
+            index: s.index,
+        },
+        63 => TransformNotes {
+            clip: note_clip,
+            notes: if s.flag { vec![note] } else { vec![] },
+            transform: match s.kind % 6 {
+                0 => NoteTransform::Transpose {
+                    semitones: s.u8s[0] as i32 - 128,
+                },
+                1 => NoteTransform::Quantize {
+                    grid: b0,
+                    strength: b1 / 64.0,
+                    ends: s.some[0],
+                },
+                2 => NoteTransform::Legato,
+                3 => NoteTransform::ScaleVelocity {
+                    factor: s.level,
+                    offset: s.level / 10.0,
+                },
+                4 => NoteTransform::Reverse,
+                _ => NoteTransform::Stretch { factor: b0 / 8.0 },
+            },
+        },
+        64 => MoveTime {
+            start: b0,
+            end: b1,
+            to: if s.flag { 0.0 } else { b1 + b0 },
+        },
+        65 => TrimClipStart {
             clip,
             // Inside the clip most of the time (else past its end or hostile, which must fail).
             start: match p.clip(clip) {

@@ -35,7 +35,9 @@ Every macro is **one undoable step** and is logged in the action log like any ot
 Join several with *and* or commas. Synonyms work too: *airy* / *crisp* (brighter),
 *dull* / *muffled* (darker), *fatter* / *fuller* (warmer), *snappy* / *tight* (punchier),
 *roomier* / *wetter* (more space), *gritty* / *crunchy* (dirtier),
-*gentle* / *smooth* / *mellow* (softer).
+*gentle* / *smooth* / *mellow* (softer). Some words go the other way of one that has no
+opposite of its own: *drier* / *closer* (less space), *narrower* / *mono* (less wide),
+*cleaner* (less dirty), *thinner* / *leaner* (less warm).
 
 ## Limits
 

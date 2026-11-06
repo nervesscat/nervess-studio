@@ -55,6 +55,8 @@ const PAN: [f32; 11] = [0.0, 0.0, 0.05, -0.2, 0.3, 0.3, -0.35, 0.0, 0.35, -0.2, 
 const CHOKES: &[&str] = &["Off", "1", "2", "3", "4"];
 /// Default choke groups: the closed and open hats share one, as on the machines.
 const CHOKE: [u8; 11] = [0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0];
+/// Hits at or above this velocity (MIDI 100) take the accent.
+const ACCENT_VELOCITY: f32 = 100.0 / 127.0;
 /// How fast a choked pad dies away (s): quick, but long enough not to click.
 const CHOKE_FADE: f32 = 0.008;
 /// The 808's six hi-hat/cymbal square oscillators (Hz).
@@ -86,7 +88,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     category: "Drums",
     description: "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, \
                   snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. \
-                  Per-sound tune, decay, level, pan and choke group (a pad cuts the others \
+                  With Accent up, notes at velocity 100 and over are louder and punchier, \
+                  like the machines' accent step. Per-sound tune, decay, level, pan and choke group (a pad cuts the others \
                   sounding in its group; the hats share group 1).",
     params: kit_params!(
         "kick" "Kick" 0.0 0, "snare" "Snare" 0.0 0, "clap" "Clap" 0.05 0, "rim" "Rim" -0.2 0,
@@ -97,6 +100,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("kick_attack", "Kick Click", 0.0, 1.0, 0.5, Unit::Normal).group("Kick"),
         ParamInfo::new("snare_snappy", "Snappy", 0.0, 1.0, 0.6, Unit::Normal).group("Snare"),
         ParamInfo::new("velocity", "Velocity", 0.0, 1.0, 0.8, Unit::Normal).group("Kit"),
+        ParamInfo::new("accent", "Accent", 0.0, 1.0, 0.0, Unit::Normal).group("Kit"),
         ParamInfo::new("drive", "Drive", 0.0, 1.0, 0.0, Unit::Normal).group("Kit"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
     ),
@@ -191,6 +195,7 @@ pub struct Drums {
     click: f32,
     snappy: f32,
     vel_sens: f32,
+    accent: f32,
     drive: f32,
     gain: f32,
     rng: u32,
@@ -210,6 +215,7 @@ impl Drums {
             click: 0.5,
             snappy: 0.6,
             vel_sens: 0.8,
+            accent: 0.0,
             drive: 0.0,
             gain: studio_device::db_to_gain(-6.0),
             rng: 0x2468_ace1,
@@ -231,14 +237,20 @@ impl Drums {
         let ratio = 2f32.powf((self.tune[d] + offset) / 12.0);
         let dec = self.decay[d];
         let is_909 = self.is_909;
+        // The accent: louder, and a deeper pitch envelope on the kick, snare and toms.
+        let accent = if velocity >= ACCENT_VELOCITY {
+            self.accent
+        } else {
+            0.0
+        };
         let h = &mut self.hits[d];
         h.active = true;
         h.t = 0;
-        h.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
+        h.vel = ((1.0 - self.vel_sens) + self.vel_sens * velocity) * (1.0 + 0.6 * accent);
         h.ratio = ratio;
         h.amp = 1.0;
         h.amp2 = 1.0;
-        h.pitch = 1.0;
+        h.pitch = 1.0 + 0.6 * accent;
         h.phase = [0.0; 2];
         // (main decay s, secondary decay s, pitch decay s)
         let (a, b, p): (f32, f32, f32) = match (DRUMS[d], is_909) {
@@ -413,6 +425,7 @@ impl Instrument for Drums {
             "kick_attack" => self.click = value,
             "snare_snappy" => self.snappy = value,
             "velocity" => self.vel_sens = value.clamp(0.0, 1.0),
+            "accent" => self.accent = value.clamp(0.0, 1.0),
             "drive" => self.drive = value.clamp(0.0, 1.0),
             "gain" => self.gain = studio_device::db_to_gain(value),
             _ => {
@@ -536,7 +549,12 @@ static PRESETS: &[Preset] = &[
     Preset {
         name: "909 House",
         tags: &["909", "kit", "house", "dance", "classic"],
-        params: &[("model", 1.0), ("clap_level", 1.0), ("open_hat_decay", 0.8)],
+        params: &[
+            ("model", 1.0),
+            ("clap_level", 1.0),
+            ("open_hat_decay", 0.8),
+            ("accent", 0.5),
+        ],
     },
     Preset {
         name: "909 Techno",
@@ -549,6 +567,7 @@ static PRESETS: &[Preset] = &[
             ("closed_hat_decay", 0.6),
             ("open_hat_decay", 0.5),
             ("drive", 0.45),
+            ("accent", 0.6),
         ],
     },
     Preset {
@@ -805,5 +824,24 @@ mod tests {
         let energy = |b: &[f32]| b.iter().map(|x| x * x).sum::<f32>();
         assert!(energy(&l) > 0.01);
         assert!(energy(&r) < 1e-9, "hard left leaks right: {}", energy(&r));
+    }
+
+    #[test]
+    fn accented_hits_are_louder_than_unaccented_ones() {
+        let peak_at = |velocity: f32, accent: f32| {
+            let mut s = Drums::new(48_000.0);
+            s.set_param("velocity", 0.0); // no velocity scaling: only the accent differs
+            s.set_param("accent", accent);
+            // Quiet enough that the output stage's soft clip stays out of the way.
+            s.set_param("snare_level", -18.0);
+            s.note_on(38, velocity);
+            render_peak(&mut s, 1)
+        };
+        let plain = peak_at(99.0 / 127.0, 1.0);
+        let accented = peak_at(1.0, 1.0);
+        assert!(accented > 1.3 * plain, "accent {accented} vs plain {plain}");
+        assert!(accented < 1.0);
+        // Accent at zero: velocity 127 is no louder than 99.
+        assert!((peak_at(1.0, 0.0) - plain).abs() < 0.05 * plain);
     }
 }

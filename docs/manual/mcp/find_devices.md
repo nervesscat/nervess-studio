@@ -94,27 +94,27 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "matching_presets": [
         "String Section",
         "Choir Pad",
-        "Glass Bell Pad"
+        "Glass Bell Pad",
+        "Space Pad"
       ],
       "name": "DX",
-      "presets": 13,
+      "presets": 17,
       "role": "instrument",
       "score": 8
     },
     {
-      "category": "Analog",
-      "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
-      "kind": "synth.poly",
+      "category": "FM",
+      "description": "4-operator FM in the DX100/TX81Z/Mega Drive mould: 8 algorithms, feedback, per-op ratio/level/ADSR. E-pianos, slap basses, bells, brass, 80s leads.",
+      "kind": "synth.fm4",
       "matching_presets": [
-        "Lush Strings",
-        "Juno Bass",
-        "Warm Keys",
-        "Sweep Pad",
-        "Choir Pad",
-        "Fat Unison Pad",
-        "Huge Unison Brass"
+        "Glass Pad",
+        "Super FM Pad",
+        "Dark Pad"
       ],
-      "name": "Poly",
-… (122 more lines)
+      "name": "FM4",
+      "presets": 17,
+      "role": "instrument",
+      "score": 8
+… (130 more lines)
 ```
 

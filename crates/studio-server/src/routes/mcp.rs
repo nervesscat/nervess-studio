@@ -36,13 +36,22 @@ async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
         .get("mcp-session-id")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
+    let initialize = msg.get("method").and_then(Value::as_str) == Some("initialize");
     let (reply, new_sid, edited) = {
         let mut s = st.studio.lock().unwrap();
-        let name = sid
-            .as_ref()
-            .and_then(|id| s.mcp_clients.get(id))
-            .cloned()
-            .unwrap_or_else(|| "mcp".into());
+        let known = sid.as_ref().map(|id| s.mcp_clients.get(id).cloned());
+        // A session this studio never gave (an id kept from before a restart): 404, so the
+        // client initializes again, rather than its edits logged under no name, or another's.
+        if let (Some(None), false) = (&known, initialize) {
+            drop(s);
+            let err = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": msg.get("id").cloned().unwrap_or(Value::Null),
+                "error": { "code": -32001, "message": "unknown MCP session: initialize again" },
+            });
+            return (StatusCode::NOT_FOUND, Json(err)).into_response();
+        }
+        let name = known.flatten().unwrap_or_else(|| "mcp".into());
         let rev = s.session.revision();
         let data_dir = s.data_dir.clone();
         let studio = &mut *s;
@@ -56,8 +65,8 @@ async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
         let reply = studio_mcp::handle(&mut ctx, &msg);
         let actor_name = ctx.actor.name.clone();
         let mut new_sid = None;
-        if msg.get("method").and_then(Value::as_str) == Some("initialize") {
-            let id = format!("s{}", s.next_mcp);
+        if initialize {
+            let id = format!("s{}-{}", boot_id(), s.next_mcp);
             s.next_mcp += 1;
             s.mcp_clients.insert(id.clone(), actor_name);
             new_sid = Some(id);
@@ -75,6 +84,18 @@ async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
         resp.headers_mut().insert("mcp-session-id", id);
     }
     resp
+}
+
+/// Differs from one studio process to the next, so a session id from before a restart is never
+/// given again.
+fn boot_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        format!("{:x}{:x}", t.as_nanos() as u64, std::process::id())
+    })
 }
 
 /// The studio as the MCP tools see it: the shared transport (moves are broadcast to every socket
@@ -190,6 +211,55 @@ mod tests {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    #[tokio::test]
+    async fn an_unknown_session_gets_404_and_a_known_one_its_name() {
+        let dir = std::env::temp_dir().join(format!("studio-mcp-sid-{}", std::process::id()));
+        let app = routes::app(AppState::new(
+            Studio::new(Session::new(Project::default()), dir),
+            Transport::new(),
+            None,
+        ));
+        let send = |sid: Option<String>, body: Value| {
+            let mut req = Request::builder()
+                .method("POST")
+                .uri("/mcp")
+                .header("content-type", "application/json");
+            if let Some(sid) = sid {
+                req = req.header("mcp-session-id", sid);
+            }
+            app.clone()
+                .oneshot(req.body(Body::from(body.to_string())).unwrap())
+        };
+        let init = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": { "name": "alice", "version": "1" } } });
+        let resp = send(None, init.clone()).await.unwrap();
+        let sid = resp.headers()["mcp-session-id"]
+            .to_str()
+            .unwrap()
+            .to_string();
+        // Not the plain counter a restarted studio would give out again.
+        assert_ne!(sid, "s1");
+
+        let ping = serde_json::json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
+        let resp = send(Some("s1".into()), ping.clone()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let reply: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(reply["id"], 2);
+        assert!(reply["error"]["code"].is_number());
+
+        assert_eq!(
+            send(Some(sid), ping.clone()).await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(send(None, ping).await.unwrap().status(), StatusCode::OK);
+        // An initialize that still carries a stale id starts a new session.
+        let resp = send(Some("s1".into()), init).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(resp.headers().contains_key("mcp-session-id"));
     }
 
     #[tokio::test]

@@ -222,6 +222,16 @@ pub trait LiveHook: Send {
     }
 }
 
+/// A transport position or count-in that cannot wedge the clock: below 0, NaN or infinite is 0,
+/// and nothing goes past a day of beats at 999 bpm.
+fn finite_beats(beats: Beats) -> Beats {
+    if beats.is_finite() {
+        beats.clamp(0.0, 999.0 * 60.0 * 24.0)
+    } else {
+        0.0
+    }
+}
+
 /// Creates a connected controller and processor for a stream at `sample_rate`.
 pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     let (tx, rx) = rtrb::RingBuffer::new(RING);
@@ -324,7 +334,7 @@ impl Controller {
     /// Starts playback after `beats` of count-in: the transport runs (a hook's metronome
     /// clicks) from `beats` before the current position, and the project plays from it.
     pub fn play_after(&mut self, beats: Beats) {
-        self.send(Msg::PlayAfter(beats.max(0.0)));
+        self.send(Msg::PlayAfter(finite_beats(beats)));
     }
 
     /// Installs (or with `None` removes) the live hook; the one it replaces is dropped here.
@@ -648,7 +658,7 @@ impl Processor {
                     self.position = self.play_start;
                 }
                 Msg::Seek(beats) => {
-                    self.position = beats.max(0.0);
+                    self.position = finite_beats(beats);
                     self.play_start = self.position;
                     self.pre_roll = 0.0;
                     if self.playing {
@@ -927,6 +937,26 @@ mod tests {
         assert!(m.dsp_peak_load() > 2.0, "{}", m.dsp_peak_load());
         m.reset_dsp_peak();
         assert_eq!((m.dsp_overloads(), m.dsp_peak_load()), (0, 0.0));
+    }
+
+    #[test]
+    fn a_seek_or_count_in_that_is_not_finite_does_not_wedge_the_transport() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.seek(f64::INFINITY);
+        pump(&mut p, 0.05);
+        assert_eq!(c.transport().position_beats, 0.0);
+        c.play_after(f64::INFINITY);
+        pump(&mut p, 0.5);
+        let t = c.transport();
+        assert!(
+            t.playing && !t.counting_in && t.position_beats > 0.9,
+            "{t:?}"
+        );
+        c.seek(1e300);
+        pump(&mut p, 0.05);
+        assert!(c.transport().position_beats.is_finite());
     }
 
     #[test]

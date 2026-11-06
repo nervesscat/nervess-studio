@@ -13,7 +13,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "create_track",
-            description: "Create a track in one undoable step: its instrument (a kind like \"synth.fm4\", a short name like \"fm4\", or search words like \"drums\"), a preset, volume/pan, and optionally a first clip from `notes` (text like \"C4:1 E4:0.5 G4:0.5\") or `grid` (step rows like {\"kick\": \"x...x...x...x...\"}). Returns the track id and the ids of what it made. Names are made unique (\"Bass 2\").",
+            description: concat!("Create a track in one undoable step: its instrument (a kind like \"synth.fm4\", a short name like \"fm4\", or search words like \"drums\"), a preset, volume/pan, and optionally a first clip from `notes` (text like \"C4:1 E4:0.5 G4:0.5\", pitch:length as in add_clip; ", crate::notation::lengths_doc!(), ") or `grid` (step rows like {\"kick\": \"x...x...x...x...\"}). Returns the track id and the ids of what it made. Names are made unique (\"Bass 2\")."),
             input_schema: || {
                 let mut s = clips::clip_schema();
                 let p = s["properties"].as_object_mut().unwrap();

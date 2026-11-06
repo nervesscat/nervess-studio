@@ -143,6 +143,17 @@ export interface ProjectVersion {
   summary: ProjectSummary | null;
 }
 
+/** `GET /api/files/browse`: a folder for the Open and Save dialogs. */
+export interface FolderListing {
+  dir: string;
+  /** Null at a root. */
+  parent: string | null;
+  /** Folders first, then `.nervess` projects. */
+  entries: { name: string; path: string; kind: "folder" | "project"; bytes: number | null; modified: number | null }[];
+  /** Starting points: projects folder, home, music, recent projects' folders. */
+  places: { name: string; path: string }[];
+}
+
 /** From `beat` on, the tempo is `bpm` (until the next change). */
 export interface TempoChange {
   beat: Beats;

@@ -170,6 +170,41 @@ fn a_controller_plays_the_armed_track_and_the_note_off_follows_the_note() {
 }
 
 #[test]
+fn an_unplugged_controller_releases_its_notes_and_reconnects_when_it_comes_back() {
+    let mut r = rig();
+    r.live.connect_midi("Keystation").unwrap();
+    r.arm(r.keys, true);
+    let k = r.keys;
+    r.midi.send("Keystation", &[0x90, 60, 100]);
+    r.midi.unplug("Keystation");
+    r.live.rescan_midi().unwrap();
+    // The note it was holding does not hang.
+    assert_eq!(
+        *r.played.lock().unwrap(),
+        vec![(k, 60, true), (k, 60, false)]
+    );
+    let st = r.live.status();
+    assert!(st.midi_inputs.iter().all(|p| p.id != "Keystation"));
+    assert_eq!(r.midi.open_count(), 0);
+    // Plugged back in: connected again without asking.
+    r.midi.plug("Keystation");
+    r.live.rescan_midi().unwrap();
+    let st = r.live.status();
+    assert!(st
+        .midi_inputs
+        .iter()
+        .any(|p| p.id == "Keystation" && p.connected));
+    assert!(r.midi.send("Keystation", &[0x90, 62, 100]));
+    // Disconnected by hand, it stays disconnected across a replug.
+    r.live.disconnect_midi("Keystation");
+    r.midi.unplug("Keystation");
+    r.live.rescan_midi().unwrap();
+    r.midi.plug("Keystation");
+    r.live.rescan_midi().unwrap();
+    assert_eq!(r.midi.open_count(), 0);
+}
+
+#[test]
 fn all_notes_off_releases_held_and_sustained_notes_and_is_never_learnt() {
     let mut r = rig();
     r.live.connect_midi("Keystation").unwrap();

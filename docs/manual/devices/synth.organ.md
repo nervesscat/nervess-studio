@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.organ` · category Organ
 
-Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker. Jazz, gospel, rock, soul.
+Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker, with an optional pedal-bass split (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (21)
+## Parameters (25)
 
 ### Drawbars
 
@@ -63,11 +63,20 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `rotary` | Rotary | 0 Off · 1 Slow · 2 Fast | Slow | choice |
 | `rotary_mix` | Rotary Mix | 0–100 % | 100 % | % (0..1) |
 
+### Pedals
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `pedal` | Pedal Split | off / on | off | on/off |
+| `split_key` | Split Key | 24 – 72 | 48 |  |
+| `pedal_16` | Pedal 16' | 0 – 8 | 8 |  |
+| `pedal_8` | Pedal 8' | 0 – 8 | 4 |  |
+
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
 
-## Presets (12)
+## Presets (14)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -85,3 +94,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Flutes | organ, flute, pure, soft | db_16 0, db_5_1_3 0, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, vib_on on, vib_mode V2, rotary Slow, click 15 %, drive 0 % |
 | Blues Shuffle | organ, blues, gritty, percussive | db_16 8, db_5_1_3 8, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 8, perc on, perc_harm 3rd, drive 35 %, rotary Slow |
 | Screaming Lead | organ, lead, rock, driven, bright | db_16 8, db_5_1_3 8, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 8, db_1_1_3 8, db_1 8, drive 75 %, rotary Fast, click 50 % |
+| Gospel Split | organ, gospel, split, bass, full | db_16 8, db_5_1_3 8, db_8 8, db_4 8, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 3rd, vib_on on, rotary Slow, drive 25 %, pedal on, split_key 48, pedal_16 8, pedal_8 5 |
+| Organ Trio Bass | organ, jazz, split, bass, 60s | db_16 8, db_5_1_3 8, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 3rd, perc_decay Fast, click 50 %, rotary Slow, pedal on, split_key 53, pedal_16 8, pedal_8 3 |

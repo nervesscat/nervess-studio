@@ -88,10 +88,16 @@ pub const ZIPPER_EXEMPT: &[(&str, &str, &str)] = &[
 ];
 
 /// Effects excused from the default gain window: (kind, why).
-pub const GAIN_EXEMPT: &[(&str, &str)] = &[(
-    "fx.vocoder",
-    "needs a carrier: with programme alone it passes only what its own carrier lets through",
-)];
+pub const GAIN_EXEMPT: &[(&str, &str)] = &[
+    (
+        "fx.vocoder",
+        "needs a carrier: with programme alone it passes only what its own carrier lets through",
+    ),
+    (
+        "fx.wah",
+        "a wah is a swept band pass: at its defaults it passes the band around the pedal, not all",
+    ),
+];
 
 /// Effect categories not held to the gain window: a filter at its defaults removes part of the
 /// spectrum on purpose.

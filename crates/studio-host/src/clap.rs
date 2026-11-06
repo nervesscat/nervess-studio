@@ -14,6 +14,7 @@ mod processor;
 mod fake;
 
 use crate::{Format, PluginDesc};
+pub(crate) use library::open_library;
 use library::Entry;
 use plugin::{text, Plugin};
 use processor::{ClapEffect, ClapInstrument, Processor};

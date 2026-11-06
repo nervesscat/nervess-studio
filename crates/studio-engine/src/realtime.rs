@@ -193,8 +193,6 @@ impl Controller {
         self.sample_rate
     }
 
-    /// Brings the audio thread in step with `project` (devices created here, not there). Call
-    /// after every change; only what changed is sent.
     /// The folder audio clips' relative sample paths resolve against (the project's folder).
     /// Takes effect on the next [`Controller::set_project`].
     pub fn set_sample_dir(&mut self, dir: Option<std::path::PathBuf>) {
@@ -209,6 +207,8 @@ impl Controller {
         self.syncer.samples()
     }
 
+    /// Brings the audio thread in step with `project` (devices created here, not there). Call
+    /// after every change; only what changed is sent.
     pub fn set_project(&mut self, project: &Project) {
         let p = self.syncer.prepare(project);
         self.send(Msg::Update(p));

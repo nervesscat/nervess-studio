@@ -36,6 +36,7 @@ pub mod placement;
 pub mod plugins;
 pub mod presets;
 pub mod project;
+pub mod project_info;
 pub mod recording;
 pub mod recovery;
 pub mod reference;
@@ -64,6 +65,7 @@ pub fn all() -> Vec<Tool> {
     let mut v = Vec::new();
     v.extend(project::tools());
     v.extend(automation::tools());
+    v.extend(project_info::tools());
     v.extend(describe::tools());
     v.extend(tracks::tools());
     v.extend(groups::tools());

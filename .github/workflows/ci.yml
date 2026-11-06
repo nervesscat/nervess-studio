@@ -172,7 +172,7 @@ jobs:
           git remote add origin https://github.com/robbert-vdh/nih-plug
           git fetch -q --depth 1 origin "$NIH_PLUG_REV"
           git checkout -q FETCH_HEAD
-          cargo xtask bundle gain sine --release
+          cargo xtask bundle -p gain -p sine --release
           mkdir -p ${{ runner.temp }}/test-plugins
           cp -r target/bundled/*.clap target/bundled/*.vst3 ${{ runner.temp }}/test-plugins/
       - run: ls -R ${{ runner.temp }}/test-plugins

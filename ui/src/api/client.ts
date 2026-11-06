@@ -7,6 +7,7 @@ import type {
   PresetInfo,
   Project,
   FileEntry,
+  InboxRequest,
   FileStatus,
   BounceOptions,
   BounceResult,
@@ -61,9 +62,16 @@ export const api = {
   /** Plays (`on`) or releases a note on a track's instrument now: piano keys, note previews. */
   audition: (track: number, pitch: number, on: boolean, velocity = 0.8) =>
     post("/api/audition", { track, pitch, on, velocity }).then((r) => json<{ ok: boolean }>(r)),
+  /** Moves a track instrument's pitch wheel (-1..1, held until moved) and/or mod wheel (0..1). */
+  wheels: (track: number, wheels: { bend?: number; mod_wheel?: number }) =>
+    post("/api/wheels", { track, ...wheels }).then((r) => json<{ ok: boolean }>(r)),
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  inbox: {
+    list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
+    post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
+  },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
@@ -167,7 +175,13 @@ export function subscribe(handlers: StudioHandlers): () => void {
           handlers.transport?.({ playing: msg.playing, position_beats: msg.position_beats });
           break;
         case "meters": {
-          const frame: MeterFrame = { tracks: msg.tracks ?? {}, master: msg.master ?? [0, 0] };
+          const frame: MeterFrame = {
+            tracks: msg.tracks ?? {},
+            master: msg.master ?? [0, 0],
+            master_rms: msg.master_rms,
+            master_analysis: msg.master_analysis,
+            loudness: msg.loudness,
+          };
           meters.latest = frame;
           meters.at = performance.now();
           handlers.meters?.(frame);

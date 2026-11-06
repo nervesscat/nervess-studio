@@ -46,6 +46,31 @@ pub fn all() -> Vec<Resource> {
             read: |ctx| Ok(crate::tools::describe::describe(ctx.session.project(), false, None)),
         },
         Resource {
+            uri: "studio://taste",
+            name: "taste profile",
+            description: "What the human's action log says they like, as markdown: tempos, keys, devices, presets, parameter ranges, what they keep and undo (same as taste_profile).",
+            mime_type: "text/markdown",
+            read: |ctx| {
+                let profile =
+                    studio_log::taste::TasteProfile::build(&crate::tools::taste::log_entries(ctx));
+                Ok(studio_log::taste_md::to_markdown(&profile))
+            },
+        },
+        Resource {
+            uri: "studio://actions/recent",
+            name: "recent human actions",
+            description: "The human's last 50 actions from the action log, oldest first, as JSON (same as read_actions with actor \"human\"): what they just did, so you can follow on from it.",
+            mime_type: "application/json",
+            read: |ctx| {
+                let human: Vec<_> = crate::tools::taste::log_entries(ctx)
+                    .into_iter()
+                    .filter(|e| e.actor.kind == studio_core::ActorKind::Human)
+                    .collect();
+                let start = human.len().saturating_sub(RECENT_ACTIONS);
+                serde_json::to_string_pretty(&human[start..]).map_err(|e| e.to_string())
+            },
+        },
+        Resource {
             uri: "studio://guide/notation",
             name: "note text and step grids",
             description: "The compact note text (\"C4:1/8 E4 G4 | [C4 E4 G4]:2\") and step grid (\"x...x...\") syntax that add_notes, set_notes and the writers accept.",
@@ -61,6 +86,9 @@ pub fn all() -> Vec<Resource> {
         },
     ]
 }
+
+/// How many actions `studio://actions/recent` returns.
+const RECENT_ACTIONS: usize = 50;
 
 const NOTATION: &str = "# Note text
 

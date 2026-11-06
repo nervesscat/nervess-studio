@@ -24,7 +24,9 @@ import {
   type Rect,
   type View,
 } from "./geometry";
-import { canSplit, splitPlan } from "./edit";
+import { canSplit, splitCommand } from "./edit";
+import { clipMenu } from "./menus";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
@@ -455,7 +457,14 @@ export function Playlist() {
     const hit = hitClip(clips, rowOf, x, y, view);
     if (!hit) return;
     // Right-click deletes (FL habit); on a selected clip it deletes the whole selection.
+    // Shift+right-click opens the clip menu for the same clips.
     const ids = selected.has(hit.clip.id) ? selectedClips : [hit.clip.id];
+    if (e.shiftKey) {
+      if (!selected.has(hit.clip.id)) select({ selectedClips: ids, selectedClip: hit.clip.id, selectedTrack: hit.clip.track });
+      const targets = clips.filter((c) => ids.includes(c.id));
+      const deps = { run: (...c: Command[]) => void run(...c), open: useStudio.getState().openClip, ask: prompt, split: () => void split(targets) };
+      return openContextMenu(e.clientX, e.clientY, clipMenu(hit.clip, targets, currentBeat(), bar, deps));
+    }
     void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
   };
 
@@ -588,6 +597,23 @@ export function Playlist() {
     void run({ type: "set_loop_region", region: s.region });
     useStudio.getState().note("loop", { enabled: true, region: s.region, section: s.marker.name });
   };
+  /** The stretch of time edits work on: the loop region, else the marker section at the playhead. */
+  const timeRange = (): [number, number] | null => {
+    if (loop) return loop;
+    const s = sectionAt(markers, currentBeat(), songEnd(clips, loop));
+    return s ? s.region : null;
+  };
+  const editTime = (op: "insert" | "remove" | "duplicate") => {
+    const r = timeRange();
+    if (op === "insert") {
+      // A gap as long as the loop region at its start, else one bar at the playhead (on the bar).
+      const [at, length] = r && loop ? [r[0], r[1] - r[0]] : [snapTo(currentBeat(), bar, "floor"), bar];
+      void run({ type: "insert_time", at, length });
+      return;
+    }
+    if (!r) return useStudio.getState().setError("Set a loop region or add markers to pick the time to edit");
+    void run(op === "remove" ? { type: "remove_time", start: r[0], end: r[1] } : { type: "duplicate_time", start: r[0], end: r[1] });
+  };
   const jumpMarker = (dir: 1 | -1) => {
     const m = neighbourMarker(markers, currentBeat(), dir);
     if (m) void useStudio.getState().seek(m.beat);
@@ -699,18 +725,15 @@ export function Playlist() {
     if (!sel.length || (dir < 0 && Math.min(...sel.map((c) => c.start)) - step < -1e-9)) return;
     void run(...sel.map((c): Command => ({ type: "move_clip", clip: c.id, start: c.start + dir * step, track: null })));
   };
-  const split = async () => {
+  const split = async (list = selectedList()) => {
     const at = snapTo(currentBeat(), snapStep(snap, sig, view.pxPerBeat), "round");
-    const sel = selectedList().filter((c) => canSplit(c, at));
+    const sel = list.filter((c) => canSplit(c, at));
     if (!sel.length) {
       useStudio.getState().setError("Put the playhead inside a selected clip to split it");
       return;
     }
-    const plans = sel.map((c) => splitPlan(c, at));
-    const ids = firstIds(await run(...plans.map((p) => p.first)));
-    if (ids.length !== plans.length) return;
-    await run(...plans.flatMap((p, i) => p.second(ids[i])));
-    select({ selectedClips: ids, selectedClip: ids[0] });
+    const ids = firstIds(await run(...sel.map((c) => splitCommand(c, at))));
+    if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
   };
   const renameClip = () => {
     const c = clips.find((x) => x.id === useStudio.getState().selectedClip);
@@ -832,6 +855,9 @@ export function Playlist() {
         addMarker(step > 0 ? snapTo(currentBeat(), step, "floor") : currentBeat());
       },
     },
+    { keys: "Ctrl+Insert", label: "Insert time: a gap the loop's length at its start (else a bar at the playhead)", group: "Time", run: () => editTime("insert") },
+    { keys: "Ctrl+Delete", label: "Remove time: the loop region (else the section at the playhead)", group: "Time", run: () => editTime("remove") },
+    { keys: "Ctrl+Shift+D", label: "Duplicate time: repeat the loop region (else the section) after itself", group: "Time", run: () => editTime("duplicate") },
     { keys: "[", label: "Previous marker", group: "Markers", repeat: true, run: () => jumpMarker(-1) },
     { keys: "]", label: "Next marker", group: "Markers", repeat: true, run: () => jumpMarker(1) },
     { keys: "Alt+L", label: "Loop the section at the playhead", group: "Markers", run: () => loopSection(currentBeat()) },
@@ -911,7 +937,7 @@ export function Playlist() {
         <span className="tabbar-fill" />
         <span className="pl-hint">
           {selectedClips.length > 0 ? `${selectedClips.length} selected · ` : ""}
-          dbl-click lane: new clip · ctrl-drag: copy · right-click: delete
+          dbl-click lane: new clip · ctrl-drag: copy · right-click: delete · shift+right-click: menu
         </span>
       </div>
       <div className="pl-body" ref={bodyRef} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>

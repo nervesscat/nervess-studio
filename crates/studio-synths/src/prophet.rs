@@ -4,6 +4,7 @@
 //! osc A pulse width and the filter), Wheel-Mod (LFO / noise into pitch, PW, filter), glide,
 //! unison and a vintage control for per-voice drift.
 
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
@@ -83,6 +84,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         )
         .group("Performance"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
     ],
 };
 
@@ -159,6 +161,8 @@ pub struct Prophet {
     /// Softer notes close the filter by up to `VEL_FILTER_OCT` octaves; full velocity is as set.
     vel_filter: f32,
     gain: f32,
+    /// Bend, and the mod wheel, which adds to the Wheel-Mod amount.
+    wheels: Wheels,
 
     stack: [u8; STACK],
     held: usize,
@@ -228,12 +232,15 @@ impl Prophet {
             vel_sens: 0.0,
             vel_filter: 0.0,
             gain: 1.0,
+            wheels: Wheels::new(sample_rate),
             stack: [0; STACK],
             held: 0,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
         }
+        // The wheel drives the Wheel-Mod section here rather than a vibrato of its own.
+        s.wheels.set_param("wheel_vib", 0.0);
         s
     }
 
@@ -369,6 +376,9 @@ impl Instrument for Prophet {
             "vel_sens" => self.vel_sens = value,
             "vel_filter" => self.vel_filter = value,
             "gain" => self.gain = db_to_gain(value),
+            "bend_range" => {
+                self.wheels.set_param(id, value);
+            }
             _ => return,
         }
         if id.starts_with("f_") || id.starts_with("amp_") {
@@ -451,6 +461,14 @@ impl Instrument for Prophet {
         }
     }
 
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let sr = self.sr;
         let b_count = self.b_waves.iter().filter(|&&w| w).count().max(1) as f32;
@@ -486,14 +504,16 @@ impl Instrument for Prophet {
                 _ => 1.0 - 4.0 * (p - 0.5).abs(),
             };
             let noise = self.noise();
-            let wm = self.wm_amount * ((1.0 - self.wm_mix) * lfo + self.wm_mix * noise);
+            let bend = self.wheels.tick();
+            let wm_amount = (self.wm_amount + self.wheels.wheel()).min(1.0);
+            let wm = wm_amount * ((1.0 - self.wm_mix) * lfo + self.wm_mix * noise);
 
             let mut sum = 0.0;
             for v in self.voices.iter_mut() {
                 if !v.aenv.is_active() {
                     continue;
                 }
-                let pitch = v.glide.next() + v.drift + v.spread;
+                let pitch = v.glide.next() + v.drift + v.spread + bend;
                 let fenv = v.fenv_value;
                 if v.counter == 0 {
                     let b_base = if self.b_kbd { pitch } else { 60.0 };
@@ -873,6 +893,13 @@ mod tests {
         assert!(s.voices.iter().all(|v| v.pitch == 48 && v.held));
         s.note_off(48);
         assert!(s.voices.iter().all(|v| !v.held));
+    }
+
+    #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Prophet::new(48_000.0);
+        s.set_param("vintage", 0.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
     }
 
     #[test]

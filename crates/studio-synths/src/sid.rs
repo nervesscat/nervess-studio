@@ -1,10 +1,15 @@
 //! Commodore 64 SID-style synth: three oscillators per voice (triangle, saw, pulse, noise and
 //! the combined waves), ring modulation and hard sync from the previous oscillator, the SID's
 //! nibble-valued ADSR rates, a 12 dB multimode filter with per-oscillator routing and the
-//! 6581's darker, driven character or the cleaner 8580, PWM LFO, vibrato and the 50 Hz
-//! tracker arpeggio that made C64 chords.
+//! 6581's darker, driven character or the cleaner 8580, PWM LFO, vibrato, the tracker
+//! arpeggio that made C64 chords (chord shapes or the held keys, direction, octave range, Hz or
+//! frames), mono/legato play and portamento stepped in the SID's 16-bit frequency register.
 
-use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
+use crate::chipseq::{
+    Arp, ArpState, Glide, HeldNotes, VoiceMode, P_ARP_DIR, P_ARP_FRAMES, P_ARP_MODE, P_ARP_OCTAVES,
+    P_ARP_RETRIG, P_ARP_SYNC, P_GLIDE, P_GLIDE_MODE, VOICE_MODES,
+};
+use studio_device::{DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::sid_osc::{NOISE, PULSE, SAW, TRI};
 use studio_dsp::{Adsr, SidOsc, Svf, TAU};
 
@@ -61,7 +66,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     category: "Chip",
     description: "C64 SID-style synth: 3 oscillators (tri/saw/pulse/noise, combined waves) with \
                   ring mod and sync, SID ADSR rates (0-15), 12 dB multimode filter, 6581/8580 \
-                  models, PWM, vibrato and 50 Hz chord arpeggio. Osc 1 is modulated by osc 3.",
+                  models, PWM, vibrato, chord or held-key arpeggio, poly/mono/legato and a \
+                  register-stepped glide. Osc 1 is modulated by osc 3.",
     params: sid_params!(
         "1" "Osc 1" 3 1.0, "2" "Osc 2" 2 0.0, "3" "Osc 3" 1 0.0;
         ParamInfo::choice("model", "Model", &["6581", "8580"], 0).group("Filter"),
@@ -78,11 +84,25 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("pwm_depth", "PWM Depth", 0.0, 0.45, 0.0, Unit::Normal).group("Modulation"),
         ParamInfo::new("vib_depth", "Vibrato", 0.0, 2.0, 0.0, Unit::Semitones).group("Modulation"),
         ParamInfo::new("vib_rate", "Vibrato Rate", 0.5, 12.0, 6.0, Unit::Hz).group("Modulation"),
-        ParamInfo::choice("arp", "Arpeggio", &["Off", "Major", "Minor", "Octave", "Maj7", "Min7"], 0)
-            .group("Modulation"),
-        ParamInfo::new("arp_rate", "Arp Rate", 1.0, 60.0, 50.0, Unit::Hz).group("Modulation"),
+        ParamInfo::choice(
+            "arp",
+            "Arpeggio",
+            &["Off", "Major", "Minor", "Octave", "Maj7", "Min7", "Power", "Dom7", "Sus4", "Dim"],
+            0,
+        )
+        .group("Arp"),
+        ParamInfo::new("arp_rate", "Arp Rate", 1.0, 60.0, 50.0, Unit::Hz).group("Arp"),
         ParamInfo::new("voices", "Voices", 1.0, 8.0, 3.0, Unit::Generic),
+        ParamInfo::choice("voice_mode", "Voice Mode", VOICE_MODES, 0),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
+        P_GLIDE,
+        P_GLIDE_MODE,
+        P_ARP_MODE,
+        P_ARP_DIR,
+        P_ARP_OCTAVES,
+        P_ARP_SYNC,
+        P_ARP_FRAMES,
+        P_ARP_RETRIG,
     ),
 };
 
@@ -90,14 +110,26 @@ pub static INFO: DeviceInfo = DeviceInfo {
 const ATTACK: [f32; 16] = [
     0.002, 0.008, 0.016, 0.024, 0.038, 0.056, 0.068, 0.08, 0.1, 0.25, 0.5, 0.8, 1.0, 3.0, 5.0, 8.0,
 ];
-const ARPS: [&[f32]; 6] = [
+const ARPS: [&[f32]; 10] = [
     &[0.0],
     &[0.0, 4.0, 7.0],
     &[0.0, 3.0, 7.0],
     &[0.0, 12.0],
     &[0.0, 4.0, 7.0, 11.0],
     &[0.0, 3.0, 7.0, 10.0],
+    &[0.0, 7.0, 12.0],
+    &[0.0, 4.0, 7.0, 10.0],
+    &[0.0, 5.0, 7.0],
+    &[0.0, 3.0, 6.0],
 ];
+/// The PAL C64's system clock: the SID's frequency register holds Hz * 2^24 / clock.
+const SID_CLOCK: f32 = 985_248.0;
+const REG_PER_HZ: f32 = 16_777_216.0 / SID_CLOCK;
+
+/// A note's value in the SID's frequency register, the domain the glide slides in.
+fn reg_of(pitch: u8) -> f32 {
+    studio_device::midi_to_hz(pitch as f32) * REG_PER_HZ
+}
 const MAX_VOICES: usize = 8;
 const CHUNK: usize = 32;
 
@@ -122,8 +154,10 @@ struct Voice {
     env: Adsr,
     last_env: f32,
     t: f32,
-    arp_step: usize,
-    arp_t: f32,
+    /// The key is down (or, mono, some key still holds the voice).
+    gate: bool,
+    glide: Glide,
+    arp: ArpState,
 }
 
 pub struct Sid {
@@ -139,8 +173,15 @@ pub struct Sid {
     pwm: (f32, f32),
     pwm_phase: f32,
     vib: (f32, f32),
-    arp: usize,
-    arp_rate: f32,
+    arp_shape: usize,
+    arp: Arp,
+    voice_mode: VoiceMode,
+    glide_time: f32,
+    glide_legato_only: bool,
+    /// Keys down now, and the last non-empty set (the held-notes arp keeps it through release).
+    held: HeldNotes,
+    arp_notes: HeldNotes,
+    last_pitch: Option<u8>,
     poly: usize,
     gain: f32,
     clock: u64,
@@ -149,7 +190,7 @@ pub struct Sid {
 impl Sid {
     pub fn new(sample_rate: f32) -> Self {
         let voices = (0..MAX_VOICES)
-            .map(|_| Voice {
+            .map(|i| Voice {
                 pitch: 0,
                 vel: 0.0,
                 age: 0,
@@ -158,8 +199,9 @@ impl Sid {
                 env: Adsr::default(),
                 last_env: 0.0,
                 t: 0.0,
-                arp_step: 0,
-                arp_t: 0.0,
+                gate: false,
+                glide: Glide::default(),
+                arp: ArpState::new(i as u32),
             })
             .collect();
         let osc = |wave: u8, level: f32| OscParams {
@@ -185,14 +227,25 @@ impl Sid {
             pwm: (0.5, 0.0),
             pwm_phase: 0.0,
             vib: (0.0, 6.0),
-            arp: 0,
-            arp_rate: 50.0,
+            arp_shape: 0,
+            arp: Arp::new(50.0),
+            voice_mode: VoiceMode::Poly,
+            glide_time: 0.0,
+            glide_legato_only: false,
+            held: HeldNotes::default(),
+            arp_notes: HeldNotes::default(),
+            last_pitch: None,
             poly: 3,
             gain: studio_device::db_to_gain(-6.0),
             clock: 0,
         };
         s.update_envs();
         s
+    }
+
+    /// Mono, Legato and the held-notes arpeggio all play on one voice.
+    fn single_voice(&self) -> bool {
+        self.voice_mode != VoiceMode::Poly || self.arp.held
     }
 
     fn update_envs(&mut self) {
@@ -248,9 +301,12 @@ impl Instrument for Sid {
             "pwm_depth" => self.pwm.1 = value,
             "vib_depth" => self.vib.0 = value,
             "vib_rate" => self.vib.1 = value,
-            "arp" => self.arp = i.min(ARPS.len() - 1),
-            "arp_rate" => self.arp_rate = value.max(0.1),
+            "arp" => self.arp_shape = i.min(ARPS.len() - 1),
             "voices" => self.poly = i.clamp(1, MAX_VOICES),
+            "voice_mode" => self.voice_mode = VoiceMode::from_index(i),
+            "glide" => self.glide_time = value.max(0.0),
+            "glide_mode" => self.glide_legato_only = i == 1,
+            id if self.arp.set_param(id, value) => {}
             "gain" => self.gain = studio_device::db_to_gain(value),
             _ => return,
         }
@@ -259,19 +315,51 @@ impl Instrument for Sid {
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
+        let was_held = !self.held.is_empty();
+        self.held.push(pitch);
+        self.arp_notes = self.held;
+        let single = self.single_voice();
         let n = self.poly;
-        let i = self.voices[..n]
-            .iter()
-            .position(|v| !v.env.is_active())
-            .unwrap_or_else(|| (0..n).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        let i = if single {
+            0
+        } else {
+            self.voices[..n]
+                .iter()
+                .position(|v| !v.env.is_active())
+                .unwrap_or_else(|| (0..n).min_by_key(|&i| self.voices[i].age).unwrap_or(0))
+        };
+        let target = reg_of(pitch);
+        let from = self.last_pitch.map(reg_of);
+        let glide = self.glide_time > 0.0 && (!self.glide_legato_only || was_held);
+        let glide_time = self.glide_time;
+        let legato = self.voice_mode == VoiceMode::Legato;
+        let retrig = self.arp.retrig;
+        self.last_pitch = Some(pitch);
         let v = &mut self.voices[i];
+        let active = v.env.is_active();
+        // One voice slides on from wherever it is; a fresh poly voice from the last note.
+        let from = if single && active {
+            Some(v.glide.current())
+        } else {
+            from
+        };
+        match from {
+            Some(f) if glide => v.glide.start(f, target, glide_time),
+            _ => v.glide.jump(target),
+        }
         v.pitch = pitch;
-        v.vel = velocity;
         v.age = self.clock;
+        if retrig {
+            v.arp.reset();
+        }
+        if legato && was_held && v.gate {
+            // Legato: no new gate, so the envelope and oscillators carry on.
+            return;
+        }
+        v.vel = velocity;
         v.t = 0.0;
-        v.arp_step = 0;
-        v.arp_t = 0.0;
-        if !v.env.is_active() {
+        v.gate = true;
+        if !active {
             for o in &mut v.osc {
                 o.reset();
             }
@@ -281,20 +369,59 @@ impl Instrument for Sid {
     }
 
     fn note_off(&mut self, pitch: u8) {
-        for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
-            v.env.gate_off();
+        let was_top = self.held.last() == Some(pitch);
+        if !self.held.remove(pitch) || !self.single_voice() {
+            if !self.held.is_empty() {
+                self.arp_notes = self.held;
+            }
+            // Poly, or a key not held (e.g. after all_notes_off): release whatever plays it.
+            for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
+                v.gate = false;
+                v.env.gate_off();
+            }
+            return;
+        }
+        let Some(top) = self.held.last() else {
+            for v in &mut self.voices {
+                v.gate = false;
+                v.env.gate_off();
+            }
+            return;
+        };
+        self.arp_notes = self.held;
+        if !was_top {
+            return;
+        }
+        // Last-note priority: fall back to the newest key still down, gliding there if on.
+        let target = reg_of(top);
+        let (glide_time, mono) = (self.glide_time, self.voice_mode == VoiceMode::Mono);
+        self.last_pitch = Some(top);
+        let v = &mut self.voices[0];
+        if glide_time > 0.0 {
+            v.glide.start(v.glide.current(), target, glide_time);
+        } else {
+            v.glide.jump(target);
+        }
+        v.pitch = top;
+        if mono && v.gate {
+            // Mono re-gates the voice on the returning key.
+            v.t = 0.0;
+            v.env.gate_on();
         }
     }
 
     fn all_notes_off(&mut self) {
+        self.held.clear();
         for v in &mut self.voices {
+            v.gate = false;
             v.env.gate_off();
         }
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let sr = self.sr;
-        let arp = ARPS[self.arp];
+        let shape = ARPS[self.arp_shape];
+        let held = self.arp_notes.sorted();
         // The 6581 filter tops out lower and its input stage saturates.
         let (cut_max, drive): (f32, f32) = if self.is_8580 {
             (12_000.0, 1.0)
@@ -309,21 +436,18 @@ impl Instrument for Sid {
             let pwm = self.pwm.1 * (TAU * self.pwm_phase).sin();
             for v in self.voices.iter_mut().filter(|v| v.env.is_active()) {
                 v.t += dt;
-                if arp.len() > 1 {
-                    v.arp_t += dt;
-                    while v.arp_t >= 1.0 / self.arp_rate {
-                        v.arp_t -= 1.0 / self.arp_rate;
-                        v.arp_step = (v.arp_step + 1) % arp.len();
-                    }
-                }
+                self.arp.advance(&mut v.arp, dt, shape.len(), held.len());
+                v.glide.tick(dt);
+                // The base pitch as the register holds it; arp, vibrato and tuning ride on top.
+                let base_hz = v.glide.value(true) / REG_PER_HZ;
                 let vib = self.vib.0 * (TAU * self.vib.1 * v.t).sin();
-                let note = v.pitch as f32 + arp[v.arp_step % arp.len()] + vib;
+                let offset = self.arp.offset(&v.arp, shape, held, v.pitch) + vib;
                 for (o, p) in v.osc.iter_mut().zip(&self.osc) {
                     o.wave = p.wave;
                     o.pulse_width = (p.pw + pwm).clamp(0.0, 1.0);
                     o.ring = p.ring;
                     o.sync = p.sync;
-                    o.set_freq(midi_to_hz(note + p.coarse + p.fine), sr);
+                    o.set_freq(base_hz * ((offset + p.coarse + p.fine) / 12.0).exp2(), sr);
                 }
                 let cutoff = (self.cutoff * 2f32.powf(self.env_amount * v.last_env)).min(cut_max);
                 v.filter.set(cutoff, res, sr);
@@ -538,6 +662,42 @@ static PRESETS: &[Preset] = &[
             ("sustain", 4.0),
         ],
     },
+    Preset {
+        name: "Galway Glide Lead",
+        tags: &["lead", "c64", "sid", "glide", "mono"],
+        params: &[
+            ("osc1_wave", 3.0),
+            ("osc1_pw", 0.4),
+            ("osc2_wave", 2.0),
+            ("osc2_level", 0.5),
+            ("osc2_fine", 7.0),
+            ("pwm_depth", 0.2),
+            ("pwm_rate", 0.8),
+            ("vib_depth", 0.25),
+            ("cutoff", 5_000.0),
+            ("sustain", 12.0),
+            ("release", 4.0),
+            ("voice_mode", 2.0),
+            ("glide", 0.12),
+            ("glide_mode", 1.0),
+        ],
+    },
+    Preset {
+        name: "Held Key Arp",
+        tags: &["arp", "c64", "sid", "chiptune", "bright"],
+        params: &[
+            ("osc1_wave", 3.0),
+            ("osc1_pw", 0.25),
+            ("cutoff", 7_000.0),
+            ("sustain", 11.0),
+            ("release", 3.0),
+            ("arp_mode", 1.0),
+            ("arp_dir", 2.0),
+            ("arp_octaves", 2.0),
+            ("arp_sync", 1.0),
+            ("arp_frames", 2.0),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -591,6 +751,65 @@ mod tests {
                 assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
             }
         }
-        assert!((8..=16).contains(&PRESETS.len()));
+        assert!((12..=16).contains(&PRESETS.len()));
+    }
+
+    /// The pitch voice `i` plays now, in Hz (before arp, vibrato and tuning).
+    fn hz(s: &Sid, i: usize) -> f32 {
+        s.voices[i].glide.value(true) / REG_PER_HZ
+    }
+
+    #[test]
+    fn glide_slides_in_register_steps_to_the_new_note() {
+        let mut s = Sid::new(48_000.0);
+        s.set_param("voice_mode", 2.0);
+        s.set_param("glide", 0.1);
+        s.note_on(48, 1.0);
+        peak(&mut s, 1);
+        s.note_on(60, 1.0);
+        // Legato: the same voice, still gated, slides up instead of jumping.
+        s.render(&mut [0.0; 960], &mut [0.0; 960]);
+        let mid = hz(&s, 0);
+        let (lo, hi) = (130.81, 261.63);
+        assert!(mid > lo * 1.05 && mid < hi * 0.95, "mid-glide at {mid} Hz");
+        peak(&mut s, 2);
+        assert!(
+            (hz(&s, 0) / hi - 1.0).abs() < 1e-3,
+            "settled at {}",
+            hz(&s, 0)
+        );
+        // Releasing the top key returns (gliding) to the one still held.
+        s.note_off(60);
+        peak(&mut s, 2);
+        assert!((hz(&s, 0) / lo - 1.0).abs() < 1e-3);
+        assert!(s.voices[0].env.is_active());
+        s.note_off(48);
+        peak(&mut s, 12);
+        assert!(peak(&mut s, 1) < 1e-3, "mono voice does not release");
+    }
+
+    #[test]
+    fn held_notes_arp_cycles_the_keys_on_one_voice() {
+        let mut s = Sid::new(48_000.0);
+        s.set_param("arp_mode", 1.0);
+        s.set_param("arp_rate", 50.0);
+        for n in [60, 64, 67] {
+            s.note_on(n, 1.0);
+        }
+        let mut seen = [false; 3];
+        for _ in 0..12 {
+            s.render(&mut [0.0; 240], &mut [0.0; 240]);
+            let v = &s.voices[0];
+            let off = s
+                .arp
+                .offset(&v.arp, ARPS[s.arp_shape], s.arp_notes.sorted(), v.pitch);
+            let note = (v.pitch as f32 + off).round() as u8;
+            if let Some(k) = [60, 64, 67].iter().position(|&p| p == note) {
+                seen[k] = true;
+            }
+        }
+        assert_eq!(seen, [true; 3], "arp skipped a held key");
+        assert!(s.voices[1..].iter().all(|v| !v.env.is_active()));
+        assert!(peak(&mut s, 1) > 0.01);
     }
 }

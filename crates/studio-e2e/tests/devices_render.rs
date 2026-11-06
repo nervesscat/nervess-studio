@@ -34,6 +34,7 @@ const NOISY: &[(&str, &str)] = &[
     ("fx.console", "desk noise floor (the `noise` parameter, off by default)"),
     ("fx.lofi", "hiss, hum and crackle"),
     ("fx.tape", "tape hiss"),
+    ("fx.tape_echo", "tape hiss (the `hiss` parameter)"),
 ];
 
 fn noisy(kind: &str) -> bool {

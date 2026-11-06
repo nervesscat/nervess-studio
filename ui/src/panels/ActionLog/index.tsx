@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ActionEntry } from "../../api/types";
 import { Select } from "../../components";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
 import { agentNames, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
+import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
+import { shownEntries, toJson } from "./search";
 import "./actionlog.css";
 
 const LIMIT = 400;
@@ -22,6 +24,14 @@ const KINDS: { kind: Kind; label: string; title: string }[] = [
 ];
 
 type View = "log" | "taste";
+const REL_KEY = "nervess.alog.relative";
+function savedRelative(): boolean {
+  try {
+    return localStorage.getItem(REL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 const VIEW_KEY = "nervess.alog.view";
 function savedView(): View {
   try {
@@ -43,8 +53,8 @@ const time = (ms: number) => {
 };
 
 /** Saves text as a file through a temporary link. */
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/x-ndjson" }));
+function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -73,6 +83,26 @@ export function ActionLog() {
       // storage unavailable: the choice lasts until reload
     }
   };
+  const [relative, setRelativeState] = useState(savedRelative);
+  const setRelative = (on: boolean) => {
+    setRelativeState(on);
+    try {
+      localStorage.setItem(REL_KEY, on ? "1" : "0");
+    } catch {
+      // storage unavailable: the choice lasts until reload
+    }
+  };
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!relative) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(t);
+  }, [relative]);
+  // The keyboard cursor, kept on the same entry (by seq) as new entries arrive on top.
+  const [cursorSeq, setCursorSeq] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
   const inflight = useRef(false);
 
   const refresh = useRef(() => {});
@@ -102,8 +132,16 @@ export function ActionLog() {
     return () => clearInterval(t);
   }, []);
 
-  const filter: Filter = { actor, kinds, text };
-  const list = useMemo(() => rows(entries, { project, devices }, filter), [entries, project, devices, actor, kinds, text]);
+  // Typing stays responsive on a long log: the list catches up with the query when React is idle.
+  const query = useDeferredValue(text);
+  const filter: Filter = { actor, kinds, text: query };
+  const list = useMemo(() => rows(entries, { project, devices }, filter), [entries, project, devices, actor, kinds, query]);
+  const exportShown = (lines: boolean) => {
+    const shown = shownEntries(list);
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    if (lines) download(`actions-${stamp}.jsonl`, toJsonl(shown), "application/x-ndjson");
+    else download(`actions-${stamp}.json`, toJson(shown, filter), "application/json");
+  };
   const agents = useMemo(() => agentNames(entries), [entries]);
   const taste = useMemo(() => stats(entries), [entries]);
   const human = taste.edits.human ?? 0;
@@ -120,6 +158,54 @@ export function ActionLog() {
     }
     if (t.device !== undefined) patch.selectedDevice = t.device;
     if (Object.keys(patch).length) select(patch);
+  };
+
+  const steps = useMemo(() => undoIndex(entries), [entries]);
+  const cursor = cursorSeq === null ? -1 : list.findIndex((r) => r.entry.seq === cursorSeq);
+  useEffect(() => {
+    if (cursorSeq === null) return;
+    listRef.current?.querySelector(`[data-seq="${cursorSeq}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [cursorSeq]);
+
+  /** Undoes this row's edits and every step applied after them, one undo at a time. */
+  const undoBefore = async (r: Row) => {
+    const n = undosBefore(steps, r.entries);
+    if (!n || busy) return;
+    setBusy(true);
+    try {
+      for (let i = 0; i < n; i++) {
+        if (useStudio.getState().project?.can_undo === false) break;
+        await undo();
+      }
+    } finally {
+      setBusy(false);
+      refresh.current();
+    }
+  };
+
+  const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    const row = cursor >= 0 ? list[cursor] : undefined;
+    if (e.key === "Enter" && row) {
+      e.preventDefault();
+      open(row);
+      return;
+    }
+    if ((e.key === "Backspace" || e.key === "Delete") && e.shiftKey && row) {
+      e.preventDefault();
+      void undoBefore(row);
+      return;
+    }
+    if (e.key === "Escape" && cursorSeq !== null) {
+      e.preventDefault();
+      setCursorSeq(null);
+      return;
+    }
+    const page = Math.max(1, Math.floor((e.currentTarget.clientHeight || 150) / 19));
+    const next = moveCursor(e.key, cursor, list.length, page);
+    if (next === null) return;
+    e.preventDefault();
+    setCursorSeq(list[next].entry.seq);
   };
 
   return (
@@ -159,11 +245,10 @@ export function ActionLog() {
           {view === "log" && (
             <button
               className="alog-btn"
-              title="Export the shown entries as JSON lines"
+              title="Export the shown entries as JSON (Shift-click: JSON lines)"
+              aria-label="Export shown entries"
               disabled={!list.length}
-              onClick={() =>
-                download(`actions-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.jsonl`, toJsonl([...list].reverse().map((r) => r.entry)))
-              }
+              onClick={(e) => exportShown(e.shiftKey)}
             >
               ⇩
             </button>
@@ -202,7 +287,9 @@ export function ActionLog() {
             />
             <input
               className="alog-search"
-              placeholder="Filter…"
+              type="search"
+              placeholder="Filter… (words, command type)"
+              aria-label="Filter actions by text or command type"
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -229,24 +316,66 @@ export function ActionLog() {
               </button>
             ))}
           </div>
-          <div className="alog-list" role="log" aria-live="polite">
+          <div
+            ref={listRef}
+            className="alog-list"
+            role="log"
+            aria-live="polite"
+            tabIndex={0}
+            aria-label="Actions: arrows move, Enter reveals, Shift+Delete undoes back to before the entry"
+            aria-activedescendant={cursor >= 0 ? `alog-row-${list[cursor].entry.seq}` : undefined}
+            onKeyDown={onListKey}
+          >
             {failed && entries.length === 0 && <div className="muted">The action log is not reachable.</div>}
             {!failed && list.length === 0 && <div className="muted">{entries.length ? "Nothing matches the filter." : "No actions yet."}</div>}
-            {list.map((r) => (
+            {list.map((r, i) => {
+              const undoable = r.entries.some((e) => e.action === "command");
+              return (
               <div
                 key={r.entry.seq}
-                className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}`}
+                id={`alog-row-${r.entry.seq}`}
+                data-seq={r.entry.seq}
+                className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}`}
                 title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}`}
-                onClick={() => open(r)}
+                onClick={() => {
+                  setCursorSeq(r.entry.seq);
+                  open(r);
+                }}
               >
-                <span className="alog-time">{time(r.entry.at_ms)}</span>
+                <span
+                  className="alog-time"
+                  title={relative ? new Date(r.entry.at_ms).toLocaleString() : "Click: relative times"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRelative(!relative);
+                  }}
+                >
+                  {relative ? relTime(r.entry.at_ms, now) : time(r.entry.at_ms)}
+                </span>
                 <span className={`alog-actor is-${r.entry.actor.kind}`}>{r.entry.actor.kind === "human" ? "you" : r.entry.actor.name}</span>
                 <span className="alog-line">
                   {r.line}
                   {r.count > 1 && <span className="alog-repeat">×{r.count}</span>}
                 </span>
+                {undoable && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="alog-btn alog-undo-to"
+                    title="Undo back to before this (Shift+Delete)"
+                    aria-label="Undo back to before this"
+                    disabled={busy || undosBefore(steps, r.entries) === 0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void undoBefore(r);
+                    }}
+                  >
+                    ⤺
+                  </button>
+                )}
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}

@@ -63,6 +63,10 @@ struct TrackState {
     id: Id,
     /// Notes sounding: (pitch, end in beats).
     sounding: Vec<(u8, f64)>,
+    /// The next block played starts the notes already under way at its start (note chasing):
+    /// set when the track appears and whenever notes are released (stop, seek, loop wrap), so
+    /// playing from the middle of a held chord sounds the chord.
+    chase: bool,
     /// Level of the last block, after fader and pan.
     level: Level,
     /// The track's audio clips with their samples.
@@ -133,6 +137,7 @@ impl TrackState {
         Self {
             id,
             sounding: Vec::with_capacity(MAX_SOUNDING),
+            chase: true,
             level: Level::default(),
             clips: Vec::new(),
             max_clip_len: 0.0,
@@ -260,6 +265,83 @@ fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
     (states, order)
 }
 
+/// Sidechain routing and the render order it needs, resolved off the audio thread.
+#[derive(Default)]
+struct Sidechains {
+    /// Track indices in render order: each track after the tracks it listens to (its sidechain
+    /// sources, for a return the tracks sending to it, for a group its tracks), project order
+    /// otherwise.
+    order: Vec<usize>,
+    /// Key buffer of each track that keys an effect, by track id.
+    slots: HashMap<Id, usize>,
+    /// One stereo key buffer per source, [`BLOCK`] long: the source's post-effects, pre-fader
+    /// signal of this block. Cleared every block, so a key from a track rendered later (a
+    /// sidechain loop) is silence.
+    keys: Vec<[Vec<f32>; 2]>,
+}
+
+impl Sidechains {
+    fn for_project(project: &Project) -> Self {
+        let tracks = &project.tracks;
+        let index: HashMap<Id, usize> = tracks.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
+        let mut slots = HashMap::new();
+        // What each track waits for: (track index, whether through a sidechain).
+        let mut deps: Vec<Vec<(usize, bool)>> = vec![Vec::new(); tracks.len()];
+        let chains = tracks.iter().map(|t| &t.bus.effects);
+        for d in chains.chain([&project.master.effects]).flatten() {
+            if let Some(src) = d.sidechain.filter(|s| index.contains_key(s)) {
+                let n = slots.len();
+                slots.entry(src).or_insert(n);
+            }
+        }
+        for (i, t) in tracks.iter().enumerate() {
+            for d in &t.bus.effects {
+                if let Some(&j) = d.sidechain.and_then(|s| index.get(&s)) {
+                    if j != i {
+                        deps[i].push((j, true));
+                    }
+                }
+            }
+            for s in &t.sends {
+                if let Some(&r) = index.get(&s.target) {
+                    deps[r].push((i, false));
+                }
+            }
+            // A group plays what its tracks sent it, so it comes after them.
+            if t.kind != TrackKind::Return {
+                if let Some(&g) = t.group.and_then(|g| index.get(&g)) {
+                    if g != i && tracks[g].kind == TrackKind::Group {
+                        deps[g].push((i, false));
+                    }
+                }
+            }
+        }
+        // Lowest index whose dependencies are all placed; on a sidechain loop, ignore the
+        // sidechains (sends alone cannot loop: returns do not send).
+        let mut placed = vec![false; tracks.len()];
+        let mut order = Vec::with_capacity(tracks.len());
+        while order.len() < tracks.len() {
+            let ready = |strict: bool| {
+                (0..tracks.len()).find(|&i| {
+                    !placed[i] && deps[i].iter().all(|&(j, sc)| placed[j] || (sc && !strict))
+                })
+            };
+            let Some(i) = ready(true).or_else(|| ready(false)) else {
+                break;
+            };
+            placed[i] = true;
+            order.push(i);
+        }
+        Self {
+            order,
+            keys: (0..slots.len())
+                .map(|_| std::array::from_fn(|_| vec![0.0; BLOCK]))
+                .collect(),
+            slots,
+        }
+    }
+}
+
 /// An update for the renderer, built off the audio thread by [`Syncer::prepare`].
 pub struct Prepared {
     project: Arc<Project>,
@@ -276,6 +358,7 @@ pub struct Prepared {
     order: Vec<usize>,
     /// One stereo input buffer per return track, [`BLOCK`] long.
     returns: Vec<[Vec<f32>; 2]>,
+    sidechains: Sidechains,
 }
 
 impl Prepared {
@@ -296,6 +379,7 @@ pub struct Garbage {
     tracks: Vec<TrackState>,
     order: Vec<usize>,
     returns: Vec<[Vec<f32>; 2]>,
+    sidechains: Sidechains,
 }
 
 /// The control side of the sync: remembers what the renderer holds, so each update only creates
@@ -363,6 +447,7 @@ impl Syncer {
                 .filter(|t| t.kind == TrackKind::Return)
                 .map(|_| std::array::from_fn(|_| vec![0.0; BLOCK]))
                 .collect(),
+            sidechains: Sidechains::for_project(project),
         };
         // New tracks get their delay line here; the renderer moves existing ones over.
         for t in &mut p.tracks {
@@ -459,6 +544,10 @@ impl Syncer {
                     for (k, v) in &d.data {
                         inner.set_data(k, v);
                     }
+                    // Smoothed parameters start at the values just set, not glide there from
+                    // the defaults: otherwise a render opens with every effect fading in (a
+                    // utility at -20 dB let the first notes through at almost full level).
+                    inner.reset();
                     p.effects.insert(d.id, inner);
                     Mirror {
                         kind: d.kind.clone(),
@@ -532,6 +621,7 @@ pub struct Renderer {
     /// Source track indices in render order: every track before its group.
     order: Vec<usize>,
     returns: Vec<[Vec<f32>; 2]>,
+    sidechains: Sidechains,
     master_level: Level,
     /// Latency of the slowest track chain in the last block, in frames.
     latency: usize,
@@ -562,6 +652,7 @@ impl Renderer {
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             order: Vec::new(),
             returns: Vec::new(),
+            sidechains: Sidechains::default(),
             master_level: Level::default(),
             latency: 0,
             effect_tempo: f64::NAN,
@@ -613,6 +704,7 @@ impl Renderer {
         for new in &mut p.tracks {
             if let Some(old) = self.tracks.iter_mut().find(|o| o.id == new.id) {
                 std::mem::swap(&mut new.sounding, &mut old.sounding);
+                new.chase = old.chase;
                 if new.compensation.is_unallocated() {
                     std::mem::swap(&mut new.compensation, &mut old.compensation);
                 }
@@ -629,6 +721,7 @@ impl Renderer {
             tracks: std::mem::replace(&mut self.tracks, p.tracks),
             order: std::mem::replace(&mut self.order, p.order),
             returns: std::mem::replace(&mut self.returns, p.returns),
+            sidechains: std::mem::replace(&mut self.sidechains, p.sidechains),
         }
     }
 
@@ -642,6 +735,7 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.chase = true;
             t.compensation.clear();
         }
     }
@@ -653,6 +747,7 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.chase = true;
         }
     }
 
@@ -666,6 +761,21 @@ impl Renderer {
     pub fn note_off(&mut self, track: Id, pitch: u8) {
         if let Some(i) = self.track_instrument(track) {
             i.note_off(pitch);
+        }
+    }
+
+    /// Sets the pitch wheel (-1..1) of a track's instrument (live input). It stays until set
+    /// again, across notes; the instrument scales it by its own bend range.
+    pub fn pitch_bend(&mut self, track: Id, bend: f32) {
+        if let Some(i) = self.track_instrument(track) {
+            i.pitch_bend(bend);
+        }
+    }
+
+    /// Sets the mod wheel (0..1) of a track's instrument (live input).
+    pub fn mod_wheel(&mut self, track: Id, amount: f32) {
+        if let Some(i) = self.track_instrument(track) {
+            i.mod_wheel(amount);
         }
     }
 
@@ -706,9 +816,13 @@ impl Renderer {
         let project = Arc::clone(&self.project);
         let tempo = start.map_or(project.tempo_bpm, |b| project.tempo_at(b));
         if tempo != self.effect_tempo {
-            // Tempo-synced effects (delays, LFOs) follow tempo changes as they play.
+            // Tempo-synced effects (delays, LFOs) and instruments (arpeggiators) follow tempo
+            // changes as they play.
             for e in self.effects.values_mut() {
                 e.set_tempo(tempo as f32);
+            }
+            for i in self.instruments.values_mut() {
+                i.set_tempo(tempo as f32);
             }
             self.effect_tempo = tempo;
         }
@@ -753,7 +867,12 @@ impl Renderer {
             .unwrap_or(0)
             .min(MAX_COMPENSATION - 1);
         self.latency = max_latency;
-        for [rl, rr] in &mut self.returns {
+        // Soloing a return keeps every source sending to it, so its wet signal is heard alone.
+        let solo_return = project
+            .tracks
+            .iter()
+            .any(|t| t.solo && t.kind == TrackKind::Return);
+        for [rl, rr] in self.returns.iter_mut().chain(&mut self.sidechains.keys) {
             rl[..frames].fill(0.0);
             rr[..frames].fill(0.0);
         }
@@ -763,16 +882,47 @@ impl Renderer {
             }
         }
 
-        for &ti in &self.order {
+        let sc = &mut self.sidechains;
+        for &ti in &sc.order {
             // A group's tracks are already lined up when they reach it.
             let delay = match project.tracks.get(ti) {
-                Some(t) if t.kind != TrackKind::Group => {
+                Some(t) if t.kind == TrackKind::Instrument || t.kind == TrackKind::Audio => {
                     max_latency.saturating_sub(path_latency(ti, &self.tracks, &self.effects))
                 }
                 _ => 0,
             };
             let (Some(track), Some(state)) = (project.tracks.get(ti), self.tracks.get_mut(ti))
             else {
+                continue;
+            };
+            let key = sc.slots.get(&track.id).copied();
+            // Return tracks: their effect chain on the summed sends, then fader and pan.
+            if let Some(slot) = state.return_slot {
+                let Some([rl, rr]) = self.returns.get_mut(slot) else {
+                    continue;
+                };
+                let (rl, rr) = (&mut rl[..frames], &mut rr[..frames]);
+                run_chain(
+                    &track.bus.effects,
+                    &mut self.effects,
+                    &sc.slots,
+                    &sc.keys,
+                    rl,
+                    rr,
+                );
+                store_key(&mut sc.keys, key, rl, rr);
+                if !track.mute && (!solo_return || track.solo) {
+                    let (gl, gr) = pan_gains(track.bus.pan, db_to_gain(track.bus.volume_db));
+                    for i in 0..frames {
+                        rl[i] *= gl;
+                        rr[i] *= gr;
+                        left[i] += rl[i];
+                        right[i] += rr[i];
+                    }
+                    state.level = Level::measure(rl, rr);
+                } else {
+                    state.level = Level::default();
+                }
                 continue;
             };
             let (audible, sending, parent) = (state.audible, state.sending, state.parent);
@@ -825,14 +975,16 @@ impl Renderer {
                 }
             }
 
-            for d in &track.bus.effects {
-                if d.bypass {
-                    continue;
-                }
-                if let Some(fx) = self.effects.get_mut(&d.id) {
-                    fx.process(&mut tl[..frames], &mut tr[..frames]);
-                }
-            }
+            let (fl, fr) = (&mut tl[..frames], &mut tr[..frames]);
+            run_chain(
+                &track.bus.effects,
+                &mut self.effects,
+                &sc.slots,
+                &sc.keys,
+                fl,
+                fr,
+            );
+            store_key(&mut sc.keys, key, fl, fr);
             state
                 .compensation
                 .process(delay, &mut tl[..frames], &mut tr[..frames]);
@@ -871,45 +1023,15 @@ impl Renderer {
             }
         }
 
-        // Return tracks: their effect chain on the summed sends, then fader and pan.
-        let solo_return = project
-            .tracks
-            .iter()
-            .any(|t| t.solo && t.kind == TrackKind::Return);
-        for (track, state) in project.tracks.iter().zip(self.tracks.iter_mut()) {
-            let Some([rl, rr]) = state.return_slot.and_then(|i| self.returns.get_mut(i)) else {
-                continue;
-            };
-            for d in &track.bus.effects {
-                if d.bypass {
-                    continue;
-                }
-                if let Some(fx) = self.effects.get_mut(&d.id) {
-                    fx.process(&mut rl[..frames], &mut rr[..frames]);
-                }
-            }
-            if !track.mute && (!solo_return || track.solo) {
-                let (gl, gr) = pan_gains(track.bus.pan, db_to_gain(track.bus.volume_db));
-                for i in 0..frames {
-                    rl[i] *= gl;
-                    rr[i] *= gr;
-                    left[i] += rl[i];
-                    right[i] += rr[i];
-                }
-                state.level = Level::measure(&rl[..frames], &rr[..frames]);
-            } else {
-                state.level = Level::default();
-            }
-        }
-
-        for d in &project.master.effects {
-            if d.bypass {
-                continue;
-            }
-            if let Some(fx) = self.effects.get_mut(&d.id) {
-                fx.process(&mut left[..frames], &mut right[..frames]);
-            }
-        }
+        let (ml, mr) = (&mut left[..frames], &mut right[..frames]);
+        run_chain(
+            &project.master.effects,
+            &mut self.effects,
+            &sc.slots,
+            &sc.keys,
+            ml,
+            mr,
+        );
         let g = db_to_gain(project.master.volume_db);
         for i in 0..frames {
             left[i] *= g;
@@ -940,6 +1062,39 @@ fn schedule_notes(
     // Clips are by start: skip the ones that ended for sure, stop at the first one after the block.
     let max_len = state.max_clip_len;
     let first = state.clips.partition_point(|c| c.start + max_len < start);
+    if std::mem::take(&mut state.chase) {
+        // Notes that began before the block and still have at least a frame to go start on its
+        // first frame. Their offs are scheduled below like any sounding note's.
+        for index in &state.clips[first..] {
+            if index.start >= start {
+                break;
+            }
+            let clip = &project.clips[index.clip];
+            let ClipContent::Midi { notes } = &clip.content else {
+                continue;
+            };
+            for &i in &index.notes {
+                let n = &notes[i as usize];
+                if clip.start + n.start >= start {
+                    break;
+                }
+                let off = clip.start + (n.start + n.length).min(clip.length);
+                if n.start >= clip.length || off <= start + 2.0 * half {
+                    continue;
+                }
+                if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
+                    break;
+                }
+                events.push(Event {
+                    at: 0,
+                    on: true,
+                    pitch: n.pitch,
+                    velocity: n.velocity,
+                });
+                sounding.push((n.pitch, off));
+            }
+        }
+    }
     for index in &state.clips[first..] {
         if index.start >= end {
             break;
@@ -990,6 +1145,41 @@ fn schedule_notes(
         }
     });
     events.sort_unstable_by_key(|e| (e.at, e.on));
+}
+
+/// Runs an effect chain in place. Effects with a sidechain source that listen to a key get that
+/// track's key buffer.
+fn run_chain(
+    chain: &[Device],
+    effects: &mut HashMap<Id, Box<dyn Effect>>,
+    slots: &HashMap<Id, usize>,
+    keys: &[[Vec<f32>; 2]],
+    left: &mut [f32],
+    right: &mut [f32],
+) {
+    for d in chain {
+        if d.bypass {
+            continue;
+        }
+        let Some(fx) = effects.get_mut(&d.id) else {
+            continue;
+        };
+        let key = d.sidechain.and_then(|t| keys.get(*slots.get(&t)?));
+        match key {
+            Some([kl, kr]) if fx.accepts_sidechain() => {
+                fx.process_sidechain(left, right, &kl[..left.len()], &kr[..right.len()])
+            }
+            _ => fx.process(left, right),
+        }
+    }
+}
+
+/// Keeps a sidechain source's post-effects, pre-fader block for the effects it keys.
+fn store_key(keys: &mut [[Vec<f32>; 2]], slot: Option<usize>, left: &[f32], right: &[f32]) {
+    if let Some([kl, kr]) = slot.and_then(|s| keys.get_mut(s)) {
+        kl[..left.len()].copy_from_slice(left);
+        kr[..right.len()].copy_from_slice(right);
+    }
 }
 
 /// Adds a track's pre- or post-fader sends into the return buffers.
@@ -1171,6 +1361,84 @@ mod tests {
             total += got.len();
         }
         assert!(total > 100, "{total} events");
+    }
+
+    #[test]
+    fn the_pitch_wheel_bends_a_live_note() {
+        let (mut s, t, _) = held_note();
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.poly".into(),
+                name: None,
+            },
+        );
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        // Rising zero crossings of the idle (transport stopped) render over `blocks` blocks.
+        let crossings = |r: &mut Renderer, blocks: usize| {
+            let (mut n, mut last) = (0, 0f32);
+            for _ in 0..blocks {
+                let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+                r.render_idle(&mut l, &mut rr);
+                for x in l {
+                    if last < 0.0 && x >= 0.0 {
+                        n += 1;
+                    }
+                    last = x;
+                }
+            }
+            n
+        };
+        r.note_on(t, 45, 1.0);
+        crossings(&mut r, 20);
+        let straight = crossings(&mut r, 100) as f32;
+        // Full bend up, two semitones by default: about 12% faster.
+        r.pitch_bend(t, 1.0);
+        r.mod_wheel(t, 0.0);
+        crossings(&mut r, 20);
+        let bent = crossings(&mut r, 100) as f32;
+        let ratio = bent / straight;
+        assert!(
+            (ratio - 1.122).abs() < 0.03,
+            "{bent} / {straight} = {ratio}"
+        );
+    }
+
+    #[test]
+    fn playing_from_inside_a_note_starts_it() {
+        let (mut s, _, d) = held_note();
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        // From beat 4 of a note held over beats 0..16: it sounds at once.
+        let peak = (0..8)
+            .map(|i| block(&mut r, 4.0 + (i * BLOCK) as f64 * bpf))
+            .fold(0f32, f32::max);
+        assert!(peak > 0.01, "{peak}");
+        assert_eq!(r.tracks[0].sounding.len(), 1);
+        // An edit while it plays does not start it a second time.
+        run(
+            &mut s,
+            Command::SetParam {
+                device: d,
+                param: "gain".into(),
+                value: -6.0,
+            },
+        );
+        drop(r.apply(sy.prepare(s.project())));
+        block(&mut r, 4.0 + (8 * BLOCK) as f64 * bpf);
+        assert_eq!(r.tracks[0].sounding.len(), 1);
+        // A seek after the note's end chases nothing; one onto its last beat does.
+        r.release_notes();
+        block(&mut r, 16.0);
+        assert!(r.tracks[0].sounding.is_empty());
+        r.release_notes();
+        block(&mut r, 15.0);
+        assert_eq!(r.tracks[0].sounding.len(), 1);
     }
 
     #[test]
@@ -1536,5 +1804,138 @@ mod tests {
             (loudness(&s) - alone).abs() < 1e-4,
             "soloing a group plays its tracks"
         );
+    }
+
+    /// A test effect that listens to its key and plays it instead of its input.
+    struct KeyCopy;
+
+    static KEY_COPY: DeviceInfo = DeviceInfo {
+        kind: "fx.test_key_copy",
+        name: "Key copy",
+        role: studio_device::DeviceRole::Effect,
+        category: "Test",
+        description: "Outputs its sidechain key.",
+        params: &[],
+    };
+
+    impl Effect for KeyCopy {
+        fn info(&self) -> &'static DeviceInfo {
+            &KEY_COPY
+        }
+        fn set_param(&mut self, _: &str, _: f32) {}
+        fn process(&mut self, _: &mut [f32], _: &mut [f32]) {}
+        fn accepts_sidechain(&self) -> bool {
+            true
+        }
+        fn process_sidechain(&mut self, l: &mut [f32], r: &mut [f32], kl: &[f32], kr: &[f32]) {
+            l.copy_from_slice(kl);
+            r.copy_from_slice(kr);
+        }
+        fn reset(&mut self) {}
+    }
+
+    /// [`held_note`]'s track A, plus an empty track B placed before it with an effect keyed
+    /// from A. Returns the session, A, B and the effect.
+    fn keyed_from_held_note() -> (Session, Id, Id, Id) {
+        let (mut s, a, _) = held_note();
+        let b = run(
+            &mut s,
+            Command::AddTrack {
+                name: "B".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: Some(0),
+            },
+        )[0];
+        let fx = run(
+            &mut s,
+            Command::AddEffect {
+                track: Some(b),
+                kind: "fx.bitcrush".into(),
+                name: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetSidechain {
+                device: fx,
+                source: Some(a),
+            },
+        );
+        (s, a, b, fx)
+    }
+
+    /// Renders a few blocks with `fx` swapped for [`KeyCopy`]; returns the peaks of `a` and `b`.
+    fn key_peaks(s: &Session, a: Id, b: Id, fx: Id) -> (f32, f32) {
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        r.effects.insert(fx, Box::new(KeyCopy));
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        for i in 0..20 {
+            block(&mut r, i as f64 * BLOCK as f64 * bpf);
+        }
+        let level = |id| r.track_levels().find(|(t, _)| *t == id).unwrap().1.peak[0];
+        (level(a), level(b))
+    }
+
+    #[test]
+    fn a_sidechain_keys_from_the_source_before_its_fader_whatever_the_track_order() {
+        let (mut s, a, b, fx) = keyed_from_held_note();
+        assert_eq!(Sidechains::for_project(s.project()).order, vec![1, 0]);
+        run(
+            &mut s,
+            Command::SetTrackVolume {
+                track: a,
+                volume_db: -144.0,
+            },
+        );
+        let (pa, pb) = key_peaks(&s, a, b, fx);
+        assert!(pa < 1e-5, "source fader down: {pa}");
+        assert!(pb > 0.01, "key is pre-fader: {pb}");
+    }
+
+    #[test]
+    fn a_sidechain_loop_keys_the_earlier_track_with_silence() {
+        let (mut s, a, b, fx) = keyed_from_held_note();
+        let back = run(
+            &mut s,
+            Command::AddEffect {
+                track: Some(a),
+                kind: "fx.bitcrush".into(),
+                name: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetSidechain {
+                device: back,
+                source: Some(b),
+            },
+        );
+        let sc = Sidechains::for_project(s.project());
+        assert_eq!(sc.order, vec![0, 1], "loop: project order");
+        assert_eq!(sc.keys.len(), 2);
+        let (pa, pb) = key_peaks(&s, a, b, fx);
+        assert!(pa > 0.01);
+        assert_eq!(pb, 0.0, "B renders first, so its key from A is silence");
+    }
+
+    #[test]
+    fn returns_render_after_the_tracks_that_send_to_them() {
+        let (mut s, t, ret) = with_return(0.0, false);
+        run(
+            &mut s,
+            Command::MoveTrack {
+                track: ret,
+                index: 0,
+            },
+        );
+        assert_eq!(Sidechains::for_project(s.project()).order, vec![1, 0]);
+        let (track, r, master) = peaks(&s, t, ret);
+        assert!((r - track).abs() < 1e-6 && track > 0.01);
+        assert!((master - 2.0 * track).abs() < 1e-5);
     }
 }

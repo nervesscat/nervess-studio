@@ -23,6 +23,7 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       ui: ${{ steps.filter.outputs.ui }}
+      docs: ${{ steps.filter.outputs.docs }}
       host: ${{ steps.filter.outputs.host }}
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +37,11 @@ jobs:
               - '.github/workflows/**'
             ui:
               - 'ui/**'
+              - '.github/workflows/**'
+            docs:
+              - 'crates/**'
+              - 'Cargo.*'
+              - 'docs/**'
               - '.github/workflows/**'
             host:
               - 'crates/studio-host/**'
@@ -144,6 +150,21 @@ jobs:
             ui/playwright-report/
           retention-days: 7
 
+  # The device pages and the MCP reference under docs/manual/ are generated from the code
+  # (docs/tools/docgen). If this fails, regenerate them and commit:
+  #   cargo run --manifest-path docs/tools/docgen/Cargo.toml
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: docs/tools/docgen
+      - run: cargo run --manifest-path docs/tools/docgen/Cargo.toml -- --check
+
   # The plugin host against real plugins: nih-plug's gain and sine examples, built as CLAP and
   # VST3 (pinned commit, cached), run through scan, load, process, parameters and state.
   plugins:
@@ -184,7 +205,7 @@ jobs:
 
   # Ready PRs from this repo merge themselves once every check that ran is green.
   automerge:
-    needs: [changes, rust, ui, ui-e2e, plugins]
+    needs: [changes, rust, ui, ui-e2e, plugins, docs]
     if: >-
       always() && github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -192,7 +213,8 @@ jobs:
       (needs.rust.result == 'success' || needs.rust.result == 'skipped') &&
       (needs.ui.result == 'success' || needs.ui.result == 'skipped') &&
       (needs['ui-e2e'].result == 'success' || needs['ui-e2e'].result == 'skipped') &&
-      (needs.plugins.result == 'success' || needs.plugins.result == 'skipped')
+      (needs.plugins.result == 'success' || needs.plugins.result == 'skipped') &&
+      (needs.docs.result == 'success' || needs.docs.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - run: gh pr merge "$PR" --squash --repo "$GITHUB_REPOSITORY"

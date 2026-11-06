@@ -7,7 +7,7 @@ import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
-import { drawLanes, drawRuler, LOOP_STRIP, type ClipDraw } from "./draw";
+import { drawLanes, drawRuler, LOOP_STRIP, type ClipDraw, type OverviewBar } from "./draw";
 import {
   beatToX,
   clipsInRect,
@@ -26,6 +26,7 @@ import {
 import { canSplit, splitPlan } from "./edit";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
+import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
 
@@ -116,7 +117,13 @@ export function Playlist() {
     return () => clearTimeout(t);
   }, [view.pxPerBeat, view.trackH]);
 
-  const tracks = project?.tracks ?? [];
+  const allTracks = useMemo(() => project?.tracks ?? [], [project?.tracks]);
+  const collapsedGroups = useStudio((s) => s.ui.collapsedGroups);
+  const collapsed = useMemo(() => new Set(collapsedGroups), [collapsedGroups]);
+  // The rows shown: groups with their tracks under them, minus those of folded groups.
+  const rows = useMemo(() => trackRows(allTracks, collapsed), [allTracks, collapsed]);
+  const tracks = useMemo(() => rows.map((r) => r.track), [rows]);
+  const silenced = useMemo(() => silencedTracks(allTracks), [allTracks]);
   const clips = project?.clips ?? [];
   const sig = project?.time_signature ?? [4, 4];
   const bpm = project?.tempo_bpm ?? 120;
@@ -132,7 +139,22 @@ export function Playlist() {
   const rowById = useMemo(() => new Map(tracks.map((t, i) => [t.id, i])), [tracks]);
   const rowOf = useCallback((id: Id) => rowById.get(id) ?? -1, [rowById]);
   const selected = useMemo(() => new Set(selectedClips), [selectedClips]);
-  const anySolo = tracks.some((t) => t.solo);
+  // Clips inside each shown group, drawn small on the group's lane: one thin lane per track.
+  const overview = useMemo(() => {
+    const out: OverviewBar[] = [];
+    rows.forEach((r, row) => {
+      if (r.track.kind !== "group") return;
+      const inside = new Set(descendants(allTracks, r.track.id));
+      const withClips = allTracks.filter((t) => inside.has(t.id) && clips.some((c) => c.track === t.id));
+      const lanes = Math.min(8, withClips.length);
+      withClips.forEach((t, i) => {
+        for (const c of clips) {
+          if (c.track === t.id) out.push({ row, start: c.start, length: c.length, color: t.color, lane: i % 8, lanes });
+        }
+      });
+    });
+    return out;
+  }, [rows, allTracks, clips]);
 
   const stepFor = (alt: boolean) => (alt ? 0 : snapStep(snap, sig, view.pxPerBeat));
 
@@ -210,8 +232,9 @@ export function Playlist() {
       marquee: preview?.kind === "marquee" ? preview.rect : null,
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
       markers: shownMarkers,
+      overview,
     });
-  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme]);
+  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview]);
 
   // Paint the ruler
   useEffect(() => {
@@ -372,7 +395,10 @@ export function Playlist() {
         return;
       }
       if (p?.kind !== "move" || (p.dBeats === 0 && p.dRows === 0)) return;
-      const target = (c: Clip) => tracks[rowOf(c.track) + p.dRows]?.id ?? c.track;
+      const target = (c: Clip) => {
+        const t = tracks[rowOf(c.track) + p.dRows];
+        return t && t.kind !== "group" ? t.id : c.track;
+      };
       if (p.copy) {
         const ids = firstIds(
           await run(...sel.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + p.dBeats }))),
@@ -583,7 +609,8 @@ export function Playlist() {
       gesture.current = null;
       setPreview(null);
       if (g?.kind === "reorder" && p?.kind === "reorder" && p.to !== g.from) {
-        void run({ type: "move_track", track: g.track, index: p.to });
+        const cmds = reorderCommands(allTracks, rows, g.from, p.to);
+        if (cmds.length) void run(...cmds);
       }
     };
     window.addEventListener("pointermove", move);
@@ -690,6 +717,37 @@ export function Playlist() {
       setView((v) => clampView({ ...v, scrollY: top - size.h / 2 }));
     }
   };
+  const toggleCollapsed = (group: Id) => {
+    const next = collapsed.has(group) ? collapsedGroups.filter((g) => g !== group) : [...collapsedGroups, group];
+    setUi({ collapsedGroups: next });
+  };
+  /** Puts the selected track (or the tracks of the selected clips) into a new group. */
+  const groupSelected = async () => {
+    const fromClips = new Set(selectedList().map((c) => c.track));
+    const ids = fromClips.size ? tracks.filter((t) => fromClips.has(t.id)).map((t) => t.id) : selectedTrack !== null ? [selectedTrack] : [];
+    if (!ids.length) return;
+    const created = await run({ type: "group_tracks", tracks: ids, name: null });
+    const id = created[0]?.[0];
+    if (id !== undefined) select({ selectedTrack: id });
+  };
+  /** On a group: dissolve it. On a track inside one: take it out. */
+  const ungroupSelected = () => {
+    const t = allTracks.find((x) => x.id === selectedTrack);
+    if (!t) return;
+    if (t.kind === "group") void run(...ungroupCommands(allTracks, t.id));
+    else if (t.group != null) {
+      const outer = allTracks.find((x) => x.id === t.group)?.group ?? null;
+      void run({ type: "set_track_group", track: t.id, group: outer });
+    }
+  };
+  const foldSelected = () => {
+    const t = allTracks.find((x) => x.id === selectedTrack);
+    if (t?.kind === "group") toggleCollapsed(t.id);
+    else if (t?.group != null) {
+      toggleCollapsed(t.group);
+      select({ selectedTrack: t.group });
+    }
+  };
   const toggleTrack = (field: "mute" | "solo") => {
     const t = tracks.find((x) => x.id === selectedTrack);
     if (!t) return;
@@ -748,6 +806,9 @@ export function Playlist() {
     { keys: "F2", label: "Rename clip", group: "Playlist", run: renameClip },
     { keys: "ArrowUp", label: "Previous track", group: "Playlist", repeat: true, run: () => stepTrack(-1) },
     { keys: "ArrowDown", label: "Next track", group: "Playlist", repeat: true, run: () => stepTrack(1) },
+    { keys: "Ctrl+G", label: "Group the selected track (or the selected clips' tracks)", group: "Tracks", run: () => void groupSelected() },
+    { keys: "Ctrl+Shift+G", label: "Ungroup: dissolve a group, or take a track out of one", group: "Tracks", run: ungroupSelected },
+    { keys: "Alt+G", label: "Fold / unfold the selected group", group: "Tracks", run: foldSelected },
     { keys: "M", label: "Mute selected track", group: "Playlist", run: () => toggleTrack("mute") },
     { keys: "S", label: "Solo selected track", group: "Playlist", run: () => toggleTrack("solo") },
     {
@@ -778,7 +839,9 @@ export function Playlist() {
   };
   const removeTrack = () => {
     const t = tracks.find((x) => x.id === selectedTrack);
-    if (t && confirm(`Remove track "${t.name}" and its clips?`)) void run({ type: "remove_track", track: t.id });
+    if (!t) return;
+    const ask = t.kind === "group" ? `Remove group "${t.name}"? Its tracks stay.` : `Remove track "${t.name}" and its clips?`;
+    if (confirm(ask)) void run({ type: "remove_track", track: t.id });
   };
 
   if (!project) {
@@ -842,6 +905,9 @@ export function Playlist() {
             <button title="Add an audio track" onClick={() => void addTrack("audio")}>
               + Audio
             </button>
+            <button title="Group the selected track (Ctrl+G)" disabled={selectedTrack === null} onClick={() => void groupSelected()}>
+              + Group
+            </button>
             <span className="tabbar-fill" />
             <button className="icon-btn" title="Remove the selected track" disabled={selectedTrack === null} onClick={removeTrack}>
               ✕
@@ -849,14 +915,18 @@ export function Playlist() {
           </div>
           <div className="pl-header-list">
             <div style={{ transform: `translateY(${-view.scrollY}px)` }}>
-              {tracks.map((t, i) => (
+              {rows.map(({ track: t, depth, children }, i) => (
                 <TrackHeader
                   key={t.id}
                   track={t}
                   index={i}
+                  depth={depth}
+                  childCount={children}
+                  collapsed={collapsed.has(t.id)}
+                  onToggleCollapsed={() => toggleCollapsed(t.id)}
                   height={view.trackH}
                   selected={t.id === selectedTrack}
-                  implicitMute={anySolo && !t.solo}
+                  implicitMute={silenced.has(t.id)}
                   onGrab={onGrab(t.id, i)}
                   dropTarget={
                     (preview?.kind === "reorder" && preview.to === i && preview.track !== t.id) ||

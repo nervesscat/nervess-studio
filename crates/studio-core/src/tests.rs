@@ -771,3 +771,212 @@ fn tempo_changes_shape_time_and_undo() {
     let json = serde_json::to_string(&Project::default()).unwrap();
     assert!(!json.contains("tempo_changes"));
 }
+
+#[test]
+fn grouping_tracks_makes_a_folder_and_undo_restores() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let c = add_synth_track(&mut s);
+    let before = s.project().clone();
+    let g = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![c, a],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let p = s.project();
+    let order: Vec<Id> = p.tracks.iter().map(|t| t.id).collect();
+    assert_eq!(
+        order,
+        vec![g, a, c, b],
+        "the group sits where its first track was"
+    );
+    assert_eq!(p.track(g).unwrap().kind, TrackKind::Group);
+    assert_eq!(p.track(g).unwrap().name, "Group 1");
+    assert_eq!(p.track(a).unwrap().group, Some(g));
+    assert_eq!(p.track(c).unwrap().group, Some(g));
+    assert_eq!(p.track(b).unwrap().group, None);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn groups_nest_but_never_inside_themselves() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let inner = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![a],
+                name: Some("Drums".into()),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let outer = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![inner, a],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let p = s.project();
+    assert_eq!(p.track(inner).unwrap().group, Some(outer));
+    assert_eq!(
+        p.track(a).unwrap().group,
+        Some(inner),
+        "a stays inside its own group"
+    );
+    assert_eq!(p.ancestors(a), vec![inner, outer]);
+
+    let into_child = Command::SetTrackGroup {
+        track: outer,
+        group: Some(inner),
+    };
+    assert!(matches!(
+        s.execute(&me, Source::Ui, into_child),
+        Err(CommandError::Invalid(_))
+    ));
+    let into_self = Command::SetTrackGroup {
+        track: inner,
+        group: Some(inner),
+    };
+    assert!(s.execute(&me, Source::Ui, into_self).is_err());
+    let into_non_group = Command::SetTrackGroup {
+        track: inner,
+        group: Some(a),
+    };
+    assert!(s.execute(&me, Source::Ui, into_non_group).is_err());
+    assert!(
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: outer,
+                start: 0.0,
+                length: 4.0,
+                name: None
+            }
+        )
+        .is_err(),
+        "groups hold no clips"
+    );
+
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackGroup {
+            track: a,
+            group: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.project().track(a).unwrap().group, None);
+}
+
+#[test]
+fn removing_a_group_moves_its_tracks_up() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let inner = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![a],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let outer = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![inner],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(&me, Source::Ui, Command::RemoveTrack { track: inner })
+        .unwrap();
+    assert_eq!(s.project().track(a).unwrap().group, Some(outer));
+    // Old projects (no `group` field) still load, and ungrouped tracks do not write one.
+    let json = serde_json::to_value(s.project()).unwrap();
+    assert!(json["tracks"][0].get("group").is_none());
+    assert_eq!(json["tracks"][1]["group"], serde_json::json!(outer));
+}
+
+#[test]
+fn return_tracks_stay_out_of_groups() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let ret = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Verb".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![ret],
+                name: None
+            }
+        )
+        .is_err());
+    let g = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![a, ret],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert_eq!(s.project().track(a).unwrap().group, Some(g));
+    assert_eq!(
+        s.project().track(ret).unwrap().group,
+        None,
+        "the return is left out"
+    );
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetTrackGroup {
+                track: ret,
+                group: Some(g)
+            }
+        )
+        .is_err());
+}

@@ -188,6 +188,7 @@ fn create_track(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 TrackKind::Instrument => "Track".to_string(),
                 TrackKind::Audio => "Audio".to_string(),
                 TrackKind::Return => "Return".to_string(),
+                TrackKind::Group => "Group".to_string(),
             },
             |i| i.name.to_string(),
         ),

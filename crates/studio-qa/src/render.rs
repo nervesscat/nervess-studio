@@ -44,9 +44,13 @@ pub enum Event {
     Param(&'static str, f32),
 }
 
-/// Every built-in instrument kind.
+/// Every built-in instrument kind that makes sound: an external instrument (category
+/// "External") plays hardware over MIDI and has nothing to measure here.
 pub fn instrument_kinds() -> Vec<&'static str> {
-    studio_synths::infos().map(|i| i.kind).collect()
+    studio_synths::infos()
+        .filter(|i| i.category != "External")
+        .map(|i| i.kind)
+        .collect()
 }
 
 /// Every built-in effect kind.
@@ -138,7 +142,11 @@ pub fn process_effect(
 /// A sine of `hz` at `amp`, the same in both channels.
 pub fn sine(hz: f32, amp: f32, frames: usize, sr: f32) -> Stereo {
     let l: Vec<f32> = (0..frames)
-        .map(|i| amp * (2.0 * std::f32::consts::PI * hz * i as f32 / sr).sin())
+        .map(|i| {
+            // In f64: an f32 phase loses precision over a second and reads as noise.
+            let ph = (hz as f64 * i as f64 / sr as f64).fract();
+            amp * (std::f64::consts::TAU * ph).sin() as f32
+        })
         .collect();
     Stereo { r: l.clone(), l }
 }

@@ -74,14 +74,53 @@ pub fn fader_to_db(pos: f32) -> f32 {
     6.0
 }
 
+/// Where a fader sits for `db`: the inverse of [`fader_to_db`] (silence is the bottom).
+pub fn db_to_fader(db: f32) -> f32 {
+    const KNOTS: [(f32, f32); 8] = [
+        (0.0, -90.0),
+        (0.04, -60.0),
+        (0.15, -40.0),
+        (0.3, -24.0),
+        (0.45, -12.0),
+        (0.6, -6.0),
+        (0.75, 0.0),
+        (1.0, 6.0),
+    ];
+    if db <= -90.0 {
+        return 0.0;
+    }
+    for w in KNOTS.windows(2) {
+        let ((p0, d0), (p1, d1)) = (w[0], w[1]);
+        if db <= d1 {
+            return p0 + (db - d0) / (d1 - d0) * (p1 - p0);
+        }
+    }
+    1.0
+}
+
+fn is_log(p: &ParamInfo) -> bool {
+    p.min > 0.0
+        && p.max > p.min
+        && (p.unit == Unit::Hz
+            || (matches!(p.unit, Unit::Ms | Unit::Seconds) && p.max / p.min >= 100.0))
+}
+
+/// Where a parameter's knob sits for `value`, 0..1: the inverse of [`param_value`].
+pub fn param_position(p: &ParamInfo, value: f32) -> f32 {
+    let t = if is_log(p) {
+        (value.max(p.min) / p.min).ln() / (p.max / p.min).ln()
+    } else if p.max != p.min {
+        (value - p.min) / (p.max - p.min)
+    } else {
+        0.0
+    };
+    t.clamp(0.0, 1.0)
+}
+
 /// 0..1 → a parameter's value, the way its knob maps it.
 pub fn param_value(p: &ParamInfo, t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
-    let log = p.min > 0.0
-        && p.max > p.min
-        && (p.unit == Unit::Hz
-            || (matches!(p.unit, Unit::Ms | Unit::Seconds) && p.max / p.min >= 100.0));
-    let v = if log {
+    let v = if is_log(p) {
         p.min * (p.max / p.min).powf(t)
     } else {
         p.min + t * (p.max - p.min)

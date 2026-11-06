@@ -109,28 +109,40 @@ pub fn devices_markdown(infos: &[&DeviceInfo], with_params: bool) -> String {
     s
 }
 
-pub fn presets_json(infos: &[&DeviceInfo]) -> Value {
+/// Whether a preset carries every one of `tags` (case-insensitive; none asked matches all).
+pub fn has_tags(p: &studio_device::Preset, tags: &[String]) -> bool {
+    tags.iter()
+        .all(|t| p.tags.iter().any(|x| x.eq_ignore_ascii_case(t.trim())))
+}
+
+pub fn presets_json(infos: &[&DeviceInfo], tags: &[String]) -> Value {
     Value::Array(
         infos
             .iter()
             .flat_map(|i| {
-                catalog::presets(i.kind).iter().map(move |p| {
-                    json!({
-                        "kind": i.kind,
-                        "name": p.name,
-                        "tags": p.tags,
-                        "params": catalog::preset_params(i, p),
+                catalog::presets(i.kind)
+                    .iter()
+                    .filter(|p| has_tags(p, tags))
+                    .map(move |p| {
+                        json!({
+                            "kind": i.kind,
+                            "name": p.name,
+                            "tags": p.tags,
+                            "params": catalog::preset_params(i, p),
+                        })
                     })
-                })
             })
             .collect(),
     )
 }
 
-pub fn presets_markdown(infos: &[&DeviceInfo]) -> String {
+pub fn presets_markdown(infos: &[&DeviceInfo], tags: &[String]) -> String {
     let mut s = String::new();
     for i in infos {
-        let presets = catalog::presets(i.kind);
+        let presets: Vec<_> = catalog::presets(i.kind)
+            .iter()
+            .filter(|p| has_tags(p, tags))
+            .collect();
         if presets.is_empty() {
             continue;
         }

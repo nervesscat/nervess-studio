@@ -10,7 +10,7 @@
 .uh-row.is-current { background: var(--sel); color: var(--text-bright); }
 .uh-row.is-undone .uh-text { color: var(--dim); font-style: italic; }
 .uh-row.is-base .uh-text, .uh-row.is-current:last-child .uh-text { color: var(--muted); }
-.uh-mark { width: 12px; flex: none; color: var(--accent); font-size: 9px; text-align: center; }
+.uh-mark { width: 12px; flex: none; color: var(--accent); font-size: var(--fs-micro); text-align: center; }
 .uh-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .uh-actor { flex: none; color: var(--dim); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .04em; }
 .uh-actor.is-agent { color: var(--accent-2); }

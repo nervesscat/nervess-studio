@@ -1,10 +1,13 @@
 // Context menus for the playlist's track headers and clips. Pure: every edit is a command
 // handed to `run`; anything that is not an edit goes through the other callbacks.
 
+import { linkItems } from "./linkMenu";
 import type { Clip, Command, Track } from "../../api/types";
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { snapTo } from "../../lib/time";
 import { canSplit } from "./edit";
+import { audioToolItems, type RunAudioTool } from "./audioToolMenu";
+import { DEFAULT_PROPS, FADE_CURVES, propsCommand, type PropsChange } from "../AudioClip/geometry";
 
 export interface TrackMenuDeps {
   run: (...cmds: Command[]) => void;
@@ -78,6 +81,30 @@ function noteItems(midi: Clip[], d: ClipMenuDeps): MenuEntry[] {
   ];
 }
 
+/**
+ * Fade curves and clip processing for every target audio clip, all in one undo step. Checks and
+ * toggles follow `clip` (the one right-clicked) when it is audio, else the first audio target.
+ */
+export function audioItems(clip: Clip, audio: Clip[], d: Pick<ClipMenuDeps, "run">): MenuEntry[] {
+  const ref = clip.content.type === "audio" ? clip : audio[0];
+  if (!ref || ref.content.type !== "audio") return [];
+  const props = ref.content.props ?? DEFAULT_PROPS;
+  const all = (change: PropsChange) => () => d.run(...audio.map((c) => propsCommand(c.id, change)));
+  const curves = (edge: "in" | "out") =>
+    FADE_CURVES.map((c) => ({
+      label: c.label,
+      checked: (edge === "in" ? props.fade_in_curve : props.fade_out_curve) === c.value,
+      run: all(edge === "in" ? { fade_in_curve: c.value } : { fade_out_curve: c.value }),
+    }));
+  return [
+    { label: "Fade in curve", items: curves("in") },
+    { label: "Fade out curve", items: curves("out") },
+    { label: "Reverse", checked: props.reversed, run: all({ reversed: !props.reversed }) },
+    { label: "Normalize", checked: props.normalize, run: all({ normalize: !props.normalize }) },
+    { label: "Remove DC offset", checked: props.remove_dc, run: all({ remove_dc: !props.remove_dc }) },
+  ];
+}
+
 export interface ClipMenuDeps {
   run: (...cmds: Command[]) => void;
   /** Opens a MIDI clip in the piano roll. */
@@ -89,6 +116,12 @@ export interface ClipMenuDeps {
   copy: () => void;
   /** Copies them, then deletes them. */
   cut: () => void;
+  /** Deletes clips the playlist's way (closing the gaps in ripple mode); default: remove them. */
+  remove?: (ids: number[]) => void;
+  /** The project's next id, so "Duplicate linked" can link the copy it makes in the same batch. */
+  nextId?: number;
+  /** Runs a server-side audio tool (slicing, consolidate, bounce); without it those items are left out. */
+  audioTool?: RunAudioTool;
 }
 
 /**
@@ -101,6 +134,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
   const end = Math.max(...targets.map((c) => c.start + c.length));
   const span = snapTo(end - start, bar, "ceil") || bar;
   const midi = targets.filter((c) => c.content.type === "midi");
+  const audio = targets.filter((c) => c.content.type === "audio");
   return tidyEntries([
     clip.content.type === "midi" && { label: "Open in piano roll", keys: "dbl-click", run: () => d.open(clip.id) },
     {
@@ -132,6 +166,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
         d.run(...copies.flat());
       },
     },
+    ...linkItems(clip, targets, span, d.nextId, d.run, d.ask),
     many && {
       label: `Join ${targets.length} clips`,
       disabled: !joinable(targets),
@@ -139,11 +174,15 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     },
     midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
     SEPARATOR,
+    ...audioItems(clip, audio, d),
+    ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool) : []),
+    SEPARATOR,
     {
       label: many ? `Delete ${targets.length} clips` : "Delete",
       keys: "Del",
       danger: true,
-      run: () => d.run(...targets.map((c): Command => ({ type: "remove_clip", clip: c.id }))),
+      run: () =>
+        d.remove ? d.remove(targets.map((c) => c.id)) : d.run(...targets.map((c): Command => ({ type: "remove_clip", clip: c.id }))),
     },
   ]);
 }

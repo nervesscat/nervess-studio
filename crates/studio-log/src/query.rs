@@ -43,6 +43,14 @@ pub struct Filter {
     pub until_ms: Option<u64>,
     pub device: Option<DeviceRef>,
     pub project: Option<String>,
+    /// Entries about this track: commands on it, on its devices and clips (as created in the
+    /// log), and events whose detail names it or one of its devices.
+    pub track: Option<Id>,
+    /// Only this session, as [`sessions`] numbers them at [`DEFAULT_SESSION_GAP_MS`]; negative
+    /// counts from the end (-1 is the latest).
+    pub session: Option<i64>,
+    /// Only the last this many minutes (before now, for [`query`]).
+    pub last_minutes: Option<f64>,
     /// Keep only the newest this many.
     pub limit: Option<usize>,
 }
@@ -100,10 +108,42 @@ pub fn kind_matches(kind: &str, want: &str) -> bool {
 
 /// Entries matching `filter`, oldest first (the newest `limit` of them when set).
 pub fn query<'a>(entries: &'a [Entry], filter: &Filter) -> Vec<&'a Entry> {
+    query_at(entries, filter, crate::now_ms())
+}
+
+/// [`query`], with `last_minutes` counted back from `now_ms`.
+pub fn query_at<'a>(entries: &'a [Entry], filter: &Filter, now_ms: u64) -> Vec<&'a Entry> {
     let mut kinds = DeviceKinds::new();
+    // Device and clip ids → the track they were created on.
+    let mut owners: HashMap<Id, Id> = HashMap::new();
+    let seqs = filter.session.map(|want| {
+        let all = sessions(entries, DEFAULT_SESSION_GAP_MS);
+        let i = if want < 0 {
+            all.len() as i64 + want
+        } else {
+            want
+        };
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| all.get(i))
+            .map_or((1, 0), |s| (s.start_seq, s.end_seq))
+    });
+    let since = filter
+        .last_minutes
+        .filter(|m| m.is_finite() && *m >= 0.0)
+        .map(|m| now_ms.saturating_sub((m * 60_000.0) as u64));
     let mut out: Vec<&Entry> = Vec::new();
     for e in entries {
         learn_kinds(&mut kinds, e);
+        if filter.track.is_some() {
+            learn_owners(&mut owners, e);
+        }
+        if seqs.is_some_and(|(a, b)| e.seq < a || e.seq > b)
+            || since.is_some_and(|t| e.at_ms < t)
+            || filter.track.is_some_and(|t| !concerns_track(e, t, &owners))
+        {
+            continue;
+        }
         if filter.matches(e, &kinds) {
             out.push(e);
         }
@@ -183,6 +223,37 @@ pub fn device_kinds(entries: &[Entry]) -> DeviceKinds {
         learn_kinds(&mut kinds, e);
     }
     kinds
+}
+
+/// Ids created by a command that names a track (its clips and devices) belong to that track.
+fn learn_owners(owners: &mut HashMap<Id, Id>, e: &Entry) {
+    if let Action::Command { command, outcome } = &e.action {
+        if let Some(t) = field_id(&serde_json::to_value(command).unwrap_or_default(), "track") {
+            for &id in &outcome.created {
+                owners.insert(id, t);
+            }
+        }
+    }
+}
+
+fn field_id(v: &serde_json::Value, key: &str) -> Option<Id> {
+    v.get(key).and_then(|x| x.as_u64())
+}
+
+/// Whether an entry is about track `t`: names it, or a device or clip created on it.
+fn concerns_track(e: &Entry, t: Id, owners: &HashMap<Id, Id>) -> bool {
+    let v = match &e.action {
+        Action::Command { command, .. } | Action::Rejected { command, .. } => {
+            serde_json::to_value(command).unwrap_or_default()
+        }
+        Action::Event { detail, .. } => detail.clone(),
+        Action::Undo | Action::Redo => return false,
+    };
+    field_id(&v, "track") == Some(t)
+        || ["device", "clip"]
+            .iter()
+            .filter_map(|k| field_id(&v, k))
+            .any(|id| owners.get(&id) == Some(&t))
 }
 
 fn learn_kinds(kinds: &mut DeviceKinds, e: &Entry) {
@@ -411,6 +482,48 @@ mod tests {
             device_kinds(&log).get(&3).map(String::as_str),
             Some("fx.delay")
         );
+    }
+
+    #[test]
+    fn filters_by_track_session_and_the_last_minutes() {
+        let log = log();
+        let seqs = |f: Filter| -> Vec<u64> {
+            query_at(&log, &f, 5_001 + 3_600_000)
+                .iter()
+                .map(|e| e.seq)
+                .collect()
+        };
+        // The track's instrument, its effect, their params and an audition of its synth.
+        let on = |t| Filter {
+            track: Some(t),
+            ..Filter::default()
+        };
+        assert_eq!(seqs(on(1)), [1, 2, 3, 5, 7]);
+        assert!(seqs(on(9)).is_empty());
+        let session = |i| Filter {
+            session: Some(i),
+            ..Filter::default()
+        };
+        assert_eq!(seqs(session(0)), [1, 2, 3, 4, 5]);
+        assert_eq!(seqs(session(-1)), [6, 7]);
+        assert_eq!(seqs(session(-2)), seqs(session(0)));
+        assert!(seqs(session(2)).is_empty());
+        assert!(seqs(session(-3)).is_empty());
+        let last = |m| Filter {
+            last_minutes: Some(m),
+            ..Filter::default()
+        };
+        assert_eq!(seqs(last(1.0)), [6, 7]);
+        assert_eq!(seqs(last(0.0)), [7]);
+        assert_eq!(seqs(last(f64::NAN)).len(), 7, "a NaN window is no window");
+        // They combine with the rest.
+        let f = Filter {
+            track: Some(1),
+            session: Some(0),
+            actor_kind: Some(ActorKind::Human),
+            ..Filter::default()
+        };
+        assert_eq!(seqs(f), [1, 5]);
     }
 
     #[test]

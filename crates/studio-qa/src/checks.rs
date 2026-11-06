@@ -494,7 +494,10 @@ pub fn effect_failures(b: &EffectBench) -> Vec<Failure> {
             );
         }
     }
-    if exempt(GAIN_EXEMPT, b.kind).is_none() && b.gain_db.abs() > MAX_EFFECT_GAIN_DB {
+    if exempt(GAIN_EXEMPT, b.kind).is_none()
+        && !GAIN_EXEMPT_CATEGORIES.contains(&b.category)
+        && b.gain_db.abs() > MAX_EFFECT_GAIN_DB
+    {
         fail("gain", format!("{:+.1} dB at defaults", b.gain_db));
     }
     if b.dc_db > MAX_DC_DB {

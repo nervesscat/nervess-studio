@@ -20,7 +20,11 @@ fn every_instrument_meets_the_sound_quality_limits() {
     for (k, c) in &stale {
         msg += &format!("\n  {k} {c}: passes now, remove it from limits::OPEN");
     }
-    assert!(msg.is_empty(), "sound-quality limits:{msg}");
+    assert!(
+        msg.is_empty(),
+        "sound-quality limits (see docs/sound-quality.md for how each is measured; fix the \
+         device, or list a defect you cannot fix now in OPEN in crates/studio-qa/src/limits.rs):{msg}"
+    );
 }
 
 #[test]

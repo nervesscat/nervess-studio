@@ -88,18 +88,14 @@ pub const ZIPPER_EXEMPT: &[(&str, &str, &str)] = &[
 ];
 
 /// Effects excused from the default gain window: (kind, why).
-pub const GAIN_EXEMPT: &[(&str, &str)] = &[
-    (
-        "fx.vocoder",
-        "needs a carrier: with programme alone it passes only what its own carrier lets through",
-    ),
-    (
-        "fx.filter",
-        "a low pass at 2 kHz by default: it removes the top of pink noise",
-    ),
-    ("fx.filter_seq", "a stepped low pass by default"),
-    ("fx.formant", "a vowel filter: it passes only its formants"),
-];
+pub const GAIN_EXEMPT: &[(&str, &str)] = &[(
+    "fx.vocoder",
+    "needs a carrier: with programme alone it passes only what its own carrier lets through",
+)];
+
+/// Effect categories not held to the gain window: a filter at its defaults removes part of the
+/// spectrum on purpose.
+pub const GAIN_EXEMPT_CATEGORIES: &[&str] = &["Filter"];
 
 /// Open defects: (kind, check). Printed, not failed; the PR that fixes one removes its line.
 pub const OPEN: &[(&str, &str)] = &[
@@ -112,6 +108,7 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.matrix", "aliasing"),
     ("synth.sid", "aliasing"),
     ("synth.sh101", "aliasing"),
+    ("synth.obx", "aliasing"),
     // Instrument envelopes click on note off, note on or voice steal.
     ("synth.monopoly", "release click"),
     ("synth.monopoly", "steal click"),

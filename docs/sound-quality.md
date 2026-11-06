@@ -31,6 +31,7 @@ Off-grid columns are dB re harmonics (lower is cleaner); clicks are dB over the 
 | `synth.poly` | -39.2 | -49.3 | -39.6 | -53.1 | -1.7 / 1.2 / 5.8 | -80.9 | 0.53 | -19.4 / -7.4 | 354 / 100 | 135 / 300 | open: aliasing, attack time |
 | `synth.prophet` | -56.4 | -64.5 | -57.1 | -66.5 | 3.6 / 5.9 / 3.2 | -84.5 | 1.00 | -18.6 / -8.4 | 86 / 100 | 150 / 300 | pass |
 | `synth.cs80` | -94.9 | -90.0 | — | -96.7 | -6.0 / -6.0 / -2.8 | -80.1 | 1.00 | -20.5 / -8.3 | — | — | pass |
+| `synth.obx` | -47.9 | -71.2 | -48.0 | -70.4 | -17.9 / -7.5 / 0.4 | -92.8 | 0.97 | -16.3 / -3.2 | 53 / 100 | 144 / 300 | open: aliasing |
 | `synth.drums` | — | — | — | — | — | — | 1.00 | — / — | — | — | pass (excused check) |
 | `synth.dx` | -96.9 | -96.9 | — | -88.3 | 4.7 / 16.2 / 8.6 | -88.6 | 1.00 | -15.2 / -7.5 | — | — | open: release click, steal click |
 | `synth.matrix` | -43.5 | -57.7 | -43.7 | -61.6 | -8.5 / -1.9 / 5.2 | -74.5 | 1.00 | -20.2 / -10.0 | — | — | open: aliasing |
@@ -56,15 +57,18 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | `fx.bitcrush` | Lo-fi | 0.0 (`mix`) | +0.0 | -92.6 | 1.00 | 0.0 | — | 0 | pass (excused check) |
 | `fx.beat_repeat` | Glitch | 0.0 (`offset`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.ce1` | Modulation | -0.0 (`rate`) | -4.3 | -81.2 | 0.18 | -2.7 | — | 252473 | pass |
 | `fx.chorus` | Modulation | 1.6 (`mix`) | -2.5 | -71.7 | 0.84 | -0.4 | — | 0 | pass |
 | `fx.delay` | Delay | 0.0 (`time`) | -2.5 | — | 1.00 | 0.0 | — | 278652 | pass |
 | `fx.shimmer` | Reverb | 1.0 (`mix`) | -3.5 | -87.7 | 0.89 | -0.3 | 10.3 | 0 | pass |
+| `fx.doubler` | Modulation | 0.6 (`spread`) | +1.5 | -84.1 | 0.87 | -0.4 | — | 43 | pass |
 | `fx.drive` | Distortion | 8.3 (`output`) | -0.8 | — | 1.00 | 0.0 | — | 454276 | open: zipper |
 | `fx.dimension` | Modulation | 0.2 (`width`) | +0.0 | -84.7 | 0.85 | -0.4 | — | 1796 | pass |
 | `fx.ensemble` | Modulation | 2.5 (`delay`) | -3.1 | -71.7 | 0.79 | -0.5 | — | 48 | pass |
 | `fx.flanger` | Modulation | 3.5 (`stereo`) | +0.3 | -73.3 | 0.80 | -1.0 | — | 271159 | pass |
 | `fx.phaser` | Modulation | 1.7 (`feedback`) | +0.2 | -70.6 | 0.94 | -0.2 | — | 565374 | pass |
 | `fx.pitch` | Pitch | 0.0 (`window`) | +0.2 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.univibe` | Modulation | 2.0 (`speed`) | -2.0 | -86.5 | 1.00 | 0.0 | — | 566722 | pass |
 | `fx.rotary` | Modulation | 0.1 (`spread`) | -1.4 | -78.5 | 0.71 | -1.5 | — | 330162 | pass |
 | `fx.compressor` | Dynamics | 11.7 (`makeup`) | -1.7 | — | 1.00 | 0.0 | — | 0 | open: zipper |
 | `fx.ducker` | Dynamics | 0.0 (`threshold`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
@@ -84,7 +88,8 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | `fx.imager` | Utility | 0.4 (`high_freq`) | +0.0 | — | 1.00 | 0.0 | — | 566836 | pass |
 | `fx.vibrato` | Modulation | 1.6 (`stereo`) | -0.0 | -83.4 | 1.00 | 0.0 | — | 0 | pass |
 | `fx.filter` | Filter | 4.2 (`drive`) | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
-| `fx.comb_filter` | Filter | 2.1 (`feedback`) | -1.1 | — | 1.00 | 0.0 | — | 412822 | pass |
+| `fx.ladder` | Filter | 5.3 (`output`) | -6.7 | — | 1.00 | 0.0 | — | 572570 | pass (excused check) |
+| `fx.comb_filter` | Filter | 2.1 (`feedback`) | -1.1 | — | 1.00 | 0.0 | — | 412822 | pass (excused check) |
 | `fx.filter_seq` | Filter | 0.4 (`cutoff`) | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
 | `fx.transient` | Dynamics | 12.5 (`output`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
 | `fx.tremolo` | Modulation | 1.6 (`stereo`) | -2.8 | -77.5 | 1.00 | 0.0 | — | 0 | pass |
@@ -119,9 +124,7 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 - `fx.limiter` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated
 - `fx.master_limiter` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated
 - `fx.vocoder` gain: needs a carrier: with programme alone it passes only what its own carrier lets through
-- `fx.filter` gain: a low pass at 2 kHz by default: it removes the top of pink noise
-- `fx.filter_seq` gain: a stepped low pass by default
-- `fx.formant` gain: a vowel filter: it passes only its formants
+- Filter effects gain: at their defaults they remove part of the spectrum on purpose
 - `synth.organ` clicks are measured with `click` = 0 (that click is the instrument's character)
 - Drum instruments are not measured for clicks or aliasing: they are all transient, and some are noise.
 
@@ -139,6 +142,7 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | `synth.organ` | steal click | 6.2 dB > 6 dB |
 | `synth.poly` | aliasing | C7 aliasing -39.6 dB > -50 dB |
 | `synth.poly` | attack time | `attack` 100 ms reaches 90 % in 354 ms |
+| `synth.obx` | aliasing | C7 aliasing -48.0 dB > -50 dB |
 | `synth.dx` | release click | 16.2 dB > 6 dB |
 | `synth.dx` | steal click | 8.6 dB > 6 dB |
 | `synth.matrix` | aliasing | C7 aliasing -43.7 dB > -50 dB |

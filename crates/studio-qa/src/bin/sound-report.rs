@@ -157,6 +157,7 @@ fn main() {
     for b in &fx {
         let fails = effect_failures(b);
         let excused = exempt(GAIN_EXEMPT, b.kind).is_some()
+            || GAIN_EXEMPT_CATEGORIES.contains(&b.category)
             || b.zipper
                 .iter()
                 .any(|(p, _)| zipper_exempt(b.kind, p).is_some());
@@ -195,6 +196,13 @@ fn main() {
     }
     for (k, why) in GAIN_EXEMPT {
         writeln!(w, "- `{k}` gain: {why}").unwrap();
+    }
+    for c in GAIN_EXEMPT_CATEGORIES {
+        writeln!(
+            w,
+            "- {c} effects gain: at their defaults they remove part of the spectrum on purpose"
+        )
+        .unwrap();
     }
     for (k, set) in CLICK_SETUP {
         let set: Vec<String> = set.iter().map(|(p, v)| format!("`{p}` = {v}")).collect();

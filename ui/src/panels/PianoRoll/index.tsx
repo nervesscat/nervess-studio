@@ -11,6 +11,7 @@ import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import "./pianoroll.css";
+import { AudioEditor } from "../AudioEditor";
 
 /** Editor settings that outlive switching clips. */
 interface Prefs {
@@ -51,7 +52,7 @@ export function PianoRoll() {
   if (!project) return <Hint text="Connecting to the studio…" />;
   const clip = project.clips.find((c) => c.id === selectedClip);
   if (!clip) return <Hint text="Select a MIDI clip (double-click one in the playlist) to edit its notes." />;
-  if (clip.content.type !== "midi") return <Hint text="That is an audio clip: select a MIDI clip to edit notes." />;
+  if (clip.content.type !== "midi") return <AudioEditor clip={clip} />;
   return <Editor key={clip.id} clip={clip} prefs={prefs} setPrefs={(p) => setPrefs((x) => ({ ...x, ...p }))} />;
 }
 

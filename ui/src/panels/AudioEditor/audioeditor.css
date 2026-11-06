@@ -1,0 +1,12 @@
+.audioeditor { outline: none; display: flex; flex-direction: column; }
+.ae-toolbar { flex: none; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap; overflow: hidden; }
+.ae-chip { flex: none; width: 10px; height: 10px; border-radius: 2px; }
+.ae-clip { font-weight: 600; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.ae-sep { width: 1px; height: 16px; background: var(--line); }
+.ae-field { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.ae-field .w-select, .ae-field .w-number { text-transform: none; letter-spacing: 0; }
+.ae-fill { flex: 1; }
+.ae-info { font: 10px var(--mono); color: var(--muted); }
+.ae-btn { height: 20px; padding: 0 7px; font-size: 11px; }
+.ae-canvas-wrap { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+.ae-canvas-wrap canvas { position: absolute; inset: 0; display: block; touch-action: none; }

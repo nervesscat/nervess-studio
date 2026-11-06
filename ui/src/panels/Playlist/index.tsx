@@ -36,6 +36,7 @@ import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, w
 import { SongOverview } from "./SongOverview";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
+import { AutomationLanes } from "../../automation/AutomationLanes";
 import "./playlist.css";
 
 const RULER_H = 28 + MARKER_STRIP;
@@ -1134,6 +1135,7 @@ export function Playlist() {
           <div className="pl-playhead" ref={playheadRef} />
         </div>
       </div>
+      <AutomationLanes headerW={HEADER_W} width={size.w} pxPerBeat={view.pxPerBeat} scrollX={view.scrollX} step={stepFor} />
     </div>
   );
 }

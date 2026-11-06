@@ -3,6 +3,7 @@ import { api } from "./api/client";
 import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
+import { share } from "./lib/share";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers" | "midimon";
 
@@ -207,6 +208,8 @@ export const useStudio = create<StudioState>((set, get) => {
       // Drop selections that no longer exist.
       const clipIds = new Set(project.clips.map((c) => c.id));
       const trackIds = new Set(project.tracks.map((t) => t.id));
+      // Unchanged tracks, clips and devices keep their objects: memoized rows skip their render.
+      project = share(s.project, project);
       set({
         project,
         lastLoop: project.loop_region ?? s.lastLoop,

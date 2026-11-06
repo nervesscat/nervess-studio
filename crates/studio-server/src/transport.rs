@@ -22,6 +22,9 @@ use studio_engine::realtime::{channel, Controller, Monitor, Processor};
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TransportStatus {
     pub playing: bool,
+    /// Counting in before a recording: the position is below where it will play from.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub counting_in: bool,
     pub position_beats: Beats,
 }
 
@@ -124,6 +127,8 @@ pub struct Audio {
     moved: (Beats, Instant),
     /// Where audio clips' relative sample paths resolve (see [`Audio::set_sample_dir`]).
     sample_dir: Option<std::path::PathBuf>,
+    /// A count-in the engine has not started yet: where it counts from.
+    count_from: Option<Beats>,
 }
 
 /// A playing engine whose position has not moved for this long has stalled.
@@ -197,6 +202,7 @@ impl Audio {
             mode: AudioMode::Auto,
             moved: (0.0, Instant::now()),
             sample_dir: None,
+            count_from: None,
         }
     }
 
@@ -267,7 +273,18 @@ impl Audio {
 
     /// Where the transport is, counting what was just asked for and not yet rendered.
     pub fn status(&mut self) -> TransportStatus {
-        let reported = self.monitor.transport().position_beats;
+        let engine = self.monitor.transport();
+        if engine.playing || !self.playing {
+            self.count_from = None;
+        }
+        if let Some(from) = self.count_from {
+            return TransportStatus {
+                playing: true,
+                counting_in: true,
+                position_beats: from,
+            };
+        }
+        let reported = engine.position_beats;
         let position_beats = match self.seek {
             Some((target, before)) if reported == before => target,
             _ => {
@@ -277,6 +294,7 @@ impl Audio {
         };
         TransportStatus {
             playing: self.playing,
+            counting_in: self.playing && engine.counting_in,
             position_beats,
         }
     }
@@ -288,6 +306,28 @@ impl Audio {
             self.moved = (self.monitor.transport().position_beats, Instant::now());
         }
         self.status()
+    }
+
+    /// Plays after `beats` of count-in: the transport runs from `beats` before the current
+    /// position (the metronome clicks) and the status says `counting_in` until it gets there.
+    pub fn play_after(&mut self, beats: Beats) -> TransportStatus {
+        if self.playing || !(beats.is_finite() && beats > 0.0) {
+            return self.play();
+        }
+        let at = self.status().position_beats;
+        self.playing = true;
+        self.count_from = Some(at - beats);
+        self.ctl().play_after(beats);
+        self.status()
+    }
+
+    /// Installs the live hook (metronome, input monitoring) on the audio thread.
+    pub fn set_hook(&mut self, hook: Option<Box<dyn studio_engine::realtime::LiveHook>>) {
+        self.ctl().set_hook(hook);
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.info.sample_rate
     }
 
     pub fn stop(&mut self) -> TransportStatus {
@@ -357,10 +397,16 @@ impl Transport {
 pub fn reopen(st: &AppState, mode: Option<AudioMode>) {
     let project = st.studio.lock().unwrap().session.project().clone();
     st.audio.lock().unwrap().reopen(mode, &project);
+    st.io.install_hook(&st.audio);
 }
 
 pub fn transport_msg(s: TransportStatus) -> Value {
-    json!({ "type": "transport", "playing": s.playing, "position_beats": s.position_beats })
+    json!({
+        "type": "transport",
+        "playing": s.playing,
+        "counting_in": s.counting_in,
+        "position_beats": s.position_beats,
+    })
 }
 
 /// Below this (-80 dBFS) a meter shows nothing.
@@ -486,6 +532,29 @@ mod tests {
     }
 
     #[test]
+    fn counts_in_from_before_the_position_then_plays_on() {
+        let mut a = Audio::open(AudioMode::Silent);
+        a.set_project(&Project::default());
+        a.seek(8.0);
+        assert!(wait_until(|| a.status().position_beats == 8.0));
+        // One bar of 4/4 at 120 bpm: two seconds of count-in from beat 4.
+        let s = a.play_after(4.0);
+        assert!(
+            s.playing && s.counting_in && s.position_beats < 8.0,
+            "{s:?}"
+        );
+        assert!(
+            wait_until(|| {
+                let s = a.status();
+                !s.counting_in && s.position_beats > 8.0
+            }),
+            "{:?}",
+            a.status()
+        );
+        assert!(!a.stop().counting_in);
+    }
+
+    #[test]
     fn the_silent_clock_plays_seeks_and_stops() {
         let mut a = Audio::open(AudioMode::Silent);
         assert_eq!(a.info().device, None);
@@ -495,6 +564,7 @@ mod tests {
             s,
             TransportStatus {
                 playing: false,
+                counting_in: false,
                 position_beats: 8.0
             }
         );

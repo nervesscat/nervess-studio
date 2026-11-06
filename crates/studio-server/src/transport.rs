@@ -185,6 +185,7 @@ impl Audio {
         let config = studio_engine::output::OutputConfig {
             device,
             buffer_frames,
+            ..Default::default()
         };
         let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
         let i = engine.info().clone();

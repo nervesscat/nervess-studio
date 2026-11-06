@@ -43,7 +43,7 @@ export function MacroStrip({ device, info }: { device: Device; info: DeviceInfo 
             onClick={(e) => {
               const amount = macroAmount(e);
               api
-                .adjective(device.id, m.id, amount)
+                .adjective({ device: device.id }, m.id, amount)
                 .then((r) => {
                   setStatus(`${a?.label ?? m.short}: ${describeChanges(r.changes, info?.params)}`);
                   noteEvent("macro", { device: device.id, kind: device.kind, adjective: m.id, amount });

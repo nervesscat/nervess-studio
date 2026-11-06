@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParamInfo } from "../../api/types";
-import { MACROS, describeChanges, macroAmount, macroTitle } from "./macros";
+import { MACROS, describeChanges, macroAmount, macroTitle, summarizeResult } from "./macros";
 
 describe("macro strip", () => {
   it("lists the eight adjectives", () => {
@@ -26,5 +26,23 @@ describe("macro strip", () => {
     expect(s).toContain("Width");
     expect(describeChanges([])).toBe("nothing to move");
     expect(macroTitle(undefined, false)).toContain("Nothing");
+  });
+});
+
+describe("chain macros", () => {
+  it("summarizes a chain-wide result", () => {
+    const one = { param: "mix", name: "Mix", unit: "normal" as const, from: 0.3, to: 0.38 };
+    expect(summarizeResult({ adjective: "more_space", changes: [], devices: [] })).toContain("Nothing");
+    const s = summarizeResult({
+      adjective: "more_space",
+      changes: [one, { ...one, param: "decay", name: "Decay", unit: "seconds", from: 2, to: 2.6 }],
+      devices: [
+        { device: 1, changes: [one], at_limit: [] },
+        { device: 2, changes: [one], at_limit: ["more_space"] },
+      ],
+    });
+    expect(s).toContain("Mix");
+    expect(s).toContain("(2 devices)");
+    expect(s).toContain("end of its range");
   });
 });

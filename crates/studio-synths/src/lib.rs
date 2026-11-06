@@ -8,6 +8,7 @@ pub mod chip;
 pub mod drums;
 pub mod fm4;
 pub mod mono;
+pub mod organ;
 pub mod poly;
 pub mod sid;
 pub mod strings;
@@ -17,6 +18,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&basic::INFO, |sr| Box::new(basic::Basic::new(sr))),
     (&chip::INFO, |sr| Box::new(chip::Chip::new(sr))),
     (&mono::INFO, |sr| Box::new(mono::Mono::new(sr))),
+    (&organ::INFO, |sr| Box::new(organ::Organ::new(sr))),
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
     (&fm4::INFO, |sr| Box::new(fm4::Fm4::new(sr))),

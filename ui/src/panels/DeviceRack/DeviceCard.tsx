@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Device, DeviceInfo, Id } from "../../api/types";
 import { DevicePicker, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
 import { useStudio } from "../../store";
+import { DeviceFace, faceFor } from "./faces";
 import { groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
@@ -20,6 +21,26 @@ export interface DeviceCardProps {
 
 const DRAG_TYPE = "application/x-nervess-device";
 
+/** Kinds shown as knob rows although they have a face (the human switched), kept per browser. */
+const KNOBS_KEY = "nervess.rack.knobs";
+function knobKinds(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(KNOBS_KEY) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+}
+function setKnobKind(kind: string, knobs: boolean) {
+  const s = knobKinds();
+  if (knobs) s.add(kind);
+  else s.delete(kind);
+  try {
+    localStorage.setItem(KNOBS_KEY, JSON.stringify([...s]));
+  } catch {
+    // storage unavailable: the choice lasts until reload
+  }
+}
+
 /** Copied device settings; paste works on a device of the same kind. */
 let copied: { kind: string; params: Record<string, number> } | null = null;
 
@@ -31,6 +52,9 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
   const [folded, setFolded] = useState(false);
   const [dropSide, setDropSide] = useState<"before" | "after" | null>(null);
   const [, setCopiedTick] = useState(0);
+  const hasFace = !!info && !!faceFor(info);
+  const [knobs, setKnobs] = useState(() => knobKinds().has(device.kind));
+  const showFace = hasFace && !knobs;
 
   const presets = presetsOf(info);
   const current = info ? matchingPreset(device, info) : "";
@@ -152,6 +176,19 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
             </button>
           </>
         )}
+        {hasFace && (
+          <button
+            className="rack-btn"
+            title={showFace ? "Show all parameters as knobs" : "Show the editor panel"}
+            aria-pressed={!showFace}
+            onClick={() => {
+              setKnobs(showFace);
+              setKnobKind(device.kind, showFace);
+            }}
+          >
+            {showFace ? "◎" : "▦"}
+          </button>
+        )}
         <button className="rack-btn" title="Reset to defaults" disabled={!info} onClick={() => info && moveTo(presetValues(info, null))}>
           ↺
         </button>
@@ -162,7 +199,17 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
       {!folded && (
         <div className="rack-card-body">
           {info && info.params.length === 0 && Object.keys(device.data ?? {}).length === 0 && <div className="muted">No parameters.</div>}
+          {info && showFace && (
+            <DeviceFace
+              device={device}
+              info={info}
+              value={(p) => paramValue(device, p)}
+              set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
+              setMany={moveTo}
+            />
+          )}
           {info &&
+            !showFace &&
             groupParams(info.params).map((g) => (
               <div className="rack-group" key={g.name}>
                 {g.name && <div className="rack-group-name">{g.name}</div>}

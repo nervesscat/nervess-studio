@@ -1,0 +1,59 @@
+/* Device editor faces: FM operators and synth front panels. */
+.fx-face { display: flex; gap: 8px; align-items: stretch; }
+
+/* ---- Envelope ---- */
+.fx-env { display: block; flex: none; overflow: visible; }
+.fx-env-bg { fill: var(--bg); stroke: var(--line); }
+.fx-env-line { fill: none; stroke: var(--fx-env, var(--accent-2)); stroke-width: 1.5; stroke-linejoin: round; }
+.fx-env-fill { fill: color-mix(in srgb, var(--fx-env, var(--accent-2)) 14%, transparent); }
+.fx-env-handle { fill: var(--panel-2); stroke: var(--fx-env, var(--accent-2)); stroke-width: 1.5; cursor: move; outline: none; }
+.fx-env-handle:hover, .fx-env-handle:focus-visible { fill: var(--fx-env, var(--accent-2)); }
+
+/* ---- FM ---- */
+.fx-fm-global { display: flex; flex-direction: column; gap: 6px; padding-right: 8px; border-right: 1px solid var(--line); }
+.fx-fm-algo { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.fx-fm-algo .w-select { max-width: 150px; }
+.fx-fm-algo-num { font: 10px var(--mono); color: var(--muted); padding: 6px 0; }
+.fx-fm-globals { display: grid; grid-template-columns: repeat(3, auto); gap: 4px; align-items: end; justify-content: start; }
+.fx-algo { display: block; }
+.fx-algo-edge { stroke: var(--muted); stroke-width: 1.2; fill: none; }
+.fx-algo-out { stroke: var(--accent); stroke-width: 1.2; fill: var(--accent); }
+.fx-algo-out:not(:last-child) { fill: none; }
+.fx-algo-fb { stroke: var(--dim); stroke-width: 1.2; fill: none; stroke-dasharray: 2 2; }
+.fx-algo-fb.is-on { stroke: var(--accent-2); stroke-dasharray: none; }
+.fx-algo-op { cursor: pointer; }
+.fx-algo-op rect:first-child { fill: var(--panel); stroke: var(--line-2); }
+.fx-algo-op .fx-algo-level { fill: color-mix(in srgb, var(--accent-2) 30%, transparent); }
+.fx-algo-op.is-carrier rect:first-child { stroke: var(--accent); }
+.fx-algo-op.is-carrier .fx-algo-level { fill: color-mix(in srgb, var(--accent) 30%, transparent); }
+.fx-algo-op.is-selected rect:first-child { stroke: var(--text-bright); stroke-width: 1.5; }
+.fx-algo-op text { fill: var(--text); font: 600 10px var(--mono); pointer-events: none; }
+
+.fx-fm-op { display: flex; flex-direction: column; gap: 4px; padding: 3px 5px 4px; border: 1px solid transparent; border-radius: 3px; background: var(--panel); }
+.fx-fm-op.is-selected { border-color: var(--line-2); }
+.fx-fm-op.is-carrier { --fx-env: var(--accent); }
+.fx-fm-op-head { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text); }
+.fx-fm-op-num { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 2px; background: var(--panel-3); font: 600 9px var(--mono); }
+.fx-fm-op.is-carrier .fx-fm-op-num { background: var(--accent-dim); color: var(--text-bright); }
+.fx-fm-op-role { margin-left: auto; font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.fx-fm-env-knobs, .fx-fm-op-knobs { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 2px; align-items: end; justify-content: start; }
+.fx-fm-env-knobs .w-param-label, .fx-fm-op-knobs .w-param-label { max-width: 48px; }
+
+/* ---- Front panel ---- */
+.fx-panel { gap: 0; padding: 4px; border-radius: 3px; background: var(--fx-panel-bg, var(--panel)); color: var(--fx-panel-text, var(--text)); }
+.fx-panel-section { display: flex; flex-direction: column; gap: 5px; padding: 0 7px 2px; border-right: 1px solid var(--fx-panel-line, var(--line)); }
+.fx-panel-section:last-child { border-right: 0; }
+.fx-panel-name { margin: 0 -7px; padding: 2px 7px; font: 600 9px var(--font); text-transform: uppercase; letter-spacing: .1em; color: var(--fx-name-text, var(--muted)); background: var(--fx-name-bg, transparent); }
+.fx-panel-controls { display: flex; gap: 4px; align-items: flex-end; }
+.fx-panel .w-param-label { color: var(--fx-panel-text, var(--muted)); opacity: .8; }
+
+/* Juno: charcoal, section labels on a stripe that shifts red → orange → yellow along the panel. */
+.fx-panel.theme-juno { --fx-panel-bg: #26282b; --fx-panel-line: #3a3d42; --fx-name-text: #f4efe6; --w-slider-cap: #e9e4da; --w-slider: #d9573b; --w-seg-on: #b8442c; --fx-env: #e9a03b; }
+.fx-panel.theme-juno .fx-panel-name { background: hsl(calc(4deg + var(--section) * 9deg) 62% 42%); }
+/* Moog: black panel, white legends, wood-brown accents. */
+.fx-panel.theme-moog { --fx-panel-bg: #141414; --fx-panel-line: #2b2b2b; --fx-name-text: #f0ede6; --fx-name-bg: #5a3a22; --w-slider-cap: #1f1f1f; --w-slider: #c9a46a; --w-seg-on: #7a5232; --fx-env: #c9a46a; }
+.fx-panel.theme-moog .w-slider-cap { border-color: #c9a46a; }
+/* Prophet: black with gold legends. */
+.fx-panel.theme-prophet { --fx-panel-bg: #101012; --fx-panel-line: #2a2a2e; --fx-name-text: #d8b45a; --fx-name-bg: #1c1c20; --w-slider-cap: #c9c9c9; --w-slider: #d8b45a; --w-seg-on: #8a6f2e; --fx-env: #d8b45a; }
+/* Chip: handheld green. */
+.fx-panel.theme-chip { --fx-panel-bg: #1d2a1b; --fx-panel-line: #34492f; --fx-panel-text: #b8d7a0; --fx-name-text: #0f1a0d; --fx-name-bg: #8bac0f; --w-slider-cap: #9bbc0f; --w-slider: #8bac0f; --w-seg-on: #306230; --fx-env: #9bbc0f; }

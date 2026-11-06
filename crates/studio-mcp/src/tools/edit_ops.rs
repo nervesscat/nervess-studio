@@ -20,7 +20,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "join_clips",
-            description: "Join MIDI clips on one track (`clips`: ids or names, two or more) into the earliest one, spanning from the first start to the last end. Notes keep their song positions. One undoable step.",
+            description: "Join clips on one track (`clips`: ids or names, two or more) into the earliest one, spanning from the first start to the last end. MIDI notes keep their song positions; audio clips join when they are pieces of one take (as split_clip leaves them). One undoable step.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clips": { "type": "array", "items": { "type": ["integer", "string"] }, "minItems": 2 },
             }, "required": ["clips"] }),

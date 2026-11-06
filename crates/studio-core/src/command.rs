@@ -242,8 +242,9 @@ pub enum Command {
         clip: Id,
         at: Beats,
     },
-    /// Joins MIDI clips on one track into the earliest of them, spanning from the first start
-    /// to the last end; the others are removed. Their notes keep their song positions.
+    /// Joins clips on one track into the earliest of them, spanning from the first start to the
+    /// last end; the others are removed. MIDI notes keep their song positions; audio clips join
+    /// when they are pieces of one take (as a split leaves them).
     JoinClips {
         clips: Vec<Id>,
     },
@@ -1013,18 +1014,30 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     "joined clips must be on one track".into(),
                 ));
             }
-            if parts
-                .iter()
-                .any(|c| !matches!(c.content, ClipContent::Midi { .. }))
-            {
-                return Err(CommandError::Invalid("only MIDI clips join".into()));
-            }
             parts.sort_by(|a, b| a.start.total_cmp(&b.start));
             let start = parts[0].start;
             let end = parts
                 .iter()
                 .map(|c| c.start + c.length)
                 .fold(f64::MIN, f64::max);
+            if let ClipContent::Audio { .. } = parts[0].content {
+                let content = join_audio(p, &parts)?;
+                let keep = parts[0].id;
+                p.clips
+                    .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
+                let c = clip_mut(p, keep)?;
+                c.length = end - start;
+                c.content = content;
+                return Ok(out);
+            }
+            if parts
+                .iter()
+                .any(|c| !matches!(c.content, ClipContent::Midi { .. }))
+            {
+                return Err(CommandError::Invalid(
+                    "MIDI and audio clips do not join".into(),
+                ));
+            }
             let mut notes = Vec::new();
             for c in &parts {
                 let ClipContent::Midi { notes: ns } = &c.content else {
@@ -1476,6 +1489,53 @@ fn transform_notes(
     }
     notes.sort_by(|a, b| a.start.total_cmp(&b.start));
     Ok(())
+}
+
+/// Audio clips join when they are pieces of one take: the same sample and gain, each playing
+/// the sample from where the first would have reached at its start (as a split leaves them).
+/// The joined clip plays the take straight through, gaps included, with the first clip's fade-in
+/// and the last one's fade-out. `parts` is sorted by start.
+fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> {
+    let ClipContent::Audio {
+        source,
+        offset_seconds,
+        gain_db,
+        fade_in_beats,
+        ..
+    } = &parts[0].content
+    else {
+        unreachable!()
+    };
+    let t0 = p.beats_to_seconds(parts[0].start) - offset_seconds;
+    for c in parts {
+        let ClipContent::Audio {
+            source: s,
+            offset_seconds: o,
+            gain_db: g,
+            ..
+        } = &c.content
+        else {
+            return Err(CommandError::Invalid(
+                "MIDI and audio clips do not join".into(),
+            ));
+        };
+        let lined_up = (p.beats_to_seconds(c.start) - o - t0).abs() < 1e-6;
+        if s != source || g != gain_db || !lined_up {
+            return Err(CommandError::Invalid(
+                "audio clips join only when they are pieces of one take".into(),
+            ));
+        }
+    }
+    let ClipContent::Audio { fade_out_beats, .. } = &parts[parts.len() - 1].content else {
+        unreachable!()
+    };
+    Ok(ClipContent::Audio {
+        source: source.clone(),
+        offset_seconds: *offset_seconds,
+        gain_db: *gain_db,
+        fade_in_beats: *fade_in_beats,
+        fade_out_beats: *fade_out_beats,
+    })
 }
 
 fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {

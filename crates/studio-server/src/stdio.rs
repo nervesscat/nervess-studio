@@ -54,6 +54,35 @@ where
     Ok(studio)
 }
 
+struct Host<'a> {
+    transport: &'a mut Transport,
+    path: &'a mut Option<std::path::PathBuf>,
+    saved_revision: &'a mut u64,
+}
+
+impl studio_mcp::Host for Host<'_> {
+    fn transport(
+        &mut self,
+        project: &studio_core::Project,
+        action: studio_mcp::TransportAction,
+    ) -> Result<studio_mcp::TransportStatus, String> {
+        let s = transport_action(self.transport, project, action)?;
+        Ok(studio_mcp::TransportStatus {
+            playing: s.playing,
+            position_beats: s.position_beats,
+        })
+    }
+
+    fn project_file(&self) -> Option<std::path::PathBuf> {
+        self.path.clone()
+    }
+
+    fn set_project_file(&mut self, path: Option<std::path::PathBuf>, revision: u64) {
+        *self.path = path;
+        *self.saved_revision = revision;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,34 +111,5 @@ mod tests {
         assert_eq!(replies[0]["id"], 1);
         assert_eq!(replies[1]["id"], 2);
         assert_eq!(studio.session.project().tempo_bpm, 99.0);
-    }
-}
-
-struct Host<'a> {
-    transport: &'a mut Transport,
-    path: &'a mut Option<std::path::PathBuf>,
-    saved_revision: &'a mut u64,
-}
-
-impl studio_mcp::Host for Host<'_> {
-    fn transport(
-        &mut self,
-        project: &studio_core::Project,
-        action: studio_mcp::TransportAction,
-    ) -> Result<studio_mcp::TransportStatus, String> {
-        let s = transport_action(self.transport, project, action)?;
-        Ok(studio_mcp::TransportStatus {
-            playing: s.playing,
-            position_beats: s.position_beats,
-        })
-    }
-
-    fn project_file(&self) -> Option<std::path::PathBuf> {
-        self.path.clone()
-    }
-
-    fn set_project_file(&mut self, path: Option<std::path::PathBuf>, revision: u64) {
-        *self.path = path;
-        *self.saved_revision = revision;
     }
 }

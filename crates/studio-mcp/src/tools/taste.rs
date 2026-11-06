@@ -540,11 +540,7 @@ mod tests {
         session
             .execute(&Actor::human(), Source::Ui, Command::SetTempo { bpm: 90.0 })
             .unwrap();
-        let mut ctx = Ctx {
-            session: &mut session,
-            actor: Actor::agent("test"),
-            data_dir: dir.clone(),
-        };
+        let mut ctx = Ctx::new(&mut session, Actor::agent("test"), dir.clone());
         assert_eq!(logging(&mut ctx, &json!({})).unwrap()["paused"], false);
         assert_eq!(
             logging(&mut ctx, &json!({ "action": "pause" })).unwrap()["paused"],

@@ -102,6 +102,9 @@ enum Cmd {
         /// Include every parameter.
         #[arg(long)]
         params: bool,
+        /// Only the kinds, one per line (for shell scripts).
+        #[arg(long, conflicts_with = "params")]
+        kinds: bool,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -593,9 +596,16 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             query,
             role,
             params,
+            kinds,
             format,
         } => {
             let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
+            if kinds {
+                for i in &infos {
+                    println!("{}", i.kind);
+                }
+                return Ok(0);
+            }
             match format {
                 OutFormat::Json => print_json(&devices::devices_json(&infos, params)),
                 OutFormat::Md => out(&devices::devices_markdown(&infos, params)),

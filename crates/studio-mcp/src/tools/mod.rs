@@ -2,6 +2,7 @@
 
 pub mod analysis;
 pub mod arrange;
+pub mod autocomp;
 pub mod clips;
 pub mod describe;
 pub mod devices;
@@ -58,6 +59,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(plugins::tools());
     v.extend(presets::tools());
     v.extend(mixer::tools());
+    v.extend(autocomp::tools());
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(transport::tools());

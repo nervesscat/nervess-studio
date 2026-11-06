@@ -52,6 +52,10 @@ export interface ClipMenuDeps {
   ask: (label: string, value: string) => string | null;
   /** Splits the selection at the playhead (the playlist's Ctrl+E). */
   split: () => void;
+  /** Copies the menu's clips to the playlist's clipboard. */
+  copy: () => void;
+  /** Copies them, then deletes them. */
+  cut: () => void;
 }
 
 /**
@@ -75,6 +79,8 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
       },
     },
     SEPARATOR,
+    { label: "Cut", keys: "Ctrl+X", run: d.cut },
+    { label: "Copy", keys: "Ctrl+C", run: d.copy },
     {
       label: many ? `Duplicate ${targets.length} clips` : "Duplicate",
       keys: "Ctrl+D",

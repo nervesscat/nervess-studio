@@ -7,6 +7,7 @@
 pub mod allpass;
 pub mod bbd;
 pub mod biquad;
+pub mod cabinet;
 pub mod comb;
 pub mod crossover;
 pub mod delay;
@@ -36,6 +37,7 @@ pub mod wavetable;
 pub use allpass::{Allpass, Allpass1};
 pub use bbd::{Bbd, JunoChorus, JunoChorusMode};
 pub use biquad::Biquad;
+pub use cabinet::{CabModel, Cabinet};
 pub use comb::Comb;
 pub use crossover::{Crossover2, Crossover3};
 pub use delay::DelayLine;

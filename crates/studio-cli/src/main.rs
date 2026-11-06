@@ -8,8 +8,8 @@
 
 mod analyse;
 mod call;
-mod compare;
 mod collect;
+mod compare;
 mod convert;
 mod devices;
 mod diff;

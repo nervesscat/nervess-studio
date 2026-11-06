@@ -117,7 +117,8 @@ pub fn clip_arg(p: &Project, args: &Value, key: &str) -> Result<Id, String> {
 
 /// The clips `args[key]` names: one id or name; a list of ids and names; or, with
 /// `all_named: true`, every clip with that name (copies made by `repeat` or `duplicate_clip`
-/// share their original's name). Time order, no repeats.
+/// share their original's name). Time order, no repeats; linked clips count once, since an edit to
+/// one of them already reaches the rest.
 pub fn clips_arg(p: &Project, args: &Value, key: &str) -> Result<Vec<Id>, String> {
     let all_named = matches!(args.get("all_named"), Some(Value::Bool(true)));
     let mut ids: Vec<Id> = match args.get(key) {
@@ -144,6 +145,15 @@ pub fn clips_arg(p: &Project, args: &Value, key: &str) -> Result<Vec<Id>, String
         start(a).total_cmp(&start(b))
     });
     ids.dedup();
+    let mut seen = Vec::new();
+    ids.retain(|id| match p.clip(*id).and_then(|c| c.link) {
+        Some(g) if seen.contains(&g) => false,
+        Some(g) => {
+            seen.push(g);
+            true
+        }
+        None => true,
+    });
     Ok(ids)
 }
 

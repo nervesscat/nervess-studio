@@ -82,8 +82,14 @@ pub fn save(path: &Path, project: &Project) -> Result<PathBuf> {
         eprintln!("no backup of {}: {e}", path.display());
     }
     write_atomic(&path, text.as_bytes())?;
+    // Temporary files of saves that were killed before their rename.
+    crate::atomic::clean_leftovers(&path, LEFTOVER_AGE);
     Ok(path)
 }
+
+/// How old a temporary file of an earlier save must be before a save deletes it: a save of the
+/// same file running right now (another window, the CLI) keeps its own.
+const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// Copies the file at `path` into its backup folder, unless it is missing or already `text`.
 fn backup(path: &Path, text: &str) -> Result<()> {
@@ -231,6 +237,7 @@ pub fn autosave_path(data_dir: &Path, path: Option<&Path>, project: &Project) ->
 pub fn autosave(data_dir: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
     let to = autosave_path(data_dir, path, project);
     write_atomic(&to, to_json(project).as_bytes())?;
+    crate::recovery::write_meta(&to, path, project)?;
     Ok(to)
 }
 
@@ -323,6 +330,21 @@ pub fn add_recent(data_dir: &Path, path: &Path, name: &str) -> Result<()> {
     write_atomic(&recent_file(data_dir), text.as_bytes())
 }
 
+/// Takes `path` off the recent projects (the file itself stays), or clears the list when
+/// `path` is `None`.
+pub fn forget_recent(data_dir: &Path, path: Option<&Path>) -> Result<()> {
+    let mut list = recent(data_dir);
+    match path {
+        Some(p) => {
+            let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            list.retain(|e| e.path != p);
+        }
+        None => list.clear(),
+    }
+    let text = serde_json::to_string_pretty(&list).unwrap_or_default();
+    write_atomic(&recent_file(data_dir), text.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +372,23 @@ mod tests {
         p.name = "Song".into();
         p.tempo_bpm = 97.0;
         p
+    }
+
+    #[test]
+    fn recent_projects_can_be_forgotten() {
+        let dir = tmp_dir("forget-recent");
+        let (a, b) = (dir.join("a.nervess"), dir.join("b.nervess"));
+        for f in [&a, &b] {
+            save(f, &sample()).unwrap();
+            add_recent(&dir, f, "x").unwrap();
+        }
+        assert_eq!(recent(&dir).len(), 2);
+        forget_recent(&dir, Some(&a)).unwrap();
+        let left: Vec<_> = recent(&dir).into_iter().map(|e| e.path).collect();
+        assert_eq!(left, [std::fs::canonicalize(&b).unwrap()]);
+        assert!(a.is_file(), "the file itself stays");
+        forget_recent(&dir, None).unwrap();
+        assert!(recent(&dir).is_empty());
     }
 
     #[test]

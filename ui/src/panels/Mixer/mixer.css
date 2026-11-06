@@ -1,6 +1,9 @@
 .mx-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
-.mx-tracks { flex: 1; display: flex; gap: 1px; overflow-x: auto; overflow-y: hidden; background: var(--line); min-width: 0; }
-.mx-tracks > .muted { background: var(--panel); flex: 1; }
+.mx-tracks { flex: 1; display: flex; align-items: flex-start; gap: 1px; overflow-x: auto; overflow-y: auto; background: var(--line); min-width: 0; }
+.mx-tracks > .muted { background: var(--panel); flex: 1; align-self: stretch; }
+/* A short panel scrolls the strips instead of squashing their names and boxes to nothing. */
+.mx-strip > * { flex-shrink: 0; }
+.mx-strip { min-height: 100%; }
 
 .mx-strip { flex: none; width: 78px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0 4px 4px; background: var(--panel); }
 .mx-strip.is-selected { background: var(--panel-2); }
@@ -67,3 +70,9 @@
 .mx-readouts .mx-peak { align-self: auto; }
 .mx-clip { height: 14px; padding: 0 3px; font: 600 8.5px/12px var(--mono); color: var(--dim); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
 .mx-clip.is-hot { color: #fff; background: var(--danger); border-color: var(--danger); }
+.mx-insert-tools { display: flex; gap: 2px; align-items: center; }
+.mx-insert-tools .mx-add { flex: 1; min-width: 0; }
+.mx-words-btn { flex: none; height: 16px; min-width: 16px; padding: 0 3px; border: 1px solid var(--line); border-radius: 2px; background: none; color: var(--muted); font-size: 10px; line-height: 14px; cursor: pointer; }
+.mx-words-btn:hover { color: var(--text); border-color: var(--accent-2); }
+.mx-words { flex: 1; min-width: 0; width: 100%; height: 16px; padding: 0 4px; border: 1px solid var(--accent-2); border-radius: 2px; background: var(--bg); color: var(--text); font-size: 10px; }
+.mx-words:focus { outline: none; }

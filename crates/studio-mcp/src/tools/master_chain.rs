@@ -17,7 +17,7 @@ struct Step {
 
 const MONO_LOWS: Step = Step {
     role: "mid/side eq: mono low end",
-    kinds: &[("fx.ms_eq", "Mono Lows 120 Hz")],
+    kinds: &[("fx.ms_eq", "Mono Lows 120 Hz"), ("fx.pro_eq", "Mono Bass")],
 };
 const LIMIT_STREAMING: Step = Step {
     role: "true-peak limiter",
@@ -40,8 +40,8 @@ const STYLES: &[Style] = &[
         steps: &[
             MONO_LOWS,
             Step { role: "tonal eq", kinds: &[("fx.eq", "Master Polish")] },
-            Step { role: "glue compressor", kinds: &[("fx.glue", "Mix Glue"), ("fx.compressor", "Master Bus Gentle")] },
-            Step { role: "stereo width", kinds: &[("fx.imager", "Wide Master")] },
+            Step { role: "glue compressor", kinds: &[("fx.glue", "Mix Bus 2:1"), ("fx.compressor", "Master Bus Gentle")] },
+            Step { role: "stereo width", kinds: &[("fx.imager", "Wide Master"), ("fx.widener", "Master Imager")] },
             LIMIT_STREAMING,
         ],
     },
@@ -61,7 +61,7 @@ const STYLES: &[Style] = &[
             MONO_LOWS,
             Step { role: "multiband glue", kinds: &[("fx.multiband", "Master Glue")] },
             Step { role: "harmonic polish", kinds: &[("fx.exciter", "Master Polish")] },
-            Step { role: "stereo width", kinds: &[("fx.imager", "Wide Master")] },
+            Step { role: "stereo width", kinds: &[("fx.imager", "Wide Master"), ("fx.widener", "Master Imager")] },
             Step { role: "true-peak limiter", kinds: &[("fx.master_limiter", "Loud Modern"), ("fx.limiter", "Loud Master")] },
         ],
     },
@@ -71,7 +71,7 @@ const STYLES: &[Style] = &[
         steps: &[
             MONO_LOWS,
             Step { role: "multiband glue", kinds: &[("fx.multiband", "Master Glue")] },
-            Step { role: "stereo width", kinds: &[("fx.imager", "Mono Bass")] },
+            Step { role: "stereo width", kinds: &[("fx.imager", "Mono Bass"), ("fx.widener", "Club Bass Mono")] },
             Step { role: "true-peak limiter", kinds: &[("fx.master_limiter", "Club -0.3 dBTP"), ("fx.limiter", "Club Smash")] },
         ],
     },
@@ -271,5 +271,27 @@ mod tests {
         let peak = v["master"]["peak_db"].as_f64().unwrap();
         assert!(peak <= -0.2, "{peak}");
         assert!(peak > -40.0, "{peak}");
+    }
+}
+
+#[cfg(test)]
+mod preset_names {
+    /// Every preset a chain names exists on its device when the device is installed, so a
+    /// renamed preset fails here instead of silently falling back to the device's defaults.
+    #[test]
+    fn named_presets_exist() {
+        for style in super::STYLES {
+            for step in style.steps {
+                for (kind, preset) in step.kinds {
+                    if crate::catalog::info(kind).is_some() {
+                        assert!(
+                            crate::catalog::preset(kind, preset).is_ok(),
+                            "{}: {kind} has no preset {preset:?}",
+                            style.name
+                        );
+                    }
+                }
+            }
+        }
     }
 }

@@ -1,7 +1,7 @@
-//! Third-party plugins (CLAP, VST3): what is installed, scanning again after installing one, and
+//! Third-party plugins (CLAP, VST3, LV2): what is installed, scanning again after installing one, and
 //! the blocklist of plugin files the studio will not load. Hosted plugins are devices like any
 //! other once found: `list_devices`, `create_track` and `add_effect` take their `clap:` /
-//! `vst3:` kinds.
+//! `vst3:` / `lv2:` kinds.
 
 use crate::{args, Ctx, Tool};
 use serde_json::{json, Value};
@@ -12,9 +12,9 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "list_plugins",
-            description: "Installed CLAP and VST3 plugins: kind (for create_track / add_effect), name, vendor, version, format, role, category, file and parameter count. Also lists plugin files that failed to scan and files that are blocked (crashed the scanner, or blocked by the user), with the reason. Filter by `format` or `role`.",
+            description: "Installed CLAP, VST3 and LV2 plugins: kind (for create_track / add_effect), name, vendor, version, format, role, category, file and parameter count. Also lists plugin files that failed to scan and files that are blocked (crashed the scanner, or blocked by the user), with the reason. Filter by `format` or `role`.",
             input_schema: || json!({ "type": "object", "properties": {
-                "format": { "type": "string", "enum": ["clap", "vst3"] },
+                "format": { "type": "string", "enum": ["clap", "vst3", "lv2"] },
                 "role": { "type": "string", "enum": ["instrument", "effect"] },
             } }),
             call: list_plugins,

@@ -10,6 +10,7 @@ Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; d
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `all_named` | boolean |  | Every clip with this name (copies share it) |
 | `clip` | integer or string | yes |  |
 | `ends` | boolean |  |  |
 | `grid` | number or string |  | Grid step; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
@@ -21,6 +22,10 @@ Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; d
 ```json
 {
   "properties": {
+    "all_named": {
+      "description": "Every clip with this name (copies share it)",
+      "type": "boolean"
+    },
     "clip": {
       "type": [
         "integer",

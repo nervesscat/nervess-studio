@@ -2,6 +2,8 @@
 //! devices and the renderer. Used by the `budget` binary (`cargo run -p studio-bench --release
 //! --bin budget`) and the criterion benches; the numbers go in `docs/PERFORMANCE.md`.
 
+pub mod rt;
+
 use std::time::{Duration, Instant};
 use studio_core::{Actor, Command, Id, NoteSpec, Project, Session, Source, TrackKind};
 use studio_device::{Effect, Instrument};
@@ -186,9 +188,15 @@ pub fn time_render_from(
     (t0.elapsed(), peak)
 }
 
-/// A renderer holding `project`, ready to play.
+/// A renderer holding `project`, ready to play, rendering tracks in turn.
 pub fn renderer_for(project: &Project) -> Renderer {
+    renderer_with_threads(project, 1)
+}
+
+/// A renderer holding `project` that renders tracks on `threads` threads.
+pub fn renderer_with_threads(project: &Project, threads: usize) -> Renderer {
     let mut r = Renderer::new(SAMPLE_RATE);
+    r.set_threads(threads);
     drop(r.apply(Syncer::new(SAMPLE_RATE).prepare(project)));
     r
 }
@@ -197,6 +205,27 @@ pub fn renderer_for(project: &Project) -> Renderer {
 /// and the output peak (so the work cannot be optimised away).
 pub fn time_render(r: &mut Renderer, project: &Project, seconds: f64) -> (Duration, f32) {
     time_render_from(r, project, 0.0, seconds)
+}
+
+/// The stress project with the transport stopped, once every tail has died away (what an open,
+/// idle studio costs): plays it through, waits `settle` seconds, then times `seconds` of
+/// `render_idle`.
+pub fn time_idle(r: &mut Renderer, project: &Project, settle: f64, seconds: f64) -> Duration {
+    let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+    let blocks = |s: f64| (s * SAMPLE_RATE as f64 / BLOCK as f64) as usize;
+    time_render(r, project, (BARS * 2) as f64);
+    r.release_notes();
+    for _ in 0..blocks(settle) {
+        r.render_idle(&mut l, &mut rr);
+    }
+    let t0 = Instant::now();
+    for _ in 0..blocks(seconds) {
+        l.fill(0.0);
+        rr.fill(0.0);
+        r.render_idle(&mut l, &mut rr);
+    }
+    std::hint::black_box((&l, &rr));
+    t0.elapsed()
 }
 
 /// Drives one instrument with the dense pattern (note-ons/offs at block boundaries, at 120 bpm),
@@ -273,4 +302,90 @@ pub fn time_effect(fx: &mut dyn Effect, seconds: f64) -> Duration {
         pos += BLOCK;
     }
     spent
+}
+
+/// Tracks in the scale project.
+pub const SCALE_TRACKS: usize = 100;
+/// Effects on each of its tracks: with the instrument, 5 devices a track, 500 in all.
+pub const SCALE_EFFECTS_PER_TRACK: usize = 4;
+
+/// A big session: [`SCALE_TRACKS`] instrument tracks cycling through every built-in synth,
+/// each with [`SCALE_EFFECTS_PER_TRACK`] effects cycling through every built-in effect, and a
+/// part a real song has (a note on each beat, a chord every bar) for [`BARS`] bars.
+pub fn scale_project() -> Project {
+    let mut s = Session::new(Project::default());
+    let synths: Vec<&str> = studio_synths::infos().map(|i| i.kind).collect();
+    let effects: Vec<&str> = studio_fx::infos().map(|i| i.kind).collect();
+    let beats = BARS * 4;
+    let mut fx = 0;
+    for t in 0..SCALE_TRACKS {
+        let kind = synths[t % synths.len()];
+        let track = run(
+            &mut s,
+            Command::AddTrack {
+                name: format!("{t} {kind}"),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track,
+                kind: kind.into(),
+                name: None,
+            },
+        );
+        let clip = run(
+            &mut s,
+            Command::AddMidiClip {
+                track,
+                start: 0.0,
+                length: beats as f64,
+                name: None,
+            },
+        )[0];
+        let root = 36 + (t * 7 % 36) as u8;
+        let mut notes = Vec::new();
+        for beat in 0..beats {
+            notes.push(NoteSpec {
+                pitch: root + [0, 7, 12, 3][beat % 4],
+                start: beat as f64,
+                length: 0.8,
+                velocity: 0.7,
+            });
+            if beat % 4 == 0 {
+                for iv in [4, 7] {
+                    notes.push(NoteSpec {
+                        pitch: root + 12 + iv,
+                        start: beat as f64,
+                        length: 3.5,
+                        velocity: 0.6,
+                    });
+                }
+            }
+        }
+        run(&mut s, Command::AddNotes { clip, notes });
+        run(
+            &mut s,
+            Command::SetTrackVolume {
+                track,
+                volume_db: -24.0,
+            },
+        );
+        for _ in 0..SCALE_EFFECTS_PER_TRACK {
+            run(
+                &mut s,
+                Command::AddEffect {
+                    track: Some(track),
+                    kind: effects[fx % effects.len()].into(),
+                    name: None,
+                    index: None,
+                },
+            );
+            fx += 1;
+        }
+    }
+    s.project().clone()
 }

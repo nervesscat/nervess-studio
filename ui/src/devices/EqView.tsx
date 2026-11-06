@@ -36,6 +36,18 @@ export function EqView({ info, value, setMany }: DeviceViewProps) {
       .filter((p): p is ParamInfo => !!p)
       .map((p) => `${p.name} ${formatValue(v(p), p.unit, p.choices)}`)
       .join(", ");
+  /** Compact values for the corner readout: "1.20 kHz  +4.5 dB  Q 1.40". */
+  const readout = (b: EqBand) =>
+    enabled(b)
+      ? [
+          formatValue(v(b.freq), b.freq.unit),
+          b.gain && formatValue(v(b.gain), b.gain.unit),
+          b.q && `Q ${v(b.q).toFixed(2)}`,
+          b.slope && b.slope.choices[Math.round(v(b.slope))],
+        ]
+          .filter(Boolean)
+          .join("  ")
+      : "off";
   const enabled = (b: EqBand) => !b.on || v(b.on) >= 0.5;
 
   const dragTo = (b: EqBand) => (start: (p: ParamInfo) => number, dx: number, dy: number, fine: boolean) => {
@@ -89,6 +101,8 @@ export function EqView({ info, value, setMany }: DeviceViewProps) {
           aria-valuetext={describe(b)}
           onPointerEnter={() => setHover(b.key)}
           onPointerLeave={() => !d.dragging() && setHover(null)}
+          onFocus={() => setHover(b.key)}
+          onBlur={() => setHover(null)}
           onPointerDown={(e) => d.begin(e, [b.freq, b.gain].filter((p): p is ParamInfo => !!p))}
           onPointerMove={(e) => d.move(e, dragTo(b))}
           onPointerUp={d.end}
@@ -117,6 +131,11 @@ export function EqView({ info, value, setMany }: DeviceViewProps) {
           <title>{describe(b)}</title>
         </g>
       ))}
+      {focused && (
+        <text className="dv-readout" x={W - 4} y={10}>
+          {`${focused.kind === "band" ? `Band ${focused.label}` : focused.kind === "lowcut" ? "Low cut" : "High cut"}  ${readout(focused)}`}
+        </text>
+      )}
     </svg>
   );
 }

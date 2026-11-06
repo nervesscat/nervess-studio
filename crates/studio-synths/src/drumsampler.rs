@@ -1,9 +1,10 @@
 //! Drum sampler: 16 pads on General MIDI drum notes 36..51, each a one-shot sample with its own
 //! tune, decay, pan, level, choke group, low-pass, start and reverse; and an SP-1200 / MPC60 /
-//! 8-bit retro mode.
+//! 8-bit / S950 / Mirage retro mode.
 //!
 //! Each pad plays the factory drum its `p<n>_sound` param picks, unless the device's data sets
-//! `pad.<n>` (1..16) to a WAV path or `factory:<name>`. Pads in the same choke group (1..8) cut
+//! `pad.<n>` (1..16) to a WAV path or `factory:<name>`, or `kit` names a folder of WAVs that
+//! fills the pads (see [`kit_layout`]); `pad.<n>` wins over `kit`. Pads in the same choke group (1..8) cut
 //! each other off, and themselves, like an open and a closed hi-hat.
 
 use std::sync::Arc;
@@ -91,7 +92,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
                   37, snare 38, clap 39, toms 41/43/45/47/48/50, hats 42/44/46, crash 49, ride \
                   51). Each pad: factory Sound, Tune, Decay, Pan, Level, Choke group (pads in a \
                   group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV \
-                  path or factory:<name> replaces pad n's sound. Retro: SP-1200, MPC60 or 8-bit character.",
+                  path or factory:<name> replaces pad n's sound; `kit` = a folder of WAVs fills the \
+                  pads by leading number (01..16) or name (kick, snare, clap, hat, open hat, tom, \
+                  crash, ride, ...). Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character.",
     params: &PARAMS,
 };
 
@@ -152,6 +155,8 @@ pub struct DrumSampler {
     pads: [Pad; PADS],
     /// Samples set through data, per pad.
     loaded: [Option<Arc<SampleBuf>>; PADS],
+    /// Samples from the `kit` folder, per pad.
+    kit: [Option<Arc<SampleBuf>>; PADS],
     /// The factory drums, made up front so picking one never allocates.
     drums: Vec<Arc<SampleBuf>>,
     voices: [Voice; VOICES],
@@ -169,6 +174,7 @@ impl DrumSampler {
             sr: sample_rate,
             pads: [Pad::default(); PADS],
             loaded: Default::default(),
+            kit: Default::default(),
             drums: factory::all(Kind::Drum),
             voices: std::array::from_fn(|_| Voice::default()),
             clock: 0,
@@ -185,7 +191,7 @@ impl DrumSampler {
     }
 
     fn buf(&self, pad: usize) -> &SampleBuf {
-        match &self.loaded[pad] {
+        match self.loaded[pad].as_ref().or(self.kit[pad].as_ref()) {
             Some(b) => b,
             None => &self.drums[self.pads[pad].sound.min(self.drums.len() - 1)],
         }
@@ -223,7 +229,7 @@ impl DrumSampler {
             }
             let pi = self.voices[vi].pad;
             let pad = self.pads[pi];
-            let buf: &SampleBuf = match &self.loaded[pi] {
+            let buf: &SampleBuf = match self.loaded[pi].as_ref().or(self.kit[pi].as_ref()) {
                 Some(b) => b,
                 None => &self.drums[pad.sound.min(self.drums.len() - 1)],
             };
@@ -261,6 +267,104 @@ impl DrumSampler {
     }
 }
 
+impl DrumSampler {
+    fn load_kit(&mut self, dir: &str) -> Result<(), String> {
+        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+            .map_err(|e| format!("{dir}: {e}"))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")))
+            .collect();
+        files.sort();
+        let names: Vec<String> = files
+            .iter()
+            .map(|p| {
+                p.file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
+            .collect();
+        for (pad, file) in kit_layout(&names).into_iter().enumerate() {
+            if let Some(f) = file {
+                match crate::sampler::load_wav(&files[f]) {
+                    Ok(b) => self.kit[pad] = Some(Arc::new(b)),
+                    Err(e) => eprintln!("synth.drumsampler: {}: {e}", files[f].display()),
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Which file (index into `names`, file stems in name order) each pad plays from a kit folder.
+///
+/// A leading number 1..16 (`01 Kick`, `3-snare`) places a file on that pad. Otherwise its name
+/// does, after the GM drum map: kick/bd 1, rim/stick 2, snare/sd 3 (a second snare 5), clap 4,
+/// low/floor tom 6, closed hat/hh/ch 7, pedal hat 9, mid tom 10, open hat/oh 11, high tom 13,
+/// crash/cymbal 14, ride 16. Anything else (and a second file for a taken pad) fills the free
+/// pads in order, extras first into 5, 8, 12, 15.
+pub fn kit_layout(names: &[String]) -> [Option<usize>; PADS] {
+    let mut pads: [Option<usize>; PADS] = [None; PADS];
+    let mut rest = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let lower = name.to_lowercase();
+        let tokens: Vec<&str> = lower
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|t| !t.is_empty())
+            .collect();
+        let numbered = lower
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|d| d.parse::<usize>().ok())
+            .filter(|n| (1..=PADS).contains(n));
+        let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
+        let tok = |words: &[&str]| tokens.iter().any(|t| words.contains(t));
+        let wanted: &[usize] = if let Some(n) = numbered {
+            &[n]
+        } else if has(&["open"]) && (has(&["hat", "hh"])) || tok(&["oh", "ohh", "ohat"]) {
+            &[11]
+        } else if has(&["pedal"]) || tok(&["phh"]) {
+            &[9]
+        } else if has(&["hat", "hihat"]) || tok(&["hh", "ch", "chh"]) {
+            &[7, 9]
+        } else if has(&["kick", "kik"]) || tok(&["bd", "bass", "k"]) {
+            &[1]
+        } else if has(&["rim", "stick"]) || tok(&["rs"]) {
+            &[2]
+        } else if has(&["snare", "snr"]) || tok(&["sd", "sn", "s"]) {
+            &[3, 5]
+        } else if has(&["clap"]) || tok(&["cp"]) {
+            &[4]
+        } else if has(&["tom"]) || tok(&["lt", "mt", "ht"]) {
+            if has(&["low", "floor"]) || tok(&["lo", "lt", "l"]) {
+                &[6, 8]
+            } else if has(&["mid"]) || tok(&["mt", "m"]) {
+                &[10, 12]
+            } else if has(&["high", "hi"]) || tok(&["ht", "h"]) {
+                &[13, 15]
+            } else {
+                &[6, 10, 13, 8, 12, 15]
+            }
+        } else if has(&["crash", "cym"]) || tok(&["cy", "cr"]) {
+            &[14]
+        } else if has(&["ride"]) || tok(&["rd"]) {
+            &[16]
+        } else {
+            &[]
+        };
+        match wanted.iter().find(|&&p| pads[p - 1].is_none()) {
+            Some(&p) => pads[p - 1] = Some(i),
+            None => rest.push(i),
+        }
+    }
+    let order = [5, 8, 12, 15, 1, 2, 3, 4, 6, 7, 9, 10, 11, 13, 14, 16];
+    for i in rest {
+        if let Some(&p) = order.iter().find(|&&p| pads[p - 1].is_none()) {
+            pads[p - 1] = Some(i);
+        }
+    }
+    pads
+}
+
 /// `p<n>_<field>` → (pad index, field).
 fn pad_param(id: &str) -> Option<(usize, &str)> {
     let (n, field) = id.strip_prefix('p')?.split_once('_')?;
@@ -281,7 +385,7 @@ impl Instrument for DrumSampler {
                     let s = (value.round().max(0.0) as usize).min(DRUM_LABELS.len() - 1);
                     if s != p.sound {
                         p.sound = s;
-                        if self.loaded[i].is_none() {
+                        if self.loaded[i].is_none() && self.kit[i].is_none() {
                             self.stop_pad(i);
                         }
                     }
@@ -412,6 +516,18 @@ impl Instrument for DrumSampler {
     }
 
     fn set_data(&mut self, key: &str, value: &str) {
+        if key == "kit" {
+            for v in &mut self.voices {
+                v.active = false;
+            }
+            self.kit = Default::default();
+            if !value.trim().is_empty() {
+                if let Err(e) = self.load_kit(value.trim()) {
+                    eprintln!("synth.drumsampler: kit: {e}");
+                }
+            }
+            return;
+        }
         let Some(n) = key
             .strip_prefix("pad.")
             .and_then(|n| n.parse::<usize>().ok())
@@ -513,6 +629,16 @@ static PRESETS: &[Preset] = &[
             ("p13_tune", 7.0),
             ("p15_sound", 14.0),
         ],
+    },
+    Preset {
+        name: "S950 House Kit",
+        tags: &["retro", "s950", "house", "kit", "smooth"],
+        params: &[("retro", 4.0), ("p1_decay", 0.5), ("p7_decay", 0.08)],
+    },
+    Preset {
+        name: "Mirage Kit",
+        tags: &["retro", "mirage", "80s", "grainy", "kit"],
+        params: &[("retro", 5.0), ("p3_decay", 0.3), ("vel_sens", 0.5)],
     },
 ];
 
@@ -722,5 +848,96 @@ mod tests {
         let (l, _) = render(&mut s, 4_800);
         assert_eq!(peak(&l[480..]), 0.0);
         assert!(s.voices.iter().all(|v| !v.active));
+    }
+
+    #[test]
+    fn kit_names_land_on_their_pads() {
+        let names: Vec<String> = [
+            "Kick 1",
+            "Snare",
+            "Snare Ghost",
+            "CLAP",
+            "HH closed",
+            "OH",
+            "Tom Low",
+            "Tom Hi",
+            "Crash",
+            "Ride",
+            "Shaker",
+            "Cowbell",
+            "Rimshot",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let pads = kit_layout(&names);
+        let at = |pad: usize| pads[pad - 1].map(|i| names[i].as_str());
+        assert_eq!(at(1), Some("Kick 1"));
+        assert_eq!(at(2), Some("Rimshot"));
+        assert_eq!(at(3), Some("Snare"));
+        assert_eq!(at(4), Some("CLAP"));
+        assert_eq!(at(5), Some("Snare Ghost"));
+        assert_eq!(at(6), Some("Tom Low"));
+        assert_eq!(at(7), Some("HH closed"));
+        assert_eq!(at(11), Some("OH"));
+        assert_eq!(at(13), Some("Tom Hi"));
+        assert_eq!(at(14), Some("Crash"));
+        assert_eq!(at(16), Some("Ride"));
+        assert_eq!(at(8), Some("Shaker"));
+        assert_eq!(at(12), Some("Cowbell"));
+        // Numbers win.
+        let names: Vec<String> = ["02 kick", "1 whatever"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let pads = kit_layout(&names);
+        assert_eq!(pads[1], Some(0));
+        assert_eq!(pads[0], Some(1));
+        // More files than pads: the extras are dropped, nothing panics.
+        let many: Vec<String> = (0..40).map(|i| format!("perc {i}")).collect();
+        assert!(kit_layout(&many).iter().all(|p| p.is_some()));
+    }
+
+    #[test]
+    fn kit_folder_loads_and_pad_data_wins() {
+        let dir = std::env::temp_dir().join(format!("studio-drumkit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = |name: &str, frames: usize| {
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 48_000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut w = hound::WavWriter::create(dir.join(name), spec).unwrap();
+            for i in 0..frames {
+                w.write_sample(if i % 20 < 10 { 16_000i16 } else { -16_000 })
+                    .unwrap();
+            }
+            w.finalize().unwrap();
+        };
+        wav("Kick.wav", 1_000);
+        wav("Snare.WAV", 2_000);
+        std::fs::write(dir.join("notes.txt"), "not audio").unwrap();
+        let mut s = DrumSampler::new(48_000.0);
+        s.set_data("kit", dir.to_str().unwrap());
+        assert_eq!(s.kit[0].as_ref().unwrap().len(), 1_000);
+        assert_eq!(s.kit[2].as_ref().unwrap().len(), 2_000);
+        assert!(s.kit[1].is_none());
+        assert_eq!(s.buf(0).len(), 1_000);
+        s.set_data("pad.1", "factory:boom");
+        assert!(Arc::ptr_eq(
+            s.loaded[0].as_ref().unwrap(),
+            &factory::get("boom").unwrap()
+        ));
+        assert_eq!(s.buf(0).len(), factory::get("boom").unwrap().len());
+        s.note_on(38, 1.0);
+        let (l, _) = render(&mut s, 4_800);
+        let last = l.iter().rposition(|x| x.abs() > 1e-3).unwrap();
+        assert!((1_900..2_100).contains(&last), "{last}");
+        s.set_data("kit", "");
+        assert!(s.kit.iter().all(|k| k.is_none()));
+        s.set_data("kit", "/no/such/dir");
+        assert!(s.kit.iter().all(|k| k.is_none()));
     }
 }

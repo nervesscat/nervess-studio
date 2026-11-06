@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use studio_core::Command;
 use studio_device::{DeviceInfo, DeviceRole, ParamInfo, Unit};
 use studio_semantic::tables::carriers;
-use studio_semantic::{plan, plan_many, steps_left, supported, tables, Adjective, Source};
+use studio_semantic::{
+    describe, plan, plan_many, plan_to, position, steps_left, supported, tables, Adjective, Source,
+};
 
 fn all_infos() -> Vec<&'static DeviceInfo> {
     studio_synths::infos().chain(studio_fx::infos()).collect()
@@ -418,4 +420,175 @@ fn steps_left_counts_down_to_the_end_of_the_range() {
         steps_left(info("synth.mono"), &BTreeMap::new(), Adjective::Wider, 8),
         0
     );
+}
+
+static CLAP_PARAMS: &[ParamInfo] = &[
+    ParamInfo::new("3", "Filter Cutoff", 20.0, 20_000.0, 1000.0, Unit::Generic).group("Filter"),
+    ParamInfo::new("4", "Resonance", 0.0, 1.0, 0.2, Unit::Generic).group("Filter"),
+    ParamInfo::new("5", "Attack", 0.0, 1.0, 0.1, Unit::Generic).group("Amp Env"),
+    ParamInfo::new("6", "Release", 0.0, 1.0, 0.3, Unit::Generic).group("Amp Env"),
+    ParamInfo::new("7", "Reverb Mix", 0.0, 1.0, 0.2, Unit::Generic).group("FX"),
+    ParamInfo::new("8", "Chorus Width", 0.0, 1.0, 0.5, Unit::Generic).group("FX"),
+    ParamInfo::new("9", "LFO Rate", 0.01, 20.0, 1.0, Unit::Generic).group("LFO"),
+];
+static CLAP: DeviceInfo = DeviceInfo {
+    kind: "clap:com.example.poly",
+    name: "Example Poly",
+    role: DeviceRole::Instrument,
+    category: "CLAP",
+    description: "",
+    params: CLAP_PARAMS,
+};
+
+#[test]
+fn plugins_with_unitless_params_are_read_by_name_and_range() {
+    let empty = BTreeMap::new();
+    let ids = |a: Adjective| -> Vec<&'static str> {
+        plan(&CLAP, &empty, a, 1.0)
+            .changes
+            .iter()
+            .map(|c| c.param)
+            .collect()
+    };
+    assert_eq!(
+        ids(Adjective::Brighter),
+        vec!["3"],
+        "the cutoff, by its range"
+    );
+    assert_eq!(
+        ids(Adjective::MoreSpace),
+        vec!["6", "7"],
+        "release and the reverb's mix"
+    );
+    assert_eq!(ids(Adjective::Wider), vec!["8"]);
+    assert!(ids(Adjective::Punchier).contains(&"5"));
+    assert!(ids(Adjective::Softer).contains(&"5"));
+    assert!(ids(Adjective::Dirtier).contains(&"4"));
+    let c = plan(&CLAP, &empty, Adjective::Brighter, 1.0).changes[0].clone();
+    assert!(c.to > 1400.0, "a frequency moves by a ratio: {c:?}");
+}
+
+#[test]
+fn words_for_the_other_way() {
+    use Adjective::*;
+    assert_eq!(
+        Adjective::parse_phrase("drier"),
+        Some(vec![(MoreSpace, -1.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("a bit narrower and cleaner"),
+        Some(vec![(Wider, -0.5), (Dirtier, -1.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("much thinner"),
+        Some(vec![(Warmer, -2.0)])
+    );
+    // A drier plate has less mix and a shorter decay.
+    let p = plan(info("fx.plate"), &BTreeMap::new(), MoreSpace, -1.0);
+    let mix = p.changes.iter().find(|c| c.param == "mix").unwrap();
+    assert!(mix.to < mix.from);
+}
+
+#[test]
+fn position_says_where_a_device_sits_on_an_axis() {
+    let basic = info("synth.basic");
+    let mut params = BTreeMap::new();
+    let p0 = position(basic, &params, Adjective::Brighter).unwrap();
+    plan(basic, &params, Adjective::Brighter, 2.0).apply_to(&mut params);
+    let p1 = position(basic, &params, Adjective::Brighter).unwrap();
+    assert!(p1 > p0 && p1 <= 1.0, "{p0} -> {p1}");
+    assert_eq!(
+        position(info("synth.mono"), &BTreeMap::new(), Adjective::Wider),
+        None
+    );
+}
+
+#[test]
+fn describe_names_the_ends_a_device_sits_at() {
+    let plate = info("fx.plate");
+    let mut params = BTreeMap::new();
+    for _ in 0..12 {
+        plan(plate, &params, Adjective::MoreSpace, 1.0).apply_to(&mut params);
+    }
+    let words: Vec<_> = describe(plate, &params).into_iter().map(|w| w.0).collect();
+    assert!(words.contains(&"spacious"), "{words:?}");
+    let mut dry = BTreeMap::new();
+    for _ in 0..12 {
+        plan(plate, &dry, Adjective::MoreSpace, -1.0).apply_to(&mut dry);
+    }
+    let words: Vec<_> = describe(plate, &dry).into_iter().map(|w| w.0).collect();
+    assert!(words.contains(&"dry"), "{words:?}");
+}
+
+#[test]
+fn plan_to_moves_a_device_to_a_position_on_an_axis() {
+    let hall = info("fx.hall");
+    let empty = BTreeMap::new();
+    let start = position(hall, &empty, Adjective::MoreSpace).unwrap();
+    for target in [0.0, 0.25, 0.8, 1.0] {
+        let changes = plan_to(hall, &empty, Adjective::MoreSpace, target);
+        let mut params = empty.clone();
+        for c in &changes {
+            params.insert(c.param.to_string(), c.to);
+        }
+        let got = position(hall, &params, Adjective::MoreSpace).unwrap();
+        assert!((got - target).abs() <= 0.15, "{start} -> {target}: {got}");
+    }
+    // Already there: nothing to do.
+    assert!(plan_to(hall, &empty, Adjective::MoreSpace, start).is_empty());
+    assert!(plan_to(info("synth.mono"), &empty, Adjective::Wider, 1.0).is_empty());
+}
+
+#[test]
+fn more_space_moves_sends_to_reverb_returns_only() {
+    use studio_core::{apply, Project, TrackKind};
+    use studio_semantic::sends::send_moves;
+    let mut p = Project::default();
+    let add = |p: &mut Project, name: &str, kind: TrackKind| {
+        apply(
+            p,
+            &Command::AddTrack {
+                name: name.into(),
+                kind,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    };
+    let lead = add(&mut p, "Lead", TrackKind::Instrument);
+    let hall = add(&mut p, "Hall", TrackKind::Return);
+    let comp = add(&mut p, "Comp", TrackKind::Return);
+    for (t, kind) in [(hall, "fx.hall"), (comp, "fx.compressor")] {
+        apply(
+            &mut p,
+            &Command::AddEffect {
+                track: Some(t),
+                kind: kind.into(),
+                name: None,
+                index: None,
+            },
+        )
+        .unwrap();
+    }
+    for target in [hall, comp] {
+        apply(
+            &mut p,
+            &Command::SetSend {
+                track: lead,
+                target,
+                level_db: -1.0,
+                pre_fader: false,
+            },
+        )
+        .unwrap();
+    }
+    let lookup = |k: &str| all_infos().into_iter().find(|i| i.kind == k);
+    let m = send_moves(&p, lead, &[(Adjective::MoreSpace, 1.0)], &lookup);
+    assert_eq!(m.len(), 1, "only the reverb return: {m:?}");
+    assert_eq!((m[0].target, m[0].to_db), (hall, 0.0), "stops at 0 dB");
+    let d = send_moves(&p, lead, &[(Adjective::MoreSpace, -2.0)], &lookup);
+    assert_eq!(d[0].to_db, -5.0);
+    assert!(send_moves(&p, lead, &[(Adjective::Brighter, 1.0)], &lookup).is_empty());
 }

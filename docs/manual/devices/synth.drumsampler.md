@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.drumsampler` · category Drums
 
-16-pad drum sampler on GM drum notes 36..51 (pad n = note 35+n: kick 36, rim 37, snare 38, clap 39, toms 41/43/45/47/48/50, hats 42/44/46, crash 49, ride 51). Each pad: factory Sound, Tune, Decay, Pan, Level, Choke group (pads in a group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV path or factory:<name> replaces pad n's sound. Retro: SP-1200, MPC60 or 8-bit character.
+16-pad drum sampler on GM drum notes 36..51 (pad n = note 35+n: kick 36, rim 37, snare 38, clap 39, toms 41/43/45/47/48/50, hats 42/44/46, crash 49, ride 51). Each pad: factory Sound, Tune, Decay, Pan, Level, Choke group (pads in a group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV path or factory:<name> replaces pad n's sound; `kit` = a folder of WAVs fills the pads by leading number (01..16) or name (kick, snare, clap, hat, open hat, tom, crash, ride, ...). Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character.
 
 ## Using it
 
@@ -253,13 +253,13 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| `retro` | Retro | 0 Off · 1 SP-1200 · 2 MPC60 · 3 8-bit | Off | choice |
+| `retro` | Retro | 0 Off · 1 SP-1200 · 2 MPC60 · 3 8-bit · 4 S950 · 5 Mirage | Off | choice |
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | -6 | dB |
 
-## Presets (8)
+## Presets (10)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -273,3 +273,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Tight Room | tight, short, dry, kit, funk | p1_decay 0.25 s, p3_decay 0.18 s, p4_decay 0.2 s, p11_decay 0.25 s, p14_decay 0.6 s, p16_decay 0.7 s |
 | Pitched Down Dusty | lofi, dusty, pitched, slow, kit, retro | tune -5 semitones, retro SP-1200, vel_sens 40 % |
 | Latin Perc | percussion, latin, conga, cowbell, shaker | p6_sound Conga, p8_sound Conga, p8_tune 4 semitones, p10_sound Cowbell, p12_sound Shaker, p13_sound Conga, p13_tune 7 semitones, p15_sound Zap |
+| S950 House Kit | retro, s950, house, kit, smooth | retro S950, p1_decay 0.5 s, p7_decay 0.08 s |
+| Mirage Kit | retro, mirage, 80s, grainy, kit | retro Mirage, p3_decay 0.3 s, vel_sens 50 % |

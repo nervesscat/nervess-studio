@@ -1014,6 +1014,8 @@ mod tests {
             },
         );
         c.set_project(s.project());
+        // The mute fades out over a few milliseconds (no click), then it is silent.
+        pump(&mut p, 0.02);
         assert_eq!(pump(&mut p, 0.05), 0.0, "muted");
         // Far more updates than the ring holds: they queue, and arrive in order.
         for i in 0..(RING * 2) {

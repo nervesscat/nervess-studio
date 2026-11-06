@@ -4,13 +4,13 @@
 
 [MCP reference](README.md) › Music helpers · `crates/studio-mcp/src/tools/music.rs`
 
-Arpeggiate a progression: `mode` up, down, updown, downup, random, played, converge; `rate` per note (default 1/16); `octaves` (1..4); `gate` 0..1 (default 0.8); `octave` (default 4); `seed` for random. Target as in write_chords. One undoable step.
+Arpeggiate a progression: `mode` up, down, updown, downup, random, played, converge; `rate` per note (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25); `octaves` (1..4); `gate` 0..1 (default 0.8); `octave` (default 4); `seed` for random. Target as in write_chords. One undoable step.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `beats_per_chord` | number or string |  |  |
+| `beats_per_chord` | number or string |  | Beats or "2 bars"; default one bar |
 | `clip` | integer or string |  | Replace this clip's notes |
 | `gate` | number |  |  |
 | `humanize` | number |  | 0..1 looseness |
@@ -22,7 +22,7 @@ Arpeggiate a progression: `mode` up, down, updown, downup, random, played, conve
 | `octaves` | integer |  |  |
 | `preset` | string |  | For a new track's instrument |
 | `progression` | string | yes |  |
-| `rate` | number or string |  |  |
+| `rate` | number or string |  | Length of each note; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25); default 1/16 |
 | `repeat` | integer ≥ 1 |  |  |
 | `seed` | integer |  |  |
 | `start` | number or string |  | Beats or "bar.beat"; default after the track's last clip |
@@ -34,6 +34,7 @@ Arpeggiate a progression: `mode` up, down, updown, downup, random, played, conve
 {
   "properties": {
     "beats_per_chord": {
+      "description": "Beats or \"2 bars\"; default one bar",
       "type": [
         "number",
         "string"
@@ -81,6 +82,7 @@ Arpeggiate a progression: `mode` up, down, updown, downup, random, played, conve
       "type": "string"
     },
     "rate": {
+      "description": "Length of each note; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25); default 1/16",
       "type": [
         "number",
         "string"

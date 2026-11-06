@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Tracks · `crates/studio-mcp/src/tools/tracks.rs`
 
-Create a track in one undoable step: its instrument (a kind like "synth.fm4", a short name like "fm4", or search words like "drums"), a preset, volume/pan, and optionally a first clip from `notes` (text like "C4:1 E4:0.5 G4:0.5") or `grid` (step rows like {"kick": "x...x...x...x..."}). Returns the track id and the ids of what it made. Names are made unique ("Bass 2").
+Create a track in one undoable step: its instrument (a kind like "synth.fm4", a short name like "fm4", or search words like "drums"), a preset, volume/pan, and optionally a first clip from `notes` (text like "C4:1 E4:0.5 G4:0.5", pitch:length as in add_clip; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)) or `grid` (step rows like {"kick": "x...x...x...x..."}). Returns the track id and the ids of what it made. Names are made unique ("Bass 2").
 
 ## Arguments
 
@@ -16,10 +16,10 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
 | `index` | integer |  | Position in the track list; default last |
 | `instrument` | string |  | Instrument kind, short name or search words (find_devices lists them) |
 | `kind` | string: "instrument", "audio", "return" |  | Default instrument; a return track is an effect bus other tracks send to |
-| `length` | number or string |  | Beats or "2 bars"; default the notes rounded up to whole bars |
+| `length` | number or string |  | Beats, a note value (1/1 = 4 beats) or "2 bars"; default the notes rounded up to whole bars |
 | `mute` | boolean |  |  |
 | `name` | string |  | Track name; default the instrument's name |
-| `notes` | string or array |  | Note text like "C4:1 E4:0.5 [C4 E4 G4]:2", or [{pitch, start, length, velocity}] (starts relative to the clip) |
+| `notes` | string or array |  | Note text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `pan` | number |  | -1 (left) .. 1 (right) |
 | `pitch` | integer or string |  | Pitch of a single `grid` row |
 | `preset` | string |  | Preset name of the instrument |
@@ -27,7 +27,7 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
 | `solo` | boolean |  |  |
 | `source` | string |  | Audio clips only: WAV path |
 | `start` | number or string |  | Beats, or "bar.beat" like "5.1" (1-based); default after the track's last clip |
-| `step` | number or string |  | Grid step length; default 1/16 |
+| `step` | number or string |  | Grid step length: beats or a note value; default 1/16 (0.25 beats) |
 | `volume_db` | number |  | Fader in dB, -144..24 (0 = unity) |
 
 <details><summary>Input schema</summary>
@@ -68,7 +68,7 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
       "type": "string"
     },
     "length": {
-      "description": "Beats or \"2 bars\"; default the notes rounded up to whole bars",
+      "description": "Beats, a note value (1/1 = 4 beats) or \"2 bars\"; default the notes rounded up to whole bars",
       "type": [
         "number",
         "string"
@@ -82,7 +82,7 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
       "type": "string"
     },
     "notes": {
-      "description": "Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\", or [{pitch, start, length, velocity}] (starts relative to the clip)",
+      "description": "Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
       "type": [
         "string",
         "array"
@@ -123,7 +123,7 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
       ]
     },
     "step": {
-      "description": "Grid step length; default 1/16",
+      "description": "Grid step length: beats or a note value; default 1/16 (0.25 beats)",
       "type": [
         "number",
         "string"

@@ -63,7 +63,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "device": 66,
   "revision": 22,
   "set": {
-    "feedback": 0.4000000059604645
+    "feedback": 0.4
   }
 }
 ```

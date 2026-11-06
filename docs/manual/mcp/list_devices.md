@@ -67,7 +67,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "Chip",
-    "description": "NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, 16-level volume, arpeggio, sweep and vibrato. Noise pitch follows the tracker convention (16 periods, repeating every 16 semitones).",
+    "description": "NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, 16-level volume, arpeggio (chord shapes or held keys), period-stepped portamento, mono/legato, sweep and vibrato. Noise pitch follows the tracker convention (16 periods, repeating every 16 semitones).",
     "kind": "synth.chip",
     "name": "Chip 2A03",
     "presets": 16,
@@ -91,10 +91,10 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "Analog",
-    "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO and the lush BBD chorus I/II.",
+    "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
     "kind": "synth.poly",
     "name": "Poly",
-    "presets": 14,
+    "presets": 16,
     "role": "instrument"
   },
   {
@@ -107,10 +107,10 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "Drums",
-    "description": "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. Per-sound tune, decay and level.",
+    "description": "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. Per-sound tune, decay, level, pan and choke group (a pad cuts the others sounding in its group; the hats share group 1).",
     "kind": "synth.drums",
     "name": "Drum Machine",
-    "presets": 10,
+    "presets": 15,
     "role": "instrument"
   },
   {

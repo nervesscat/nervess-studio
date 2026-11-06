@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.poly` · category Analog
 
-Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO and the lush BBD chorus I/II.
+Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (27)
+## Parameters (32)
 
 ### DCO
 
@@ -31,6 +31,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `sub` | Sub | 0–100 % | 0 % | % (0..1) |
 | `noise` | Noise | 0–100 % | 0 % | % (0..1) |
 | `drift` | Drift | 0–100 % | 30 % | % (0..1) |
+
+### Unison
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `unison` | Voices | 1 – 4 | 1 |  |
+| `detune` | Detune | 0 – 50 | 10 | cents |
+| `spread` | Spread | 0–100 % | 60 % | % (0..1) |
 
 ### HPF
 
@@ -83,7 +91,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
 
-## Presets (14)
+### Wheels
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `bend_range` | Bend Range | 0 – 24 | 2 | semitones |
+| `wheel_vib` | Wheel Vibrato | 0 – 2 | 0.5 | semitones |
+
+## Presets (16)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -102,4 +117,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | House Stab | stab, house, chord, 90s | pulse on, pwm 20 %, cutoff 1300 Hz, resonance 40 %, env_amt 35 %, attack 0.001 s, decay 0.25 s, sustain 0 %, release 0.2 s, chorus II |
 | Wind Noise | fx, noise, texture, wind | saw off, noise 100 %, cutoff 900 Hz, resonance 85 %, env_amt 0 %, key_follow 100 %, vcf_lfo 70 %, lfo_rate 0.25 Hz, attack 1 s, sustain 100 %, release 2.5 s, chorus I |
 | Acid Saw Bass | bass, acid, resonant, bright | range 16', cutoff 260 Hz, resonance 75 %, env_amt 60 %, key_follow 20 %, attack 0.001 s, decay 0.22 s, sustain 10 %, release 0.08 s, vel_sens 60 %, chorus Off, level 65 % |
-| Fat Unison Pad | pad, warm, analog, wide | pulse on, pwm 35 %, pwm_src LFO, lfo_rate 0.4 Hz, sub 50 %, drift 80 %, hpf 0 (Boost), cutoff 1400 Hz, resonance 15 %, env_amt 20 %, attack 0.4 s, decay 2.5 s, sustain 85 %, release 1.6 s, chorus I, level 60 % |
+| Fat Unison Pad | pad, warm, analog, wide | pulse on, pwm 35 %, pwm_src LFO, lfo_rate 0.4 Hz, sub 50 %, drift 80 %, unison 2, detune 12 cents, spread 70 %, hpf 0 (Boost), cutoff 1400 Hz, resonance 15 %, env_amt 20 %, attack 0.4 s, decay 2.5 s, sustain 85 %, release 1.6 s, chorus I, level 60 % |
+| Unison Lead | lead, wide, 80s, unison | pulse on, pwm 30 %, unison 4, detune 18 cents, spread 80 %, lfo_pitch 20 %, lfo_rate 5.5 Hz, lfo_delay 0.6 s, cutoff 2400 Hz, resonance 25 %, env_amt 25 %, attack 0.005 s, decay 0.9 s, sustain 75 %, release 0.3 s, chorus I, level 60 % |
+| Huge Unison Brass | brass, pad, wide, 80s, unison | sub 30 %, unison 3, detune 25 cents, spread 100 %, drift 50 %, cutoff 650 Hz, resonance 15 %, env_amt 50 %, attack 0.08 s, decay 0.8 s, sustain 70 %, release 0.5 s, chorus II, level 60 % |

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Notes · `crates/studio-mcp/src/tools/notes.rs`
 
-Add notes to a MIDI clip, keeping the ones there. `notes` as text ("C4:1 E4:0.5") or [{pitch, start, length, velocity}], or `grid` rows; `at` offsets them (beats or "bar.beat" inside the clip). The clip grows to whole bars if the notes run past its end (unless `grow: false`).
+Add notes to a MIDI clip, keeping the ones there. `notes` as text ("C4:1 E4:0.5", the syntax add_clip takes) or [{pitch, start, length, velocity}], or `grid` rows; `at` offsets them (beats or "bar.beat" inside the clip). Note lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25). The clip grows to whole bars if the notes run past its end (unless `grow: false`). Replies with `notes` (how many were written) and `count` (the clip's total).
 
 ## Arguments
 
@@ -14,9 +14,9 @@ Add notes to a MIDI clip, keeping the ones there. `notes` as text ("C4:1 E4:0.5"
 | `clip` | integer or string | yes | Clip id or name |
 | `grid` | object or string |  | Step rows {"kick": "x...x..."}, or one row string with `pitch` |
 | `grow` | boolean |  | Lengthen the clip to fit the notes; default true |
-| `notes` | string or array |  | Text like "C4:1 E4:0.5 [C4 E4 G4]:2" or [{pitch, start, length, velocity}] |
+| `notes` | string or array |  | Text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length) or [{pitch, start, length, velocity}]; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `pitch` | integer or string |  |  |
-| `step` | number or string |  | Grid step; default 1/16 |
+| `step` | number or string |  | Grid step: beats or a note value; default 1/16 (0.25 beats) |
 
 <details><summary>Input schema</summary>
 
@@ -49,7 +49,7 @@ Add notes to a MIDI clip, keeping the ones there. `notes` as text ("C4:1 E4:0.5"
       "type": "boolean"
     },
     "notes": {
-      "description": "Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" or [{pitch, start, length, velocity}]",
+      "description": "Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length) or [{pitch, start, length, velocity}]; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
       "type": [
         "string",
         "array"
@@ -62,7 +62,7 @@ Add notes to a MIDI clip, keeping the ones there. `notes` as text ("C4:1 E4:0.5"
       ]
     },
     "step": {
-      "description": "Grid step; default 1/16",
+      "description": "Grid step: beats or a note value; default 1/16 (0.25 beats)",
       "type": [
         "number",
         "string"
@@ -100,6 +100,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "clip": 67,
   "clip_length": 8.0,
   "count": 7,
+  "notes": 2,
   "revision": 9,
   "written": 2
 }

@@ -10,7 +10,7 @@ Write a bass line for a progression (see progression_info for the syntax), roots
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `beats_per_chord` | number or string |  |  |
+| `beats_per_chord` | number or string |  | Beats or "2 bars"; default one bar |
 | `clip` | integer or string |  | Replace this clip's notes |
 | `humanize` | number |  | 0..1 looseness |
 | `instrument` | string |  | For a new track: kind or search words |
@@ -30,6 +30,7 @@ Write a bass line for a progression (see progression_info for the syntax), roots
 {
   "properties": {
     "beats_per_chord": {
+      "description": "Beats or \"2 bars\"; default one bar",
       "type": [
         "number",
         "string"

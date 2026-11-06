@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.strings` · category Analog
 
-70s string machine (Solina / RS-505 style): violin, viola and bass registers through a lush three-line BBD ensemble. Oxygene pads, disco strings.
+70s string machine (Solina / RS-505 style): violin, viola and bass registers through a lush three-line BBD ensemble, plus a brass section with a swelling filter. Oxygene pads, disco strings, string-and-horn stabs.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (13)
+## Parameters (16)
 
 ### Registers
 
@@ -25,6 +25,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `violin` | Violin | 0–100 % | 80 % | % (0..1) |
 | `viola` | Viola | 0–100 % | 50 % | % (0..1) |
 | `bass` | Bass 16' | 0–100 % | 0 % | % (0..1) |
+
+### Brass
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `brass` | Brass | 0–100 % | 0 % | % (0..1) |
+| `brass_tone` | Brass Tone | 0–100 % | 50 % | % (0..1) |
+| `brass_swell` | Swell | 0.01 – 2 | 0.25 | s |
 
 ### Tone
 
@@ -54,7 +62,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
 
-## Presets (10)
+## Presets (16)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -70,3 +78,9 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Wide Ensemble Pad | pad, wide, lush, 80s | violin 70 %, viola 70 %, bass 20 %, brightness 60 %, attack 0.8 s, release 2 s, ens_mode RS, ens_depth 100 %, ens_speed 40 %, width 100 % |
 | Dry Divide-Down | strings, dry, organ, raw | violin 80 %, viola 40 %, brightness 60 %, attack 0.05 s, release 0.4 s, ens_mode Off |
 | Vox Strings | choir, pad, vocal, soft | violin 30 %, viola 100 %, brightness 40 %, formant 90 %, attack 0.6 s, release 1.5 s, ens_mode RS, ens_depth 80 %, ens_speed 20 % |
+| Staccato Stabs | strings, disco, stab, bright, short | violin 90 %, viola 60 %, brightness 80 %, formant 20 %, attack 0.005 s, release 0.15 s, vel_sens 60 %, ens_depth 60 %, ens_speed 70 % |
+| Synthwave Pad | pad, 80s, wide, lush, bright | violin 70 %, viola 70 %, bass 20 %, brightness 70 %, attack 0.6 s, release 2 s, ens_mode RS, ens_depth 90 %, width 100 % |
+| Bass Drone | drone, dark, ambient, pad, low | violin 0 %, viola 40 %, bass 100 %, brightness 30 %, formant 60 %, attack 1.5 s, release 3 s, ens_depth 80 %, ens_speed 20 %, gain 3 dB |
+| Velvet Ballad | strings, soft, ballad, warm, expressive | violin 60 %, viola 80 %, bass 15 %, brightness 45 %, formant 45 %, attack 0.25 s, release 1.5 s, vel_sens 70 % |
+| Strings and Horns | strings, brass, 70s, disco, classic | violin 70 %, viola 40 %, brass 60 %, brass_tone 60 %, brass_swell 0.2 s, brightness 65 %, attack 0.08 s, release 0.5 s |
+| Solina Brass | brass, 70s, lead, warm, swell | violin 0 %, viola 0 %, brass 100 %, brass_tone 45 %, brass_swell 0.45 s, brightness 80 %, formant 45 %, attack 0.05 s, release 0.35 s, ens_depth 40 % |

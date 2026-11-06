@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.gameboy` · category Chip
 
-Game Boy-style chip synth: pulse with duty, volume envelope and sweep, a 4-bit 32-sample wave channel with 10 tables, LFSR noise, chord arpeggio, hard panning.
+Game Boy-style chip synth: pulse with duty, volume envelope and sweep, a 4-bit 32-sample wave channel with 10 tables, LFSR noise, chord or held-key arpeggio, register-stepped portamento, mono/legato, hard panning.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (20)
+## Parameters (28)
 
 ### Channel
 
@@ -24,7 +24,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `mode` | Channel | 0 Pulse · 1 Wave · 2 Wave + Pulse · 3 Noise | Pulse | choice |
 | `pan` | Pan | 0 Left · 1 Center · 2 Right | Center | choice |
-| `voices` | Voices | 0 Poly · 1 Mono | Poly | choice |
+| `voices` | Voices | 0 Poly · 1 Mono · 2 Legato | Poly | choice |
 
 ### Pulse
 
@@ -62,8 +62,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| `arp` | Arpeggio | 0 Off · 1 Major · 2 Minor · 3 Octave · 4 Fourth | Off | choice |
+| `arp` | Arpeggio | 0 Off · 1 Major · 2 Minor · 3 Octave · 4 Fourth · 5 Power · 6 Maj7 · 7 Min7 · 8 Dom7 · 9 Sus4 · 10 Dim · 11 Sus2 · 12 Aug | Off | choice |
 | `arp_rate` | Arp Rate | 1 – 64 | 16 | Hz |
+| `arp_mode` | Arp Notes | 0 Chord Shape · 1 Held Notes | Chord Shape | choice |
+| `arp_dir` | Arp Direction | 0 Up · 1 Down · 2 Up-Down · 3 Random | Up | choice |
+| `arp_octaves` | Arp Octaves | 1 – 3 | 1 |  |
+| `arp_sync` | Arp Clock | 0 Hz · 1 Frames (60 Hz) | Hz | choice |
+| `arp_frames` | Arp Frames/Step | 1 – 8 | 2 |  |
+| `arp_retrig` | Arp Retrigger | off / on | on | on/off |
 
 ### Pitch
 
@@ -76,7 +82,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | -6 | dB |
 
-## Presets (14)
+### Glide
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `glide` | Glide | 0 – 2 | 0 | s |
+| `glide_mode` | Glide Mode | 0 Always · 1 Legato only | Always | choice |
+
+## Presets (16)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -96,3 +109,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Sweep Zap | fx, zap, laser, gameboy, 8bit | duty 12.5%, sweep_pace 1, sweep_dir Down, sweep_shift 2, env_pace 2 |
 | Noise Snare | snare, drum, gameboy, 8bit | mode Noise, env_pace 1 |
 | Buzzy Hat | hat, drum, gameboy, 8bit, metallic | mode Noise, noise_width 7-bit (buzzy), env_pace 1 |
+| Held-Chord Arp | arp, chord, held, chiptune, gameboy, 8bit | duty 25%, arp_mode Held Notes, arp_sync Frames (60 Hz), arp_frames 2, release 0.08 s |
+| Portamento Lead | lead, glide, portamento, legato, gameboy, 8bit | duty 50%, voices Legato, glide 0.12 s, glide_mode Legato only, vib_depth 0.2 semitones, release 0.08 s |

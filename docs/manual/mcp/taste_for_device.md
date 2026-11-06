@@ -70,6 +70,18 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
             "weight": 1.0
           }
         },
+        "bend_range": {
+          "human_tweaks": 0,
+          "settled": {
+            "count": 1,
+            "max": 2.0,
+            "mean": 2.0,
+            "median": 2.0,
+            "min": 2.0,
+            "recent": 2.0,
+            "weight": 1.0
+          }
+        },
         "detune": {
           "human_tweaks": 0,
           "settled": {
@@ -95,18 +107,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           }
         },
         "gain": {
-          "human_tweaks": 0,
-          "settled": {
-            "count": 1,
-            "max": -1.5,
-            "mean": -1.5,
-            "median": -1.5,
-            "min": -1.5,
-            "recent": -1.5,
-            "weight": 1.0
-          }
-        },
-        "op1_attack": {
-… (473 more lines)
+… (497 more lines)
 ```
 

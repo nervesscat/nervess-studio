@@ -4,21 +4,21 @@
 
 [MCP reference](README.md) › Clips · `crates/studio-mcp/src/tools/clips.rs`
 
-Add a clip to a track (id or name) in one undoable step. MIDI notes come from `notes`: text like "C4:1 E4:0.5 [C4 E4 G4]:2 r:1 G4:1/8*4@0.6" (pitch:length in beats or note values like 1/8, sticky lengths, [chord], r rest, - tie, @velocity, *repeat, beat= absolute position) or an array of {pitch, start, length, velocity}; or from `grid`: step rows like {"kick": "x...x...x...x...", "hat": "..x...x...x...x."} (x hit, X accent, o ghost, . rest, - hold; one 16th per step unless `step`). `start` is beats or "bar.beat" (default: after the track's last clip); `length` defaults to the notes rounded up to whole bars; `repeat` places that many copies back to back. On an audio track give `source` (a WAV path) and `length` instead.
+Add a clip to a track (id or name) in one undoable step. MIDI notes come from `notes`: text like "C4:1 E4:0.5 [C4 E4 G4]:2 r:1 G4:1/8*4@0.6" (pitch:length; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25); sticky lengths, [chord], r rest, - tie, @velocity, *repeat, beat= absolute position) or an array of {pitch, start, length, velocity}; or from `grid`: step rows like {"kick": "x...x...x...x...", "hat": "..x...x...x...x."} (x hit, X accent, o ghost, . rest, - hold; one 16th per step unless `step`). `start` is beats or "bar.beat" (default: after the track's last clip); `length` defaults to the notes rounded up to whole bars; `repeat` places that many copies back to back. On an audio track give `source` (a WAV path) and `length` instead.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `grid` | object or string |  | Step rows {"kick": "x...x...", "C2": "x.x."}, or one row string with `pitch` |
-| `length` | number or string |  | Beats or "2 bars"; default the notes rounded up to whole bars |
+| `length` | number or string |  | Beats, a note value (1/1 = 4 beats) or "2 bars"; default the notes rounded up to whole bars |
 | `name` | string |  |  |
-| `notes` | string or array |  | Note text like "C4:1 E4:0.5 [C4 E4 G4]:2", or [{pitch, start, length, velocity}] (starts relative to the clip) |
+| `notes` | string or array |  | Note text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `pitch` | integer or string |  | Pitch of a single `grid` row |
 | `repeat` | integer ≥ 1 |  | Copies back to back, including the first; default 1 |
 | `source` | string |  | Audio clips only: WAV path |
 | `start` | number or string |  | Beats, or "bar.beat" like "5.1" (1-based); default after the track's last clip |
-| `step` | number or string |  | Grid step length; default 1/16 |
+| `step` | number or string |  | Grid step length: beats or a note value; default 1/16 (0.25 beats) |
 | `track` | integer or string | yes | Track id or name |
 
 <details><summary>Input schema</summary>
@@ -34,7 +34,7 @@ Add a clip to a track (id or name) in one undoable step. MIDI notes come from `n
       ]
     },
     "length": {
-      "description": "Beats or \"2 bars\"; default the notes rounded up to whole bars",
+      "description": "Beats, a note value (1/1 = 4 beats) or \"2 bars\"; default the notes rounded up to whole bars",
       "type": [
         "number",
         "string"
@@ -44,7 +44,7 @@ Add a clip to a track (id or name) in one undoable step. MIDI notes come from `n
       "type": "string"
     },
     "notes": {
-      "description": "Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\", or [{pitch, start, length, velocity}] (starts relative to the clip)",
+      "description": "Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
       "type": [
         "string",
         "array"
@@ -74,7 +74,7 @@ Add a clip to a track (id or name) in one undoable step. MIDI notes come from `n
       ]
     },
     "step": {
-      "description": "Grid step length; default 1/16",
+      "description": "Grid step length: beats or a note value; default 1/16 (0.25 beats)",
       "type": [
         "number",
         "string"

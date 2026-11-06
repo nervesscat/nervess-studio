@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Music helpers · `crates/studio-mcp/src/tools/music.rs`
 
-Snap a clip's note starts to a `grid` (default 1/16) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. Undoable.
+Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. Undoable.
 
 ## Arguments
 
@@ -12,7 +12,7 @@ Snap a clip's note starts to a `grid` (default 1/16) by `strength` (0..1, defaul
 | --- | --- | --- | --- |
 | `clip` | integer or string | yes |  |
 | `ends` | boolean |  |  |
-| `grid` | number or string |  |  |
+| `grid` | number or string |  | Grid step; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `strength` | number |  |  |
 | `swing` | number |  |  |
 
@@ -31,6 +31,7 @@ Snap a clip's note starts to a `grid` (default 1/16) by `strength` (0..1, defaul
       "type": "boolean"
     },
     "grid": {
+      "description": "Grid step; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
       "type": [
         "number",
         "string"

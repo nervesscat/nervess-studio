@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Analysis · `crates/studio-mcp/src/tools/analysis.rs`
 
-Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its chain and the master chain (solo), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers. Nothing in the project changes.
+Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its chain and the master chain (solo), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers (the render tail joins the last section). Nothing in the project changes.
 
 ## Arguments
 

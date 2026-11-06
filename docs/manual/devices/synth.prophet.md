@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (47)
+## Parameters (49)
 
 ### Osc A
 
@@ -108,10 +108,17 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `unison_detune` | Unison Detune | 0–100 % | 30 % | % (0..1) |
 | `vintage` | Vintage | 0–100 % | 30 % | % (0..1) |
 | `vel_sens` | Velocity | 0–100 % | 0 % | % (0..1) |
+| `vel_filter` | Velocity > Filter | 0–100 % | 0 % | % (0..1) |
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
+
+### Wheels
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `bend_range` | Bend Range | 0 – 24 | 2 | semitones |
 
 ## Presets (12)
 
@@ -119,15 +126,15 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 
 | Preset | Tags | Sets |
 | --- | --- | --- |
-| Prophet Brass | brass, 80s, poly, classic, bright | vel_sens 30 %, a_pulse off, b_level 90 %, b_fine 8 cents, cutoff 500 Hz, resonance 10 %, env_amt 60 %, f_attack 0.12 s, f_decay 0.8 s, f_sustain 50 %, f_release 0.3 s, amp_attack 0.05 s, amp_sustain 100 %, amp_release 0.3 s |
+| Prophet Brass | brass, 80s, poly, classic, bright | vel_sens 30 %, a_pulse off, b_level 90 %, b_fine 8 cents, cutoff 500 Hz, resonance 10 %, env_amt 60 %, f_attack 0.12 s, f_decay 0.8 s, f_sustain 50 %, f_release 0.3 s, amp_attack 0.05 s, amp_sustain 100 %, amp_release 0.3 s, vel_filter 50 % |
 | Sync Lead | lead, sync, 80s, aggressive, bright | vel_sens 30 %, a_sync on, a_freq 12 semitones, b_fine 0 cents, pm_fenv 50 %, pm_freq_a on, cutoff 3500 Hz, resonance 20 %, env_amt 20 %, f_decay 1.2 s, f_sustain 20 %, glide 0.06 s, wm_amount 8 % |
 | Poly-Mod Bells | bell, metallic, fm, poly-mod | b_tri on, b_saw off, b_freq 19 semitones, b_fine 0 cents, pm_oscb 60 %, pm_freq_a on, a_saw off, a_pulse on, cutoff 5000 Hz, env_amt 10 %, amp_attack 0.001 s, amp_decay 2.5 s, amp_sustain 0 %, amp_release 1.5 s, vel_sens 40 % |
 | Soft Pad | pad, warm, soft, lush | vel_sens 20 %, a_pulse on, a_pw 30 %, b_level 80 %, b_fine 9 cents, wm_amount 15 %, wm_pw on, wm_freq_a off, wm_freq_b off, lfo_rate 0.7 Hz, cutoff 1400 Hz, env_amt 20 %, f_attack 1.2 s, f_sustain 70 %, amp_attack 0.8 s, amp_release 1.8 s, vintage 50 % |
-| Unison Bass | bass, unison, fat, mono | unison on, unison_detune 40 %, gain 2 dB, a_freq -12 semitones, b_freq -12 semitones, b_level 100 %, b_pulse on, b_saw off, cutoff 350 Hz, resonance 25 %, env_amt 55 %, f_decay 0.35 s, f_sustain 15 %, amp_sustain 80 %, amp_release 0.12 s, glide 0.04 s |
+| Unison Bass | bass, unison, fat, mono | unison on, unison_detune 40 %, gain 2 dB, a_freq -12 semitones, b_freq -12 semitones, b_level 100 %, b_pulse on, b_saw off, cutoff 350 Hz, resonance 25 %, env_amt 55 %, f_decay 0.35 s, f_sustain 15 %, amp_sustain 80 %, amp_release 0.12 s, glide 0.04 s, vel_filter 40 % |
 | Fifths Lead | lead, fifths, 70s, prog | vel_sens 30 %, b_freq 7 semitones, b_level 80 %, b_fine 3 cents, cutoff 1800 Hz, resonance 30 %, env_amt 35 %, glide 0.12 s, wm_amount 6 %, kbd Full |
-| Clav Pluck | pluck, keys, funk, percussive | a_saw off, a_pulse on, a_pw 15 %, cutoff 700 Hz, resonance 35 %, env_amt 60 %, f_decay 0.25 s, f_sustain 0 %, amp_decay 0.5 s, amp_sustain 0 %, amp_release 0.15 s, vel_sens 50 % |
-| Analog Strings | strings, pad, 80s, vintage | vel_sens 20 %, b_level 100 %, b_fine 12 cents, cutoff 2200 Hz, env_amt 15 %, f_attack 0.5 s, f_sustain 80 %, amp_attack 0.45 s, amp_release 1.2 s, wm_amount 5 %, lfo_rate 5.5 Hz, vintage 60 % |
-| Vintage Keys | keys, warm, 70s, soft | a_saw off, a_pulse on, a_pw 40 %, b_tri on, b_saw off, b_freq 12 semitones, b_level 50 %, cutoff 900 Hz, env_amt 40 %, f_decay 1.2 s, f_sustain 20 %, amp_decay 2 s, amp_sustain 30 %, amp_release 0.4 s, vel_sens 50 % |
+| Clav Pluck | pluck, keys, funk, percussive | a_saw off, a_pulse on, a_pw 15 %, cutoff 700 Hz, resonance 35 %, env_amt 60 %, f_decay 0.25 s, f_sustain 0 %, amp_decay 0.5 s, amp_sustain 0 %, amp_release 0.15 s, vel_sens 50 %, vel_filter 60 % |
+| Analog Strings | strings, pad, 80s, vintage | vel_sens 20 %, b_level 100 %, b_fine 12 cents, cutoff 2200 Hz, env_amt 15 %, f_attack 0.5 s, f_sustain 80 %, amp_attack 0.45 s, amp_release 1.2 s, wm_amount 5 %, lfo_rate 5.5 Hz, vintage 60 %, vel_filter 30 % |
+| Vintage Keys | keys, warm, 70s, soft | a_saw off, a_pulse on, a_pw 40 %, b_tri on, b_saw off, b_freq 12 semitones, b_level 50 %, cutoff 900 Hz, env_amt 40 %, f_decay 1.2 s, f_sustain 20 %, amp_decay 2 s, amp_sustain 30 %, amp_release 0.4 s, vel_sens 50 %, vel_filter 50 % |
 | Wah Pulse | pulse, pwm, funky, movement | vel_sens 30 %, a_saw off, a_pulse on, wm_amount 50 %, wm_pw on, wm_filter on, wm_freq_a off, wm_freq_b off, lfo_rate 2.5 Hz, cutoff 900 Hz, resonance 50 %, env_amt 20 % |
 | Laser Harp | fx, sweep, resonant, 80s | vel_sens 30 %, a_sync on, pm_fenv 80 %, pm_freq_a on, pm_filter on, cutoff 600 Hz, resonance 60 %, env_amt 50 %, f_decay 0.6 s, f_sustain 0 %, amp_decay 1 s, amp_sustain 0 %, amp_release 0.8 s |
-| Detroit Chord | stab, chord, techno, house | vel_sens 40 %, a_pulse on, b_level 70 %, b_freq 7 semitones, cutoff 1100 Hz, resonance 45 %, env_amt 45 %, f_decay 0.3 s, f_sustain 0 %, amp_decay 0.35 s, amp_sustain 0 %, amp_release 0.2 s |
+| Detroit Chord | stab, chord, techno, house | vel_sens 40 %, a_pulse on, b_level 70 %, b_freq 7 semitones, cutoff 1100 Hz, resonance 45 %, env_amt 45 %, f_decay 0.3 s, f_sustain 0 %, amp_decay 0.35 s, amp_sustain 0 %, amp_release 0.2 s, vel_filter 40 % |

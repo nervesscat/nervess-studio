@@ -73,7 +73,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     },
     {
       "category": "Analog",
-      "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO and the lush BBD chorus I/II.",
+      "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
       "kind": "synth.poly",
       "matching_presets": [
         "Lush Strings",
@@ -81,10 +81,11 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "Warm Keys",
         "Sweep Pad",
         "Choir Pad",
-        "Fat Unison Pad"
+        "Fat Unison Pad",
+        "Huge Unison Brass"
       ],
       "name": "Poly",
-      "presets": 14,
+      "presets": 16,
       "role": "instrument",
       "score": 8
     },
@@ -114,7 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "role": "instrument",
       "score": 8
     },
-    {
-… (45 more lines)
+… (62 more lines)
 ```
 

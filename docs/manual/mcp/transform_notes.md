@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Notes · `crates/studio-mcp/src/tools/notes.rs`
 
-Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set, beats or a note value), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip).
+Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip).
 
 ## Arguments
 
@@ -13,7 +13,7 @@ Change a clip's notes in one undoable step, all of them or those matching the fi
 | `clip` | integer or string | yes | Clip id or name |
 | `from` | number |  | Only notes starting at or after (beats in the clip) |
 | `legato` | boolean |  |  |
-| `length` | number or string |  | Set length: beats or a note value like 1/16 |
+| `length` | number or string |  | Set length; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `length_scale` | number |  | Multiply length |
 | `octave` | number |  | Octaves |
 | `pitch` | integer or string |  | Only this pitch |
@@ -46,7 +46,7 @@ Change a clip's notes in one undoable step, all of them or those matching the fi
       "type": "boolean"
     },
     "length": {
-      "description": "Set length: beats or a note value like 1/16",
+      "description": "Set length; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
       "type": [
         "number",
         "string"

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Notes · `crates/studio-mcp/src/tools/notes.rs`
 
-Replace every note of a MIDI clip with `notes` (text or array) or `grid` rows, as one undoable step. The clip grows to whole bars if the notes run past its end (unless `grow: false`).
+Replace every note of a MIDI clip with `notes` (text or array, as in add_notes) or `grid` rows, as one undoable step. Note lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25). The clip grows to whole bars if the notes run past its end (unless `grow: false`).
 
 ## Arguments
 
@@ -13,9 +13,9 @@ Replace every note of a MIDI clip with `notes` (text or array) or `grid` rows, a
 | `clip` | integer or string | yes | Clip id or name |
 | `grid` | object or string |  | Step rows {"kick": "x...x..."}, or one row string with `pitch` |
 | `grow` | boolean |  | Lengthen the clip to fit the notes; default true |
-| `notes` | string or array |  | Text like "C4:1 E4:0.5 [C4 E4 G4]:2" or [{pitch, start, length, velocity}] |
+| `notes` | string or array |  | Text like "C4:1 E4:0.5 [C4 E4 G4]:2" (pitch:length) or [{pitch, start, length, velocity}]; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `pitch` | integer or string |  |  |
-| `step` | number or string |  | Grid step; default 1/16 |
+| `step` | number or string |  | Grid step: beats or a note value; default 1/16 (0.25 beats) |
 
 <details><summary>Input schema</summary>
 
@@ -41,7 +41,7 @@ Replace every note of a MIDI clip with `notes` (text or array) or `grid` rows, a
       "type": "boolean"
     },
     "notes": {
-      "description": "Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" or [{pitch, start, length, velocity}]",
+      "description": "Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length) or [{pitch, start, length, velocity}]; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)",
       "type": [
         "string",
         "array"
@@ -54,7 +54,7 @@ Replace every note of a MIDI clip with `notes` (text or array) or `grid` rows, a
       ]
     },
     "step": {
-      "description": "Grid step; default 1/16",
+      "description": "Grid step: beats or a note value; default 1/16 (0.25 beats)",
       "type": [
         "number",
         "string"
@@ -90,6 +90,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 {
   "clip": 67,
   "count": 6,
+  "notes": 6,
   "revision": 10,
   "written": 6
 }

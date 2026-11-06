@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.chip` · category Chip
 
-NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, 16-level volume, arpeggio, sweep and vibrato. Noise pitch follows the tracker convention (16 periods, repeating every 16 semitones).
+NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, 16-level volume, arpeggio (chord shapes or held keys), period-stepped portamento, mono/legato, sweep and vibrato. Noise pitch follows the tracker convention (16 periods, repeating every 16 semitones).
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (18)
+## Parameters (26)
 
 ### Channel
 
@@ -24,7 +24,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `channel` | Channel | 0 Pulse · 1 Triangle · 2 Noise · 3 Pulse + Triangle · 4 Dual Pulse | Pulse | choice |
 | `pitch_mode` | Pitch | 0 Chip (11-bit) · 1 Exact | Chip (11-bit) | choice |
-| `voices` | Voices | 0 Poly · 1 Mono | Poly | choice |
+| `voices` | Voices | 0 Poly · 1 Mono · 2 Legato | Poly | choice |
 
 ### Pulse
 
@@ -53,8 +53,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| `arp` | Arpeggio | 0 Off · 1 Major · 2 Minor · 3 Octave · 4 Power · 5 Maj7 · 6 Min7 · 7 Sus4 · 8 Dim | Off | choice |
+| `arp` | Arpeggio | 0 Off · 1 Major · 2 Minor · 3 Octave · 4 Power · 5 Maj7 · 6 Min7 · 7 Sus4 · 8 Dim · 9 Dom7 · 10 Sus2 · 11 Aug | Off | choice |
 | `arp_rate` | Arp Rate | 1 – 60 | 20 | Hz |
+| `arp_mode` | Arp Notes | 0 Chord Shape · 1 Held Notes | Chord Shape | choice |
+| `arp_dir` | Arp Direction | 0 Up · 1 Down · 2 Up-Down · 3 Random | Up | choice |
+| `arp_octaves` | Arp Octaves | 1 – 3 | 1 |  |
+| `arp_sync` | Arp Clock | 0 Hz · 1 Frames (60 Hz) | Hz | choice |
+| `arp_frames` | Arp Frames/Step | 1 – 8 | 2 |  |
+| `arp_retrig` | Arp Retrigger | off / on | on | on/off |
 
 ### Pitch
 
@@ -68,6 +74,13 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | -6 | dB |
+
+### Glide
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `glide` | Glide | 0 – 2 | 0 | s |
+| `glide_mode` | Glide Mode | 0 Always · 1 Legato only | Always | choice |
 
 ## Presets (16)
 

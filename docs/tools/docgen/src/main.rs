@@ -301,11 +301,7 @@ struct Studio {
 impl Studio {
     fn rpc(&mut self, method: &str, params: Value) -> Value {
         self.next_id += 1;
-        let mut ctx = Ctx {
-            session: &mut self.session,
-            actor: self.actor.clone(),
-            data_dir: self.data_dir.clone(),
-        };
+        let mut ctx = Ctx::new(&mut self.session, self.actor.clone(), self.data_dir.clone());
         handle(
             &mut ctx,
             &json!({ "jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params }),

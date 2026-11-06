@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (42)
+## Parameters (44)
 
 ### Op 1
 
@@ -92,6 +92,13 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
+
+### Wheels
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `bend_range` | Bend Range | 0 – 24 | 2 | semitones |
+| `wheel_vib` | Wheel Vibrato | 0 – 2 | 0.5 | semitones |
 
 ## Presets (14)
 

@@ -136,6 +136,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "device": 66,
       "params": {
         "algorithm": 0.0,
+        "bend_range": 2.0,
         "detune": 12.0,
         "feedback": 0.4000000059604645,
         "gain": -1.5,
@@ -176,14 +177,13 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "transpose": 0.0,
         "unison": 1.0,
         "vib_depth": 0.0,
-        "vib_rate": 5.5
+        "vib_rate": 5.5,
+        "wheel_vib": 0.5
       },
       "type": "set_params"
     },
     "outcome": {
       "created": []
-    },
-    "project": "Night Drive",
-… (27 more lines)
+… (29 more lines)
 ```
 

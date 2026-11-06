@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.drums` · category Drums
 
-Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. Per-sound tune, decay and level.
+Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. Per-sound tune, decay, level, pan and choke group (a pad cuts the others sounding in its group; the hats share group 1).
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (39)
+## Parameters (61)
 
 ### Kick
 
@@ -25,6 +25,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `kick_tune` | Tune | -12 – 12 | 0 | semitones |
 | `kick_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `kick_level` | Level | -48 – 6 | 0 | dB |
+| `kick_pan` | Pan | -1 – 1 | 0 |  |
+| `kick_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | Off | choice |
 | `kick_attack` | Kick Click | 0–100 % | 50 % | % (0..1) |
 
 ### Snare
@@ -34,6 +36,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `snare_tune` | Tune | -12 – 12 | 0 | semitones |
 | `snare_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `snare_level` | Level | -48 – 6 | 0 | dB |
+| `snare_pan` | Pan | -1 – 1 | 0 |  |
+| `snare_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | Off | choice |
 | `snare_snappy` | Snappy | 0–100 % | 60 % | % (0..1) |
 
 ### Clap
@@ -43,6 +47,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `clap_tune` | Tune | -12 – 12 | 0 | semitones |
 | `clap_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `clap_level` | Level | -48 – 6 | 0 | dB |
+| `clap_pan` | Pan | -1 – 1 | 0.05 |  |
+| `clap_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | Off | choice |
 
 ### Rim
 
@@ -51,6 +57,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `rim_tune` | Tune | -12 – 12 | 0 | semitones |
 | `rim_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `rim_level` | Level | -48 – 6 | 0 | dB |
+| `rim_pan` | Pan | -1 – 1 | -0.2 |  |
+| `rim_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | Off | choice |
 
 ### Closed Hat
 
@@ -59,6 +67,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `closed_hat_tune` | Tune | -12 – 12 | 0 | semitones |
 | `closed_hat_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `closed_hat_level` | Level | -48 – 6 | 0 | dB |
+| `closed_hat_pan` | Pan | -1 – 1 | 0.3 |  |
+| `closed_hat_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | 1 | choice |
 
 ### Open Hat
 
@@ -67,6 +77,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `open_hat_tune` | Tune | -12 – 12 | 0 | semitones |
 | `open_hat_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `open_hat_level` | Level | -48 – 6 | 0 | dB |
+| `open_hat_pan` | Pan | -1 – 1 | 0.3 |  |
+| `open_hat_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | 1 | choice |
 
 ### Low Tom
 
@@ -75,6 +87,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `low_tom_tune` | Tune | -12 – 12 | 0 | semitones |
 | `low_tom_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `low_tom_level` | Level | -48 – 6 | 0 | dB |
+| `low_tom_pan` | Pan | -1 – 1 | -0.35 |  |
+| `low_tom_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | Off | choice |
 
 ### Mid Tom
 
@@ -83,6 +97,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `mid_tom_tune` | Tune | -12 – 12 | 0 | semitones |
 | `mid_tom_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `mid_tom_level` | Level | -48 – 6 | 0 | dB |
+| `mid_tom_pan` | Pan | -1 – 1 | 0 |  |
+| `mid_tom_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | Off | choice |
 
 ### High Tom
 
@@ -91,6 +107,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `high_tom_tune` | Tune | -12 – 12 | 0 | semitones |
 | `high_tom_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `high_tom_level` | Level | -48 – 6 | 0 | dB |
+| `high_tom_pan` | Pan | -1 – 1 | 0.35 |  |
+| `high_tom_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | Off | choice |
 
 ### Cowbell
 
@@ -99,6 +117,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `cowbell_tune` | Tune | -12 – 12 | 0 | semitones |
 | `cowbell_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `cowbell_level` | Level | -48 – 6 | 0 | dB |
+| `cowbell_pan` | Pan | -1 – 1 | -0.2 |  |
+| `cowbell_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | Off | choice |
 
 ### Crash
 
@@ -107,6 +127,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `crash_tune` | Tune | -12 – 12 | 0 | semitones |
 | `crash_decay` | Decay | 0.1 – 4 | 1 | ratio |
 | `crash_level` | Level | -48 – 6 | 0 | dB |
+| `crash_pan` | Pan | -1 – 1 | 0.25 |  |
+| `crash_choke` | Choke | 0 Off · 1 1 · 2 2 · 3 3 · 4 4 | Off | choice |
 
 ### Kit
 
@@ -120,7 +142,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | -6 | dB |
 
-## Presets (10)
+## Presets (15)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -136,3 +158,8 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Big Room 909 | 909, kit, edm, dance, boomy | model 909, kick_decay 1.6, kick_tune -2 semitones, kick_level 3 dB, clap_decay 1.5, clap_level 2 dB, crash_decay 1.5 |
 | Industrial | 909, kit, industrial, distorted, hard | model 909, kick_attack 100 %, snare_snappy 100 %, snare_tune -3 semitones, low_tom_decay 1.5, drive 100 %, gain -9 dB |
 | Tight Breaks | 808, kit, breaks, tight, funk | kick_decay 0.4, kick_tune 2 semitones, snare_decay 0.6, snare_tune 2 semitones, closed_hat_decay 0.5, low_tom_decay 0.6, mid_tom_decay 0.6, high_tom_decay 0.6 |
+| Wide Toms 808 | 808, kit, electro, wide, stereo | low_tom_pan -0.8, mid_tom_pan 0, high_tom_pan 0.8, low_tom_decay 1.4, mid_tom_decay 1.4, high_tom_decay 1.4, closed_hat_pan 0.55, open_hat_pan 0.55, cowbell_pan -0.6, rim_pan -0.45 |
+| 909 Garage | 909, kit, garage, house, tight | model 909, kick_decay 0.7, rim_level 2 dB, rim_pan -0.35, snare_decay 0.6, open_hat_decay 0.45, closed_hat_decay 0.8, clap_pan 0.15 |
+| Acid House 909 | 909, kit, acid, house, classic | model 909, kick_attack 70 %, kick_level 1 dB, clap_level 2 dB, open_hat_decay 0.7, crash_level -4 dB, drive 20 % |
+| Choked Cymbals | 909, kit, techno, tight, choke | model 909, crash_choke 1, crash_decay 2, open_hat_decay 1.5, closed_hat_decay 0.7, kick_decay 0.7, drive 30 % |
+| Boom Bap 808 | 808, kit, hiphop, dusty, boomy | kick_decay 1.8, kick_tune -4 semitones, snare_tune -3 semitones, snare_snappy 75 %, rim_level 1 dB, closed_hat_decay 0.8, velocity 60 %, drive 40 %, gain -8 dB |

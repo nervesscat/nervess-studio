@@ -10,7 +10,7 @@ Write a chord progression as a clip, voice-led, in a rhythm. Target: `clip` (its
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `beats_per_chord` | number or string |  | Default one bar; "2 bars" works |
+| `beats_per_chord` | number or string |  | Beats, a note value (1/1 = 4 beats) or "2 bars"; default one bar |
 | `clip` | integer or string |  | Replace this clip's notes |
 | `humanize` | number |  | 0..1 looseness |
 | `instrument` | string |  | For a new track: kind or search words |
@@ -32,7 +32,7 @@ Write a chord progression as a clip, voice-led, in a rhythm. Target: `clip` (its
 {
   "properties": {
     "beats_per_chord": {
-      "description": "Default one bar; \"2 bars\" works",
+      "description": "Beats, a note value (1/1 = 4 beats) or \"2 bars\"; default one bar",
       "type": [
         "number",
         "string"

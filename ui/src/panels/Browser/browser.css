@@ -1,0 +1,26 @@
+.br-search { flex: none; padding: 4px; border-bottom: 1px solid var(--line); }
+.br-search input { width: 100%; height: 22px; }
+.br-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0; outline: none; }
+.br-row { display: flex; align-items: center; gap: 4px; height: 20px; padding-right: 6px; cursor: default; white-space: nowrap; color: var(--text); }
+.br-row:hover { background: var(--hover); }
+.br-row.is-cursor { background: var(--sel); }
+.br-list:focus .br-row.is-cursor { box-shadow: inset 2px 0 0 var(--accent-2); }
+.br-section { font-weight: 700; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); height: 22px; }
+.br-category { color: var(--accent); font-weight: 600; font-size: var(--fs-small); }
+.br-device[draggable="true"], .br-preset[draggable="true"] { cursor: grab; }
+.br-preset { color: var(--muted); font-size: var(--fs-small); }
+.br-preset.applies { color: var(--text); }
+.br-preset::before { content: "◦"; color: var(--dim); margin-right: 2px; }
+.br-caret { width: 10px; flex: none; color: var(--dim); font-size: 9px; transition: transform .1s; display: inline-block; text-align: center; }
+.br-caret.open { transform: rotate(90deg); }
+.br-caret.none { visibility: hidden; }
+.br-icon { flex: none; width: 16px; height: 14px; border-radius: 2px; font: 700 9px/14px var(--mono); text-align: center; color: #111; }
+.br-icon.instrument { background: var(--accent); }
+.br-icon.effect { background: var(--accent-2); }
+.br-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.br-count { color: var(--dim); font: var(--fs-tiny) var(--mono); }
+.br-info { flex: none; border-top: 1px solid var(--line); padding: 6px 8px; background: var(--panel-2); min-height: 64px; max-height: 120px; overflow: auto; }
+.br-info-name { font-weight: 600; color: var(--text-bright); }
+.br-info-preset { color: var(--accent); font-weight: 400; }
+.br-info-kind { font: var(--fs-tiny) var(--mono); color: var(--muted); margin: 2px 0; }
+.br-info-desc { color: var(--muted); font-size: var(--fs-small); user-select: text; }

@@ -16,6 +16,7 @@ pub mod console;
 pub mod deesser;
 pub mod delay;
 pub mod dimension;
+pub mod doubler;
 pub mod drive;
 pub mod ducker;
 pub mod dynamic_eq;
@@ -68,6 +69,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&chorus::INFO, |sr| Box::new(chorus::Chorus::new(sr))),
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),
+    (&doubler::INFO, |sr| Box::new(doubler::Doubler::new(sr))),
     (&drive::INFO, |sr| Box::new(drive::Drive::new(sr))),
     (&dimension::INFO, |sr| {
         Box::new(dimension::Dimension::new(sr))

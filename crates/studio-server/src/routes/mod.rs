@@ -8,6 +8,7 @@ pub mod midi;
 pub mod peaks;
 pub mod project;
 pub mod samples;
+pub mod taste;
 pub mod transport;
 pub mod ui;
 pub mod ws;
@@ -29,6 +30,7 @@ pub fn app(state: AppState) -> Router {
         .merge(bounce::router())
         .merge(samples::router())
         .merge(peaks::router())
+        .merge(taste::router())
         .merge(ws::router())
         .merge(mcp::router())
         .fallback(ui::serve)

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { formatCombo } from "../../shortcuts";
-import { download, fileSafe, importMidiFiles } from "../../lib/files";
+import { download, fileSafe, importFiles } from "../../lib/files";
 import { beatsPerBar, snapTo } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
 
@@ -48,7 +48,7 @@ export function FileMenu() {
       <input
         ref={midiInput}
         type="file"
-        accept=".mid,.midi,audio/midi"
+        accept=".mid,.midi,audio/midi,.wav,audio/wav"
         multiple
         hidden
         onChange={(e) => {
@@ -57,7 +57,9 @@ export function FileMenu() {
           const p = st().project;
           // At the bar of the playhead (the file's tempo is taken into an empty project at 0).
           const at = p ? snapTo(currentBeat(), beatsPerBar(p.time_signature), "floor") : 0;
-          if (files.length) void importMidiFiles(files, at);
+          const { selectedTrack } = st();
+          const track = p?.tracks.find((t) => t.id === selectedTrack) ?? null;
+          if (files.length) void importFiles(files, { midiAt: at, audioAt: at, track });
         }}
       />
       {open && (
@@ -78,7 +80,7 @@ export function FileMenu() {
           {item("Save", "Ctrl+S", () => st().saveProject())}
           {item("Save as…", "Ctrl+Shift+S", () => st().setDialog("saveAs"))}
           <div className="fm-sep" />
-          {item("Import MIDI…", null, () => midiInput.current?.click())}
+          {item("Import MIDI or audio…", null, () => midiInput.current?.click())}
           {item("Export MIDI", null, async () => {
             try {
               download(await api.exportMidi(), `${fileSafe(st().project?.name ?? "")}.mid`);

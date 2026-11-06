@@ -10,6 +10,8 @@ import type {
   BounceOptions,
   BounceResult,
   MidiImportOptions,
+  AudioImportOptions,
+  SampleInfo,
   MidiImportResult,
   ServerMessage,
   TransportAction,
@@ -74,6 +76,19 @@ export const api = {
       headers: { "content-type": "audio/midi" },
       body: file,
     }).then((r) => json<MidiImportResult>(r));
+  },
+  /**
+   * Stores a WAV sample; with `track` (an audio track) or `add_track` it is also placed as an
+   * audio clip at `start` beats (one undo step).
+   */
+  importAudio: (file: Blob, opts: AudioImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/audio?${q}`, {
+      method: "POST",
+      headers: { "content-type": "audio/wav" },
+      body: file,
+    }).then((r) => json<SampleInfo>(r));
   },
   /** The project (or some tracks) as a MIDI file. */
   exportMidi: async (tracks?: number[]): Promise<Blob> => {

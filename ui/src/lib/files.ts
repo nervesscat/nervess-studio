@@ -1,9 +1,12 @@
-// Bringing files in and out: MIDI import (file menu, drops) and downloads.
+// Bringing files in and out: MIDI and audio import (file menu, drops) and downloads.
 
 import { api } from "../api/client";
+import type { Track } from "../api/types";
 import { useStudio } from "../store";
 
 export const isMidiFile = (f: File) => /\.(mid|midi|smf)$/i.test(f.name) || f.type === "audio/midi" || f.type === "audio/x-midi";
+
+export const isAudioFile = (f: File) => /\.(wav|wave)$/i.test(f.name) || /^audio\/(x-)?wav/.test(f.type);
 
 /** True while files from the desktop are dragged over (their names are not readable yet). */
 export const isFileDrag = (dt: DataTransfer) => dt.types.includes("Files");
@@ -26,6 +29,38 @@ export async function importMidiFiles(files: Iterable<File>, at = 0): Promise<nu
     }
   }
   return tracks;
+}
+
+/**
+ * Imports dropped or picked files: MIDI files as new tracks at `midiAt`, WAV samples as audio
+ * clips at `audioAt` on `track` when it is an audio track, else each on a new audio track.
+ */
+export async function importFiles(
+  files: Iterable<File>,
+  where: { midiAt: number; audioAt: number; track?: Track | null },
+): Promise<void> {
+  const st = useStudio.getState();
+  for (const f of files) {
+    if (isMidiFile(f)) {
+      await importMidiFiles([f], where.midiAt);
+      continue;
+    }
+    if (!isAudioFile(f)) {
+      st.setError(`${f.name}: import MIDI (.mid) or WAV (.wav) files`);
+      continue;
+    }
+    try {
+      const onTrack = where.track?.kind === "audio" ? where.track.id : undefined;
+      const r = await api.importAudio(f, {
+        name: f.name,
+        start: where.audioAt,
+        ...(onTrack !== undefined ? { track: onTrack } : { add_track: true }),
+      });
+      st.note("audio_import", { file: f.name, seconds: r.seconds, track: onTrack ?? null, at: where.audioAt });
+    } catch (e) {
+      st.setError(`${f.name}: ${e instanceof Error ? e.message : e}`);
+    }
+  }
 }
 
 /** Saves a blob through the browser's download. */

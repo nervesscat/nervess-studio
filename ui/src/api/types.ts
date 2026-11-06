@@ -187,6 +187,25 @@ export interface MidiImportResult {
   length_beats?: number;
 }
 
+/** POST /api/import/audio query. */
+export interface AudioImportOptions {
+  name?: string;
+  /** An audio track to place the clip on… */
+  track?: Id;
+  /** …or a new audio track for it. */
+  add_track?: boolean;
+  start?: Beats;
+}
+
+/** A stored sample (studio-files `SampleInfo`). */
+export interface SampleInfo {
+  path: string;
+  seconds: number;
+  sample_rate: number;
+  channels: number;
+  bits_per_sample: number;
+}
+
 /** POST /api/export/wav body (studio-files `BounceOptions` + path). */
 export interface BounceOptions {
   path?: string;

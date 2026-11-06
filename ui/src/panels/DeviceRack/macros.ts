@@ -36,7 +36,7 @@ export function macroTitle(info: AdjectiveInfo | undefined, available: boolean):
   const room = available && left !== undefined ? (left >= 8 ? "" : ` (${left} more step${left === 1 ? "" : "s"})`) : "";
   const at = available && info?.position !== undefined ? `\nNow at ${Math.round(info.position * 100)}% of its range` : "";
   const what = info ? `${info.label}: ${info.description}${room}` : "";
-  const how = available ? "Click: a step · Shift: a nudge · Alt: the other way · Drag up/down: choose how much" : "Nothing on this device answers to it";
+  const how = available ? "Click: a step · Shift: a nudge · Alt: the other way · Drag up/down: choose how much · Ctrl-click: set it where you click (left 0%, right 100%)" : "Nothing on this device answers to it";
   return what ? `${what}${at}\n${how}` : how;
 }
 
@@ -82,4 +82,11 @@ export function soundWords(adjectives: readonly AdjectiveInfo[]): string[] {
     else if (a.position <= 0.3) out.push(ends[1]);
   }
   return out;
+}
+
+/** Where along a button a click landed, 0..1 (snapped to 5%): the position Ctrl-click sets. */
+export function clickPosition(clientX: number, left: number, width: number): number {
+  if (width <= 0) return 0;
+  const t = Math.max(0, Math.min(1, (clientX - left) / width));
+  return Math.round(t * 20) / 20;
 }

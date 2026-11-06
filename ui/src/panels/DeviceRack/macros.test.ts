@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParamInfo } from "../../api/types";
-import { MACROS, describeChanges, dragAmount, formatAmount, macroAmount, macroTitle, soundWords, summarizeResult } from "./macros";
+import { MACROS, clickPosition, describeChanges, dragAmount, formatAmount, macroAmount, macroTitle, soundWords, summarizeResult } from "./macros";
 
 describe("macro strip", () => {
   it("lists the eight adjectives", () => {
@@ -70,5 +70,16 @@ describe("sound words", () => {
     const a = (id: string, position?: number, available = true) => ({ id, label: id, description: "", position, available }) as never;
     expect(soundWords([a("brighter", 0.8), a("more_space", 0.1), a("warmer", 0.5), a("wider", 0.9, false), a("darker", 0.2)])).toEqual(["bright", "dry"]);
     expect(soundWords([])).toEqual([]);
+  });
+});
+
+describe("ctrl-click position", () => {
+  it("maps a click across a button to 0..1 in 5% steps", () => {
+    expect(clickPosition(100, 100, 40)).toBe(0);
+    expect(clickPosition(140, 100, 40)).toBe(1);
+    expect(clickPosition(128, 100, 40)).toBe(0.7);
+    expect(clickPosition(50, 100, 40)).toBe(0);
+    expect(clickPosition(500, 100, 40)).toBe(1);
+    expect(clickPosition(5, 0, 0)).toBe(0);
   });
 });

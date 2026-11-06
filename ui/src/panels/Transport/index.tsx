@@ -17,7 +17,7 @@ import { ProjectInfoDialog } from "./ProjectInfoDialog";
 import { MetronomeControls } from "./MetronomeControls";
 import { PianoKeys } from "./PianoKeys";
 import { Position } from "./Position";
-import { RecordButton, RecordOptions } from "./RecordControls";
+import { CaptureButton, RecordButton, RecordOptions } from "./RecordControls";
 import { DENOMINATORS, parseTempo, pushTap, tapBpm } from "./tap";
 import "./transport.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
@@ -142,6 +142,7 @@ export function TransportBar() {
           <Icon name="stop" size={12} />
         </button>
         <RecordButton />
+        <CaptureButton />
         <button
           className={`tp-btn${loop ? " on" : ""}`}
           title={`${tip("Loop", "Loop on / off")}${loop ? `: beats ${loop[0]}–${loop[1]}` : ""}`}

@@ -857,6 +857,15 @@ export interface IoStatus {
   clock_out?: string | null;
   /** Step input while on (`studio_io::StepInput`). */
   step_input?: StepInput | null;
+  /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
+  capture_notes?: number;
+}
+
+/** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */
+export interface CaptureResult {
+  status: IoStatus;
+  created: Id[];
+  notes: number;
 }
 
 /** `POST /api/io/audio-input` body. */

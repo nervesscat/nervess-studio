@@ -325,6 +325,12 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       const n = num(d.entries);
       return n !== undefined ? `Forgot ${plural(n, "action")}` : "Forgot some actions";
     }
+    case "agent_accepted":
+    case "agent_rejected": {
+      const n = num(d.edits);
+      const whose = str(d.agent) ? `${str(d.agent)}'s` : "an agent's";
+      return `${what === "agent_accepted" ? "Accepted" : "Rejected"} ${whose} ${n !== undefined ? plural(n, "edit") : "edits"}`;
+    }
     case "session_start":
       return "Session started";
     case "session_end":

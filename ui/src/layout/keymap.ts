@@ -13,6 +13,7 @@ export const SCOPE_LABELS: Record<string, string> = {
   presets: "Presets",
   browser: "Browser",
   log: "Action log",
+  agent: "Agent",
   transport: "Transport bar",
 };
 

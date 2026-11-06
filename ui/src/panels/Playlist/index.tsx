@@ -34,6 +34,8 @@ import { clipMenu } from "./menus";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
+import { ArrangerLane } from "./ArrangerLane";
+import { ARRANGER_H } from "./arranger";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
@@ -1016,7 +1018,7 @@ export function Playlist() {
       </div>
       <div className="pl-body" ref={bodyRef} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <div className="pl-headers" style={{ width: HEADER_W }}>
-          <div className="pl-corner" style={{ height: RULER_H }}>
+          <div className="pl-corner" style={{ height: RULER_H + ARRANGER_H }}>
             <button title="Add an instrument track" onClick={() => void addTrack("instrument")}>
               + Track
             </button>
@@ -1085,6 +1087,7 @@ export function Playlist() {
               "double-click add / rename, drag move, click jump, Ctrl-click loop the section, Shift-click colour, right-click delete"
             }
           />
+          <ArrangerLane markers={markers} songEnd={songEnd(clips, null)} bar={bar} view={view} width={size.w} run={run} />
           <div className="pl-lanes" ref={wrapRef}>
             <canvas
               ref={lanesRef}

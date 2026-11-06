@@ -213,50 +213,14 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     }
     // More space on a track also turns up its sends to reverb and delay returns.
     let mut sends_moved = Vec::new();
-    let space: f32 = if to.is_none() {
-        steps
-            .iter()
-            .filter(|(adj, _)| *adj == Adjective::MoreSpace)
-            .map(|(_, k)| *k)
-            .sum()
-    } else {
-        0.0
-    };
-    if space != 0.0 && args::has(a, "track") {
-        if let Some(t) = ids_for_listen(p, a)?.and_then(|id| p.track(id)) {
-            for send in &t.sends {
-                let Some(ret) = p.track(send.target) else {
-                    continue;
-                };
-                if !ret
-                    .bus
-                    .effects
-                    .iter()
-                    .any(|d| !d.bypass && is_space_device(&d.kind))
-                {
-                    continue;
-                }
-                let from = send.level_db;
-                let moved = from + 2.0 * space;
-                // Musical range: -40..0 dB, never pulling a send already outside it back in.
-                let to_db = if moved > from {
-                    moved.min(0f32.max(from))
-                } else {
-                    moved.max((-40f32).min(from))
-                };
-                if (to_db - from).abs() < 1e-3 {
-                    continue;
-                }
-                plan.push(Command::SetSend {
-                    track: t.id,
-                    target: send.target,
-                    level_db: to_db,
-                    pre_fader: send.pre_fader,
-                })?;
+    if to.is_none() && args::has(a, "track") {
+        if let Some(t) = ids_for_listen(p, a)? {
+            for m in studio_semantic::sends::send_moves(p, t, &steps, &|k| catalog::info(k)) {
+                plan.push(m.command())?;
                 sends_moved.push(json!({
-                    "to": ret.name,
-                    "from_db": f32_num(from),
-                    "to_db": f32_num(to_db),
+                    "to": m.return_name,
+                    "from_db": f32_num(m.from_db),
+                    "to_db": f32_num(m.to_db),
                 }));
             }
         }
@@ -350,14 +314,6 @@ fn list_adjectives(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         })
         .collect();
     Ok(json!(list))
-}
-
-/// A reverb or delay: what "more space" on a send's return means.
-fn is_space_device(kind: &str) -> bool {
-    catalog::info(kind).is_some_and(|i| {
-        let c = i.category.to_ascii_lowercase();
-        c.contains("reverb") || c.contains("delay")
-    })
 }
 
 /// The track to listen to: the one named, or the one holding the device (`None`: the master).

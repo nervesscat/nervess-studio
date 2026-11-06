@@ -1,0 +1,605 @@
+//! The human's corrections to what the taste profile learnt: things they pin (a fact that holds
+//! whatever the log says), things they tell it to forget (dropped from the profile, the log left
+//! as it is), a reset (learn only from what comes after), and genre tags on projects (so a
+//! profile can be scoped to "my techno").
+//!
+//! Kept in `taste_corrections.json` next to the log: local, plain JSON the human can read, back
+//! up or delete. Facts are addressed by the keys of [`crate::brief`]: `tempo`, `key`, `scale`,
+//! `time_signature`, `device:<kind>`, `param:<kind>/<param>`, `preset:<kind>/<name>`,
+//! `role:<role>`, `mix:<what>`, `agent:<name>`, `said:<seq>`.
+
+use crate::privacy;
+use crate::taste::{Scope, TasteBuilder, TasteProfile};
+use crate::Entry;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use studio_core::{Actor, Session, Source};
+
+/// The file next to the log.
+pub const FILE: &str = "taste_corrections.json";
+
+/// `actions.jsonl` → `taste_corrections.json` beside it.
+pub fn path_for(log: &Path) -> PathBuf {
+    log.with_file_name(FILE)
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Corrections {
+    /// Learn only from entries logged at or after this (Unix ms): a fresh start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_at_ms: Option<u64>,
+    /// Facts the human set themselves, newest last.
+    #[serde(default)]
+    pub pins: Vec<Pin>,
+    /// Facts the human told the profile to drop, newest last.
+    #[serde(default)]
+    pub forgotten: Vec<Forgot>,
+    /// Project name → genre (`"techno"`), lower case.
+    #[serde(default)]
+    pub genres: BTreeMap<String, String>,
+}
+
+/// A fact the human set: it replaces what was learnt under its key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pin {
+    pub key: String,
+    /// A number (`124`, `-8.5`) or a word (`"A minor"`, `"prefer"`, `"avoid"`).
+    pub value: Value,
+    /// The human's own words on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub at_ms: u64,
+}
+
+/// A fact the human dropped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Forgot {
+    pub key: String,
+    pub at_ms: u64,
+}
+
+/// Whether forgetting `forgot` drops `key`: the same key, or one under it (`device:fx.delay`
+/// covers `param:fx.delay/mix` and `preset:fx.delay/Tape`; `said` covers every `said:<seq>`).
+pub fn covers(forgot: &str, key: &str) -> bool {
+    if forgot == key {
+        return true;
+    }
+    if let Some(kind) = forgot.strip_prefix("device:") {
+        for area in ["param:", "preset:"] {
+            if key
+                .strip_prefix(area)
+                .and_then(|r| r.strip_prefix(kind))
+                .is_some_and(|r| r.starts_with('/'))
+            {
+                return true;
+            }
+        }
+    }
+    key.strip_prefix(forgot)
+        .is_some_and(|r| r.starts_with('/') || (r.starts_with(':') && !forgot.contains(':')))
+}
+
+impl Corrections {
+    /// Reads the corrections next to `log`; none when the file is missing or unreadable.
+    pub fn load(log: &Path) -> Corrections {
+        std::fs::read(path_for(log))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    /// Writes them next to `log` (through a temporary file, so a crash leaves the old ones).
+    pub fn save(&self, log: &Path) -> std::io::Result<()> {
+        let path = path_for(log);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(tmp, path)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Corrections::default()
+    }
+
+    /// Pins `value` under `key`, replacing an earlier pin and un-forgetting it.
+    pub fn pin(&mut self, key: &str, value: Value, note: Option<String>, at_ms: u64) {
+        self.pins.retain(|p| p.key != key);
+        self.forgotten.retain(|f| f.key != key);
+        self.pins.push(Pin {
+            key: key.to_owned(),
+            value,
+            note,
+            at_ms,
+        });
+    }
+
+    /// Drops `key` (and what is under it) from the profile, pins included.
+    pub fn forget(&mut self, key: &str, at_ms: u64) {
+        self.pins.retain(|p| !covers(key, &p.key));
+        self.forgotten.retain(|f| f.key != key);
+        self.forgotten.push(Forgot {
+            key: key.to_owned(),
+            at_ms,
+        });
+    }
+
+    /// Takes back a pin or a forget on exactly `key`. Whether there was one.
+    pub fn unset(&mut self, key: &str) -> bool {
+        let n = self.pins.len() + self.forgotten.len();
+        self.pins.retain(|p| p.key != key);
+        self.forgotten.retain(|f| f.key != key);
+        n != self.pins.len() + self.forgotten.len()
+    }
+
+    /// A fresh start: learn only from now on. Pins stay (they are the human's own word).
+    pub fn reset(&mut self, at_ms: u64) {
+        self.reset_at_ms = Some(at_ms);
+        self.forgotten.clear();
+    }
+
+    /// Tags a project with a genre; an empty genre removes the tag.
+    pub fn tag_genre(&mut self, project: &str, genre: &str) {
+        let g = genre.trim().to_lowercase();
+        if g.is_empty() {
+            self.genres.remove(project);
+        } else {
+            self.genres.insert(project.to_owned(), g);
+        }
+    }
+
+    /// Genres in use, with their projects.
+    pub fn genre_projects(&self, genre: &str) -> Vec<String> {
+        let g = genre.trim().to_lowercase();
+        self.genres
+            .iter()
+            .filter(|(_, v)| **v == g)
+            .map(|(p, _)| p.clone())
+            .collect()
+    }
+
+    pub fn pinned(&self, key: &str) -> Option<&Pin> {
+        self.pins.iter().find(|p| p.key == key)
+    }
+
+    /// A pinned number under `key`.
+    pub fn pinned_f64(&self, key: &str) -> Option<f64> {
+        self.pinned(key).and_then(|p| p.value.as_f64())
+    }
+
+    /// A pinned word under `key`.
+    pub fn pinned_str(&self, key: &str) -> Option<&str> {
+        self.pinned(key).and_then(|p| p.value.as_str())
+    }
+
+    pub fn is_forgotten(&self, key: &str) -> bool {
+        self.forgotten.iter().any(|f| covers(&f.key, key))
+    }
+
+    /// The scope a profile learns from: since the reset, and only `project` or the projects of
+    /// `genre` when given. A genre nobody tagged scopes to no project at all (an empty profile),
+    /// not to everything.
+    pub fn scope(&self, project: Option<&str>, genre: Option<&str>) -> Scope {
+        let mut projects: Vec<String> = Vec::new();
+        if let Some(g) = genre.filter(|g| !g.trim().is_empty()) {
+            projects = self.genre_projects(g);
+            if projects.is_empty() {
+                projects.push(format!("\u{0}no project is tagged {g}"));
+            }
+        }
+        if let Some(p) = project.filter(|p| !p.is_empty()) {
+            if genre.is_some_and(|g| !g.trim().is_empty()) {
+                projects.retain(|q| q == p);
+                if projects.is_empty() {
+                    projects.push(format!("\u{0}{p} is not of that genre"));
+                }
+            } else {
+                projects.push(p.to_owned());
+            }
+        }
+        Scope {
+            projects,
+            since_ms: self.reset_at_ms,
+        }
+    }
+
+    /// Drops what the human forgot from `p`, so everything built on it (markdown, suggestions,
+    /// the brief) leaves it out.
+    pub fn apply(&self, p: &mut TasteProfile) {
+        let gone = |k: &str| self.is_forgotten(k);
+        if gone("tempo") {
+            p.tempo = None;
+        }
+        if gone("time_signature") {
+            p.time_signatures.clear();
+        }
+        if gone("key") {
+            p.notes.overall_key = None;
+            p.notes.keys.clear();
+        }
+        if gone("scale") {
+            p.notes.scales.clear();
+        }
+        p.devices.retain(|d| !gone(&format!("device:{}", d.kind)));
+        for d in &mut p.devices {
+            let kind = d.kind.clone();
+            d.params
+                .retain(|name, _| !gone(&format!("param:{kind}/{name}")));
+            d.presets
+                .retain(|pr| !gone(&format!("preset:{kind}/{}", pr.name)));
+        }
+        p.roles.retain(|r| !gone(&format!("role:{}", r.role)));
+        for r in &mut p.roles {
+            r.instruments
+                .retain(|i| !gone(&format!("device:{}", i.name)));
+        }
+        p.notes
+            .by_instrument
+            .retain(|n| !gone(&format!("device:{}", n.name)));
+        let m = &mut p.mix;
+        if gone("mix:level") {
+            m.track_volume_db = None;
+        }
+        if gone("mix:width") {
+            m.pan_abs = None;
+            m.panned_share = 0.0;
+        }
+        if gone("mix:effects") {
+            m.effects_per_track = None;
+        }
+        if gone("mix:master_level") {
+            m.master_volume_db = None;
+        }
+        if gone("mix:chain") {
+            m.chains.clear();
+        }
+        if gone("mix:master_chain") {
+            m.master_chains.clear();
+        }
+        m.track_effects
+            .retain(|e| !gone(&format!("device:{}", e.name)));
+        p.agents.retain(|a| !gone(&format!("agent:{}", a.agent)));
+        p.feedback.retain(|f| !gone(&format!("said:{}", f.seq)));
+    }
+}
+
+/// A change the human asks for, as the UI and agents send it (`{"action": "pin", ...}`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Change {
+    Pin {
+        key: String,
+        value: Value,
+        #[serde(default)]
+        note: Option<String>,
+    },
+    Forget {
+        key: String,
+    },
+    Unset {
+        key: String,
+    },
+    Reset,
+    TagGenre {
+        /// Default: the open project.
+        #[serde(default)]
+        project: Option<String>,
+        /// Empty untags.
+        #[serde(default)]
+        genre: String,
+    },
+}
+
+/// The event every correction is logged as (its detail: what was done, never the profile).
+pub const CORRECTED_EVENT: &str = "taste_corrected";
+
+impl Corrections {
+    /// Makes `change`; `open_project` is where a genre tag goes by default. Returns what was
+    /// done, for the [`CORRECTED_EVENT`] detail.
+    pub fn change(
+        &mut self,
+        change: &Change,
+        open_project: &str,
+        now_ms: u64,
+    ) -> Result<Value, String> {
+        let key_ok = |k: &str| {
+            if k.trim().is_empty() {
+                Err("a key is needed: tempo, key, device:<kind>...".to_owned())
+            } else {
+                Ok(k.trim().to_owned())
+            }
+        };
+        Ok(match change {
+            Change::Pin { key, value, note } => {
+                let key = key_ok(key)?;
+                if !(value.is_number() || value.is_string()) {
+                    return Err("pin needs a value: a number or a word".into());
+                }
+                let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty());
+                self.pin(&key, value.clone(), note.map(str::to_owned), now_ms);
+                serde_json::json!({ "action": "pin", "key": key, "value": value })
+            }
+            Change::Forget { key } => {
+                let key = key_ok(key)?;
+                self.forget(&key, now_ms);
+                serde_json::json!({ "action": "forget", "key": key })
+            }
+            Change::Unset { key } => {
+                let key = key_ok(key)?;
+                if !self.unset(&key) {
+                    return Err(format!("nothing pinned or forgotten under {key}"));
+                }
+                serde_json::json!({ "action": "unset", "key": key })
+            }
+            Change::Reset => {
+                self.reset(now_ms);
+                serde_json::json!({ "action": "reset", "at_ms": now_ms })
+            }
+            Change::TagGenre { project, genre } => {
+                let project = project
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .unwrap_or(open_project)
+                    .to_owned();
+                self.tag_genre(&project, genre);
+                serde_json::json!({ "action": "tag_genre", "project": project, "genre": self.genres.get(&project) })
+            }
+        })
+    }
+}
+
+/// The profile learnt from `entries` in the scope `c` gives for `project` / `genre`, with the
+/// human's forgets applied. Learns the whole log: callers that ask often keep a scoped
+/// [`TasteBuilder`] instead.
+pub fn corrected_profile(
+    entries: &[Entry],
+    c: &Corrections,
+    project: Option<&str>,
+    genre: Option<&str>,
+) -> TasteProfile {
+    let mut b = TasteBuilder::scoped(c.scope(project, genre));
+    b.catch_up(entries);
+    let mut p = b.profile();
+    c.apply(&mut p);
+    p
+}
+
+/// Everything learnt about the human's taste, in one JSON document they can keep: the profile
+/// (corrected), its brief and the corrections.
+pub fn export(p: &TasteProfile, c: &Corrections, now_ms: u64) -> Value {
+    serde_json::json!({
+        "exported_ms": now_ms,
+        "brief": crate::brief::brief(p, c),
+        "profile": p,
+        "corrections": c,
+    })
+}
+
+/// Deletes what was learnt: the whole action log (rotated files included, through
+/// [`privacy::forget_for`], so `taste.md` goes too) and the corrections, then starts afresh
+/// with a reset just after, so the open project is not learnt back from what came before.
+pub fn delete_all(
+    session: &mut Session,
+    actor: &Actor,
+    source: Source,
+    log: &Path,
+) -> std::io::Result<privacy::Forgotten> {
+    let gone = privacy::forget_for(session, actor, source, log, 0, u64::MAX)?;
+    if let Some(dir) = log.parent() {
+        let _ = std::fs::remove_file(dir.join(EXPORT_FILE));
+    }
+    Corrections {
+        reset_at_ms: Some(crate::now_ms() + 1),
+        ..Default::default()
+    }
+    .save(log)?;
+    Ok(gone)
+}
+
+/// Where an export is written in the data folder.
+pub const EXPORT_FILE: &str = "taste_export.json";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::taste::{Count, DeviceTaste, Feedback, ParamTaste, Stats};
+    use serde_json::json;
+
+    #[test]
+    fn forgetting_covers_what_is_under_a_key() {
+        assert!(covers("device:fx.delay", "device:fx.delay"));
+        assert!(covers("device:fx.delay", "param:fx.delay/mix"));
+        assert!(covers("device:fx.delay", "preset:fx.delay/Tape"));
+        assert!(!covers("device:fx.delay", "param:fx.delayer/mix"));
+        assert!(!covers("device:fx.delay", "device:fx.delayer"));
+        assert!(covers("said", "said:12"));
+        assert!(covers("mix", "mix:level"));
+        assert!(!covers("said:1", "said:12"));
+        assert!(!covers("tempo", "time_signature"));
+    }
+
+    #[test]
+    fn pins_forgets_and_resets() {
+        let mut c = Corrections::default();
+        c.pin("tempo", json!(124), Some("always 124".into()), 1);
+        c.pin("tempo", json!(126), None, 2);
+        assert_eq!(c.pins.len(), 1);
+        assert_eq!(c.pinned_f64("tempo"), Some(126.0));
+        c.pin("param:fx.delay/mix", json!(0.2), None, 3);
+        c.forget("device:fx.delay", 4);
+        assert!(
+            c.pinned("param:fx.delay/mix").is_none(),
+            "a forget drops pins under it"
+        );
+        assert!(c.is_forgotten("preset:fx.delay/Tape"));
+        c.pin("device:fx.delay", json!("prefer"), None, 5);
+        assert!(
+            !c.is_forgotten("device:fx.delay"),
+            "pinning takes a forget back"
+        );
+        assert!(c.unset("device:fx.delay"));
+        assert!(!c.unset("device:fx.delay"));
+        c.forget("key", 6);
+        c.reset(7);
+        assert_eq!(c.reset_at_ms, Some(7));
+        assert!(c.forgotten.is_empty() && c.pinned_f64("tempo").is_some());
+    }
+
+    #[test]
+    fn genres_scope_to_their_projects() {
+        let mut c = Corrections::default();
+        c.tag_genre("Night Drive", " Techno ");
+        c.tag_genre("Warehouse", "techno");
+        c.tag_genre("Clouds", "ambient");
+        let s = c.scope(None, Some("TECHNO"));
+        assert_eq!(s.projects, ["Night Drive", "Warehouse"]);
+        assert_eq!(c.scope(Some("Clouds"), None).projects, ["Clouds"]);
+        assert_eq!(
+            c.scope(Some("Warehouse"), Some("techno")).projects,
+            ["Warehouse"]
+        );
+        assert!(
+            !c.scope(None, Some("jazz")).projects.is_empty(),
+            "nothing, not everything"
+        );
+        assert!(c.scope(Some("Clouds"), Some("techno")).projects[0].starts_with('\u{0}'));
+        c.tag_genre("Clouds", "");
+        assert!(c.genre_projects("ambient").is_empty());
+        c.reset(9);
+        assert_eq!(c.scope(None, None).since_ms, Some(9));
+    }
+
+    #[test]
+    fn applying_drops_forgotten_facts_from_the_profile() {
+        let mut p = TasteProfile {
+            tempo: Stats::of(&[120.0]),
+            ..Default::default()
+        };
+        let mut delay = DeviceTaste {
+            kind: "fx.delay".into(),
+            ..Default::default()
+        };
+        delay.params.insert("mix".into(), ParamTaste::default());
+        let mut synth = DeviceTaste {
+            kind: "synth.mono".into(),
+            ..Default::default()
+        };
+        synth.params.insert("cutoff".into(), ParamTaste::default());
+        synth.params.insert("res".into(), ParamTaste::default());
+        p.devices = vec![delay, synth];
+        p.mix.track_effects = vec![Count {
+            name: "fx.delay".into(),
+            count: 2,
+        }];
+        p.feedback = vec![Feedback {
+            seq: 3,
+            at_ms: 0,
+            by: "human".into(),
+            text: "too wet".into(),
+            about: None,
+            sentiment: None,
+        }];
+        let mut c = Corrections::default();
+        c.forget("tempo", 1);
+        c.forget("device:fx.delay", 1);
+        c.forget("param:synth.mono/res", 1);
+        c.forget("said:3", 1);
+        c.apply(&mut p);
+        assert!(p.tempo.is_none());
+        assert_eq!(p.devices.len(), 1);
+        assert_eq!(p.devices[0].params.keys().collect::<Vec<_>>(), ["cutoff"]);
+        assert!(p.mix.track_effects.is_empty() && p.feedback.is_empty());
+    }
+
+    #[test]
+    fn changes_as_the_ui_and_agents_send_them() {
+        let mut c = Corrections::default();
+        let ch: Change =
+            serde_json::from_value(json!({ "action": "pin", "key": "tempo", "value": 120 }))
+                .unwrap();
+        let done = c.change(&ch, "Song", 5).unwrap();
+        assert_eq!(
+            done,
+            json!({ "action": "pin", "key": "tempo", "value": 120 })
+        );
+        let tag: Change =
+            serde_json::from_value(json!({ "action": "tag_genre", "genre": "House" })).unwrap();
+        assert_eq!(c.change(&tag, "Song", 6).unwrap()["project"], "Song");
+        assert_eq!(c.genres["Song"], "house");
+        let bad = Change::Pin {
+            key: " ".into(),
+            value: json!(1),
+            note: None,
+        };
+        assert!(c.change(&bad, "Song", 7).is_err());
+        let bad = Change::Pin {
+            key: "tempo".into(),
+            value: json!([1]),
+            note: None,
+        };
+        assert!(c.change(&bad, "Song", 7).is_err());
+        assert!(c
+            .change(&Change::Unset { key: "key".into() }, "Song", 8)
+            .is_err());
+    }
+
+    #[test]
+    fn deleting_all_starts_afresh() {
+        use studio_core::{Command, Project};
+        let dir = std::env::temp_dir().join(format!("studio-corr-del-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = dir.join("actions.jsonl");
+        let mut s = Session::new(Project::default())
+            .with_sink(Box::new(crate::ActionLog::open(&log).unwrap()));
+        s.execute(&Actor::human(), Source::Ui, Command::SetTempo { bpm: 99.0 })
+            .unwrap();
+        let add = Command::AddTrack {
+            name: "Bass".into(),
+            kind: studio_core::TrackKind::Instrument,
+            color: None,
+            index: None,
+        };
+        s.execute(&Actor::human(), Source::Ui, add).unwrap();
+        let mut c = Corrections::default();
+        c.pin("tempo", json!(120), None, 1);
+        c.save(&log).unwrap();
+        let entries = crate::read_all_rotated(&log).unwrap();
+        assert_eq!(
+            corrected_profile(&entries, &c, None, None)
+                .tempo
+                .unwrap()
+                .median,
+            99.0
+        );
+        let bundle = export(&corrected_profile(&entries, &c, None, None), &c, 3);
+        assert_eq!(bundle["corrections"]["pins"][0]["key"], "tempo");
+
+        delete_all(&mut s, &Actor::human(), Source::Ui, &log).unwrap();
+        let fresh = Corrections::load(&log);
+        assert!(fresh.pins.is_empty() && fresh.reset_at_ms.is_some());
+        let entries = crate::read_all_rotated(&log).unwrap();
+        assert_eq!(entries.len(), 1, "only the forget's own event");
+        let p = corrected_profile(&entries, &fresh, None, None);
+        assert!(p.tempo.is_none(), "the open project is not learnt back");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saved_and_loaded_next_to_the_log() {
+        let dir = std::env::temp_dir().join(format!("studio-corr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = dir.join("actions.jsonl");
+        assert!(Corrections::load(&log).is_empty());
+        let mut c = Corrections::default();
+        c.pin("key", json!("A minor"), None, 1);
+        c.tag_genre("Song", "house");
+        c.save(&log).unwrap();
+        assert_eq!(Corrections::load(&log), c);
+        assert!(dir.join(FILE).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

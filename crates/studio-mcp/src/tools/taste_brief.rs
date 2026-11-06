@@ -141,12 +141,21 @@ fn learn(ctx: &Ctx, args: &Value) -> (Corrections, Scope, TasteProfile) {
 /// `apply_taste`.
 pub(crate) fn current_brief(ctx: &Ctx) -> Brief {
     let (c, _, p) = learn(ctx, &json!({}));
-    brief::brief(&p, &c)
+    brief::brief_with_devices(&p, &c, &device_default)
+}
+
+/// A device parameter's default, from the device's own description.
+pub(crate) fn device_default(kind: &str, param: &str) -> Option<f64> {
+    crate::catalog::info(kind)?
+        .params
+        .iter()
+        .find(|p| p.id == param)
+        .map(|p| p.default as f64)
 }
 
 fn get_taste(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let (c, scope, p) = learn(ctx, args);
-    let mut b = brief::brief(&p, &c);
+    let mut b = brief::brief_with_devices(&p, &c, &device_default);
     if let Some(keys) = args.get("keys").and_then(Value::as_array) {
         let prefixes: Vec<&str> = keys.iter().filter_map(Value::as_str).collect();
         if !prefixes.is_empty() {
@@ -184,7 +193,7 @@ fn explain_taste(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let key = str_arg(args, "key").ok_or("key: a fact's key from get_taste, e.g. tempo")?;
     let limit = args.get("entries").and_then(Value::as_u64).unwrap_or(10) as usize;
     let (c, scope, p) = learn(ctx, args);
-    let e = brief::explain(&p, &c, key);
+    let e = brief::explain_with_devices(&p, &c, key, &device_default);
     let mut out = serde_json::to_value(&e).map_err(|e| e.to_string())?;
     if let Some(q) = &e.query {
         let mut filter: Filter = serde_json::from_value(q.clone()).unwrap_or_default();

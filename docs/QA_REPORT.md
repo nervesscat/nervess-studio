@@ -41,7 +41,7 @@ is what keeps every command covered by the undo and round-trip properties.
 | A panicking MCP tool took the whole studio down instead of answering an error | server suite | #94 |
 | MCP over stdio dropped lines that are not JSON without the `-32700` parse error JSON-RPC asks for | server suite (stdio) | #197 |
 | `POST /api/commands` and MCP `execute` accepted unknown device kinds and effects as instruments (and the reverse) | server suite | #201 |
-| `POST /api/render` was the only render not logged as a taste event | server suite | #183 (open when written) |
+| `POST /api/render` was the only render not logged as a taste event | server suite | #183 |
 
 The device suite found no device bugs. Notes from it: without the renderer's `FlushDenormals`
 guard (#85) about 15 devices put out denormals as their filters decay (chip, organ, poly, filter,

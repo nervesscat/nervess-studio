@@ -59,6 +59,13 @@ cd ui && pnpm install && pnpm build && cd ..   # once, and after UI changes
 cargo run -p studio-server                     # http://127.0.0.1:7340, serves ui/dist at /
 ```
 
+Dev builds are optimised enough to play audio in real time: `[profile.dev]` in `Cargo.toml` is
+`opt-level = 1` with no debug info, dependencies build at `opt-level = 2`, and the crates on the
+audio path (`studio-dsp`, `studio-synths`, `studio-fx`, `studio-engine` at 3; `studio-device`,
+`studio-host`, `studio-io` at 2) are named explicitly, because `[profile.dev.package."*"]` only
+matches non-workspace packages. If a big project still crackles, use a release build:
+`make dev PROFILE=--release` (or `cargo run --release -p studio-server`).
+
 The server finds the UI by `--ui <dir>`, then `NERVESS_UI_DIR`, then `ui/dist`. For UI work run
 `cd ui && pnpm dev` instead: Vite proxies `/api`, `/ws` and `/mcp` to the server on 7340.
 

@@ -116,6 +116,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   {
     "category": "Analog",
     "description": "CS-80-style 8-voice poly with two full layers per voice: VCO (saw, square with PWM, sine, noise), resonant high-pass into low-pass, IL/AL filter envelope and ADSR per layer; sub-osc LFO, sweeping ring modulator, touch brilliance. Brass, pads, bells, expressive leads.",
-… (110 more lines)
+… (118 more lines)
 ```
 

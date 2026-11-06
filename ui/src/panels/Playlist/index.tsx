@@ -35,6 +35,8 @@ import {
 import { pastePlan, pasteTarget } from "./clipboard";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
+import type { RunAudioTool } from "./audioToolMenu";
+import { runAudioTool } from "../../lib/audioTools";
 import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
 import { fadeCommand, type FadeEdge } from "../AudioClip/geometry";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
@@ -50,6 +52,8 @@ import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommand
 import { TrackHeader } from "./TrackHeader";
 import { AutomationLanes } from "../../automation/AutomationLanes";
 import "./playlist.css";
+import { tip, useShortcutTips } from "../../shortcuts/tip";
+import { Icon } from "../../components/Icon";
 import { Connecting, EmptyState } from "../../components/EmptyState";
 
 const RULER_H = 28 + MARKER_STRIP;
@@ -102,6 +106,7 @@ const firstIds = (created: number[][]) => created.map((o) => o[0]).filter((id): 
 
 /** The arrangement: track list, ruler with loop region, clips on a canvas, playhead. */
 export function Playlist() {
+  useShortcutTips();
   const project = useStudio((s) => s.project);
   const selectedClips = useStudio((s) => s.selectedClips);
   const selectedTrack = useStudio((s) => s.selectedTrack);
@@ -610,6 +615,7 @@ export function Playlist() {
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
         remove: (ids: Id[]) => removeClips(ids),
+        audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
       };
       const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
       return openContextMenu(
@@ -1099,28 +1105,28 @@ export function Playlist() {
             ))}
           </select>
         </label>
-        <button className="icon-btn" title="Zoom out (-)" onClick={() => zoomBy(0.8)}>
-          −
+        <button className="icon-btn" title={tip("Zoom out", "Zoom out", "playlist")} aria-label="Zoom out" onClick={() => zoomBy(0.8)}>
+          <Icon name="minus" size={12} />
         </button>
-        <button className="icon-btn" title="Zoom in (+)" onClick={() => zoomBy(1.25)}>
-          +
+        <button className="icon-btn" title={tip("Zoom in", "Zoom in", "playlist")} aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
+          <Icon name="plus" size={12} />
         </button>
-        <button className="icon-btn" title="Zoom to fit (Ctrl+0)" onClick={zoomFit}>
-          ⤢
+        <button className="icon-btn" title={tip("Zoom to fit", "Zoom to fit", "playlist")} aria-label="Zoom to fit" onClick={zoomFit}>
+          <Icon name="fit" size={12} />
         </button>
-        <button className={follow ? "on" : ""} title="Follow the playhead (F)" onClick={() => setFollow(!follow)}>
+        <button className={follow ? "on" : ""} title={tip("Follow the playhead", "Follow playhead on / off", "playlist")} onClick={() => setFollow(!follow)}>
           Follow
         </button>
         <button
           className={ripple ? "on" : ""}
-          title="Ripple editing (Alt+R): deleting clips closes the gap on their track; resizing pushes what follows"
+          title={tip("Ripple editing: deleting clips closes the gap on their track; resizing pushes what follows", "Ripple editing on / off", "playlist")}
           aria-pressed={ripple}
           onClick={() => setRipple(!ripple)}
         >
           Ripple
         </button>
         <button
-          title="Split the selected clips at the playhead (Ctrl+E)"
+          title={tip("Split the selected clips at the playhead", "Split selected clips at the playhead", "playlist")}
           disabled={selectedClips.length === 0}
           onClick={() => void split()}
         >
@@ -1144,11 +1150,11 @@ export function Playlist() {
             <button title="Add an audio track" onClick={() => void addTrack("audio")}>
               + Audio
             </button>
-            <button title="Group the selected track (Ctrl+G)" disabled={selectedTrack === null} onClick={() => void groupSelected()}>
+            <button title={tip("Group the selected track", "Group the selected track (or the selected clips' tracks)", "playlist")} disabled={selectedTrack === null} onClick={() => void groupSelected()}>
               + Group
             </button>
             <span className="tabbar-fill" />
-            <button className="icon-btn" title="Duplicate the selected track (Ctrl+Alt+D)" disabled={selectedTrack === null} onClick={() => void duplicateTrack()}>
+            <button className="icon-btn" title={tip("Duplicate the selected track", "Duplicate the selected track (devices, clips and mixer)", "playlist")} disabled={selectedTrack === null} onClick={() => void duplicateTrack()}>
               ⧉
             </button>
             <button className="icon-btn" title="Remove the selected track" disabled={selectedTrack === null} onClick={removeTrack}>

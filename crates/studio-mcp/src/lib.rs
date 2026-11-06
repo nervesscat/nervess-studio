@@ -35,6 +35,9 @@ pub struct Ctx<'a> {
     /// The studio around the session (transport, the open file), when there is one. `None` in
     /// tests and offline tools: the transport tools then answer an error.
     pub host: Option<&'a mut dyn Host>,
+    /// Where the edits come from in the action log: the MCP, or the UI when the studio runs a
+    /// tool for the human (the audio clip actions).
+    pub source: studio_core::Source,
 }
 
 impl<'a> Ctx<'a> {
@@ -45,6 +48,7 @@ impl<'a> Ctx<'a> {
             actor,
             data_dir,
             host: None,
+            source: studio_core::Source::Mcp,
         }
     }
 }
@@ -92,6 +96,12 @@ pub trait Host {
     /// The realtime engine's meters right now; reading them clears the master's clip flag.
     fn meters(&mut self) -> Result<LiveMeters, String> {
         Err("no live meters here: this MCP server is not running inside the studio".into())
+    }
+
+    /// The audio output as `GET /api/audio` reports it: device, sample rate, DSP load, dropouts,
+    /// and whatever else the studio measures (latency, realtime scheduling).
+    fn audio_status(&mut self) -> Result<Value, String> {
+        Err("no audio output here: this MCP server is not running inside the studio".into())
     }
 
     /// Plays `pitches` on `track`'s instrument now, released after `seconds`. The tool has

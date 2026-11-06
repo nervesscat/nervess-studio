@@ -272,7 +272,8 @@ fn check_all(instrument: bool) {
             let (mut c, p) = channel(sr);
             c.set_project(&project);
             let (r, peak) = exercise(&mut c, p, frames, 0.4);
-            if peak == 0.0 {
+            // An external instrument plays hardware over MIDI and makes no sound itself.
+            if peak == 0.0 && info.kind != "synth.external" {
                 offenders.push(format!("{} at {sr} Hz, {frames} frames: silent", info.kind));
             }
             if !r.is_clean() {

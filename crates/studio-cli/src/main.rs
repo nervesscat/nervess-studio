@@ -148,6 +148,9 @@ enum Cmd {
         query: Option<String>,
         #[arg(long)]
         role: Option<String>,
+        /// Only presets with this tag, e.g. bass, pad, 80s (repeatable: all must match).
+        #[arg(long = "tag")]
+        tags: Vec<String>,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -802,12 +805,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
         Cmd::Presets {
             query,
             role,
+            tags,
             format,
         } => {
             let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
             match format {
-                OutFormat::Json => print_json(&devices::presets_json(&infos)),
-                OutFormat::Md => out(&devices::presets_markdown(&infos)),
+                OutFormat::Json => print_json(&devices::presets_json(&infos, &tags)),
+                OutFormat::Md => out(&devices::presets_markdown(&infos, &tags)),
             }
         }
         Cmd::Analyze {

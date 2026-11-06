@@ -8,7 +8,7 @@ use super::render::{bar_frames, range, SAMPLE_RATE};
 use crate::notation::{beats_per_bar, format_position};
 use crate::{resolve, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::{Id, Project, Source};
+use studio_core::{Id, Project, Source, TrackKind};
 use studio_engine::analysis::{
     analyze, dominant_bands, loudness_lufs, spectrum_bands, to_db, Band,
 };
@@ -53,12 +53,22 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-/// A clone of `p` in which only `track` is audible (unmuted even if it was muted).
+/// A clone of `p` in which only `track` is audible (unmuted even if it was muted). A return
+/// track is soloed instead: the tracks sending to it keep sending (unless muted in the mix) but
+/// are not heard dry, so what is measured is the return's wet signal.
 pub(crate) fn solo(p: &Project, track: Id) -> Project {
     let mut p = p.clone();
+    let is_return = p.track(track).is_some_and(|t| t.kind == TrackKind::Return);
     for t in &mut p.tracks {
-        t.solo = false;
-        t.mute = t.id != track;
+        if is_return {
+            t.solo = t.id == track;
+            if t.id == track || t.kind == TrackKind::Return {
+                t.mute = t.id != track;
+            }
+        } else {
+            t.solo = false;
+            t.mute = t.id != track;
+        }
     }
     p
 }
@@ -339,5 +349,22 @@ mod tests {
         assert_eq!(lead["dominant"][0], "mid");
         assert!(db(&master, "bass") >= db(&bass, "bass") - 1.0);
         assert!(s.call("spectrum", json!({ "track": "Nope" })).is_err());
+    }
+
+    #[test]
+    fn a_return_track_is_measured_by_what_is_sent_to_it() {
+        let mut s = studio();
+        let v = s.ok("create_track", json!({ "name": "Verb", "kind": "return" }));
+        let ret = v["track"].as_u64().unwrap();
+        let bass = s.project().tracks[0].id;
+        let send = json!({ "type": "set_send", "track": bass, "target": ret, "level_db": 0.0, "pre_fader": false });
+        s.ok("execute", json!({ "commands": [send] }));
+        let v = s.ok("analyze_mix", json!({ "seconds": 2.0 }));
+        let tracks = v["tracks"].as_array().unwrap();
+        let (b, r) = (&tracks[0], &tracks[2]);
+        assert_eq!(r["name"], "Verb");
+        // An empty return passes the send through: the bass alone, as loud as the bass.
+        assert!(r["peak_db"].as_f64().unwrap() > -40.0, "{r}");
+        assert_eq!(r["peak_db"], b["peak_db"]);
     }
 }

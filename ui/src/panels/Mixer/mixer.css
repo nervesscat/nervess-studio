@@ -100,3 +100,9 @@
 .mx-vca-members { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; padding: 1px; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; font-size: 9px; }
 .mx-vca-member { padding: 0 2px; border-left: 3px solid; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mx-vca-assign { height: 16px; font-size: 9px; }
+
+/* ---- Track icons ---- */
+.mx-icon { position: relative; display: inline-flex; vertical-align: -2px; margin-right: 3px; color: var(--muted); cursor: pointer; }
+.mx-icon.is-set { color: var(--text); }
+.mx-icon:hover { color: var(--accent-2); }
+.mx-icon select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

@@ -185,6 +185,8 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Renamed a mixer scene to ${quote(str(f.name) ?? "")}`;
     case "remove_mixer_scene":
       return `Removed a mixer scene`;
+    case "set_track_icon":
+      return f.icon ? `${track()} icon → ${str(f.icon)}` : `${track()} icon → auto`;
     case "set_track_trim":
       return `${track()} trim → ${formatDb(num(f.trim_db) ?? 0)}`;
     case "set_track_phase":

@@ -6,6 +6,7 @@ import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
 import { ConsoleRow } from "./ConsoleRow";
+import { Icon, ICON_NAMES, ICONS, trackIcon } from "./icons";
 import { linkLetter } from "./console";
 import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
@@ -161,6 +162,7 @@ function StripView(p: StripProps) {
           title={isMaster ? "Master" : `${p.name}: drag to reorder, double-click to rename`}
           onDoubleClick={() => !isMaster && setRenaming(p.name)}
         >
+          {p.model && <IconPick track={p.model.track} />}
           {p.name}
           {p.model?.track.link != null && <span className="mx-link-badge" title={`Link group ${linkLetter(p.model.track.link)}`}>{linkLetter(p.model.track.link)}</span>}
         </div>
@@ -300,6 +302,30 @@ function StripView(p: StripProps) {
         <MeterScale height={p.faderHeight} labels={!p.narrow} />
       </div>
     </div>
+  );
+}
+
+/** A strip's icon; its menu picks another, or Auto (guessed from the track). */
+function IconPick({ track }: { track: Track }) {
+  const run = useStudio((s) => s.run);
+  const shown = trackIcon(track);
+  return (
+    <label className={`mx-icon${track.icon ? " is-set" : ""}`} title={`Icon: ${ICONS[shown].label}${track.icon ? "" : " (auto)"}`} onDoubleClick={(e) => e.stopPropagation()}>
+      <Icon name={shown} />
+      <select
+        aria-label={`${track.name} icon`}
+        value={track.icon ?? ""}
+        onKeyDown={(e) => e.stopPropagation()}
+        onChange={(e) => void run({ type: "set_track_icon", track: track.id, icon: e.target.value || null })}
+      >
+        <option value="">Auto</option>
+        {ICON_NAMES.map((n) => (
+          <option key={n} value={n}>
+            {ICONS[n].label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

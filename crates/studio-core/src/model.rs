@@ -446,6 +446,10 @@ pub struct Track {
     /// The VCA fader it is assigned to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vca: Option<Id>,
+    /// The icon the mixer and playlist show for it, by name ("kick", "bass", "vocal", ...);
+    /// none means the UI picks one from the track's kind and instrument.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// A send from a track to a return track.

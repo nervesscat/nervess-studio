@@ -2429,6 +2429,7 @@ fn old_projects_open_with_a_neutral_strip() {
         solo_safe: false,
         link: None,
         vca: None,
+        icon: None,
     });
     let json = serde_json::to_string(&p).unwrap();
     // Defaults are left out, so a project saved before the strip had them reads the same.
@@ -2841,4 +2842,24 @@ fn a_mixer_scene_recalls_the_console_in_one_undo_step() {
     assert!(s
         .execute(&me, Source::Ui, Command::RecallMixerScene { scene: 4242 })
         .is_err());
+}
+
+#[test]
+fn track_icons_set_clear_and_stay_short() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let icon = |icon: Option<&str>| Command::SetTrackIcon {
+        track: t,
+        icon: icon.map(str::to_string),
+    };
+    s.execute(&me, Source::Ui, icon(Some(" kick "))).unwrap();
+    assert_eq!(s.project().track(t).unwrap().icon.as_deref(), Some("kick"));
+    s.execute(&me, Source::Ui, icon(Some(""))).unwrap();
+    assert_eq!(s.project().track(t).unwrap().icon, None);
+    assert!(s
+        .execute(&me, Source::Ui, icon(Some(&"x".repeat(33))))
+        .is_err());
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().track(t).unwrap().icon.as_deref(), Some("kick"));
 }

@@ -220,6 +220,8 @@ export interface Track {
   link?: number | null;
   /** The VCA fader it is assigned to. */
   vca?: Id | null;
+  /** The icon it shows, by name; absent: the UI picks one from its kind and instrument. */
+  icon?: string | null;
 }
 
 /** A send from a track to a return track. */

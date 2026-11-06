@@ -197,6 +197,11 @@ pub enum Command {
     RemoveMixerScene {
         scene: Id,
     },
+    /// A track's icon by name (at most 32 characters), or none for the automatic one.
+    SetTrackIcon {
+        track: Id,
+        icon: Option<String>,
+    },
     /// Puts a track into fader link group `link` (0-25, A-Z), or out of any with none.
     SetTrackLink {
         track: Id,
@@ -847,6 +852,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 solo_safe: false,
                 link: None,
                 vca: None,
+                icon: None,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -1013,6 +1019,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 solo_safe: false,
                 link: None,
                 vca: None,
+                icon: None,
             };
             for t in &tops {
                 track_mut(p, *t)?.group = Some(id);
@@ -1044,6 +1051,15 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
         SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
         SetTrackSoloSafe { track, safe } => track_mut(p, *track)?.solo_safe = *safe,
+        SetTrackIcon { track, icon } => {
+            let icon = icon.as_deref().map(str::trim).filter(|s| !s.is_empty());
+            if icon.is_some_and(|s| s.chars().count() > 32) {
+                return Err(CommandError::Invalid(
+                    "an icon name is at most 32 characters".into(),
+                ));
+            }
+            track_mut(p, *track)?.icon = icon.map(str::to_string);
+        }
         AddVca { name, tracks } => {
             for t in tracks {
                 track_index(p, *t)?;

@@ -8,6 +8,7 @@
 pub mod allpass;
 pub mod bbd;
 pub mod biquad;
+pub mod blep;
 pub mod cabinet;
 pub mod comb;
 pub mod crossover;
@@ -46,6 +47,7 @@ pub mod wavetable;
 pub use allpass::{Allpass, Allpass1};
 pub use bbd::{Bbd, JunoChorus, JunoChorusMode};
 pub use biquad::Biquad;
+pub use blep::{Blep, BLEP_LATENCY};
 pub use cabinet::{CabModel, Cabinet};
 pub use comb::Comb;
 pub use crossover::{Crossover2, Crossover3};

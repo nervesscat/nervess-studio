@@ -186,6 +186,11 @@ pub trait Effect: Send {
     /// processing whenever the tempo changes, and once after the effect is created. Must not
     /// allocate (it may be called on the audio thread).
     fn set_tempo(&mut self, _bpm: f32) {}
+    /// Where the transport is, in beats, at the start of the block about to be processed.
+    /// Called before every block while the transport plays (not while it is stopped), so
+    /// tempo-synced LFOs can lock their phase to the beat and stay on it after a seek or a loop.
+    /// Must not allocate, lock or block.
+    fn set_position(&mut self, _beats: f64) {}
     fn presets(&self) -> &'static [Preset] {
         &[]
     }

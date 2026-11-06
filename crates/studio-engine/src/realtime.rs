@@ -37,6 +37,7 @@ enum Msg {
     StopAndReturn,
     Seek(Beats),
     Panic,
+    Monitoring(MonitorControls),
     NoteOn {
         track: Id,
         pitch: u8,
@@ -64,7 +65,51 @@ struct Shared {
     cpu_load: AtomicU32,
     xruns: AtomicU64,
     non_finite: AtomicU64,
+    /// The [`MonitorControls`] in effect, as bits (mono, dim, cut).
+    monitoring: AtomicU32,
     meters: Meters,
+}
+
+/// Dim lowers the speakers by this much.
+pub const DIM_DB: f32 = -20.0;
+
+/// How the speakers are fed, as on a monitor controller: checks for the person listening, not
+/// part of the mix. They act on the main outs after the meters (which keep showing the mix) and
+/// leave the cue pair alone. Changes glide over a few milliseconds, so toggling does not click.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct MonitorControls {
+    /// Both speakers play the mono sum (a mono compatibility check).
+    pub mono: bool,
+    /// The speakers are [`DIM_DB`] down.
+    pub dim: bool,
+    /// The speakers are silent.
+    pub cut: bool,
+}
+
+impl MonitorControls {
+    fn bits(self) -> u32 {
+        self.mono as u32 | (self.dim as u32) << 1 | (self.cut as u32) << 2
+    }
+
+    fn from_bits(b: u32) -> Self {
+        Self {
+            mono: b & 1 != 0,
+            dim: b & 2 != 0,
+            cut: b & 4 != 0,
+        }
+    }
+
+    /// (gain, mono blend) the speakers glide to.
+    fn targets(self) -> (f32, f32) {
+        let gain = if self.cut {
+            0.0
+        } else if self.dim {
+            10f32.powf(DIM_DB / 20.0)
+        } else {
+            1.0
+        };
+        (gain, if self.mono { 1.0 } else { 0.0 })
+    }
 }
 
 /// The transport as the audio thread last reported it.
@@ -97,6 +142,11 @@ impl Monitor {
 
     pub fn meters(&self) -> &Meters {
         &self.0.meters
+    }
+
+    /// The speakers' mono, dim and cut as the audio thread last applied them.
+    pub fn monitoring(&self) -> MonitorControls {
+        MonitorControls::from_bits(self.0.monitoring.load(Relaxed))
     }
 
     /// Blocks muted because the mix held a NaN or an infinity (a device that blew up). Each
@@ -163,6 +213,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         cpu_load: AtomicU32::new(0),
         xruns: AtomicU64::new(0),
         non_finite: AtomicU64::new(0),
+        monitoring: AtomicU32::new(0),
         meters: Meters::default(),
     });
     let controller = Controller {
@@ -184,6 +235,11 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         pre_roll: 0.0,
         position: 0.0,
         play_start: 0.0,
+        monitoring: MonitorControls::default(),
+        speaker_gain: 1.0,
+        speaker_mono: 0.0,
+        // A one-pole glide with a 5 ms time constant.
+        glide: 1.0 - (-1.0 / (0.005 * sample_rate.max(1.0))).exp(),
         cpu_load: 0.0,
         fall: Meters::fall(BLOCK, sample_rate),
         analyzer: Analyzer::new(sample_rate),
@@ -269,6 +325,11 @@ impl Controller {
         self.send(Msg::Seek(beats));
     }
 
+    /// Sets the speakers' mono, dim and cut (see [`MonitorControls`]).
+    pub fn set_monitoring(&mut self, controls: MonitorControls) {
+        self.send(Msg::Monitoring(controls));
+    }
+
     /// Silences everything at once: notes and effect tails.
     pub fn panic(&mut self) {
         self.send(Msg::Panic);
@@ -342,6 +403,11 @@ pub struct Processor {
     position: Beats,
     /// Where playback last started or was sought to: where [`Msg::StopAndReturn`] goes back to.
     play_start: Beats,
+    monitoring: MonitorControls,
+    /// Where the speakers' gain and mono blend are on their glide to `monitoring`'s targets.
+    speaker_gain: f32,
+    speaker_mono: f32,
+    glide: f32,
     cpu_load: f32,
     fall: f32,
     analyzer: Analyzer,
@@ -452,10 +518,16 @@ impl Processor {
             let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
             self.shared.meters.publish_analysis(&analysis);
             let dst = &mut out[done * channels..(done + n) * channels];
+            let (to_gain, to_mono) = self.monitoring.targets();
             for (i, frame) in dst.chunks_exact_mut(channels).enumerate() {
+                self.speaker_gain += self.glide * (to_gain - self.speaker_gain);
+                self.speaker_mono += self.glide * (to_mono - self.speaker_mono);
+                let (l, r) = (self.left[i], self.right[i]);
+                let m = 0.5 * (l + r);
+                let (g, k) = (self.speaker_gain, self.speaker_mono);
                 let (a, b) = (
-                    self.left[i].clamp(-1.0, 1.0),
-                    self.right[i].clamp(-1.0, 1.0),
+                    ((l + k * (m - l)) * g).clamp(-1.0, 1.0),
+                    ((r + k * (m - r)) * g).clamp(-1.0, 1.0),
                 );
                 if channels == 1 {
                     frame[0] = 0.5 * (a + b);
@@ -548,6 +620,10 @@ impl Processor {
                     if self.playing {
                         self.renderer.release_notes();
                     }
+                }
+                Msg::Monitoring(c) => {
+                    self.monitoring = c;
+                    self.shared.monitoring.store(c.bits(), Relaxed);
                 }
                 Msg::Panic => {
                     self.renderer.panic();
@@ -713,6 +789,74 @@ mod tests {
         c.stop_and_return();
         pump(&mut p, 0.05);
         assert_eq!(c.transport().position_beats, 8.0);
+    }
+
+    /// Adds a constant left-only signal to the mix, and to the cue.
+    struct LeftOnly;
+
+    impl LiveHook for LeftOnly {
+        fn process(
+            &mut self,
+            _: &BlockInfo,
+            l: &mut [f32],
+            _r: &mut [f32],
+            cl: &mut [f32],
+            _cr: &mut [f32],
+        ) {
+            l.fill(0.5);
+            cl.fill(0.5);
+        }
+
+        fn cue_channel(&self) -> Option<usize> {
+            Some(2)
+        }
+    }
+
+    #[test]
+    fn monitor_controls_change_the_speakers_but_not_the_meters_or_cue() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.set_hook(Some(Box::new(LeftOnly)));
+        let mut buf = vec![0f32; 4 * BLOCK];
+        let mut settle = |p: &mut Processor| {
+            for _ in 0..20 {
+                p.process(&mut buf, 4);
+            }
+            let f = &buf[buf.len() - 4..];
+            [f[0], f[1], f[2]]
+        };
+        assert_eq!(settle(&mut p), [0.5, 0.0, 0.5]);
+        let mono = MonitorControls {
+            mono: true,
+            ..Default::default()
+        };
+        c.set_monitoring(mono);
+        let [l, r, cue] = settle(&mut p);
+        assert!(
+            (l - 0.25).abs() < 1e-4 && (r - 0.25).abs() < 1e-4,
+            "{l} {r}"
+        );
+        assert_eq!(cue, 0.5, "the cue pair is not monitored");
+        assert_eq!(c.monitor().monitoring(), mono);
+        c.set_monitoring(MonitorControls {
+            dim: true,
+            ..Default::default()
+        });
+        let [l, r, _] = settle(&mut p);
+        assert!((l - 0.05).abs() < 1e-4 && r.abs() < 1e-4, "{l} {r}");
+        // Toggling glides: the first frame after a cut is still near where it was.
+        c.set_monitoring(MonitorControls::default());
+        settle(&mut p);
+        c.set_monitoring(MonitorControls {
+            cut: true,
+            ..Default::default()
+        });
+        let mut one = vec![0f32; 4 * BLOCK];
+        p.process(&mut one, 4);
+        assert!(one[0] > 0.45, "{}", one[0]);
+        let [l, _, cue] = settle(&mut p);
+        assert!(l.abs() < 1e-4 && cue == 0.5, "{l}");
     }
 
     #[test]

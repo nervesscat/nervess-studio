@@ -11,6 +11,7 @@ mod call;
 mod devices;
 mod diff;
 mod flac;
+mod qc;
 mod render;
 mod replay;
 mod run;
@@ -86,13 +87,28 @@ enum Cmd {
     },
     /// Analyse a WAV or FLAC file (or a project, rendered first): loudness, peaks, spectrum.
     #[command(alias = "analyse")]
+    /// Several files (or folders of WAV/FLAC) give one report each, and a table with --format md.
+    /// With --lufs, --max-true-peak or --no-clip each file is checked; a failure exits 1.
     Analyze {
-        file: PathBuf,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
         /// Sample rate when rendering a project.
         #[arg(long, default_value_t = 48_000)]
         rate: u32,
+        /// Check the integrated loudness against this target (LUFS).
+        #[arg(long, allow_hyphen_values = true)]
+        lufs: Option<f32>,
+        /// How far from --lufs passes, in LU.
+        #[arg(long, default_value_t = 1.0, requires = "lufs")]
+        tolerance: f32,
+        /// Check that the true peak is at most this (dBTP).
+        #[arg(long, allow_hyphen_values = true)]
+        max_true_peak: Option<f32>,
+        /// Check that no sample clips.
+        #[arg(long)]
+        no_clip: bool,
     },
     /// Convert a standard MIDI file into a project (or add it to one with --into).
     Midi(MidiArgs),
@@ -330,6 +346,32 @@ fn is_project(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case(studio_files::project::EXTENSION) || e == "json")
 }
 
+/// The files to analyse: folders are expanded to their WAV and FLAC files, sorted.
+fn expand_audio(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for p in paths {
+        if p.is_dir() {
+            let mut found: Vec<PathBuf> = std::fs::read_dir(p)
+                .with_context(|| format!("reading {}", p.display()))?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|f| {
+                    f.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "wav" | "flac"))
+                })
+                .collect();
+            if found.is_empty() {
+                bail!("{}: no WAV or FLAC files", p.display());
+            }
+            found.sort();
+            out.extend(found);
+        } else {
+            out.push(p.clone());
+        }
+    }
+    Ok(out)
+}
+
 fn dispatch(cmd: Cmd) -> Result<i32> {
     match cmd {
         Cmd::Render(a) => {
@@ -418,22 +460,62 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 OutFormat::Md => print!("{}", devices::presets_markdown(&infos)),
             }
         }
-        Cmd::Analyze { file, format, rate } => {
-            let audio = if is_project(&file) {
-                let p = open(&file)?;
-                let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
-                if p.length_beats() <= 0.0 {
-                    bail!("{}: the project has no clips", file.display());
-                }
-                render::render_audio(&p, base_dir(&file).as_deref(), rate, 0.0, seconds)
-            } else {
-                analyse::read_audio(&file)?
+        Cmd::Analyze {
+            files,
+            format,
+            rate,
+            lufs,
+            tolerance,
+            max_true_peak,
+            no_clip,
+        } => {
+            let spec = qc::Spec {
+                lufs,
+                tolerance,
+                max_true_peak,
+                no_clip,
             };
-            let r = analyse::analyse(&file.display().to_string(), &audio)?;
-            match format {
-                OutFormat::Json => print_json(&serde_json::to_value(&r)?),
-                OutFormat::Md => print!("{}", analyse::markdown(&r)),
+            let files = expand_audio(&files)?;
+            let mut rows = Vec::new();
+            for file in &files {
+                let audio = if is_project(file) {
+                    let p = open(file)?;
+                    if p.length_beats() <= 0.0 {
+                        bail!("{}: the project has no clips", file.display());
+                    }
+                    let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
+                    render::render_audio(&p, base_dir(file).as_deref(), rate, 0.0, seconds)
+                } else {
+                    analyse::read_audio(file)?
+                };
+                let r = analyse::analyse(&file.display().to_string(), &audio)?;
+                let checks = qc::check(&r, &spec);
+                rows.push((r, checks));
             }
+            let failed = rows.iter().any(|(_, c)| c.iter().any(|c| !c.pass));
+            match format {
+                OutFormat::Json => {
+                    let mut out: Vec<serde_json::Value> = Vec::new();
+                    for (r, checks) in &rows {
+                        let mut v = serde_json::to_value(r)?;
+                        if !spec.is_empty() {
+                            v["checks"] = serde_json::to_value(checks)?;
+                            v["pass"] = json!(checks.iter().all(|c| c.pass));
+                        }
+                        out.push(v);
+                    }
+                    if out.len() == 1 {
+                        print_json(&out.pop().unwrap());
+                    } else {
+                        print_json(&serde_json::Value::Array(out));
+                    }
+                }
+                OutFormat::Md if rows.len() == 1 && spec.is_empty() => {
+                    print!("{}", analyse::markdown(&rows[0].0))
+                }
+                OutFormat::Md => print!("{}", qc::table(&rows)),
+            }
+            return Ok(failed as i32);
         }
         Cmd::Midi(a) => return cmd_midi(a),
         Cmd::ExportMidi { project, out } => {

@@ -118,7 +118,6 @@ pub const GAIN_EXEMPT_CATEGORIES: &[&str] = &["Filter"];
 pub const OPEN: &[(&str, &str)] = &[
     // Analog and chip oscillators alias at the top of the keyboard.
     ("synth.organ", "aliasing"),
-    ("synth.poly", "aliasing"),
     ("synth.alphajuno", "aliasing"),
     ("synth.odyssey", "aliasing"),
     ("synth.polysix", "aliasing"),

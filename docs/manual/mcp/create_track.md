@@ -15,7 +15,7 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
 | `grid` | object or string |  | Step rows {"kick": "x...x...", "C2": "x.x."}, or one row string with `pitch` |
 | `index` | integer |  | Position in the track list; default last |
 | `instrument` | string |  | Instrument kind, short name or search words (find_devices lists them) |
-| `kind` | string: "instrument", "audio" |  | Default instrument |
+| `kind` | string: "instrument", "audio", "return" |  | Default instrument; a return track is an effect bus other tracks send to |
 | `length` | number or string |  | Beats or "2 bars"; default the notes rounded up to whole bars |
 | `mute` | boolean |  |  |
 | `name` | string |  | Track name; default the instrument's name |
@@ -59,10 +59,11 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
       "type": "string"
     },
     "kind": {
-      "description": "Default instrument",
+      "description": "Default instrument; a return track is an effect bus other tracks send to",
       "enum": [
         "instrument",
-        "audio"
+        "audio",
+        "return"
       ],
       "type": "string"
     },

@@ -46,6 +46,8 @@ export interface Scene {
   scaleRoot: number;
   scale: string;
   marquee: Rect | null;
+  /** The velocity ramp being drawn, in canvas pixels. */
+  rampLine?: Rect | null;
   /** Paste position, in beats. */
   cursor: number;
   /** Key being auditioned / hovered on the keyboard. */
@@ -242,6 +244,16 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
     paintVelocities(c, still, x0, x1, ox),
   );
   if (moving) direct(ctx, lane, dx, gb, (c, x0, _y0, x1, _y1, ox) => paintVelocities(c, moving, x0, x1, ox));
+  if (s.rampLine) {
+    const r = s.rampLine;
+    ctx.strokeStyle = pal.accent;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(r.x0, r.y0);
+    ctx.lineTo(r.x1, r.y1);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
 
   ctx.fillStyle = pal.panel2;
   ctx.fillRect(0, 0, KEYS_W, RULER_H);

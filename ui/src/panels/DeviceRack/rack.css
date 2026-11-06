@@ -40,3 +40,6 @@
 .rack-unknown-row, .rack-data-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); }
 .rack-data { width: 160px; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: 10.5px var(--mono); user-select: text; }
 .rack-data:focus { outline: none; border-color: var(--accent-2); }
+.rack-ab { display: inline-flex; align-items: center; gap: 1px; }
+.rack-ab-slot { font-weight: 600; }
+.rack-ab-slot.is-active { color: var(--bg); background: var(--accent-2); border-color: var(--accent-2); }

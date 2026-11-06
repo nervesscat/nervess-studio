@@ -4,7 +4,7 @@ import { DevicePicker, NumberDrag, ParamControl, Toggle, noteEvent } from "../..
 import { useStudio } from "../../store";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
-import { groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { type AbState, abCopyAToB, abSwitch, emptyAb, groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
   device: Device;
@@ -45,6 +45,9 @@ function setKnobKind(kind: string, knobs: boolean) {
 /** Copied device settings; paste works on a device of the same kind. */
 let copied: { kind: string; params: Record<string, number> } | null = null;
 
+/** A/B compare slots per device id: UI state only, never in the project. */
+const abSlots = new Map<Id, AbState>();
+
 /** One device in the rack: header (power, name, presets, tools, order, remove) and its params. */
 export function DeviceCard({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
   const run = useStudio((s) => s.run);
@@ -57,6 +60,14 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
   const [knobs, setKnobs] = useState(() => knobKinds().has(device.kind));
   const showFace = hasFace && !knobs;
   const usual = useUsual(device.kind);
+  const [ab, setAbState] = useState<AbState>(() => abSlots.get(device.id) ?? emptyAb());
+  const applyAb = (step: typeof abSwitch) => {
+    if (!info) return;
+    const { ab: next, command } = step(ab, device, info);
+    abSlots.set(device.id, next);
+    setAbState(next);
+    if (command) void run(command);
+  };
 
   const presets = presetsOf(info);
   const current = info ? matchingPreset(device, info) : "";
@@ -168,6 +179,24 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               ⎘
             </button>
           </>
+        )}
+        {info && info.params.length > 0 && (
+          <span className="rack-ab" role="group" aria-label={`${device.name} A/B compare`}>
+            {(["a", "b"] as const).map((slot) => (
+              <button
+                key={slot}
+                className={`rack-btn rack-ab-slot${ab.active === slot ? " is-active" : ""}`}
+                title={ab.active === slot ? `Editing ${slot.toUpperCase()}` : `Switch to ${slot.toUpperCase()} (keeps ${ab.active.toUpperCase()} as it is now)`}
+                aria-pressed={ab.active === slot}
+                onClick={() => ab.active !== slot && applyAb(abSwitch)}
+              >
+                {slot.toUpperCase()}
+              </button>
+            ))}
+            <button className="rack-btn" title="Copy A→B" onClick={() => applyAb(abCopyAToB)}>
+              A→B
+            </button>
+          </span>
         )}
         {isEffect && (
           <>

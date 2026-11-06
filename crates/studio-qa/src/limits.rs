@@ -120,6 +120,7 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.monopoly", "release click"),
     ("synth.monopoly", "steal click"),
     ("synth.organ", "steal click"),
+    ("synth.odyssey", "steal click"),
     ("synth.dx", "release click"),
     ("synth.dx", "steal click"),
     ("synth.fm4", "steal click"),

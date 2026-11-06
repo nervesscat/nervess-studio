@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 80;
+const VARIANTS: usize = 82;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -107,6 +107,8 @@ fn variant_index(c: &Command) -> usize {
         AddMeterChange { .. } => 77,
         RemoveMeterChange { .. } => 78,
         SetControllerLane { .. } => 79,
+        RenameTake { .. } => 80,
+        FlattenTakes { .. } => 81,
     }
 }
 
@@ -1010,6 +1012,21 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 _ => b0,
             },
         },
+        80 | 81 => {
+            let (clip, take) = match (&s.picks[1], ids.takes.is_empty()) {
+                (Pick::Existing(n), false) => ids.takes[n % ids.takes.len()],
+                (pick, _) => (clip, resolve(pick, &[])),
+            };
+            if s.variant % VARIANTS == 80 {
+                RenameTake {
+                    clip,
+                    take,
+                    name: s.text.clone(),
+                }
+            } else {
+                FlattenTakes { clip }
+            }
+        }
         _ => unreachable!(),
     }
 }

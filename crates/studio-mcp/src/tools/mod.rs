@@ -5,6 +5,7 @@ pub mod arrange;
 pub mod audio_clips;
 pub mod clips;
 pub mod comping;
+pub mod consolidate;
 pub mod describe;
 pub mod devices;
 pub mod edit_ops;
@@ -59,6 +60,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(groups::tools());
     v.extend(clips::tools());
     v.extend(slicing::tools());
+    v.extend(consolidate::tools());
     v.extend(audio_clips::tools());
     v.extend(sections::tools());
     v.extend(edit_ops::tools());

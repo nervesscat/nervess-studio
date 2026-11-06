@@ -83,6 +83,8 @@ const CENTRE_MS: f32 = 5.0;
 const MAX_DELAY_MS: f32 = 10.0;
 /// Longest vibrato sweep, either side of the centre.
 const MAX_SWEEP_MS: f32 = 4.0;
+// The sweep never reaches past the line's centre delay.
+const _: () = assert!(MAX_SWEEP_MS < CENTRE_MS);
 /// Vibrato's peak pitch deviation at full depth, as a frequency ratio (about ±50 cents).
 const MAX_VIB_DEV: f32 = 0.03;
 /// Preamp bias: the transistor's uneven halves.
@@ -325,7 +327,7 @@ mod tests {
             let (hz, sweep) = c.modulation();
             let dev = 4.0 * hz * sweep * 0.001;
             assert!(dev <= MAX_VIB_DEV + 1e-6, "rate {rate} dev {dev}");
-            assert!(sweep <= MAX_SWEEP_MS && sweep < CENTRE_MS);
+            assert!(sweep <= MAX_SWEEP_MS, "rate {rate} sweep {sweep}");
         }
         // An impulse comes out only after the line's delay: no dry path.
         c.set_param("level", 0.0);

@@ -524,24 +524,27 @@ mod tests {
     fn freeze_sustains_and_mutes_input() {
         let mut h = Hall::new(SR);
         h.set_param("decay", 1.0);
+        // Deep wander: the modulated reads must not wear the frozen tail down.
+        h.set_param("wander", 1.0);
         h.set_param("mix", 1.0);
         h.reset();
         let mut l = noise(9_600);
         let mut r = l.clone();
         h.process(&mut l, &mut r);
         h.set_param("freeze", 1.0);
-        // Keep feeding loud noise: frozen, the input no longer enters.
-        let mut l = noise(4_800);
+        // Keep feeding loud noise: frozen, the input no longer enters. Once the early
+        // reflections and diffusers have emptied (0.2-0.3 s) the tank holds its level.
+        let mut l = noise(14_400);
         let mut r = l.clone();
         h.process(&mut l, &mut r);
-        let held = rms(&l[2_400..]);
+        let held = rms(&l[9_600..]);
         let mut l = noise(28_800);
         let mut r = l.clone();
         h.process(&mut l, &mut r);
         let later = rms(&l[24_000..]);
-        // A 1 s decay would have dropped 36 dB in 0.6 s; frozen it holds.
+        // A 1 s decay would have dropped 36 dB in 0.6 s; frozen it holds within 1 dB.
         assert!(
-            held > 0.01 && later > held * 0.6,
+            held > 0.01 && later > held * 0.89 && later < held * 1.12,
             "held {held} later {later}"
         );
         assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() <= 2.0));

@@ -191,3 +191,25 @@ async fn auditioned_notes_light_the_meters_while_stopped() {
     assert!(audio["cpu_load"].is_number());
     r.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_burst_of_edits_reaches_the_socket_as_its_final_project() {
+    let (r, c) = server("burst").await;
+    let mut ws = socket(&r).await;
+    collect(&mut ws, "project", 100).await;
+    for bpm in 100..140 {
+        let body = json!({ "commands": [{ "type": "set_tempo", "bpm": bpm as f64 }] });
+        let c = c.clone();
+        let url = format!("{}/api/commands", r.url());
+        tokio::spawn(async move { c.post(url).json(&body).send().await.unwrap() });
+    }
+    let got = collect(&mut ws, "project", 800).await;
+    assert!(
+        !got.is_empty() && got.len() < 40,
+        "{} project messages",
+        got.len()
+    );
+    let last = got.last().unwrap();
+    assert_eq!(last["project"]["revision"], 40, "the final state arrives");
+    r.shutdown().await.unwrap();
+}

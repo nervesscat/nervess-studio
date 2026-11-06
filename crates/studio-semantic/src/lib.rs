@@ -208,6 +208,7 @@ pub enum Step {
     /// Adds this many units (dB, cents, 0..1 ...).
     Add(f32),
     /// Adds this many whole steps, rounding the result (unison voices, drawbars, choices).
+    /// Growing from below a positive `lo` starts from `lo`, as [`Step::Mul`] does.
     Steps(f32),
     /// Multiplies by this factor (frequencies, times, ratios): ×2 is an octave up.
     Mul(f32),
@@ -293,7 +294,16 @@ impl Move {
         let (lo, hi) = (self.lo, self.hi);
         let moved = match self.step {
             Step::Add(d) => v + d * amount,
-            Step::Steps(d) => (v + d * amount).round(),
+            Step::Steps(d) => {
+                // Growing from below the musical range starts at its low end (a silent FM
+                // modulator comes in at an audible level).
+                let base = if d * amount > 0.0 && lo > 0.0 && v >= 0.0 && v < lo {
+                    lo
+                } else {
+                    v
+                };
+                (base + d * amount).round()
+            }
             Step::Mul(f) => {
                 let k = f.powf(amount);
                 let base = if k > 1.0 && lo > 0.0 && v >= 0.0 {

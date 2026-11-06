@@ -1,0 +1,302 @@
+//! The studio process as a library: holds the open session and serves
+//! - the UI's HTTP API under `/api` and live updates on `/ws` ([`routes`], one module per area),
+//! - the MCP server over streamable HTTP at `/mcp`, or over stdio ([`run_stdio`]),
+//! - the built UI at `/` when `ui/dist` exists.
+//!
+//! The `nervess-studio` binary and the desktop shell both start it with [`start`].
+
+pub mod routes;
+pub mod state;
+pub mod stdio;
+pub mod transport;
+
+#[cfg(test)]
+mod tests;
+
+use serde_json::json;
+use state::{AppState, Studio};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use studio_core::{Actor, Project, Session, Source};
+use studio_log::ActionLog;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// 0 picks a free port (the desktop shell does).
+    pub port: u16,
+    pub data: PathBuf,
+    pub project: Option<PathBuf>,
+    pub ui: Option<PathBuf>,
+    pub stdio: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            port: 7340,
+            data: default_data_dir(),
+            project: None,
+            ui: None,
+            stdio: false,
+        }
+    }
+}
+
+impl Options {
+    /// `--port <n>`, `--data <dir>`, `--project <file>`, `--ui <dir>`, `--stdio`.
+    pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
+        let mut a = Self::default();
+        let mut it = args.into_iter();
+        while let Some(arg) = it.next() {
+            match arg.as_str() {
+                "--port" => a.port = it.next().and_then(|v| v.parse().ok()).unwrap_or(a.port),
+                "--data" => a.data = it.next().map(PathBuf::from).unwrap_or(a.data),
+                "--project" => a.project = it.next().map(PathBuf::from),
+                "--ui" => a.ui = it.next().map(PathBuf::from),
+                "--stdio" => a.stdio = true,
+                _ => eprintln!("unknown argument {arg}"),
+            }
+        }
+        a
+    }
+}
+
+/// Where the action log, autosaves, samples and bounces live: `%APPDATA%\nervess-studio` on
+/// Windows, `~/Library/Application Support/nervess-studio` on macOS, else
+/// `$XDG_DATA_HOME/nervess-studio` or `~/.local/share/nervess-studio`.
+pub fn default_data_dir() -> PathBuf {
+    let var = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let dir = if cfg!(windows) {
+        var("APPDATA").or_else(|| var("USERPROFILE").map(|h| h.join("AppData").join("Roaming")))
+    } else if cfg!(target_os = "macos") {
+        var("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        var("XDG_DATA_HOME").or_else(|| var("HOME").map(|h| h.join(".local/share")))
+    };
+    dir.map_or_else(
+        || PathBuf::from(".nervess-studio"),
+        |d| d.join("nervess-studio"),
+    )
+}
+
+/// Opens the data dir, the action log and the project (`--project`), and logs `session_start`
+/// with the full starting state, so the action log can be replayed from here.
+pub fn open_studio(opts: &Options) -> anyhow::Result<Studio> {
+    std::fs::create_dir_all(&opts.data)?;
+    let log = ActionLog::open(opts.data.join("actions.jsonl"))?;
+    let session = Session::new(Project::default()).with_sink(Box::new(log));
+    let mut studio = Studio::new(session, opts.data.clone());
+    if let Some(path) = &opts.project {
+        let project = studio_files::project::open(path)?;
+        let name = project.name.clone();
+        studio.load(project, Some(path.clone()), &Actor::human(), Source::Api);
+        if let Err(e) = studio_files::project::add_recent(&opts.data, path, &name) {
+            eprintln!("recent projects: {e}");
+        }
+    }
+    let detail = json!({
+        "project": studio.session.project(),
+        "path": studio.path,
+        "version": env!("CARGO_PKG_VERSION"),
+    });
+    studio
+        .session
+        .note_event(&Actor::human(), Source::Api, "session_start", detail);
+    Ok(studio)
+}
+
+/// MCP over stdin/stdout until stdin closes.
+pub async fn run_stdio(opts: &Options) -> anyhow::Result<()> {
+    stdio::run(open_studio(opts)?).await
+}
+
+/// A running studio server.
+pub struct Running {
+    /// Where it listens (with the real port when 0 was asked for).
+    pub addr: SocketAddr,
+    pub state: AppState,
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<std::io::Result<()>>,
+}
+
+impl Running {
+    pub fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    /// Stops serving, autosaves unsaved changes and logs `session_end`.
+    pub async fn shutdown(self) -> anyhow::Result<()> {
+        let _ = self.stop.send(());
+        let served = self.task.await;
+        let mut s = self.state.studio.lock().unwrap();
+        routes::files::autosave_if_dirty(&mut s);
+        s.session
+            .note_event(&Actor::human(), Source::Api, "session_end", json!({}));
+        served??;
+        Ok(())
+    }
+}
+
+/// Opens the studio and serves it on 127.0.0.1 in the background.
+pub async fn start(opts: &Options) -> anyhow::Result<Running> {
+    let studio = open_studio(opts)?;
+    let ui_dir = routes::ui::find_ui_dir(opts.ui.clone());
+    let state = AppState::new(studio, transport::Transport::new(), ui_dir.clone());
+    let listener =
+        tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], opts.port))).await?;
+    let addr = listener.local_addr()?;
+    tokio::spawn(transport::run(state.clone()));
+    tokio::spawn(routes::files::autosave_loop(state.clone()));
+    let app = routes::app(state.clone());
+    let (stop, stopped) = oneshot::channel::<()>();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = stopped.await;
+            })
+            .await
+    });
+    eprintln!(
+        "nervess-studio on http://{addr} (MCP at /mcp, data in {}, UI {})",
+        opts.data.display(),
+        ui_dir.map_or("not built".into(), |d| d.display().to_string()),
+    );
+    Ok(Running {
+        addr,
+        state,
+        stop,
+        task,
+    })
+}
+
+/// Runs the studio in-process until `shutdown` resolves, then stops cleanly (autosave,
+/// `session_end`). `on_ready` gets the address it listens on (the real port when 0 was asked
+/// for) as soon as it serves: the desktop shell points its window there.
+///
+/// The binary is `run(&opts, |_| {}, shutdown_signal())`; with `opts.stdio` it serves MCP on
+/// stdin/stdout instead, until stdin closes.
+pub async fn run(
+    opts: &Options,
+    on_ready: impl FnOnce(SocketAddr),
+    shutdown: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<()> {
+    if opts.stdio {
+        return run_stdio(opts).await;
+    }
+    let running = start(opts).await?;
+    on_ready(running.addr);
+    shutdown.await;
+    running.shutdown().await
+}
+
+/// Ctrl-C, or SIGTERM on Unix.
+pub async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let term = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = term => {}
+    }
+}
+
+#[cfg(test)]
+mod lib_tests {
+    use super::*;
+
+    #[test]
+    fn reads_options() {
+        let args = [
+            "--port",
+            "0",
+            "--data",
+            "/tmp/d",
+            "--project",
+            "a.nervess",
+            "--stdio",
+        ];
+        let o = Options::from_args(args.map(String::from));
+        assert_eq!(o.port, 0);
+        assert_eq!(o.data, PathBuf::from("/tmp/d"));
+        assert_eq!(o.project, Some(PathBuf::from("a.nervess")));
+        assert!(o.stdio);
+        assert!(default_data_dir().ends_with("nervess-studio"));
+    }
+
+    #[tokio::test]
+    async fn starts_on_a_free_port_and_shuts_down() {
+        let data = std::env::temp_dir().join(format!("studio-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let opts = Options {
+            port: 0,
+            data: data.clone(),
+            ..Default::default()
+        };
+        let running = start(&opts).await.unwrap();
+        assert_ne!(running.addr.port(), 0);
+        running.shutdown().await.unwrap();
+        let log = studio_log::read_all(&data.join("actions.jsonl")).unwrap();
+        let events: Vec<_> = log
+            .iter()
+            .filter_map(|e| match &e.action {
+                studio_core::Action::Event { what, .. } => Some(what.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(events, ["session_start", "session_end"]);
+    }
+
+    #[tokio::test]
+    async fn runs_in_process_until_shutdown() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let data = std::env::temp_dir().join(format!("studio-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let opts = Options {
+            port: 0,
+            data,
+            ..Default::default()
+        };
+        let (ready_tx, ready_rx) = oneshot::channel();
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            run(
+                &opts,
+                |addr| {
+                    let _ = ready_tx.send(addr);
+                },
+                async {
+                    let _ = stop_rx.await;
+                },
+            )
+            .await
+        });
+        let addr = ready_rx.await.unwrap();
+        let mut conn = tokio::net::TcpStream::connect(addr).await.unwrap();
+        conn.write_all(b"GET /api/transport HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut resp = String::new();
+        conn.read_to_string(&mut resp).await.unwrap();
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+        assert!(resp.contains(r#""playing":false"#), "{resp}");
+        stop_tx.send(()).unwrap();
+        server.await.unwrap().unwrap();
+    }
+}

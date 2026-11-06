@@ -81,9 +81,18 @@ Suggested fix (needs the owner): merge with a PAT or GitHub App token, or add a 
 ### Two PRs that each pass can still break `main`
 
 CI tests a PR against the base it was pushed on. A PR that is green on a base 20 merges old can
-still conflict semantically (the duplicate dependency in #95 is one case). A merge queue, or
+still conflict semantically. Today: the duplicate dependency fixed in #95, and #99 (the property
+tests, with their exhaustive `Command` match) merging seconds after #100 (which added
+`SetAudioClip`), so `studio-e2e` stopped compiling until #213. A merge queue, or
 requiring branches to be up to date before merging, would close this. Until then the QA health
 check (fmt, clippy, workspace tests, UI typecheck/test/build every ~20 min) is the backstop.
+
+### GitHub Actions stopped for ~4.5 hours
+
+From about 12:46 to 17:20 UTC every workflow run failed within ~4 s: jobs got no runner, no steps
+and no logs (likely an account-level Actions limit after ~500 runs in the day), so nothing could
+merge. Each push during an outage spends a run that cannot pass; with this many agents it is
+worth keeping CI lean (path filters, caches) and not re-pushing to "kick" CI.
 
 ### Shared `CARGO_TARGET_DIR` across worktrees gives stale builds
 

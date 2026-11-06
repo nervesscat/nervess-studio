@@ -1,5 +1,5 @@
 import type { ParamInfo } from "../../../api/types";
-import { Segmented, Select, Slider, Toggle } from "../../../components";
+import { LearnParam, Segmented, Select, Slider, Toggle } from "../../../components";
 import { groupParams } from "../helpers";
 import type { FaceHint } from "./detect";
 import { EnvelopeEditor } from "./EnvelopeEditor";
@@ -15,7 +15,12 @@ const SEGMENT_MAX = 4;
  * only colours it after the hardware the device is styled on.
  */
 export function PanelFace({ info, value, set, setMany, usual, theme }: FaceProps & { theme?: FaceHint["theme"] }) {
-  const control = (p: ParamInfo) => {
+  const control = (p: ParamInfo) => (
+    <LearnParam key={p.id} param={p.id} altClick={p.unit !== "toggle" && p.unit !== "choice"}>
+      {widget(p)}
+    </LearnParam>
+  );
+  const widget = (p: ParamInfo) => {
     const v = value(p);
     if (p.unit === "toggle") {
       return (

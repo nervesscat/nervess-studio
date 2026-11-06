@@ -322,6 +322,15 @@ pub enum Command {
         transform: NoteTransform,
     },
 
+    /// Sets a MIDI clip's curve for one controller (pitch bend, aftertouch, a CC), replacing the
+    /// lane it had; no points removes the lane. Points are in beats from the clip's start.
+    SetControllerLane {
+        clip: Id,
+        controller: Controller,
+        #[serde(default)]
+        points: Vec<ControlPoint>,
+    },
+
     // Audio clips
     /// Changes how an audio clip plays its sample; fields left out stay as they are.
     SetAudioClip {
@@ -919,6 +928,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 content: ClipContent::Midi { notes: Vec::new() },
                 takes: Vec::new(),
                 active_take: None,
+                controllers: Vec::new(),
             });
             out.created.push(id);
         }
@@ -952,6 +962,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 },
                 takes: Vec::new(),
                 active_take: None,
+                controllers: Vec::new(),
             });
             out.created.push(id);
         }
@@ -994,6 +1005,15 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     *offset_seconds = (*offset_seconds + shift).max(0.0);
                 }
             }
+            c.controllers = if d > 0.0 {
+                crate::controllers::slice_lanes(&c.controllers, d, end - start)
+            } else {
+                let mut lanes = std::mem::take(&mut c.controllers);
+                for p in lanes.iter_mut().flat_map(|l| l.points.iter_mut()) {
+                    p.beat -= d;
+                }
+                lanes
+            };
             c.start = start;
             c.length = end - start;
         }
@@ -1088,12 +1108,22 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 }
             }
             notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let lane_parts: Vec<_> = parts
+                .iter()
+                .map(|c| (c.start - start, c.length, &c.controllers[..]))
+                .collect();
+            let controllers = if parts.iter().all(|c| c.controllers.is_empty()) {
+                Vec::new()
+            } else {
+                crate::controllers::join_lanes(&lane_parts)
+            };
             let keep = parts[0].id;
             p.clips
                 .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
             let c = clip_mut(p, keep)?;
             c.length = end - start;
             c.content = ClipContent::Midi { notes };
+            c.controllers = controllers;
             // The joined clip is a new whole: the first part's takes no longer fit it.
             c.takes.clear();
             c.active_take = None;
@@ -1298,6 +1328,32 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 .collect();
             out.created.extend(new.iter().map(|n| n.id));
             *midi_notes(p, *clip)? = new;
+        }
+
+        SetControllerLane {
+            clip,
+            controller,
+            points,
+        } => {
+            let points = crate::controllers::validate_points(*controller, points)
+                .map_err(CommandError::Invalid)?;
+            midi_notes(p, *clip)?;
+            let lanes = &mut clip_mut(p, *clip)?.controllers;
+            let at = lanes.iter().position(|l| l.controller == *controller);
+            match (at, points.is_empty()) {
+                (Some(i), true) => {
+                    lanes.remove(i);
+                }
+                (Some(i), false) => lanes[i].points = points,
+                (None, true) => {}
+                (None, false) => {
+                    lanes.push(ControllerLane {
+                        controller: *controller,
+                        points,
+                    });
+                    lanes.sort_by_key(|l| l.controller);
+                }
+            }
         }
 
         TransformNotes {
@@ -1707,11 +1763,13 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
             },
         },
     };
+    let controllers = crate::controllers::slice_lanes(&c.controllers, cut, length);
     Clip {
         id,
         start: from,
         length,
         content,
+        controllers,
         // A cut commits the take that plays: the other takes are of the whole recording and
         // would not fit the part (and must not share ids between parts).
         takes: Vec::new(),

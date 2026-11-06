@@ -125,6 +125,23 @@ export interface Clip {
   /** Passes of a loop recording; `content` is the working copy of `active_take`. */
   takes?: Take[];
   active_take?: Id;
+  /** A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller. */
+  controllers?: ControllerLane[];
+}
+
+/** What a controller lane drives (studio_core::Controller). */
+export type Controller = { type: "pitch_bend" } | { type: "aftertouch" } | { type: "cc"; number: number };
+
+/** One breakpoint: beats from the clip's start; value -1..1 for pitch bend, else 0..1. */
+export interface ControlPoint {
+  beat: Beats;
+  value: number;
+}
+
+/** Straight lines between points, holding the first and last value outside them. */
+export interface ControllerLane {
+  controller: Controller;
+  points: ControlPoint[];
 }
 
 export interface Take {

@@ -1,5 +1,6 @@
 //! The project document: everything that is saved, edited by commands and rendered by the engine.
 
+pub use crate::controllers::{ControlPoint, Controller, ControllerLane};
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
@@ -303,6 +304,9 @@ pub struct Clip {
     pub takes: Vec<Take>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_take: Option<Id>,
+    /// A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<ControllerLane>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

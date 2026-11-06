@@ -296,6 +296,12 @@ export interface SamplePeaks {
   max: number[];
 }
 
+/** A stored sample as GET /api/samples lists it (studio-files `SampleEntry`). */
+export interface SampleEntry extends SampleInfo {
+  /** The name it was imported under. */
+  name: string;
+}
+
 /** POST /api/export/wav body (studio-files `BounceOptions` + path). */
 export interface BounceOptions {
   path?: string;

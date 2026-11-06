@@ -61,9 +61,11 @@ impl Studio {
         }
     }
 
-    /// Whether the project changed since it was last saved or loaded.
+    /// Whether the project changed since it was last saved or loaded. Undoing (or redoing) back
+    /// to the saved state is not a change.
     pub fn dirty(&self) -> bool {
         self.session.revision() != self.saved_revision
+            && !self.session.is_state_of(self.saved_revision)
     }
 
     /// Replaces the project (new, open) and logs `project_loaded` with the full project, so the

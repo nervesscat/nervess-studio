@@ -9,9 +9,16 @@ use studio_device::{
 };
 use studio_dsp::{Adsr, TAU};
 
-const SHAPES: [&str; 8] = [
-    "Saw", "Square", "Triangle", "Organ", "Bell", "Vocal", "Hollow", "Glass",
+const SHAPES: [&str; 9] = [
+    "Saw", "Square", "Triangle", "Organ", "Bell", "Vocal", "Hollow", "Glass", "Custom",
 ];
+
+/// The `Custom` shape's index; its levels come from the device data key [`PARTIALS_KEY`].
+const CUSTOM: usize = 8;
+
+/// Device data key holding the Custom shape's partial levels: up to 64 numbers 0..1, separated
+/// by commas or spaces, partial 1 first ("1, 0, 0.33, 0, 0.2" is a hollow square-ish tone).
+pub const PARTIALS_KEY: &str = "partials";
 
 macro_rules! group {
     ($id:literal, $name:literal) => {
@@ -27,7 +34,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
     description: "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a \
                   spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group \
                   levels and a formant hump with LFO; high partials can decay faster and an \
-                  attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.",
+                  attack spectrum morphs into the sustain one. The Custom shape plays partial \
+                  levels drawn per harmonic (device data \"partials\"). Bells, choirs, glass, \
+                  organs.",
     params: &[
         ParamInfo::choice("shape", "Shape", &SHAPES, 0).group("Spectrum"),
         ParamInfo::new("partials", "Partials", 4.0, 64.0, 48.0, Unit::Generic).group("Spectrum"),
@@ -85,6 +94,26 @@ fn group_of(k: usize) -> usize {
     }
 }
 
+/// Parses the Custom shape's levels; anything missing, unreadable or out of range is 0, and an
+/// empty or silent table falls back to a saw so the shape always sounds.
+pub fn parse_partials(text: &str) -> [f32; PARTIALS] {
+    let mut out = [0.0; PARTIALS];
+    let words = text.split(|c: char| c == ',' || c.is_whitespace());
+    for (l, w) in out.iter_mut().zip(words.filter(|w| !w.is_empty())) {
+        *l = w
+            .parse::<f32>()
+            .ok()
+            .filter(|x| x.is_finite())
+            .map_or(0.0, |x| x.clamp(0.0, 1.0));
+    }
+    if out.iter().all(|&l| l == 0.0) {
+        for (k, l) in out.iter_mut().enumerate() {
+            *l = 1.0 / (k + 1) as f32;
+        }
+    }
+    out
+}
+
 /// Partial `k`'s level in a shape, before normalisation.
 fn shape_level(shape: usize, k: usize) -> f32 {
     let kf = k as f32;
@@ -133,10 +162,15 @@ fn shape_ratio(shape: usize, k: usize) -> f32 {
 }
 
 /// A shape's 64 levels, scaled to unit energy so shapes (and the attack morph) match in level.
-fn spectrum(shape: usize) -> [f32; PARTIALS] {
+/// `custom` gives the Custom shape's levels.
+fn spectrum(shape: usize, custom: &[f32; PARTIALS]) -> [f32; PARTIALS] {
     let mut s = [0.0; PARTIALS];
     for (i, l) in s.iter_mut().enumerate() {
-        *l = shape_level(shape, i + 1);
+        *l = if shape == CUSTOM {
+            custom[i]
+        } else {
+            shape_level(shape, i + 1)
+        };
     }
     let energy = s.iter().map(|l| l * l).sum::<f32>().sqrt().max(1e-6);
     s.iter_mut().for_each(|l| *l /= energy);
@@ -172,6 +206,8 @@ pub struct Additive {
     clock: u64,
     countdown: usize,
     shape: usize,
+    atk_shape: usize,
+    custom: [f32; PARTIALS],
     base: [f32; PARTIALS],
     atk: [f32; PARTIALS],
     partials: usize,
@@ -222,8 +258,10 @@ impl Additive {
             clock: 0,
             countdown: 0,
             shape: 0,
-            base: spectrum(0),
-            atk: spectrum(0),
+            atk_shape: 0,
+            custom: parse_partials(""),
+            base: [0.0; PARTIALS],
+            atk: [0.0; PARTIALS],
             partials: 48,
             brightness: 0.0,
             odd_even: 0.0,
@@ -319,6 +357,14 @@ impl Instrument for Additive {
         PRESETS
     }
 
+    fn set_data(&mut self, key: &str, value: &str) {
+        if key == PARTIALS_KEY {
+            self.custom = parse_partials(value);
+            self.base = spectrum(self.shape, &self.custom);
+            self.atk = spectrum(self.atk_shape, &self.custom);
+        }
+    }
+
     fn set_param(&mut self, id: &str, value: f32) {
         if let Some(i) = GROUP_IDS.iter().position(|&g| g == id) {
             self.groups[i] = value.clamp(0.0, 1.0);
@@ -328,9 +374,12 @@ impl Instrument for Additive {
         match id {
             "shape" => {
                 self.shape = choice(value);
-                self.base = spectrum(self.shape);
+                self.base = spectrum(self.shape, &self.custom);
             }
-            "atk_shape" => self.atk = spectrum(choice(value)),
+            "atk_shape" => {
+                self.atk_shape = choice(value);
+                self.atk = spectrum(self.atk_shape, &self.custom);
+            }
             "partials" => self.partials = (value.round() as usize).clamp(1, PARTIALS),
             "brightness" => self.brightness = value,
             "odd_even" => self.odd_even = value.clamp(-1.0, 1.0),
@@ -567,5 +616,16 @@ mod tests {
         s.note_off(108);
         peak(&mut s, 9_600);
         assert!(peak(&mut s, 2_400) < 1e-3);
+        // Custom partials: junk reads as 0, an empty table still sounds, and drawn levels play.
+        let p = parse_partials("1, x, NaN, 2 0.5");
+        assert_eq!(&p[..5], &[1.0, 0.0, 0.0, 1.0, 0.5]);
+        assert!(parse_partials("").iter().all(|l| *l > 0.0));
+        let mut s = Additive::new(48_000.0);
+        s.set_param("shape", CUSTOM as f32);
+        s.set_data(PARTIALS_KEY, "0, 1");
+        assert_eq!(s.base[0], 0.0);
+        assert!((s.base[1] - 1.0).abs() < 1e-6, "one partial, unit energy");
+        s.note_on(60, 1.0);
+        assert!(peak(&mut s, 2_400) > 0.02);
     }
 }

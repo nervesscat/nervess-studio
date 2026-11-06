@@ -6,12 +6,15 @@
 //! The `nervess-studio` binary and the desktop shell both start it with [`start`]. Every route
 //! and message is listed in `PROTOCOL.md` next to this crate.
 
+pub mod io;
 pub mod plugins;
 pub mod routes;
 pub mod state;
 pub mod stdio;
 pub mod transport;
 
+#[cfg(test)]
+mod io_tests;
 #[cfg(test)]
 mod tests;
 
@@ -211,6 +214,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let background = vec![
         tokio::spawn(transport::run(state.clone())),
         tokio::spawn(routes::files::autosave_loop(state.clone())),
+        tokio::spawn(io::run(state.clone())),
     ];
     let app = routes::app(state.clone());
     let (stop, stopped) = oneshot::channel::<()>();

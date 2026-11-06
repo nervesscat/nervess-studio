@@ -11,6 +11,7 @@ pub mod basic;
 pub mod chip;
 pub(crate) mod chipseq;
 pub mod cs80;
+pub mod cz;
 pub mod drumkit;
 pub mod drums;
 pub mod drumsampler;
@@ -19,12 +20,15 @@ pub mod factory;
 pub mod fm4;
 pub mod gameboy;
 pub mod matrix;
+pub mod memorymoog;
 pub mod mono;
+pub mod monopoly;
 pub mod organ;
 pub mod poly;
 pub mod prophet;
 pub mod retro;
 pub mod sampler;
+pub mod sh101;
 pub mod sid;
 pub mod strings;
 pub mod vector;
@@ -34,10 +38,14 @@ pub mod wheels;
 /// Every built-in instrument: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&basic::INFO, |sr| Box::new(basic::Basic::new(sr))),
+    (&monopoly::INFO, |sr| Box::new(monopoly::MonoPoly::new(sr))),
     (&chip::INFO, |sr| Box::new(chip::Chip::new(sr))),
     (&mono::INFO, |sr| Box::new(mono::Mono::new(sr))),
     (&acid::INFO, |sr| Box::new(acid::Acid::new(sr))),
     (&organ::INFO, |sr| Box::new(organ::Organ::new(sr))),
+    (&memorymoog::INFO, |sr| {
+        Box::new(memorymoog::Memorymoog::new(sr))
+    }),
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&cs80::INFO, |sr| Box::new(cs80::Cs80::new(sr))),
@@ -47,6 +55,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&fm4::INFO, |sr| Box::new(fm4::Fm4::new(sr))),
     (&strings::INFO, |sr| Box::new(strings::Strings::new(sr))),
     (&sid::INFO, |sr| Box::new(sid::Sid::new(sr))),
+    (&sh101::INFO, |sr| Box::new(sh101::Sh101::new(sr))),
     (&wave::INFO, |sr| Box::new(wave::Wave::new(sr))),
     (&vector::INFO, |sr| Box::new(vector::Vector::new(sr))),
     (&gameboy::INFO, |sr| Box::new(gameboy::Gameboy::new(sr))),
@@ -57,6 +66,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
         Box::new(drumsampler::DrumSampler::new(sr))
     }),
     (&additive::INFO, |sr| Box::new(additive::Additive::new(sr))),
+    (&cz::INFO, |sr| Box::new(cz::Cz::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

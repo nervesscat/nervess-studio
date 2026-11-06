@@ -2337,6 +2337,7 @@ dependencies = [
  "studio-files",
  "studio-fx",
  "studio-host",
+ "studio-io",
  "studio-log",
  "studio-mcp",
  "studio-semantic",

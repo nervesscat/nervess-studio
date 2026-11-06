@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (125)
+## Tools (133)
 
 ### Project, commands, undo
 
@@ -138,7 +138,7 @@ Sent with `initialize`; what an agent reads first:
 | [`logging`](logging.md) | The human's privacy switch for the action log. |
 | [`forget_actions`](forget_actions.md) | Delete from the action log everything logged in a time range (Unix ms, inclusive), rotated files included, so the taste profile no longer learns from it. |
 | [`replay_log`](replay_log.md) | Rebuild a project from the action log as it was at some point: replays every logged command up to a seq or a time (default: the end). |
-| [`suggest_from_taste`](suggest_from_taste.md) | Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature and key for a new project. |
+| [`suggest_from_taste`](suggest_from_taste.md) | Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. |
 
 ### Other
 
@@ -196,12 +196,20 @@ Sent with `initialize`; what an agent reads first:
 | [`export_midi`](export_midi.md) | Write the project's MIDI clips as a standard MIDI file (format 1, 480 ticks per beat, tempo and time signature in a conductor track, one track per instrument track; notes past a clip's end are cut). |
 | [`bounce`](bounce.md) | Render the project offline to stereo WAV files: the mix, and with `stems: true` one file per track (that track alone through its effects and, unless `master_fx` is false, the master chain) in a "<name> stems" folder next to the mix. |
 | [`import_sample`](import_sample.md) | Import a WAV file into the studio's sample library (copied to <data>/samples, named by content so the same file is stored once). |
+| [`load_sample`](load_sample.md) | Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler), checked by decoding it first. |
+| [`list_factory_samples`](list_factory_samples.md) | The built-in factory samples (synthesised, no files needed): name, label and kind ("tonal" for the sampler, "drum" for pads). |
 | [`transport_status`](transport_status.md) | Whether the studio is playing and where the playhead is: `playing`, `position_beats` (from the song start) and `position` ("bar.beat", 1-based), plus the loop region if one is set. |
 | [`play`](play.md) | Start playback through the studio's audio output, so the human hears the project: from `from` if given, else from the playhead. |
 | [`stop`](stop.md) | Stop playback; the playhead stays where it stopped. |
 | [`seek`](seek.md) | Move the playhead to `to`, playing or not. |
 | [`get_meters`](get_meters.md) | The realtime engine's meters right now: peak and RMS in dBFS per track and for the master (null while silent), whether the transport plays, and whether the master clipped since the last get_meters. |
 | [`audition`](audition.md) | Play notes on a track's instrument now, through the studio's audio output, for the human to hear: a chord or a single note, released after `seconds`. |
+| [`get_live_setup`](get_live_setup.md) | Live input as saved in the project: the metronome, every controller mapping (CC, channel, what it drives, range), the armed tracks, and the clips that hold recorded takes (each take's id and name, which one plays). |
+| [`set_metronome`](set_metronome.md) | Change the metronome (only the fields given): enabled, volume_db (-60..6), accent (louder first beat of the bar), sound (click \| beep \| wood), count_in_bars (0..8, before a recording), only_while_recording, cue_output (first channel of a cue pair for headphones, or null for the master). |
+| [`map_controller`](map_controller.md) | Map a hardware controller's CC to a control, as MIDI learn would (a mapping for the same CC and channel is replaced). |
+| [`remove_mapping`](remove_mapping.md) | Remove a controller mapping by id (see get_live_setup). |
+| [`choose_take`](choose_take.md) | Make one of a clip's recorded takes the one that plays (`take` is its id, its name like "Take 2", or its 1-based number); `delete: true` removes that take instead. |
+| [`read_recordings`](read_recordings.md) | The human's recent live recordings from the action log, newest last: when, which tracks, notes played, loop passes, record mode, quantise, punch, tempo, audio file, and the clips they made. |
 | [`master_chain`](master_chain.md) | Put a complete mastering chain on the master bus in one undoable step: `style` streaming (default), transparent, loud, club, warm, acoustic or broadcast. |
 | [`render_track`](render_track.md) | Render one `track` (id or name) alone, whatever the mute/solo state, and measure it like render_and_analyze: peak_db, rms_db, loudness_lufs (BS.1770 gated, null for silence), clipped_samples, stereo_correlation, silent (peak below -100 dB) and dominant bands (within 6 dB of the loudest of sub/bass/low_mid/mid/high_mid/air). |
 | [`key_hint`](key_hint.md) | Estimate the key and feel from the notes (no rendering) of the whole project (default; drum tracks, synth.drums, are left out of the key), one `track`, or one `clip` (ids or names). |

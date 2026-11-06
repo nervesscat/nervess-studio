@@ -6,6 +6,7 @@ use studio_device::{DeviceInfo, Effect};
 pub mod amp;
 pub mod beat_repeat;
 pub mod bitcrush;
+pub mod ce1;
 pub mod channel_strip;
 pub mod chorus;
 pub mod clipper;
@@ -64,6 +65,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&beat_repeat::INFO, |sr| {
         Box::new(beat_repeat::BeatRepeat::new(sr))
     }),
+    (&ce1::INFO, |sr| Box::new(ce1::Ce1::new(sr))),
     (&chorus::INFO, |sr| Box::new(chorus::Chorus::new(sr))),
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),

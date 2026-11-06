@@ -4,13 +4,44 @@ A DAW built for humans and AI agents alike. Retro synths and effects, plugin hos
 professional interface, and an MCP server through which agents compose, edit and mix. Every
 action, human or agent, is logged, so agents can learn the human's taste.
 
-- Studio: `cargo run -p studio-server` → http://127.0.0.1:7340 (MCP at `/mcp`, or `--stdio`)
-- UI: `cd ui && pnpm install && pnpm dev`
-- Command line: `cargo install --path crates/studio-cli` gives `nervess`: render (WAV/FLAC,
-  stems, sections, loudness targets), run commands or MCP tools on project files, analyse,
-  convert, validate, diff, replay the action log ([all commands](crates/studio-cli/README.md))
-- One file: `(cd ui && pnpm build) && cargo build --release -p studio-server --features embed-ui`
-  gives `target/release/nervess-studio` with the UI inside, to copy anywhere and run.
+## Install
+
+Download from the [releases](../../releases) page:
+
+- **Linux**: `nervess-studio_<v>_amd64.AppImage` (`chmod +x` it and run; no install), or the
+  `.deb` (`sudo apt install ./nervess-studio_<v>_amd64.deb`, then "nervess studio" in your
+  launcher; it opens `.nervess` projects by double-click).
+- **Windows**: the `.msi`, or the `…_x64-setup.exe` installer (no admin rights needed).
+- **Headless / agents only**: `nervess-studio-server_<v>_<os>_x86_64`, the studio and its MCP
+  server in one binary; run it and open http://127.0.0.1:7340, or give an agent
+  `nervess-studio-server --stdio`.
+
+Check a download with `sha256sum -c SHA256SUMS --ignore-missing`.
+
+## Run from source
+
+Rust stable, Node 22+ and pnpm (`corepack enable`); on Linux also
+`sudo apt-get install -y libasound2-dev pkg-config`. Then:
+
+```sh
+make dev        # studio server on :7340 + UI with hot reload on http://localhost:5173
+make desktop    # the desktop app (needs WebKitGTK on Linux: see docs/BUILDING.md)
+make bundle     # AppImage + .deb, or .msi + setup .exe on Windows
+make help       # everything else
+```
+
+Without make: `cargo run -p studio-server` → http://127.0.0.1:7340 (MCP at `/mcp`, or
+`--stdio`), and `cd ui && pnpm install && pnpm dev`. `make single-binary` (or
+`(cd ui && pnpm build) && cargo build --release -p studio-server --features embed-ui`) gives
+`target/release/nervess-studio` with the UI inside, to copy anywhere and run.
+
+Command line: `cargo install --path crates/studio-cli` gives `nervess`: render (WAV/FLAC,
+stems, sections, loudness targets), run commands or MCP tools on project files, analyse,
+convert, validate, diff, replay the action log ([all commands](crates/studio-cli/README.md)).
+
+Toolchains,
+packaging and releases:
+[docs/BUILDING.md](docs/BUILDING.md).
 
 ## Features
 

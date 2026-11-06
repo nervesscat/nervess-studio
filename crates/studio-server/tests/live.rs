@@ -123,6 +123,10 @@ async fn playing_streams_the_playhead_and_real_meters() {
     let lvl = m["tracks"][&key][0].as_f64().unwrap();
     assert!(lvl > 0.01 && lvl <= 1.0, "track meter {lvl}: {m}");
     assert!(m["master"][0].as_f64().unwrap() > 0.01, "{m}");
+    assert!(m["master_rms"][0].as_f64().unwrap() > 0.0, "{m}");
+    let a = &m["master_analysis"];
+    assert!(a["correlation"].as_f64().unwrap() > 0.5, "{m}");
+    assert_eq!(a["bands"].as_array().unwrap().len(), 31, "{m}");
 
     let s = post(&c, &r, "/api/transport", json!({ "action": "stop" })).await;
     assert_eq!(s["playing"], false);

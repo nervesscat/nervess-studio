@@ -167,7 +167,13 @@ export function subscribe(handlers: StudioHandlers): () => void {
           handlers.transport?.({ playing: msg.playing, position_beats: msg.position_beats });
           break;
         case "meters": {
-          const frame: MeterFrame = { tracks: msg.tracks ?? {}, master: msg.master ?? [0, 0] };
+          const frame: MeterFrame = {
+            tracks: msg.tracks ?? {},
+            master: msg.master ?? [0, 0],
+            master_rms: msg.master_rms,
+            master_analysis: msg.master_analysis,
+            loudness: msg.loudness,
+          };
           meters.latest = frame;
           meters.at = performance.now();
           handlers.meters?.(frame);

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 85;
+const VARIANTS: usize = 86;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -112,6 +112,7 @@ fn variant_index(c: &Command) -> usize {
         SetTrackWidth { .. } => 82,
         SetPanLaw { .. } => 83,
         SetProjectInfo { .. } => 84,
+        SetChannelMono { .. } => 85,
     }
 }
 
@@ -1042,6 +1043,11 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             key: Some("F minor".into()),
             notes: Some(s.text.clone()),
             tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
+        },
+        // `track: None` is the master.
+        85 => SetChannelMono {
+            track: opt(s.some[0], track),
+            mono: s.flag,
         },
         _ => unreachable!(),
     }

@@ -22,3 +22,6 @@ pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};
 mod meter_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod channel_tests;

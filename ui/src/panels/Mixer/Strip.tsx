@@ -8,6 +8,7 @@ import { Clip } from "./Clip";
 import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
+import { Stereo } from "./Stereo";
 import { Words } from "./Words";
 
 export interface StripProps {
@@ -226,6 +227,8 @@ function StripView(p: StripProps) {
           </Learnable>
         )}
       </div>
+
+      <Stereo track={p.track} name={p.name} bus={p.bus} />
 
       {p.track !== null && p.returns && p.returns.length > 0 ? (
         <Sends track={p.track} trackName={p.name} sends={p.sends ?? []} returns={p.returns} />

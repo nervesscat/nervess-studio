@@ -1287,6 +1287,7 @@ impl Renderer {
                 let on = !track.mute && (!solo_return || track.solo);
                 if on || state.heard > 0.0 {
                     crate::strip::apply_width(track.bus.width, rl, rr);
+                    crate::channel::apply_mono(track.bus.mono, rl, rr);
                     let law = project.pan_law;
                     let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                     glide_gains(&mut state.gain, a, b, self.glide, rl, rr);
@@ -1391,6 +1392,7 @@ impl Renderer {
             let fading = state.heard > 0.0;
             if audible || sending || fading {
                 crate::strip::apply_width(track.bus.width, &mut tl[..frames], &mut tr[..frames]);
+                crate::channel::apply_mono(track.bus.mono, &mut tl[..frames], &mut tr[..frames]);
                 let law = project.pan_law;
                 let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                 glide_gains(
@@ -1443,6 +1445,7 @@ impl Renderer {
             ml,
             mr,
         );
+        crate::channel::apply_mono(project.master.mono, ml, mr);
         let master = |beat: Option<f64>| {
             let vol = beat.and_then(|b| self.automation.master_volume(b));
             db_to_gain(vol.unwrap_or(project.master.volume_db))

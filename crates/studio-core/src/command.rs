@@ -165,6 +165,12 @@ pub enum Command {
         track: Id,
         width: f32,
     },
+    /// Sums a channel to mono, after its width and before its pan (`track: None` is the
+    /// master: the whole mix in mono, a mono compatibility check).
+    SetChannelMono {
+        track: Option<Id>,
+        mono: bool,
+    },
     /// The mixer's pan law, for every pan knob.
     SetPanLaw {
         law: PanLaw,
@@ -1002,6 +1008,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_finite(*width)?;
             track_mut(p, *track)?.bus.width = width.clamp(0.0, 2.0)
         }
+        SetChannelMono { track, mono } => match track {
+            Some(t) => track_mut(p, *t)?.bus.mono = *mono,
+            None => p.master.mono = *mono,
+        },
         SetPanLaw { law } => p.pan_law = *law,
         SetSend {
             track,

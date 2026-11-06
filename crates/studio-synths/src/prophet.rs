@@ -792,6 +792,7 @@ static PRESETS: &[Preset] = &[
             ("amp_release", 0.15),
             ("vel_sens", 0.5),
             ("vel_filter", 0.6),
+            ("gain", 4.0),
         ],
     },
     Preset {
@@ -870,6 +871,7 @@ static PRESETS: &[Preset] = &[
             ("amp_decay", 1.0),
             ("amp_sustain", 0.0),
             ("amp_release", 0.8),
+            ("gain", 4.0),
         ],
     },
     Preset {
@@ -889,6 +891,7 @@ static PRESETS: &[Preset] = &[
             ("amp_sustain", 0.0),
             ("amp_release", 0.2),
             ("vel_filter", 0.4),
+            ("gain", 8.0),
         ],
     },
     Preset {

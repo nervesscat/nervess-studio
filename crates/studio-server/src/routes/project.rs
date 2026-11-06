@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use studio_core::{Actor, Command, Source};
+use studio_device::{DeviceRole, Preset};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -71,7 +72,41 @@ async fn post_redo(State(st): State<AppState>) -> Json<Value> {
 }
 
 async fn get_devices() -> Json<Value> {
-    Json(serde_json::to_value(studio_engine::device_infos()).unwrap_or(Value::Null))
+    Json(devices_json().clone())
+}
+
+/// Every device type with its presets (`presets: [{name, tags, params: {id: value}}]`, empty
+/// when it ships none). Built-in devices are instantiated once to read them; hosted plugins
+/// list none yet.
+fn devices_json() -> &'static Value {
+    static DEVICES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    DEVICES.get_or_init(|| {
+        let list = studio_engine::device_infos()
+            .into_iter()
+            .map(|info| {
+                let presets = match info.role {
+                    DeviceRole::Instrument => {
+                        studio_synths::create(info.kind, 48_000.0).map(|d| d.presets())
+                    }
+                    _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.presets()),
+                }
+                .unwrap_or(&[]);
+                let mut v = serde_json::to_value(info).unwrap_or(Value::Null);
+                v["presets"] = presets.iter().map(preset_json).collect();
+                v
+            })
+            .collect();
+        Value::Array(list)
+    })
+}
+
+fn preset_json(p: &Preset) -> Value {
+    let params: serde_json::Map<String, Value> = p
+        .params
+        .iter()
+        .map(|(id, v)| (id.to_string(), json!(v)))
+        .collect();
+    json!({ "name": p.name, "tags": p.tags, "params": params })
 }
 
 #[derive(Deserialize)]
@@ -127,4 +162,26 @@ async fn post_event(State(st): State<AppState>, Json(body): Json<EventBody>) -> 
         .session
         .note_event(&Actor::human(), Source::Ui, what, body.detail);
     Json(json!({ "ok": true })).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn devices_list_their_presets_as_param_maps() {
+        let list = devices_json().as_array().unwrap();
+        assert!(!list.is_empty());
+        assert!(list
+            .iter()
+            .all(|d| d["presets"].is_array() && d["kind"].is_string()));
+        let with = list
+            .iter()
+            .flat_map(|d| d["presets"].as_array().unwrap())
+            .next()
+            .expect("some built-in device ships presets");
+        assert!(with["name"].is_string());
+        assert!(with["tags"].is_array());
+        assert!(with["params"].is_object());
+    }
 }

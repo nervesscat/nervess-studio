@@ -63,6 +63,18 @@ struct TrackState {
     sounding: Vec<(u8, f64)>,
     /// Level of the last block, after fader and pan.
     level: Level,
+    /// This track's MIDI clips in the snapshot, by start. Built off the audio thread, so each
+    /// block finds the clips and notes it plays by binary search instead of scanning them all.
+    clips: Vec<ClipIndex>,
+    /// The longest of those clips, which bounds how far back a still-playing clip can start.
+    max_clip_len: f64,
+}
+
+/// One MIDI clip of a track: where it is in `Project::clips` and its notes ordered by start.
+struct ClipIndex {
+    clip: usize,
+    start: f64,
+    notes: Vec<u32>,
 }
 
 /// Level of one block of stereo audio, linear (1.0 = 0 dBFS).
@@ -95,7 +107,39 @@ impl TrackState {
             id,
             sounding: Vec::with_capacity(MAX_SOUNDING),
             level: Level::default(),
+            clips: Vec::new(),
+            max_clip_len: 0.0,
         }
+    }
+
+    /// One state per track of `project`, with its note index.
+    fn for_project(project: &Project) -> Vec<Self> {
+        let mut tracks: Vec<Self> = project.tracks.iter().map(|t| Self::new(t.id)).collect();
+        let slot: HashMap<Id, usize> = project
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.id, i))
+            .collect();
+        for (i, clip) in project.clips.iter().enumerate() {
+            let (Some(&t), ClipContent::Midi { notes }) = (slot.get(&clip.track), &clip.content)
+            else {
+                continue;
+            };
+            let mut order: Vec<u32> = (0..notes.len() as u32).collect();
+            order.sort_by(|&a, &b| notes[a as usize].start.total_cmp(&notes[b as usize].start));
+            let t = &mut tracks[t];
+            t.max_clip_len = t.max_clip_len.max(clip.length);
+            t.clips.push(ClipIndex {
+                clip: i,
+                start: clip.start,
+                notes: order,
+            });
+        }
+        for t in &mut tracks {
+            t.clips.sort_by(|a, b| a.start.total_cmp(&b.start));
+        }
+        tracks
     }
 }
 
@@ -173,11 +217,7 @@ impl Syncer {
             keep_effects: Vec::new(),
             params: Vec::new(),
             tempo: tempo_changed.then_some(bpm),
-            tracks: project
-                .tracks
-                .iter()
-                .map(|t| TrackState::new(t.id))
-                .collect(),
+            tracks: TrackState::for_project(project),
         };
         let sr = self.sample_rate;
 
@@ -473,15 +513,7 @@ impl Renderer {
                     let events = &mut self.events;
                     events.clear();
                     if let Some(start) = start {
-                        schedule_notes(
-                            &project,
-                            track.id,
-                            &mut state.sounding,
-                            events,
-                            start,
-                            frames,
-                            beats_per_frame,
-                        );
+                        schedule_notes(&project, state, events, start, frames, beats_per_frame);
                     }
                     // Rendered in sub-blocks between events, so timing is sample-exact.
                     let mut pos = 0;
@@ -540,12 +572,11 @@ impl Renderer {
     }
 }
 
-/// Collects the note-ons of `track`'s MIDI clips and the note-offs of its sounding notes that
+/// Collects the note-ons of the track's MIDI clips and the note-offs of its sounding notes that
 /// fall inside the block, sorted by frame (offs first, so retriggers work).
 fn schedule_notes(
     project: &Project,
-    track: Id,
-    sounding: &mut Vec<(u8, f64)>,
+    state: &mut TrackState,
     events: &mut Vec<Event>,
     start: f64,
     frames: usize,
@@ -558,16 +589,31 @@ fn schedule_notes(
     let half = 0.5 * beats_per_frame;
     let (start, end) = (start - half, start + frames as f64 * beats_per_frame - half);
     let frame_of = |beat: f64| (((beat - start) / beats_per_frame) as usize).min(frames - 1);
-    for clip in project.clips.iter().filter(|c| c.track == track) {
+    let sounding = &mut state.sounding;
+    // Clips are by start: skip the ones that ended for sure, stop at the first one after the block.
+    let max_len = state.max_clip_len;
+    let first = state.clips.partition_point(|c| c.start + max_len < start);
+    for index in &state.clips[first..] {
+        if index.start >= end {
+            break;
+        }
+        let clip = &project.clips[index.clip];
         let ClipContent::Midi { notes } = &clip.content else {
             continue;
         };
-        if clip.start >= end || clip.start + clip.length < start {
+        if clip.start + clip.length < start {
             continue;
         }
-        for n in notes {
+        let from = index
+            .notes
+            .partition_point(|&i| clip.start + notes[i as usize].start < start);
+        for &i in &index.notes[from..] {
+            let n = &notes[i as usize];
             let on = clip.start + n.start;
-            if n.start >= clip.length || on < start || on >= end {
+            if on >= end {
+                break;
+            }
+            if n.start >= clip.length {
                 continue;
             }
             if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
@@ -667,6 +713,97 @@ mod tests {
         let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
         r.render_block(beats, &mut l, &mut rr);
         l.iter().fold(0f32, |m, x| m.max(x.abs()))
+    }
+
+    /// The scan the note index replaced: every clip of the track, every note.
+    fn reference_events(
+        project: &Project,
+        track: Id,
+        sounding: &mut Vec<(u8, f64)>,
+        start: f64,
+        frames: usize,
+        bpf: f64,
+    ) -> Vec<(usize, bool, u8)> {
+        let half = 0.5 * bpf;
+        let (start, end) = (start - half, start + frames as f64 * bpf - half);
+        let mut out = Vec::new();
+        for clip in project.clips.iter().filter(|c| c.track == track) {
+            let ClipContent::Midi { notes } = &clip.content else {
+                continue;
+            };
+            if clip.start >= end || clip.start + clip.length < start {
+                continue;
+            }
+            for n in notes {
+                let on = clip.start + n.start;
+                if n.start >= clip.length || on < start || on >= end {
+                    continue;
+                }
+                let at = ((on - start) / bpf) as usize;
+                out.push((at.min(frames - 1), true, n.pitch));
+                sounding.push((n.pitch, clip.start + (n.start + n.length).min(clip.length)));
+            }
+        }
+        sounding.retain(|&(pitch, off)| {
+            if off < end {
+                let at = ((off - start).max(0.0) / bpf) as usize;
+                out.push((at.min(frames - 1), false, pitch));
+                false
+            } else {
+                true
+            }
+        });
+        out.sort_unstable_by_key(|e| (e.0, e.1, e.2));
+        out
+    }
+
+    #[test]
+    fn note_index_schedules_what_a_full_scan_would() {
+        let (mut s, t, _) = held_note();
+        // Overlapping clips of different lengths, notes out of order, one past its clip's end.
+        for (k, (start, length)) in [(0.0, 3.0), (1.5, 0.75), (2.0, 8.0), (9.0, 1.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let c = run(
+                &mut s,
+                Command::AddMidiClip {
+                    track: t,
+                    start,
+                    length,
+                    name: None,
+                },
+            )[0];
+            let notes = (0..23)
+                .rev()
+                .map(|i| NoteSpec {
+                    pitch: 40 + ((i * 7 + k) % 30) as u8,
+                    start: (i as f64 * 0.37) % (length + 0.5),
+                    length: 0.1 + (i % 4) as f64 * 0.3,
+                    velocity: 0.8,
+                })
+                .collect();
+            run(&mut s, Command::AddNotes { clip: c, notes });
+        }
+        let project = s.project().clone();
+        let mut states = TrackState::for_project(&project);
+        let state = &mut states[0];
+        let mut reference = Vec::new();
+        let mut events = Vec::with_capacity(MAX_EVENTS);
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        let mut total = 0;
+        for b in 0..1200 {
+            let frames = if b % 5 == 2 { 100 } else { BLOCK };
+            let start = b as f64 * BLOCK as f64 * bpf;
+            events.clear();
+            schedule_notes(&project, state, &mut events, start, frames, bpf);
+            let mut got: Vec<_> = events.iter().map(|e| (e.at, e.on, e.pitch)).collect();
+            got.sort_unstable();
+            let want = reference_events(&project, t, &mut reference, start, frames, bpf);
+            assert_eq!(got, want, "block {b}");
+            total += got.len();
+        }
+        assert!(total > 100, "{total} events");
     }
 
     #[test]

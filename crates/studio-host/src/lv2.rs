@@ -13,6 +13,7 @@ mod ffi;
 mod processor;
 pub mod ttl;
 mod urid;
+pub mod user_presets;
 mod worker;
 
 use crate::{Format, ParamDesc, PluginDesc, PresetDesc};

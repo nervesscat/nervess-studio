@@ -26,6 +26,7 @@ pub mod project;
 pub mod reference;
 pub mod render;
 pub mod resonance;
+pub mod samples;
 pub mod sections;
 pub mod semantic;
 pub mod sysex;
@@ -61,6 +62,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(mixer::tools());
     v.extend(render::tools());
     v.extend(files::tools());
+    v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(analysis::tools());

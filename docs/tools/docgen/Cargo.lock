@@ -225,6 +225,7 @@ dependencies = [
  "studio-host",
  "studio-log",
  "studio-music",
+ "studio-semantic",
  "studio-synths",
 ]
 
@@ -233,6 +234,15 @@ name = "studio-music"
 version = "0.1.0"
 dependencies = [
  "studio-core",
+]
+
+[[package]]
+name = "studio-semantic"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "studio-core",
+ "studio-device",
 ]
 
 [[package]]

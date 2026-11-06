@@ -113,6 +113,42 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | `fx.freqshift` | Modulation | 0.2 (`tone`) | -0.0 | -68.0 | 1.00 | 0.0 | — | 446466 | pass |
 | `fx.formant` | Filter | 1.7 (`drive`) | -7.5 | — | 1.00 | 0.0 | — | 547852 | pass (excused check) |
 
+## Against the hardware
+
+Traits of each emulation against the published figures of the circuit it models. Instrument slopes: a 55 Hz note, cutoff 300 Hz, resonance, envelopes and key tracking at zero, odd harmonics compensated for 1/n and fitted over 1.2-4.8 kHz. Chorus: the lag of an impulse every 10 ms through the wet path.
+
+| Device | Trait | Published | Measured | Window | Source |
+| --- | --- | ---: | ---: | ---: | --- |
+| `synth.mono` | low-pass slope | 24 dB/oct | 23.80 dB/oct  | 20.00..28.00 | Moog transistor ladder, 4 poles (Minimoog service manual) |
+| `synth.memorymoog` | low-pass slope | 24 dB/oct | 22.97 dB/oct  | 20.00..28.00 | Moog ladder, 4 poles (Memorymoog service manual) |
+| `synth.prophet` | low-pass slope | 24 dB/oct | 24.38 dB/oct  | 20.00..28.00 | CEM3320 in 4-pole low pass (Prophet-5 Rev 3 service manual) |
+| `synth.sh101` | low-pass slope | 24 dB/oct | 24.38 dB/oct  | 20.00..28.00 | Roland IR3109 OTA, 4 poles (SH-101 service notes) |
+| `synth.poly` | low-pass slope | 24 dB/oct | 24.67 dB/oct  | 20.00..28.00 | Roland IR3109 OTA, 4 poles (Juno-60 service notes) |
+| `synth.monopoly` | low-pass slope | 24 dB/oct | 24.20 dB/oct  | 20.00..28.00 | SSM2044, 4 poles (Mono/Poly service manual) |
+| `synth.matrix` | low-pass slope | 24 dB/oct | 23.80 dB/oct  | 20.00..28.00 | CEM3372 4-pole low pass (Matrix-6 service manual) |
+| `synth.acid` | low-pass slope | 20 dB/oct | 18.81 dB/oct  | 15.00..25.00 | TB-303 diode ladder: 4 unequal poles, 18-24 dB/oct (Stinchcombe, 'Analysis of the TB-303 filter') |
+| `fx.filter` | low-pass slope, 12 dB mode | 12 dB/oct | 12.27 dB/oct  | 10.00..14.00 | its own Slope switch (2- and 4-pole state-variable) |
+| `fx.filter` | low-pass slope, 24 dB mode | 24 dB/oct | 24.51 dB/oct  | 22.00..26.00 | its own Slope switch (2- and 4-pole state-variable) |
+| `fx.filter` | resonant peak at 250 Hz, 44.1 kHz | on the cutoff (±50 cents) | -13.29 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 1000 Hz, 44.1 kHz | on the cutoff (±50 cents) | -18.21 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 4000 Hz, 44.1 kHz | on the cutoff (±50 cents) | -19.44 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 12000 Hz, 44.1 kHz | on the cutoff (±50 cents) | -12.02 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 250 Hz, 48.0 kHz | on the cutoff (±50 cents) | -13.02 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 1000 Hz, 48.0 kHz | on the cutoff (±50 cents) | -17.93 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 4000 Hz, 48.0 kHz | on the cutoff (±50 cents) | -19.57 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 12000 Hz, 48.0 kHz | on the cutoff (±50 cents) | -13.21 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 250 Hz, 96.0 kHz | on the cutoff (±50 cents) | -13.03 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 1000 Hz, 96.0 kHz | on the cutoff (±50 cents) | -17.99 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 4000 Hz, 96.0 kHz | on the cutoff (±50 cents) | -20.30 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 12000 Hz, 96.0 kHz | on the cutoff (±50 cents) | -18.72 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.chorus` | mode I LFO rate | 0.513 Hz | 0.50 Hz  | 0.46..0.56 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode I shortest delay | 1.66 ms | 1.67 ms  | 1.26..2.06 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode I longest delay | 5.35 ms | 5.38 ms  | 4.95..5.75 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode II LFO rate | 0.863 Hz | 0.83 Hz  | 0.78..0.95 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode II shortest delay | 1.66 ms | 1.67 ms  | 1.26..2.06 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode II longest delay | 5.35 ms | 5.38 ms  | 4.95..5.75 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode I+II LFO rate | 9.75 Hz | 9.64 Hz  | 8.77..10.73 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+
 ## Excused by design
 
 - `synth.amiga` aliasing: by design: Paula plays 8-bit samples by sample-and-hold with no interpolation; its aliasing is the sound (the `filter` LED emulation softens it)

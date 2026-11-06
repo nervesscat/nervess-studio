@@ -228,10 +228,16 @@ fn ui_action(app: &AppHandle, label: &str) {
     ));
 }
 
+/// The page zoom in percent; the webview does not report its zoom, so the shell keeps it.
+static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
+/// The page zoom (View › Zoom In/Out): 1.0 at actual size.
+pub fn zoom_factor() -> f64 {
+    ZOOM.load(std::sync::atomic::Ordering::Relaxed) as f64 / 100.0
+}
+
 fn zoom(w: &tauri::WebviewWindow, id: &str) {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    // Percent; the webview does not report its zoom, so the shell keeps it.
-    static ZOOM: AtomicU32 = AtomicU32::new(100);
+    use std::sync::atomic::Ordering;
     let now = ZOOM.load(Ordering::Relaxed);
     let next = match id {
         "zoom-in" => (now + 10).min(200),

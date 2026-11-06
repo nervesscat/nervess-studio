@@ -132,7 +132,7 @@ fn is_reverb(d: &Device) -> bool {
     !d.bypass && studio_engine::device_info(&d.kind).is_some_and(|i| i.category == "Reverb")
 }
 
-fn param(d: &Device, id: &str) -> f32 {
+pub(crate) fn param(d: &Device, id: &str) -> f32 {
     d.params.get(id).copied().unwrap_or_else(|| {
         studio_engine::device_info(&d.kind)
             .and_then(|i| i.params.iter().find(|p| p.id == id))
@@ -686,7 +686,7 @@ fn own_device(plan: &mut Plan, track: Id, kind: &str, name: &str) -> Result<Id, 
     }
 }
 
-fn find_device(p: &Project, id: Id) -> Option<&Device> {
+pub(crate) fn find_device(p: &Project, id: Id) -> Option<&Device> {
     p.tracks
         .iter()
         .flat_map(|t| t.bus.effects.iter())

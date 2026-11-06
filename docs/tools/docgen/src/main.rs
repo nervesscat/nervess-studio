@@ -334,6 +334,7 @@ fn areas() -> Vec<(&'static str, &'static str, Vec<studio_mcp::Tool>)> {
         ("resonance", "Resonances", resonance::tools()),
         ("translation", "Translation", translation::tools()),
         ("mixfix", "Mix doctor", mixfix::tools()),
+        ("refmatch", "Matching a reference", refmatch::tools()),
         ("log", "Action log", log::tools()),
         ("taste", "Taste", taste::tools()),
     ]

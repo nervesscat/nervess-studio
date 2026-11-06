@@ -1,10 +1,12 @@
-//! Learning the human's taste from the action log: querying it, its sessions, and (later) the
-//! taste profile built from it.
+//! Learning the human's taste from the action log: querying it, its sessions, the taste
+//! profile built from it, and feedback in the human's own words.
 
 use crate::{Ctx, Tool};
 use serde_json::{json, Value};
-use studio_log::query::{self, Filter, DEFAULT_SESSION_GAP_MS};
-use studio_log::Entry;
+use studio_core::Source;
+use studio_log::query::{self, kind_matches, Filter, DEFAULT_SESSION_GAP_MS};
+use studio_log::taste::{agent_edit_fates, Fate, Feedback, TasteProfile};
+use studio_log::{taste_md, Entry};
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -45,6 +47,65 @@ pub fn tools() -> Vec<Tool> {
             },
             call: list_sessions,
         },
+        Tool {
+            name: "taste_profile",
+            description: "What the human likes, learnt from everything they did: the devices they keep and remove and where their parameters settle, presets kept, tempos, keys and note ranges, mix habits (levels, pan, effect chains), how they received each agent's edits (kept, adjusted, reverted, undone) and what they said. Read it before making music for them. Markdown by default; format json for the full figures; save writes taste.md next to the log.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "format": { "type": "string", "enum": ["markdown", "json"], "description": "Default markdown" },
+                        "save": { "type": "boolean", "description": "Also write the markdown to taste.md in the data folder" }
+                    }
+                })
+            },
+            call: taste_profile,
+        },
+        Tool {
+            name: "taste_for_device",
+            description: "The human's history with one device kind (e.g. synth.basic) or a namespace (synth, fx): how often it was added and kept, where each parameter settled on kept devices, which parameters they turn most, presets kept and dropped. Use it before choosing or setting up a device.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "kind": { "type": "string", "description": "A device kind (fx.delay) or namespace (fx)" }
+                    },
+                    "required": ["kind"]
+                })
+            },
+            call: taste_for_device,
+        },
+        Tool {
+            name: "recent_feedback",
+            description: "Recent feedback, newest first: what the human said (logged with log_feedback) and how they treated agent edits that did not stay as made (undone, reverted, adjusted). Check it at the start of a session and after a round of edits.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "limit": { "type": "integer", "description": "Default 20" },
+                        "agent": { "type": "string", "description": "Only this agent's edits (default: all agents)" },
+                        "include_kept": { "type": "boolean", "description": "Also list agent edits that were kept" }
+                    }
+                })
+            },
+            call: recent_feedback,
+        },
+        Tool {
+            name: "log_feedback",
+            description: "Record something the human told you about their taste, in their words (\"less reverb on pads\", \"I like the darker bass\"), so later sessions and other agents know it. Not for your own opinions.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "text": { "type": "string", "description": "What the human said, close to their words" },
+                        "about": { "type": "string", "description": "What it is about: a device kind, a track, a section, mix, tempo..." },
+                        "sentiment": { "type": "string", "enum": ["like", "dislike", "neutral"] }
+                    },
+                    "required": ["text"]
+                })
+            },
+            call: log_feedback,
+        },
     ]
 }
 
@@ -73,6 +134,126 @@ fn list_sessions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let start = sessions.len().saturating_sub(limit);
     sessions.drain(..start);
     serde_json::to_value(sessions).map_err(|e| e.to_string())
+}
+
+fn taste_profile(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let profile = TasteProfile::build(&log_entries(ctx));
+    let md = taste_md::to_markdown(&profile);
+    let mut saved = None;
+    if args.get("save").and_then(Value::as_bool).unwrap_or(false) {
+        let path = ctx.data_dir.join("taste.md");
+        std::fs::create_dir_all(&ctx.data_dir).map_err(|e| e.to_string())?;
+        std::fs::write(&path, &md).map_err(|e| e.to_string())?;
+        saved = Some(path);
+    }
+    match args
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or("markdown")
+    {
+        "json" => {
+            let mut v = serde_json::to_value(&profile).map_err(|e| e.to_string())?;
+            if let Some(p) = saved {
+                v["saved"] = json!(p);
+            }
+            Ok(v)
+        }
+        "markdown" => Ok(match saved {
+            Some(p) => json!(format!("{md}\n(saved to {})", p.display())),
+            None => json!(md),
+        }),
+        other => Err(format!("format: markdown or json, not {other}")),
+    }
+}
+
+fn taste_for_device(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let kind = args
+        .get("kind")
+        .and_then(Value::as_str)
+        .filter(|k| !k.is_empty())
+        .ok_or("kind: a device kind such as synth.basic, or a namespace such as fx")?;
+    let profile = TasteProfile::build(&log_entries(ctx));
+    let found: Vec<_> = profile
+        .devices
+        .iter()
+        .filter(|d| kind_matches(&d.kind, kind))
+        .collect();
+    if found.is_empty() {
+        return Ok(json!({
+            "kind": kind,
+            "devices": [],
+            "summary": format!("No history with {kind} yet."),
+        }));
+    }
+    let summary: Vec<String> = found.iter().map(|d| taste_md::device_markdown(d)).collect();
+    Ok(json!({
+        "kind": kind,
+        "devices": found,
+        "summary": summary.join("\n"),
+    }))
+}
+
+fn recent_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize;
+    let agent = args.get("agent").and_then(Value::as_str);
+    let include_kept = args
+        .get("include_kept")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let entries = log_entries(ctx);
+    let mut items: Vec<(u64, Value)> = entries
+        .iter()
+        .filter_map(Feedback::from_entry)
+        .map(|f| {
+            (
+                f.seq,
+                json!({ "type": "said", "seq": f.seq, "at_ms": f.at_ms, "by": f.by,
+                        "text": f.text, "about": f.about, "sentiment": f.sentiment }),
+            )
+        })
+        .collect();
+    for f in agent_edit_fates(&entries) {
+        if agent.is_some_and(|a| a != f.agent)
+            || f.fate == Fate::Withdrawn
+            || (f.fate == Fate::Kept && !include_kept)
+        {
+            continue;
+        }
+        let when = f.decided_by.unwrap_or(f.seq);
+        items.push((
+            when,
+            json!({ "type": "edit", "fate": f.fate, "seq": f.seq, "at_ms": f.at_ms,
+            "agent": f.agent, "command_type": f.command_type, "commands": f.commands,
+            "about": f.about, "decided_by": f.decided_by }),
+        ));
+    }
+    items.sort_by_key(|(when, _)| std::cmp::Reverse(*when));
+    items.truncate(limit);
+    Ok(json!(items.into_iter().map(|(_, v)| v).collect::<Vec<_>>()))
+}
+
+fn log_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let text = args
+        .get("text")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .ok_or("text: what the human said")?;
+    let sentiment = args.get("sentiment").and_then(Value::as_str);
+    if let Some(s) = sentiment.filter(|s| !["like", "dislike", "neutral"].contains(s)) {
+        return Err(format!("sentiment: like, dislike or neutral, not {s}"));
+    }
+    let mut detail = json!({ "text": text });
+    if let Some(a) = args.get("about").and_then(Value::as_str) {
+        detail["about"] = json!(a);
+    }
+    if let Some(s) = sentiment {
+        detail["sentiment"] = json!(s);
+    }
+    let actor = ctx.actor.clone();
+    ctx.session
+        .note_event(&actor, Source::Mcp, "feedback", detail.clone());
+    Ok(json!({ "logged": detail }))
 }
 
 #[cfg(test)]
@@ -110,6 +291,74 @@ mod tests {
         let sessions = list_sessions(&mut ctx, &json!({})).unwrap();
         assert_eq!(sessions.as_array().unwrap().len(), 1);
         assert_eq!(sessions[0]["entries"], 3);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn profile_device_taste_and_feedback_tools() {
+        let dir = std::env::temp_dir().join(format!("studio-mcp-taste2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = studio_log::ActionLog::open(dir.join("actions.jsonl")).unwrap();
+        let mut session = Session::new(Project::default()).with_sink(Box::new(log));
+        let h = Actor::human();
+        let t = session
+            .execute(
+                &h,
+                Source::Ui,
+                Command::AddTrack {
+                    name: "pad".into(),
+                    kind: studio_core::TrackKind::Instrument,
+                    color: None,
+                    index: None,
+                },
+            )
+            .unwrap()
+            .created[0];
+        let fx = session
+            .execute(
+                &Actor::agent("claude"),
+                Source::Mcp,
+                Command::AddEffect {
+                    track: Some(t),
+                    kind: "fx.reverb".into(),
+                    name: None,
+                    index: None,
+                },
+            )
+            .unwrap()
+            .created[0];
+        session
+            .execute(&h, Source::Ui, Command::RemoveDevice { device: fx })
+            .unwrap();
+        let mut ctx = Ctx {
+            session: &mut session,
+            actor: Actor::agent("claude"),
+            data_dir: dir.clone(),
+        };
+        let said = json!({ "text": "too washy", "about": "fx.reverb", "sentiment": "dislike" });
+        log_feedback(&mut ctx, &said).unwrap();
+        assert!(log_feedback(&mut ctx, &json!({ "text": " " })).is_err());
+        assert!(log_feedback(&mut ctx, &json!({ "text": "x", "sentiment": "meh" })).is_err());
+
+        let recent = recent_feedback(&mut ctx, &json!({})).unwrap();
+        assert_eq!(recent[0]["type"], "said");
+        assert_eq!(recent[0]["text"], "too washy");
+        assert_eq!(recent[1]["fate"], "reverted");
+        assert_eq!(recent[1]["about"], "fx.reverb");
+
+        let fx_taste = taste_for_device(&mut ctx, &json!({ "kind": "fx" })).unwrap();
+        assert_eq!(fx_taste["devices"][0]["removed"], 1);
+        assert!(fx_taste["summary"].as_str().unwrap().contains("fx.reverb"));
+        let none = taste_for_device(&mut ctx, &json!({ "kind": "synth.fm4" })).unwrap();
+        assert!(none["summary"].as_str().unwrap().starts_with("No history"));
+
+        let md = taste_profile(&mut ctx, &json!({ "save": true })).unwrap();
+        let md = md.as_str().unwrap();
+        assert!(md.starts_with("# Taste profile"));
+        assert!(md.contains("too washy"));
+        assert!(dir.join("taste.md").exists());
+        let full = taste_profile(&mut ctx, &json!({ "format": "json" })).unwrap();
+        assert_eq!(full["agents"][0]["reverted"], 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

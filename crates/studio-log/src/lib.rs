@@ -4,6 +4,7 @@
 pub mod query;
 pub mod replay;
 pub mod taste;
+pub mod taste_md;
 
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};

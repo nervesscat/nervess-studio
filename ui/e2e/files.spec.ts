@@ -28,19 +28,19 @@ test("saves a project, starts a new one and opens it again", async ({ studio: pa
   // An edit, then File → Save writes it to the same file.
   await page.getByRole("button", { name: "+ Track" }).click();
   await expectProject(request, (p) => p.tracks.length === 2 && p.file?.dirty === true);
-  await page.getByRole("button", { name: "File", exact: true }).click();
-  await page.locator(".fm-item", { hasText: "Save" }).first().click();
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+  await page.locator(".cm-label", { hasText: /^Save project/ }).click();
   await expectProject(request, (p) => p.file?.dirty === false && p.file.path === path, "saved again");
 
   // File → New project: empty, no file.
-  await page.getByRole("button", { name: "File", exact: true }).click();
-  await page.locator(".fm-item", { hasText: "New project" }).click();
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+  await page.locator(".cm-label", { hasText: /^New project$/ }).click();
   p = await expectProject(request, (p) => p.tracks.length === 0 && p.file?.path === null, "new project");
   await expect(page.locator('[data-testid="track-header"]')).toHaveCount(0);
 
   // File → Open…: the recent list has it.
-  await page.getByRole("button", { name: "File", exact: true }).click();
-  await page.locator(".fm-item", { hasText: "Open…" }).click();
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+  await page.locator(".cm-label", { hasText: /^Open project…$/ }).click();
   await expect(dialog).toContainText("Open project");
   await dialog.locator(".fd-item", { hasText: name }).first().click();
   await expect(dialog.getByRole("textbox")).toHaveValue(path);

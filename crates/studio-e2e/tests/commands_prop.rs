@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 72;
+const VARIANTS: usize = 85;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -99,6 +99,19 @@ fn variant_index(c: &Command) -> usize {
         AddAutomationPoint { .. } => 69,
         RemoveAutomationPoints { .. } => 70,
         SetAutomationEnabled { .. } => 71,
+        LinkClips { .. } => 72,
+        MakeClipUnique { .. } => 73,
+        SetAudioClipProps { .. } => 74,
+        SetClipGainEnvelope { .. } => 75,
+        CompTakes { .. } => 76,
+        AddMeterChange { .. } => 77,
+        RemoveMeterChange { .. } => 78,
+        SetControllerLane { .. } => 79,
+        SetTrackTrim { .. } => 80,
+        SetTrackPhase { .. } => 81,
+        SetTrackWidth { .. } => 82,
+        SetPanLaw { .. } => 83,
+        SetProjectInfo { .. } => 84,
     }
 }
 
@@ -145,6 +158,8 @@ struct Seed {
 enum Op {
     One(Seed),
     Batch(Vec<Seed>),
+    /// A fader drag: volume moves on the first track as one gesture, one undo step.
+    Gesture(Vec<f32>),
     Undo,
     Redo,
 }
@@ -296,6 +311,7 @@ fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         12 => seed().prop_map(Op::One),
         3 => prop::collection::vec(seed(), 0..5).prop_map(Op::Batch),
+        1 => prop::collection::vec(level(), 1..5).prop_map(Op::Gesture),
         2 => Just(Op::Undo),
         1 => Just(Op::Redo),
     ]
@@ -739,7 +755,15 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             },
         },
         56 => RecordAudio {
-            track,
+            // An audio track most of the time (on another kind it only ever fails).
+            track: resolve(
+                &s.picks[0],
+                &p.tracks
+                    .iter()
+                    .filter(|t| t.kind == TrackKind::Audio)
+                    .map(|t| t.id)
+                    .collect::<Vec<_>>(),
+            ),
             start: b0,
             length: b1,
             source: s.text.clone(),
@@ -822,6 +846,28 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 _ => NoteTransform::Stretch { factor: b0 / 8.0 },
             },
         },
+        79 => SetControllerLane {
+            clip,
+            controller: match s.kind % 3 {
+                0 => Controller::PitchBend,
+                1 => Controller::Aftertouch,
+                _ => Controller::Cc { number: s.u8s[0] },
+            },
+            points: if s.flag {
+                Vec::new()
+            } else {
+                vec![
+                    ControlPoint {
+                        beat: b0,
+                        value: s.level - 1.0,
+                    },
+                    ControlPoint {
+                        beat: b1,
+                        value: s.level / 2.0,
+                    },
+                ]
+            },
+        },
         64 => MoveTime {
             start: b0,
             end: b1,
@@ -869,6 +915,134 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             lane,
             enabled: s.flag,
         },
+        72 => LinkClips {
+            // Mostly two clips that exist (of either kind, so some must fail).
+            clips: if s.flag {
+                vec![clip]
+            } else {
+                // Another clip of the same kind most of the time, so linking can succeed
+                // whatever the seed; a bogus pick still fails.
+                let midi = |id: &Id| {
+                    p.clip(*id)
+                        .is_some_and(|c| matches!(c.content, ClipContent::Midi { .. }))
+                };
+                let others: Vec<Id> = ids
+                    .clips
+                    .iter()
+                    .copied()
+                    .filter(|c| *c != clip && midi(c) == midi(&clip))
+                    .collect();
+                let other = match &s.picks[1] {
+                    Pick::Existing(n) if !others.is_empty() => others[n % others.len()],
+                    pick => resolve(pick, &ids.clips),
+                };
+                vec![clip, other]
+            },
+        },
+        73 => MakeClipUnique { clip },
+        74 | 75 => {
+            // An audio clip most of the time; on a MIDI clip it only ever fails.
+            let audio: Vec<_> = p
+                .clips
+                .iter()
+                .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+                .map(|c| c.id)
+                .collect();
+            let clip = resolve(&s.picks[0], &audio);
+            if s.variant == 74 {
+                let curves = studio_core::FadeCurve::ALL;
+                SetAudioClipProps {
+                    clip,
+                    change: studio_core::AudioClipPropsChange {
+                        fade_in_curve: s.some[0].then(|| curves[s.index % curves.len()]),
+                        fade_out_curve: s.some[1].then(|| curves[s.kind % curves.len()]),
+                        reversed: s.some[2].then_some(s.flag),
+                        reverse_anchor: None,
+                        normalize: s.some[3].then_some(!s.flag),
+                        normalize_peak_db: s.some[0].then_some(s.level),
+                        remove_dc: s.some[1].then_some(s.flag),
+                    },
+                }
+            } else {
+                SetClipGainEnvelope {
+                    clip,
+                    points: if s.flag {
+                        vec![
+                            studio_core::GainPoint {
+                                seconds: b0,
+                                db: s.level,
+                            },
+                            studio_core::GainPoint {
+                                seconds: b1,
+                                db: -6.0,
+                            },
+                        ]
+                    } else {
+                        Vec::new()
+                    },
+                }
+            }
+        }
+        76 => {
+            let (clip, take) = match (&s.picks[1], ids.takes.is_empty()) {
+                (Pick::Existing(n), false) => ids.takes[n % ids.takes.len()],
+                (pick, _) => (clip, resolve(pick, &[])),
+            };
+            // One part from the clip's start most of the time; sometimes hostile spans.
+            let end = if s.flag { b0.abs() % 8.0 + 0.25 } else { b1 };
+            CompTakes {
+                clip,
+                segments: vec![CompSegment {
+                    take,
+                    start: if s.some[0] { 0.0 } else { b0 },
+                    end,
+                }],
+            }
+        }
+        77 => AddMeterChange {
+            beat: b0,
+            numerator: s.u8s[0] % 17,
+            denominator: if s.flag {
+                [1, 2, 4, 8, 16, 32][s.u8s[1] as usize % 6]
+            } else {
+                s.u8s[1] % 33
+            },
+        },
+        78 => RemoveMeterChange {
+            beat: match p.meter_changes.len() {
+                0 => b0,
+                n if s.flag => p.meter_changes[s.index % n].beat,
+                _ => b0,
+            },
+        },
+        80 => SetTrackTrim {
+            track,
+            trim_db: s.level,
+        },
+        81 => SetTrackPhase {
+            track,
+            invert: s.flag,
+        },
+        82 => SetTrackWidth {
+            track,
+            width: s.level,
+        },
+        83 => SetPanLaw {
+            law: match s.kind % 5 {
+                0 => PanLaw::Compensated,
+                1 => PanLaw::Minus3,
+                2 => PanLaw::Minus4_5,
+                3 => PanLaw::Minus6,
+                _ => PanLaw::Balance,
+            },
+        },
+        84 => SetProjectInfo {
+            artist: s.flag.then(|| s.text.clone()),
+            genre: None,
+            key: Some("F minor".into()),
+            notes: Some(s.text.clone()),
+            tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
+        },
         _ => unreachable!(),
     }
 }
@@ -901,6 +1075,8 @@ fn check_project(p: &Project) -> Result<(), String> {
             && (-144.0..=24.0).contains(&b.volume_db)
             && finite_f32(b.pan)
             && (-1.0..=1.0).contains(&b.pan)
+            && (-24.0..=24.0).contains(&b.trim_db)
+            && (0.0..=2.0).contains(&b.width)
     };
     if !bus_ok(&p.master) {
         bad(format!(
@@ -1024,6 +1200,23 @@ fn check_project(p: &Project) -> Result<(), String> {
         }
     }
 
+    // Linked clips hold one content (their notes' ids aside), and a link is never of one clip.
+    let bare = |c: &Clip| match &c.content {
+        ClipContent::Midi { notes } => ClipContent::Midi {
+            notes: notes.iter().map(|n| Note { id: 0, ..n.clone() }).collect(),
+        },
+        audio => audio.clone(),
+    };
+    for c in p.clips.iter().filter(|c| c.link.is_some()) {
+        let group: Vec<&Clip> = p.clips.iter().filter(|x| x.link == c.link).collect();
+        if group.len() < 2 {
+            bad(format!("clip {} is linked alone", c.id));
+        }
+        if group.iter().any(|x| bare(x) != bare(c)) {
+            bad(format!("linked clip {} differs from its group", c.id));
+        }
+    }
+
     match serde_json::to_string(p) {
         Err(e) => bad(format!("does not serialise: {e}")),
         Ok(json) => match serde_json::from_str::<Project>(&json) {
@@ -1043,19 +1236,39 @@ fn check_project(p: &Project) -> Result<(), String> {
 // ---------------------------------------------------------------------------------------------
 // The state machine.
 
-/// Counts what the session logs, to check every action reaches the sink once.
+/// Counts what the session logs, to check every action reaches the sink once, keeps the log to
+/// replay it, and writes it to a real action log file (JSON lines) too.
 #[derive(Clone, Default)]
-struct Counts(Arc<Mutex<(usize, usize, usize)>>);
+struct Counts(
+    Arc<Mutex<(usize, usize, usize)>>,
+    Arc<Mutex<Vec<Action>>>,
+    Arc<Mutex<Option<studio_log::ActionLog>>>,
+);
 
 impl ActionSink for Counts {
-    fn record(&mut self, _: &Actor, _: Source, action: &Action, _: &Project) {
+    fn record(&mut self, actor: &Actor, source: Source, action: &Action, project: &Project) {
         let mut c = self.0.lock().unwrap();
         match action {
             Action::Command { .. } => c.0 += 1,
             Action::Rejected { .. } => c.1 += 1,
             Action::Undo | Action::Redo | Action::Event { .. } => c.2 += 1,
         }
+        self.1.lock().unwrap().push(action.clone());
+        if let Some(log) = self.2.lock().unwrap().as_mut() {
+            log.record(actor, source, action, project);
+        }
     }
+}
+
+/// A fresh action log file for one sequence.
+fn log_file() -> std::path::PathBuf {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("nervess-prop-log-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{n}.jsonl"));
+    let _ = std::fs::remove_file(&path);
+    path
 }
 
 /// A project with something of every sort in it, so sequences start with ids to aim at.
@@ -1069,6 +1282,14 @@ fn furnished() -> Project {
         AddTempoChange {
             beat: 16.0,
             bpm: 96.0,
+        },
+    );
+    run(
+        &mut s,
+        AddMeterChange {
+            beat: 24.0,
+            numerator: 7,
+            denominator: 8,
         },
     );
     let lead = run(
@@ -1256,7 +1477,9 @@ fn run_sequence(
 ) -> Result<(), TestCaseError> {
     let me = Actor::agent("prop");
     let counts = Counts::default();
-    let mut s = Session::new(start).with_sink(Box::new(counts.clone()));
+    let log_path = log_file();
+    *counts.2.lock().unwrap() = Some(studio_log::ActionLog::open(&log_path).unwrap());
+    let mut s = Session::new(start.clone()).with_sink(Box::new(counts.clone()));
     // What undo and redo must give back, newest last.
     let mut undo: Vec<Project> = Vec::new();
     let mut redo: Vec<Project> = Vec::new();
@@ -1319,6 +1542,28 @@ fn run_sequence(
                     }
                 }
             }
+            Op::Gesture(levels) => {
+                let Some(track) = before.tracks.first().map(|t| t.id) else {
+                    continue;
+                };
+                let mut ok = 0;
+                for &volume_db in levels {
+                    let cmd = Command::SetTrackVolume { track, volume_db };
+                    match s.execute_gesture(&me, Source::Ui, cmd, "fader") {
+                        Ok(_) => ok += 1,
+                        Err(_) => logged.1 += 1,
+                    }
+                }
+                logged.0 += ok;
+                if ok > 0 {
+                    let rev = s.revision() - 1;
+                    check_step(&mut s, &me, &before, rev)
+                        .map_err(|e| TestCaseError::fail(ctx(&format!("gesture: {e}"))))?;
+                    undo.push(before);
+                    redo.clear();
+                    logged.2 += 2;
+                }
+            }
             Op::Batch(seeds) => {
                 // Each command is built against the project as the batch has left it so far,
                 // so batches can refer to what earlier commands in them created.
@@ -1335,6 +1580,11 @@ fn run_sequence(
                 }
                 let ctx = |what: &str| format!("{}\ncommands: {cmds:#?}", ctx(what));
                 match s.execute_batch(&me, Source::Mcp, cmds.clone()) {
+                    Ok(outs) if cmds.is_empty() => {
+                        prop_assert!(outs.is_empty());
+                        prop_assert!(s.project() == &before, "{}", ctx("empty batch changed it"));
+                        prop_assert_eq!(s.revision(), rev, "{}", ctx("empty batch is a step"));
+                    }
                     Ok(outs) => {
                         prop_assert!(!fails, "{}", ctx("batch passed though a command fails"));
                         prop_assert_eq!(outs.len(), cmds.len());
@@ -1387,6 +1637,63 @@ fn run_sequence(
             step
         );
     }
+
+    // The log replays: what it recorded, done again from the start, ends where the session is.
+    // Both as recorded and as read back from the log file, whose JSON must carry everything.
+    *counts.2.lock().unwrap() = None; // flushes and closes the file
+    let from_file = studio_log::read_all(&log_path).unwrap();
+    let recorded = counts.1.lock().unwrap().clone();
+    // JSON has no NaN or infinity: a rejected command holding one is written with `null` there,
+    // which reads back as `None` in an optional field and not at all elsewhere (readers skip the
+    // line). Nothing else may be lost or changed. (A command that applies never holds one:
+    // `check_project` would have failed.)
+    let readable: Vec<Action> = recorded
+        .iter()
+        .filter_map(|a| {
+            let back = serde_json::from_str::<Action>(&serde_json::to_string(a).unwrap());
+            if back.is_err() {
+                assert!(matches!(a, Action::Rejected { .. }), "unreadable: {a:?}");
+            }
+            back.ok()
+        })
+        .collect();
+    if from_file.len() != readable.len() {
+        let text = std::fs::read_to_string(&log_path).unwrap_or_default();
+        return Err(TestCaseError::fail(format!(
+            "{} entries in the log file, {} readable recorded\nfile:\n{text}\nrecorded: {recorded:?}",
+            from_file.len(),
+            readable.len()
+        )));
+    }
+    for (e, a) in from_file.iter().zip(&readable) {
+        prop_assert!(
+            serde_json::to_value(&e.action).unwrap() == serde_json::to_value(a).unwrap(),
+            "the file reads back another action: {:?}",
+            e.action
+        );
+    }
+    let _ = std::fs::remove_file(&log_path);
+    let mut again = Session::new(start.clone());
+    for (i, action) in recorded.iter().enumerate() {
+        again
+            .replay(&me, Source::Ui, action)
+            .map_err(|e| TestCaseError::fail(format!("log entry {i} ({action:?}) fails: {e}")))?;
+    }
+    let mut from_disk = Session::new(start);
+    for e in &from_file {
+        from_disk
+            .replay(&e.actor, e.source, &e.action)
+            .map_err(|err| TestCaseError::fail(format!("log file entry {} fails: {err}", e.seq)))?;
+    }
+    prop_assert!(
+        from_disk.project() == s.project(),
+        "the log file replays to another project"
+    );
+    prop_assert!(
+        again.project() == s.project(),
+        "the log replays to another project"
+    );
+    prop_assert_eq!(again.can_undo(), s.can_undo(), "replayed undo history");
 
     // And all the way back: every step undoes to exactly what it was.
     while let Some(expected) = undo.pop() {
@@ -1506,7 +1813,7 @@ fn random_command_sequences_keep_every_property() {
 fn single_commands_on_a_furnished_project() {
     // One command at a time from the same start, so every variant meets real ids often (about
     // twenty tries each).
-    let mut r = runner(1024);
+    let mut r = runner(1536);
     run(
         &mut r,
         (

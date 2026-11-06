@@ -128,6 +128,10 @@ fn drum_for(note: u8) -> Option<(usize, f32)> {
     })
 }
 
+/// How many sounds the kit has (see [`Drums::play`]): kick, snare, clap, rim, closed hat, open
+/// hat, low, mid and high tom, cowbell, crash.
+pub(crate) const VOICES: usize = DRUMS.len();
+
 /// Per-sample multiplier that falls 60 dB in `seconds`.
 fn decay_coef(seconds: f32, sr: f32) -> f32 {
     (-6.9 / (seconds.max(0.001) * sr)).exp()
@@ -319,6 +323,30 @@ impl Drums {
                 }
             }
         }
+    }
+
+    /// Starts sound `d` (0..[`VOICES`]) as a lone voice, for `synth.drummachine`'s pads: the 808
+    /// or the 909 model, `semis` of tune, `decay` scaling its decay. Full velocity, no accent or
+    /// choke: the pad applies its own.
+    pub(crate) fn play(&mut self, d: usize, is_909: bool, semis: f32, decay: f32) {
+        let d = d.min(VOICES - 1);
+        self.is_909 = is_909;
+        self.tune[d] = semis;
+        self.decay[d] = decay.max(0.05);
+        self.choke[d] = 0;
+        self.vel_sens = 1.0;
+        self.accent = 0.0;
+        self.trigger(d, 0.0, 1.0);
+    }
+
+    /// The next sample of a sound started with [`Drums::play`]; `None` once it has died away.
+    #[inline]
+    pub(crate) fn voice_sample(&mut self, d: usize) -> Option<f32> {
+        let d = d.min(VOICES - 1);
+        if !self.hits[d].active {
+            return None;
+        }
+        Some(self.sample(d) * self.hits[d].vel)
     }
 
     /// One sample of sound `d`, before level and velocity.

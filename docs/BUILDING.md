@@ -121,4 +121,7 @@ FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 - `release.yml`: pushing a tag `v<semver>` (`git tag v0.2.0 && git push origin v0.2.0`) runs
   the desktop builds with that version and publishes a GitHub release with the bundles and the
   standalone server binaries. A tag with a pre-release part (`v0.2.0-rc.1`) is marked as a
-  pre-release; note that MSI versions must be numeric, so pre-release tags fail the `.msi` step.
+  pre-release; MSI versions must be numeric, so its `.msi` carries the plain `0.2.0`. The
+  release also has `SHA256SUMS`, and the server binaries are named
+  `nervess-studio-server_<v>_<os>_x86_64[.exe]`. Re-running it by hand (`workflow_dispatch`)
+  with an existing tag rebuilds and replaces that release's assets.

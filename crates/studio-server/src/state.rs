@@ -123,6 +123,8 @@ impl Studio {
         v["revision"] = json!(self.session.revision());
         v["can_undo"] = json!(self.session.can_undo());
         v["can_redo"] = json!(self.session.can_redo());
+        v["undo_label"] = json!(self.session.undo_label());
+        v["redo_label"] = json!(self.session.redo_label());
         v["file"] = json!({ "path": self.path, "dirty": self.dirty() });
         v
     }

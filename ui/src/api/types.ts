@@ -30,6 +30,9 @@ export interface Project {
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
+  /** What undo and redo would do: the step's label ("Set track volume"), null when nothing. */
+  undo_label?: string | null;
+  redo_label?: string | null;
   /** The file the project is saved in (server-side), and whether it has unsaved changes. */
   file?: ProjectFileStatus;
 }

@@ -10,10 +10,10 @@ action, human or agent, is logged, so agents can learn the human's taste.
 ## Features
 
 **Sound**
-- 12 built-in instruments, retro first: FM4 (4-operator FM), Mono (Minimoog-style), Poly
+- 13 built-in instruments, retro first: FM4 (4-operator FM), Mono (Minimoog-style), Poly
   (Juno-style), Prophet (Prophet-5-style), Strings (string machine), Organ (tonewheel with rotary),
   Wave (PPG-style wavetable), Chip 2A03 (NES), Game Boy, SID 6581 (C64), a synthesised 808/909
-  drum machine, and a basic subtractive reference synth.
+  drum machine, a WAV multisample sampler, and a basic subtractive reference synth.
 - 19 built-in effects: delay, BBD chorus, string ensemble, flanger, phaser, compressor (VCA/FET),
   multiband compressor, limiter, gate, transient shaper, de-esser, parametric and Pultec-style EQ,
   multimode filter, drive, tape, lo-fi, bitcrush and a utility.

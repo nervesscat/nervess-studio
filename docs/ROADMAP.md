@@ -7,7 +7,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [ ] Realtime output (cpal), transport play/stop/seek/loop, position reporting (engine side landed in `studio-engine::realtime`; the server's transport still runs on a wall clock, with no audio)
 - [ ] Audio clips: sample playback with offset, gain, fades; resampling (clips can be imported and placed; they do not sound yet)
 - [ ] Automation lanes (model + commands + engine), per-parameter
-- [ ] Send/return buses, sidechain input
+- [ ] Send/return buses, sidechain input (sidechain source on effects landed)
 - [ ] Metering (peak/RMS per track and master) streamed to the UI (the `meters` message and UI meters exist; levels stay silent until realtime output is wired in)
 - [ ] Latency compensation, tempo changes
 
@@ -18,7 +18,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [x] Analog mono in the Minimoog spirit: 3 osc, ladder filter, glide
 - [x] Chip: NES-style pulse/triangle/noise, Game Boy wave, SID-style with ring mod and sync
 - [x] Drum machine: synthesised 808/909-style kit
-- [ ] Sampler: WAV multisamples, ADSR, filter, loop
+- [x] Sampler: WAV multisamples, ADSR, filter, loop
 - [x] Wavetable in the PPG spirit; string machine; organ
 - [ ] Presets for every instrument, tagged for search (all but `synth.basic`)
 

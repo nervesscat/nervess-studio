@@ -262,6 +262,15 @@ impl Gate {
 }
 
 impl Effect for Gate {
+    fn gain_reduction_db(&self) -> f32 {
+        // The gate's gain runs from its floor (closed) to 1 (open).
+        if self.gain.is_finite() && self.gain > 0.0 {
+            (-20.0 * self.gain.log10()).clamp(0.0, 120.0)
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }

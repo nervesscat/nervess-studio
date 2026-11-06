@@ -48,7 +48,8 @@ describe("device views", () => {
       p(`${b}_threshold`, "Threshold", b, { min: -60, max: 0, unit: "db" }),
       p(`${b}_ratio`, "Ratio", b, { min: 1, max: 20, unit: "ratio" }),
     ];
-    expect(viewFor(fx("fx.multiband", [...band("lo"), ...band("hi")]))).toBeNull();
+    // No single transfer curve: only the live meter.
+    expect(viewFor(fx("fx.multiband", [...band("lo"), ...band("hi")]))?.name).toBe("dynamics");
   });
 
   it("EQ: a handle per band and cut, a flat curve at defaults, cuts off until switched on", () => {
@@ -107,5 +108,16 @@ describe("console-style EQ", () => {
     expect(low(1)).toBeLessThan(3);
     expect(viewsFor(STRIP).map((v) => v.name)).toEqual(["eq", "compressor"]);
     expect(render(STRIP)).toContain("dv-comp");
+  });
+});
+
+describe("dynamics meter", () => {
+  it("limiters and gates get the live meter; compressors keep their curve", () => {
+    const limiter = fx("fx.limiter", [p("ceiling", "Ceiling", "Limiter", { min: -12, max: 0, unit: "db" })]);
+    const gate = fx("fx.gate", [p("threshold", "Threshold", "Gate", { min: -80, max: 0, unit: "db" })]);
+    expect(viewFor(limiter)?.name).toBe("dynamics");
+    expect(viewFor(gate)?.name).toBe("dynamics");
+    expect(viewFor(COMP)?.name).toBe("compressor");
+    expect(render(limiter)).toContain("dv-gr-live");
   });
 });

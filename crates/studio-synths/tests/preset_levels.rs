@@ -4,11 +4,13 @@
 use studio_device::Instrument;
 
 const KINDS: &[&str] = &[
+    "synth.proone",
     "synth.fm4",
     "synth.monopoly",
     "synth.dx",
     "synth.taurus",
     "synth.poly",
+    "synth.alphajuno",
     "synth.prophet",
     "synth.cs80",
     "synth.obx",

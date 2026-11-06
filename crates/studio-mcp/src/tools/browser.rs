@@ -55,6 +55,17 @@ pub fn tools() -> Vec<Tool> {
             call: place_sample,
         },
         Tool {
+            name: "tag_sample",
+            description: "Give a browser sample the user's own tags (searchable with search_samples `tags` or `text`, kept across rescans): `add` and/or `remove` tags, or `tags` to replace them all. Returns the sample's user tags. Use the human's words (\"verse\", \"keeper\", \"too bright\").",
+            input_schema: || json!({ "type": "object", "properties": {
+                "path": { "type": "string" },
+                "tags": { "type": "array", "items": { "type": "string" } },
+                "add": { "type": "array", "items": { "type": "string" } },
+                "remove": { "type": "array", "items": { "type": "string" } },
+            }, "required": ["path"] }),
+            call: tag_sample,
+        },
+        Tool {
             name: "load_kit",
             description: "Load a drum kit onto a synth.drumsampler, as one undoable step: `kit` is a built-in library kit by name (\"808 Classic\", \"808 Trap\", \"808 Boom Bap\", \"909 House\", \"909 Techno\", \"707 Dance\", \"LM-1 Classic\", \"Linn Funk\", \"Lo-Fi Crunch\", \"Latin Perc\"; call with no `kit` to list them) or a folder of hits (absolute path; files named like 01 Kick, Snare, Closed Hat land on their pads). `device`: a drum sampler (id or track name); without it a new drum sampler track named after the kit is made.",
             input_schema: || json!({ "type": "object", "properties": {
@@ -64,6 +75,22 @@ pub fn tools() -> Vec<Tool> {
             call: load_kit,
         },
     ]
+}
+
+fn tag_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let (index, e) = entry_arg(ctx, a)?;
+    let replace: Option<Vec<String>> = args::opt(a, "tags")?;
+    let add: Vec<String> = args::opt(a, "add")?.unwrap_or_default();
+    let remove: Vec<String> = args::opt(a, "remove")?.unwrap_or_default();
+    if replace.is_none() && add.is_empty() && remove.is_empty() {
+        return Err("give `tags`, `add` or `remove`".into());
+    }
+    let mut tags = replace.unwrap_or_else(|| e.user_tags.clone());
+    tags.extend(add);
+    let remove: Vec<String> = remove.iter().map(|t| t.trim().to_lowercase()).collect();
+    tags.retain(|t| !remove.contains(&t.trim().to_lowercase()));
+    let stored = index.set_user_tags(&e.path, &tags)?;
+    Ok(json!({ "path": e.path, "name": e.name, "user_tags": stored, "tags": e.tags }))
 }
 
 fn load_kit(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
@@ -175,6 +202,9 @@ fn entry_json(project_bpm: f64, e: &Entry) -> Value {
         "loop": e.is_loop,
         "tags": e.tags,
     });
+    if !e.user_tags.is_empty() {
+        v["user_tags"] = json!(e.user_tags);
+    }
     if let Some(s) = stretch(project_bpm, e) {
         v["stretch"] = json!(s);
     }
@@ -529,6 +559,22 @@ mod tests {
             (json!(120.0), json!(true))
         );
         assert_eq!(g["stretch"], 1.0);
+        let t = s.ok(
+            "tag_sample",
+            json!({ "path": g["path"], "add": ["Verse", "keeper"] }),
+        );
+        assert_eq!(t["user_tags"], json!(["verse", "keeper"]));
+        let t = s.ok(
+            "tag_sample",
+            json!({ "path": g["path"], "remove": ["keeper"] }),
+        );
+        assert_eq!(t["user_tags"], json!(["verse"]));
+        let v = s.ok("search_samples", json!({ "tags": ["verse"] }));
+        assert_eq!(
+            (v["total"].clone(), v["samples"][0]["user_tags"].clone()),
+            (json!(1), json!(["verse"]))
+        );
+        assert!(s.call("tag_sample", json!({ "path": g["path"] })).is_err());
         let near = s.ok(
             "search_samples",
             json!({ "near_tempo": true, "place": "Music" }),

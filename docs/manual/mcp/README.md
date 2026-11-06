@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (156)
+## Tools (157)
 
 ### Project, commands, undo
 
@@ -242,6 +242,7 @@ Sent with `initialize`; what an agent reads first:
 | [`search_samples`](search_samples.md) | Search the sample browser: the built-in library (808/909/707/Linn kits, percussion, drum and musical loops at several tempos and keys, bass and chord one-shots, risers, impacts, FX), samples imported into the studio, and the user's own folders (places). |
 | [`preview_sample`](preview_sample.md) | Preview a sample from the browser without changing the project: its length, rate, channels, tempo, key, loop, tags, and how it sounds: peak and RMS level (dBFS), attack (ms to its peak), whether it decays (one-shot) or sustains, brightness (spectral centroid, Hz) and a 16-step loudness envelope (0..1). |
 | [`place_sample`](place_sample.md) | Put a browser sample into the project, as one undoable step. |
+| [`sample_places`](sample_places.md) | The sample browser's places: the built-in Library, Imported samples, and the user's own folders. |
 | [`similar_samples`](similar_samples.md) | Samples that sound like the one at `path` (from search_samples): close in character (brightness, attack, sustain), length, loop or one-shot, tempo (half/double time counts) and category, sharing tags. |
 | [`tag_sample`](tag_sample.md) | Give a browser sample the user's own tags (searchable with search_samples `tags` or `text`, kept across rescans): `add` and/or `remove` tags, or `tags` to replace them all. |
 | [`load_kit`](load_kit.md) | Load a drum kit onto a synth.drumsampler (or synth.drummachine), as one undoable step: `kit` is a built-in library kit by name ("808 Classic", "808 Trap", "808 Boom Bap", "909 House", "909 Techno", "707 Dance", "LM-1 Classic", "Linn Funk", "Lo-Fi Crunch", "Latin Perc"; call with no `kit` to list them) or a folder of hits (absolute path; files named like 01 Kick, Snare, Closed Hat land on their pads). |

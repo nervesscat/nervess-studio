@@ -1,0 +1,33 @@
+.rack { outline: none; }
+.rack-title { display: flex; align-items: center; gap: 8px; padding: 3px 8px; }
+.rack-target { text-transform: none; letter-spacing: 0; min-width: 120px; }
+.rack-chip { width: 10px; height: 10px; border-radius: 2px; }
+.rack-chain { flex: 1; display: flex; align-items: stretch; gap: 6px; padding: 6px; overflow-x: auto; overflow-y: hidden; min-height: 0; }
+
+.rack-card { position: relative; flex: none; display: flex; flex-direction: column; background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; min-width: 150px; max-height: 100%; }
+.rack-card.is-selected { border-color: var(--accent-2); }
+.rack-card.is-bypassed .rack-card-body { opacity: .45; }
+.rack-card.drop-before::before, .rack-card.drop-after::after { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-2); }
+.rack-card.drop-before::before { left: -5px; }
+.rack-card.drop-after::after { right: -5px; }
+
+.rack-card-head { display: flex; align-items: center; gap: 4px; padding: 3px 4px; border-bottom: 1px solid var(--line); background: var(--panel); border-radius: 3px 3px 0 0; cursor: grab; white-space: nowrap; }
+.rack-card-name { font-weight: 600; font-size: 11px; color: var(--text); }
+.rack-card-kind { font-size: 10px; color: var(--muted); }
+.rack-spacer { flex: 1; min-width: 4px; }
+.rack-fold, .rack-btn { height: 18px; min-width: 18px; padding: 0 3px; border: 1px solid transparent; border-radius: 2px; background: none; color: var(--muted); font-size: 11px; line-height: 16px; cursor: pointer; }
+.rack-fold { border: 0; min-width: 12px; padding: 0; }
+.rack-btn:hover:not(:disabled), .rack-fold:hover { color: var(--text); border-color: var(--line); }
+.rack-btn:disabled { opacity: .3; cursor: default; }
+.rack-remove:hover:not(:disabled) { color: var(--danger); }
+.rack-presets { max-width: 130px; }
+.rack-swap { max-width: 110px; }
+
+.rack-card-body { display: flex; gap: 10px; padding: 6px 8px 8px; overflow-y: auto; min-height: 0; }
+.rack-group { display: flex; flex-direction: column; gap: 4px; padding-right: 10px; border-right: 1px solid var(--line); }
+.rack-group:last-child { border-right: 0; padding-right: 0; }
+.rack-group-name { font-size: 9px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.rack-group-params { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 6px 4px; align-items: end; }
+
+.rack-add { flex: none; display: flex; align-items: flex-start; padding-top: 2px; }
+.rack-add .w-select { border-style: dashed; color: var(--muted); }

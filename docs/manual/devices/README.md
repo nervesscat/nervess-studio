@@ -8,6 +8,7 @@ Every device that ships with nervess-studio, generated from its own description 
 
 | Device | Kind | Category | Params | Presets | What it is |
 | --- | --- | --- | ---: | ---: | --- |
+| [Additive](synth.additive.md) | `synth.additive` | Additive | 30 | 14 | K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs. |
 | [Basic](synth.basic.md) | `synth.basic` | Analog | 8 | 0 | Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR. |
 | [Mono](synth.mono.md) | `synth.mono` | Analog | 43 | 13 | Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads. |
 | [Poly](synth.poly.md) | `synth.poly` | Analog | 39 | 16 | Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II. |
@@ -54,6 +55,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | [Exciter](fx.exciter.md) | `fx.exciter` | Enhancer | 9 | 9 | Aural exciter: generates new upper harmonics of the highs (tube, tape or transistor character) and psychoacoustic bass harmonics of the sub, mixed in under the dry signal. |
 | [Filter](fx.filter.md) | `fx.filter` | Filter | 17 | 9 | Resonant multimode filter with drive, synced LFO and envelope follower: DJ sweeps, auto-wah and wobble. |
 | [Beat Repeat](fx.beat_repeat.md) | `fx.beat_repeat` | Glitch | 13 | 9 | Tempo-synced beat repeat: grabs a slice on the beat grid and stutters it, with chance, gate length, falling pitch, fading level and a band-pass on the repeats. Rolls, glitches and tape-stop stutters. |
+| [Freeze](fx.freeze.md) | `fx.freeze` | Granular | 7 | 8 | Granular freeze and smear: a cloud of grains drawn from the last few seconds, held as an endless drone when Freeze is on. Grain size, density, spray, pitch and stereo spread. |
 | [Bitcrush](fx.bitcrush.md) | `fx.bitcrush` | Lo-fi | 3 | 10 | Reduces bit depth and sample rate for gritty 8-bit and early-sampler textures. |
 | [Lo-Fi](fx.lofi.md) | `fx.lofi` | Lo-fi | 13 | 9 | Vinyl crackle, hiss and hum, radio band-limit, wow and flutter, warm saturation: instant old-record and dusty-sampler character. |
 | [Mastering Limiter](fx.master_limiter.md) | `fx.master_limiter` | Mastering | 9 | 6 | Final-stage mastering limiter: true-peak (4x oversampled) ceiling in dBTP, lookahead, two-stage programme release, stereo link and output trim for loudness targets. |

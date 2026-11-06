@@ -116,6 +116,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   {
     "category": "FM",
     "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-… (86 more lines)
+… (94 more lines)
 ```
 

@@ -20,6 +20,7 @@ pub mod eq;
 pub mod exciter;
 pub mod filter;
 pub mod flanger;
+pub mod freeze;
 pub mod gate;
 pub mod gated_verb;
 pub mod glue;
@@ -102,6 +103,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(multiband::Multiband::new(sr))
     }),
     (&hall::INFO, |sr| Box::new(hall::Hall::new(sr))),
+    (&freeze::INFO, |sr| Box::new(freeze::Freeze::new(sr))),
     (&spring::INFO, |sr| Box::new(spring::SpringReverb::new(sr))),
     (&plate::INFO, |sr| Box::new(plate::PlateReverb::new(sr))),
     (&ringmod::INFO, |sr| Box::new(ringmod::RingMod::new(sr))),

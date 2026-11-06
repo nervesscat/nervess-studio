@@ -42,8 +42,9 @@ fn now_ms() -> u64 {
 
 async fn post_correct(State(st): State<AppState>, Json(change): Json<Change>) -> Response {
     let path = log_path(&st);
-    let mut c = Corrections::load(&path);
+    // Read under the studio's lock, so two corrections at once do not lose one another.
     let mut s = st.studio.lock().unwrap();
+    let mut c = Corrections::load(&path);
     let open = s.session.project().name.clone();
     let detail = match c.change(&change, &open, now_ms()) {
         Ok(d) => d,

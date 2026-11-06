@@ -38,7 +38,7 @@ describe("taste panel model", () => {
     expect(scopeQuery({ kind: "all" })).toBe("");
     expect(scopeQuery({ kind: "project", project: "Night & Day" })).toBe("project=Night%20%26%20Day");
     expect(scopeQuery({ kind: "genre", genre: "techno" })).toBe("genre=techno");
-    expect(genres({ pins: [], forgotten: [], genres: { a: "techno", b: "ambient", c: "techno" } })).toEqual(["ambient", "techno"]);
+    expect(genres({ pins: [], forgotten: [], genres: { a: "techno", b: "ambient", c: "techno", d: "" } })).toEqual(["ambient", "techno"]);
     expect(genres(undefined)).toEqual([]);
   });
 });

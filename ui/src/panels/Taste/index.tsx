@@ -33,7 +33,9 @@ export function Taste() {
   const projectName = useStudio((s) => s.project?.name ?? "");
   const devices = useStudio((s) => s.devices);
   const names = useMemo(() => new Map(devices.map((d) => [d.kind, d.name])), [devices]);
-  const [scope, setScope] = useState<ScopeChoice>({ kind: "all" });
+  const [choice, setScope] = useState<ScopeChoice>({ kind: "all" });
+  // "This project" follows the open project.
+  const scope = useMemo<ScopeChoice>(() => (choice.kind === "project" ? { kind: "project", project: projectName } : choice), [choice, projectName]);
   const [data, setData] = useState<TasteBrief | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<{ key: string; why: Explanation | null } | null>(null);

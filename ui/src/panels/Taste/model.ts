@@ -173,5 +173,5 @@ export const CONF_LABEL: Record<Confidence, string> = { low: "low", medium: "med
 
 /** Genres in use, sorted, each once. */
 export function genres(c: Corrections | undefined): string[] {
-  return [...new Set(Object.values(c?.genres ?? {}))].sort();
+  return [...new Set(Object.values(c?.genres ?? {}))].filter((g) => g !== "").sort();
 }

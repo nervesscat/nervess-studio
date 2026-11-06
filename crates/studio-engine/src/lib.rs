@@ -13,9 +13,13 @@ use studio_device::{db_to_gain, DeviceInfo, Effect, Instrument};
 
 pub const BLOCK: usize = 256;
 
-/// Every device type the engine can instantiate, built-in instruments and effects.
+/// Every device type the engine can instantiate: built-in instruments and effects, then hosted
+/// plugins (`clap:<id>`, `vst3:<id>`, from the plugin scan).
 pub fn device_infos() -> Vec<&'static DeviceInfo> {
-    studio_synths::infos().chain(studio_fx::infos()).collect()
+    studio_synths::infos()
+        .chain(studio_fx::infos())
+        .chain(studio_host::infos())
+        .collect()
 }
 
 pub fn device_info(kind: &str) -> Option<&'static DeviceInfo> {
@@ -104,7 +108,9 @@ impl Renderer {
         let sr = self.sample_rate;
         let fresh = !matches!(self.instruments.get(&d.id), Some(l) if l.kind == d.kind);
         if fresh {
-            let Some(inner) = studio_synths::create(&d.kind, sr) else {
+            let made = studio_synths::create(&d.kind, sr)
+                .or_else(|| hosted(&d.kind, |k| studio_host::create_instrument(k, sr)));
+            let Some(inner) = made else {
                 return;
             };
             self.instruments.insert(
@@ -140,7 +146,9 @@ impl Renderer {
         let sr = self.sample_rate;
         let fresh = !matches!(self.effects.get(&d.id), Some(l) if l.kind == d.kind);
         if fresh {
-            let Some(inner) = studio_fx::create(&d.kind, sr) else {
+            let made = studio_fx::create(&d.kind, sr)
+                .or_else(|| hosted(&d.kind, |k| studio_host::create_effect(k, sr)));
+            let Some(inner) = made else {
                 return;
             };
             self.effects.insert(
@@ -277,6 +285,24 @@ impl Renderer {
         for i in 0..frames {
             left[i] *= g;
             right[i] *= g;
+        }
+    }
+}
+
+/// Loads a hosted plugin for a `clap:` / `vst3:` kind. A failure is reported once (the host
+/// remembers it and does not retry until a rescan) and leaves the slot silent.
+fn hosted<T>(kind: &str, make: impl FnOnce(&str) -> Result<T, String>) -> Option<T> {
+    if !studio_host::is_hosted_kind(kind) {
+        return None;
+    }
+    let first = studio_host::load_error(kind).is_none();
+    match make(kind) {
+        Ok(d) => Some(d),
+        Err(e) => {
+            if first {
+                eprintln!("{kind}: {e}");
+            }
+            None
         }
     }
 }

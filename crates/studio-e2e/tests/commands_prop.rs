@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 72;
+const VARIANTS: usize = 76;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -99,6 +99,10 @@ fn variant_index(c: &Command) -> usize {
         AddAutomationPoint { .. } => 69,
         RemoveAutomationPoints { .. } => 70,
         SetAutomationEnabled { .. } => 71,
+        LinkClips { .. } => 72,
+        MakeClipUnique { .. } => 73,
+        SetAudioClipProps { .. } => 74,
+        SetClipGainEnvelope { .. } => 75,
     }
 }
 
@@ -742,7 +746,15 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             },
         },
         56 => RecordAudio {
-            track,
+            // An audio track most of the time (on another kind it only ever fails).
+            track: resolve(
+                &s.picks[0],
+                &p.tracks
+                    .iter()
+                    .filter(|t| t.kind == TrackKind::Audio)
+                    .map(|t| t.id)
+                    .collect::<Vec<_>>(),
+            ),
             start: b0,
             length: b1,
             source: s.text.clone(),
@@ -872,6 +884,58 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             lane,
             enabled: s.flag,
         },
+        72 => LinkClips {
+            // Mostly two clips that exist (of either kind, so some must fail).
+            clips: if s.flag {
+                vec![clip]
+            } else {
+                vec![clip, resolve(&s.picks[1], &ids.clips)]
+            },
+        },
+        73 => MakeClipUnique { clip },
+        74 | 75 => {
+            // An audio clip most of the time; on a MIDI clip it only ever fails.
+            let audio: Vec<_> = p
+                .clips
+                .iter()
+                .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+                .map(|c| c.id)
+                .collect();
+            let clip = resolve(&s.picks[0], &audio);
+            if s.variant == 74 {
+                let curves = studio_core::FadeCurve::ALL;
+                SetAudioClipProps {
+                    clip,
+                    change: studio_core::AudioClipPropsChange {
+                        fade_in_curve: s.some[0].then(|| curves[s.index % curves.len()]),
+                        fade_out_curve: s.some[1].then(|| curves[s.kind % curves.len()]),
+                        reversed: s.some[2].then_some(s.flag),
+                        reverse_anchor: None,
+                        normalize: s.some[3].then_some(!s.flag),
+                        normalize_peak_db: s.some[0].then_some(s.level),
+                        remove_dc: s.some[1].then_some(s.flag),
+                    },
+                }
+            } else {
+                SetClipGainEnvelope {
+                    clip,
+                    points: if s.flag {
+                        vec![
+                            studio_core::GainPoint {
+                                seconds: b0,
+                                db: s.level,
+                            },
+                            studio_core::GainPoint {
+                                seconds: b1,
+                                db: -6.0,
+                            },
+                        ]
+                    } else {
+                        Vec::new()
+                    },
+                }
+            }
+        }
         _ => unreachable!(),
     }
 }
@@ -1024,6 +1088,23 @@ fn check_project(p: &Project) -> Result<(), String> {
                     bad(format!("audio clip {} offset/gain not finite", c.id));
                 }
             }
+        }
+    }
+
+    // Linked clips hold one content (their notes' ids aside), and a link is never of one clip.
+    let bare = |c: &Clip| match &c.content {
+        ClipContent::Midi { notes } => ClipContent::Midi {
+            notes: notes.iter().map(|n| Note { id: 0, ..n.clone() }).collect(),
+        },
+        audio => audio.clone(),
+    };
+    for c in p.clips.iter().filter(|c| c.link.is_some()) {
+        let group: Vec<&Clip> = p.clips.iter().filter(|x| x.link == c.link).collect();
+        if group.len() < 2 {
+            bad(format!("clip {} is linked alone", c.id));
+        }
+        if group.iter().any(|x| bare(x) != bare(c)) {
+            bad(format!("linked clip {} differs from its group", c.id));
         }
     }
 

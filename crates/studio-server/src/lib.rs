@@ -6,10 +6,12 @@
 //! The `nervess-studio` binary and the desktop shell both start it with [`start`]. Every route
 //! and message is listed in `PROTOCOL.md` next to this crate.
 
+pub mod autosave;
 pub mod config;
 pub mod io;
 pub mod plugins;
 pub mod routes;
+pub mod security;
 pub mod state;
 pub mod stdio;
 pub mod transport;
@@ -48,6 +50,13 @@ pub struct Options {
     pub plugin_paths: Vec<PathBuf>,
     /// Seconds between autosaves of unsaved changes (`--autosave <secs>`); 0 turns it off.
     pub autosave_secs: u64,
+    /// The token every HTTP, WebSocket and MCP request must carry (`--token`,
+    /// `NERVESS_STUDIO_TOKEN`); required to bind beyond localhost. See [`security`].
+    pub auth_token: Option<String>,
+    /// Browser origins allowed besides the studio's own and loopback ones (`--allow-origin`).
+    pub allowed_origins: Vec<String>,
+    /// The largest request body accepted, in MB (`--max-body-mb`).
+    pub max_body_mb: u64,
 }
 
 impl Default for Options {
@@ -68,6 +77,11 @@ impl Default for Options {
             buffer_size: None,
             plugin_paths: Vec::new(),
             autosave_secs: 60,
+            auth_token: std::env::var("NERVESS_STUDIO_TOKEN")
+                .ok()
+                .filter(|t| !t.is_empty()),
+            allowed_origins: Vec::new(),
+            max_body_mb: 64,
         }
     }
 }
@@ -125,11 +139,21 @@ impl Options {
         if c.autosave.enabled == Some(false) {
             self.autosave_secs = 0;
         }
+        if let Some(t) = c.auth_token.as_ref().filter(|t| !t.is_empty()) {
+            self.auth_token = Some(t.clone());
+        }
+        if let Some(o) = &c.allowed_origins {
+            self.allowed_origins.extend(o.iter().cloned());
+        }
+        if let Some(mb) = c.max_body_mb {
+            self.max_body_mb = mb;
+        }
     }
 
     /// `--port <n>`, `--bind <ip>`, `--data <dir>`, `--project <file>`, `--ui <dir>`,
     /// `--stdio`, `--no-audio`, `--audio-device <name>`, `--buffer-size <frames>`,
-    /// `--plugin-path <dir>` (repeatable), `--autosave <secs>` (0: off), `--no-autosave`.
+    /// `--plugin-path <dir>` (repeatable), `--autosave <secs>` (0: off), `--no-autosave`,
+    /// `--token <secret>`, `--allow-origin <origin>` (repeatable), `--max-body-mb <n>`.
     /// `--config <file>` is read by [`Options::load`]; here it is skipped. No config file.
     pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
         let mut a = Self::default();
@@ -165,6 +189,14 @@ impl Options {
                         .unwrap_or(a.autosave_secs)
                 }
                 "--no-autosave" => a.autosave_secs = 0,
+                "--token" => a.auth_token = it.next().filter(|t| !t.is_empty()),
+                "--allow-origin" => a.allowed_origins.extend(it.next()),
+                "--max-body-mb" => {
+                    a.max_body_mb = it
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(a.max_body_mb)
+                }
                 "--config" => {
                     it.next();
                 }
@@ -287,6 +319,7 @@ impl Running {
         routes::files::autosave_if_dirty(&mut s);
         s.session
             .note_event(&Actor::human(), Source::Api, "session_end", json!({}));
+        studio_files::recovery::end_session(&s.data_dir);
         served??;
         Ok(())
     }
@@ -294,6 +327,7 @@ impl Running {
 
 /// Opens the studio and serves it on `opts.bind` (127.0.0.1 by default) in the background.
 pub async fn start(opts: &Options) -> anyhow::Result<Running> {
+    security::check_bind(opts.bind, opts.auth_token.as_deref())?;
     // The port first: a studio that cannot serve should not log a session or open the device.
     let listener = tokio::net::TcpListener::bind(SocketAddr::new(opts.bind, opts.port))
         .await
@@ -301,6 +335,14 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
     let studio = open_studio(opts)?;
+    autosave::begin_session(&opts.data);
+    studio_files::recovery::set_default_settings(
+        &opts.data,
+        studio_files::recovery::Settings {
+            interval_secs: opts.autosave_secs.max(1),
+            ..Default::default()
+        },
+    );
     let ui_dir = routes::ui::find_ui_dir(opts.ui.clone());
     let audio = tokio::task::spawn_blocking({
         let mode = opts.audio;
@@ -313,13 +355,18 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     plugins::spawn(&state);
     let mut background = vec![tokio::spawn(transport::run(state.clone()))];
     if opts.autosave_secs > 0 {
-        background.push(tokio::spawn(routes::files::autosave_loop(
-            state.clone(),
-            std::time::Duration::from_secs(opts.autosave_secs),
-        )));
+        background.push(tokio::spawn(autosave::run(state.clone())));
     }
     background.push(tokio::spawn(io::run(state.clone())));
-    let app = routes::app(state.clone());
+    let app = security::layer(
+        routes::app(state.clone()),
+        security::Policy {
+            token: opts.auth_token.clone(),
+            allowed_origins: opts.allowed_origins.clone(),
+            max_body_bytes: usize::try_from(opts.max_body_mb.saturating_mul(1 << 20))
+                .unwrap_or(usize::MAX),
+        },
+    );
     let (stop, stopped) = oneshot::channel::<()>();
     let task = tokio::spawn(async move {
         axum::serve(listener, app)
@@ -338,6 +385,12 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
             None => "not built".into(),
         },
     );
+    if opts.auth_token.is_some() {
+        eprintln!(
+            "auth token required: open http://{addr}/?token=<token> once in a browser, \
+             MCP clients send Authorization: Bearer <token>"
+        );
+    }
     Ok(Running {
         addr,
         state,
@@ -571,14 +624,51 @@ mod lib_tests {
         });
         let addr = ready_rx.await.unwrap();
         let mut conn = tokio::net::TcpStream::connect(addr).await.unwrap();
-        conn.write_all(b"GET /api/transport HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
-            .await
-            .unwrap();
+        conn.write_all(
+            b"GET /api/transport HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
         let mut resp = String::new();
         conn.read_to_string(&mut resp).await.unwrap();
         assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
         assert!(resp.contains(r#""playing":false"#), "{resp}");
         stop_tx.send(()).unwrap();
         server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_token_guards_every_route_and_public_binds_need_one() {
+        let data = std::env::temp_dir().join(format!("studio-auth-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let open = Options {
+            port: 0,
+            data: data.clone(),
+            audio: transport::AudioMode::Silent,
+            bind: IpAddr::from([0, 0, 0, 0]),
+            auth_token: None,
+            ..Default::default()
+        };
+        let e = start(&open).await.err().expect("refused").to_string();
+        assert!(e.contains("auth token"), "{e}");
+        let opts = Options {
+            bind: IpAddr::from([127, 0, 0, 1]),
+            auth_token: Some("s3cret".into()),
+            ..open
+        };
+        let running = start(&opts).await.unwrap();
+        let url = format!("{}/api/transport", running.url());
+        let c = reqwest::Client::new();
+        assert_eq!(c.get(&url).send().await.unwrap().status(), 401);
+        let ok = c.get(&url).bearer_auth("s3cret").send().await.unwrap();
+        assert_eq!(ok.status(), 200);
+        let mcp = c
+            .post(format!("{}/mcp", running.url()))
+            .json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(mcp.status(), 401);
+        running.shutdown().await.unwrap();
     }
 }

@@ -55,7 +55,14 @@ pub fn spawn_call(app: &AppHandle, method: Method, path: &'static str, body: Opt
     });
 }
 
+/// Opens a project file, or keeps it for when the studio has started.
 pub fn open_project(app: &AppHandle, path: PathBuf) {
+    if app.try_state::<Shell>().is_none() {
+        if let Some(pending) = app.try_state::<crate::Pending>() {
+            pending.0.lock().unwrap().push(path);
+        }
+        return;
+    }
     let body = json!({ "path": path });
     spawn_call(app, Method::POST, "/api/files/open", Some(body));
 }

@@ -233,3 +233,32 @@ fn voices_render_on_the_host_thread_pool_and_sum_like_serial_ones() {
         assert!((a - b).abs() < 1e-5, "frame {i}: {a} vs {b}");
     }
 }
+
+#[test]
+fn pitch_wheel_and_mod_wheel_reach_the_plugin_as_midi() {
+    let _s = serial();
+    let mut synth = sine();
+    synth.note_on(69, 1.0);
+    synth.pitch_bend(1.0);
+    let (mut l, mut r) = (vec![0.0; 48_000], vec![0.0; 48_000]);
+    synth.render(&mut l, &mut r);
+    let f = frequency(&l, 48_000.0);
+    let want = 440.0 * 2f32.powf(2.0 / 12.0);
+    assert!((f - want).abs() <= 2.0, "a full bend is +2 semitones: {f}");
+
+    synth.pitch_bend(0.0);
+    let (mut plain, mut r) = (vec![0.0; 9600], vec![0.0; 9600]);
+    synth.render(&mut plain, &mut r);
+    synth.mod_wheel(1.0);
+    let (mut vib, mut r) = (vec![0.0; 9600], vec![0.0; 9600]);
+    synth.render(&mut vib, &mut r);
+    // Vibrato moves the zero crossings around; the average pitch stays.
+    let f = frequency(&vib, 48_000.0);
+    assert!((f - 440.0).abs() <= 6.0, "{f}");
+    let differs = plain
+        .iter()
+        .zip(&vib)
+        .filter(|(a, b)| (*a - *b).abs() > 0.05)
+        .count();
+    assert!(differs > 1000, "the mod wheel adds vibrato ({differs})");
+}

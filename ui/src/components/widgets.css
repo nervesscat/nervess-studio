@@ -88,3 +88,16 @@
 .w-seg-btn.is-on { background: var(--w-seg-on, var(--accent-dim)); color: var(--text-bright); }
 .w-knob-usual { fill: var(--ok); stroke: var(--bg); stroke-width: .8; pointer-events: none; }
 .w-slider-usual { position: absolute; left: -4px; width: 3px; height: 2px; background: var(--ok); pointer-events: none; }
+
+/* ---- Popover (a small settings panel under a button) ---- */
+.w-pop { position: fixed; z-index: 65; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 3px; box-shadow: 0 8px 28px rgba(0,0,0,.5); display: grid; grid-template-columns: auto auto; gap: 6px 10px; align-items: center; font-size: 11px; }
+.w-pop-title { grid-column: 1 / -1; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); font-weight: 600; }
+.w-pop-label { color: var(--muted); font-size: 10px; }
+.w-pop-row { display: flex; align-items: center; gap: 4px; }
+.w-pop input[type="checkbox"] { height: auto; margin: 0; }
+
+/* ---- MIDI learn ---- */
+.w-learn { position: relative; display: inline-flex; }
+.w-learn.is-learning { outline: 1px dashed var(--accent-2); outline-offset: 1px; border-radius: 2px; animation: w-learn-pulse 1s infinite; }
+@keyframes w-learn-pulse { 50% { outline-color: transparent; } }
+.w-learn-dot { position: absolute; top: -1px; right: -1px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 0 1px var(--panel); pointer-events: none; }

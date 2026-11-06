@@ -19,18 +19,20 @@ use crate::audio::{
 use crate::capture::{self, CaptureBuffer};
 use crate::controllers::{self, Library, Outcome, Surface, SurfaceView, TransportAction};
 use crate::hook::{live_audio, LiveAudioControl};
+use crate::input_route::{InputRoute, Routed};
 use crate::learn::{self, DeviceLookup};
 use crate::metronome::ClickControl;
 use crate::midi::{MidiConnection, MidiInputs, MidiMessage, MidiPortInfo};
 use crate::monitor::{MidiMonitor, MonitorPage};
-use crate::recorder::{MidiRecorder, MonitorMode, RecordSettings};
+use crate::recorder::{MidiRecorder, MonitorMode, RecordSettings, MAX_PRE_ROLL_BARS};
+use crate::step::{StepInput, Stepper};
 use crate::IoError;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use studio_core::{Beats, Command, Id, MappingTarget, Project, TrackKind};
+use studio_core::{Beats, ClipContent, Command, Id, MappingTarget, Project, TrackKind};
 use studio_engine::LiveHook;
 
 /// Device self-descriptions by kind.
@@ -81,6 +83,8 @@ pub enum LiveEvent {
     Control { command: Command, gesture: String },
     /// MIDI learn caught a controller: run `command` (an `AddMidiMapping`).
     Learned { command: Command },
+    /// Step input wrote a note or chord: run `command` (an `AddNotes`).
+    Step { command: Command },
     /// Incoming MIDI, for activity lights.
     Midi { port: String, message: MidiMessage },
     /// A controller's transport or editing button: the studio carries it out.
@@ -110,6 +114,8 @@ pub struct MidiPortStatus {
     pub id: String,
     pub name: String,
     pub connected: bool,
+    /// What it lets through (filter, remap, transpose, thru).
+    pub route: InputRoute,
 }
 
 /// Everything the UI shows about live input.
@@ -127,6 +133,8 @@ pub struct IoStatus {
     pub state: RecordState,
     pub record_start: Option<Beats>,
     pub learn: Option<MappingTarget>,
+    /// Step input, while on: the clip, the cursor and the step.
+    pub step_input: Option<StepInput>,
     /// Notes in the last phrase played while not recording: what `capture` would take.
     pub capture_notes: usize,
     /// The MIDI output the studio sends its clock to.
@@ -159,6 +167,8 @@ pub struct RecordStart {
     pub count_in_beats: Beats,
     /// Whether the transport was already playing (punching in on the fly).
     pub was_playing: bool,
+    /// Pre-roll: the caller starts the transport here (before `start`) instead of counting in.
+    pub play_from: Option<Beats>,
 }
 
 /// A finished recording: the commands that land it, and a summary for the action log.
@@ -218,6 +228,7 @@ struct Inner {
     /// Scripts chosen by hand, by port id (`None`: no script, plain MIDI).
     assigned: HashMap<String, Option<String>>,
     surface_focus: controllers::Focus,
+    step: Option<Stepper>,
     settings: RecordSettings,
     recording: Option<Recording>,
     /// Notes played while not recording, for capture MIDI.
@@ -226,6 +237,10 @@ struct Inner {
     peaks: [f32; 2],
     /// The last messages from every input, for the MIDI monitor.
     monitor: MidiMonitor,
+    /// Each input's filter, remap and thru (inputs without one pass everything).
+    routes: BTreeMap<String, InputRoute>,
+    /// The thru lanes of inputs that echo to an output port.
+    thru: BTreeMap<String, studio_device::midi_out::MidiOut>,
 }
 
 /// The studio's live input. Cheap to clone; every clone is the same input.
@@ -279,12 +294,15 @@ impl Live {
             surfaces: HashMap::new(),
             assigned: HashMap::new(),
             surface_focus: controllers::Focus::default(),
+            step: None,
             settings: RecordSettings::default(),
             recording: None,
             heard: CaptureBuffer::default(),
             recordings_dir: cfg.recordings_dir,
             peaks: [0.0; 2],
             monitor: MidiMonitor::new(),
+            routes: BTreeMap::new(),
+            thru: BTreeMap::new(),
         })));
         let _ = live.rescan();
         (live, rx)
@@ -316,6 +334,11 @@ impl Live {
         }
         i.surface_focus.follow(project);
         // The monitoring mode follows the armed tracks on the next `tick`.
+        if let Some(s) = &i.step {
+            if project.clip(s.input.clip).is_none() {
+                i.step = None;
+            }
+        }
         i.project = Arc::new(project.clone());
     }
 
@@ -509,6 +532,43 @@ impl Live {
         let _ = i.tx.send(LiveEvent::Status);
     }
 
+    /// Turns step input on (notes and chords played while not recording land in `clip`, a MIDI
+    /// clip, at the cursor, which then moves on by a step) or off with `None`.
+    pub fn set_step_input(&self, input: Option<StepInput>) -> Result<(), IoError> {
+        let mut i = self.lock();
+        if let Some(s) = &input {
+            if !s.valid() {
+                return Err(IoError::Invalid(
+                    "step input needs a cursor >= 0, a step > 0 and a gate in 0..4".into(),
+                ));
+            }
+            let midi = i
+                .project
+                .clip(s.clip)
+                .is_some_and(|c| matches!(c.content, ClipContent::Midi { .. }));
+            if !midi {
+                return Err(IoError::Invalid(
+                    "step input writes into a MIDI clip".into(),
+                ));
+            }
+        }
+        i.step = input.map(Stepper::new);
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
+    }
+
+    /// Moves the step input cursor by `steps` (1 = a rest, -1 = back a step).
+    pub fn step_advance(&self, steps: i32) -> Result<(), IoError> {
+        let mut i = self.lock();
+        let s = i
+            .step
+            .as_mut()
+            .ok_or_else(|| IoError::Invalid("step input is off".into()))?;
+        s.advance(steps);
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
+    }
+
     /// Arms MIDI learn: the next controller moved is mapped to `target`.
     pub fn learn(&self, target: Option<MappingTarget>) -> Result<(), IoError> {
         let mut i = self.lock();
@@ -620,10 +680,50 @@ impl Live {
     /// `MidiMonitor::port_index`) and acts on what parses, under one lock.
     fn on_midi_bytes(&self, port: &str, slot: u16, bytes: &[u8]) {
         let mut i = self.lock();
+        // The monitor shows what arrived; the route decides what plays.
         i.monitor.record(slot, bytes);
+        let mut buf = [0u8; 3];
+        let mut changed = None;
+        if let Some(r) = i.routes.get(port) {
+            match r.apply(bytes, &mut buf) {
+                None => return,
+                Some(Routed::Same(_)) => {}
+                Some(Routed::Changed(b)) => changed = Some(b.len()),
+            }
+        }
+        let bytes: &[u8] = match changed {
+            Some(n) => &buf[..n],
+            None => bytes,
+        };
+        if let Some(lane) = i.thru.get_mut(port) {
+            lane.send_anywhere(std::time::Instant::now(), bytes);
+        }
         if let Some(msg) = MidiMessage::parse(bytes) {
             i.on_midi(port, msg);
         }
+    }
+
+    /// Sets what input `port` lets through: channels, kinds, remap, transpose, thru. The plain
+    /// route (the default) passes everything.
+    pub fn set_input_route(&self, port: &str, route: InputRoute) -> Result<(), IoError> {
+        route.validate().map_err(IoError::Invalid)?;
+        let mut i = self.lock();
+        match route.thru.as_deref().filter(|t| !t.is_empty()) {
+            Some(out) => {
+                let lane = i.thru.entry(port.to_string()).or_default();
+                lane.set_port(out);
+            }
+            None => {
+                i.thru.remove(port);
+            }
+        }
+        if route.is_plain() {
+            i.routes.remove(port);
+        } else {
+            i.routes.insert(port.to_string(), route);
+        }
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
     }
 
     /// The MIDI monitor: messages from every connected input after sequence number `since`.
@@ -661,7 +761,10 @@ impl Live {
         let start = now.position_beats.max(0.0);
         let (num, den) = p.time_signature;
         let bar = num.max(1) as f64 * 4.0 / den.max(1) as f64;
-        let count_in_beats = if !was_playing && i.settings.count_in {
+        let pre_roll = i.settings.pre_roll_bars.min(MAX_PRE_ROLL_BARS) as f64 * bar;
+        let play_from =
+            (!was_playing && pre_roll > 0.0 && start > 0.0).then(|| (start - pre_roll).max(0.0));
+        let count_in_beats = if !was_playing && play_from.is_none() && i.settings.count_in {
             p.metronome.count_in_bars as f64 * bar
         } else {
             0.0
@@ -693,7 +796,7 @@ impl Live {
                     audio_tracks[0],
                     &path,
                     start,
-                    start - count_in_beats,
+                    play_from.unwrap_or(start - count_in_beats),
                     p.tempo_bpm,
                     settings,
                     loop_region,
@@ -709,6 +812,7 @@ impl Live {
             start,
             count_in_beats,
             was_playing,
+            play_from,
         })
     }
 
@@ -925,6 +1029,7 @@ impl Live {
                     id: p.id.clone(),
                     name: p.name.clone(),
                     connected: i.connections.iter().any(|(c, _)| c.id == p.id),
+                    route: i.routes.get(&p.id).cloned().unwrap_or_default(),
                 })
                 .collect(),
             audio_inputs: i.audio_devices.clone(),
@@ -935,6 +1040,7 @@ impl Live {
             state,
             record_start: i.recording.as_ref().map(|r| r.start),
             learn: i.learn.clone(),
+            step_input: i.step.as_ref().map(|s| s.input),
             capture_notes: i.heard.phrase_len(i.clock.seconds()),
             clock_out: i.clock_port.clone(),
         }
@@ -1113,6 +1219,11 @@ impl Inner {
             self.notes.note_on(t, pitch, velocity);
         }
         self.held.push((pitch, tracks));
+        if self.recording.is_none() {
+            if let Some(s) = self.step.as_mut() {
+                s.note_on(pitch, velocity);
+            }
+        }
         let now = self.clock.now();
         let played = self.played_at_beat(now.position_beats);
         match self.recording.as_mut() {
@@ -1129,6 +1240,11 @@ impl Inner {
     }
 
     fn note_off(&mut self, pitch: u8) {
+        // Step input follows the keys, not the pedal.
+        if let Some(command) = self.step.as_mut().and_then(|s| s.note_off(pitch)) {
+            let _ = self.tx.send(LiveEvent::Step { command });
+            let _ = self.tx.send(LiveEvent::Status);
+        }
         if self.sustain {
             if self.held.iter().any(|h| h.0 == pitch) && !self.sustained.contains(&pitch) {
                 self.sustained.push(pitch);

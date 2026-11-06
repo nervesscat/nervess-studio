@@ -358,6 +358,9 @@ export type ClipContent =
       props?: AudioClipProps;
     };
 
+/** Mirrors `studio_core::NormalizeMode`. */
+export type NormalizeMode = "peak" | "rms" | "lufs";
+
 /** Mirrors `studio_core::FadeCurve`. */
 export type FadeCurve = "linear" | "equal_power" | "exponential" | "logarithmic" | "s_curve";
 
@@ -376,6 +379,10 @@ export interface AudioClipProps {
   reverse_anchor: number;
   normalize: boolean;
   normalize_peak_db: number;
+  /** Absent in projects from before the loudness modes: peak. */
+  normalize_mode?: NormalizeMode;
+  /** The RMS (dBFS) or LUFS target of the rms and lufs modes. */
+  normalize_loudness_db?: number;
   remove_dc: boolean;
   gain_envelope?: GainPoint[];
 }
@@ -478,6 +485,32 @@ export interface ActionEntry {
   detail?: unknown;
   project: string;
   tempo_bpm: number;
+}
+
+/** One undo step as studio-core's `history::Step`: a command, a batch or a gesture. */
+export interface HistoryStep {
+  /** "Set track volume", "Add track + 3 more", or the name a tool gave it. */
+  label: string;
+  actor: { kind: "human" | "agent"; name: string };
+  source: "ui" | "mcp" | "api" | "script";
+  at_ms: number;
+  /** The step's commands (the first 32 of a longer one; `count` says how many). */
+  commands: Command[];
+  count: number;
+  /** Whether `label` was given by whoever made the step rather than made from its commands. */
+  named: boolean;
+}
+
+/** `GET /api/history` (studio-core's `History`): `position` of `steps` are applied. */
+export interface History {
+  position: number;
+  /** Undoable steps oldest first, then redoable ones, next first. */
+  steps: HistoryStep[];
+  /** Whether older steps fell off the session's 500-step limit. */
+  truncated: boolean;
+  revision: number;
+  /** `POST /api/history/jump`: how many steps it undid or redid. */
+  moved?: number;
 }
 
 /** A request the human posted to agents (studio-log `inbox::Request`), with its reply once handled. */
@@ -617,6 +650,9 @@ export interface MeterFrame {
   loudness?: LoudnessReadout | null;
   /** Gain reduction (dB, > 0) by device id, while effects turn their signal down. */
   reduction?: Record<string, number>;
+  /** Each track's share of the audio deadline (1.0 = all of it) by track id; tracks costing
+   * under 0.01% are left out. */
+  dsp?: Record<string, number>;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */
@@ -625,6 +661,8 @@ export interface FileStatus {
   name: string;
   dirty: boolean;
   revision: number;
+  /** Unix seconds of the last autosave of the unsaved changes, or null. */
+  autosaved_at?: number | null;
   projects_dir?: string;
 }
 
@@ -720,10 +758,28 @@ export interface BounceResult {
 // ---- Live input and recording (studio-io) ----
 // Mirrors studio_io::IoStatus (crates/studio-io): `GET /api/io` and the WS `io` message.
 
+/** Kinds of message an input route can drop. */
+export type MidiMessageKind = "notes" | "cc" | "pitch_bend" | "pressure" | "program" | "system";
+
+/** An input's filter, remap, transpose and MIDI thru (studio_io::input_route::InputRoute). */
+export interface InputRoute {
+  /** Channels (1-16) let in; empty lets every channel in. */
+  channels: number[];
+  block: MidiMessageKind[];
+  /** Moves every channel message to this channel (1-16); null keeps it. */
+  channel: number | null;
+  /** Semitones added to notes, -48..48. */
+  transpose: number;
+  /** Output port the input is echoed to; null for no thru. */
+  thru: string | null;
+}
+
 export interface MidiPort {
   id: string;
   name: string;
   connected: boolean;
+  /** What it lets through (studio_io::input_route::InputRoute); the default passes everything. */
+  route?: InputRoute;
 }
 
 export interface AudioInputDevice {
@@ -765,6 +821,10 @@ export interface RecordSettings {
   audio_offset_ms: number;
   /** The same for live MIDI notes. */
   midi_offset_ms: number;
+  /** Bars of the song played before the record point when recording from a stop (0 = off). */
+  pre_roll_bars: number;
+  /** Cycle merge: MIDI loop passes add up into one instead of becoming takes. */
+  loop_merge: boolean;
 }
 
 /** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */
@@ -795,6 +855,8 @@ export interface IoStatus {
   learn: MappingTarget | null;
   /** The MIDI output the studio sends its clock to (the studio as clock master). */
   clock_out?: string | null;
+  /** Step input while on (`studio_io::StepInput`). */
+  step_input?: StepInput | null;
 }
 
 /** `POST /api/io/audio-input` body. */
@@ -1009,6 +1071,31 @@ export interface ChainPreset {
   modified: number;
 }
 
+/** A send of a saved track, to a return found again by name (`studio_files::track_presets`). */
+export interface SendSnapshot {
+  target: string;
+  level_db: number;
+  pre_fader: boolean;
+}
+
+/** A whole track saved to add again: its chain, mixer, sends and (as a template) its clips. */
+export interface TrackPreset {
+  name: string;
+  tags: string[];
+  category: string;
+  kind: TrackKind;
+  track_name: string;
+  color: string;
+  volume_db: number;
+  pan: number;
+  chain: ChainPreset;
+  sends?: SendSnapshot[];
+  /** Clips from the preset's beat 0; absent when it kept none. */
+  clips?: Clip[];
+  created: number;
+  modified: number;
+}
+
 /** A project to start a new one from. */
 export interface Template {
   name: string;
@@ -1105,4 +1192,15 @@ export interface RunningPlugin {
   /** It has an editor that can be shown on this system. */
   has_editor: boolean;
   editor_open: boolean;
+}
+
+/** Step input: notes and chords played while not recording land in `clip` at `cursor`. */
+export interface StepInput {
+  clip: Id;
+  /** Beats from the clip's start. */
+  cursor: Beats;
+  /** How far the cursor moves per step, in beats. */
+  step: Beats;
+  /** Note length as a share of the step. */
+  gate: number;
 }

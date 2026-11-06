@@ -599,3 +599,14 @@ export interface AdjectiveResult {
   changes: ParamChange[];
   devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
 }
+
+/** A hosted plugin device running now (`GET /api/plugins/running`). */
+export interface RunningPlugin {
+  device: Id;
+  kind: string;
+  /** Samples, as of its last activation. */
+  latency: number;
+  /** It has an editor that can be shown on this system. */
+  has_editor: boolean;
+  editor_open: boolean;
+}

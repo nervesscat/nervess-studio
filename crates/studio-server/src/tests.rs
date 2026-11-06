@@ -710,6 +710,9 @@ async fn templates_list_save_and_start_a_project() {
     let (_, p) = call(&app, "GET", "/api/project", None).await;
     assert_eq!(p["tracks"][0]["instrument"]["kind"], "synth.poly");
     assert!(logged_events(&dir).contains(&"template_new".to_string()));
+}
+
+#[tokio::test]
 async fn plugin_editor_routes_take_plugin_devices_only() {
     let (app, dir) = studio("plugin-editor");
     let add = json!({ "commands": [

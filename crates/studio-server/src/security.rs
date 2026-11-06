@@ -37,6 +37,30 @@ pub struct Policy {
     pub max_body_bytes: usize,
 }
 
+/// The token in `path`: its first line, trimmed. An empty or unreadable file is an error; on
+/// Unix a file others can read gets a warning on stderr.
+pub fn read_token_file(path: &std::path::Path) -> anyhow::Result<String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| anyhow::anyhow!("token file {}: {e}", path.display()))?;
+    let token = text.lines().next().unwrap_or("").trim().to_string();
+    if token.is_empty() {
+        anyhow::bail!("token file {} is empty", path.display());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(m) = std::fs::metadata(path) {
+            if m.permissions().mode() & 0o077 != 0 {
+                eprintln!(
+                    "warning: token file {} can be read by other users (chmod 600 it)",
+                    path.display()
+                );
+            }
+        }
+    }
+    Ok(token)
+}
+
 /// Whether listening on `addr` reaches beyond this machine.
 pub fn is_public(addr: IpAddr) -> bool {
     !addr.is_loopback()

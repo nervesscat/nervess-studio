@@ -10,6 +10,7 @@
 //! bind = "127.0.0.1"          # an address beyond localhost needs auth_token
 //! data_dir = "~/Music/nervess-studio"
 //! auth_token = "a long random string"
+//! auth_token_file = "~/.config/nervess-studio/token"   # or: the token in a file of its own
 //! allowed_origins = ["https://studio.example.com"]
 //! max_body_mb = 256
 //!
@@ -42,6 +43,8 @@ pub struct Config {
     pub bind: Option<IpAddr>,
     pub data_dir: Option<PathBuf>,
     pub auth_token: Option<String>,
+    /// A file holding the token (its first line), so it is in neither the config nor argv.
+    pub auth_token_file: Option<PathBuf>,
     pub allowed_origins: Option<Vec<String>>,
     pub max_body_mb: Option<u64>,
     pub audio: AudioConfig,
@@ -85,6 +88,7 @@ impl Config {
         c.data_dir = c.data_dir.map(|p| expand_home(&p));
         c.plugins.paths = c.plugins.paths.iter().map(|p| expand_home(p)).collect();
         c.log.dir = c.log.dir.map(|p| expand_home(&p));
+        c.auth_token_file = c.auth_token_file.map(|p| expand_home(&p));
         if c.audio.buffer_size == Some(0) {
             anyhow::bail!("audio.buffer_size must be at least 1 frame");
         }

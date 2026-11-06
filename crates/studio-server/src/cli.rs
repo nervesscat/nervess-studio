@@ -17,6 +17,7 @@ OPTIONS:
     --port <n>               Port to listen on (default 7340; 0 picks a free one)
     --bind <ip>              Address to listen on (default 127.0.0.1; others need --token)
     --token <secret>         Auth token every request must carry (NERVESS_STUDIO_TOKEN)
+    --token-file <file>      Read the auth token from this file (kept out of the process list)
     --allow-origin <origin>  Let this browser origin call the API (repeatable)
     --max-body-mb <n>        Largest request body accepted (default 64)
     --data <dir>             Where the action log, autosaves, samples and bounces live
@@ -183,6 +184,52 @@ mod tests {
         let c = Config::parse(&config_toml(&off)).unwrap();
         assert_eq!(c.autosave.enabled, Some(false));
         assert_eq!(c.audio.enabled, Some(false));
+    }
+
+    #[test]
+    fn the_token_can_come_from_a_file() {
+        let dir = std::env::temp_dir().join(format!("studio-tokfile-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tok = dir.join("token");
+        std::fs::write(&tok, "  s3cret  \nignored\n").unwrap();
+        let cfg = dir.join("config.toml");
+        std::fs::write(
+            &cfg,
+            format!("auth_token_file = {}", quote(&tok.to_string_lossy())),
+        )
+        .unwrap();
+        let o = Options::load(args(&["--config", &cfg.to_string_lossy()])).unwrap();
+        assert_eq!(o.auth_token.as_deref(), Some("s3cret"));
+        std::fs::write(&cfg, "").unwrap();
+        let flag = args(&[
+            "--config",
+            &cfg.to_string_lossy(),
+            "--token-file",
+            &tok.to_string_lossy(),
+        ]);
+        assert_eq!(
+            Options::load(flag).unwrap().auth_token.as_deref(),
+            Some("s3cret")
+        );
+        std::fs::write(&tok, "\n").unwrap();
+        let flag = args(&[
+            "--config",
+            &cfg.to_string_lossy(),
+            "--token-file",
+            &tok.to_string_lossy(),
+        ]);
+        assert!(Options::load(flag)
+            .unwrap_err()
+            .to_string()
+            .contains("empty"));
+        let missing = args(&[
+            "--config",
+            &cfg.to_string_lossy(),
+            "--token-file",
+            "/no/such/token",
+        ]);
+        assert!(Options::load(missing).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -127,6 +127,9 @@ impl Options {
             ..Self::default()
         };
         o.apply_config(&cfg);
+        if let Some(f) = &cfg.auth_token_file {
+            o.auth_token = Some(security::read_token_file(f)?);
+        }
         let bad = o.apply_args(args);
         if !bad.is_empty() {
             anyhow::bail!("{} (see --help)", bad.join("; "));
@@ -277,6 +280,14 @@ impl Options {
                 }
                 "--log-dir" => a.log_dir = value(&mut bad).map(PathBuf::from),
                 "--token" => a.auth_token = value(&mut bad).filter(|t| !t.is_empty()),
+                "--token-file" => {
+                    if let Some(f) = value(&mut bad) {
+                        match security::read_token_file(std::path::Path::new(&f)) {
+                            Ok(t) => a.auth_token = Some(t),
+                            Err(e) => bad.push(e.to_string()),
+                        }
+                    }
+                }
                 "--allow-origin" => a.allowed_origins.extend(value(&mut bad)),
                 "--max-body-mb" => {
                     if let Some(mb) = parsed(&arg, value(&mut bad), &mut bad) {

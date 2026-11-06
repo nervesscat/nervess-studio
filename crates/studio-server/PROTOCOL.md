@@ -25,7 +25,8 @@ started_at, uptime_secs, pid, os, arch}` (never the token).
 
 ## Access (`src/security.rs`)
 
-- **Token**: with `auth_token` (config file), `--token` or `NERVESS_STUDIO_TOKEN`, every request
+- **Token**: with `auth_token` / `auth_token_file` (config file), `--token`, `--token-file` or
+  `NERVESS_STUDIO_TOKEN`, every request
   (API, `/ws`, `/mcp`, the UI) carries it as `Authorization: Bearer <token>`, `?token=<token>`
   or the `nervess_token` cookie (set by any request carrying `?token=`). Otherwise 401 with
   `WWW-Authenticate`. Binding beyond localhost (`--bind 0.0.0.0`) refuses to start without one.

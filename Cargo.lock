@@ -2263,8 +2263,10 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "hound",
+ "libc",
  "rtrb",
  "serde",
+ "serde_json",
  "studio-core",
  "studio-device",
  "studio-dsp",

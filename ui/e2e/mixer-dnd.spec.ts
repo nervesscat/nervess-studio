@@ -50,7 +50,8 @@ test("mixer: reorder strips and inserts by dragging, right-click removes an inse
   let p = await expectProject(request, (p) => p.tracks.find((t) => t.id === a.id)!.bus.effects.at(-1)!.kind === "fx.delay", "delay moved last");
   expect(p.tracks.find((t) => t.id === a.id)!.bus.effects.map((d) => d.kind)).toEqual(["fx.drive", "fx.chorus", "fx.delay"]);
 
-  // Right-click the drive: removed.
+  // Right-click the drive (once the strip shows the new order): removed.
+  await expect(inserts).toHaveText([/drive/i, /chorus/i, /delay/i]);
   await inserts.nth(0).click({ button: "right" });
   p = await expectProject(request, (p) => p.tracks.find((t) => t.id === a.id)!.bus.effects.length === 2, "drive removed");
   expect(p.tracks.find((t) => t.id === a.id)!.bus.effects.map((d) => d.kind)).toEqual(["fx.chorus", "fx.delay"]);

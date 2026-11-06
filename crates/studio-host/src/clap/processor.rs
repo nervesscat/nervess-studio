@@ -191,13 +191,36 @@ impl Ports {
 struct ClapControl {
     plugin: Arc<Plugin>,
     sample_rate: f64,
+    #[cfg(feature = "editor")]
+    name: &'static str,
+    #[cfg(feature = "editor")]
+    editor: Option<super::gui::ClapEditor>,
+}
+
+#[cfg(feature = "editor")]
+impl Drop for ClapControl {
+    fn drop(&mut self) {
+        if let Some(e) = self.editor.take() {
+            main_thread(|| e.close(&self.plugin));
+        }
+    }
 }
 
 impl Control for ClapControl {
     fn idle(&mut self, shared: &Shared) {
-        let host = self.plugin.host();
+        let plugin = self.plugin.clone();
+        let host = plugin.host();
         if host.callback.swap(false, Ordering::AcqRel) {
             self.plugin.on_main_thread();
+        }
+        #[cfg(feature = "editor")]
+        {
+            super::gui::run_loop(&self.plugin);
+            if let Some(e) = &mut self.editor {
+                if !e.idle(&self.plugin) {
+                    self.close_editor();
+                }
+            }
         }
         if host.restart.swap(false, Ordering::AcqRel) {
             shared.restart.store(true, Ordering::Release);
@@ -220,6 +243,31 @@ impl Control for ClapControl {
             .save_state()
             .map(|b| vec![(STATE_KEY.to_string(), encode(&b))])
             .unwrap_or_default()
+    }
+
+    #[cfg(feature = "editor")]
+    fn has_editor(&self) -> bool {
+        super::gui::has_editor(&self.plugin)
+    }
+
+    #[cfg(feature = "editor")]
+    fn open_editor(&mut self) -> Result<(), String> {
+        if self.editor.is_none() {
+            self.editor = Some(super::gui::ClapEditor::open(&self.plugin, self.name)?);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "editor")]
+    fn close_editor(&mut self) {
+        if let Some(e) = self.editor.take() {
+            e.close(&self.plugin);
+        }
+    }
+
+    #[cfg(feature = "editor")]
+    fn editor_open(&self) -> bool {
+        self.editor.is_some()
     }
 }
 
@@ -293,6 +341,10 @@ impl Processor {
             Box::new(ClapControl {
                 plugin: plugin.clone(),
                 sample_rate: sample_rate as f64,
+                #[cfg(feature = "editor")]
+                name: info.name,
+                #[cfg(feature = "editor")]
+                editor: None,
             }),
         );
         Ok(Processor {
@@ -523,6 +575,11 @@ impl Instrument for ClapInstrument {
     }
     fn set_data(&mut self, key: &str, value: &str) {
         self.0.set_data(key, value);
+    }
+    fn set_tempo(&mut self, bpm: f32) {
+        if bpm > 0.0 {
+            self.0.transport.tempo = bpm as f64;
+        }
     }
     fn take_data(&mut self) -> Vec<(String, String)> {
         self.0.take_data()

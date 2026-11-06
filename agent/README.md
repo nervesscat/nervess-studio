@@ -5,7 +5,8 @@ Everything an outside agent needs to work in nervess-studio. The MCP server itse
 
 | Folder | What |
 | --- | --- |
-| [`claude/`](claude/) | A Claude Code plugin: `.mcp.json` that starts `nervess-studio --stdio`, and a skill (`skills/nervess-studio/SKILL.md`) teaching the workflow: inspect, plan, build with batched `execute`, render and analyse, iterate, respect the human's taste |
+| [`claude/`](claude/) | A Claude Code plugin: `.mcp.json` that starts `nervess-studio --stdio`, the commands `/compose`, `/mix-review`, `/remix`, `/sound` and `/inbox`, and a skill (`skills/nervess-studio/SKILL.md`) teaching the workflow: inspect, plan, build with batched `execute`, render and analyse, iterate, respect the human's taste |
+| [`examples/`](examples/) | Python agents over the HTTP MCP: a minimal client, a song built end to end with render-and-fix, and an inbox answerer |
 
 ## Claude Code
 

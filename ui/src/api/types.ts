@@ -79,6 +79,8 @@ export interface Track {
   armed: boolean;
   /** The group track this one sits in (absent: none). */
   group?: Id | null;
+  /** Set while the track is frozen: the pre-rendered audio it plays instead of its devices. */
+  frozen?: string;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
 }
@@ -193,6 +195,43 @@ export interface ActionEntry {
   tempo_bpm: number;
 }
 
+/** A request the human posted to agents (studio-log `inbox::Request`), with its reply once handled. */
+export interface InboxRequest {
+  id: number;
+  text: string;
+  track?: Id;
+  /** Who posted it: "human" or an agent's name. */
+  by: string;
+  at_ms: number;
+  handled?: { reply: string; by: string; at_ms: number };
+}
+
+/** `GET`/`POST /api/log/privacy`: whether the action log is paused (nothing is logged while it is). */
+export interface LogPrivacy {
+  paused: boolean;
+}
+
+/** `POST /api/log/forget` body. Unix ms, inclusive; `until_ms` defaults to now. */
+export interface ForgetRange {
+  since_ms: number;
+  until_ms?: number;
+}
+
+/** `POST /api/log/forget` without `confirm`: what would be deleted. */
+export interface ForgetPreview {
+  preview: true;
+  entries: number;
+  /** Entries per `ActionEntry.action` ("command", "event", "undo"...). */
+  by_action: Partial<Record<ActionEntry["action"], number>> & Record<string, number>;
+  first_seq: number | null;
+  last_seq: number | null;
+}
+
+/** `POST /api/log/forget` with `confirm: true`: what was deleted (rotated files included). */
+export interface ForgetResult {
+  forgotten: { entries: number; first_seq: number | null; last_seq: number | null };
+}
+
 /** A preset as a device ships it (studio-device `Preset`); params arrive as [id, value] pairs. */
 export interface PresetInfo {
   name: string;
@@ -231,10 +270,47 @@ export interface AudioInfo {
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
 export type StereoLevel = [number, number];
 
+/** Centre frequencies (Hz) of `MasterAnalysis.bands`: ISO third octaves, as `BAND_HZ` in
+ * studio-engine's `master_analysis.rs`. */
+export const SPECTRUM_BANDS_HZ: readonly number[] = [
+  20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
+  3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000,
+];
+
+/** The master's stereo picture and spectrum (studio-engine `MasterAnalysis`). */
+export interface MasterAnalysis {
+  /** Correlation of left and right over ~300 ms: +1 mono, 0 unrelated, -1 out of phase; 0 when silent. */
+  correlation: number;
+  /** -1 all left, 0 centred, +1 all right. */
+  balance: number;
+  /** Side energy over total: 0 mono, 0.5 wide, 1 out of phase. */
+  width: number;
+  /** Linear level per band of `SPECTRUM_BANDS_HZ` (a full-scale sine at the centre reads 1.0). */
+  bands: number[];
+}
+
+/** Loudness of the master (BS.1770). Not sent yet: absent until the engine measures it. */
+export interface LoudnessReadout {
+  /** LUFS over 400 ms; null below the gate / when silent. */
+  momentary: number | null;
+  /** LUFS over 3 s. */
+  short_term: number | null;
+  /** Gated LUFS since the meter was reset. */
+  integrated: number | null;
+  /** Oversampled peak, dBTP. */
+  true_peak: number | null;
+}
+
 export interface MeterFrame {
   /** Keyed by track id (as a string, JSON object keys). */
   tracks: Record<string, StereoLevel>;
   master: StereoLevel;
+  /** Master RMS per channel, linear. */
+  master_rms?: StereoLevel;
+  master_analysis?: MasterAnalysis;
+  loudness?: LoudnessReadout | null;
+  /** Gain reduction (dB, > 0) by device id, while effects turn their signal down. */
+  reduction?: Record<string, number>;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */
@@ -338,3 +414,135 @@ export type ServerMessage =
   | { type: "project"; project: Project }
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame);
+
+// User presets, chains and templates (studio-files `presets.rs`) and their HTTP replies.
+
+/** A device preset the user saved (studio-files `UserPreset`). */
+export interface UserPreset {
+  name: string;
+  /** The device kind it is for, e.g. "synth.fm4". */
+  kind: string;
+  tags: string[];
+  /** The user's own category ("Bass", "Pad", ...); empty when unsorted. */
+  category: string;
+  params: Record<string, number>;
+  data: Record<string, string>;
+  /** Seconds since the Unix epoch. */
+  created: number;
+  modified: number;
+}
+
+/** A user preset as GET /api/presets lists it. */
+export interface ListedUserPreset extends UserPreset {
+  favourite: boolean;
+}
+
+/** GET /api/presets?kind= */
+export interface PresetList {
+  presets: ListedUserPreset[];
+  /** Every favourite key, factory presets, chains and templates included. */
+  favourites: FavKey[];
+}
+
+/** One device of a chain preset, without its project id. */
+export interface DeviceSnapshot {
+  kind: string;
+  name: string;
+  params: Record<string, number>;
+  data: Record<string, string>;
+  bypass: boolean;
+}
+
+/** A track's instrument and effect chain the user saved (mixer settings left out). */
+export interface ChainPreset {
+  name: string;
+  tags: string[];
+  category: string;
+  instrument: DeviceSnapshot | null;
+  effects: DeviceSnapshot[];
+  created: number;
+  modified: number;
+}
+
+/** A project to start a new one from. */
+export interface Template {
+  name: string;
+  /** "House", "Hip Hop", ...; empty for the user's own unsorted templates. */
+  genre: string;
+  description: string;
+  tags: string[];
+  /** Built in: cannot be renamed or deleted. */
+  builtin: boolean;
+  /** The project itself (a listing may leave it out). */
+  project?: Project;
+  created: number;
+  modified: number;
+}
+
+/**
+ * What a favourite points at, in its stored string form: `device:<kind>:<name>` (factory or
+ * user preset), `chain:<name>` or `template:<name>`.
+ */
+export type FavKey = `device:${string}:${string}` | `chain:${string}` | `template:${string}`;
+
+/** POST /api/presets: saves a device of the project as a user preset. */
+export interface SavePresetBody {
+  device: Id;
+  name: string;
+  tags: string[];
+  category: string;
+  overwrite: boolean;
+}
+
+/** POST /api/chains: saves a track's chain. */
+export interface SaveChainBody {
+  track: Id;
+  name: string;
+  tags: string[];
+  category: string;
+  overwrite: boolean;
+}
+
+/** POST /api/templates: saves the project as a template. */
+export interface SaveTemplateBody {
+  name: string;
+  genre: string;
+  description: string;
+  tags: string[];
+  /** Keep the clips; otherwise only tracks, devices and mix are kept. */
+  keep_clips: boolean;
+  overwrite: boolean;
+}
+
+/** An adjective of `studio-semantic` (`GET /api/adjectives`). */
+export type AdjectiveId =
+  | "brighter" | "darker" | "warmer" | "punchier" | "wider" | "more_space" | "dirtier" | "softer";
+
+export interface AdjectiveInfo {
+  id: AdjectiveId;
+  label: string;
+  description: string;
+  /** With `?device=`: whether it would move anything on that device now. */
+  available?: boolean;
+  /** With `?device=`: how many more steps would still change something (counted up to 8). */
+  steps_left?: number;
+}
+
+/** One parameter an adjective moved (`studio_semantic::Change`). */
+export interface ParamChange {
+  param: string;
+  name: string;
+  unit: Unit;
+  from: number;
+  to: number;
+}
+
+/** What `POST /api/adjective` acts on. */
+export type AdjectiveTarget = { device: Id } | { track: Id } | { master: true };
+
+export interface AdjectiveResult {
+  adjective: AdjectiveId;
+  /** Every device's changes. */
+  changes: ParamChange[];
+  devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
+}

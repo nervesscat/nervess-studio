@@ -46,6 +46,8 @@ export interface Scene {
   scaleRoot: number;
   scale: string;
   marquee: Rect | null;
+  /** The velocity ramp being drawn, in canvas pixels. */
+  rampLine?: Rect | null;
   /** Paste position, in beats. */
   cursor: number;
   /** Key being auditioned / hovered on the keyboard. */
@@ -53,6 +55,12 @@ export interface Scene {
   hoverPitch: number | null;
   /** Transport position relative to the clip start, or null when outside it. */
   playhead: number | null;
+  /**
+   * While some notes are dragged (or just committed), `notes` split in two: the ones that stay
+   * put, kept the same between pointer moves so their cached tiles hold, and the moving ones,
+   * drawn over them.
+   */
+  layers?: { still: readonly Note[]; moving: readonly Note[] } | null;
 }
 
 export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): void {
@@ -122,8 +130,12 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   // ---- Notes ----
   const dx = KEYS_W - v.scrollBeat * v.beatPx;
   const grid = { x: KEYS_W, y: RULER_H, w: W - KEYS_W, h: gb - RULER_H };
-  const noteKey = [s.notes, s.selected, s.color, s.clipLength, v.beatPx, v.keyH];
-  tiled(ctx, noteTiles, noteKey, grid, dx, pitchToY(MAX_PITCH, v), (c, x0, y0, x1, y1) => paintNotes(c, s, x0, y0, x1, y1));
+  const dy = pitchToY(MAX_PITCH, v);
+  const still = s.layers ? { ...s, notes: s.layers.still } : s;
+  const moving = s.layers ? { ...s, notes: s.layers.moving } : null;
+  const noteKey = [still.notes, s.selected, s.color, s.clipLength, v.beatPx, v.keyH];
+  tiled(ctx, noteTiles, noteKey, grid, dx, dy, (c, x0, y0, x1, y1) => paintNotes(c, still, x0, y0, x1, y1));
+  if (moving) direct(ctx, grid, dx, dy, (c, x0, y0, x1, y1) => paintNotes(c, moving, x0, y0, x1, y1));
 
   if (s.marquee) {
     const m = s.marquee;
@@ -228,9 +240,20 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.textBaseline = "top";
   ctx.fillText("VEL", 6, gb + 6);
   const lane = { x: KEYS_W, y: gb + 1, w: W - KEYS_W, h: VEL_H - 1 };
-  tiled(ctx, velocityTiles, [s.notes, s.selected, s.color, v.beatPx], lane, dx, gb, (c, x0, _y0, x1, _y1, ox) =>
-    paintVelocities(c, s, x0, x1, ox),
+  tiled(ctx, velocityTiles, [still.notes, s.selected, s.color, v.beatPx], lane, dx, gb, (c, x0, _y0, x1, _y1, ox) =>
+    paintVelocities(c, still, x0, x1, ox),
   );
+  if (moving) direct(ctx, lane, dx, gb, (c, x0, _y0, x1, _y1, ox) => paintVelocities(c, moving, x0, x1, ox));
+  if (s.rampLine) {
+    const r = s.rampLine;
+    ctx.strokeStyle = pal.accent;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(r.x0, r.y0);
+    ctx.lineTo(r.x1, r.y1);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
 
   ctx.fillStyle = pal.panel2;
   ctx.fillRect(0, 0, KEYS_W, RULER_H);
@@ -283,16 +306,11 @@ function tiled(
     cache.spare.push(...cache.tiles.values());
     cache.tiles.clear();
   }
+  if (changed) return direct(ctx, clip, dx, dy, paint);
   ctx.save();
   ctx.beginPath();
   ctx.rect(clip.x, clip.y, clip.w, clip.h);
   ctx.clip();
-  if (changed) {
-    ctx.translate(dx, dy);
-    paint(ctx, clip.x - dx, clip.y - dy, clip.x + clip.w - dx, clip.y + clip.h - dy, dx);
-    ctx.restore();
-    return;
-  }
   // Tiles sit on whole device pixels so they join seamlessly.
   const bx = Math.round(dx * dpr);
   const by = Math.round(dy * dpr);
@@ -346,6 +364,23 @@ function tiled(
     paint(ctx, x - dx, y - dy, x + t - dx, y + t - dy, dx);
     ctx.restore();
   }
+  ctx.restore();
+}
+
+/** Draws a layer (see `tiled`) straight onto the canvas. */
+function direct(
+  ctx: CanvasRenderingContext2D,
+  clip: { x: number; y: number; w: number; h: number },
+  dx: number,
+  dy: number,
+  paint: (c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, ox: number) => void,
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(clip.x, clip.y, clip.w, clip.h);
+  ctx.clip();
+  ctx.translate(dx, dy);
+  paint(ctx, clip.x - dx, clip.y - dy, clip.x + clip.w - dx, clip.y + clip.h - dy, dx);
   ctx.restore();
 }
 

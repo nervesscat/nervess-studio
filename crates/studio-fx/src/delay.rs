@@ -10,7 +10,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Effect,
     category: "Delay",
     description: "Stereo / ping-pong delay with tempo sync (straight, dotted, triplet), \
-                  filtered and saturated feedback, wobble and ducking: clean to dub.",
+                  filtered and saturated feedback, wobble, ducking and freeze: clean to dub.",
     params: &[
         ParamInfo::choice("mode", "Mode", &["Stereo", "Ping-Pong", "Mono"], 0),
         ParamInfo::new("sync", "Sync", 0.0, 1.0, 1.0, Unit::Toggle).group("Time"),
@@ -22,6 +22,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("high_cut", "High Cut", 1_000.0, 20_000.0, 8_000.0, Unit::Hz)
             .group("Feedback"),
         ParamInfo::new("drive", "Drive", 0.0, 1.0, 0.0, Unit::Normal).group("Feedback"),
+        ParamInfo::new("freeze", "Freeze", 0.0, 1.0, 0.0, Unit::Toggle).group("Feedback"),
         ParamInfo::new("mod_rate", "Mod Rate", 0.1, 5.0, 0.5, Unit::Hz).group("Mod"),
         ParamInfo::new("mod_depth", "Mod Depth", 0.0, 1.0, 0.0, Unit::Normal).group("Mod"),
         ParamInfo::new("duck", "Duck", 0.0, 1.0, 0.0, Unit::Normal),
@@ -147,6 +148,8 @@ static PRESETS: &[Preset] = &[
 const MAX_SECONDS: f32 = 6.0;
 /// Modulation sweep at full depth, ±ms.
 const MOD_MS: f32 = 2.0;
+/// Time constant of engaging and releasing freeze, seconds: quick, but without a click.
+const FREEZE_SECONDS: f32 = 0.015;
 
 struct Line {
     line: DelayLine,
@@ -209,6 +212,10 @@ pub struct Delay {
     duck: f32,
     width: f32,
     mix: f32,
+    /// Freeze on; `hold` follows it smoothly, 0 (loop as set) to 1 (frozen).
+    freeze: bool,
+    hold: f32,
+    hold_coef: f32,
     lfo: Lfo,
     env: f32,
     env_release: f32,
@@ -231,6 +238,9 @@ impl Delay {
             duck: 0.0,
             width: 1.0,
             mix: 0.3,
+            freeze: false,
+            hold: 0.0,
+            hold_coef: 1.0 - (-1.0 / (FREEZE_SECONDS * sample_rate)).exp(),
             lfo: Lfo::new(LfoShape::Sine),
             env: 0.0,
             env_release: (-1.0 / (0.25 * sample_rate)).exp(),
@@ -294,6 +304,7 @@ impl Effect for Delay {
             "duck" => self.duck = value.clamp(0.0, 1.0),
             "width" => self.width = value.clamp(0.0, 1.0),
             "mix" => self.mix = value.clamp(0.0, 1.0),
+            "freeze" => self.freeze = value >= 0.5,
             _ => return,
         }
         self.update_time();
@@ -309,14 +320,25 @@ impl Effect for Delay {
         // Saturation: unity gain at low level, clipping from about 1/drive. At drive 0 the clip
         // only catches runaway feedback.
         let drive = 1.0 + 2.0 * self.drive;
-        let fb = self.feedback;
+        let hold_target = if self.freeze { 1.0 } else { 0.0 };
         let [a, b] = &mut self.lines;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            // Frozen, the loop keeps what it holds: no new input, unity feedback, and the
+            // filters, saturation and modulation crossfaded out so the repeats do not wear away.
+            self.hold += (hold_target - self.hold) * self.hold_coef;
+            let h = self.hold;
+            let fb = self.feedback + (1.0 - self.feedback) * h;
+            let input = 1.0 - h;
+            let shape = |line: &mut Line, y: f32| {
+                let s = line.shape(y, drive);
+                s + (y - s) * h
+            };
             self.lfo.next();
-            let ml = self.lfo.value_at(0.0) * mod_amt;
-            let mr = self.lfo.value_at(0.25) * mod_amt;
+            let ml = self.lfo.value_at(0.0) * mod_amt * input;
+            let mr = self.lfo.value_at(0.25) * mod_amt * input;
             let (dl, dr) = (*l, *r);
-            let mono = 0.5 * (dl + dr);
+            let (il, ir) = (dl * input, dr * input);
+            let mono = 0.5 * (il + ir);
 
             let peak = mono.abs();
             self.env = if peak > self.env {
@@ -331,23 +353,23 @@ impl Effect for Delay {
                 // Stereo: two independent loops.
                 0 => {
                     let yb = b.read(mr);
-                    let fa = a.shape(ya, drive);
-                    let fbb = b.shape(yb, drive);
-                    a.line.write(dl + fa * fb);
-                    b.line.write(dr + fbb * fb);
+                    let fa = shape(a, ya);
+                    let fbb = shape(b, yb);
+                    a.line.write(il + fa * fb);
+                    b.line.write(ir + fbb * fb);
                     (ya, yb)
                 }
                 // Ping-pong: the input enters left, each echo crosses to the other side.
                 1 => {
                     let yb = b.read(mr);
-                    let fa = a.shape(ya, drive);
-                    let fbb = b.shape(yb, drive);
+                    let fa = shape(a, ya);
+                    let fbb = shape(b, yb);
                     a.line.write(mono + fbb * fb);
                     b.line.write(fa * fb);
                     (ya, yb)
                 }
                 _ => {
-                    let fa = a.shape(ya, drive);
+                    let fa = shape(a, ya);
                     a.line.write(mono + fa * fb);
                     (ya, ya)
                 }
@@ -366,6 +388,7 @@ impl Effect for Delay {
         }
         self.lfo.set_phase(0.0);
         self.env = 0.0;
+        self.hold = if self.freeze { 1.0 } else { 0.0 };
     }
 
     fn presets(&self) -> &'static [Preset] {
@@ -443,6 +466,60 @@ mod tests {
                     .fold(0f32, |m, x| m.max(x.abs()));
                 assert!(tail < 5e-3, "mode {mode} tail {tail}");
             }
+        }
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn freeze_holds_the_repeats_and_shuts_out_the_input() {
+        let sr = 48_000.0;
+        let block = |d: &mut Delay, n: usize, sig: &dyn Fn(usize) -> f32| {
+            let mut l: Vec<f32> = (0..n).map(sig).collect();
+            let mut r = l.clone();
+            for (cl, cr) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+                d.process(cl, cr);
+            }
+            (l, r)
+        };
+        let noise = |i: usize| ((i * 7919 % 1000) as f32 / 500.0 - 1.0) * 0.5;
+        let sine = |i: usize| 0.8 * (i as f32 * 0.05).sin();
+        for mode in [0.0, 1.0, 2.0] {
+            let mut d = Delay::new(sr);
+            for (id, v) in [
+                ("mode", mode),
+                ("sync", 0.0),
+                ("time", 100.0),
+                ("feedback", 0.3),
+                ("high_cut", 3_000.0),
+                ("drive", 0.5),
+                ("mod_depth", 0.5),
+                ("mix", 1.0),
+            ] {
+                d.set_param(id, v);
+            }
+            // 100 ms of noise fills the line, then freeze.
+            block(&mut d, 4_800, &noise);
+            d.set_param("freeze", 1.0);
+            let (early, _) = block(&mut d, 24_000, &|_| 0.0);
+            // Still frozen after 3 s, while a loud tone plays into it.
+            let (_, _) = block(&mut d, 120_000, &sine);
+            let (late, _) = block(&mut d, 24_000, &|_| 0.0);
+            let (e, l) = (rms(&early[4_800..]), rms(&late));
+            assert!(e > 0.02, "mode {mode}: nothing frozen ({e})");
+            assert!((0.8..1.25).contains(&(l / e)), "mode {mode}: {e} -> {l}");
+            assert!(late.iter().all(|x| x.is_finite() && x.abs() <= 2.0));
+            // Released, the repeats die away again.
+            d.set_param("freeze", 0.0);
+            block(&mut d, 48_000, &|_| 0.0);
+            let (tail, _) = block(&mut d, 4_800, &|_| 0.0);
+            assert!(
+                rms(&tail) < 1e-3,
+                "mode {mode}: {} after release",
+                rms(&tail)
+            );
         }
     }
 }

@@ -13,6 +13,8 @@ const SILENCE: f32 = 1e-4;
 /// Effects that make sound of their own by design (hiss, crackle, BBD noise), whose noise may
 /// differ from run to run: they are not held to silence or to identical renders.
 const NOISY: &[&str] = &["fx.chorus", "fx.lofi", "fx.tape"];
+/// Parameters that only add noise of the effect's own; held at zero so the rest is checked.
+const NOISE_PARAMS: &[(&str, &str)] = &[("fx.tape_echo", "hiss")];
 
 /// A deterministic test signal: a decaying chord with a noise burst, louder or softer by `seed`.
 fn signal(len: usize, seed: u32) -> (Vec<f32>, Vec<f32>) {
@@ -135,7 +137,10 @@ fn reset_forgets_everything_heard_before() {
                 .params
                 .iter()
                 .filter(|(id, _)| default_of(info, id).is_some())
-                .copied()
+                .map(|&(id, v)| {
+                    let noise = NOISE_PARAMS.contains(&(info.kind, id));
+                    (id, if noise { 0.0 } else { v })
+                })
                 .collect();
             problems.extend(check(
                 info.kind,

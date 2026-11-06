@@ -1,0 +1,130 @@
+{
+ "bar_seconds": 3.43,
+ "master": {
+  "bands": [
+   {
+    "name": "sub",
+    "rel_db": -6.2,
+    "rms_db": -28.0
+   },
+   {
+    "name": "bass",
+    "rel_db": -8.3,
+    "rms_db": -30.1
+   },
+   {
+    "name": "low_mid",
+    "rel_db": -6.0,
+    "rms_db": -27.8
+   },
+   {
+    "name": "mid",
+    "rel_db": 0.0,
+    "rms_db": -21.8
+   },
+   {
+    "name": "high_mid",
+    "rel_db": -10.9,
+    "rms_db": -32.7
+   },
+   {
+    "name": "air",
+    "rel_db": -22.6,
+    "rms_db": -44.4
+   }
+  ],
+  "clipped_samples": 0,
+  "loudness_lufs": -15.0,
+  "peak_db": -1.0,
+  "rms_db": -17.3,
+  "stereo_correlation": 0.4399999976158142
+ },
+ "seconds": 125.4,
+ "sections": [
+  {
+   "loudness_lufs": -20.0,
+   "name": "Dawn",
+   "peak_db": -8.4,
+   "rms_db": -22.8,
+   "start": "1.1"
+  },
+  {
+   "loudness_lufs": -15.9,
+   "name": "Drift",
+   "peak_db": -1.0,
+   "rms_db": -17.6,
+   "start": "9.1"
+  },
+  {
+   "loudness_lufs": -13.1,
+   "name": "Bloom",
+   "peak_db": -1.0,
+   "rms_db": -15.5,
+   "start": "17.1"
+  },
+  {
+   "loudness_lufs": -15.0,
+   "name": "Dusk",
+   "peak_db": -1.0,
+   "rms_db": -17.2,
+   "start": "29.1"
+  }
+ ],
+ "tracks": [
+  {
+   "dominant": [
+    "mid",
+    "low_mid",
+    "bass"
+   ],
+   "id": 5,
+   "name": "Pad",
+   "peak_db": -7.7,
+   "rms_db": -23.7
+  },
+  {
+   "dominant": [
+    "mid"
+   ],
+   "id": 81,
+   "name": "Strings",
+   "peak_db": -5.2,
+   "rms_db": -24.6
+  },
+  {
+   "dominant": [
+    "sub"
+   ],
+   "id": 117,
+   "name": "Bass",
+   "peak_db": -14.0,
+   "rms_db": -24.7
+  },
+  {
+   "dominant": [
+    "mid"
+   ],
+   "id": 134,
+   "name": "Bells",
+   "peak_db": -3.5,
+   "rms_db": -25.9
+  },
+  {
+   "dominant": [
+    "bass",
+    "sub"
+   ],
+   "id": 199,
+   "name": "Drums",
+   "peak_db": -15.0,
+   "rms_db": -41.1
+  },
+  {
+   "dominant": [],
+   "id": 385,
+   "name": "Hall",
+   "peak_db": -180.0,
+   "rms_db": -180.0
+  }
+ ]
+}

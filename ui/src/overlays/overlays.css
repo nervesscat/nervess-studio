@@ -1,0 +1,13 @@
+.toasts { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); z-index: 120; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; max-width: min(640px, 92vw); }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 4px; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,.4); font-size: var(--fs-small); color: var(--text-bright); background: var(--panel-3); border: 1px solid var(--line-2); }
+.toast-error { background: var(--danger); border-color: transparent; color: #fff; }
+.toast-success { border-color: var(--accent); }
+.toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.toast-count { flex: none; font: var(--fs-tiny) var(--mono); opacity: .8; }
+
+.ask-overlay { align-items: flex-start; padding-top: 14vh; }
+.ask-sheet { width: min(560px, 94vw); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 12px 40px rgba(0,0,0,.5); display: flex; flex-direction: column; }
+.ask-head { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel-2); font-size: var(--fs-tiny); }
+.ask-title { font-weight: 600; color: var(--text-bright); font-size: var(--fs-small); }
+.ask-input { margin: 8px 10px; resize: vertical; min-height: 54px; font: inherit; }
+.ask-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 8px; font-size: var(--fs-tiny); }

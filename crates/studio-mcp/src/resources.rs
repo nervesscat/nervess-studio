@@ -46,6 +46,44 @@ pub fn all() -> Vec<Resource> {
             read: |ctx| Ok(crate::tools::describe::describe(ctx.session.project(), false, None)),
         },
         Resource {
+            uri: "studio://taste",
+            name: "taste profile",
+            description: "What the human's action log says they like, as markdown: tempos, keys, devices, presets, parameter ranges, what they keep and undo (same as taste_profile).",
+            mime_type: "text/markdown",
+            read: |ctx| {
+                let profile =
+                    studio_log::taste::TasteProfile::build(&crate::tools::taste::log_entries(ctx));
+                Ok(studio_log::taste_md::to_markdown(&profile))
+            },
+        },
+        Resource {
+            uri: "studio://actions/recent",
+            name: "recent human actions",
+            description: "The human's last 50 actions from the action log, oldest first, as JSON (same as read_actions with actor \"human\"): what they just did, so you can follow on from it.",
+            mime_type: "application/json",
+            read: |ctx| {
+                let human: Vec<_> = crate::tools::taste::log_entries(ctx)
+                    .into_iter()
+                    .filter(|e| e.actor.kind == studio_core::ActorKind::Human)
+                    .collect();
+                let start = human.len().saturating_sub(RECENT_ACTIONS);
+                serde_json::to_string_pretty(&human[start..]).map_err(|e| e.to_string())
+            },
+        },
+        Resource {
+            uri: "studio://inbox",
+            name: "agent inbox",
+            description: "The requests the human posted to agents that are still open, oldest first, as JSON (same as the inbox tool): do them, then mark each with inbox_done.",
+            mime_type: "application/json",
+            read: |ctx| {
+                let open: Vec<_> = studio_log::inbox::read(&crate::tools::taste::log_path(ctx))
+                    .into_iter()
+                    .filter(|r| r.handled.is_none())
+                    .collect();
+                serde_json::to_string_pretty(&open).map_err(|e| e.to_string())
+            },
+        },
+        Resource {
             uri: "studio://guide/notation",
             name: "note text and step grids",
             description: "The compact note text (\"C4:1/8 E4 G4 | [C4 E4 G4]:2\") and step grid (\"x...x...\") syntax that add_notes, set_notes and the writers accept.",
@@ -61,6 +99,9 @@ pub fn all() -> Vec<Resource> {
         },
     ]
 }
+
+/// How many actions `studio://actions/recent` returns.
+const RECENT_ACTIONS: usize = 50;
 
 const NOTATION: &str = "# Note text
 
@@ -143,6 +184,33 @@ fn theory_reference() -> String {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
+
+    #[test]
+    fn inbox_resource_lists_open_requests() {
+        use studio_core::{Actor, Project, Session, Source};
+        let mut s = Studio::new();
+        let path = s.data_dir.join("actions.jsonl");
+        let log = studio_log::ActionLog::open(&path).unwrap();
+        s.session = Session::new(Project::default()).with_sink(Box::new(log));
+        for text in ["make the bass darker", "add a breakdown"] {
+            studio_log::inbox::post(
+                &mut s.session,
+                &path,
+                &Actor::human(),
+                Source::Ui,
+                text,
+                None,
+            )
+            .unwrap();
+        }
+        s.ok("inbox_done", json!({ "id": 1, "reply": "Darker." }));
+        let read = s.rpc("resources/read", json!({ "uri": "studio://inbox" }));
+        let text = read["result"]["contents"][0]["text"].as_str().unwrap();
+        let open: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(open.as_array().unwrap().len(), 1, "{text}");
+        assert_eq!(open[0]["text"], "add a breakdown");
+        let _ = std::fs::remove_dir_all(&s.data_dir);
+    }
 
     #[test]
     fn every_resource_reads() {

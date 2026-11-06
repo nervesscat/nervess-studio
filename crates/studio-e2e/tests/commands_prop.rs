@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 78;
+const VARIANTS: usize = 79;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -103,8 +103,9 @@ fn variant_index(c: &Command) -> usize {
         MakeClipUnique { .. } => 73,
         SetAudioClipProps { .. } => 74,
         SetClipGainEnvelope { .. } => 75,
-        AddMeterChange { .. } => 76,
-        RemoveMeterChange { .. } => 77,
+        CompTakes { .. } => 76,
+        AddMeterChange { .. } => 77,
+        RemoveMeterChange { .. } => 78,
     }
 }
 
@@ -891,7 +892,23 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             clips: if s.flag {
                 vec![clip]
             } else {
-                vec![clip, resolve(&s.picks[1], &ids.clips)]
+                // Another clip of the same kind most of the time, so linking can succeed
+                // whatever the seed; a bogus pick still fails.
+                let midi = |id: &Id| {
+                    p.clip(*id)
+                        .is_some_and(|c| matches!(c.content, ClipContent::Midi { .. }))
+                };
+                let others: Vec<Id> = ids
+                    .clips
+                    .iter()
+                    .copied()
+                    .filter(|c| *c != clip && midi(c) == midi(&clip))
+                    .collect();
+                let other = match &s.picks[1] {
+                    Pick::Existing(n) if !others.is_empty() => others[n % others.len()],
+                    pick => resolve(pick, &ids.clips),
+                };
+                vec![clip, other]
             },
         },
         73 => MakeClipUnique { clip },
@@ -938,7 +955,23 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 }
             }
         }
-        76 => AddMeterChange {
+        76 => {
+            let (clip, take) = match (&s.picks[1], ids.takes.is_empty()) {
+                (Pick::Existing(n), false) => ids.takes[n % ids.takes.len()],
+                (pick, _) => (clip, resolve(pick, &[])),
+            };
+            // One part from the clip's start most of the time; sometimes hostile spans.
+            let end = if s.flag { b0.abs() % 8.0 + 0.25 } else { b1 };
+            CompTakes {
+                clip,
+                segments: vec![CompSegment {
+                    take,
+                    start: if s.some[0] { 0.0 } else { b0 },
+                    end,
+                }],
+            }
+        }
+        77 => AddMeterChange {
             beat: b0,
             numerator: s.u8s[0] % 17,
             denominator: if s.flag {
@@ -947,7 +980,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 s.u8s[1] % 33
             },
         },
-        77 => RemoveMeterChange {
+        78 => RemoveMeterChange {
             beat: match p.meter_changes.len() {
                 0 => b0,
                 n if s.flag => p.meter_changes[s.index % n].beat,

@@ -16,6 +16,7 @@ use crate::audio::{
     self, AudioInputInfo, AudioInputs, AudioRecording, AudioStream, Input, InputChannels,
     InputMonitor,
 };
+use crate::capture::{self, CaptureBuffer};
 use crate::hook::{live_audio, LiveAudioControl};
 use crate::learn::{self, DeviceLookup};
 use crate::metronome::ClickControl;
@@ -58,6 +59,16 @@ pub struct ClockReading {
 /// The transport, read from any thread (MIDI callbacks time notes with it).
 pub trait Clock: Send + Sync {
     fn now(&self) -> ClockReading;
+
+    /// Seconds on a monotonic clock, for timing notes played while the transport is stopped
+    /// (capture MIDI). Tests override it.
+    fn seconds(&self) -> f64 {
+        static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        EPOCH
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+    }
 }
 
 /// Something Live wants the studio to do.
@@ -112,6 +123,8 @@ pub struct IoStatus {
     pub state: RecordState,
     pub record_start: Option<Beats>,
     pub learn: Option<MappingTarget>,
+    /// Notes in the last phrase played while not recording: what `capture` would take.
+    pub capture_notes: usize,
 }
 
 /// What a started recording needs from the transport.
@@ -175,6 +188,8 @@ struct Inner {
     learn: Option<MappingTarget>,
     settings: RecordSettings,
     recording: Option<Recording>,
+    /// Notes played while not recording, for capture MIDI.
+    heard: CaptureBuffer,
     recordings_dir: PathBuf,
     peaks: [f32; 2],
 }
@@ -227,6 +242,7 @@ impl Live {
             learn: None,
             settings: RecordSettings::default(),
             recording: None,
+            heard: CaptureBuffer::default(),
             recordings_dir: cfg.recordings_dir,
             peaks: [0.0; 2],
         })));
@@ -656,6 +672,92 @@ impl Live {
         Ok(Recorded { commands, detail })
     }
 
+    /// Capture MIDI: turns the last phrase played while not recording into a clip, as one
+    /// `RecordMidi` per target track (run them as one batch: one undo step). The target is
+    /// `track` if given, else the armed instrument tracks, else the track last played on.
+    /// Played along with the transport, notes keep their beats; played while stopped, the
+    /// first lands on `start` (default: the playhead, on the nearest beat) and the rest follow
+    /// at the tempo. The record settings' mode and quantise apply. `Ok(None)` when nothing
+    /// was played; what is captured leaves the buffer.
+    pub fn capture(
+        &self,
+        track: Option<Id>,
+        start: Option<Beats>,
+    ) -> Result<Option<Recorded>, IoError> {
+        let mut i = self.lock();
+        if i.recording.is_some() {
+            return Err(IoError::Invalid(
+                "recording now: stop the recording first".into(),
+            ));
+        }
+        if let Some(s) = start {
+            if !(s.is_finite() && s >= 0.0) {
+                return Err(IoError::Invalid("start must be a beat >= 0".into()));
+            }
+        }
+        let tracks = match track {
+            Some(t) => match i.project.track(t) {
+                Some(tr) if tr.kind == TrackKind::Instrument => vec![t],
+                Some(tr) => {
+                    return Err(IoError::Invalid(format!(
+                        "{} is not an instrument track",
+                        tr.name
+                    )))
+                }
+                None => return Err(IoError::Invalid(format!("no track {t}"))),
+            },
+            None => i.armed_instruments(),
+        };
+        if tracks.is_empty() {
+            return Err(IoError::Invalid(
+                "arm an instrument track (or name one) to capture onto".into(),
+            ));
+        }
+        let now = i.clock.now();
+        let seconds = i.clock.seconds();
+        if i.heard.phrase_len(seconds) == 0 {
+            return Ok(None);
+        }
+        let anchor = start.unwrap_or_else(|| now.position_beats.max(0.0).round());
+        let phrase = i.heard.take_phrase(seconds, transport_beat(now));
+        let s = i.settings;
+        let Some(placed) = capture::place(&phrase, &i.project, anchor, s.quantize) else {
+            return Ok(None);
+        };
+        let _ = i.tx.send(LiveEvent::Status);
+        let commands = tracks
+            .iter()
+            .map(|&track| Command::RecordMidi {
+                track,
+                start: placed.start,
+                length: placed.length,
+                mode: s.mode,
+                takes: vec![placed.notes.clone()],
+            })
+            .collect();
+        let detail = serde_json::json!({
+            "capture": true,
+            "start": placed.start,
+            "end": placed.start + placed.length,
+            "placed": if placed.at_transport_beats { "transport_beats" } else { "tempo" },
+            "mode": s.mode,
+            "quantize": s.quantize,
+            "tempo_bpm": i.project.tempo_bpm,
+            "midi": {
+                "tracks": tracks,
+                "notes": placed.notes.len(),
+                "passes": 1,
+            },
+        });
+        Ok(Some(Recorded { commands, detail }))
+    }
+
+    /// How many notes [`Live::capture`] would take now.
+    pub fn capture_notes(&self) -> usize {
+        let i = self.lock();
+        i.heard.phrase_len(i.clock.seconds())
+    }
+
     pub fn status(&self) -> IoStatus {
         let mut i = self.lock();
         let peaks = std::mem::take(&mut i.peaks);
@@ -691,6 +793,7 @@ impl Live {
             state,
             record_start: i.recording.as_ref().map(|r| r.start),
             learn: i.learn.clone(),
+            capture_notes: i.heard.phrase_len(i.clock.seconds()),
         }
     }
 }
@@ -735,8 +838,16 @@ impl Inner {
         }
         self.held.push((pitch, tracks));
         let now = self.clock.now();
-        if let Some(m) = self.recording.as_mut().and_then(|r| r.midi.as_mut()) {
-            m.note_on(pitch, velocity, now.position_beats);
+        match self.recording.as_mut() {
+            Some(r) => {
+                if let Some(m) = r.midi.as_mut() {
+                    m.note_on(pitch, velocity, now.position_beats);
+                }
+            }
+            None => {
+                let at = self.clock.seconds();
+                self.heard.note_on(pitch, velocity, at, transport_beat(now));
+            }
         }
     }
 
@@ -757,8 +868,16 @@ impl Inner {
                 self.notes.note_off(t, pitch);
             }
             let now = self.clock.now();
-            if let Some(m) = self.recording.as_mut().and_then(|r| r.midi.as_mut()) {
-                m.note_off(pitch, now.position_beats);
+            match self.recording.as_mut() {
+                Some(r) => {
+                    if let Some(m) = r.midi.as_mut() {
+                        m.note_off(pitch, now.position_beats);
+                    }
+                }
+                None => {
+                    let at = self.clock.seconds();
+                    self.heard.note_off(pitch, at, transport_beat(now));
+                }
             }
         }
     }
@@ -830,6 +949,11 @@ impl Inner {
             let _ = self.tx.send(e);
         }
     }
+}
+
+/// The beat a note was played at, when the transport was playing it.
+fn transport_beat(now: ClockReading) -> Option<Beats> {
+    (now.playing && !now.counting_in).then_some(now.position_beats)
 }
 
 /// A file-name-safe stem from a track name.

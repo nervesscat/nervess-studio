@@ -20,6 +20,7 @@ import type {
   PresetInfo,
   Project,
   AutosaveSettings,
+  DemoEntry,
   FileEntry,
   UnsavedWork,
   InboxRequest,
@@ -135,6 +136,10 @@ export const api = {
     autosaveSettings: () => fetch("/api/files/autosave-settings").then((r) => json<AutosaveSettings>(r)),
     setAutosaveSettings: (s: Partial<AutosaveSettings>) =>
       post("/api/files/autosave-settings", s).then((r) => json<AutosaveSettings>(r)),
+    /** The demo songs built into the studio. */
+    demos: () => fetch("/api/files/demos").then((r) => json<DemoEntry[]>(r)),
+    /** Opens a demo unsaved, with no file: Save asks where to put it. */
+    openDemo: (id: string) => post("/api/files/demos/open", { id }).then((r) => json<FileStatus>(r)),
   },
   /** Adds a MIDI file's tracks and clips (one undo step). */
   importMidi: (file: Blob, opts: MidiImportOptions = {}) => {

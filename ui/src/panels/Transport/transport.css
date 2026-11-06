@@ -44,6 +44,9 @@
 .fd-item.is-selected { background: var(--sel); }
 .fd-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fd-path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+/* rtl puts the ellipsis on the left (the file name stays in view), but on its own it also moves a
+   path's leading "/" to the far end ("…/song.wav/"). The marks keep the path itself left to right. */
+.fd-path::before, .fd-path::after { content: "\200E"; }
 .fd-when { color: var(--dim); font-size: var(--fs-tiny); }
 .fd-path-row { display: flex; align-items: center; gap: 8px; }
 .fd-path-row input { flex: 1; }
@@ -86,3 +89,13 @@
 .tp-small { font-size: 9px; font-weight: 700; letter-spacing: .04em; min-width: 0; padding: 0 4px; }
 .tp-drop { min-width: 12px; padding: 0 2px; font-size: 9px; margin-left: -2px; }
 .tp-piano { font: 10px var(--mono); color: var(--accent); min-width: 54px; }
+
+/* Laptop widths (1366, 1280): the transport is wider than the window, so the master knob, its
+   meter and the help button fell off the right edge. The snap select goes first (the playlist
+   and piano roll have their own), then the CPU bar and the small labels. */
+@media (max-width: 1480px) {
+  .tp-snap { display: none; }
+}
+@media (max-width: 1340px) {
+  .tp-cpu-bar, .tp-cpu > .tp-unit, .tp-master > .tp-unit { display: none; }
+}

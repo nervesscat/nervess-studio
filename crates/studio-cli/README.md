@@ -6,16 +6,19 @@ failure exits with 1.
 
 | Command | What it does |
 |---|---|
-| `nervess new song.nervess [--name N] [--tempo 128]` | An empty project file. |
+| `nervess new song.nervess [--name N] [--tempo 128] [--template House]` | A project file: empty, or from a built-in genre starter or a saved template. |
+| `nervess templates [--genre G]` | The templates `new --template` starts from. |
 | `nervess run song.nervess cmds.json [--new] [--dry-run] [-o out] [--agent name] [--log actions.jsonl]` | Runs `studio_core::Command`s (a JSON array, `{"commands": [...]}`, one command, or JSON lines; `-` reads stdin) as one undo step, then saves. `"$N"` is the first id command `N` created, `"$N.M"` its `M`th. A failing command fails the whole run and saves nothing; `--keep-going` runs each as its own step instead, reports each result and exits 1 if any failed. |
 | `nervess render song.nervess [more.nervess ...] [-o mix.flac \| --out-dir renders/] [--watch] [--lufs -14 [--ceiling -1]] [--section Chorus \| --loop \| --split-sections] [--bits 16\|24\|32f] [--rate 48000] [--from B] [--to B] [--tail S] [--stems] [--no-mix] [--track Bass] [--stems-dry-master] [--normalize -1]` | Mix and stems to WAV or FLAC (by extension or `--format`). Stems go to `<out> stems/NN <track>.<ext>`. |
 | `nervess play song.nervess [--from B] [--to B] [--section Chorus] [--loop] [--seconds S]` | Plays on the default audio device with a position and peak line; stops at the end or loops. |
 | `nervess render … [--title T] [--artist A] [--album B] [--comment C] [--no-tags]` | Tags every file it writes: FLAC Vorbis comments (TITLE, ARTIST, ALBUM, COMMENT, BPM, TRACKNUMBER for sections) and a WAV LIST/INFO chunk; stems are titled "<title> - <track>". |
 | `nervess analyze mix.wav [stems/] [--lufs -14 [--tolerance 1]] [--max-true-peak -1] [--no-clip] [--sections] [--envelope]` | Integrated, momentary-max and short-term-max loudness, loudness range, sample and true peak, PLR, RMS, clipping, stereo correlation, a six-band spectrum. Takes WAV, FLAC, folders of them, or a project (rendered first); several files give a table with `--format md`. The checks make it a delivery gate: any failure exits 1. `--sections` measures each marker section of a project against the song; `--envelope` adds short-term loudness per second. |
 | `nervess convert in.wav out.flac [--rate 44100] [--bits 16] [--gain dB] [--normalize dBFS] [--mono]` | Audio files between WAV and FLAC, bit depths (TPDF dither to 16) and sample rates (windowed-sinc resampler). |
+| `nervess tempo loop.wav [more.wav stems/ song.nervess] [--min 70] [--max 180]` | The tempo of audio, from the audio: BPM, confidence, alternatives (half/double) and the length in bars. |
 | `nervess image mix.wav [-o wave.png] [--spectrogram] [--width 1600] [--height 400]` | A PNG waveform (per channel, peak and RMS, clipping in red) or log-frequency spectrogram of a WAV, FLAC or project. |
 | `nervess stems stems/ -o song.nervess [--tempo 120] [--name N]` | A folder of stems (WAV or FLAC) into a new project: one audio track per file, numbering dropped from the names, FLAC decoded to WAV next to the project. |
 | `nervess devices [query] [--role instrument\|effect] [--params \| --kinds]` | The device catalogue, from the devices' own `DeviceInfo`. |
+| `nervess ls [folder] [--uses fx.hall] [--depth 4]` | The projects under a folder: name, tempo, length, tracks and devices used, filtered by a device kind or namespace; unreadable files listed. |
 | `nervess presets [query] [--role ...]` | Factory presets with their full parameter values. |
 | `nervess midi in.mid [-o song.nervess] [--into existing.nervess] [--instrument synth.fm4] [--drums synth.drums] [--at B]` | A standard MIDI file to a project. |
 | `nervess export-midi song.nervess [-o song.mid] [--track Bass] [--split]` | The project's MIDI clips to a standard MIDI file: all of them, chosen tracks, or one file per track. |

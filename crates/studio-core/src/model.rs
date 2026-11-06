@@ -1,6 +1,7 @@
 //! The project document: everything that is saved, edited by commands and rendered by the engine.
 
 pub use crate::audio_clip::AudioClipProps;
+pub use crate::comp::CompSegment;
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };

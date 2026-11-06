@@ -1083,6 +1083,53 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.proone",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("env_amt", 0.08, 0.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("env_amt", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("b_level", 0.15, 0.0, 0.8),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("amp_attack", 0.4, 0.001, 10.0),
+                    mul("f_decay", 0.75, 0.05, 10.0),
+                    add("env_amt", 0.15, 0.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("amp_release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("noise", 0.05, 0.0, 0.3),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("amp_attack", 3.0, 0.01, 1.0),
+                    mul("amp_release", 1.5, 0.1, 3.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.chorus",
         &[
             (Brighter, &[mul("tone", 1.3, 3000.0, 16_000.0)]),

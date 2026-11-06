@@ -1,0 +1,8 @@
+{
+  "name": "nervess-studio",
+  "version": "0.1.0",
+  "description": "Compose, edit, mix and render music in nervess-studio over MCP, following the human's taste.",
+  "author": { "name": "nervess-studio" },
+  "homepage": "https://github.com/nervesscat/nervess-studio",
+  "keywords": ["music", "daw", "mcp", "synth", "mixing"]
+}

@@ -24,6 +24,8 @@ export interface UiState {
   helpOpen: boolean;
   /** Colour theme (layout/theme.ts). */
   theme: ThemeId;
+  /** Group tracks folded shut in the playlist. */
+  collapsedGroups: Id[];
 }
 
 export const DEFAULT_UI: UiState = {
@@ -38,6 +40,7 @@ export const DEFAULT_UI: UiState = {
   metronome: false,
   helpOpen: false,
   theme: "graphite",
+  collapsedGroups: [],
 };
 
 const UI_KEY = "nervess.ui.v1";

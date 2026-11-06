@@ -109,6 +109,19 @@ impl AppState {
         let _ = self.changes.send(rev);
     }
 
+    /// Call after the project was replaced (new, open, recover): the transport stops, lets
+    /// every note go and goes back to the start, then as [`AppState::changed`].
+    pub fn loaded(&self) {
+        let status = {
+            let mut a = self.audio.lock().unwrap();
+            a.stop();
+            a.panic();
+            a.seek(0.0)
+        };
+        self.broadcast(&crate::transport::transport_msg(status));
+        self.changed();
+    }
+
     /// Sends a live message (`{type: ...}`) to every socket.
     pub fn broadcast(&self, msg: &Value) {
         let _ = self.live.send(msg.to_string().into());

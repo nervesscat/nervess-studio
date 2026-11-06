@@ -35,11 +35,7 @@ impl Client {
     }
 
     fn send(&mut self, msg: Value) -> Option<Value> {
-        let mut ctx = Ctx {
-            session: &mut self.session,
-            actor: self.actor.clone(),
-            data_dir: self.data_dir.clone(),
-        };
+        let mut ctx = Ctx::new(&mut self.session, self.actor.clone(), self.data_dir.clone());
         let reply = handle(&mut ctx, &msg);
         self.actor = ctx.actor;
         reply

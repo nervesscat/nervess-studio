@@ -7,11 +7,13 @@ pub mod amp;
 pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
+pub mod clipper;
 pub mod compressor;
 pub mod deesser;
 pub mod delay;
 pub mod drive;
 pub mod ducker;
+pub mod dynamic_eq;
 pub mod ensemble;
 pub mod eq;
 pub mod exciter;
@@ -23,6 +25,7 @@ pub mod hall;
 pub mod limiter;
 pub mod lofi;
 pub mod multiband;
+pub mod opto;
 pub mod phaser;
 pub mod plate;
 pub mod rotary;
@@ -30,6 +33,7 @@ pub mod shimmer;
 pub mod spring;
 pub mod tape;
 pub mod transient;
+pub mod tremolo;
 pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
@@ -49,12 +53,17 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(compressor::Compressor::new(sr))
     }),
     (&ducker::INFO, |sr| Box::new(ducker::Ducker::new(sr))),
+    (&opto::INFO, |sr| Box::new(opto::Opto::new(sr))),
     (&gate::INFO, |sr| Box::new(gate::Gate::new(sr))),
     (&eq::INFO, |sr| Box::new(eq::Eq::new(sr))),
+    (&dynamic_eq::INFO, |sr| {
+        Box::new(dynamic_eq::DynamicEq::new(sr))
+    }),
     (&vintage_eq::INFO, |sr| {
         Box::new(vintage_eq::VintageEq::new(sr))
     }),
     (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
+    (&clipper::INFO, |sr| Box::new(clipper::Clipper::new(sr))),
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
@@ -62,6 +71,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))
     }),
+    (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
     (&exciter::INFO, |sr| Box::new(exciter::Exciter::new(sr))),

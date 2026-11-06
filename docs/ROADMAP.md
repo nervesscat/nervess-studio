@@ -4,12 +4,12 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 
 ## Engine and transport
 - [x] Offline render, sample-accurate notes, mixer with pan/volume/mute/solo, master chain
-- [ ] Realtime output (cpal), transport play/stop/seek/loop, position reporting (engine side landed in `studio-engine::realtime`; the server's transport still runs on a wall clock, with no audio)
-- [ ] Audio clips: sample playback with offset, gain, fades; resampling (clips can be imported and placed; they do not sound yet)
+- [x] Realtime output (cpal), transport play/stop/seek/loop, position reporting (silent clock with `--no-audio`)
+- [x] Audio clips: sample playback with offset, gain, fades; resampling
 - [ ] Automation lanes (model + commands + engine), per-parameter
 - [x] Send/return buses, sidechain input
-- [ ] Metering (peak/RMS per track and master) streamed to the UI (the `meters` message and UI meters exist; levels stay silent until realtime output is wired in)
-- [ ] Latency compensation, tempo changes (plugin delay compensation landed)
+- [x] Metering (peak per track and master) streamed to the UI
+- [x] Latency compensation, tempo changes
 
 ## Built-in instruments (retro first)
 - [x] Basic subtractive (reference)
@@ -51,7 +51,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [x] HTTP API, WebSocket project updates, MCP over HTTP and stdio
 - [x] Project files: save/open/new, autosave, recent projects
 - [x] MIDI file import/export
-- [ ] Transport and metering over the socket (transport position landed; meters are silent)
+- [x] Transport and metering over the socket
 - [x] Serve the built UI; desktop shell (Tauri)
 - [x] Desktop bundles: Linux AppImage/.deb, Windows .msi/NSIS, tagged releases
 
@@ -63,7 +63,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [x] Mixer: faders, pan, mute/solo, meters, effect slots, master
 - [ ] Browser: instruments, effects, presets, samples; drag onto tracks (all but samples)
 - [x] Action log panel: who did what, filter human/agent
-- [ ] Keyboard shortcuts, panel layout switching, themes
+- [x] Keyboard shortcuts, panel layout switching, themes
 
 ## Taste and the action log
 - [x] JSONL log with actor and source

@@ -19,22 +19,26 @@ action, human or agent, is logged, so agents can learn the human's taste.
   (Juno-style), Prophet (Prophet-5-style), Strings (string machine), Organ (tonewheel with rotary),
   Wave (PPG-style wavetable), Chip 2A03 (NES), Game Boy, SID 6581 (C64), a synthesised 808/909
   drum machine, a WAV multisample sampler, and a basic subtractive reference synth.
-- 23 built-in effects: spring, plate and 80s digital hall reverbs, delay, BBD chorus, string ensemble, flanger, phaser, compressor (VCA/FET),
-  multiband compressor, limiter, gate, transient shaper, de-esser, parametric and Pultec-style EQ,
-  multimode filter, drive, exciter, tape, lo-fi, bitcrush and a utility.
+- 28 built-in effects: spring, plate, 80s digital hall and shimmer reverbs; delay; BBD chorus,
+  string ensemble, flanger, phaser, vibrato and a Leslie-style rotary speaker; compressor
+  (VCA/FET), multiband compressor, limiter, gate, transient shaper, de-esser; parametric and
+  Pultec-style EQ, a console channel strip, multimode filter; drive, guitar/bass amp with cabinet,
+  exciter, tape, lo-fi, bitcrush and a utility.
 - Presets for nearly every device, tagged for search.
 - CLAP and VST3 plugin hosting: scan, load, process, parameters, saved plugin state.
 
 **Editing**
 - Playlist with tracks, clips, markers and a loop region; piano roll with velocity,
-  scale highlighting and note preview; mixer with faders, pan, mute/solo, meters and insert slots;
+  scale lock, chords from the scale, arpeggiate and strum; mixer with faders, pan, mute/solo,
+  meters, insert slots, return buses and pre/post sends;
   device rack with knobs generated from each device's parameters, presets, bypass and reorder;
-  browser; action log panel; command palette and a full keyboard map.
+  browser; action log panel; command palette, a full keyboard map and four themes.
 - Every edit is a command: one undo history for the human and the agents alike.
-- Offline render and bounce to WAV. Realtime audio output exists in the engine and is not yet
-  wired into the studio: play moves the playhead, and meters stay silent.
-- Project files with autosave and recent projects; MIDI import/export; WAV import onto the
-  playlist (audio clips do not sound yet).
+- Realtime playback through the audio device (or a silent clock with `--no-audio`), live
+  per-track and master meters, a tempo map followed sample-exactly, plugin delay compensation.
+- Offline render and bounce to WAV of the mix and stems.
+- Project files with autosave and recent projects; MIDI import/export; WAV audio clips with
+  offset, gain and fades.
 
 **Agents**
 - An MCP server (HTTP and stdio) with tools for tracks, clips, notes, devices, presets and the mix,

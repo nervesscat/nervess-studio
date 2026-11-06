@@ -3,7 +3,7 @@ use studio_core::Command;
 use studio_device::{DeviceInfo, DeviceRole, ParamInfo, Unit};
 use studio_semantic::tables::carriers;
 use studio_semantic::{
-    plan, plan_many, position, steps_left, supported, tables, Adjective, Source,
+    describe, plan, plan_many, position, steps_left, supported, tables, Adjective, Source,
 };
 
 fn all_infos() -> Vec<&'static DeviceInfo> {
@@ -501,4 +501,21 @@ fn position_says_where_a_device_sits_on_an_axis() {
         position(info("synth.mono"), &BTreeMap::new(), Adjective::Wider),
         None
     );
+}
+
+#[test]
+fn describe_names_the_ends_a_device_sits_at() {
+    let plate = info("fx.plate");
+    let mut params = BTreeMap::new();
+    for _ in 0..12 {
+        plan(plate, &params, Adjective::MoreSpace, 1.0).apply_to(&mut params);
+    }
+    let words: Vec<_> = describe(plate, &params).into_iter().map(|w| w.0).collect();
+    assert!(words.contains(&"spacious"), "{words:?}");
+    let mut dry = BTreeMap::new();
+    for _ in 0..12 {
+        plan(plate, &dry, Adjective::MoreSpace, -1.0).apply_to(&mut dry);
+    }
+    let words: Vec<_> = describe(plate, &dry).into_iter().map(|w| w.0).collect();
+    assert!(words.contains(&"dry"), "{words:?}");
 }

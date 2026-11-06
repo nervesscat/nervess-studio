@@ -573,6 +573,33 @@ pub fn position(
     (up + down > 0).then(|| down as f32 / (up + down) as f32)
 }
 
+/// Words for where a device sits: for each adjective with a position, "bright" near the top
+/// of brighter's axis, "dark" near the bottom; nothing in the middle. With the positions.
+pub fn describe(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+) -> Vec<(&'static str, f32)> {
+    let mut out = Vec::new();
+    for (adj, high, low) in [
+        (Adjective::Brighter, "bright", "dark"),
+        (Adjective::Warmer, "warm", "thin"),
+        (Adjective::Punchier, "punchy", "soft"),
+        (Adjective::Wider, "wide", "narrow"),
+        (Adjective::MoreSpace, "spacious", "dry"),
+        (Adjective::Dirtier, "dirty", "clean"),
+    ] {
+        let Some(p) = position(info, params, adj) else {
+            continue;
+        };
+        if p >= 0.7 {
+            out.push((high, p));
+        } else if p <= 0.3 {
+            out.push((low, p));
+        }
+    }
+    out
+}
+
 fn steps_toward(
     info: &'static DeviceInfo,
     params: &BTreeMap<String, f32>,

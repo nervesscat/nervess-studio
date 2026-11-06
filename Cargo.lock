@@ -649,10 +649,13 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-core",
+ "studio-device",
  "studio-engine",
  "studio-files",
+ "studio-fx",
  "studio-log",
  "studio-mcp",
+ "studio-synths",
  "tokio",
 ]
 

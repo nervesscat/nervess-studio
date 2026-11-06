@@ -9,6 +9,7 @@ pub mod bounce;
 pub mod dawproject;
 pub mod flp;
 pub mod midi;
+pub mod musicxml;
 pub mod presets;
 pub mod project;
 pub mod recovery;

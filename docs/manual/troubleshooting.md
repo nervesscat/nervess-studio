@@ -135,6 +135,32 @@ calling back for a while, the studio reopens it by itself.
 under `[audio]` in `config.toml` runs on the silent clock, for headless machines and tests.
 Doctor does not know about any of these; use `nervess doctor --no-audio` there.
 
+<a id="doctor-realtime"></a>
+### Realtime scheduling (`realtime`)
+
+**The line:** `- Realtime: audio thread <policy> <priority> (via <how>); rtprio limit <n>,
+rtkit installed, groups audio, realtime`, or `audio thread at normal priority (...)`, or
+`audio thread not checked` with `--no-audio`. The problems are `the audio thread cannot get
+realtime priority, ...` (nothing on this system allows it) and `the audio thread runs at normal
+priority (<why>)` (it tried and failed).
+
+The audio callback has to finish every few milliseconds whatever else the machine does, which
+on Linux takes the realtime scheduler (`SCHED_FIFO`). The studio promotes its audio thread, and
+the worker threads it waits on, itself: directly when the user may (root, `CAP_SYS_NICE`, or an
+`RLIMIT_RTPRIO` above 0), else by asking RealtimeKit (rtkit, the service PipeWire uses) through
+`busctl`. Under JACK or PipeWire's JACK the sound server's thread is realtime already
+(`via already`). `NERVESS_NO_REALTIME=1` turns the promotion off (`via off`).
+
+To make it possible:
+
+- **Arch:** `pacman -S realtime-privileges` and `usermod -aG realtime $USER`, then log out and
+  in again (the limit applies to new logins); or `pacman -S rtkit`.
+- **Debian/Ubuntu:** `apt install rtkit`, or add `@audio - rtprio 95` and `@audio - memlock
+  unlimited` to `/etc/security/limits.d/audio.conf` and `usermod -aG audio $USER`.
+- `busctl` (systemd) has to be on the PATH for the rtkit route.
+
+`ulimit -r` shows the realtime priority limit of a shell.
+
 <a id="doctor-plugin-folders"></a>
 ### Plugin folders (`plugin-folders`)
 

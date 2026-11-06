@@ -21,6 +21,8 @@ mod inhibit;
 mod menu;
 #[cfg(target_os = "linux")]
 mod mpris;
+#[cfg(target_os = "linux")]
+mod recent;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

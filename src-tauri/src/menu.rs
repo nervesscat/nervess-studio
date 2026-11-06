@@ -350,6 +350,10 @@ pub fn follow_project(app: &AppHandle, state: AppState) {
             }
             let path = state.studio.lock().unwrap().path.clone();
             if path != last_path {
+                #[cfg(target_os = "linux")]
+                if let Some(p) = &path {
+                    crate::recent::note(&app, p.clone());
+                }
                 last_path = path;
                 let _ = install(&app);
             }

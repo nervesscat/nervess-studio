@@ -1094,3 +1094,202 @@ fn duplicating_a_track_copies_its_devices_and_clips_with_new_ids() {
     assert!(s.undo(&me, Source::Ui));
     assert!(s.project().track(again).is_none());
 }
+
+fn pt(beat: f64, value: f32) -> AutomationPoint {
+    AutomationPoint {
+        beat,
+        value,
+        curve: 0.0,
+    }
+}
+
+#[test]
+fn automation_lanes_add_edit_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let target = AutomationTarget::TrackVolume { track: t };
+    let lane = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAutomationLane {
+                target: target.clone(),
+                points: vec![pt(4.0, -6.0), pt(0.0, 0.0)],
+            },
+        )
+        .unwrap()
+        .created[0];
+    let l = s.project().automation_lane(lane).unwrap();
+    assert!(l.enabled);
+    assert_eq!(l.points, vec![pt(0.0, 0.0), pt(4.0, -6.0)]);
+
+    // One lane per target; the target must exist.
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAutomationLane {
+                target,
+                points: vec![]
+            }
+        )
+        .is_err());
+    assert_eq!(
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddAutomationLane {
+                target: AutomationTarget::TrackPan { track: 999 },
+                points: vec![]
+            }
+        ),
+        Err(CommandError::NoTrack(999))
+    );
+
+    // Points: replaced and sorted, clamped to the fader's range, rejected when not finite.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetAutomationPoints {
+            lane,
+            points: vec![pt(8.0, 100.0), pt(2.0, -3.0)],
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        s.project().automation_lane(lane).unwrap().points,
+        vec![pt(2.0, -3.0), pt(8.0, 24.0)]
+    );
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetAutomationPoints {
+                lane,
+                points: vec![pt(f64::NAN, 0.0)],
+            },
+        )
+        .is_err());
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddAutomationPoint {
+            lane,
+            point: pt(4.0, -1.0),
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveAutomationPoints {
+            lane,
+            from: 7.0,
+            to: 9.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        s.project().automation_lane(lane).unwrap().points,
+        vec![pt(2.0, -3.0), pt(4.0, -1.0)]
+    );
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetAutomationEnabled {
+            lane,
+            enabled: false,
+        },
+    )
+    .unwrap();
+    assert!(!s.project().automation_lane(lane).unwrap().enabled);
+
+    s.execute(&me, Source::Ui, Command::RemoveAutomationLane { lane })
+        .unwrap();
+    assert!(s.project().automation.is_empty());
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().automation_lane(lane).is_some());
+
+    // Projects without automation still load and save without the field.
+    let mut v = serde_json::to_value(Project::default()).unwrap();
+    assert!(v.get("automation").is_none());
+    v.as_object_mut().unwrap().remove("automation");
+    let old: Project = serde_json::from_value(v).unwrap();
+    assert!(old.automation.is_empty());
+    let p = s.project();
+    let back: Project = serde_json::from_str(&serde_json::to_string(p).unwrap()).unwrap();
+    assert_eq!(&back, p);
+}
+
+#[test]
+fn removing_a_track_or_device_removes_its_lanes_and_undo_restores_them() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let synth = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let fx = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddEffect {
+                track: None,
+                kind: "fx.delay".into(),
+                name: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    for target in [
+        AutomationTarget::TrackPan { track: t },
+        AutomationTarget::DeviceParam {
+            device: synth,
+            param: "cutoff".into(),
+        },
+        AutomationTarget::DeviceParam {
+            device: fx,
+            param: "mix".into(),
+        },
+        AutomationTarget::MasterVolume,
+    ] {
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddAutomationLane {
+                target,
+                points: vec![pt(0.0, 0.5)],
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(s.project().automation.len(), 4);
+
+    s.execute(&me, Source::Ui, Command::RemoveDevice { device: fx })
+        .unwrap();
+    assert_eq!(s.project().automation.len(), 3);
+    s.execute(&me, Source::Ui, Command::RemoveTrack { track: t })
+        .unwrap();
+    // The track's pan and its instrument's lane went with it.
+    assert_eq!(
+        s.project()
+            .automation
+            .iter()
+            .map(|l| &l.target)
+            .collect::<Vec<_>>(),
+        vec![&AutomationTarget::MasterVolume]
+    );
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().automation.len(), 3);
+}

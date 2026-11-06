@@ -278,6 +278,12 @@ pub fn take_param_edits() -> Vec<ParamEdit> {
     })
 }
 
+/// The whole state of every running instance, as device data (what a plugin host reports for
+/// the one plugin it runs).
+pub fn save_all() -> Vec<(String, String)> {
+    main_thread(|| live().iter_mut().flat_map(|e| e.control.save()).collect())
+}
+
 /// Plugin state that changed since the last call, as `(tag, data key, value)`: what to store
 /// in the device's data (e.g. before saving the project).
 pub fn take_states() -> Vec<(u64, String, String)> {

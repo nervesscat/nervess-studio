@@ -9,12 +9,14 @@
 //! ([`scanner`]); one that crashes it is blocked ([`blocked`], [`unblock_file`]). Running
 //! instances register with [`live`], the control side's view of them: main-thread callbacks,
 //! restarts after a latency change, parameter edits made in a plugin's own editor, and state.
+//! With [`sandbox`] switched on, each plugin runs in a host process of its own instead.
 
 pub mod clap;
 #[cfg(feature = "editor")]
 pub mod editor;
 pub mod live;
 pub mod lv2;
+pub mod sandbox;
 pub mod scan;
 pub mod scanner;
 mod sidechain;
@@ -381,6 +383,20 @@ pub fn create_instrument_tagged(
     sample_rate: f32,
     tag: u64,
 ) -> Result<Box<dyn Instrument>, String> {
+    if sandbox::enabled() {
+        return create(kind, DeviceRole::Instrument, |desc, info| {
+            sandbox::instrument(info, Some(desc.clone()), sample_rate, tag)
+        });
+    }
+    create_instrument_local(kind, sample_rate, tag)
+}
+
+/// As [`create_instrument_tagged`], always in this process (what a plugin host runs).
+pub fn create_instrument_local(
+    kind: &str,
+    sample_rate: f32,
+    tag: u64,
+) -> Result<Box<dyn Instrument>, String> {
     create(kind, DeviceRole::Instrument, |desc, info| {
         match desc.format {
             Format::Clap => clap::instrument(desc, info, sample_rate, tag),
@@ -397,6 +413,20 @@ pub fn create_effect(kind: &str, sample_rate: f32) -> Result<Box<dyn Effect>, St
 
 /// As [`create_effect`], under a tag (see [`create_instrument_tagged`]).
 pub fn create_effect_tagged(
+    kind: &str,
+    sample_rate: f32,
+    tag: u64,
+) -> Result<Box<dyn Effect>, String> {
+    if sandbox::enabled() {
+        return create(kind, DeviceRole::Effect, |desc, info| {
+            sandbox::effect(info, Some(desc.clone()), sample_rate, tag)
+        });
+    }
+    create_effect_local(kind, sample_rate, tag)
+}
+
+/// As [`create_effect_tagged`], always in this process (what a plugin host runs).
+pub fn create_effect_local(
     kind: &str,
     sample_rate: f32,
     tag: u64,

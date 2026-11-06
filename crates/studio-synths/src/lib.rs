@@ -10,6 +10,7 @@ pub mod arp;
 pub mod basic;
 pub mod chip;
 pub(crate) mod chipseq;
+pub mod cs80;
 pub mod drumkit;
 pub mod drums;
 pub mod drumsampler;
@@ -38,6 +39,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&organ::INFO, |sr| Box::new(organ::Organ::new(sr))),
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
+    (&cs80::INFO, |sr| Box::new(cs80::Cs80::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
     (&dx::INFO, |sr| Box::new(dx::Dx::new(sr))),
     (&fm4::INFO, |sr| Box::new(fm4::Fm4::new(sr))),

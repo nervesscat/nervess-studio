@@ -456,6 +456,10 @@ struct RunArgs {
     /// Append the actions to this action log (JSON lines).
     #[arg(long)]
     log: Option<PathBuf>,
+    /// Run each command as its own undo step and go on past failures (each one's result is
+    /// reported; exits 1 if any failed). Default: all or nothing, one undo step.
+    #[arg(long)]
+    keep_going: bool,
 }
 
 #[derive(Args)]
@@ -1278,15 +1282,25 @@ fn cmd_run(a: RunArgs) -> Result<i32> {
     };
     let raw = run::parse(&text)?;
     let count = raw.len();
-    let (commands, created) = run::resolve(&project, raw)?;
     let actor = a.agent.map_or_else(Actor::human, Actor::agent);
-    let mut session = Session::new(project);
+    let mut session = Session::new(project.clone());
     if let Some(log) = &a.log {
         let log = studio_log::ActionLog::open(log)
             .with_context(|| format!("opening the action log {}", log.display()))?;
         session = session.with_sink(Box::new(log));
     }
-    run::execute(&mut session, &actor, commands)?;
+    let (created, each) = if a.keep_going {
+        let each = run::execute_each(&mut session, &actor, raw);
+        let created: Vec<Vec<studio_core::Id>> = each.iter().map(|e| e.created.clone()).collect();
+        (created, Some(each))
+    } else {
+        let (commands, created) = run::resolve(&project, raw)?;
+        run::execute(&mut session, &actor, commands)?;
+        (created, None)
+    };
+    let failed = each
+        .as_ref()
+        .map_or(0, |e| e.iter().filter(|x| !x.ok).count());
     let problems = validate::validate(session.project(), base_dir(&project_path).as_deref());
     let saved = if a.dry_run {
         None
@@ -1294,15 +1308,20 @@ fn cmd_run(a: RunArgs) -> Result<i32> {
         let out = a.out.unwrap_or(project_path);
         Some(studio_files::project::save(&out, session.project())?)
     };
-    print_json(&json!({
+    let mut report = json!({
         "saved": saved,
         "commands": count,
         "created": created,
         "errors": problems.errors,
         "warnings": problems.warnings,
         "problems": problems.problems,
-    }));
-    Ok(0)
+    });
+    if let Some(each) = each {
+        report["failed"] = json!(failed);
+        report["results"] = serde_json::to_value(&each)?;
+    }
+    print_json(&report);
+    Ok((failed > 0) as i32)
 }
 
 fn cmd_midi(a: MidiArgs) -> Result<i32> {

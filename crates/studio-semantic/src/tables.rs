@@ -2407,6 +2407,26 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.wah",
+        &[
+            (Brighter, &[add("pedal", 0.15, 0.0, 1.0)]),
+            (Darker, &[add("pedal", -0.15, 0.0, 1.0)]),
+            (Warmer, &[add("pedal", -0.1, 0.0, 1.0)]),
+            (
+                Punchier,
+                &[mul("attack", 0.6, 1.0, 50.0), add("sens", 0.1, 0.0, 1.0)],
+            ),
+            (Dirtier, &[add("output", 2.0, -12.0, 6.0)]),
+            (
+                Softer,
+                &[
+                    add("mix", -0.15, 0.3, 1.0),
+                    mul("release", 1.3, 20.0, 800.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.expander",
         &[
             (

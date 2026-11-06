@@ -1,0 +1,580 @@
+//! PPG Wave-style wavetable synth: two oscillators reading 64-wave tables, the position swept by
+//! an envelope and an LFO, stepped from wave to wave like the PPG (or crossfaded), an optional
+//! 8-bit lo-fi read, a resonant low-pass and two ADSRs. Tables are band-limited per octave and
+//! built once per process.
+
+use std::sync::OnceLock;
+
+use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
+use studio_dsp::wavetable::WAVES;
+use studio_dsp::{Adsr, Svf, Wavetable, TAU};
+
+const TABLES: [&str; 8] = [
+    "Upper Waves",
+    "PWM",
+    "Vocal",
+    "Sync Sweep",
+    "Organ",
+    "FM Digital",
+    "Metallic",
+    "Resonant",
+];
+
+pub static INFO: DeviceInfo = DeviceInfo {
+    kind: "synth.wave",
+    name: "Wave",
+    role: DeviceRole::Instrument,
+    category: "Wavetable",
+    description: "PPG-style wavetable synth: 8 tables of 64 waves, position swept by envelope and \
+                  LFO, stepped (PPG) or smooth, 8-bit lo-fi read, second oscillator, resonant \
+                  low-pass, filter/position and amp envelopes.",
+    params: &[
+        ParamInfo::choice("table", "Table", &TABLES, 0).group("Wave"),
+        ParamInfo::new("position", "Position", 0.0, 1.0, 0.2, Unit::Normal).group("Wave"),
+        ParamInfo::new(
+            "env_position",
+            "Env > Position",
+            -1.0,
+            1.0,
+            0.0,
+            Unit::Generic,
+        )
+        .group("Wave"),
+        ParamInfo::new(
+            "lfo_position",
+            "LFO > Position",
+            0.0,
+            1.0,
+            0.0,
+            Unit::Normal,
+        )
+        .group("Wave"),
+        ParamInfo::new("lfo_rate", "LFO Rate", 0.05, 12.0, 0.5, Unit::Hz).group("Wave"),
+        ParamInfo::new("interpolate", "Interpolate", 0.0, 1.0, 0.0, Unit::Toggle).group("Wave"),
+        ParamInfo::new("lofi", "Lo-fi 8-bit", 0.0, 1.0, 0.0, Unit::Toggle).group("Wave"),
+        ParamInfo::new("osc2_mix", "Osc 2 Mix", 0.0, 1.0, 0.0, Unit::Normal).group("Osc 2"),
+        ParamInfo::new("osc2_semi", "Osc 2 Semi", -24.0, 24.0, 0.0, Unit::Semitones).group("Osc 2"),
+        ParamInfo::new("osc2_detune", "Osc 2 Detune", -50.0, 50.0, 7.0, Unit::Cents).group("Osc 2"),
+        ParamInfo::new(
+            "osc2_offset",
+            "Osc 2 Position",
+            -0.5,
+            0.5,
+            0.0,
+            Unit::Generic,
+        )
+        .group("Osc 2"),
+        ParamInfo::new("cutoff", "Cutoff", 20.0, 20_000.0, 8_000.0, Unit::Hz).group("Filter"),
+        ParamInfo::new("resonance", "Resonance", 0.0, 1.0, 0.2, Unit::Normal).group("Filter"),
+        ParamInfo::new("env_filter", "Env > Cutoff", -6.0, 6.0, 0.0, Unit::Generic).group("Filter"),
+        ParamInfo::new("key_follow", "Key Follow", 0.0, 1.0, 0.5, Unit::Normal).group("Filter"),
+        ParamInfo::new("mod_attack", "Attack", 0.0, 10.0, 0.01, Unit::Seconds).group("Mod Env"),
+        ParamInfo::new("mod_decay", "Decay", 0.0, 10.0, 0.8, Unit::Seconds).group("Mod Env"),
+        ParamInfo::new("mod_sustain", "Sustain", 0.0, 1.0, 0.3, Unit::Normal).group("Mod Env"),
+        ParamInfo::new("mod_release", "Release", 0.0, 10.0, 0.5, Unit::Seconds).group("Mod Env"),
+        ParamInfo::new("attack", "Attack", 0.0, 10.0, 0.005, Unit::Seconds).group("Amp"),
+        ParamInfo::new("decay", "Decay", 0.0, 10.0, 0.5, Unit::Seconds).group("Amp"),
+        ParamInfo::new("sustain", "Sustain", 0.0, 1.0, 0.8, Unit::Normal).group("Amp"),
+        ParamInfo::new("release", "Release", 0.0, 10.0, 0.4, Unit::Seconds).group("Amp"),
+        ParamInfo::new("velocity", "Velocity", 0.0, 1.0, 0.6, Unit::Normal).group("Amp"),
+        ParamInfo::new("gain", "Gain", -48.0, 12.0, -10.0, Unit::Db),
+    ],
+};
+
+fn tables() -> &'static [Wavetable] {
+    static T: OnceLock<Vec<Wavetable>> = OnceLock::new();
+    T.get_or_init(|| (0..TABLES.len()).map(build).collect())
+}
+
+fn build(table: usize) -> Wavetable {
+    let s = |x: f32, k: f32| (TAU * k * x).sin();
+    match table {
+        // Harmonics added one by one: sine to bright, buzzy additive saw.
+        0 => Wavetable::from_fn(|p, x| {
+            let n = 1.0 + p * 40.0;
+            (1..=41)
+                .map(|k| {
+                    let k = k as f32;
+                    let on = (n - k + 1.0).clamp(0.0, 1.0);
+                    on * s(x, k) / k.powf(0.8)
+                })
+                .sum()
+        }),
+        // Pulse narrowing from square to a thin spike.
+        1 => Wavetable::from_fn(|p, x| {
+            let w = 0.5 - 0.47 * p;
+            if x < w {
+                1.0
+            } else {
+                -1.0
+            }
+        }),
+        // A formant sweeping up through the harmonics: vowel-like.
+        2 => Wavetable::from_fn(|p, x| {
+            let f1 = 2.0 + p * 10.0;
+            let f2 = 2.6 * f1;
+            (1..=48)
+                .map(|k| {
+                    let kf = k as f32;
+                    let a = (-((kf - f1) / 1.6).powi(2)).exp()
+                        + 0.5 * (-((kf - f2) / 2.5).powi(2)).exp()
+                        + 0.25 / kf;
+                    a * s(x, kf)
+                })
+                .sum()
+        }),
+        // A hard-synced saw with the slave sweeping up.
+        3 => Wavetable::from_fn(|p, x| {
+            let r = 1.0 + p * 7.0;
+            1.0 - 2.0 * (x * r).fract()
+        }),
+        // Drawbar registrations morphing from flute to full.
+        4 => Wavetable::from_fn(|p, x| {
+            let bars = [
+                (1.0, 1.0),
+                (2.0, 0.6 + 0.4 * p),
+                (3.0, 0.8 * p),
+                (4.0, 0.5 * p),
+                (6.0, 0.6 * p * p),
+                (8.0, 0.7 * p * p),
+            ];
+            bars.iter().map(|(k, a)| a * s(x, *k)).sum()
+        }),
+        // Phase modulation with a rising index: the 80s digital sweep.
+        5 => Wavetable::from_fn(|p, x| (TAU * x + p * 8.0 * s(x, 2.0)).sin()),
+        // Odd-ratio PM: clangorous, bell and metal.
+        6 => Wavetable::from_fn(|p, x| (TAU * x + (0.5 + p * 6.0) * s(x, 5.0)).sin()),
+        // A saw through a resonant peak that climbs the harmonics.
+        _ => Wavetable::from_fn(|p, x| {
+            let peak = 2.0 + p * 40.0;
+            (1..=64)
+                .map(|k| {
+                    let kf = k as f32;
+                    let a = (1.0 + 5.0 * (-((kf - peak) / 1.5).powi(2)).exp()) / kf;
+                    a * s(x, kf)
+                })
+                .sum()
+        }),
+    }
+}
+
+const VOICES: usize = 8;
+const CHUNK: usize = 32;
+
+struct Voice {
+    pitch: u8,
+    vel: f32,
+    age: u64,
+    phase: [f32; 2],
+    amp: Adsr,
+    modenv: Adsr,
+    mod_value: f32,
+    filter: Svf,
+}
+
+pub struct Wave {
+    sr: f32,
+    tables: &'static [Wavetable],
+    voices: Vec<Voice>,
+    table: usize,
+    position: f32,
+    env_position: f32,
+    lfo: (f32, f32),
+    lfo_phase: f32,
+    interpolate: bool,
+    lofi: bool,
+    osc2: (f32, f32, f32, f32),
+    cutoff: f32,
+    resonance: f32,
+    env_filter: f32,
+    key_follow: f32,
+    mod_adsr: [f32; 4],
+    amp_adsr: [f32; 4],
+    vel_sens: f32,
+    gain: f32,
+    clock: u64,
+}
+
+impl Wave {
+    pub fn new(sample_rate: f32) -> Self {
+        let voices = (0..VOICES)
+            .map(|_| Voice {
+                pitch: 0,
+                vel: 0.0,
+                age: 0,
+                phase: [0.0; 2],
+                amp: Adsr::default(),
+                modenv: Adsr::default(),
+                mod_value: 0.0,
+                filter: Svf::default(),
+            })
+            .collect();
+        let mut s = Self {
+            sr: sample_rate,
+            tables: tables(),
+            voices,
+            table: 0,
+            position: 0.2,
+            env_position: 0.0,
+            lfo: (0.5, 0.0),
+            lfo_phase: 0.0,
+            interpolate: false,
+            lofi: false,
+            osc2: (0.0, 0.0, 7.0, 0.0),
+            cutoff: 8_000.0,
+            resonance: 0.2,
+            env_filter: 0.0,
+            key_follow: 0.5,
+            mod_adsr: [0.01, 0.8, 0.3, 0.5],
+            amp_adsr: [0.005, 0.5, 0.8, 0.4],
+            vel_sens: 0.6,
+            gain: studio_device::db_to_gain(-10.0),
+            clock: 0,
+        };
+        s.update_envs();
+        s
+    }
+
+    fn update_envs(&mut self) {
+        let [a, d, s, r] = self.amp_adsr;
+        let [ma, md, ms, mr] = self.mod_adsr;
+        for v in &mut self.voices {
+            v.amp.set(a, d, s, r, self.sr);
+            v.modenv.set(ma, md, ms, mr, self.sr);
+        }
+    }
+
+    /// One oscillator sample at table `position` 0..1.
+    #[inline]
+    fn read(&self, t: &Wavetable, position: f32, mip: usize, phase: f32) -> f32 {
+        let x = position.clamp(0.0, 1.0) * (WAVES - 1) as f32;
+        let w = x as usize;
+        if self.lofi {
+            let y = t.read_nearest(x.round() as usize, mip, phase);
+            return (y * 127.0).round() / 127.0;
+        }
+        if !self.interpolate {
+            return t.read(x.round() as usize, mip, phase);
+        }
+        let f = x - w as f32;
+        let a = t.read(w, mip, phase);
+        a + (t.read(w + 1, mip, phase) - a) * f
+    }
+}
+
+impl Instrument for Wave {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "table" => self.table = (value.round().max(0.0) as usize).min(TABLES.len() - 1),
+            "position" => self.position = value,
+            "env_position" => self.env_position = value,
+            "lfo_position" => self.lfo.1 = value,
+            "lfo_rate" => self.lfo.0 = value,
+            "interpolate" => self.interpolate = value >= 0.5,
+            "lofi" => self.lofi = value >= 0.5,
+            "osc2_mix" => self.osc2.0 = value,
+            "osc2_semi" => self.osc2.1 = value.round(),
+            "osc2_detune" => self.osc2.2 = value,
+            "osc2_offset" => self.osc2.3 = value,
+            "cutoff" => self.cutoff = value,
+            "resonance" => self.resonance = value,
+            "env_filter" => self.env_filter = value,
+            "key_follow" => self.key_follow = value,
+            "mod_attack" => self.mod_adsr[0] = value,
+            "mod_decay" => self.mod_adsr[1] = value,
+            "mod_sustain" => self.mod_adsr[2] = value,
+            "mod_release" => self.mod_adsr[3] = value,
+            "attack" => self.amp_adsr[0] = value,
+            "decay" => self.amp_adsr[1] = value,
+            "sustain" => self.amp_adsr[2] = value,
+            "release" => self.amp_adsr[3] = value,
+            "velocity" => self.vel_sens = value.clamp(0.0, 1.0),
+            "gain" => self.gain = studio_device::db_to_gain(value),
+            _ => return,
+        }
+        self.update_envs();
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        let i = self
+            .voices
+            .iter()
+            .position(|v| !v.amp.is_active())
+            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        let v = &mut self.voices[i];
+        v.pitch = pitch;
+        v.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
+        v.age = self.clock;
+        if !v.amp.is_active() {
+            v.phase = [0.0, 0.25];
+            v.filter.reset();
+        }
+        v.amp.gate_on();
+        v.modenv.gate_on();
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
+            v.amp.gate_off();
+            v.modenv.gate_off();
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        for v in &mut self.voices {
+            v.amp.gate_off();
+            v.modenv.gate_off();
+        }
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let sr = self.sr;
+        let tables: &'static [Wavetable] = self.tables;
+        let t = &tables[self.table];
+        let mut voices = std::mem::take(&mut self.voices);
+        let (mix2, semi2, detune2, offset2) = self.osc2;
+        for (l, r) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
+            let n = l.len();
+            self.lfo_phase = (self.lfo_phase + self.lfo.0 * n as f32 / sr).fract();
+            let lfo = self.lfo.1 * 0.5 * (TAU * self.lfo_phase).sin();
+            for v in voices.iter_mut().filter(|v| v.amp.is_active()) {
+                // Control rate: the wave position and filter move once per chunk.
+                let pos = self.position + self.env_position * v.mod_value + lfo;
+                let hz1 = midi_to_hz(v.pitch as f32);
+                let hz2 = midi_to_hz(v.pitch as f32 + semi2 + detune2 / 100.0);
+                let (inc1, inc2) = (hz1 / sr, hz2 / sr);
+                let (mip1, mip2) = (Wavetable::mip_for(hz1, sr), Wavetable::mip_for(hz2, sr));
+                let follow = 2f32.powf(self.key_follow * (v.pitch as f32 - 60.0) / 12.0);
+                let cutoff = self.cutoff * follow * 2f32.powf(self.env_filter * v.mod_value);
+                v.filter.set(cutoff.min(sr * 0.45), self.resonance, sr);
+                for (l, r) in l.iter_mut().zip(r.iter_mut()) {
+                    let mut x = self.read(t, pos, mip1, v.phase[0]);
+                    if mix2 > 0.0 {
+                        let y = self.read(t, pos + offset2, mip2, v.phase[1]);
+                        x = x * (1.0 - 0.5 * mix2) + y * mix2 * 0.7;
+                    }
+                    v.phase[0] = (v.phase[0] + inc1).fract();
+                    v.phase[1] = (v.phase[1] + inc2).fract();
+                    v.mod_value = v.modenv.next();
+                    let s = v.filter.process(x).low * v.amp.next() * v.vel * self.gain;
+                    *l += s;
+                    *r += s;
+                }
+            }
+        }
+        self.voices = voices;
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+}
+
+static PRESETS: &[Preset] = &[
+    Preset {
+        name: "Digital Sweep Pad",
+        tags: &["pad", "ppg", "80s", "digital", "sweep"],
+        params: &[
+            ("table", 0.0),
+            ("position", 0.1),
+            ("env_position", 0.7),
+            ("mod_attack", 2.5),
+            ("mod_decay", 3.0),
+            ("mod_sustain", 0.5),
+            ("osc2_mix", 0.6),
+            ("osc2_detune", 9.0),
+            ("attack", 0.8),
+            ("release", 1.5),
+            ("cutoff", 6_000.0),
+        ],
+    },
+    Preset {
+        name: "Glass Bells",
+        tags: &["bell", "ppg", "80s", "digital", "bright"],
+        params: &[
+            ("table", 6.0),
+            ("position", 0.6),
+            ("env_position", -0.5),
+            ("mod_decay", 1.5),
+            ("mod_sustain", 0.0),
+            ("decay", 2.5),
+            ("sustain", 0.0),
+            ("release", 1.5),
+            ("osc2_mix", 0.4),
+            ("osc2_semi", 12.0),
+        ],
+    },
+    Preset {
+        name: "Vocal Choir",
+        tags: &["pad", "vox", "choir", "ppg", "80s"],
+        params: &[
+            ("table", 2.0),
+            ("position", 0.3),
+            ("lfo_position", 0.25),
+            ("lfo_rate", 0.3),
+            ("interpolate", 1.0),
+            ("osc2_mix", 0.7),
+            ("osc2_detune", 12.0),
+            ("attack", 0.6),
+            ("release", 1.2),
+        ],
+    },
+    Preset {
+        name: "Stepped Arp Lead",
+        tags: &["lead", "arp", "ppg", "digital", "stepped"],
+        params: &[
+            ("table", 3.0),
+            ("position", 0.0),
+            ("env_position", 0.9),
+            ("mod_decay", 0.4),
+            ("mod_sustain", 0.0),
+            ("decay", 0.4),
+            ("sustain", 0.3),
+        ],
+    },
+    Preset {
+        name: "PWM Strings",
+        tags: &["strings", "pad", "ppg", "80s", "warm"],
+        params: &[
+            ("table", 1.0),
+            ("position", 0.3),
+            ("lfo_position", 0.4),
+            ("lfo_rate", 0.7),
+            ("interpolate", 1.0),
+            ("osc2_mix", 0.6),
+            ("osc2_detune", -8.0),
+            ("cutoff", 4_000.0),
+            ("attack", 0.4),
+            ("release", 0.9),
+        ],
+    },
+    Preset {
+        name: "Wave Bass",
+        tags: &["bass", "ppg", "digital", "punchy"],
+        params: &[
+            ("table", 7.0),
+            ("position", 0.05),
+            ("env_position", 0.4),
+            ("mod_decay", 0.25),
+            ("mod_sustain", 0.0),
+            ("cutoff", 1_200.0),
+            ("resonance", 0.4),
+            ("env_filter", 2.5),
+            ("decay", 0.4),
+            ("sustain", 0.6),
+            ("release", 0.1),
+            ("osc2_mix", 0.5),
+            ("osc2_semi", -12.0),
+        ],
+    },
+    Preset {
+        name: "FM Keys",
+        tags: &["keys", "ppg", "80s", "digital", "bright"],
+        params: &[
+            ("table", 5.0),
+            ("position", 0.5),
+            ("env_position", -0.4),
+            ("mod_decay", 0.8),
+            ("mod_sustain", 0.1),
+            ("decay", 1.2),
+            ("sustain", 0.2),
+            ("release", 0.5),
+        ],
+    },
+    Preset {
+        name: "Lo-fi Organ",
+        tags: &["organ", "keys", "lofi", "ppg", "8bit"],
+        params: &[
+            ("table", 4.0),
+            ("position", 0.7),
+            ("lofi", 1.0),
+            ("sustain", 1.0),
+            ("release", 0.1),
+        ],
+    },
+    Preset {
+        name: "Resonant Sweep",
+        tags: &["lead", "sweep", "ppg", "digital"],
+        params: &[
+            ("table", 7.0),
+            ("position", 0.0),
+            ("lfo_position", 0.8),
+            ("lfo_rate", 0.2),
+            ("osc2_mix", 0.3),
+            ("osc2_offset", 0.2),
+        ],
+    },
+    Preset {
+        name: "Crunchy Lead",
+        tags: &["lead", "lofi", "ppg", "gritty"],
+        params: &[
+            ("table", 0.0),
+            ("position", 0.9),
+            ("lofi", 1.0),
+            ("osc2_mix", 0.5),
+            ("osc2_detune", 15.0),
+            ("cutoff", 5_000.0),
+            ("resonance", 0.3),
+        ],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peak(s: &mut Wave, blocks: usize) -> f32 {
+        let (mut l, mut r) = (vec![0.0; 4800], vec![0.0; 4800]);
+        let mut p = 0f32;
+        for _ in 0..blocks {
+            l.fill(0.0);
+            r.fill(0.0);
+            s.render(&mut l, &mut r);
+            assert!(l.iter().all(|x| x.is_finite()));
+            p = l.iter().fold(p, |m, x| m.max(x.abs()));
+        }
+        p
+    }
+
+    #[test]
+    fn a_chord_sounds_stays_in_range_and_releases() {
+        let mut s = Wave::new(48_000.0);
+        s.set_param("env_position", 0.8);
+        for n in [48, 60, 64, 67] {
+            s.note_on(n, 1.0);
+        }
+        let p = peak(&mut s, 2);
+        assert!(p > 0.01 && p < 2.0, "peak {p}");
+        for n in [48, 60, 64, 67] {
+            s.note_off(n);
+        }
+        peak(&mut s, 20);
+        assert!(peak(&mut s, 1) < 1e-3);
+        for preset in PRESETS {
+            let mut s = Wave::new(48_000.0);
+            for (id, v) in preset.params {
+                s.set_param(id, *v);
+            }
+            s.note_on(60, 1.0);
+            let p = peak(&mut s, 2);
+            assert!(p > 0.01 && p < 2.0, "{} peak {p}", preset.name);
+        }
+    }
+
+    #[test]
+    fn presets_use_known_params_in_range() {
+        for p in PRESETS {
+            for (id, v) in p.params {
+                let info = INFO.params.iter().find(|i| i.id == *id);
+                let info = info.unwrap_or_else(|| panic!("{}: unknown param {id}", p.name));
+                assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
+            }
+        }
+        assert!((8..=16).contains(&PRESETS.len()));
+    }
+}

@@ -31,6 +31,8 @@ import {
 import { pastePlan, pasteTarget } from "./clipboard";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
+import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
+import { fadeCommand, type FadeEdge } from "../AudioClip/geometry";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
@@ -48,6 +50,7 @@ type Gesture =
   | { kind: "resize"; grabbed: Clip; x0: number; step: number }
   | { kind: "trim"; grabbed: Clip; x0: number; step: number }
   | { kind: "gain"; grabbed: Clip; row: number }
+  | { kind: "fade"; grabbed: Clip; edge: FadeEdge }
   | { kind: "marquee"; x0: number; y0: number; additive: Id[] }
   | { kind: "seek" }
   | { kind: "loop"; anchor: number }
@@ -61,6 +64,7 @@ type Preview =
   | { kind: "resize"; dBeats: number; step: number }
   | { kind: "trim"; dBeats: number; step: number }
   | { kind: "gain"; clip: Id; gain: number }
+  | { kind: "fade"; clip: Id; edge: FadeEdge; beats: number }
   | { kind: "marquee"; rect: Rect }
   | { kind: "loop"; region: [number, number] | null }
   | { kind: "reorder"; track: Id; to: number }
@@ -101,6 +105,8 @@ export function Playlist() {
   const [follow, setFollow] = useState(true);
   const [hoverBeat, setHoverBeat] = useState<number | null>(null);
   const [hoverMarker, setHoverMarker] = useState<Id | null>(null);
+  // The clip under the pointer in the lanes: audio clips show their fade handles.
+  const [hoverClip, setHoverClip] = useState<Id | null>(null);
   // Snapshots, so cut clips (and ones changed or deleted since) paste as they were copied.
   const [clipboard, setClipboard] = useState<Clip[]>([]);
 
@@ -223,6 +229,9 @@ export function Playlist() {
     if (preview?.kind === "gain") {
       for (const d of out) if (d.clip.id === preview.clip) d.gain = preview.gain;
     }
+    if (preview?.kind === "fade") {
+      for (const d of out) if (d.clip.id === preview.clip) d.fade = { edge: preview.edge, beats: preview.beats };
+    }
     return out;
   }, [clips, rowOf, selected, preview]);
 
@@ -252,8 +261,9 @@ export function Playlist() {
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
       markers: shownMarkers,
       overview,
+      hoverClip,
     });
-  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview]);
+  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview, hoverClip]);
 
   // Paint the ruler
   useEffect(() => {
@@ -333,8 +343,17 @@ export function Playlist() {
     if (!project || e.button !== 0) return;
     const { x, y } = local(e, e.currentTarget);
     e.currentTarget.setPointerCapture(e.pointerId);
-    const hit = hitClip(clips, rowOf, x, y, view);
     const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+    // A fade handle (top corners of an audio clip) drags that fade's length.
+    const handle = hitFadeHandle(clips, rowOf, x, y, view);
+    if (handle) {
+      const c = handle.clip;
+      if (!selected.has(c.id)) select({ selectedClips: [c.id], selectedClip: c.id, selectedTrack: c.track });
+      gesture.current = { kind: "fade", grabbed: c, edge: handle.edge };
+      setPreview({ kind: "fade", clip: c.id, edge: handle.edge, beats: fadeOf(c, handle.edge) });
+      return;
+    }
+    const hit = hitClip(clips, rowOf, x, y, view);
     if (hit) {
       const c = hit.clip;
       const already = selected.has(c.id);
@@ -371,7 +390,10 @@ export function Playlist() {
     if (!g) {
       const hit = hitClip(clips, rowOf, x, y, view);
       const cursors = { end: "ew-resize", start: "w-resize", gain: "ns-resize", body: "grab" } as const;
-      e.currentTarget.style.cursor = hit ? cursors[hit.zone] : "default";
+      const onHandle = hitFadeHandle(clips, rowOf, x, y, view);
+      e.currentTarget.style.cursor = onHandle ? "col-resize" : hit ? cursors[hit.zone] : "default";
+      const over = hit?.clip.id ?? null;
+      if (over !== hoverClip) setHoverClip(over);
       return;
     }
     if (g.kind === "move") {
@@ -400,6 +422,8 @@ export function Playlist() {
       setPreview({ kind: "trim", dBeats: (x - g.x0) / view.pxPerBeat, step: g.step });
     } else if (g.kind === "gain") {
       setPreview({ kind: "gain", clip: g.grabbed.id, gain: yToGain(clipRect(g.grabbed, g.row, view), y) });
+    } else if (g.kind === "fade") {
+      setPreview({ kind: "fade", clip: g.grabbed.id, edge: g.edge, beats: fadeDrag(g.grabbed, g.edge, xToBeat(x, view)) });
     } else if (g.kind === "marquee") {
       const rect = { x: g.x0, y: g.y0, w: x - g.x0, h: y - g.y0 };
       setPreview({ kind: "marquee", rect });
@@ -462,6 +486,8 @@ export function Playlist() {
     } else if (g.kind === "gain" && p?.kind === "gain") {
       const was = g.grabbed.content.type === "audio" ? g.grabbed.content.gain_db : 0;
       if (p.gain !== was) void run({ type: "set_audio_clip", clip: g.grabbed.id, gain_db: p.gain });
+    } else if (g.kind === "fade" && p?.kind === "fade") {
+      if (p.beats !== fadeOf(g.grabbed, g.edge)) void run(fadeCommand(g.grabbed.id, g.edge, p.beats));
     } else if (g.kind === "resize" && p?.kind === "resize") {
       const cmds = sel
         .map((c) => ({ c, length: resizeLength(c.start, c.length, p.dBeats, p.step) }))
@@ -1098,7 +1124,10 @@ export function Playlist() {
               onPointerDown={onLanesDown}
               onPointerMove={onLanesMove}
               onPointerUp={(e) => void onLanesUp(e)}
-              onPointerLeave={() => setHoverBeat(null)}
+              onPointerLeave={() => {
+                setHoverBeat(null);
+                setHoverClip(null);
+              }}
               onDoubleClick={onLanesDouble}
               onContextMenu={onLanesContext}
             />

@@ -52,3 +52,20 @@
 .pl-track.is-group.is-selected { background: var(--panel-3); }
 .pl-fold { width: 14px; height: 16px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 11px; line-height: 1; flex: none; cursor: pointer; }
 .pl-fold:hover { color: var(--text-bright); }
+
+/* Take lanes (swipe comping), under a track row */
+.pl-takes { position: absolute; left: 0; z-index: 1; display: flex; flex-direction: column; padding-top: 1px; border-bottom: 1px solid var(--line-2); background: rgba(0, 0, 0, .18); overflow: hidden; }
+.pl-take-lane { position: relative; flex: none; border-bottom: 1px solid var(--line); cursor: crosshair; }
+.pl-take-span { position: absolute; top: 1px; bottom: 1px; background: color-mix(in srgb, var(--take-color) 10%, transparent); box-shadow: inset 1px 0 0 color-mix(in srgb, var(--take-color) 45%, transparent), inset -1px 0 0 color-mix(in srgb, var(--take-color) 45%, transparent); overflow: hidden; }
+.pl-take-note { position: absolute; height: 2px; margin-top: 1px; background: color-mix(in srgb, var(--take-color) 55%, var(--muted)); pointer-events: none; }
+.pl-take-audio { position: absolute; inset: 3px 0; background: color-mix(in srgb, var(--take-color) 25%, transparent); pointer-events: none; }
+.pl-take-on { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--take-color) 32%, transparent); box-shadow: inset 0 2px 0 var(--take-color); pointer-events: none; }
+.pl-take-swipe { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); background: rgba(224, 160, 48, .18); pointer-events: none; }
+.pl-take-names { flex: none; display: flex; flex-direction: column; padding-top: 1px; border-bottom: 1px solid var(--line-2); background: var(--bg); }
+.pl-take-name-row { flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--line); padding-left: 24px; }
+.pl-take-name { flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; background: none; text-align: left; font-size: var(--fs-tiny); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.pl-take-name:hover { color: var(--text-bright); }
+.pl-take-name.is-playing { color: var(--accent); }
+.pl-take-name.is-playing::before { content: "▸ "; }
+.pl-take-close { flex: none; height: 100%; padding: 0 5px; border: 0; background: none; font-size: var(--fs-tiny); color: var(--dim); cursor: pointer; }
+.pl-take-close:hover { color: var(--text-bright); }

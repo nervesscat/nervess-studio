@@ -11,6 +11,8 @@ export interface View {
   scrollY: number;
   /** Lane height. */
   trackH: number;
+  /** Extra px under a row (take lanes open below it), by row; none when absent. */
+  gaps?: readonly number[];
 }
 
 export const ZOOM = { min: 2, max: 400 };
@@ -20,9 +22,26 @@ export const EDGE_PX = 7;
 
 export const beatToX = (b: number, v: View) => b * v.pxPerBeat - v.scrollX;
 export const xToBeat = (x: number, v: View) => (x + v.scrollX) / v.pxPerBeat;
-export const rowTop = (row: number, v: View) => row * v.trackH - v.scrollY;
-/** The row under `y` (may be outside 0..rows-1). */
-export const yToRow = (y: number, v: View) => Math.floor((y + v.scrollY) / v.trackH);
+/** The px of take lanes above row `row`. */
+export function gapsAbove(row: number, v: Pick<View, "gaps">): number {
+  let sum = 0;
+  const g = v.gaps;
+  if (g) for (let i = 0; i < Math.min(row, g.length); i++) sum += g[i] ?? 0;
+  return sum;
+}
+export const rowTop = (row: number, v: View) => row * v.trackH + gapsAbove(row, v) - v.scrollY;
+/** The row under `y` (may be outside 0..rows-1); a row's take lanes count as that row. */
+export function yToRow(y: number, v: View): number {
+  const at = y + v.scrollY;
+  if (!v.gaps?.length || at < 0) return Math.floor(at / v.trackH);
+  let top = 0;
+  for (let row = 0; row < v.gaps.length; row++) {
+    const bottom = top + v.trackH + (v.gaps[row] ?? 0);
+    if (at < bottom) return row;
+    top = bottom;
+  }
+  return v.gaps.length + Math.floor((at - top) / v.trackH);
+}
 
 export interface Rect {
   x: number;

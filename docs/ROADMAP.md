@@ -45,7 +45,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [x] describe_project: a readable summary of the arrangement
 - [x] Analysis: per-track render, spectrum bands, key/tempo hints
 - [x] Taste profile from the action log
-- [ ] Project save/open/new, MIDI import/export, bounce to WAV
+- [x] Project save/open/new, MIDI import/export, bounce to WAV
 
 ## Server and files
 - [x] HTTP API, WebSocket project updates, MCP over HTTP and stdio

@@ -448,11 +448,13 @@ impl Renderer {
     }
 
     fn render(&mut self, start: Option<f64>, left: &mut [f32], right: &mut [f32]) {
-        let project = Arc::clone(&self.project);
         let frames = left.len().min(right.len()).min(BLOCK);
         if frames == 0 {
             return;
         }
+        // Decaying filters and tails would otherwise hit slow subnormal arithmetic.
+        let _ftz = studio_dsp::FlushDenormals::new();
+        let project = Arc::clone(&self.project);
         let beats_per_frame = project.tempo_bpm / 60.0 / self.sample_rate as f64;
         let any_solo = project.tracks.iter().any(|t| t.solo);
 

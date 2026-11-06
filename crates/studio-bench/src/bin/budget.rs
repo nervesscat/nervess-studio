@@ -17,7 +17,7 @@ fn best(runs: usize, mut f: impl FnMut() -> Duration) -> Duration {
 }
 
 fn main() {
-    let mut seconds = 10.0;
+    let mut seconds = STRESS_SECONDS;
     let mut runs = 3;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {

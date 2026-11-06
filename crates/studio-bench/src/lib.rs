@@ -10,8 +10,10 @@ use studio_engine::{Renderer, Syncer, BLOCK};
 pub const SAMPLE_RATE: f32 = 48_000.0;
 /// Tracks in the stress project.
 pub const TRACKS: usize = 16;
-/// Length of the stress project's clips, in beats.
+/// Length of the stress project's clips, in bars of 4/4 (16 s at 120 bpm).
 pub const BARS: usize = 8;
+/// Seconds the budget renders: the whole stress project plus 4 s of release tails.
+pub const STRESS_SECONDS: f64 = 20.0;
 
 fn run(s: &mut Session, cmd: Command) -> Vec<Id> {
     s.execute(&Actor::agent("bench"), Source::Api, cmd)
@@ -154,6 +156,8 @@ pub fn time_instrument(inst: &mut dyn Instrument, seconds: f64) -> Duration {
     while pos < total {
         let (b0, b1) = (pos as f64 * bpf, (pos + BLOCK) as f64 * bpf);
         let t0 = Instant::now();
+        // As the renderer runs it.
+        let _ftz = studio_dsp::FlushDenormals::new();
         on.retain(|&(p, off)| {
             let keep = off >= b1;
             if !keep {
@@ -205,6 +209,7 @@ pub fn time_effect(fx: &mut dyn Effect, seconds: f64) -> Duration {
             r[i] = v * 0.9;
         }
         let t0 = Instant::now();
+        let _ftz = studio_dsp::FlushDenormals::new();
         fx.process(&mut l, &mut r);
         spent += t0.elapsed();
         std::hint::black_box((&l, &r));

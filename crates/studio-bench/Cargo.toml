@@ -11,6 +11,7 @@ studio-device.workspace = true
 studio-synths.workspace = true
 studio-fx.workspace = true
 studio-engine.workspace = true
+studio-dsp.workspace = true
 
 [dev-dependencies]
 criterion = { version = "0.5", default-features = false }

@@ -31,6 +31,10 @@ const BUILTIN: &[(&str, &str)] = &[
         include_str!("../../controllers/korg-nanokontrol2.json"),
     ),
     (
+        "mackie-extender.json",
+        include_str!("../../controllers/mackie-extender.json"),
+    ),
+    (
         "mackie-hui.json",
         include_str!("../../controllers/mackie-hui.json"),
     ),

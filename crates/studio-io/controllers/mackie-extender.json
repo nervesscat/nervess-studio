@@ -1,0 +1,9 @@
+{
+  "id": "mackie.extender",
+  "name": "Mackie Control Extender",
+  "vendor": "Mackie",
+  "match": ["Mackie Control XT", "MCU XT", "MCU Pro XT", "X-Touch Extender", "X-Touch EXT", "Platform X+"],
+  "protocol": "mackie",
+  "strip_offset": 8,
+  "notes": "A Mackie Control extender beside a main unit: its eight strips work the eight tracks after the main unit's, and in Plugin mode its V-pots turn the next page of the focused device's parameters."
+}

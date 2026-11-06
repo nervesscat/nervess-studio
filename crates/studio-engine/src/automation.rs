@@ -9,7 +9,7 @@
 //! Automation plays only while the transport does. With the transport stopped the mixer uses
 //! its faders and automated device params go back to their own (manual) values.
 
-use studio_core::{AutomationTarget, Id, Project};
+use studio_core::{AutomationTarget, CurveShape, Id, Project};
 use studio_device::DeviceInfo;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,6 +30,13 @@ struct Point {
     beat: f64,
     value: f32,
     curve: f32,
+    shape: CurveShape,
+}
+
+/// Where `t` (0..1 through a segment) sits between its two values: see [`CurveShape::ease`].
+#[inline]
+pub(crate) fn shaped(shape: CurveShape, curve: f32, t: f32) -> f32 {
+    shape.ease(curve, t)
 }
 
 #[derive(Debug)]
@@ -52,13 +59,44 @@ impl Lane {
         if i == pts.len() {
             return pts[i - 1].value;
         }
-        let (a, b) = (pts[i - 1], pts[i]);
-        let mut t = ((beat - a.beat) / (b.beat - a.beat)).clamp(0.0, 1.0) as f32;
-        if a.curve != 0.0 {
-            // 4^curve: 1 is a straight line, above 1 starts slow, below 1 starts fast.
-            t = t.powf(4f32.powf(a.curve));
+        Self::segment(pts[i - 1], pts[i], beat)
+    }
+
+    fn segment(a: Point, b: Point, beat: f64) -> f32 {
+        let t = ((beat - a.beat) / (b.beat - a.beat)).clamp(0.0, 1.0) as f32;
+        a.value + (b.value - a.value) * shaped(a.shape, a.curve, t)
+    }
+
+    /// Like [`Lane::value_at`] for beats that only move forward: `cursor` remembers the
+    /// segment, so a block's frames cost one comparison each instead of a search.
+    fn value_from(&self, cursor: &mut usize, beat: f64) -> f32 {
+        let pts = &self.points;
+        if *cursor > pts.len() || (*cursor > 0 && pts[*cursor - 1].beat > beat) {
+            *cursor = pts.partition_point(|p| p.beat <= beat);
         }
-        a.value + (b.value - a.value) * t
+        while *cursor < pts.len() && pts[*cursor].beat <= beat {
+            *cursor += 1;
+        }
+        match *cursor {
+            0 => pts[0].value,
+            i if i == pts.len() => pts[i - 1].value,
+            i => Self::segment(pts[i - 1], pts[i], beat),
+        }
+    }
+
+    /// Whether the lane holds one value from `from` to `to` (a block needs no per-frame work).
+    fn flat(&self, from: f64, to: f64) -> bool {
+        let pts = &self.points;
+        let i = pts.partition_point(|p| p.beat <= from);
+        let j = pts.partition_point(|p| p.beat <= to);
+        if i == pts.len() || j == 0 {
+            return true;
+        }
+        let v = self.value_at(from);
+        // Every point the block reaches, and the one after it, has the block's first value.
+        pts[i.saturating_sub(1)..(j + 1).min(pts.len())]
+            .iter()
+            .all(|p| p.value == v)
     }
 }
 
@@ -130,6 +168,7 @@ impl Automation {
                     } else {
                         0.0
                     },
+                    shape: p.shape,
                 })
                 .collect();
             if points.is_empty() {
@@ -229,21 +268,105 @@ impl Automation {
             .collect()
     }
 
-    /// The automated volume (dB) of the track at `index` at `beat`, if it has a lane.
-    pub(crate) fn track_volume(&self, index: usize, beat: f64) -> Option<f32> {
-        let lane = (*self.track_volume.get(index)?)?;
-        Some(self.lanes[lane as usize].value_at(beat))
+    /// The fader of the track at `index` (`None`: the master, which has no pan) for a block of
+    /// `frames` from `start` (`None`: transport stopped, so the manual `volume_db` and `pan`).
+    /// Its gains follow the lanes frame by frame. Does not allocate.
+    pub(crate) fn fader(
+        &self,
+        index: Option<usize>,
+        volume_db: f32,
+        pan: f32,
+        start: Option<f64>,
+        beats_per_frame: f64,
+        frames: usize,
+    ) -> Fader<'_> {
+        let (vol, pan_lane) = match index {
+            Some(i) => (
+                self.track_volume.get(i).copied().flatten(),
+                self.track_pan.get(i).copied().flatten(),
+            ),
+            None => (self.master, None),
+        };
+        let lane = |l: Option<u32>| l.map(|l| &self.lanes[l as usize]);
+        let (vol, pan_lane) = match start {
+            Some(_) => (lane(vol), lane(pan_lane)),
+            None => (None, None),
+        };
+        let start = start.unwrap_or(0.0);
+        let end = start + frames as f64 * beats_per_frame;
+        // A lane that holds still over the block costs no more than a fader.
+        let fixed = |l: Option<&Lane>, own: f32| match l {
+            Some(l) if !l.flat(start, end) => None,
+            Some(l) => Some(l.value_at(start)),
+            None => Some(own),
+        };
+        let fixed = match (fixed(vol, volume_db), fixed(pan_lane, pan)) {
+            (Some(v), Some(p)) => Some(gains(index.is_some(), p, v)),
+            _ => None,
+        };
+        Fader {
+            vol: vol.map(|l| (l, 0)),
+            pan: pan_lane.map(|l| (l, 0)),
+            volume_db,
+            pan_value: pan,
+            stereo: index.is_some(),
+            start,
+            beats_per_frame,
+            fixed,
+        }
     }
 
-    /// The automated pan of the track at `index` at `beat`, if it has a lane.
-    pub(crate) fn track_pan(&self, index: usize, beat: f64) -> Option<f32> {
-        let lane = (*self.track_pan.get(index)?)?;
-        Some(self.lanes[lane as usize].value_at(beat))
+    /// Whether a device lane moves between `from` and `to` (the block then renders in
+    /// [`AUTOMATION_STEP`] sub-blocks so the param follows it closely).
+    pub(crate) fn devices_move(&self, from: f64, to: f64) -> bool {
+        self.lanes
+            .iter()
+            .any(|l| matches!(l.slot, Slot::Device { .. }) && !l.flat(from, to))
     }
+}
 
-    /// The automated master volume (dB) at `beat`, if there is a lane.
-    pub(crate) fn master_volume(&self, beat: f64) -> Option<f32> {
-        Some(self.lanes[self.master? as usize].value_at(beat))
+/// Frames between device-param updates while a lane moves (0.67 ms at 48 kHz).
+pub(crate) const AUTOMATION_STEP: usize = 32;
+
+fn gains(stereo: bool, pan: f32, volume_db: f32) -> (f32, f32) {
+    let g = studio_device::db_to_gain(volume_db);
+    if stereo {
+        crate::renderer::pan_gains(pan, g)
+    } else {
+        (g, g)
+    }
+}
+
+/// One block of a fader under automation: see [`Automation::fader`].
+pub(crate) struct Fader<'a> {
+    vol: Option<(&'a Lane, usize)>,
+    pan: Option<(&'a Lane, usize)>,
+    volume_db: f32,
+    pan_value: f32,
+    stereo: bool,
+    start: f64,
+    beats_per_frame: f64,
+    /// The gains when nothing moves this block.
+    fixed: Option<(f32, f32)>,
+}
+
+impl Fader<'_> {
+    /// The (left, right) gains at frame `i` of the block. Call with rising `i`.
+    #[inline]
+    pub(crate) fn gains(&mut self, i: usize) -> (f32, f32) {
+        if let Some(g) = self.fixed {
+            return g;
+        }
+        let beat = self.start + i as f64 * self.beats_per_frame;
+        let vol = match &mut self.vol {
+            Some((l, c)) => l.value_from(c, beat),
+            None => self.volume_db,
+        };
+        let pan = match &mut self.pan {
+            Some((l, c)) => l.value_from(c, beat),
+            None => self.pan_value,
+        };
+        gains(self.stereo, pan, vol)
     }
 }
 
@@ -257,7 +380,12 @@ mod tests {
             slot: Slot::MasterVolume,
             points: points
                 .iter()
-                .map(|&(beat, value, curve)| Point { beat, value, curve })
+                .map(|&(beat, value, curve)| Point {
+                    beat,
+                    value,
+                    curve,
+                    shape: CurveShape::Linear,
+                })
                 .collect(),
             applied: None,
         }
@@ -289,12 +417,65 @@ mod tests {
                 beat: 0.0,
                 value: 99.0,
                 curve: 0.0,
+                shape: CurveShape::Linear,
             }],
             enabled: true,
         });
         let a = Automation::plan(&p, |_| None);
-        assert_eq!(a.master_volume(0.0), Some(24.0));
+        assert_eq!(a.lanes[0].value_at(0.0), 24.0);
         p.automation[0].enabled = false;
-        assert_eq!(Automation::plan(&p, |_| None).master_volume(0.0), None);
+        assert!(Automation::plan(&p, |_| None).master.is_none());
+    }
+
+    #[test]
+    fn every_shape_runs_from_its_point_to_the_next() {
+        let shapes = [
+            CurveShape::Linear,
+            CurveShape::Exponential,
+            CurveShape::SCurve,
+            CurveShape::Bezier,
+        ];
+        for shape in shapes {
+            for curve in [-1.0, -0.4, 0.0, 0.5, 1.0] {
+                assert!(shaped(shape, curve, 0.0).abs() < 1e-6, "{shape:?} {curve}");
+                assert!(
+                    (shaped(shape, curve, 1.0) - 1.0).abs() < 1e-5,
+                    "{shape:?} {curve}"
+                );
+                let mut last = 0.0;
+                for i in 1..=100 {
+                    let v = shaped(shape, curve, i as f32 / 100.0);
+                    assert!(v + 1e-6 >= last, "{shape:?} {curve} falls at {i}");
+                    assert!((-1e-6..=1.0 + 1e-6).contains(&v));
+                    last = v;
+                }
+            }
+        }
+        assert_eq!(shaped(CurveShape::Step, 0.0, 0.99), 0.0);
+        assert!((shaped(CurveShape::Bezier, 0.0, 0.3) - 0.3).abs() < 1e-6);
+        assert!(shaped(CurveShape::Exponential, 0.0, 0.2) > 0.5);
+        assert!(shaped(CurveShape::SCurve, 0.0, 0.1) < 0.05);
+        assert!((shaped(CurveShape::SCurve, 0.7, 0.5) - 0.5).abs() < 1e-6);
+        assert!(shaped(CurveShape::Bezier, 1.0, 0.2) < 0.2);
+        assert!(shaped(CurveShape::Bezier, -1.0, 0.2) > 0.2);
+    }
+
+    #[test]
+    fn the_cursor_reads_what_a_search_reads() {
+        let mut l = lane(&[
+            (0.5, 1.0, 0.3),
+            (1.0, -2.0, 0.0),
+            (1.0, 4.0, -0.6),
+            (3.0, 0.0, 0.0),
+        ]);
+        l.points[2].shape = CurveShape::SCurve;
+        let mut c = 0;
+        for i in 0..400 {
+            let b = i as f64 / 100.0;
+            assert_eq!(l.value_from(&mut c, b), l.value_at(b), "beat {b}");
+        }
+        // Going back (a loop) re-finds the segment.
+        assert_eq!(l.value_from(&mut c, 0.75), l.value_at(0.75));
+        assert!(l.flat(3.5, 9.0) && l.flat(0.0, 0.4) && !l.flat(0.9, 1.1));
     }
 }

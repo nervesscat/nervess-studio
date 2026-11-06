@@ -11,7 +11,9 @@ use crate::plan::{reply, Plan};
 use crate::tools::devices::{param, param_value};
 use crate::{args, catalog, resolve, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::{AutomationLane, AutomationPoint, AutomationTarget, Beats, Command, Id, Project};
+use studio_core::{
+    AutomationLane, AutomationPoint, AutomationTarget, Beats, Command, CurveShape, Id, Project,
+};
 use studio_device::{ParamInfo, Unit};
 
 const TARGET_DOC: &str = "What to automate: `track` + `target` (\"volume\" in dB or \"pan\" -1..1), `target: \"master_volume\"`, or `device` (id or path like \"Bass/Filter\"; or `track` alone for its instrument) + `param` (id or name). An existing lane can be given by `lane` id instead.";
@@ -58,7 +60,7 @@ pub fn tools() -> Vec<Tool> {
             name: "set_automation",
             description: concat!(
                 "Create a target's automation lane or replace all its points, in one undoable step. ",
-                "`points` is a list of {beat (beats or \"bar.beat\"), value (target units; for params also \"50%\", \"2kHz\"...), curve (-1..1, 0 straight, >0 starts slow)} or [beat, value] pairs; two points at the same beat make a step. ",
+                "`points` is a list of {beat (beats or \"bar.beat\"), value (target units; for params also \"50%\", \"2kHz\"...), curve (-1..1 tension, 0 plain), shape (the segment to the next point: linear (default; curve >0 starts slow), exponential, s_curve, step, bezier)} or [beat, value] pairs; two points at the same beat make a step. ",
                 "Values out of the target's range are rejected with the range. Before the first point and after the last the lane holds its value."
             ),
             input_schema: || schema(json!({
@@ -112,7 +114,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "automate_ramp",
-            description: "A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `to` (or after `length`), with `curve` -1..1 (0 straight, >0 starts slow, <0 starts fast). Values are in target units, clamped to its range. Replaces only the points in that range (the lane is created if needed). One undoable step.",
+            description: "A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `to` (or after `length`), with `curve` -1..1 (0 straight, >0 starts slow, <0 starts fast) and an optional `shape` (linear, exponential, s_curve, step, bezier; `curve` is then its tension). Values are in target units, clamped to its range. Replaces only the points in that range (the lane is created if needed). One undoable step.",
             input_schema: || schema(json!({
                 "from": position_schema("Start, default 0"),
                 "to": position_schema("End"),
@@ -120,6 +122,7 @@ pub fn tools() -> Vec<Tool> {
                 "from_value": { "type": ["number", "string"] },
                 "to_value": { "type": ["number", "string"] },
                 "curve": { "type": "number", "minimum": -1, "maximum": 1 },
+                "shape": { "enum": ["linear", "exponential", "s_curve", "step", "bezier"] },
             }), &["from_value", "to_value"]),
             call: automate_ramp,
         },
@@ -336,14 +339,15 @@ fn points_arg(t: &Target, a: &Value, bpb: f64) -> Result<Vec<AutomationPoint>, S
     let mut out = Vec::with_capacity(list.len());
     for (i, item) in list.iter().enumerate() {
         let at = |e: String| format!("points[{i}]: {e}");
-        let (b, v, c) = match item {
+        let (b, v, c, sh) = match item {
             Value::Array(pair) if pair.len() == 2 || pair.len() == 3 => {
-                (&pair[0], &pair[1], pair.get(2))
+                (&pair[0], &pair[1], pair.get(2), None)
             }
             Value::Object(o) => (
                 o.get("beat").ok_or_else(|| at("missing `beat`".into()))?,
                 o.get("value").ok_or_else(|| at("missing `value`".into()))?,
                 o.get("curve"),
+                o.get("shape"),
             ),
             _ => {
                 return Err(at(
@@ -361,15 +365,33 @@ fn points_arg(t: &Target, a: &Value, bpb: f64) -> Result<Vec<AutomationPoint>, S
                 .ok_or_else(|| at(format!("curve must be -1..1, got {c}")))?
                 as f32,
         };
-        out.push(AutomationPoint { beat, value, curve });
+        let shape = shape_arg(sh).map_err(at)?;
+        out.push(AutomationPoint {
+            beat,
+            value,
+            curve,
+            shape,
+        });
     }
     Ok(out)
+}
+
+/// A segment's `shape` given as a name (absent or null: linear).
+fn shape_arg(v: Option<&Value>) -> Result<CurveShape, String> {
+    match v.filter(|v| !v.is_null()) {
+        None => Ok(CurveShape::Linear),
+        Some(v) => serde_json::from_value(v.clone())
+            .map_err(|_| format!("shape is linear, exponential, s_curve, step or bezier, got {v}")),
+    }
 }
 
 fn point_json(q: &AutomationPoint, bpb: f64) -> Value {
     let mut v = json!({ "beat": q.beat, "at": format_position(q.beat, bpb), "value": q.value });
     if q.curve != 0.0 {
         v["curve"] = json!(q.curve);
+    }
+    if !q.shape.is_linear() {
+        v["shape"] = json!(q.shape);
     }
     v
 }
@@ -764,23 +786,27 @@ pub fn lfo_points(lfo: &Lfo, from: Beats, to: Beats) -> Result<Vec<AutomationPoi
                 beat: to,
                 value: if jumps { left } else { right },
                 curve: 0.0,
+                shape: CurveShape::Linear,
             });
         } else if i > 0 && jumps {
             out.push(AutomationPoint {
                 beat: b,
                 value: left,
                 curve: 0.0,
+                shape: CurveShape::Linear,
             });
             out.push(AutomationPoint {
                 beat: b,
                 value: right,
                 curve: 0.0,
+                shape: CurveShape::Linear,
             });
         } else {
             out.push(AutomationPoint {
                 beat: b,
                 value: right,
                 curve: 0.0,
+                shape: CurveShape::Linear,
             });
         }
         if lfo.shape == Shape::Sine && i < last {
@@ -857,16 +883,19 @@ fn automate_ramp(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let (v1, c2) = value_clamped(&t, a, "to_value")?;
     let curve = args::f64_or(a, "curve", 0.0)?;
     let curve = args::in_range("curve", curve, -1.0, 1.0)? as f32;
+    let shape = shape_arg(a.get("shape"))?;
     let mut new = vec![
         AutomationPoint {
             beat: from,
             value: v0,
             curve,
+            shape,
         },
         AutomationPoint {
             beat: to,
             value: v1,
             curve: 0.0,
+            shape: CurveShape::Linear,
         },
     ];
     snap(&t, &mut new);
@@ -1044,5 +1073,38 @@ mod tests {
         assert_eq!(s.project().automation.len(), 1);
         s.ok("undo", json!({}));
         assert!(s.project().automation.is_empty());
+    }
+
+    #[test]
+    fn points_and_ramps_take_a_segment_shape() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Bass", "instrument": "basic" }),
+        );
+        s.ok(
+            "set_automation",
+            json!({ "track": "Bass", "target": "volume",
+                    "points": [{ "beat": 0, "value": -12, "shape": "s_curve" }, [4, 0]] }),
+        );
+        let lane = &s.project().automation[0];
+        assert_eq!(lane.points[0].shape, CurveShape::SCurve);
+        assert_eq!(lane.points[1].shape, CurveShape::Linear);
+        let l = s.ok("list_automation", json!({ "track": "Bass" }));
+        assert_eq!(l["lanes"][0]["points"][0]["shape"], "s_curve", "{l}");
+        assert!(l["lanes"][0]["points"][1].get("shape").is_none());
+        s.ok(
+            "automate_ramp",
+            json!({ "device": "Bass", "param": "cutoff", "from": 0, "to": 4,
+                    "from_value": 500, "to_value": 900, "shape": "exponential" }),
+        );
+        let ramp = s.project().automation.last().unwrap();
+        assert_eq!(ramp.points[0].shape, CurveShape::Exponential);
+        let bad = s.call(
+            "automate_ramp",
+            json!({ "device": "Bass", "param": "cutoff", "from": 0, "to": 4,
+                    "from_value": 500, "to_value": 900, "shape": "wobbly" }),
+        );
+        assert!(bad.unwrap_err().contains("s_curve"));
     }
 }

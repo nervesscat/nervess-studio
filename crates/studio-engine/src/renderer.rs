@@ -9,7 +9,7 @@
 //!   [`Garbage`], to be dropped on the control side.
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
-use crate::automation::Automation;
+use crate::automation::{Automation, AUTOMATION_STEP};
 use crate::pdc::{DelayLine, MAX_COMPENSATION};
 use crate::pool::{Pool, Tasks, MAX_TASKS};
 use crate::samples::{AudioClipPlan, FrozenPlan, SampleCache};
@@ -176,6 +176,23 @@ impl Level {
         Self {
             peak: [pl, pr],
             rms: [(sl / n).sqrt(), (sr / n).sqrt()],
+        }
+    }
+
+    /// The level of a block whose first `done` frames measured `self` and next `frames`
+    /// measured `next` (`done` 0: just `next`).
+    fn then(self, next: Level, done: usize, frames: usize) -> Level {
+        if done == 0 {
+            return next;
+        }
+        let (a, b) = (done as f32, frames as f32);
+        let rms = |x: f32, y: f32| ((x * x * a + y * y * b) / (a + b)).sqrt();
+        Level {
+            peak: [
+                self.peak[0].max(next.peak[0]),
+                self.peak[1].max(next.peak[1]),
+            ],
+            rms: [rms(self.rms[0], next.rms[0]), rms(self.rms[1], next.rms[1])],
         }
     }
 }
@@ -1055,15 +1072,37 @@ impl Renderer {
     /// into `left`/`right`, at the tempo at `start_beats`. Does not allocate. Size blocks with
     /// [`tempo_span`] so none crosses a tempo change.
     pub fn render_block(&mut self, start_beats: f64, left: &mut [f32], right: &mut [f32]) {
-        self.render(Some(start_beats), left, right);
+        let frames = left.len().min(right.len()).min(BLOCK);
+        let tempo = self.project.tempo_at(start_beats);
+        let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
+        let end = start_beats + frames as f64 * beats_per_frame;
+        if frames <= AUTOMATION_STEP || !self.automation.devices_move(start_beats, end) {
+            self.render(Some(start_beats), 0, left, right);
+            return;
+        }
+        // A device param under a moving lane: sub-blocks, each with the param at its start.
+        let mut pos = 0;
+        while pos < frames {
+            let n = AUTOMATION_STEP.min(frames - pos);
+            let beat = start_beats + pos as f64 * beats_per_frame;
+            self.render(
+                Some(beat),
+                pos,
+                &mut left[pos..pos + n],
+                &mut right[pos..pos + n],
+            );
+            pos += n;
+        }
     }
 
     /// Renders with the transport stopped: devices run (tails, live notes) but clips do not play.
     pub fn render_idle(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.render(None, left, right);
+        self.render(None, 0, left, right);
     }
 
-    fn render(&mut self, start: Option<f64>, left: &mut [f32], right: &mut [f32]) {
+    /// `sub`: frames of this block already rendered (sub-blocks under device automation), so
+    /// meters measure the whole block.
+    fn render(&mut self, start: Option<f64>, sub: usize, left: &mut [f32], right: &mut [f32]) {
         let frames = left.len().min(right.len()).min(BLOCK);
         if frames == 0 {
             return;
@@ -1158,7 +1197,6 @@ impl Renderer {
             rr[..frames].fill(0.0);
         }
         // Automation: device params once per block, mixer gains ramped from start to end.
-        let end = start.map(|s| s + frames as f64 * beats_per_frame);
         let (insts, fxs) = (&mut self.instruments, &mut self.effects);
         self.automation.apply_devices(start, |device, param, v| {
             if let Some(i) = insts.get_mut(&device) {
@@ -1255,17 +1293,24 @@ impl Renderer {
                 );
                 store_key(&mut sc.keys, key, rl, rr);
                 if !track.mute && (!solo_return || track.solo) {
-                    let (a, b) = fader_gains(&self.automation, ti, track, start, end);
+                    let mut fader = self.automation.fader(
+                        Some(ti),
+                        track.bus.volume_db,
+                        track.bus.pan,
+                        start,
+                        beats_per_frame,
+                        frames,
+                    );
                     for i in 0..frames {
-                        let (gl, gr) = ramp(a, b, i, frames);
+                        let (gl, gr) = fader.gains(i);
                         rl[i] *= gl;
                         rr[i] *= gr;
                         left[i] += rl[i];
                         right[i] += rr[i];
                     }
-                    state.level = Level::measure(rl, rr);
+                    state.level = state.level.then(Level::measure(rl, rr), sub, frames);
                 } else {
-                    state.level = Level::default();
+                    state.level = state.level.then(Level::default(), sub, frames);
                 }
                 continue;
             };
@@ -1354,9 +1399,16 @@ impl Renderer {
                 add_sends(&state.sends, true, &mut self.returns, tl, tr, frames);
             }
             if audible || sending {
-                let (a, b) = fader_gains(&self.automation, ti, track, start, end);
+                let mut fader = self.automation.fader(
+                    Some(ti),
+                    track.bus.volume_db,
+                    track.bus.pan,
+                    start,
+                    beats_per_frame,
+                    frames,
+                );
                 for i in 0..frames {
-                    let (gl, gr) = ramp(a, b, i, frames);
+                    let (gl, gr) = fader.gains(i);
                     tl[i] *= gl;
                     tr[i] *= gr;
                 }
@@ -1365,10 +1417,13 @@ impl Renderer {
                 add_sends(&state.sends, false, &mut self.returns, tl, tr, frames);
             }
             if !audible {
-                state.level = Level::default();
+                state.level = state.level.then(Level::default(), sub, frames);
                 continue;
             }
-            state.level = Level::measure(&tl[..frames], &tr[..frames]);
+            state.level =
+                state
+                    .level
+                    .then(Level::measure(&tl[..frames], &tr[..frames]), sub, frames);
             // Into the group it sits in, else the master.
             let [ol, or] = match parent.and_then(|g| self.tracks.get_mut(g)) {
                 Some(g) if !g.input[0].is_empty() => &mut g.input,
@@ -1395,17 +1450,24 @@ impl Renderer {
             ml,
             mr,
         );
-        let master = |beat: Option<f64>| {
-            let vol = beat.and_then(|b| self.automation.master_volume(b));
-            db_to_gain(vol.unwrap_or(project.master.volume_db))
-        };
-        let (a, b) = (master(start), master(end));
+        let mut fader = self.automation.fader(
+            None,
+            project.master.volume_db,
+            0.0,
+            start,
+            beats_per_frame,
+            frames,
+        );
         for i in 0..frames {
-            let (g, _) = ramp((a, a), (b, b), i, frames);
+            let (g, _) = fader.gains(i);
             left[i] *= g;
             right[i] *= g;
         }
-        self.master_level = Level::measure(&left[..frames], &right[..frames]);
+        self.master_level = self.master_level.then(
+            Level::measure(&left[..frames], &right[..frames]),
+            sub,
+            frames,
+        );
     }
 }
 
@@ -1788,35 +1850,6 @@ fn add_sends(
             rr[i] += tr[i] * s.gain;
         }
     }
-}
-
-/// A track's (left, right) fader gains at the start and the end of a block: its lane values
-/// while the transport plays (`start`/`end` given), its fader and pan otherwise.
-fn fader_gains(
-    automation: &Automation,
-    index: usize,
-    track: &studio_core::Track,
-    start: Option<f64>,
-    end: Option<f64>,
-) -> ((f32, f32), (f32, f32)) {
-    let at = |beat: Option<f64>| {
-        let vol = beat.and_then(|b| automation.track_volume(index, b));
-        let pan = beat.and_then(|b| automation.track_pan(index, b));
-        pan_gains(
-            pan.unwrap_or(track.bus.pan),
-            db_to_gain(vol.unwrap_or(track.bus.volume_db)),
-        )
-    };
-    (at(start), at(end))
-}
-
-/// Gains for frame `i` of `frames`, moving linearly from `a` to `b` across the block.
-fn ramp(a: (f32, f32), b: (f32, f32), i: usize, frames: usize) -> (f32, f32) {
-    if a == b {
-        return a;
-    }
-    let t = i as f32 / frames as f32;
-    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
 }
 
 /// Constant-power pan.
@@ -2925,6 +2958,7 @@ mod tests {
                 beat,
                 value,
                 curve: 0.0,
+                shape: studio_core::CurveShape::Linear,
             })
             .collect();
         run(s, Command::AddAutomationLane { target, points })[0]
@@ -3146,5 +3180,135 @@ mod tests {
         // One click per beat (every 24000 frames): the transport woke the sleeping track.
         let want: Vec<usize> = (0..24).map(|b| b * 24_000).collect();
         assert_eq!(clicks, want);
+    }
+
+    /// Golden: every frame of an automated track is the plain render times the lane's gain at
+    /// that frame's beat, for every shape (sample-accurate, not ramped per block).
+    #[test]
+    fn volume_lanes_play_sample_accurately_in_every_shape() {
+        use studio_core::{AutomationPoint, AutomationTarget, CurveShape};
+        let shapes = [
+            CurveShape::Linear,
+            CurveShape::Exponential,
+            CurveShape::SCurve,
+            CurveShape::Step,
+            CurveShape::Bezier,
+        ];
+        for shape in shapes {
+            for curve in [0.0, 0.7, -0.5] {
+                let (mut s, t, _) = held_note();
+                let plain = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+                // 120 bpm: beat b is at frame b * 24000. Points off the block grid.
+                let points = vec![
+                    AutomationPoint {
+                        beat: 0.1,
+                        value: 0.0,
+                        curve,
+                        shape,
+                    },
+                    AutomationPoint {
+                        beat: 1.3,
+                        value: -30.0,
+                        curve: 0.0,
+                        shape: CurveShape::Linear,
+                    },
+                ];
+                run(
+                    &mut s,
+                    Command::AddAutomationLane {
+                        target: AutomationTarget::TrackVolume { track: t },
+                        points,
+                    },
+                );
+                let auto = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+                let (pl, pr) = crate::renderer::pan_gains(0.0, 1.0);
+                for i in (0..48_000).step_by(7) {
+                    let beat = i as f64 / 24_000.0;
+                    let db = if beat <= 0.1 {
+                        0.0
+                    } else if beat >= 1.3 {
+                        -30.0
+                    } else {
+                        let u = ((beat - 0.1) / 1.2) as f32;
+                        -30.0 * crate::automation::shaped(shape, curve, u)
+                    };
+                    let g = db_to_gain(db);
+                    let want = plain.left[i] * g;
+                    let _ = (pl, pr);
+                    assert!(
+                        (auto.left[i] - want).abs() <= 1e-5 + want.abs() * 1e-4,
+                        "{shape:?} {curve} frame {i}: {} vs {want}",
+                        auto.left[i]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_lane_jumps_on_the_exact_frame() {
+        use studio_core::{AutomationPoint, AutomationTarget, CurveShape};
+        let (mut s, t, _) = held_note();
+        let at = |beat, value| AutomationPoint {
+            beat,
+            value,
+            curve: 0.0,
+            shape: CurveShape::Step,
+        };
+        // Frame 12_345 is beat 12_345 / 24_000, mid-block.
+        let jump = 12_345.0 / 24_000.0;
+        run(
+            &mut s,
+            Command::AddAutomationLane {
+                target: AutomationTarget::TrackVolume { track: t },
+                points: vec![at(0.0, 0.0), at(jump, -144.0)],
+            },
+        );
+        let out = crate::render(s.project(), 48_000, 0.0, Some(0.5));
+        let loud = out.left[12_300..12_345]
+            .iter()
+            .fold(0f32, |m, x| m.max(x.abs()));
+        assert!(loud > 0.01, "{loud}");
+        let late: Vec<usize> = (12_345..out.left.len())
+            .filter(|&i| out.left[i].abs() > 1e-6)
+            .take(5)
+            .collect();
+        // Within one frame of the point (beats add up block by block in f64).
+        assert!(late.iter().all(|&i| i <= 12_345), "{late:?}");
+    }
+
+    #[test]
+    fn a_moving_device_lane_updates_within_the_block_and_meters_see_the_whole_block() {
+        use studio_core::{AutomationPoint, AutomationTarget};
+        let (mut s, _, d) = held_note();
+        let p = |beat, value| AutomationPoint {
+            beat,
+            value,
+            curve: 0.0,
+            shape: studio_core::CurveShape::Step,
+        };
+        // Silent for the first half of the first block, loud after: a per-block update would
+        // keep the whole first block silent.
+        let half = 128.0 / 24_000.0;
+        run(
+            &mut s,
+            Command::AddAutomationLane {
+                target: AutomationTarget::DeviceParam {
+                    device: d,
+                    param: "gain".into(),
+                },
+                points: vec![p(0.0, -48.0), p(half, 0.0)],
+            },
+        );
+        let mut syncer = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(syncer.prepare(s.project())));
+        let (mut l, mut rr) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+        r.render_block(0.0, &mut l, &mut rr);
+        let first = l[..128].iter().fold(0f32, |m, x| m.max(x.abs()));
+        let second = l[128..].iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert!(second > first * 4.0, "first {first} second {second}");
+        let peak = r.master_level().peak[0];
+        assert!((peak - second).abs() < 1e-6, "meter {peak} vs {second}");
     }
 }

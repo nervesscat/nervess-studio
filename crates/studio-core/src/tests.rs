@@ -2036,6 +2036,7 @@ fn pt(beat: f64, value: f32) -> AutomationPoint {
         beat,
         value,
         curve: 0.0,
+        shape: Default::default(),
     }
 }
 
@@ -2479,4 +2480,42 @@ fn controller_lanes_round_trip_as_json() {
     )
     .unwrap();
     assert!(clip.controllers.is_empty());
+}
+
+#[test]
+fn automation_points_keep_their_shape_and_linear_is_left_out_of_the_json() {
+    let mut s = session();
+    let t = add_synth_track(&mut s);
+    let mut a = pt(0.0, -6.0);
+    a.shape = CurveShape::SCurve;
+    a.curve = 0.4;
+    let lane = s
+        .execute(
+            &Actor::human(),
+            Source::Ui,
+            Command::AddAutomationLane {
+                target: AutomationTarget::TrackVolume { track: t },
+                points: vec![a, pt(4.0, 0.0)],
+            },
+        )
+        .unwrap()
+        .created[0];
+    let l = s.project().automation_lane(lane).unwrap();
+    assert_eq!(l.points[0].shape, CurveShape::SCurve);
+    let json = serde_json::to_value(&l.points).unwrap();
+    assert_eq!(json[0]["shape"], "s_curve");
+    assert!(json[1].get("shape").is_none());
+    let back: Vec<AutomationPoint> = serde_json::from_value(json).unwrap();
+    assert_eq!(back, l.points);
+    // Halfway through an S-curve is halfway between the values; a step holds.
+    assert!((automation_value(&l.points, 2.0) + 3.0).abs() < 1e-5);
+    let step = [
+        AutomationPoint {
+            shape: CurveShape::Step,
+            ..pt(0.0, 1.0)
+        },
+        pt(1.0, 5.0),
+    ];
+    assert_eq!(automation_value(&step, 0.99), 1.0);
+    assert_eq!(automation_value(&step, 1.0), 5.0);
 }

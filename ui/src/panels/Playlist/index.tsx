@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Clip, Command, Id } from "../../api/types";
 import { onFrame } from "../../components";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
+import { importMidiFiles, isFileDrag } from "../../lib/files";
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -510,6 +511,12 @@ export function Playlist() {
     return row >= 0 && row < tracks.length ? row : tracks.length;
   };
   const onDragOver = (e: React.DragEvent) => {
+    if (isFileDrag(e.dataTransfer)) {
+      // MIDI files from the desktop: imported at the bar under the pointer.
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      return;
+    }
     if (!isDeviceDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
@@ -520,6 +527,14 @@ export function Playlist() {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null) && previewRef.current?.kind === "drop") setPreview(null);
   };
   const onDrop = (e: React.DragEvent) => {
+    if (e.dataTransfer.files.length > 0) {
+      e.preventDefault();
+      setPreview(null);
+      const left = wrapRef.current?.getBoundingClientRect().left ?? 0;
+      const at = Math.max(0, snapTo(xToBeat(e.clientX - left, view), bar, "floor"));
+      void importMidiFiles([...e.dataTransfer.files], at);
+      return;
+    }
     const payload = readDevicePayload(e.dataTransfer);
     setPreview(null);
     if (!payload) return;

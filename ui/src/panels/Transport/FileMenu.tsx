@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { formatCombo } from "../../shortcuts";
-import { useStudio } from "../../store";
+import { download, fileSafe, importMidiFiles } from "../../lib/files";
+import { beatsPerBar, snapTo } from "../../lib/time";
+import { currentBeat, useStudio } from "../../store";
 
 /** The File menu: new, open, recent, save, save as. */
 export function FileMenu() {
@@ -10,6 +12,7 @@ export function FileMenu() {
   const [recent, setRecent] = useState<FileEntry[]>([]);
   const [pos, setPos] = useState({ left: 0, top: 0 });
   const btn = useRef<HTMLButtonElement>(null);
+  const midiInput = useRef<HTMLInputElement>(null);
   const st = useStudio.getState;
 
   useEffect(() => {
@@ -42,6 +45,21 @@ export function FileMenu() {
       <button ref={btn} className={`fm-btn${open ? " on" : ""}`} onClick={() => setOpen(!open)} title="File">
         File
       </button>
+      <input
+        ref={midiInput}
+        type="file"
+        accept=".mid,.midi,audio/midi"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          const p = st().project;
+          // At the bar of the playhead (the file's tempo is taken into an empty project at 0).
+          const at = p ? snapTo(currentBeat(), beatsPerBar(p.time_signature), "floor") : 0;
+          if (files.length) void importMidiFiles(files, at);
+        }}
+      />
       {open && (
         <div className="fm-menu" style={pos}>
           {item("New project", null, () => {
@@ -59,6 +77,16 @@ export function FileMenu() {
           <div className="fm-sep" />
           {item("Save", "Ctrl+S", () => st().saveProject())}
           {item("Save as…", "Ctrl+Shift+S", () => st().setDialog("saveAs"))}
+          <div className="fm-sep" />
+          {item("Import MIDI…", null, () => midiInput.current?.click())}
+          {item("Export MIDI", null, async () => {
+            try {
+              download(await api.exportMidi(), `${fileSafe(st().project?.name ?? "")}.mid`);
+            } catch (e) {
+              fail(e);
+            }
+          })}
+          {item("Export audio (WAV)…", "Ctrl+Shift+E", () => st().setDialog("export"))}
           <div className="fm-sep" />
           {item("Keyboard shortcuts", "F1", () => st().setUi({ helpOpen: true }))}
         </div>

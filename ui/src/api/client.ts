@@ -7,6 +7,10 @@ import type {
   Project,
   FileEntry,
   FileStatus,
+  BounceOptions,
+  BounceResult,
+  MidiImportOptions,
+  MidiImportResult,
   ServerMessage,
   TransportAction,
   TransportState,
@@ -61,6 +65,24 @@ export const api = {
     save: () => post("/api/files/save").then((r) => json<FileStatus>(r)),
     saveAs: (path: string) => post("/api/files/save-as", { path }).then((r) => json<FileStatus>(r)),
   },
+  /** Adds a MIDI file's tracks and clips (one undo step). */
+  importMidi: (file: Blob, opts: MidiImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/midi?${q}`, {
+      method: "POST",
+      headers: { "content-type": "audio/midi" },
+      body: file,
+    }).then((r) => json<MidiImportResult>(r));
+  },
+  /** The project (or some tracks) as a MIDI file. */
+  exportMidi: async (tracks?: number[]): Promise<Blob> => {
+    const r = await post("/api/export/midi", tracks ? { tracks } : {});
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
+  /** Bounces the mix and/or stems to WAV files on the studio's disk. */
+  exportWav: (opts: BounceOptions) => post("/api/export/wav", opts).then((r) => json<BounceResult>(r)),
 
 };
 

@@ -5,6 +5,7 @@ import { Knob, Meter, NumberDrag, Select } from "../../components";
 import { SNAP_OPTIONS, type SnapId } from "../../lib/time";
 import { formatCombo } from "../../shortcuts";
 import { useStudio } from "../../store";
+import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
 import { FileMenu } from "./FileMenu";
 import { Position } from "./Position";
@@ -217,6 +218,7 @@ export function TransportBar() {
         ?
       </button>
       <FileDialog />
+      <ExportDialog />
     </div>
   );
 }

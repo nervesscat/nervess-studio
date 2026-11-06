@@ -18,7 +18,7 @@ export function FileDialog() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!dialog) return;
+    if (dialog !== "open" && dialog !== "saveAs") return;
     setError(null);
     setPath(dialog === "saveAs" ? projectName : "");
     api.files.current().then((c) => setDir(c.projects_dir ?? ""), () => {});
@@ -28,7 +28,7 @@ export function FileDialog() {
     }
   }, [dialog, projectName]);
 
-  if (!dialog) return null;
+  if (dialog !== "open" && dialog !== "saveAs") return null;
   const close = () => setDialog(null);
 
   const go = async (target: string) => {

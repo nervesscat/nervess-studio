@@ -15,6 +15,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: ["Ctrl+Shift+Z", "Ctrl+Y"], label: "Redo", group: "Edit", repeat: true, run: () => void st().redo() },
     { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true, run: () => void st().saveProject() },
     { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true, run: () => st().setDialog("saveAs") },
+    { keys: "Ctrl+Shift+E", label: "Export audio (WAV)…", group: "File", run: () => st().setDialog("export") },
     { keys: "Ctrl+O", label: "Open project…", group: "File", inInputs: true, run: () => st().setDialog("open") },
     { keys: "F5", label: "Focus playlist", group: "View", run: () => focusArea("playlist") },
     { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },

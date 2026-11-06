@@ -81,7 +81,7 @@ export interface StudioState {
   lastLoop: [Beats, Beats] | null;
   ui: UiState;
   /** The modal file dialog, if one is open. */
-  dialog: "open" | "saveAs" | null;
+  dialog: "open" | "saveAs" | "export" | null;
 
   setProject: (p: Project) => void;
   setDevices: (d: DeviceInfoWithPresets[]) => void;

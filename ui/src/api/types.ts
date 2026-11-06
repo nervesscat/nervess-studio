@@ -172,6 +172,50 @@ export interface FileStatus {
   projects_dir?: string;
 }
 
+/** POST /api/import/midi query (studio-files `ImportOptions`). */
+export interface MidiImportOptions {
+  at?: Beats;
+  instrument?: string;
+  drum_instrument?: string;
+  set_tempo?: boolean;
+}
+
+export interface MidiImportResult {
+  tracks: number;
+  notes: number;
+  tempo_bpm?: number;
+  length_beats?: number;
+}
+
+/** POST /api/export/wav body (studio-files `BounceOptions` + path). */
+export interface BounceOptions {
+  path?: string;
+  sample_rate?: number;
+  bit_depth?: "16" | "24" | "32f";
+  from_beats?: Beats;
+  to_beats?: Beats | null;
+  tail_seconds?: number;
+  mix?: boolean;
+  stems?: boolean;
+  tracks?: Id[] | null;
+  master_fx?: boolean;
+  normalize_db?: number | null;
+}
+
+/** studio-engine `Analysis` of a bounced file. */
+export interface Analysis {
+  seconds: number;
+  peak_db: number;
+  rms_db: number;
+  clipped_samples: number;
+  rms_envelope_db: number[];
+  stereo_correlation: number;
+}
+
+export interface BounceResult {
+  files: { path: string; track: Id | null; name: string; analysis: Analysis }[];
+}
+
 /** Messages the studio sends over /ws. */
 export type ServerMessage =
   | { type: "project"; project: Project }

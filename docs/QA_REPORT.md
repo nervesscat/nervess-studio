@@ -40,6 +40,7 @@ is what keeps every command covered by the undo and round-trip properties.
 | `analyze_mix` far into the song aborted the studio | server suite (every-tool pass) | #101 |
 | A panicking MCP tool took the whole studio down instead of answering an error | server suite | #94 |
 | MCP over stdio dropped lines that are not JSON without the `-32700` parse error JSON-RPC asks for | server suite (stdio) | #197 |
+| `POST /api/commands` and MCP `execute` accepted unknown device kinds and effects as instruments (and the reverse) | server suite | #201 |
 | `POST /api/render` was the only render not logged as a taste event | server suite | #183 (open when written) |
 
 The device suite found no device bugs. Notes from it: without the renderer's `FlushDenormals`
@@ -61,13 +62,6 @@ at the allowed 600 s that is minutes.
 Repro: start the studio, add a track with notes, call MCP `tools/call analyze_mix
 {"seconds": 600}` and at the same time `GET /api/project`: the GET waits for the render.
 Suggested fix: clone the project under the lock and render in `spawn_blocking`, or lower the caps.
-
-### The HTTP API accepts unknown device kinds
-
-`POST /api/commands [{"type": "set_instrument", "track": <id>, "kind": "synth.does-not-exist"}]`
-succeeds and the project holds a device nothing can render; studio-core does not know the
-registries. The MCP tools check kinds; the HTTP route does not.
-Suggested fix: validate kinds in the server before `execute`, or give `Session` a kind check.
 
 ### Floats in `/api/project` and `actions.jsonl` differ in the last digits
 

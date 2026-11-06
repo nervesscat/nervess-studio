@@ -5,6 +5,7 @@
 //! saturate, ...) rather than growing existing ones.
 
 pub mod allpass;
+pub mod bbd;
 pub mod comb;
 pub mod delay;
 pub mod env;
@@ -12,8 +13,10 @@ pub mod filter;
 pub mod lfo;
 pub mod onepole;
 pub mod osc;
+pub mod ota;
 
 pub use allpass::{Allpass, Allpass1};
+pub use bbd::{Bbd, JunoChorus, JunoChorusMode};
 pub use comb::Comb;
 pub use delay::DelayLine;
 pub use env::Adsr;
@@ -21,5 +24,6 @@ pub use filter::Svf;
 pub use lfo::{Drift, Lfo, LfoShape};
 pub use onepole::{OnePole, Smoother};
 pub use osc::{PolyBlepOsc, Waveform};
+pub use ota::OtaLowpass;
 
 pub const TAU: f32 = std::f32::consts::TAU;

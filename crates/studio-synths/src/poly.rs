@@ -1,0 +1,704 @@
+//! Juno-style polysynth, after the Roland Juno-60/106: one DCO per voice (saw, PWM pulse,
+//! sub-octave square, noise), the IR3109-style 4-pole low-pass, one ADSR shared by VCF and VCA
+//! (or a plain gate on the VCA), one delayed triangle LFO, a global high-pass and the BBD
+//! chorus I / II / I+II.
+
+use studio_device::{
+    db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
+};
+use studio_dsp::{
+    Adsr, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass, PolyBlepOsc, Waveform,
+};
+
+pub static INFO: DeviceInfo = DeviceInfo {
+    kind: "synth.poly",
+    name: "Poly",
+    role: DeviceRole::Instrument,
+    category: "Analog",
+    description: "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole \
+                  low-pass, one ADSR, delayed LFO and the lush BBD chorus I/II.",
+    params: &[
+        ParamInfo::choice("range", "Range", &["16'", "8'", "4'"], 1).group("DCO"),
+        ParamInfo::new("lfo_pitch", "LFO", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
+        ParamInfo::new("pwm", "PWM", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
+        ParamInfo::choice("pwm_src", "PWM Mode", &["LFO", "Manual", "Env"], 1).group("DCO"),
+        ParamInfo::new("saw", "Saw", 0.0, 1.0, 1.0, Unit::Toggle).group("DCO"),
+        ParamInfo::new("pulse", "Pulse", 0.0, 1.0, 0.0, Unit::Toggle).group("DCO"),
+        ParamInfo::new("sub", "Sub", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
+        ParamInfo::new("noise", "Noise", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
+        ParamInfo::new("drift", "Drift", 0.0, 1.0, 0.3, Unit::Normal).group("DCO"),
+        ParamInfo::choice("hpf", "HPF", &["0 (Boost)", "1 (Flat)", "2", "3"], 1).group("HPF"),
+        ParamInfo::new("cutoff", "Freq", 20.0, 20_000.0, 3_000.0, Unit::Hz).group("VCF"),
+        ParamInfo::new("resonance", "Res", 0.0, 1.0, 0.1, Unit::Normal).group("VCF"),
+        ParamInfo::new("env_amt", "Env", 0.0, 1.0, 0.3, Unit::Normal).group("VCF"),
+        ParamInfo::choice("env_pol", "Env Polarity", &["+", "-"], 0).group("VCF"),
+        ParamInfo::new("vcf_lfo", "LFO", 0.0, 1.0, 0.0, Unit::Normal).group("VCF"),
+        ParamInfo::new("key_follow", "Kybd", 0.0, 1.0, 0.5, Unit::Normal).group("VCF"),
+        ParamInfo::choice("vca_mode", "VCA Mode", &["Env", "Gate"], 0).group("VCA"),
+        ParamInfo::new("level", "Level", 0.0, 1.0, 0.8, Unit::Normal).group("VCA"),
+        ParamInfo::new("vel_sens", "Velocity", 0.0, 1.0, 0.3, Unit::Normal).group("VCA"),
+        ParamInfo::new("attack", "A", 0.001, 3.0, 0.005, Unit::Seconds).group("ENV"),
+        ParamInfo::new("decay", "D", 0.002, 12.0, 0.5, Unit::Seconds).group("ENV"),
+        ParamInfo::new("sustain", "S", 0.0, 1.0, 0.7, Unit::Normal).group("ENV"),
+        ParamInfo::new("release", "R", 0.002, 12.0, 0.3, Unit::Seconds).group("ENV"),
+        ParamInfo::new("lfo_rate", "Rate", 0.1, 30.0, 4.0, Unit::Hz).group("LFO"),
+        ParamInfo::new("lfo_delay", "Delay", 0.0, 3.0, 0.0, Unit::Seconds).group("LFO"),
+        ParamInfo::choice("chorus", "Chorus", &["Off", "I", "II", "I+II"], 1).group("Chorus"),
+        ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+    ],
+};
+
+const VOICES: usize = 8;
+/// Pitch, PWM and filter modulation are updated every this many samples.
+const CONTROL: usize = 16;
+/// Scales the DCO mix so one full note peaks around 0.3.
+const MIX: f32 = 0.35;
+
+struct Voice {
+    pitch: u8,
+    velocity: f32,
+    age: u64,
+    held: bool,
+    /// Fixed detune in semitones, drawn at note-on.
+    drift: f32,
+    saw: PolyBlepOsc,
+    pulse: PolyBlepOsc,
+    sub: PolyBlepOsc,
+    noise: u32,
+    filter: OtaLowpass,
+    env: Adsr,
+    gate: Adsr,
+    env_value: f32,
+}
+
+impl Voice {
+    fn new(seed: u32) -> Self {
+        let mut sub = PolyBlepOsc::new(Waveform::Square);
+        sub.pulse_width = 0.5;
+        Self {
+            pitch: 0,
+            velocity: 0.0,
+            age: 0,
+            held: false,
+            drift: 0.0,
+            saw: PolyBlepOsc::new(Waveform::Saw),
+            pulse: PolyBlepOsc::new(Waveform::Square),
+            sub,
+            noise: seed,
+            filter: OtaLowpass::default(),
+            env: Adsr::default(),
+            gate: Adsr::default(),
+            env_value: 0.0,
+        }
+    }
+
+    #[inline]
+    fn white(&mut self) -> f32 {
+        let mut x = self.noise;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.noise = x;
+        (x >> 8) as f32 * (2.0 / 16_777_216.0) - 1.0
+    }
+}
+
+pub struct Poly {
+    sr: f32,
+    voices: Vec<Voice>,
+    clock: u64,
+    rng: u32,
+
+    range: f32,
+    lfo_pitch: f32,
+    pwm: f32,
+    pwm_src: u8,
+    saw: bool,
+    pulse: bool,
+    sub: f32,
+    noise: f32,
+    drift: f32,
+    cutoff: f32,
+    resonance: f32,
+    env_amt: f32,
+    env_neg: bool,
+    vcf_lfo: f32,
+    key_follow: f32,
+    vca_gate: bool,
+    level: f32,
+    vel_sens: f32,
+    adsr: [f32; 4],
+    lfo_delay: f32,
+    gain: f32,
+
+    lfo: Lfo,
+    /// Seconds since the LFO delay was retriggered.
+    lfo_time: f32,
+    hpf_mode: u8,
+    hpf: OnePole,
+    boost: OnePole,
+    chorus: JunoChorus,
+}
+
+impl Poly {
+    pub fn new(sample_rate: f32) -> Self {
+        let voices = (0..VOICES as u32)
+            .map(|i| {
+                let mut v = Voice::new(0x9E37_79B9 ^ (i + 1).wrapping_mul(0x85EB_CA6B));
+                v.gate.set(0.002, 0.001, 1.0, 0.004, sample_rate);
+                v
+            })
+            .collect();
+        let mut s = Self {
+            sr: sample_rate,
+            voices,
+            clock: 0,
+            rng: 0x2545_F491,
+            range: 0.0,
+            lfo_pitch: 0.0,
+            pwm: 0.0,
+            pwm_src: 1,
+            saw: true,
+            pulse: false,
+            sub: 0.0,
+            noise: 0.0,
+            drift: 0.3,
+            cutoff: 3_000.0,
+            resonance: 0.1,
+            env_amt: 0.3,
+            env_neg: false,
+            vcf_lfo: 0.0,
+            key_follow: 0.5,
+            vca_gate: false,
+            level: 0.8,
+            vel_sens: 0.3,
+            adsr: [0.005, 0.5, 0.7, 0.3],
+            lfo_delay: 0.0,
+            gain: 1.0,
+            lfo: Lfo::new(LfoShape::Triangle),
+            lfo_time: 0.0,
+            hpf_mode: 1,
+            hpf: OnePole::default(),
+            boost: OnePole::new(110.0, sample_rate),
+            chorus: JunoChorus::new(sample_rate),
+        };
+        for p in INFO.params {
+            s.set_param(p.id, p.default);
+        }
+        s
+    }
+
+    fn update_envs(&mut self) {
+        let [a, d, s, r] = self.adsr;
+        for v in &mut self.voices {
+            v.env.set(a, d, s, r, self.sr);
+        }
+    }
+
+    fn rand(&mut self) -> f32 {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.rng = x;
+        (x >> 8) as f32 * (2.0 / 16_777_216.0) - 1.0
+    }
+
+    fn voice_active(&self, v: &Voice) -> bool {
+        if self.vca_gate {
+            v.gate.is_active()
+        } else {
+            v.env.is_active()
+        }
+    }
+
+    /// The LFO's depth after its delay: silent for the first half, then a linear fade-in.
+    fn lfo_fade(&self) -> f32 {
+        if self.lfo_delay <= 0.0 {
+            1.0
+        } else {
+            ((self.lfo_time / self.lfo_delay) * 2.0 - 1.0).clamp(0.0, 1.0)
+        }
+    }
+}
+
+impl Instrument for Poly {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "range" => self.range = (value.round().clamp(0.0, 2.0) - 1.0) * 12.0,
+            "lfo_pitch" => self.lfo_pitch = value,
+            "pwm" => self.pwm = value,
+            "pwm_src" => self.pwm_src = value.round().clamp(0.0, 2.0) as u8,
+            "saw" => self.saw = value >= 0.5,
+            "pulse" => self.pulse = value >= 0.5,
+            "sub" => self.sub = value,
+            "noise" => self.noise = value,
+            "drift" => self.drift = value,
+            "hpf" => {
+                self.hpf_mode = value.round().clamp(0.0, 3.0) as u8;
+                let hz = if self.hpf_mode == 3 { 720.0 } else { 240.0 };
+                self.hpf.set(hz, self.sr);
+            }
+            "cutoff" => self.cutoff = value,
+            "resonance" => self.resonance = value,
+            "env_amt" => self.env_amt = value,
+            "env_pol" => self.env_neg = value >= 0.5,
+            "vcf_lfo" => self.vcf_lfo = value,
+            "key_follow" => self.key_follow = value,
+            "vca_mode" => self.vca_gate = value >= 0.5,
+            "level" => self.level = value,
+            "vel_sens" => self.vel_sens = value,
+            "attack" => self.adsr[0] = value,
+            "decay" => self.adsr[1] = value,
+            "sustain" => self.adsr[2] = value,
+            "release" => self.adsr[3] = value,
+            // The LFO ticks once per control period.
+            "lfo_rate" => self.lfo.set_rate(value * CONTROL as f32, self.sr),
+            "lfo_delay" => self.lfo_delay = value,
+            "chorus" => self.chorus.set_mode(match value.round() as i32 {
+                0 => JunoChorusMode::Off,
+                2 => JunoChorusMode::II,
+                3 => JunoChorusMode::Both,
+                _ => JunoChorusMode::I,
+            }),
+            "gain" => self.gain = db_to_gain(value),
+            _ => return,
+        }
+        if matches!(id, "attack" | "decay" | "sustain" | "release") {
+            self.update_envs();
+        }
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        // Like the Juno-106, the LFO delay restarts when a note is played with no key held.
+        if !self.voices.iter().any(|v| v.held) {
+            self.lfo_time = 0.0;
+        }
+        // Same note again, else a free voice, else the oldest.
+        let i = self
+            .voices
+            .iter()
+            .position(|v| v.pitch == pitch && self.voice_active(v))
+            .or_else(|| self.voices.iter().position(|v| !self.voice_active(v)))
+            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        let drift = self.rand() * self.drift * 0.08;
+        let v = &mut self.voices[i];
+        v.pitch = pitch;
+        v.velocity = velocity.clamp(0.0, 1.0);
+        v.age = self.clock;
+        v.held = true;
+        v.drift = drift;
+        v.env.gate_on();
+        v.gate.gate_on();
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.pitch == pitch && v.held)
+        {
+            v.held = false;
+            v.env.gate_off();
+            v.gate.gate_off();
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        for v in &mut self.voices {
+            v.held = false;
+            v.env.gate_off();
+            v.gate.gate_off();
+        }
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        let mut start = 0;
+        while start < n {
+            let len = (n - start).min(CONTROL);
+            let lfo = self.lfo.next() * self.lfo_fade();
+            self.lfo_time += len as f32 / self.sr;
+
+            let mut buf = [0.0f32; CONTROL];
+            let env_sign = if self.env_neg { -1.0 } else { 1.0 };
+            let vca_gate = self.vca_gate;
+            for v in self.voices.iter_mut() {
+                let active = if vca_gate {
+                    v.gate.is_active()
+                } else {
+                    v.env.is_active()
+                };
+                if !active {
+                    continue;
+                }
+                // Control-rate modulation.
+                let lfo_semis = lfo * self.lfo_pitch * self.lfo_pitch * 3.0;
+                let hz = midi_to_hz(v.pitch as f32 + self.range + v.drift + lfo_semis);
+                v.saw.set_freq(hz, self.sr);
+                v.pulse.set_freq(hz, self.sr);
+                v.sub.set_freq(hz * 0.5, self.sr);
+                let pwm_mod = match self.pwm_src {
+                    0 => 0.5 + 0.5 * lfo,
+                    2 => v.env_value,
+                    _ => 1.0,
+                };
+                v.pulse.pulse_width = (0.5 - 0.45 * self.pwm * pwm_mod).clamp(0.05, 0.5);
+                let octaves = env_sign * self.env_amt * v.env_value * 7.0
+                    + self.vcf_lfo * lfo * 2.5
+                    + self.key_follow * (v.pitch as f32 - 60.0) / 12.0;
+                v.filter
+                    .set(self.cutoff * octaves.exp2(), self.resonance, self.sr);
+                let amp = (1.0 - self.vel_sens * (1.0 - v.velocity)) * self.level * MIX;
+
+                let mut e = v.env_value;
+                for out in buf.iter_mut().take(len) {
+                    e = v.env.next();
+                    let g = if vca_gate { v.gate.next() } else { e };
+                    let saw = v.saw.next();
+                    let pulse = v.pulse.next();
+                    let sub = v.sub.next();
+                    let mut x = sub * self.sub;
+                    if self.saw {
+                        x += saw;
+                    }
+                    if self.pulse {
+                        x += pulse;
+                    }
+                    if self.noise > 0.0 {
+                        x += v.white() * self.noise;
+                    }
+                    *out += v.filter.process(x) * g * amp;
+                }
+                v.env_value = e;
+            }
+
+            for (i, &x) in buf.iter().take(len).enumerate() {
+                let x = match self.hpf_mode {
+                    0 => x + 0.7 * self.boost.lowpass(x),
+                    1 => x,
+                    _ => self.hpf.highpass(x),
+                };
+                let (l, r) = self.chorus.process(x);
+                left[start + i] += l * self.gain;
+                right[start + i] += r * self.gain;
+            }
+            start += len;
+        }
+    }
+}
+
+static PRESETS: &[Preset] = &[
+    Preset {
+        name: "Brass Section",
+        tags: &["brass", "80s", "bright", "poly"],
+        params: &[
+            ("cutoff", 550.0),
+            ("resonance", 0.15),
+            ("env_amt", 0.55),
+            ("attack", 0.06),
+            ("decay", 0.6),
+            ("sustain", 0.6),
+            ("release", 0.3),
+            ("chorus", 1.0),
+        ],
+    },
+    Preset {
+        name: "Lush Strings",
+        tags: &["strings", "pad", "80s", "warm", "wide"],
+        params: &[
+            ("pulse", 1.0),
+            ("pwm", 0.6),
+            ("pwm_src", 0.0),
+            ("lfo_rate", 0.8),
+            ("cutoff", 3_500.0),
+            ("env_amt", 0.1),
+            ("hpf", 2.0),
+            ("attack", 0.6),
+            ("decay", 2.0),
+            ("sustain", 0.9),
+            ("release", 1.2),
+            ("chorus", 2.0),
+        ],
+    },
+    Preset {
+        name: "Juno Bass",
+        tags: &["bass", "80s", "warm", "classic"],
+        params: &[
+            ("range", 0.0),
+            ("saw", 0.0),
+            ("pulse", 1.0),
+            ("pwm", 0.3),
+            ("sub", 1.0),
+            ("cutoff", 380.0),
+            ("resonance", 0.25),
+            ("env_amt", 0.45),
+            ("key_follow", 0.3),
+            ("attack", 0.001),
+            ("decay", 0.35),
+            ("sustain", 0.2),
+            ("release", 0.1),
+            ("vel_sens", 0.5),
+            ("chorus", 0.0),
+        ],
+    },
+    Preset {
+        name: "Hoover",
+        tags: &["lead", "rave", "90s", "bright", "wide"],
+        params: &[
+            ("range", 0.0),
+            ("pulse", 1.0),
+            ("pwm", 0.9),
+            ("pwm_src", 2.0),
+            ("sub", 0.6),
+            ("lfo_pitch", 0.25),
+            ("lfo_rate", 5.5),
+            ("cutoff", 2_500.0),
+            ("resonance", 0.2),
+            ("env_amt", 0.25),
+            ("attack", 0.05),
+            ("decay", 0.8),
+            ("sustain", 0.5),
+            ("release", 0.4),
+            ("chorus", 3.0),
+        ],
+    },
+    Preset {
+        name: "Glass Pluck",
+        tags: &["pluck", "keys", "80s", "bright"],
+        params: &[
+            ("saw", 0.0),
+            ("pulse", 1.0),
+            ("pwm", 0.4),
+            ("cutoff", 700.0),
+            ("resonance", 0.5),
+            ("env_amt", 0.6),
+            ("attack", 0.001),
+            ("decay", 0.45),
+            ("sustain", 0.0),
+            ("release", 0.4),
+            ("chorus", 1.0),
+        ],
+    },
+    Preset {
+        name: "Poly Lead",
+        tags: &["lead", "80s", "bright", "vibrato"],
+        params: &[
+            ("pulse", 1.0),
+            ("pwm", 0.25),
+            ("lfo_pitch", 0.3),
+            ("lfo_rate", 5.8),
+            ("lfo_delay", 0.8),
+            ("cutoff", 2_200.0),
+            ("resonance", 0.3),
+            ("env_amt", 0.2),
+            ("attack", 0.01),
+            ("decay", 1.0),
+            ("sustain", 0.8),
+            ("release", 0.35),
+            ("chorus", 1.0),
+        ],
+    },
+    Preset {
+        name: "Warm Keys",
+        tags: &["keys", "warm", "soft", "80s"],
+        params: &[
+            ("saw", 0.0),
+            ("pulse", 1.0),
+            ("pwm", 0.5),
+            ("sub", 0.3),
+            ("cutoff", 1_000.0),
+            ("env_amt", 0.35),
+            ("vel_sens", 0.6),
+            ("attack", 0.003),
+            ("decay", 1.4),
+            ("sustain", 0.3),
+            ("release", 0.5),
+            ("chorus", 2.0),
+        ],
+    },
+    Preset {
+        name: "Sweep Pad",
+        tags: &["pad", "sweep", "dark", "wide"],
+        params: &[
+            ("pulse", 1.0),
+            ("pwm", 0.5),
+            ("pwm_src", 0.0),
+            ("lfo_rate", 0.18),
+            ("cutoff", 380.0),
+            ("resonance", 0.6),
+            ("env_amt", 0.15),
+            ("vcf_lfo", 0.6),
+            ("attack", 1.5),
+            ("decay", 3.0),
+            ("sustain", 0.8),
+            ("release", 2.0),
+            ("chorus", 2.0),
+        ],
+    },
+    Preset {
+        name: "Choir Pad",
+        tags: &["pad", "choir", "soft", "airy"],
+        params: &[
+            ("saw", 0.0),
+            ("pulse", 1.0),
+            ("pwm", 0.7),
+            ("pwm_src", 0.0),
+            ("lfo_rate", 0.6),
+            ("noise", 0.08),
+            ("hpf", 3.0),
+            ("cutoff", 1_800.0),
+            ("resonance", 0.35),
+            ("env_amt", 0.0),
+            ("attack", 0.9),
+            ("decay", 2.0),
+            ("sustain", 1.0),
+            ("release", 1.5),
+            ("chorus", 2.0),
+        ],
+    },
+    Preset {
+        name: "Square Organ",
+        tags: &["organ", "keys", "gate"],
+        params: &[
+            ("saw", 0.0),
+            ("pulse", 1.0),
+            ("sub", 0.7),
+            ("cutoff", 4_500.0),
+            ("env_amt", 0.0),
+            ("vca_mode", 1.0),
+            ("vel_sens", 0.0),
+            ("chorus", 3.0),
+        ],
+    },
+    Preset {
+        name: "House Stab",
+        tags: &["stab", "house", "chord", "90s"],
+        params: &[
+            ("pulse", 1.0),
+            ("pwm", 0.2),
+            ("cutoff", 1_300.0),
+            ("resonance", 0.4),
+            ("env_amt", 0.35),
+            ("attack", 0.001),
+            ("decay", 0.25),
+            ("sustain", 0.0),
+            ("release", 0.2),
+            ("chorus", 2.0),
+        ],
+    },
+    Preset {
+        name: "Wind Noise",
+        tags: &["fx", "noise", "texture", "wind"],
+        params: &[
+            ("saw", 0.0),
+            ("noise", 1.0),
+            ("cutoff", 900.0),
+            ("resonance", 0.85),
+            ("env_amt", 0.0),
+            ("key_follow", 1.0),
+            ("vcf_lfo", 0.7),
+            ("lfo_rate", 0.25),
+            ("attack", 1.0),
+            ("sustain", 1.0),
+            ("release", 2.5),
+            ("chorus", 1.0),
+        ],
+    },
+    Preset {
+        name: "Acid Saw Bass",
+        tags: &["bass", "acid", "resonant", "bright"],
+        params: &[
+            ("range", 0.0),
+            ("cutoff", 260.0),
+            ("resonance", 0.75),
+            ("env_amt", 0.6),
+            ("key_follow", 0.2),
+            ("attack", 0.001),
+            ("decay", 0.22),
+            ("sustain", 0.1),
+            ("release", 0.08),
+            ("vel_sens", 0.6),
+            ("chorus", 0.0),
+        ],
+    },
+    Preset {
+        name: "Fat Unison Pad",
+        tags: &["pad", "warm", "analog", "wide"],
+        params: &[
+            ("pulse", 1.0),
+            ("pwm", 0.35),
+            ("pwm_src", 0.0),
+            ("lfo_rate", 0.4),
+            ("sub", 0.5),
+            ("drift", 0.8),
+            ("hpf", 0.0),
+            ("cutoff", 1_400.0),
+            ("resonance", 0.15),
+            ("env_amt", 0.2),
+            ("attack", 0.4),
+            ("decay", 2.5),
+            ("sustain", 0.85),
+            ("release", 1.6),
+            ("chorus", 1.0),
+        ],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn a_note_makes_sound_and_release_ends_it() {
+        let mut s = Poly::new(48_000.0);
+        s.note_on(60, 1.0);
+        let (mut l, mut r) = (vec![0.0; 9_600], vec![0.0; 9_600]);
+        s.render(&mut l, &mut r);
+        let p = peak(&l).max(peak(&r));
+        assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+        assert!(p > 0.1 && p < 0.8, "peak {p}");
+        s.note_off(60);
+        for _ in 0..10 {
+            l.fill(0.0);
+            r.fill(0.0);
+            s.render(&mut l, &mut r);
+        }
+        assert!(peak(&l) < 1e-3 && peak(&r) < 1e-3);
+    }
+
+    #[test]
+    fn presets_are_valid_and_a_chord_stays_in_range() {
+        assert!((10..=16).contains(&PRESETS.len()));
+        for preset in PRESETS {
+            let mut s = Poly::new(48_000.0);
+            for &(id, value) in preset.params {
+                let p = INFO.params.iter().find(|p| p.id == id);
+                let p = p.unwrap_or_else(|| panic!("{}: unknown param {id}", preset.name));
+                assert!(value >= p.min && value <= p.max, "{}: {id}", preset.name);
+                s.set_param(id, value);
+            }
+            for pitch in [48, 55, 60, 64, 67] {
+                s.note_on(pitch, 1.0);
+            }
+            let (mut l, mut r) = (vec![0.0; 12_000], vec![0.0; 12_000]);
+            s.render(&mut l, &mut r);
+            let p = peak(&l).max(peak(&r));
+            assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
+            assert!(p > 0.005 && p < 2.5, "{}: peak {p}", preset.name);
+        }
+    }
+}

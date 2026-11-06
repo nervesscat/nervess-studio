@@ -4,10 +4,13 @@
 use studio_device::{DeviceInfo, Instrument};
 
 pub mod basic;
+pub mod poly;
 
 /// Every built-in instrument: its info and a constructor taking the sample rate.
-pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] =
-    &[(&basic::INFO, |sr| Box::new(basic::Basic::new(sr)))];
+pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
+    (&basic::INFO, |sr| Box::new(basic::Basic::new(sr))),
+    (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
+];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {
     REGISTRY.iter().map(|(i, _)| *i)

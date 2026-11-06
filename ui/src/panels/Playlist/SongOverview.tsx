@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Clip, Marker, Track } from "../../api/types";
 import { onFrame } from "../../components";
-import { currentBeat } from "../../store";
+import { currentBeat, useStudio } from "../../store";
 import { palette } from "./draw";
 import { overviewLanes, ovX, scrollForDrag, scrollForPress, viewportBox, type OverviewScale } from "./overview";
 
@@ -36,6 +36,8 @@ export function SongOverview(props: Props) {
   const head = useRef<HTMLDivElement>(null);
   const scale: OverviewScale = { width, beats };
   const box = viewportBox(scrollX, viewW, pxPerBeat, scale);
+  // A theme change repaints the strip in the new colours.
+  const theme = useStudio((s) => s.ui.theme);
 
   useEffect(() => {
     const c = ref.current;
@@ -72,7 +74,7 @@ export function SongOverview(props: Props) {
       ctx.fillStyle = m.color || p.marker;
       ctx.fillRect(Math.round(ovX(m.beat, s)), 0, 1, OVERVIEW_H);
     }
-  }, [width, beats, tracks, clips, markers, loop]);
+  }, [width, beats, tracks, clips, markers, loop, theme]);
 
   // The playhead moves every frame without repainting the strip.
   useEffect(

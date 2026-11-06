@@ -8,6 +8,7 @@
 
 mod analyse;
 mod devices;
+mod diff;
 mod flac;
 mod render;
 mod run;
@@ -98,6 +99,13 @@ enum Cmd {
         project: PathBuf,
         #[arg(short, long)]
         out: Option<PathBuf>,
+    },
+    /// What changed between two project files. Exits 1 when they differ.
+    Diff {
+        a: PathBuf,
+        b: PathBuf,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
     },
     /// Check project files: devices, parameters, ids and references. Exits 1 on errors.
     Validate {
@@ -367,6 +375,14 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let out = out.unwrap_or_else(|| project.with_extension("mid"));
             studio_files::midi::export_file(&p, None, &out)?;
             print_json(&json!({ "saved": out }));
+        }
+        Cmd::Diff { a, b, format } => {
+            let changes = diff::diff(&open(&a)?, &open(&b)?);
+            match format {
+                OutFormat::Json => print_json(&serde_json::to_value(&changes)?),
+                OutFormat::Md => print!("{}", diff::markdown(&changes)),
+            }
+            return Ok(!changes.is_empty() as i32);
         }
         Cmd::Validate {
             projects,

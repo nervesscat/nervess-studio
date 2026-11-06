@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (148)
+## Tools (150)
 
 ### Project, commands, undo
 
@@ -104,6 +104,12 @@ Sent with `initialize`; what an agent reads first:
 | --- | --- |
 | [`check_phase`](check_phase.md) | Do two tracks fight in the low end? Renders `track` and `against` alone (before the master chain) and measures their sum in sub (20-60 Hz), bass (60-250) and low_mid (250-500) as it is and with `track`'s polarity flipped, against the sum of their separate energies (0 dB: unrelated; +3: in phase, reinforcing; very negative: cancelling). |
 
+### Stereo placement
+
+| Tool | What it does |
+| --- | --- |
+| [`place_in_stereo`](place_in_stereo.md) | Pan the tracks into a balanced stereo picture in ONE undo step, and explain each move. |
+
 ### Rendering
 
 | Tool | What it does |
@@ -138,6 +144,12 @@ Sent with `initialize`; what an agent reads first:
 | --- | --- |
 | [`find_resonances`](find_resonances.md) | Look for resonances in a track (rendered alone, before the master chain) or the master: the spectrum in 31 ISO third-octave bands (20 Hz-20 kHz, `spectrum_db` relative to the loudest band), and `resonances`, the bands standing `threshold_db` (default 4) or more over the median of their three neighbours each side, worst first, with what they usually sound like (boom, mud, boxy, honk, harsh, sibilant, fizz). |
 | [`tame_resonances`](tame_resonances.md) | Cut the worst resonances find_resonances reports, in ONE undo step: narrow bells (Q 4) on a "Resonance EQ" (fx.eq) at the end of the track's chain (or the master's, ahead of any limiter), each `strength` (default 0.7) of the band's excess, at most 9 dB; up to `max_cuts` (1-4, default 3). |
+
+### Translation
+
+| Tool | What it does |
+| --- | --- |
+| [`translation_check`](translation_check.md) | How the mix translates away from studio monitors. |
 
 ### Mix doctor
 

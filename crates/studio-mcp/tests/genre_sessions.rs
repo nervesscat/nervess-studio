@@ -244,4 +244,4 @@ macro_rules! sessions {
     };
 }
 
-sessions!(house, hiphop, dnb, synthwave, rock, lofi);
+sessions!(house, hiphop, dnb, synthwave, rock, lofi, techno, trap, funk);

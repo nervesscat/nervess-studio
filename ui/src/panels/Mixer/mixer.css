@@ -6,8 +6,11 @@
 .mx-strip.is-selected { background: var(--panel-2); }
 .mx-strip.is-silent .mx-fader, .mx-strip.is-silent .mx-pan { opacity: .5; }
 .mx-strip.is-master { border-left: 2px solid var(--line); width: 84px; }
-.mx-color { height: 3px; margin: 0 -4px; }
-.mx-name { font-size: 11px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; cursor: default; }
+.mx-color { display: block; height: 4px; margin: 0 -4px; }
+.mx-color.is-pick { cursor: pointer; }
+.mx-color.is-pick:hover { height: 6px; margin-bottom: -2px; }
+.mx-color input { position: absolute; width: 0; height: 0; opacity: 0; pointer-events: none; }
+.mx-name { cursor: grab; font-size: 11px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; cursor: default; }
 .mx-rename { width: 100%; font: 11px var(--font); background: var(--bg); color: var(--text); border: 1px solid var(--accent-2); border-radius: 2px; padding: 0 3px; user-select: text; }
 
 .mx-inserts { height: 84px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; padding: 1px; }
@@ -25,3 +28,16 @@
 .mx-pan-spacer { height: 42px; }
 .mx-buttons { display: flex; justify-content: center; gap: 2px; height: 18px; }
 .mx-fader { display: flex; justify-content: center; align-items: flex-start; gap: 3px; }
+
+.mixer { outline: none; }
+.mx-head { flex: none; display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px; border-bottom: 1px solid var(--line); }
+.mx-head-btn { height: 20px; padding: 0 7px; font-size: 11px; }
+.mx-fill { flex: 1; }
+.mx-strip { position: relative; }
+.mx-strip.is-narrow { width: 62px; padding: 0 2px 4px; }
+.mx-strip.is-narrow .mx-inserts { height: 52px; }
+.mx-strip.drop-before::before, .mx-strip.drop-after::after { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-2); z-index: 1; }
+.mx-strip.drop-before::before { left: -1px; }
+.mx-strip.drop-after::after { right: -1px; }
+.mx-peak { align-self: center; height: 14px; min-width: 40px; padding: 0 3px; font: 9.5px/12px var(--mono); color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
+.mx-peak.is-hot { color: #fff; background: var(--danger); border-color: var(--danger); }

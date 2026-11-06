@@ -88,6 +88,14 @@ export function formatValue(value: number, unit: Unit, choices: readonly string[
   }
 }
 
+/** Typed dB ("-6", "-6 dB", "+3", "-inf") → dB, the floor for -inf; null when unreadable. */
+export function parseDb(text: string): number | null {
+  const t = text.trim().toLowerCase().replace(/\s*db$/, "");
+  if (t === "-inf" || t === "-∞" || t === "inf") return SILENT_DB;
+  const v = parseFloat(t);
+  return Number.isFinite(v) ? Math.max(SILENT_DB, v) : null;
+}
+
 export const dbToGain = (db: number): number => (Number.isFinite(db) ? Math.pow(10, db / 20) : 0);
 export const gainToDb = (gain: number): number => (gain > 0 ? 20 * Math.log10(gain) : -Infinity);
 

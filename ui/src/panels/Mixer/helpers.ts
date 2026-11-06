@@ -41,3 +41,20 @@ export function muteCommands(project: Project, track: Id, exclusive: boolean): C
     .filter(({ x, mute }) => x.mute !== mute)
     .map(({ x, mute }) => ({ type: "set_track_mute", track: x.id, mute }));
 }
+
+/** Where a dragged strip lands: the index `move_track` takes, or null for no move. */
+export function dropIndex(order: readonly Id[], dragged: Id, target: Id, after: boolean): number | null {
+  const from = order.indexOf(dragged);
+  const to0 = order.indexOf(target);
+  if (from < 0 || to0 < 0) return null;
+  let to = to0 + (after ? 1 : 0);
+  if (from < to) to--;
+  return to === from ? null : to;
+}
+
+/** The peak to show over a meter: the louder channel, as dB text. */
+export function peakText(peak: number): string {
+  if (!(peak > 0)) return "-inf";
+  const db = 20 * Math.log10(peak);
+  return db <= -60 ? "-inf" : `${db > 0 ? "+" : ""}${db.toFixed(1)}`;
+}

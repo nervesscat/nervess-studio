@@ -1,4 +1,5 @@
-import { dbToFader, faderToDb, formatDb, SILENT_DB } from "./scale";
+import { useState } from "react";
+import { dbToFader, FADER_MAX_DB, faderToDb, formatDb, parseDb, SILENT_DB } from "./scale";
 import { useDragValue } from "./useDragValue";
 import "./widgets.css";
 
@@ -16,7 +17,10 @@ export interface FaderProps {
 const THUMB = 18;
 const TICKS = [6, 0, -6, -12, -24, -40, -60];
 
-/** A vertical console fader on the dB curve: drag (Shift fine), wheel, double-click → 0 dB. */
+/**
+ * A vertical console fader on the dB curve: drag (Shift fine), wheel, double-click → 0 dB;
+ * double-click the readout to type a value ("-6", "-inf").
+ */
 export function Fader({ value, height = 140, label, disabled, onChange, onCommit }: FaderProps) {
   const toDb = (n: number) => {
     const db = faderToDb(n);
@@ -33,6 +37,7 @@ export function Fader({ value, height = 140, label, disabled, onChange, onCommit
     step: 0.01,
     disabled,
   });
+  const [typing, setTyping] = useState<string | null>(null);
   const travel = height - THUMB;
   const y = (1 - dbToFader(shown)) * travel;
   const text = formatDb(shown);
@@ -59,7 +64,29 @@ export function Fader({ value, height = 140, label, disabled, onChange, onCommit
         <div className="w-fader-slot" />
         <div className="w-fader-thumb" style={{ top: y, height: THUMB }} />
       </div>
-      <div className="w-fader-readout">{text.replace(" dB", "")}</div>
+      {typing !== null ? (
+        <input
+          className="w-fader-readout is-editing"
+          autoFocus
+          value={typing}
+          onChange={(e) => setTyping(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => setTyping(null)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Escape") setTyping(null);
+            if (e.key === "Enter") {
+              const db = parseDb(typing);
+              if (db !== null) onCommit(Math.min(FADER_MAX_DB, db));
+              setTyping(null);
+            }
+          }}
+        />
+      ) : (
+        <div className="w-fader-readout" title="Double-click to type a value" onDoubleClick={() => !disabled && setTyping(text.replace(" dB", ""))}>
+          {text.replace(" dB", "")}
+        </div>
+      )}
     </div>
   );
 }

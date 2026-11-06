@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Track } from "../../api/types";
-import { isAudible, levelFrom, muteCommands, soloCommands } from "./helpers";
+import { dropIndex, isAudible, levelFrom, muteCommands, peakText, soloCommands } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -37,5 +37,21 @@ describe("mixer helpers", () => {
       { type: "set_track_mute", track: 1, mute: true },
       { type: "set_track_mute", track: 2, mute: false },
     ]);
+  });
+});
+
+describe("strip order and peaks", () => {
+  it("computes move_track indices for drops", () => {
+    expect(dropIndex([1, 2, 3], 1, 3, true)).toBe(2);
+    expect(dropIndex([1, 2, 3], 3, 1, false)).toBe(0);
+    expect(dropIndex([1, 2, 3], 2, 2, false)).toBeNull();
+    expect(dropIndex([1, 2, 3], 1, 2, false)).toBeNull();
+  });
+
+  it("formats peak readouts", () => {
+    expect(peakText(0)).toBe("-inf");
+    expect(peakText(1)).toBe("0.0");
+    expect(peakText(2)).toBe("+6.0");
+    expect(peakText(0.5)).toBe("-6.0");
   });
 });

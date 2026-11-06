@@ -1,7 +1,8 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
-import type { AudioClipProps, Clip, Id, Marker, Note, SamplePeaks, Track } from "../../api/types";
+import type { AudioClipProps, Clip, Id, Marker, MeterChange, Note, SamplePeaks, Track } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
+import { gridLines, meterRuns } from "../../lib/meter";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { flagWidth, MARKER_STRIP } from "./markers";
 import { peaksFor } from "../../lib/peaks";
@@ -87,6 +88,8 @@ export interface LanesScene {
   height: number;
   view: View;
   sig: TimeSig;
+  /** Time signature changes after the start: bar lines follow them. */
+  meters?: readonly MeterChange[];
   /** Project tempo: audio clips' waveforms are laid out in seconds. */
   bpm: number;
   tracks: readonly Track[];
@@ -166,11 +169,10 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
   // Grid
   const bar = beatsPerBar(s.sig);
   const step = gridStep(v.pxPerBeat, bar);
-  const first = Math.floor(v.scrollX / v.pxPerBeat / step) * step;
-  const last = (v.scrollX + w) / v.pxPerBeat;
-  for (let b = first; b <= last; b += step) {
+  const runs = meterRuns(s.sig, s.meters);
+  const lines = gridLines(runs, v.scrollX / v.pxPerBeat - step, (v.scrollX + w) / v.pxPerBeat, step, Math.round(step / bar));
+  for (const { beat: b, bar: isBar } of lines) {
     const x = Math.round(beatToX(b, v)) + 0.5;
-    const isBar = Math.abs(b / bar - Math.round(b / bar)) < 1e-6;
     ctx.fillStyle = isBar ? p.lineStrong : p.line;
     ctx.globalAlpha = isBar ? 1 : 0.55;
     ctx.fillRect(x - 0.5, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
@@ -269,7 +271,9 @@ function drawClip(
   ctx.clip();
   if (r.w > 18 && head >= 9) {
     ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,.88)";
-    ctx.fillText(d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern"), r.x + 4, r.y + 2);
+    // A linked clip (one pattern shared by its copies) wears a link mark before its name.
+    const name = d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern");
+    ctx.fillText(d.clip.link !== undefined ? `∞ ${name}` : name, r.x + 4, r.y + 2);
   }
   // Content preview
   const top = r.y + head + 2;
@@ -519,6 +523,7 @@ export interface RulerScene {
   height: number;
   view: View;
   sig: TimeSig;
+  meters?: readonly MeterChange[];
   loop: [number, number] | null;
   /** Beat under the pointer, drawn as a faint line. */
   hover?: number | null;
@@ -555,21 +560,20 @@ export function drawRuler(ctx: CanvasRenderingContext2D, s: RulerScene) {
   const bar = beatsPerBar(s.sig);
   const every = labelEvery(v.pxPerBeat, bar);
   const step = gridStep(v.pxPerBeat, bar, 6);
-  const first = Math.floor(v.scrollX / v.pxPerBeat / step) * step;
-  const last = (v.scrollX + w) / v.pxPerBeat;
+  const runs = meterRuns(s.sig, s.meters);
+  const lines = gridLines(runs, v.scrollX / v.pxPerBeat - step, (v.scrollX + w) / v.pxPerBeat, step, Math.round(step / bar));
   ctx.font = "10px 'JetBrains Mono', ui-monospace, monospace";
   ctx.textBaseline = "top";
-  for (let b = first; b <= last; b += step) {
+  for (const { beat: b, bar: isBar, number } of lines) {
     const x = Math.round(beatToX(b, v)) + 0.5;
-    const barNo = b / bar;
-    const isBar = Math.abs(barNo - Math.round(barNo)) < 1e-6;
-    const labelled = isBar && Math.round(barNo) % every === 0;
+    const barNo = number - 1;
+    const labelled = isBar && barNo % every === 0;
     ctx.fillStyle = labelled ? p.muted : p.line;
     const tick = labelled ? markersTop - LOOP_STRIP : isBar ? 8 : 4;
     ctx.fillRect(x - 0.5, markersTop - tick, 1, tick);
     if (labelled) {
       ctx.fillStyle = p.text;
-      ctx.fillText(String(Math.round(barNo) + 1), x + 3, LOOP_STRIP + 2);
+      ctx.fillText(String(number), x + 3, LOOP_STRIP + 2);
     }
   }
   drawMarkerStrip(ctx, s, markersTop, p);

@@ -40,7 +40,7 @@ where
         [one] => Ok(id_of(one)),
         [] => Err(format!("no {what} named {name:?}")),
         many => Err(format!(
-            "{} {what}s are named {name:?} (ids {}); use an id",
+            "{} {what}s are named {name:?} (ids {}); use an id, or `all_named: true` where a tool takes it",
             many.len(),
             many.iter()
                 .map(|t| id_of(t).to_string())
@@ -132,9 +132,11 @@ pub fn clip_arg(p: &Project, args: &Value, key: &str) -> Result<Id, String> {
     }
 }
 
-/// The clips an edit applies to: one clip by id or name, or with `all_named: true` every clip
-/// with that name (the copies `repeat` and `duplicate_clip` make share their original's name).
-/// Linked clips count once: an edit to one of them already reaches the rest.
+/// The clips `args[key]` names: one id or name; a list of ids and names; or, with
+/// `all_named: true`, every clip with that name (copies made by `repeat` or `duplicate_clip`
+/// share their original's name); or, with no clip, every note clip on `track`. Time order, no
+/// repeats; linked clips count once, since an edit to
+/// one of them already reaches the rest.
 pub fn clips_arg(p: &Project, args: &Value, key: &str) -> Result<Vec<Id>, String> {
     // No clip but a track: every MIDI clip on it (linked copies once).
     if args.get(key).is_none_or(Value::is_null) {
@@ -166,44 +168,41 @@ pub fn clips_arg(p: &Project, args: &Value, key: &str) -> Result<Vec<Id>, String
             return Ok(ids);
         }
     }
-    let all_named = match args.get("all_named") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(v) => return Err(format!("`all_named` is true or false, got {v}")),
-    };
-    if all_named {
-        if let Some(name) = args.get(key).and_then(Value::as_str) {
-            let ids: Vec<Id> = p
+    let all_named = matches!(args.get("all_named"), Some(Value::Bool(true)));
+    let mut ids: Vec<Id> = match args.get(key) {
+        None | Some(Value::Null) => {
+            return Err(format!("missing argument `{key}` (clip id or name)"))
+        }
+        Some(Value::Array(items)) => items.iter().map(|v| clip(p, v)).collect::<Result<_, _>>()?,
+        Some(Value::String(name)) if all_named && as_id(&Value::String(name.clone())).is_none() => {
+            let found: Vec<Id> = p
                 .clips
                 .iter()
                 .filter(|c| c.name.eq_ignore_ascii_case(name.trim()))
                 .map(|c| c.id)
                 .collect();
-            if ids.is_empty() {
+            if found.is_empty() {
                 return Err(format!("no clip named {name:?}"));
             }
-            let mut seen = Vec::new();
-            let ids = ids
-                .into_iter()
-                .filter(|id| match p.clip(*id).and_then(|c| c.link) {
-                    Some(g) if seen.contains(&g) => false,
-                    Some(g) => {
-                        seen.push(g);
-                        true
-                    }
-                    None => true,
-                })
-                .collect();
-            return Ok(ids);
+            found
         }
-    }
-    clip_arg(p, args, key).map(|id| vec![id]).map_err(|e| {
-        if e.contains(" are named ") {
-            format!("{e}, or `all_named: true` to edit them all")
-        } else {
-            e
+        Some(v) => vec![clip(p, v)?],
+    };
+    ids.sort_by(|a, b| {
+        let start = |id: &Id| p.clip(*id).map_or(0.0, |c| c.start);
+        start(a).total_cmp(&start(b))
+    });
+    ids.dedup();
+    let mut seen = Vec::new();
+    ids.retain(|id| match p.clip(*id).and_then(|c| c.link) {
+        Some(g) if seen.contains(&g) => false,
+        Some(g) => {
+            seen.push(g);
+            true
         }
-    })
+        None => true,
+    });
+    Ok(ids)
 }
 
 /// Every device in the project, instruments first per track, then the master chain.

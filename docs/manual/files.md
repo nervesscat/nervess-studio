@@ -7,8 +7,10 @@ are used as they are. See [the data dir](getting-started.md#the-data-dir).
 ## Projects
 
 A project file (`.nervess`) is JSON:
-`{"format": "nervess-studio", "version": 1, "project": {…}}`. Files from older versions are
-migrated when opened; a file written by a newer build is refused rather than half-read. Saves
+`{"format": "nervess-studio", "version": 1, "saved_with": "nervess-studio 0.1.0", "project": {…}}`
+(`saved_with`: the build that wrote it). Files from older versions are migrated when opened; a
+file written by a newer build is refused rather than half-read, and the message says which
+build wrote it. Saves
 are atomic (written to a temporary file, then renamed). `.nervess` is added when a name has no
 extension.
 

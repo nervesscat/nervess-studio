@@ -93,12 +93,13 @@ mod tests {
     #[test]
     fn a_save_keeps_the_old_version_and_restore_brings_it_back_unsaved() {
         let mut s = Studio::new();
+        s.host = Some(crate::testing::FakeHost::default());
         s.ok(
             "new_project",
             json!({ "name": "Versions", "tempo_bpm": 90 }),
         );
         s.ok("save_project", json!({}));
-        s.ok("set_tempo", json!({ "bpm": 128 }));
+        s.ok("set_song", json!({ "tempo": 128 }));
         s.ok("save_project", json!({}));
         let list = s.ok("list_versions", json!({}));
         let versions = list["versions"].as_array().unwrap();

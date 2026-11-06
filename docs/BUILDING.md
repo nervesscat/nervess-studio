@@ -114,6 +114,10 @@ cd src-tauri/linux/arch && makepkg -si
 what the `.deb` does plus `nervess-studio`, the server without a window. Copied out of the
 checkout (an AUR package), it clones GitHub instead.
 
+With the NVIDIA driver the app turns off WebKitGTK's DMA-BUF renderer
+(`WEBKIT_DISABLE_DMABUF_RENDERER=1`), which otherwise leaves the window blank under Wayland;
+set that variable yourself to decide, or `NERVESS_STUDIO_GPU=default` to keep WebKit's choice.
+
 Building an AppImage downloads `linuxdeploy` from GitHub on first use. Under WSL, or anywhere
 FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 

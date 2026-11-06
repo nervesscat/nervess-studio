@@ -22,10 +22,30 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("feedback", "Feedback", -0.95, 0.95, 0.0, Unit::Normal).group("Shift"),
         ParamInfo::new("lfo_rate", "LFO Rate", 0.02, 10.0, 0.3, Unit::Hz).group("LFO"),
         ParamInfo::new("lfo_depth", "LFO Depth", 0.0, 1_000.0, 0.0, Unit::Hz).group("LFO"),
+        ParamInfo::new("lfo_sync", "LFO Sync", 0.0, 1.0, 0.0, Unit::Toggle).group("LFO"),
+        ParamInfo::choice("lfo_division", "LFO Division", DIVISIONS, 4).group("LFO"),
         ParamInfo::new("tone", "Tone", 1_000.0, 20_000.0, 20_000.0, Unit::Hz).group("Output"),
         ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Output"),
     ],
 };
+
+const DIVISIONS: &[&str] = &[
+    "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32",
+];
+/// Beats (quarter notes) per LFO cycle for each division.
+const DIVISION_BEATS: [f32; 11] = [
+    16.0,
+    8.0,
+    4.0,
+    2.0,
+    1.0,
+    2.0 / 3.0,
+    0.5,
+    1.0 / 3.0,
+    0.25,
+    1.0 / 6.0,
+    0.125,
+];
 
 static PRESETS: &[Preset] = &[
     Preset {
@@ -182,6 +202,10 @@ pub struct FreqShift {
     lfo_depth: f32,
     mix: Smoother,
     lfo: Lfo,
+    lfo_rate: f32,
+    lfo_sync: bool,
+    lfo_division: usize,
+    bpm: f32,
     /// Oscillator phase (0..1) per side.
     phase: [f32; 2],
     hilbert: [Hilbert; 2],
@@ -202,6 +226,10 @@ impl FreqShift {
             lfo_depth: 0.0,
             mix: Smoother::new(1.0, 20.0, sample_rate),
             lfo,
+            lfo_rate: 0.3,
+            lfo_sync: false,
+            lfo_division: 4,
+            bpm: 120.0,
             phase: [0.0; 2],
             hilbert: [Hilbert::new(); 2],
             fb: [0.0; 2],
@@ -213,7 +241,23 @@ impl FreqShift {
     }
 }
 
+impl FreqShift {
+    fn update_lfo(&mut self) {
+        let hz = if self.lfo_sync {
+            self.bpm / 60.0 / DIVISION_BEATS[self.lfo_division]
+        } else {
+            self.lfo_rate
+        };
+        self.lfo.set_rate(hz, self.sr);
+    }
+}
+
 impl Effect for FreqShift {
+    fn set_tempo(&mut self, bpm: f32) {
+        self.bpm = bpm.clamp(20.0, 999.0);
+        self.update_lfo();
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }
@@ -224,7 +268,18 @@ impl Effect for FreqShift {
             "fine" => self.fine = value.clamp(-10.0, 10.0),
             "spread" => self.spread = value.clamp(0.0, 1.0),
             "feedback" => self.feedback = value.clamp(-0.95, 0.95),
-            "lfo_rate" => self.lfo.set_rate(value.clamp(0.02, 10.0), self.sr),
+            "lfo_rate" => {
+                self.lfo_rate = value.clamp(0.02, 10.0);
+                self.update_lfo();
+            }
+            "lfo_sync" => {
+                self.lfo_sync = value >= 0.5;
+                self.update_lfo();
+            }
+            "lfo_division" => {
+                self.lfo_division = value.round().clamp(0.0, (DIVISIONS.len() - 1) as f32) as usize;
+                self.update_lfo();
+            }
             "lfo_depth" => self.lfo_depth = value.clamp(0.0, 1_000.0),
             "tone" => {
                 let hz = value.clamp(1_000.0, 20_000.0).min(self.sr * 0.45);
@@ -355,5 +410,25 @@ mod tests {
             assert!(tail < 1e-3, "{} tail {tail}", p.name);
         }
         assert_eq!(FreqShift::new(SR).latency(), 0);
+    }
+
+    #[test]
+    fn synced_lfo_follows_the_tempo() {
+        let mut fx = FreqShift::new(SR);
+        fx.set_param("lfo_sync", 1.0);
+        fx.set_param("lfo_division", 4.0);
+        fx.set_tempo(120.0);
+        // A quarter note at 120 bpm: 2 Hz, so the LFO phase advances 2/SR a sample.
+        fx.reset();
+        let before = fx.lfo.phase();
+        fx.process(&mut [0.0; 6_000], &mut [0.0; 6_000]);
+        let moved = (fx.lfo.phase() - before).rem_euclid(1.0);
+        assert!((moved - 0.25).abs() < 1e-3, "moved {moved}");
+        fx.set_param("lfo_sync", 0.0);
+        fx.set_param("lfo_rate", 1.0);
+        fx.reset();
+        fx.process(&mut [0.0; 6_000], &mut [0.0; 6_000]);
+        let moved = fx.lfo.phase().rem_euclid(1.0);
+        assert!((moved - 0.125).abs() < 1e-3, "free {moved}");
     }
 }

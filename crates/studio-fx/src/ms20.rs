@@ -411,6 +411,48 @@ impl Effect for Ms20 {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.run_block(left, right, None);
+    }
+
+    /// With a sidechain, the envelope follower listens to the key instead of the input: a kick
+    /// can open (or, with a negative amount, close) the filter on a pad.
+    fn accepts_sidechain(&self) -> bool {
+        true
+    }
+
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.run_block(left, right, Some((key_left, key_right)));
+    }
+
+    fn reset(&mut self) {
+        for c in &mut self.ch {
+            c.hp.reset();
+            c.lp.reset();
+            c.oct = 0.0;
+        }
+        self.follower.reset();
+        self.phase = 0.0;
+        self.held = 0.0;
+        self.rng = RNG_SEED;
+        self.countdown = 0;
+        self.retune();
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+}
+
+impl Ms20 {
+    /// The block, with the envelope follower listening to `key` (a sidechain) when given,
+    /// else to the input.
+    fn run_block(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
         let g = self.drive;
         let hard = self.hard;
         // Drive pushes into the clippers; the output comes back down part of the way.
@@ -419,8 +461,12 @@ impl Effect for Ms20 {
         let pad = 1.0 - 0.35 * self.lp_peak.max(self.hp_peak);
         let (mix, out) = (self.mix, self.output);
         let modulated = self.depth != 0.0 || self.env_amount != 0.0;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let env = self.follower.process(l.abs().max(r.abs()));
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let detect = match key {
+                Some((kl, kr)) => kl[i].abs().max(kr[i].abs()),
+                None => l.abs().max(r.abs()),
+            };
+            let env = self.follower.process(detect);
             if modulated {
                 if self.countdown == 0 {
                     self.countdown = SUB_BLOCK;
@@ -441,24 +487,6 @@ impl Effect for Ms20 {
             *l = dl + (wet[0] - dl) * mix;
             *r = dr + (wet[1] - dr) * mix;
         }
-    }
-
-    fn reset(&mut self) {
-        for c in &mut self.ch {
-            c.hp.reset();
-            c.lp.reset();
-            c.oct = 0.0;
-        }
-        self.follower.reset();
-        self.phase = 0.0;
-        self.held = 0.0;
-        self.rng = RNG_SEED;
-        self.countdown = 0;
-        self.retune();
-    }
-
-    fn presets(&self) -> &'static [Preset] {
-        PRESETS
     }
 }
 

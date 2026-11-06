@@ -21,7 +21,9 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 
 `GET /api/server` answers what the process is: `{version, addr, auth, allowed_origins,
 max_body_mb, config_file, data_dir, log_dir, log_level, plugin_paths, autosave_secs,
-started_at, uptime_secs, pid, os, arch}` (never the token).
+started_at, uptime_secs, pid, os, arch}` (never the token). `POST /api/server/log-level
+{level}` changes the server log's level until the next start (`error` … `trace`; 400 for
+another word) and answers `{level}`.
 
 ## Access (`src/security.rs`)
 

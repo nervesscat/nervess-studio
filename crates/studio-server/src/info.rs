@@ -4,9 +4,11 @@
 
 use crate::Options;
 use axum::extract::State;
-use axum::routing::get;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -73,11 +75,31 @@ impl ServerInfo {
 pub fn router(info: ServerInfo) -> Router {
     Router::new()
         .route("/api/server", get(get_server))
+        .route("/api/server/log-level", post(post_log_level))
         .with_state(Arc::new(info))
 }
 
+#[derive(Deserialize)]
+struct LevelBody {
+    level: String,
+}
+
+/// `{level}` → `{level}`: the server log's level from now on (until the next start).
+async fn post_log_level(Json(b): Json<LevelBody>) -> Response {
+    match crate::logging::set_level(&b.level) {
+        Ok(()) => Json(json!({ "level": crate::logging::level() })).into_response(),
+        Err(e) if e.starts_with('"') => crate::routes::error(StatusCode::BAD_REQUEST, e),
+        Err(e) => crate::routes::error(StatusCode::CONFLICT, e),
+    }
+}
+
 async fn get_server(State(info): State<Arc<ServerInfo>>) -> Json<Value> {
-    Json(info.json())
+    let mut v = info.json();
+    let now = crate::logging::level();
+    if !now.is_empty() {
+        v["log_level"] = json!(now);
+    }
+    Json(v)
 }
 
 #[cfg(test)]

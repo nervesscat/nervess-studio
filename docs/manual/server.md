@@ -115,7 +115,8 @@ curl -X POST localhost:7340/api/server/log-level -H 'content-type: application/j
      -d '{"level": "debug"}'
 ```
 
-At `debug` every HTTP request is logged with its status and duration. `GET /api/server`
+At `debug` every HTTP request is logged with its status and duration. `GET /api/health`
+answers `{"ok": true, ...}` without the token, for a supervisor or load balancer. `GET /api/server`
 shows the version, address, uptime, config file, folders and the level in effect.
 
 ## One studio per data folder

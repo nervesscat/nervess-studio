@@ -498,3 +498,157 @@ fn sidechain_keys_an_effect_from_another_track() {
     assert_eq!(d.sidechain, None);
     assert!(!serde_json::to_string(&d).unwrap().contains("sidechain"));
 }
+
+fn add_return(s: &mut Session, name: &str) -> Id {
+    s.execute(
+        &Actor::human(),
+        Source::Ui,
+        Command::AddTrack {
+            name: name.into(),
+            kind: TrackKind::Return,
+            color: None,
+            index: None,
+        },
+    )
+    .unwrap()
+    .created[0]
+}
+
+#[test]
+fn sends_go_to_returns_and_update_in_place() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let verb = add_return(&mut s, "Reverb");
+    let send = |level_db, pre_fader| Command::SetSend {
+        track: t,
+        target: verb,
+        level_db,
+        pre_fader,
+    };
+    s.execute(&me, Source::Ui, send(-6.0, false)).unwrap();
+    s.execute(&me, Source::Ui, send(-3.0, true)).unwrap();
+    let sends = &s.project().track(t).unwrap().sends;
+    assert_eq!(
+        sends,
+        &vec![Send {
+            target: verb,
+            level_db: -3.0,
+            pre_fader: true
+        }]
+    );
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().track(t).unwrap().sends[0].level_db, -6.0);
+
+    // Not to a normal track, not to itself, not from a return, not to nowhere.
+    let other = add_synth_track(&mut s);
+    let bad = [
+        (t, other),
+        (verb, verb),
+        (verb, add_return(&mut s, "Delay")),
+        (t, 999),
+    ];
+    for (track, target) in bad {
+        let cmd = Command::SetSend {
+            track,
+            target,
+            level_db: 0.0,
+            pre_fader: false,
+        };
+        assert!(
+            s.execute(&me, Source::Ui, cmd).is_err(),
+            "{track} -> {target}"
+        );
+    }
+
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveSend {
+            track: t,
+            target: verb,
+        },
+    )
+    .unwrap();
+    assert!(s.project().track(t).unwrap().sends.is_empty());
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::RemoveSend {
+                track: t,
+                target: verb
+            }
+        )
+        .is_err());
+}
+
+#[test]
+fn removing_a_return_removes_the_sends_to_it_and_undo_restores_them() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let verb = add_return(&mut s, "Reverb");
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetSend {
+            track: t,
+            target: verb,
+            level_db: -10.0,
+            pre_fader: false,
+        },
+    )
+    .unwrap();
+    s.execute(&me, Source::Ui, Command::RemoveTrack { track: verb })
+        .unwrap();
+    assert!(s.project().track(t).unwrap().sends.is_empty());
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().track(t).unwrap().sends[0].target, verb);
+}
+
+#[test]
+fn return_tracks_take_no_clips_or_instrument() {
+    let mut s = session();
+    let me = Actor::human();
+    let verb = add_return(&mut s, "Reverb");
+    let midi = Command::AddMidiClip {
+        track: verb,
+        start: 0.0,
+        length: 4.0,
+        name: None,
+    };
+    assert!(s.execute(&me, Source::Ui, midi).is_err());
+    let audio = Command::AddAudioClip {
+        track: verb,
+        start: 0.0,
+        length: 4.0,
+        source: "a.wav".into(),
+        name: None,
+    };
+    assert!(s.execute(&me, Source::Ui, audio).is_err());
+    let inst = Command::SetInstrument {
+        track: verb,
+        kind: "synth.basic".into(),
+        name: None,
+    };
+    assert!(s.execute(&me, Source::Ui, inst).is_err());
+    // Effects are what a return is for.
+    let fx = Command::AddEffect {
+        track: Some(verb),
+        kind: "fx.reverb".into(),
+        name: None,
+        index: None,
+    };
+    s.execute(&me, Source::Ui, fx).unwrap();
+}
+
+#[test]
+fn tracks_without_sends_serialise_as_before() {
+    let mut s = session();
+    let t = add_synth_track(&mut s);
+    let v = serde_json::to_value(s.project()).unwrap();
+    assert!(v["tracks"][0].get("sends").is_none());
+    let back: Project = serde_json::from_value(v).unwrap();
+    assert!(back.track(t).unwrap().sends.is_empty());
+}

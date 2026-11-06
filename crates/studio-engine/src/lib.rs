@@ -8,6 +8,7 @@ pub mod analysis;
 pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;
+pub mod pdc;
 pub mod realtime;
 pub mod renderer;
 pub mod wav;
@@ -103,7 +104,7 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use studio_core::{Actor, Command, NoteSpec, Session, Source, TrackKind};
+    use studio_core::{Actor, Command, Id, NoteSpec, Session, Source, TrackKind};
 
     #[test]
     fn out_of_range_starts_and_lengths_stay_bounded() {
@@ -229,5 +230,84 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         assert!(quiet.is_empty(), "silent seconds: {quiet:?}");
+    }
+
+    #[test]
+    fn delay_compensation_lines_tracks_up_with_the_slowest_chain() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let mut tracks = Vec::new();
+        for name in ["Limited", "Dry"] {
+            let t = add(
+                &mut s,
+                Command::AddTrack {
+                    name: name.into(),
+                    kind: TrackKind::Instrument,
+                    color: None,
+                    index: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::SetInstrument {
+                    track: t,
+                    kind: "synth.basic".into(),
+                    name: None,
+                },
+            );
+            let c = add(
+                &mut s,
+                Command::AddMidiClip {
+                    track: t,
+                    start: 0.0,
+                    length: 2.0,
+                    name: None,
+                },
+            )[0];
+            add(
+                &mut s,
+                Command::AddNotes {
+                    clip: c,
+                    notes: vec![NoteSpec {
+                        pitch: 60,
+                        start: 0.5,
+                        length: 0.5,
+                        velocity: 0.5,
+                    }],
+                },
+            );
+            tracks.push(t);
+        }
+        // A lookahead limiter (1.5 ms default: 72 frames at 48 kHz) on the first track only.
+        add(
+            &mut s,
+            Command::AddEffect {
+                track: Some(tracks[0]),
+                kind: "fx.limiter".into(),
+                index: None,
+                name: None,
+            },
+        );
+        let onset_with_only = |s: &mut Session, t: Id| {
+            for &other in &tracks {
+                s.execute(
+                    &me,
+                    Source::Api,
+                    Command::SetTrackMute {
+                        track: other,
+                        mute: other != t,
+                    },
+                )
+                .unwrap();
+            }
+            let audio = render(s.project(), 48_000, 0.0, Some(1.0));
+            audio.left.iter().position(|x| x.abs() > 1e-4).unwrap()
+        };
+        let limited = onset_with_only(&mut s, tracks[0]);
+        let dry = onset_with_only(&mut s, tracks[1]);
+        // The note is at 0.25 s; both arrive 72 frames later.
+        assert_eq!(limited, dry);
+        assert!((12_000 + 70..12_000 + 80).contains(&dry), "{dry}");
     }
 }

@@ -14,6 +14,9 @@ export interface Project {
   /** Arrangement markers, sorted by beat; each starts a section that runs to the next. */
   markers: Marker[];
   next_id: Id;
+  /** Controller mappings made by MIDI learn (studio-core live.rs). */
+  midi_mappings: MidiMapping[];
+  metronome: Metronome;
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -55,7 +58,8 @@ export interface Marker {
   color: string;
 }
 
-export type TrackKind = "instrument" | "audio";
+/** `return`: an effect bus with no clips or instrument that other tracks send to. */
+export type TrackKind = "instrument" | "audio" | "return";
 
 export interface Track {
   id: Id;
@@ -67,6 +71,17 @@ export interface Track {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** Sends to return tracks; absent when there are none. Return tracks do not send. */
+  sends?: Send[];
+}
+
+/** A send from a track to a return track. */
+export interface Send {
+  /** The return track it feeds. */
+  target: Id;
+  level_db: number;
+  /** Taps after the effects, before the fader and pan; otherwise after them. */
+  pre_fader: boolean;
 }
 
 export interface Bus {
@@ -94,6 +109,54 @@ export interface Clip {
   start: Beats;
   length: Beats;
   content: ClipContent;
+  /** Passes of a loop recording; `content` is the working copy of `active_take`. */
+  takes?: Take[];
+  active_take?: Id;
+}
+
+export interface Take {
+  id: Id;
+  name: string;
+  content: ClipContent;
+}
+
+export type RecordMode = "overdub" | "replace";
+
+/** A controller CC mapped to a target (MIDI learn); `min`/`max` are 0..1 of the target's range. */
+export interface MidiMapping {
+  id: Id;
+  /** 0..15, or null for any channel. */
+  channel: number | null;
+  cc: number;
+  target: MappingTarget;
+  min: number;
+  max: number;
+}
+
+export type MappingTarget =
+  | { type: "param"; device: Id; param: string }
+  | { type: "bypass"; device: Id }
+  | { type: "track_volume"; track: Id }
+  | { type: "track_pan"; track: Id }
+  | { type: "track_mute"; track: Id }
+  | { type: "track_solo"; track: Id }
+  | { type: "track_armed"; track: Id }
+  | { type: "master_volume" }
+  | { type: "tempo" };
+
+export type ClickSound = "click" | "beep" | "wood";
+
+export interface Metronome {
+  enabled: boolean;
+  /** -60..+6 dB. */
+  volume_db: number;
+  accent: boolean;
+  sound: ClickSound;
+  /** The master, or its own output pair (channels `first`, `first + 1`, 0-based). */
+  output: { type: "master" } | { type: "cue"; first: number };
+  /** 0..8. */
+  count_in_bars: number;
+  only_while_recording: boolean;
 }
 
 export type ClipContent =
@@ -117,6 +180,10 @@ export interface NoteSpec {
 
 /** A command as the studio takes it: `type` plus its fields (see command.rs). */
 export type Command = { type: string; [field: string]: unknown };
+
+/** Adds a send to a return track, or updates the one there. */
+export type SetSendCommand = { type: "set_send"; track: Id; target: Id; level_db: number; pre_fader: boolean };
+export type RemoveSendCommand = { type: "remove_send"; track: Id; target: Id };
 
 export type Unit =
   | "normal" | "hz" | "db" | "ms" | "seconds" | "semitones" | "cents"
@@ -242,6 +309,22 @@ export interface SampleInfo {
   sample_rate: number;
   channels: number;
   bits_per_sample: number;
+}
+
+/**
+ * GET /api/samples/peaks: a sample's waveform overview (studio-files `Peaks` + the resolved
+ * path). `min[i]` / `max[i]` are the lowest / highest value of any channel in bucket `i` of
+ * `frames_per_bucket` frames, in -1..1.
+ */
+export interface SamplePeaks {
+  path: string;
+  seconds: number;
+  sample_rate: number;
+  channels: number;
+  frames: number;
+  frames_per_bucket: number;
+  min: number[];
+  max: number[];
 }
 
 /** POST /api/export/wav body (studio-files `BounceOptions` + path). */

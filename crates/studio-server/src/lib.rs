@@ -5,6 +5,7 @@
 //!
 //! The `nervess-studio` binary and the desktop shell both start it with [`start`].
 
+pub mod io;
 pub mod routes;
 pub mod state;
 pub mod stdio;
@@ -173,6 +174,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let background = vec![
         tokio::spawn(transport::run(state.clone())),
         tokio::spawn(routes::files::autosave_loop(state.clone())),
+        tokio::spawn(io::run(state.clone())),
     ];
     let app = routes::app(state.clone());
     let (stop, stopped) = oneshot::channel::<()>();

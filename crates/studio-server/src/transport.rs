@@ -22,6 +22,9 @@ use studio_engine::realtime::{channel, Controller, Monitor, Processor};
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TransportStatus {
     pub playing: bool,
+    /// Counting in before a recording: the position is below where it will play from.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub counting_in: bool,
     pub position_beats: Beats,
 }
 
@@ -210,7 +213,8 @@ impl Audio {
 
     /// Where the transport is, counting what was just asked for and not yet rendered.
     pub fn status(&mut self) -> TransportStatus {
-        let reported = self.monitor.transport().position_beats;
+        let t = self.monitor.transport();
+        let reported = t.position_beats;
         let position_beats = match self.seek {
             Some((target, before)) if reported == before => target,
             _ => {
@@ -220,6 +224,7 @@ impl Audio {
         };
         TransportStatus {
             playing: self.playing,
+            counting_in: self.playing && t.counting_in,
             position_beats,
         }
     }
@@ -230,6 +235,20 @@ impl Audio {
             self.ctl().play();
         }
         self.status()
+    }
+
+    /// Plays after `beats` of count-in (the live hook's metronome clicks it).
+    pub fn play_after(&mut self, beats: Beats) -> TransportStatus {
+        if !self.playing {
+            self.playing = true;
+            self.ctl().play_after(beats);
+        }
+        self.status()
+    }
+
+    /// Installs live audio on the audio thread (`studio-io`: metronome, input monitoring).
+    pub fn set_hook(&mut self, hook: Option<Box<dyn studio_engine::LiveHook>>) {
+        self.ctl().set_hook(hook);
     }
 
     pub fn stop(&mut self) -> TransportStatus {
@@ -287,7 +306,12 @@ impl Transport {
 }
 
 pub fn transport_msg(s: TransportStatus) -> Value {
-    json!({ "type": "transport", "playing": s.playing, "position_beats": s.position_beats })
+    let mut v =
+        json!({ "type": "transport", "playing": s.playing, "position_beats": s.position_beats });
+    if s.counting_in {
+        v["counting_in"] = json!(true);
+    }
+    v
 }
 
 /// Below this (-80 dBFS) a meter shows nothing.
@@ -366,6 +390,7 @@ mod tests {
             s,
             TransportStatus {
                 playing: false,
+                counting_in: false,
                 position_beats: 8.0
             }
         );

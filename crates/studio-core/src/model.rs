@@ -1,5 +1,8 @@
 //! The project document: everything that is saved, edited by commands and rendered by the engine.
 
+pub use crate::live::{
+    AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -23,6 +26,11 @@ pub struct Project {
     #[serde(default)]
     pub markers: Vec<Marker>,
     pub next_id: Id,
+    /// Controller mappings made by MIDI learn.
+    #[serde(default)]
+    pub midi_mappings: Vec<MidiMapping>,
+    #[serde(default)]
+    pub metronome: Metronome,
 }
 
 impl Default for Project {
@@ -37,6 +45,8 @@ impl Default for Project {
             loop_region: None,
             markers: Vec::new(),
             next_id: 1,
+            midi_mappings: Vec::new(),
+            metronome: Metronome::default(),
         }
     }
 }
@@ -133,6 +143,9 @@ pub enum TrackKind {
     Instrument,
     /// Plays audio clips.
     Audio,
+    /// A return bus: no clips or instrument; it plays what other tracks send it, through its own
+    /// effect chain and fader, into the master.
+    Return,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -147,6 +160,19 @@ pub struct Track {
     pub mute: bool,
     pub solo: bool,
     pub armed: bool,
+    /// Sends to return tracks, at most one per return. Return tracks do not send.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sends: Vec<Send>,
+}
+
+/// A send from a track to a return track.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Send {
+    /// The return track it feeds.
+    pub target: Id,
+    pub level_db: f32,
+    /// Taps the signal after the effects but before the track's fader and pan; otherwise after.
+    pub pre_fader: bool,
 }
 
 /// A mixer channel strip: gain, pan and an effect chain.
@@ -195,6 +221,11 @@ pub struct Clip {
     pub start: Beats,
     pub length: Beats,
     pub content: ClipContent,
+    /// The passes of a loop recording; `content` is the working copy of `active_take`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<Take>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_take: Option<Id>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

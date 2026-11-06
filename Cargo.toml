@@ -24,6 +24,7 @@ studio-log = { path = "crates/studio-log" }
 studio-mcp = { path = "crates/studio-mcp" }
 studio-files = { path = "crates/studio-files" }
 studio-host = { path = "crates/studio-host" }
+studio-io = { path = "crates/studio-io" }
 
 # Light debug builds: this project is built on a slow laptop.
 [profile.dev]

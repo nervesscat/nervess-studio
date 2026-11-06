@@ -49,6 +49,18 @@ async fn get_transport(State(st): State<AppState>) -> Response {
 }
 
 async fn post_transport(State(st): State<AppState>, Json(body): Json<TransportBody>) -> Response {
+    // Stopping the transport stops a recording first (it reads the position it stops at).
+    let stopping = match body.action {
+        TransportAction::Stop => true,
+        TransportAction::Toggle => st.audio.lock().unwrap().is_playing(),
+        _ => false,
+    };
+    if stopping && st.io.live.is_recording() {
+        if let Err(e) = super::io::finish_recording(&st) {
+            return error(StatusCode::BAD_REQUEST, e);
+        }
+        st.broadcast(&st.io.status_msg());
+    }
     let (before, after) = {
         let mut a = st.audio.lock().unwrap();
         let before = a.is_playing();

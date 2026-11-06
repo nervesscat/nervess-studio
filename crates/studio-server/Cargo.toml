@@ -14,6 +14,7 @@ studio-log.workspace = true
 studio-mcp.workspace = true
 studio-files.workspace = true
 studio-host.workspace = true
+studio-io.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
@@ -22,9 +23,10 @@ axum = { version = "0.8", features = ["ws"] }
 
 [features]
 default = ["audio"]
-# Play on the default audio device (cpal; ALSA headers on Linux). Without it, or without a
-# device, the engine runs on a silent clock.
-audio = ["studio-engine/realtime"]
+# Play on the default audio device (cpal; ALSA headers on Linux), and take MIDI and audio input
+# from real ports (midir, cpal). Without it, or without a device, the engine runs on a silent
+# clock and there are no input ports.
+audio = ["studio-engine/realtime", "studio-io/hardware"]
 
 [[bin]]
 name = "nervess-studio"

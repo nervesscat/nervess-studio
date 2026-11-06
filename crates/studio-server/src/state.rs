@@ -84,17 +84,33 @@ pub struct AppState {
     pub live: broadcast::Sender<Arc<str>>,
     /// The built UI (`ui/dist`), served at `/` when present.
     pub ui_dir: Option<PathBuf>,
+    /// Live input: MIDI and audio inputs, recording, MIDI learn (`studio-io`).
+    pub io: Arc<crate::io::Io>,
 }
 
 impl AppState {
-    pub fn new(studio: Studio, mut audio: Audio, ui_dir: Option<PathBuf>) -> Self {
-        audio.set_project(studio.session.project());
+    pub fn new(studio: Studio, audio: Audio, ui_dir: Option<PathBuf>) -> Self {
+        let audio = Arc::new(Mutex::new(audio));
+        let io = crate::io::Io::new(&audio, &studio.data_dir);
+        Self::with_io(studio, audio, io, ui_dir)
+    }
+
+    /// With live input on given ports (tests use fakes).
+    pub fn with_io(
+        studio: Studio,
+        audio: Arc<Mutex<Audio>>,
+        io: crate::io::Io,
+        ui_dir: Option<PathBuf>,
+    ) -> Self {
+        audio.lock().unwrap().set_project(studio.session.project());
+        io.set_project(studio.session.project());
         Self {
             studio: Arc::new(Mutex::new(studio)),
-            audio: Arc::new(Mutex::new(audio)),
+            audio,
             changes: broadcast::channel(64).0,
             live: broadcast::channel(256).0,
             ui_dir,
+            io: Arc::new(io),
         }
     }
 
@@ -104,6 +120,7 @@ impl AppState {
         let rev = {
             let s = self.studio.lock().unwrap();
             self.audio.lock().unwrap().set_project(s.session.project());
+            self.io.set_project(s.session.project());
             s.session.revision()
         };
         let _ = self.changes.send(rev);

@@ -106,7 +106,7 @@ impl SidOsc {
                 let pw = self.pulse_width.clamp(0.01, 0.99);
                 let mut y = if t >= pw { 1.0 } else { -1.0 };
                 y -= blep(t, dt);
-                y += blep((t - pw).rem_euclid(1.0), dt);
+                y += blep(crate::math::wrap01(t - pw), dt);
                 y
             }
             NOISE => self.noise8() as f32 / 127.5 - 1.0,

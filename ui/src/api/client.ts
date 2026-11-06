@@ -13,6 +13,7 @@ import type {
   MidiImportOptions,
   AudioImportOptions,
   SampleInfo,
+  SamplePeaks,
   MidiImportResult,
   ServerMessage,
   TransportAction,
@@ -94,6 +95,15 @@ export const api = {
       headers: { "content-type": "audio/wav" },
       body: file,
     }).then((r) => json<SampleInfo>(r));
+  },
+  /**
+   * An audio clip's sample as min/max peaks, `perSecond` buckets a second (the server may use
+   * fewer for a very long sample). `source` is the clip's source as stored in the project.
+   */
+  samplePeaks: (source: string, perSecond?: number) => {
+    const q = new URLSearchParams({ path: source });
+    if (perSecond !== undefined) q.set("per_second", String(perSecond));
+    return fetch(`/api/samples/peaks?${q}`).then((r) => json<SamplePeaks>(r));
   },
   /** The project (or some tracks) as a MIDI file. */
   exportMidi: async (tracks?: number[]): Promise<Blob> => {

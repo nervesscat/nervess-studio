@@ -4,7 +4,10 @@
 .io-col { display: flex; flex-direction: column; min-width: 220px; width: 260px; border-right: 1px solid var(--line); min-height: 0; }
 .io-col-wide { flex: 1; width: auto; min-width: 280px; border-right: 0; }
 .io-head { flex: none; display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); background: var(--panel-2); font-size: var(--fs-tiny); }
-.io-head > span:first-child { text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--muted); }
+.io-head > span:first-child { text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--muted); flex: none; white-space: nowrap; }
+/* The rest of a header (a hint) gives way first, on one line with an ellipsis. */
+.io-head { min-width: 0; overflow: hidden; }
+.io-head > span:not(:first-child) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .io-btn { height: 18px; font-size: var(--fs-tiny); padding: 0 6px; }
 .io-list { flex: 1; overflow: auto; min-height: 0; }
 .io-row { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 8px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); }

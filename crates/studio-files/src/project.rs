@@ -440,11 +440,19 @@ mod tests {
         let dir = tmp_dir("keep");
         let path = dir.join("Kept.nervess");
         let mut p = sample();
-        for bpm in [100.0, 101.0, 102.0, 103.0] {
-            p.tempo_bpm = bpm;
-            save_keeping(&path, &p, 2).unwrap();
+        save_keeping(&path, &p, 2).unwrap();
+        let bdir = dir.join(BACKUP_DIR);
+        std::fs::create_dir_all(&bdir).unwrap();
+        for i in 0..5 {
+            std::fs::write(
+                bdir.join(format!("Kept [2000-01-01 0000{i:02}].nervess")),
+                "{}",
+            )
+            .unwrap();
         }
-        assert_eq!(backups(&path).len(), 2);
+        p.tempo_bpm = 101.0;
+        save_keeping(&path, &p, 2).unwrap();
+        assert_eq!(backups(&path).len(), 2, "the newest two");
         p.tempo_bpm = 104.0;
         save_keeping(&path, &p, 0).unwrap();
         assert_eq!(backups(&path).len(), 2, "0 makes no new backup");

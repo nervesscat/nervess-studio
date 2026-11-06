@@ -412,13 +412,9 @@ impl Feedback {
 impl TasteProfile {
     /// Learns the profile from a whole log, oldest entry first.
     pub fn build(entries: &[Entry]) -> TasteProfile {
-        let mut l = Learner::default();
-        let mut replay = Replay::new();
-        for e in entries {
-            let v = replay.feed(e);
-            l.visit(&v);
-        }
-        l.finish(replay.project(), replay.drift())
+        let mut b = TasteBuilder::default();
+        b.catch_up(entries);
+        b.profile()
     }
 
     /// The part of the profile about one device kind.
@@ -429,19 +425,74 @@ impl TasteProfile {
 
 /// What became of every agent step, oldest first.
 pub fn agent_edit_fates(entries: &[Entry]) -> Vec<EditFate> {
-    let mut l = Learner::default();
-    let mut replay = Replay::new();
-    for e in entries {
-        let v = replay.feed(e);
-        l.visit(&v);
+    let mut b = TasteBuilder::default();
+    b.catch_up(entries);
+    b.fates()
+}
+
+/// A profile learnt incrementally: keep one around and [`TasteBuilder::catch_up`] with the
+/// whole log each time; only entries it has not seen are replayed, unless the log was rewritten
+/// under it (a forget, a rotation dropping the oldest file), which starts it over.
+#[derive(Clone, Default)]
+pub struct TasteBuilder {
+    replay: Replay,
+    learner: Learner,
+    /// (seq, at_ms) of every entry fed, in order: how a rewritten log is told apart.
+    fed: Vec<(u64, u64)>,
+}
+
+impl TasteBuilder {
+    /// Entries learnt from so far.
+    pub fn fed(&self) -> usize {
+        self.fed.len()
     }
-    l.close_fates();
-    l.fates
+
+    /// Learns from one more entry, the next in the log.
+    pub fn feed(&mut self, e: &Entry) {
+        let v = self.replay.feed(e);
+        self.learner.visit(&v);
+        self.fed.push((e.seq, e.at_ms));
+    }
+
+    /// Brings the builder up to `entries`, the whole log oldest first: feeds only the new tail
+    /// when what it learnt from is still the log's start, else learns everything again.
+    pub fn catch_up(&mut self, entries: &[Entry]) {
+        let n = self.fed.len();
+        let same_start = n <= entries.len()
+            && n.checked_sub(1).is_none_or(|last| {
+                // The first and last entries learnt from are where they were, and so is one in
+                // the middle: cheap, and a forget or a rotation moves at least one of them.
+                [0, n / 2, last].iter().all(|&i| {
+                    let e = &entries[i];
+                    self.fed[i] == (e.seq, e.at_ms)
+                })
+            });
+        if !same_start {
+            *self = TasteBuilder::default();
+        }
+        for e in &entries[self.fed.len()..] {
+            self.feed(e);
+        }
+    }
+
+    /// The profile as of the entries fed so far.
+    pub fn profile(&self) -> TasteProfile {
+        self.learner
+            .clone()
+            .finish(self.replay.project(), self.replay.drift())
+    }
+
+    /// What became of every agent step fed so far, oldest first.
+    pub fn fates(&self) -> Vec<EditFate> {
+        let mut l = self.learner.clone();
+        l.close_fates();
+        l.fates
+    }
 }
 
 // --- Learning -------------------------------------------------------------------------------
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Life {
     kind: String,
     added_by: Option<ActorKind>,
@@ -464,6 +515,7 @@ enum Field {
     Bypass(Id),
 }
 
+#[derive(Clone)]
 struct OpenStep {
     step: StepId,
     seq: u64,
@@ -492,7 +544,7 @@ impl OpenStep {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Learner {
     entries: usize,
     first_ms: u64,
@@ -1981,5 +2033,42 @@ mod tests {
         r.human(Command::AddNotes { clip, notes });
         let p = TasteProfile::build(&r.entries());
         assert_eq!(p.notes.keys[0].name, "A minor");
+    }
+
+    #[test]
+    fn the_builder_catches_up_incrementally_and_restarts_on_a_rewritten_log() {
+        let mut r = Rig::new();
+        let t = r.track();
+        let synth = r.human(Command::SetInstrument {
+            track: t,
+            kind: "synth.basic".into(),
+            name: None,
+        })[0];
+        r.human(set_param(synth, "cutoff", 0.3));
+        let fx = r.agent(add_fx(t, "fx.delay"))[0];
+        let mut b = TasteBuilder::default();
+        b.catch_up(&r.entries());
+        assert_eq!(b.fed(), 4);
+        r.s.undo(&Actor::human(), Source::Ui);
+        r.human(set_param(synth, "cutoff", 0.4));
+        r.event(
+            "feedback",
+            serde_json::json!({ "text": "darker", "sentiment": "like" }),
+        );
+        let all = r.entries();
+        b.catch_up(&all);
+        assert_eq!(b.fed(), all.len());
+        assert_eq!(b.profile(), TasteProfile::build(&all));
+        assert_eq!(b.fates(), agent_edit_fates(&all));
+        assert_eq!(b.fates()[0].fate, Fate::Undone);
+        // Profiles from the builder can be taken again and again.
+        assert_eq!(b.profile(), b.profile());
+        // A forget drops entries from the middle: the builder starts over.
+        let mut forgotten = all.clone();
+        forgotten.remove(1);
+        b.catch_up(&forgotten);
+        assert_eq!(b.fed(), forgotten.len());
+        assert_eq!(b.profile(), TasteProfile::build(&forgotten));
+        let _ = fx;
     }
 }

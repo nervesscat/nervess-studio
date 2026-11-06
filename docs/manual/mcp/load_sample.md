@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler, synth.drummachine), checked by decoding it first. `path` is a WAV file (absolute, or relative to the data directory) or "factory:<name>" (see list_factory_samples). `slot`: "sample" (default; the sampler's single sample), "zone.<name>" (a key/velocity zone: `root` key, `lo`..`hi` keys, optional `vel_lo`..`vel_hi`), "folder" (a directory of WAVs named by note, e.g. piano_C4.wav) or "pad.1".."pad.16" (drum sampler pads; "kit" loads a folder of hits onto them). One undoable step; returns the sample's length, rate, channels and the file's root key and loop, if any.
+Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler, synth.drummachine, synth.slicer), checked by decoding it first. `path` is a WAV file (absolute, or relative to the data directory) or "factory:<name>" (see list_factory_samples). `slot`: "sample" (default; the sampler's single sample), "zone.<name>" (a key/velocity zone: `root` key, `lo`..`hi` keys, optional `vel_lo`..`vel_hi`), "folder" (a directory of WAVs named by note, e.g. piano_C4.wav) or "pad.1".."pad.16" (drum sampler pads; "kit" loads a folder of hits onto them). The slicer takes one loop on "sample" and chops it into slices on notes 36 up (set its cuts exactly with set_device_data key "slices"). One undoable step; returns the sample's length, rate, channels and the file's root key and loop, if any.
 
 ## Arguments
 

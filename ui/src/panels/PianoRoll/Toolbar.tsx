@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Note } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
@@ -38,6 +39,8 @@ export interface ToolbarProps {
   setChord: (c: string) => void;
   ghosts: boolean;
   setGhosts: (on: boolean) => void;
+  /** The arpeggiator's button (see ArpButton). */
+  arp?: ReactNode;
   follow: boolean;
   setFollow: (on: boolean) => void;
   onFunction: (fn: NoteFunction) => void;
@@ -87,6 +90,7 @@ function SubBar(p: ToolbarProps) {
           </option>
         ))}
       </select>
+      {p.arp}
       <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show the track's other clips behind" />
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
       <span className="pr-sep" />

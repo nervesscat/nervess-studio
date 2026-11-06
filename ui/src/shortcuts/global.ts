@@ -66,6 +66,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Alt+5", label: "Agent panel", group: "View", run: showAgent },
     { keys: "Alt+6", label: "Input (MIDI, audio, mappings)", group: "View", run: () => showTab("input") },
     { keys: "Alt+7", label: "Controllers (scripts, test, what the knobs control)", group: "View", run: () => showTab("controllers") },
+    { keys: "Alt+8", label: "MIDI monitor", group: "View", run: () => showTab("midimon") },
     {
       keys: "Ctrl+F",
       label: "Search devices and presets",

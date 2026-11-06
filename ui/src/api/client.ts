@@ -19,6 +19,7 @@ import type {
   MeterFrame,
   PresetInfo,
   Project,
+  RunningPlugin,
   AutosaveSettings,
   DemoEntry,
   FileEntry,
@@ -47,6 +48,7 @@ import type {
   TransportAction,
   TransportState,
   AudioInputRequest,
+  MidiMonitorPage,
   IoStatus,
   LiveNote,
   MappingTarget,
@@ -201,6 +203,12 @@ export const api = {
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
+  plugins: {
+    running: () => fetch("/api/plugins/running").then((r) => json<{ running: RunningPlugin[] }>(r)),
+    /** Opens (or closes) a hosted plugin device's own editor window. */
+    editor: (device: number, open: boolean) =>
+      post("/api/plugins/editor", { device, open }).then((r) => json<{ device: number; editor_open: boolean }>(r)),
+  },
 
   /** Device presets the user saved, and every favourite. */
   presets: {
@@ -273,6 +281,8 @@ export const api = {
     /** Points the controllers' knobs at a device (the UI's selection); a track alone, its first device. */
     focus: (track: Id | null, device: Id | null) =>
       post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
+    /** The MIDI monitor: messages from every connected input after sequence number `since`. */
+    midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
   },
 };
 

@@ -136,6 +136,25 @@ pub enum Command {
     SetMasterVolume {
         volume_db: f32,
     },
+    /// A track's input trim in dB, before its effects (clamped to -24..+24).
+    SetTrackTrim {
+        track: Id,
+        trim_db: f32,
+    },
+    /// Flips (or restores) a track's input polarity, before its effects.
+    SetTrackPhase {
+        track: Id,
+        invert: bool,
+    },
+    /// A track's stereo width after its effects: 0 mono, 1 as is, up to 2 (clamped).
+    SetTrackWidth {
+        track: Id,
+        width: f32,
+    },
+    /// The mixer's pan law, for every pan knob.
+    SetPanLaw {
+        law: PanLaw,
+    },
     /// Adds a send from a track to a return track, or updates the one there.
     SetSend {
         track: Id,
@@ -906,6 +925,16 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)
         }
+        SetTrackTrim { track, trim_db } => {
+            check_finite(*trim_db)?;
+            track_mut(p, *track)?.bus.trim_db = trim_db.clamp(-24.0, 24.0)
+        }
+        SetTrackPhase { track, invert } => track_mut(p, *track)?.bus.phase_invert = *invert,
+        SetTrackWidth { track, width } => {
+            check_finite(*width)?;
+            track_mut(p, *track)?.bus.width = width.clamp(0.0, 2.0)
+        }
+        SetPanLaw { law } => p.pan_law = *law,
         SetSend {
             track,
             target,

@@ -23,6 +23,8 @@ export interface Project {
   /** Controller mappings made by MIDI learn (studio-core live.rs). */
   midi_mappings: MidiMapping[];
   metronome: Metronome;
+  /** The mixer's pan law; absent means "compensated". */
+  pan_law?: PanLaw;
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -219,7 +221,16 @@ export interface Bus {
   volume_db: number;
   pan: number;
   effects: Device[];
+  /** Input gain before the effects, dB (-24..+24). Absent at 0. */
+  trim_db?: number;
+  /** Input polarity flipped, before the effects. Absent when not. */
+  phase_invert?: boolean;
+  /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
+  width?: number;
 }
+
+/** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
+export type PanLaw = "compensated" | "minus3" | "minus4_5" | "minus6" | "balance";
 
 export interface Device {
   id: Id;
@@ -833,6 +844,51 @@ export interface ControllersStatus {
 /** `POST /api/io/controllers/assign`: a script id, null for none (plain MIDI), or "auto". */
 export type ControllerScriptChoice = string | null;
 
+
+/**
+ * One incoming MIDI message decoded for display (studio-io `monitor::Decoded`). Channels are
+ * 1..16. A note-on with velocity 0 stays a `note_on` here (live input plays it as a note-off).
+ */
+export type MidiDecoded =
+  | { kind: "note_on"; channel: number; note: number; velocity: number }
+  | { kind: "note_off"; channel: number; note: number; velocity: number }
+  | { kind: "poly_pressure"; channel: number; note: number; value: number }
+  | { kind: "control_change"; channel: number; cc: number; value: number }
+  | { kind: "program_change"; channel: number; program: number }
+  | { kind: "channel_pressure"; channel: number; value: number }
+  /** -8192..8191. */
+  | { kind: "pitch_bend"; channel: number; value: number }
+  | { kind: "sysex" }
+  | { kind: "time_code"; value: number }
+  /** MIDI beats (sixteenths) from the start. */
+  | { kind: "song_position"; value: number }
+  | { kind: "song_select"; value: number }
+  | { kind: "tune_request" | "clock" | "start" | "continue" | "stop" | "active_sensing" | "reset" | "unknown" };
+
+export type MidiKind = MidiDecoded["kind"];
+
+/** A message kept by the MIDI monitor (studio-io `MonitoredMessage`). */
+export type MonitoredMidi = {
+  /** Sequence number, from 1, across every input. */
+  seq: number;
+  /** Milliseconds since the studio started. */
+  at_ms: number;
+  /** The input port's id. */
+  port: string;
+  /** The message's bytes (at most 16; `length` is the full length, for SysEx). */
+  bytes: number[];
+  length: number;
+} & MidiDecoded;
+
+/** `GET /api/io/midi/monitor?since=` reply: messages after `since`, oldest first. */
+export interface MidiMonitorPage {
+  messages: MonitoredMidi[];
+  /** The `since` to ask with next time (the last sequence number so far). */
+  next: number;
+  /** Messages after `since` the studio no longer keeps (it keeps the last 256). */
+  dropped: number;
+}
+
 /** Messages the studio sends over /ws. */
 export type ServerMessage =
   | { type: "project"; project: Project }
@@ -975,4 +1031,15 @@ export interface AdjectiveResult {
   devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
   /** On a track: the sends to reverb and delay returns that "more space" moved. */
   sends?: { to: string; from_db: number; to_db: number }[];
+}
+
+/** A hosted plugin device running now (`GET /api/plugins/running`). */
+export interface RunningPlugin {
+  device: Id;
+  kind: string;
+  /** Samples, as of its last activation. */
+  latency: number;
+  /** It has an editor that can be shown on this system. */
+  has_editor: boolean;
+  editor_open: boolean;
 }

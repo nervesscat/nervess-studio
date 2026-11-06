@@ -2,6 +2,7 @@
 
 pub mod bounce;
 pub mod controllers;
+pub mod dawproject;
 pub mod demos;
 pub mod errors;
 pub mod files;
@@ -11,6 +12,7 @@ pub mod log;
 pub mod mcp;
 pub mod midi;
 pub mod peaks;
+pub mod plugins;
 pub mod presets;
 pub mod project;
 pub mod recovery;
@@ -44,6 +46,7 @@ pub fn app(state: AppState) -> Router {
         .merge(io::router())
         .merge(controllers::router())
         .merge(midi::router())
+        .merge(dawproject::router())
         .merge(bounce::router())
         .merge(samples::router())
         .merge(presets::router())
@@ -52,6 +55,7 @@ pub fn app(state: AppState) -> Router {
         .merge(semantic::router())
         .merge(status::router())
         .merge(inbox::router())
+        .merge(plugins::router())
         .merge(ws::router())
         .merge(mcp::router())
         .fallback(ui::serve)

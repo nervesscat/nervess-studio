@@ -2,7 +2,9 @@
 
 pub mod analysis;
 pub mod arrange;
+pub mod audio;
 pub mod audio_clips;
+pub mod automation;
 pub mod clips;
 pub mod comping;
 pub mod consolidate;
@@ -15,6 +17,7 @@ pub mod gainstage;
 pub mod groups;
 pub mod hints;
 pub mod inbox;
+pub mod interchange;
 pub mod links;
 pub mod live;
 pub mod log;
@@ -59,6 +62,7 @@ use crate::Tool;
 pub fn all() -> Vec<Tool> {
     let mut v = Vec::new();
     v.extend(project::tools());
+    v.extend(automation::tools());
     v.extend(describe::tools());
     v.extend(tracks::tools());
     v.extend(groups::tools());
@@ -93,9 +97,11 @@ pub fn all() -> Vec<Tool> {
     v.extend(files::tools());
     v.extend(recovery::tools());
     v.extend(versions::tools());
+    v.extend(interchange::tools());
     v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
+    v.extend(audio::tools());
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(analysis::tools());

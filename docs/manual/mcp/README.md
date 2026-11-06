@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; set_clip_gain_envelope draws clip gain over time; trim_audio_clip trims to zero crossings and slips; detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; consolidate_clips and bounce_selection print audio to new files. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (165)
+## Tools (178)
 
 ### Project, commands, undo
 
@@ -116,6 +116,13 @@ Sent with `initialize`; what an agent reads first:
 | --- | --- |
 | [`place_in_stereo`](place_in_stereo.md) | Pan the tracks into a balanced stereo picture in ONE undo step, and explain each move. |
 
+### Sidechains and ducking
+
+| Tool | What it does |
+| --- | --- |
+| [`set_sidechain`](set_sidechain.md) | Key an effect (`device`: id or path like "Bass/Compressor") from another track's signal (`source`: track id or name; taken after its effects, before its fader), or back to its own input with `source: null`. |
+| [`duck`](duck.md) | Duck `track` under `key` (e.g. |
+
 ### Rendering
 
 | Tool | What it does |
@@ -189,6 +196,13 @@ Sent with `initialize`; what an agent reads first:
 
 | Tool | What it does |
 | --- | --- |
+| [`list_automation`](list_automation.md) | Every automation lane: id, what it moves (track, device and parameter by name, with unit and range), enabled, and its points (beat, "bar.beat", value, curve). |
+| [`set_automation`](set_automation.md) | Create a target's automation lane or replace all its points, in one undoable step. |
+| [`add_automation_points`](add_automation_points.md) | Add points to a target's lane (created if it has none), keeping the others; a point at a beat that already has one goes after it (a step). |
+| [`clear_automation`](clear_automation.md) | Remove a lane's points from `from` to `to` (inclusive; either end may be left open), or the whole lane when neither is given. |
+| [`enable_automation`](enable_automation.md) | Turn a lane on or off (`enabled`). |
+| [`automate_lfo`](automate_lfo.md) | Draw an LFO into a target's lane between `from` and `to` (or `length`), replacing only the points in that range (the lane is created if needed). |
+| [`automate_ramp`](automate_ramp.md) | A fade or sweep: the target goes from `from_value` at `from` to `to_value` at `to` (or after `length`), with `curve` -1..1 (0 straight, >0 starts slow, <0 starts fast). |
 | [`group_tracks`](group_tracks.md) | Put tracks into a new group (folder) track in one undoable step: the group's bus (effects, fader, pan, mute, solo) then mixes them before the master, e.g. |
 | [`set_track_group`](set_track_group.md) | Move `tracks` (ids or names) into the group track `group` (id or name), or out of any group with `group: null` (they then go straight to the master). |
 | [`ungroup`](ungroup.md) | Dissolve a group track in one undoable step: its tracks move to the group's own parent (or the master) and the group track is removed with its effects, unless `keep: true` keeps the empty group. |
@@ -214,6 +228,8 @@ Sent with `initialize`; what an agent reads first:
 | [`link_clips`](link_clips.md) | Link clips into one pattern, in one undoable step: they all take the first clip's notes (or audio settings), and from then on an edit to any of them (notes, transpose, quantize, humanize, audio gain and fades) is an edit to all; each keeps its own place, length and name. |
 | [`duplicate_linked`](duplicate_linked.md) | Make `times` linked copies (default 1, at most 256) of a clip (id or name), end to end from `start` (beats or "bar.beat"; default right after the clip), in one undoable step. |
 | [`make_clip_unique`](make_clip_unique.md) | Take a linked clip (id) out of its pattern: it keeps the notes it has, and edits to it no longer reach the other copies (nor theirs it). |
+| [`get_controllers`](get_controllers.md) | A MIDI clip's controller lanes (pitch bend, aftertouch, CCs such as mod wheel, expression, cutoff, sustain): each lane's `controller`, `name` and `points` [{beat, value}] in beats from the clip's start. |
+| [`set_controller_lane`](set_controller_lane.md) | Draw a controller curve into a MIDI clip, as one undoable step: pitch bend (-1..1), aftertouch or a CC (0..1). |
 | [`write_euclid`](write_euclid.md) | Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. |
 | [`write_melody`](write_melody.md) | Generate a melody in `key` (default C major) that follows a `contour` (arch, valley, rise, fall, wave, flat, random; default arch), steps more than it leaps (`max_leap` scale steps, default 4), repeats its first bar's rhythm as a motif, and ends on the tonic. |
 | [`melodic_transform`](melodic_transform.md) | Rework a clip's line in one undoable step (the clip grows if the line does). |
@@ -260,6 +276,8 @@ Sent with `initialize`; what an agent reads first:
 | [`recover_unsaved_work`](recover_unsaved_work.md) | Open an autosave from list_unsaved_work as the current project. |
 | [`discard_unsaved_work`](discard_unsaved_work.md) | Delete an autosave from list_unsaved_work (or, without `autosave`, all of them): that work is gone for good, so only on the human's say-so. |
 | [`autosave_settings`](autosave_settings.md) | How often the studio autosaves the open project while it has unsaved changes: `interval_secs` (at most this long between autosaves, 1-3600), `idle_secs` (this long after the last edit; 0 for interval only) and `enabled`. |
+| [`list_versions`](list_versions.md) | The previous versions of a project file, newest first: each save keeps the version it replaces in a Backup folder next to the file (the last ten). |
+| [`restore_version`](restore_version.md) | Open a previous version of the open project's file (a path from list_versions) as the current project: it replaces the session like open_project (undo history is cleared; unsaved changes of the replaced project are autosaved first, `previous_autosave`) and stays unsaved, belonging to the same file, so save_project writes it back and keeps the version it replaces as a backup. |
 | [`load_sample`](load_sample.md) | Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler), checked by decoding it first. |
 | [`list_factory_samples`](list_factory_samples.md) | The built-in factory samples (synthesised, no files needed): name, label and kind ("tonal" for the sampler, "drum" for pads). |
 | [`transport_status`](transport_status.md) | Whether the studio is playing and where the playhead is: `playing`, `position_beats` (from the song start) and `position` ("bar.beat", 1-based), plus the loop region if one is set. |

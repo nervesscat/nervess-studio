@@ -22,6 +22,7 @@ use crate::hook::{live_audio, LiveAudioControl};
 use crate::learn::{self, DeviceLookup};
 use crate::metronome::ClickControl;
 use crate::midi::{MidiConnection, MidiInputs, MidiMessage, MidiPortInfo};
+use crate::monitor::{MidiMonitor, MonitorPage};
 use crate::recorder::{MidiRecorder, RecordSettings};
 use crate::IoError;
 use serde::Serialize;
@@ -219,6 +220,8 @@ struct Inner {
     heard: CaptureBuffer,
     recordings_dir: PathBuf,
     peaks: [f32; 2],
+    /// The last messages from every input, for the MIDI monitor.
+    monitor: MidiMonitor,
 }
 
 /// The studio's live input. Cheap to clone; every clone is the same input.
@@ -276,6 +279,7 @@ impl Live {
             heard: CaptureBuffer::default(),
             recordings_dir: cfg.recordings_dir,
             peaks: [0.0; 2],
+            monitor: MidiMonitor::new(),
         })));
         let _ = live.rescan();
         (live, rx)
@@ -389,13 +393,12 @@ impl Live {
             .cloned()
             .ok_or_else(|| IoError::NoSuchPort(port.into()))?;
         let id = info.id.clone();
+        let slot = i.monitor.port_index(&id);
         let conn = i.midi.connect(
             port,
             Box::new(move |_micros, bytes| {
                 if let Some(inner) = weak.upgrade() {
-                    if let Some(msg) = MidiMessage::parse(bytes) {
-                        Live(inner).on_midi(&id, msg);
-                    }
+                    Live(inner).on_midi_bytes(&id, slot, bytes);
                 }
             }),
         )?;
@@ -586,24 +589,24 @@ impl Live {
         self.lock().release_all();
     }
 
-    /// Handles one incoming MIDI message, as a MIDI callback does.
+    /// Handles one incoming MIDI message, as a MIDI callback does (without the monitor).
     pub fn on_midi(&self, port: &str, msg: MidiMessage) {
+        self.lock().on_midi(port, msg);
+    }
+
+    /// What a port's callback does with its bytes: keeps them for the monitor (`slot` from
+    /// `MidiMonitor::port_index`) and acts on what parses, under one lock.
+    fn on_midi_bytes(&self, port: &str, slot: u16, bytes: &[u8]) {
         let mut i = self.lock();
-        let _ = i.tx.send(LiveEvent::Midi {
-            port: port.into(),
-            message: msg,
-        });
-        if i.surface(port, msg) {
-            return;
+        i.monitor.record(slot, bytes);
+        if let Some(msg) = MidiMessage::parse(bytes) {
+            i.on_midi(port, msg);
         }
-        match msg {
-            MidiMessage::NoteOn {
-                pitch, velocity, ..
-            } => i.note_on(pitch, velocity as f32 / 127.0, None),
-            MidiMessage::NoteOff { pitch, .. } => i.note_off(pitch),
-            MidiMessage::ControlChange { channel, cc, value } => i.control(channel, cc, value),
-            _ => {}
-        }
+    }
+
+    /// The MIDI monitor: messages from every connected input after sequence number `since`.
+    pub fn midi_monitor(&self, since: u64) -> MonitorPage {
+        self.lock().monitor.since(since)
     }
 
     /// Starts recording on every armed track: instrument tracks record MIDI, audio tracks the
@@ -1004,6 +1007,25 @@ impl Inner {
             })
             .into_iter()
             .collect()
+    }
+
+    fn on_midi(&mut self, port: &str, msg: MidiMessage) {
+        let _ = self.tx.send(LiveEvent::Midi {
+            port: port.into(),
+            message: msg,
+        });
+        // A control surface script may take the message (transport buttons, pads).
+        if self.surface(port, msg) {
+            return;
+        }
+        match msg {
+            MidiMessage::NoteOn {
+                pitch, velocity, ..
+            } => self.note_on(pitch, velocity as f32 / 127.0, None),
+            MidiMessage::NoteOff { pitch, .. } => self.note_off(pitch),
+            MidiMessage::ControlChange { channel, cc, value } => self.control(channel, cc, value),
+            _ => {}
+        }
     }
 
     fn note_on(&mut self, pitch: u8, velocity: f32, track: Option<Id>) {

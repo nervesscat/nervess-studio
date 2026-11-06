@@ -4,6 +4,7 @@
 // is not mounted). A few items with no key run an action of their own.
 
 import { SEPARATOR, tidyEntries, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
+import { HELP_LINKS, manualUrl } from "./help";
 
 /** A shortcut as the bar needs it: what it is called, its keys in effect, and how to run it. */
 export interface MenuShortcut {
@@ -34,6 +35,9 @@ export interface MenuActions {
   addTrack: (kind: "instrument" | "audio" | "return" | "group") => void;
   deleteTrack: () => void;
   openDocs: () => void;
+  /** Opens an address outside the studio (a manual page). */
+  openUrl?: (url: string) => void;
+  about?: () => void;
   openRecent: (path: string) => void;
   exportMidi: () => void;
   /** File's sheets with no key: save as template, unsaved work and autosave. */
@@ -234,6 +238,10 @@ export function buildMenus(
         "Ask the agent…",
         sc("Connect an agent…", { label: "Connect an agent (MCP)…" }),
         { label: "Documentation", run: actions.openDocs },
+        SEPARATOR,
+        ...HELP_LINKS.map((l): MenuItem | null => (actions.openUrl ? { label: l.label, run: () => actions.openUrl?.(manualUrl(l.page)) } : null)),
+        SEPARATOR,
+        actions.about && { label: "About nervess studio", run: actions.about },
       ]),
     },
   ];

@@ -2,7 +2,7 @@
 //! (by default -18 dBFS RMS, where analog-modelled compressors, saturators and amps are
 //! calibrated), with the faders compensating so the mix balance stays as it was.
 
-use super::analysis::db;
+use super::analysis::{db, par_map};
 use super::render::{range, SAMPLE_RATE};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
@@ -134,16 +134,25 @@ fn gain_stage(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let dry_run = args::bool_or(a, "dry_run", false)?;
     let p = ctx.session.project();
     let tracks = chosen_tracks(p, a)?;
+    // The source levels do not depend on the plan (trims and faders are bypassed when measured,
+    // the other tracks muted), so each track alone renders side by side first.
+    let measured = par_map(&tracks, |&id| {
+        p.track(id).map(|_| {
+            let audio = studio_engine::render(&source_only(p, id), SAMPLE_RATE, from, seconds);
+            (audio.seconds(), levels(&audio))
+        })
+    });
     let mut plan = Plan::new(ctx);
     let mut report = Vec::new();
     let mut rendered = 0.0;
-    for id in tracks {
+    for (id, m) in tracks.into_iter().zip(measured) {
         let p = plan.project();
         let Some(t) = p.track(id) else { continue };
+        let Some((secs, (rms, peak))) = m else {
+            continue;
+        };
         let name = t.name.clone();
-        let audio = studio_engine::render(&source_only(p, id), SAMPLE_RATE, from, seconds);
-        rendered = audio.seconds();
-        let (rms, peak) = levels(&audio);
+        rendered = secs;
         if peak <= -100.0 {
             report.push(json!({ "track": id, "name": name, "silent": true }));
             continue;

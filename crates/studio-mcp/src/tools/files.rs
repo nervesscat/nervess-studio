@@ -8,6 +8,7 @@
 //! Opening and starting a project replace the session (`Session::load`, not an edit: it clears
 //! undo history) and log `project_loaded`; imports run as commands, one undo step each.
 
+use super::analysis::{db, lufs};
 use crate::notation::{beats_per_bar, position_arg};
 use crate::plan::{self, reply, Plan};
 use crate::{args, catalog, resolve, Ctx, Tool};
@@ -495,10 +496,10 @@ fn bounce(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
                 "path": f.path,
                 "track": f.track,
                 "name": f.name,
-                "seconds": a.seconds,
-                "peak_db": a.peak_db,
-                "rms_db": a.rms_db,
-                "loudness_lufs": a.loudness_lufs,
+                "seconds": (a.seconds * 100.0).round() / 100.0,
+                "peak_db": db(a.peak_db),
+                "rms_db": db(a.rms_db),
+                "loudness_lufs": lufs(a.loudness_lufs),
                 "clipped_samples": a.clipped_samples,
                 "silent": a.peak_db < -90.0,
             })

@@ -40,7 +40,7 @@ where
         [one] => Ok(id_of(one)),
         [] => Err(format!("no {what} named {name:?}")),
         many => Err(format!(
-            "{} {what}s are named {name:?} (ids {}); use an id",
+            "{} {what}s are named {name:?} (ids {}); use an id, or `all_named: true` where a tool takes it",
             many.len(),
             many.iter()
                 .map(|t| id_of(t).to_string())
@@ -113,6 +113,38 @@ pub fn clip_arg(p: &Project, args: &Value, key: &str) -> Result<Id, String> {
         None | Some(Value::Null) => Err(format!("missing argument `{key}` (clip id or name)")),
         Some(v) => clip(p, v),
     }
+}
+
+/// The clips `args[key]` names: one id or name; a list of ids and names; or, with
+/// `all_named: true`, every clip with that name (copies made by `repeat` or `duplicate_clip`
+/// share their original's name). Time order, no repeats.
+pub fn clips_arg(p: &Project, args: &Value, key: &str) -> Result<Vec<Id>, String> {
+    let all_named = matches!(args.get("all_named"), Some(Value::Bool(true)));
+    let mut ids: Vec<Id> = match args.get(key) {
+        None | Some(Value::Null) => {
+            return Err(format!("missing argument `{key}` (clip id or name)"))
+        }
+        Some(Value::Array(items)) => items.iter().map(|v| clip(p, v)).collect::<Result<_, _>>()?,
+        Some(Value::String(name)) if all_named && as_id(&Value::String(name.clone())).is_none() => {
+            let found: Vec<Id> = p
+                .clips
+                .iter()
+                .filter(|c| c.name.eq_ignore_ascii_case(name.trim()))
+                .map(|c| c.id)
+                .collect();
+            if found.is_empty() {
+                return Err(format!("no clip named {name:?}"));
+            }
+            found
+        }
+        Some(v) => vec![clip(p, v)?],
+    };
+    ids.sort_by(|a, b| {
+        let start = |id: &Id| p.clip(*id).map_or(0.0, |c| c.start);
+        start(a).total_cmp(&start(b))
+    });
+    ids.dedup();
+    Ok(ids)
 }
 
 /// Every device in the project, instruments first per track, then the master chain.

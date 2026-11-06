@@ -24,3 +24,4 @@
 .auto-point:hover, .auto-point:focus-visible, .auto-point.is-drag { fill: var(--accent-2); }
 .auto-readout { font: 9px var(--mono); fill: var(--text-bright); pointer-events: none; }
 .auto-playhead { stroke: var(--accent); stroke-width: 1; pointer-events: none; }
+.auto-row-ctl .w-select { max-width: 62px; height: 16px; font-size: var(--fs-tiny); padding: 0 1px; }

@@ -14,6 +14,7 @@ use clap_sys::ext::params::{
     CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
 };
 use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
+use clap_sys::ext::thread_pool::{clap_plugin_thread_pool, CLAP_EXT_THREAD_POOL};
 use clap_sys::id::clap_id;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{clap_process, clap_process_status, CLAP_PROCESS_ERROR};
@@ -78,6 +79,7 @@ impl Plugin {
         if raw.is_null() {
             return Err(format!("the factory could not create {id}"));
         }
+        host.plugin.store(raw.cast_mut(), Ordering::Release);
         let p = Plugin {
             raw,
             host,
@@ -88,6 +90,12 @@ impl Plugin {
         if !unsafe { init(p.raw) } {
             // Dropping `p` destroys it (never activated).
             return Err(format!("{id}: init failed"));
+        }
+        if let Some(exec) = p
+            .ext::<clap_plugin_thread_pool>(CLAP_EXT_THREAD_POOL)
+            .and_then(|t| t.exec)
+        {
+            p.host.pool_exec.store(exec as usize, Ordering::Release);
         }
         Ok(p)
     }
@@ -310,7 +318,10 @@ impl Plugin {
         let Some(process) = self.vtable().process else {
             return CLAP_PROCESS_ERROR;
         };
-        on_audio_thread(|| unsafe { process(self.raw, p) })
+        self.host.in_process.store(true, Ordering::Release);
+        let status = on_audio_thread(|| unsafe { process(self.raw, p) });
+        self.host.in_process.store(false, Ordering::Release);
+        status
     }
 
     /// Clears the plugin's buffers and voices (audio thread).

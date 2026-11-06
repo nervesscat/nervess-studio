@@ -10,6 +10,8 @@ use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, P
 use studio_dsp::wavetable::WAVES;
 use studio_dsp::{math, Adsr, Glide, Ladder, Svf, Wavetable, TAU};
 
+const LFO_SHAPES: [&str; 5] = ["Sine", "Triangle", "Saw", "Square", "S&H"];
+
 const FILTERS: [&str; 2] = ["12 dB", "SSM 24 dB"];
 
 const TABLES: [&str; 8] = [
@@ -53,6 +55,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
         )
         .group("Wave"),
         ParamInfo::new("lfo_rate", "LFO Rate", 0.05, 12.0, 0.5, Unit::Hz).group("Wave"),
+        ParamInfo::choice("lfo_shape", "LFO Shape", &LFO_SHAPES, 0).group("LFO"),
+        ParamInfo::new("lfo_delay", "LFO Delay", 0.0, 5.0, 0.0, Unit::Seconds).group("LFO"),
+        ParamInfo::new("lfo_pitch", "LFO > Pitch", 0.0, 1.0, 0.0, Unit::Semitones).group("LFO"),
         ParamInfo::new("interpolate", "Interpolate", 0.0, 1.0, 0.0, Unit::Toggle).group("Wave"),
         ParamInfo::new("lofi", "Lo-fi 8-bit", 0.0, 1.0, 0.0, Unit::Toggle).group("Wave"),
         ParamInfo::new("osc2_mix", "Osc 2 Mix", 0.0, 1.0, 0.0, Unit::Normal).group("Osc 2"),
@@ -186,6 +191,8 @@ struct Voice {
     pan: f32,
     /// The sounding pitch in semitones, gliding to `pitch` in mono mode.
     glide: Glide,
+    /// Seconds since the note started, for the LFO's delayed fade-in.
+    since: f32,
     age: u64,
     phase: [f32; 2],
     amp: Adsr,
@@ -204,6 +211,12 @@ pub struct Wave {
     env_position: f32,
     lfo: (f32, f32),
     lfo_phase: f32,
+    lfo_shape: usize,
+    lfo_delay: f32,
+    lfo_pitch: f32,
+    /// The held S&H value and the noise state it is drawn from.
+    lfo_hold: f32,
+    seed: u32,
     interpolate: bool,
     lofi: bool,
     osc2: (f32, f32, f32, f32),
@@ -240,6 +253,7 @@ impl Wave {
                 touch: 0.0,
                 pan: 0.0,
                 glide: Glide::new(60.0),
+                since: 0.0,
                 age: 0,
                 phase: [0.0; 2],
                 amp: Adsr::default(),
@@ -258,6 +272,11 @@ impl Wave {
             env_position: 0.0,
             lfo: (0.5, 0.0),
             lfo_phase: 0.0,
+            lfo_shape: 0,
+            lfo_delay: 0.0,
+            lfo_pitch: 0.0,
+            lfo_hold: 0.0,
+            seed: 0x1234_5678,
             interpolate: false,
             lofi: false,
             osc2: (0.0, 0.0, 7.0, 0.0),
@@ -328,6 +347,11 @@ impl Instrument for Wave {
             "env_position" => self.env_position = value,
             "lfo_position" => self.lfo.1 = value,
             "lfo_rate" => self.lfo.0 = value,
+            "lfo_shape" => {
+                self.lfo_shape = (value.round().max(0.0) as usize).min(LFO_SHAPES.len() - 1)
+            }
+            "lfo_delay" => self.lfo_delay = value.max(0.0),
+            "lfo_pitch" => self.lfo_pitch = value,
             "interpolate" => self.interpolate = value >= 0.5,
             "lofi" => self.lofi = value >= 0.5,
             "osc2_mix" => self.osc2.0 = value,
@@ -396,6 +420,7 @@ impl Instrument for Wave {
                 v.filter.reset();
                 v.ladder.reset();
             }
+            v.since = 0.0;
             v.amp.gate_on();
             v.modenv.gate_on();
             return;
@@ -412,6 +437,7 @@ impl Instrument for Wave {
         v.pan = PAN_SLOTS[(self.clock % PAN_SLOTS.len() as u64) as usize];
         v.age = self.clock;
         v.glide.jump(pitch as f32);
+        v.since = 0.0;
         if !v.amp.is_active() {
             v.phase = [0.0, 0.25];
             v.filter.reset();
@@ -464,9 +490,39 @@ impl Instrument for Wave {
         let (mix2, semi2, detune2, offset2) = self.osc2;
         for (l, r) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
             let n = l.len();
-            self.lfo_phase = (self.lfo_phase + self.lfo.0 * n as f32 / sr).fract();
-            let lfo = self.lfo.1 * 0.5 * (TAU * self.lfo_phase).sin();
+            let advanced = self.lfo_phase + self.lfo.0 * n as f32 / sr;
+            if advanced >= 1.0 {
+                self.seed = self
+                    .seed
+                    .wrapping_mul(1_664_525)
+                    .wrapping_add(1_013_904_223);
+                self.lfo_hold = (self.seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0;
+            }
+            self.lfo_phase = advanced.fract();
+            let ph = self.lfo_phase;
+            // -1..1, whatever the shape.
+            let wave = match self.lfo_shape {
+                0 => (TAU * ph).sin(),
+                1 => 1.0 - 4.0 * (ph - 0.5).abs(),
+                2 => 2.0 * ph - 1.0,
+                3 => {
+                    if ph < 0.5 {
+                        1.0
+                    } else {
+                        -1.0
+                    }
+                }
+                _ => self.lfo_hold,
+            };
+            let dt = n as f32 / sr;
             for v in voices.iter_mut().filter(|v| v.amp.is_active()) {
+                let fade = if self.lfo_delay > 0.0 {
+                    (v.since / self.lfo_delay).min(1.0)
+                } else {
+                    1.0
+                };
+                v.since += dt;
+                let lfo = self.lfo.1 * 0.5 * wave * fade;
                 // Control rate: the wave position and filter move once per chunk.
                 let pos = self.position
                     + self.env_position * v.mod_value
@@ -475,7 +531,7 @@ impl Instrument for Wave {
                 // Balance, not a pan law: at zero spread both sides stay at unity as before.
                 let pan = v.pan * self.spread;
                 let (gl, gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
-                let note = v.glide.next();
+                let note = v.glide.next() + self.lfo_pitch * wave * fade;
                 let hz1 = midi_to_hz(note);
                 let hz2 = midi_to_hz(note + semi2 + detune2 / 100.0);
                 let (inc1, inc2) = (hz1 / sr, hz2 / sr);
@@ -591,6 +647,8 @@ static PRESETS: &[Preset] = &[
             ("position", 0.3),
             ("lfo_position", 0.4),
             ("lfo_rate", 0.7),
+            ("lfo_delay", 0.8),
+            ("lfo_pitch", 0.1),
             ("interpolate", 1.0),
             ("osc2_mix", 0.6),
             ("osc2_detune", -8.0),
@@ -904,6 +962,29 @@ mod tests {
         s.note_off(60);
         peak(&mut s, 20);
         assert!(peak(&mut s, 1) < 1e-3);
+    }
+
+    #[test]
+    fn lfo_shapes_stay_in_range_and_the_delay_fades_in() {
+        for shape in 0..LFO_SHAPES.len() {
+            let mut s = Wave::new(48_000.0);
+            s.set_param("lfo_shape", shape as f32);
+            s.set_param("lfo_rate", 12.0);
+            s.set_param("lfo_position", 1.0);
+            s.set_param("lfo_pitch", 1.0);
+            s.note_on(60, 1.0);
+            let p = peak(&mut s, 2);
+            assert!(p > 0.01 && p < 2.0, "shape {shape} peak {p}");
+            assert!((-1.0..=1.0).contains(&s.lfo_hold));
+        }
+        // With a long delay the vibrato has barely started 10 ms in.
+        let mut s = Wave::new(48_000.0);
+        s.set_param("lfo_delay", 5.0);
+        s.set_param("lfo_pitch", 1.0);
+        s.note_on(60, 1.0);
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        s.render(&mut l, &mut r);
+        assert!(s.voices[0].since > 0.009 && s.voices[0].since < 0.011);
     }
 
     #[test]

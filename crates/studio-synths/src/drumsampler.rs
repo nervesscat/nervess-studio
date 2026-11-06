@@ -1,6 +1,6 @@
 //! Drum sampler: 16 pads on General MIDI drum notes 36..51, each a one-shot sample with its own
 //! tune, decay, pan, level, choke group, low-pass, start and reverse; and an SP-1200 / MPC60 /
-//! 8-bit retro mode.
+//! 8-bit / S950 / Mirage retro mode.
 //!
 //! Each pad plays the factory drum its `p<n>_sound` param picks, unless the device's data sets
 //! `pad.<n>` (1..16) to a WAV path or `factory:<name>`, or `kit` names a folder of WAVs that
@@ -94,7 +94,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
                   group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV \
                   path or factory:<name> replaces pad n's sound; `kit` = a folder of WAVs fills the \
                   pads by leading number (01..16) or name (kick, snare, clap, hat, open hat, tom, \
-                  crash, ride, ...). Retro: SP-1200, MPC60 or 8-bit character.",
+                  crash, ride, ...). Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character.",
     params: &PARAMS,
 };
 
@@ -629,6 +629,16 @@ static PRESETS: &[Preset] = &[
             ("p13_tune", 7.0),
             ("p15_sound", 14.0),
         ],
+    },
+    Preset {
+        name: "S950 House Kit",
+        tags: &["retro", "s950", "house", "kit", "smooth"],
+        params: &[("retro", 4.0), ("p1_decay", 0.5), ("p7_decay", 0.08)],
+    },
+    Preset {
+        name: "Mirage Kit",
+        tags: &["retro", "mirage", "80s", "grainy", "kit"],
+        params: &[("retro", 5.0), ("p3_decay", 0.3), ("vel_sens", 0.5)],
     },
 ];
 

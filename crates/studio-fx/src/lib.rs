@@ -10,6 +10,7 @@ pub mod channel_strip;
 pub mod chorus;
 pub mod clipper;
 pub mod compressor;
+pub mod console;
 pub mod deesser;
 pub mod delay;
 pub mod drive;
@@ -114,6 +115,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(gated_verb::GatedVerb::new(sr))
     }),
     (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
+    (&console::INFO, |sr| Box::new(console::Console::new(sr))),
     (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),
     (&widener::INFO, |sr| Box::new(widener::Widener::new(sr))),
 ];

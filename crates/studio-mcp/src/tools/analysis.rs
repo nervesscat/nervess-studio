@@ -15,7 +15,7 @@ use studio_engine::analysis::{
 use studio_engine::Stereo;
 
 /// Bands within this many dB of a track's loudest band are its dominant ones.
-const DOMINANT_WITHIN_DB: f32 = 6.0;
+pub(crate) const DOMINANT_WITHIN_DB: f32 = 6.0;
 /// Bars per section when the project has no markers.
 const SECTION_BARS: usize = 8;
 
@@ -52,7 +52,7 @@ pub fn tools() -> Vec<Tool> {
 }
 
 /// A clone of `p` in which only `track` is audible (unmuted even if it was muted).
-fn solo(p: &Project, track: Id) -> Project {
+pub(crate) fn solo(p: &Project, track: Id) -> Project {
     let mut p = p.clone();
     for t in &mut p.tracks {
         t.solo = false;
@@ -62,15 +62,15 @@ fn solo(p: &Project, track: Id) -> Project {
 }
 
 /// A level in dB as JSON, rounded to 0.1 (via f64, so it prints as `-12.3`, not `-12.300000190734863`).
-fn db(x: f32) -> f64 {
+pub(crate) fn db(x: f32) -> f64 {
     (x as f64 * 10.0).round() / 10.0
 }
 
-fn lufs(x: Option<f32>) -> Option<f64> {
+pub(crate) fn lufs(x: Option<f32>) -> Option<f64> {
     x.map(db)
 }
 
-fn bands_json(bands: &[Band]) -> Value {
+pub(crate) fn bands_json(bands: &[Band]) -> Value {
     Value::Array(
         bands
             .iter()
@@ -89,7 +89,7 @@ fn slice(a: &Stereo, from: usize, to: usize) -> Stereo {
     }
 }
 
-fn peak_rms(a: &Stereo) -> (f64, f64) {
+pub(crate) fn peak_rms(a: &Stereo) -> (f64, f64) {
     let mut peak = 0f32;
     let mut sum = 0f64;
     for (&l, &r) in a.left.iter().zip(&a.right) {

@@ -2,6 +2,7 @@
 
 pub mod audio_tools;
 pub mod bounce;
+pub mod bounce_in_place;
 pub mod browse;
 pub mod browser;
 pub mod controllers;
@@ -63,6 +64,7 @@ pub fn app(state: AppState) -> Router {
         .merge(music::router())
         .merge(bounce::router())
         .merge(audio_tools::router())
+        .merge(bounce_in_place::router())
         .merge(samples::router())
         .merge(browser::router())
         .merge(presets::router())

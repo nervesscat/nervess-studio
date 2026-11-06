@@ -5,6 +5,7 @@ pub mod arrange;
 pub mod audio;
 pub mod audio_clips;
 pub mod automation;
+pub mod bounce;
 pub mod browser;
 pub mod clips;
 pub mod comping;
@@ -130,6 +131,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(recovery::tools());
     v.extend(versions::tools());
     v.extend(interchange::tools());
+    v.extend(bounce::tools());
     v.extend(media::tools());
     v.extend(samples::tools());
     v.extend(browser::tools());

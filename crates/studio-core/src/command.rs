@@ -192,6 +192,22 @@ pub enum Command {
     UnfreezeTrack {
         track: Id,
     },
+    /// Bounce in place: `source` (audio the caller rendered from `tracks` soloed, through their
+    /// effects, faders and groups but not the master chain) becomes a new audio track holding
+    /// one clip at `start` of `length` beats. The track goes right after the last of `tracks`
+    /// (after the whole group, when one sits in a group), outside any group; without a name it is
+    /// "<first track> bounce" (or "Bounce" for several). With `mute_sources` the tracks are
+    /// muted so the song sounds the same. Creates the track's id, then the clip's.
+    BounceToTrack {
+        tracks: Vec<Id>,
+        start: Beats,
+        length: Beats,
+        source: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        mute_sources: bool,
+    },
 
     // Devices (instruments and effects)
     /// Puts an instrument on an instrument track, replacing the one there.
@@ -992,6 +1008,93 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             track_mut(p, *track)?.frozen = Some(source.clone());
         }
         UnfreezeTrack { track } => track_mut(p, *track)?.frozen = None,
+        BounceToTrack {
+            tracks,
+            start,
+            length,
+            source,
+            name,
+            mute_sources,
+        } => {
+            if tracks.is_empty() {
+                return Err(CommandError::Invalid("no tracks to bounce".into()));
+            }
+            for t in tracks {
+                track_index(p, *t)?;
+            }
+            if source.trim().is_empty() {
+                return Err(CommandError::Invalid("a bounce needs an audio file".into()));
+            }
+            check_span(*start, *length)?;
+            // After the last source and everything in the outermost group around it, so the new
+            // track never lands inside a folder (the bounce already went through its bus).
+            let roots: Vec<Id> = tracks
+                .iter()
+                .map(|t| p.ancestors(*t).last().copied().unwrap_or(*t))
+                .collect();
+            let at = p
+                .tracks
+                .iter()
+                .rposition(|t| {
+                    roots.contains(&t.id) || p.ancestors(t.id).iter().any(|a| roots.contains(a))
+                })
+                .map_or(p.tracks.len(), |i| i + 1);
+            let name = match name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                Some(n) => n.to_string(),
+                None if tracks.len() == 1 => {
+                    format!("{} bounce", p.track(tracks[0]).map_or("", |t| &t.name))
+                }
+                None => "Bounce".to_string(),
+            };
+            let id = p.alloc_id();
+            let color = p
+                .track(tracks[0])
+                .map(|t| t.color.clone())
+                .unwrap_or_else(|| TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into());
+            p.tracks.insert(
+                at,
+                Track {
+                    id,
+                    name: name.clone(),
+                    kind: TrackKind::Audio,
+                    color,
+                    instrument: None,
+                    bus: Bus::default(),
+                    mute: false,
+                    solo: false,
+                    armed: false,
+                    sends: Vec::new(),
+                    group: None,
+                    frozen: None,
+                },
+            );
+            let clip = p.alloc_id();
+            p.clips.push(Clip {
+                id: clip,
+                track: id,
+                name,
+                start: *start,
+                length: *length,
+                content: ClipContent::Audio {
+                    source: source.clone(),
+                    offset_seconds: 0.0,
+                    gain_db: 0.0,
+                    fade_in_beats: 0.0,
+                    fade_out_beats: 0.0,
+                    props: Default::default(),
+                },
+                takes: Vec::new(),
+                active_take: None,
+                link: None,
+                controllers: Vec::new(),
+            });
+            if *mute_sources {
+                for t in tracks {
+                    track_mut(p, *t)?.mute = true;
+                }
+            }
+            out.created.extend([id, clip]);
+        }
         SetMasterVolume { volume_db } => {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)

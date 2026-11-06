@@ -23,6 +23,8 @@ pub use model::*;
 pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};
 
 #[cfg(test)]
+mod bounce_tests;
+#[cfg(test)]
 mod meter_tests;
 #[cfg(test)]
 mod tests;

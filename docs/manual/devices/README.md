@@ -42,7 +42,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | [De-Esser](fx.deesser.md) | `fx.deesser` | Dynamics | 6 | 10 | Tames harsh s, t and sh sounds by turning down the sibilance band only when it gets loud. |
 | [Ducker](fx.ducker.md) | `fx.ducker` | Dynamics | 10 | 8 | Sidechain-style volume pump: keyed by another track's kick or locked to the tempo, with depth, hold and a shaped release. |
 | [Expander](fx.expander.md) | `fx.expander` | Dynamics | 12 | 8 | Downward expander for gentle noise and bleed control, or upward compressor that lifts quiet detail; soft knee, range, lookahead and keyable sidechain. |
-| [Gate](fx.gate.md) | `fx.gate` | Dynamics | 11 | 10 | Noise gate with hold, hysteresis and key filters, for tight drums and clean takes. |
+| [Gate](fx.gate.md) | `fx.gate` | Dynamics | 12 | 11 | Noise gate with hold, hysteresis and key filters, for tight drums and clean takes. |
 | [Glue Compressor](fx.glue.md) | `fx.glue` | Dynamics | 8 | 9 | SSL G-bus style stereo bus compressor: stepped ratio, attack and release with program-dependent Auto, sidechain high-pass, parallel mix and subtle VCA colour. |
 | [Limiter](fx.limiter.md) | `fx.limiter` | Dynamics | 7 | 10 | Transparent lookahead brickwall limiter for the master, with a soft clip mode for loud, dense mixes. |
 | [Multiband Compressor](fx.multiband.md) | `fx.multiband` | Dynamics | 19 | 10 | Three-band compressor with phase-aligned crossovers: tighten lows, smooth mids, control highs separately. |

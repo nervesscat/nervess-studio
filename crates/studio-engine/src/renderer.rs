@@ -51,8 +51,32 @@ struct TrackState {
     id: Id,
     /// Notes sounding: (pitch, end in beats).
     sounding: Vec<(u8, f64)>,
-    /// Peak of the last block, after fader and pan: (left, right).
-    peak: (f32, f32),
+    /// Level of the last block, after fader and pan.
+    level: Level,
+}
+
+/// Level of one block of stereo audio, linear (1.0 = 0 dBFS).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Level {
+    pub peak: [f32; 2],
+    pub rms: [f32; 2],
+}
+
+impl Level {
+    fn measure(left: &[f32], right: &[f32]) -> Self {
+        let n = left.len().max(1) as f32;
+        let (mut pl, mut pr, mut sl, mut sr) = (0f32, 0f32, 0f32, 0f32);
+        for (l, r) in left.iter().zip(right) {
+            pl = pl.max(l.abs());
+            pr = pr.max(r.abs());
+            sl += l * l;
+            sr += r * r;
+        }
+        Self {
+            peak: [pl, pr],
+            rms: [(sl / n).sqrt(), (sr / n).sqrt()],
+        }
+    }
 }
 
 impl TrackState {
@@ -60,7 +84,7 @@ impl TrackState {
         Self {
             id,
             sounding: Vec::with_capacity(MAX_SOUNDING),
-            peak: (0.0, 0.0),
+            level: Level::default(),
         }
     }
 }
@@ -275,7 +299,7 @@ pub struct Renderer {
     tracks: Vec<TrackState>,
     events: Vec<Event>,
     scratch: [Vec<f32>; 2],
-    master_peak: (f32, f32),
+    master_level: Level,
 }
 
 impl Renderer {
@@ -288,7 +312,7 @@ impl Renderer {
             tracks: Vec::new(),
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
-            master_peak: (0.0, 0.0),
+            master_level: Level::default(),
         }
     }
 
@@ -328,7 +352,7 @@ impl Renderer {
         for new in &mut p.tracks {
             if let Some(old) = self.tracks.iter_mut().find(|o| o.id == new.id) {
                 std::mem::swap(&mut new.sounding, &mut old.sounding);
-                new.peak = old.peak;
+                new.level = old.level;
             }
         }
         Garbage {
@@ -355,26 +379,62 @@ impl Renderer {
         }
     }
 
-    /// Peak of the last block per track (after fader and pan), in project order.
-    pub fn track_peaks(&self) -> impl Iterator<Item = (Id, f32, f32)> + '_ {
-        self.tracks.iter().map(|t| (t.id, t.peak.0, t.peak.1))
+    /// Ends every note (their releases ring out) without clearing effect tails (on loop wrap).
+    pub fn release_notes(&mut self) {
+        for i in self.instruments.values_mut() {
+            i.all_notes_off();
+        }
+        for t in &mut self.tracks {
+            t.sounding.clear();
+        }
     }
 
-    /// Peak of the last block on the master output.
-    pub fn master_peak(&self) -> (f32, f32) {
-        self.master_peak
+    /// Plays a note on a track's instrument now (live input, auditioning). The caller ends it.
+    pub fn note_on(&mut self, track: Id, pitch: u8, velocity: f32) {
+        if let Some(i) = self.track_instrument(track) {
+            i.note_on(pitch, velocity);
+        }
+    }
+
+    pub fn note_off(&mut self, track: Id, pitch: u8) {
+        if let Some(i) = self.track_instrument(track) {
+            i.note_off(pitch);
+        }
+    }
+
+    fn track_instrument(&mut self, track: Id) -> Option<&mut Box<dyn Instrument>> {
+        let id = self.project.track(track)?.instrument.as_ref()?.id;
+        self.instruments.get_mut(&id)
+    }
+
+    /// Level of the last block per track (after fader and pan), in project order.
+    pub fn track_levels(&self) -> impl Iterator<Item = (Id, Level)> + '_ {
+        self.tracks.iter().map(|t| (t.id, t.level))
+    }
+
+    /// Level of the last block on the master output.
+    pub fn master_level(&self) -> Level {
+        self.master_level
     }
 
     /// Renders `left.len()` frames (at most [`BLOCK`]) starting at `start_beats`, adding the mix
     /// into `left`/`right`. Does not allocate.
     pub fn render_block(&mut self, start_beats: f64, left: &mut [f32], right: &mut [f32]) {
+        self.render(Some(start_beats), left, right);
+    }
+
+    /// Renders with the transport stopped: devices run (tails, live notes) but clips do not play.
+    pub fn render_idle(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.render(None, left, right);
+    }
+
+    fn render(&mut self, start: Option<f64>, left: &mut [f32], right: &mut [f32]) {
         let project = Arc::clone(&self.project);
         let frames = left.len().min(right.len()).min(BLOCK);
         if frames == 0 {
             return;
         }
         let beats_per_frame = project.tempo_bpm / 60.0 / self.sample_rate as f64;
-        let end_beats = start_beats + frames as f64 * beats_per_frame;
         let any_solo = project.tracks.iter().any(|t| t.solo);
 
         for (track, state) in project.tracks.iter().zip(self.tracks.iter_mut()) {
@@ -389,52 +449,20 @@ impl Renderer {
                     .as_ref()
                     .and_then(|d| self.instruments.get_mut(&d.id))
                 {
-                    // Note events inside this block, rendered in sub-blocks so timing is exact.
                     let events = &mut self.events;
                     events.clear();
-                    let sounding = &mut state.sounding;
-                    for clip in project.clips.iter().filter(|c| c.track == track.id) {
-                        let ClipContent::Midi { notes } = &clip.content else {
-                            continue;
-                        };
-                        if clip.start >= end_beats || clip.start + clip.length < start_beats {
-                            continue;
-                        }
-                        for n in notes {
-                            let on = clip.start + n.start;
-                            if n.start >= clip.length || on < start_beats || on >= end_beats {
-                                continue;
-                            }
-                            if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
-                                continue;
-                            }
-                            let off = clip.start + (n.start + n.length).min(clip.length);
-                            let at = ((on - start_beats) / beats_per_frame) as usize;
-                            events.push(Event {
-                                at: at.min(frames - 1),
-                                on: true,
-                                pitch: n.pitch,
-                                velocity: n.velocity,
-                            });
-                            sounding.push((n.pitch, off));
-                        }
+                    if let Some(start) = start {
+                        schedule_notes(
+                            &project,
+                            track.id,
+                            &mut state.sounding,
+                            events,
+                            start,
+                            frames,
+                            beats_per_frame,
+                        );
                     }
-                    sounding.retain(|&(pitch, off)| {
-                        if off < end_beats && events.len() < MAX_EVENTS {
-                            let at = ((off - start_beats).max(0.0) / beats_per_frame) as usize;
-                            events.push(Event {
-                                at: at.min(frames - 1),
-                                on: false,
-                                pitch,
-                                velocity: 0.0,
-                            });
-                            false
-                        } else {
-                            true
-                        }
-                    });
-                    // Offs before ons at the same frame, so retriggers work.
-                    events.sort_unstable_by_key(|e| (e.at, e.on));
+                    // Rendered in sub-blocks between events, so timing is sample-exact.
                     let mut pos = 0;
                     for e in events.iter() {
                         if e.at > pos {
@@ -462,17 +490,15 @@ impl Renderer {
             }
             if audible {
                 let (gl, gr) = pan_gains(track.bus.pan, db_to_gain(track.bus.volume_db));
-                let (mut pl, mut pr) = (0f32, 0f32);
                 for i in 0..frames {
-                    let (l, r) = (tl[i] * gl, tr[i] * gr);
-                    left[i] += l;
-                    right[i] += r;
-                    pl = pl.max(l.abs());
-                    pr = pr.max(r.abs());
+                    tl[i] *= gl;
+                    tr[i] *= gr;
+                    left[i] += tl[i];
+                    right[i] += tr[i];
                 }
-                state.peak = (pl, pr);
+                state.level = Level::measure(&tl[..frames], &tr[..frames]);
             } else {
-                state.peak = (0.0, 0.0);
+                state.level = Level::default();
             }
         }
 
@@ -485,15 +511,67 @@ impl Renderer {
             }
         }
         let g = db_to_gain(project.master.volume_db);
-        let (mut pl, mut pr) = (0f32, 0f32);
         for i in 0..frames {
             left[i] *= g;
             right[i] *= g;
-            pl = pl.max(left[i].abs());
-            pr = pr.max(right[i].abs());
         }
-        self.master_peak = (pl, pr);
+        self.master_level = Level::measure(&left[..frames], &right[..frames]);
     }
+}
+
+/// Collects the note-ons of `track`'s MIDI clips and the note-offs of its sounding notes that
+/// fall inside the block, sorted by frame (offs first, so retriggers work).
+fn schedule_notes(
+    project: &Project,
+    track: Id,
+    sounding: &mut Vec<(u8, f64)>,
+    events: &mut Vec<Event>,
+    start: f64,
+    frames: usize,
+    beats_per_frame: f64,
+) {
+    let end = start + frames as f64 * beats_per_frame;
+    for clip in project.clips.iter().filter(|c| c.track == track) {
+        let ClipContent::Midi { notes } = &clip.content else {
+            continue;
+        };
+        if clip.start >= end || clip.start + clip.length < start {
+            continue;
+        }
+        for n in notes {
+            let on = clip.start + n.start;
+            if n.start >= clip.length || on < start || on >= end {
+                continue;
+            }
+            if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
+                continue;
+            }
+            let off = clip.start + (n.start + n.length).min(clip.length);
+            let at = ((on - start) / beats_per_frame) as usize;
+            events.push(Event {
+                at: at.min(frames - 1),
+                on: true,
+                pitch: n.pitch,
+                velocity: n.velocity,
+            });
+            sounding.push((n.pitch, off));
+        }
+    }
+    sounding.retain(|&(pitch, off)| {
+        if off < end && events.len() < MAX_EVENTS {
+            let at = ((off - start).max(0.0) / beats_per_frame) as usize;
+            events.push(Event {
+                at: at.min(frames - 1),
+                on: false,
+                pitch,
+                velocity: 0.0,
+            });
+            false
+        } else {
+            true
+        }
+    });
+    events.sort_unstable_by_key(|e| (e.at, e.on));
 }
 
 /// Constant-power pan.
@@ -603,8 +681,10 @@ mod tests {
         // The held note keeps sounding (a fresh instance would be silent), now louder.
         let after = block(&mut r, 41.0 * BLOCK as f64 * bpf);
         assert!(after > before * 1.5, "{before} -> {after}");
-        assert_eq!(r.track_peaks().next().unwrap().0, t);
-        assert!(r.master_peak().0 > 0.01);
+        let (id, level) = r.track_levels().next().unwrap();
+        assert_eq!(id, t);
+        assert!(level.peak[0] > level.rms[0] && level.rms[0] > 0.0);
+        assert!(r.master_level().peak[0] > 0.01);
     }
 
     #[test]

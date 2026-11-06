@@ -5,10 +5,18 @@
 //! audio thread. Offline rendering ([`render`]) and the realtime output drive the same renderer.
 
 pub mod analysis;
+pub mod meters;
+#[cfg(feature = "realtime")]
+pub mod output;
+pub mod realtime;
 pub mod renderer;
 pub mod wav;
 
-pub use renderer::{Garbage, Prepared, Renderer, Syncer, BLOCK};
+pub use meters::{MeterFrame, MeterLevels, Meters};
+#[cfg(feature = "realtime")]
+pub use output::{AudioEngine, EngineError, OutputInfo};
+pub use realtime::{Controller, Monitor, Processor, TransportState};
+pub use renderer::{Garbage, Level, Prepared, Renderer, Syncer, BLOCK};
 use studio_core::Project;
 use studio_device::DeviceInfo;
 

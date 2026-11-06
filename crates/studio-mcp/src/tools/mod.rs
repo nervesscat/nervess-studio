@@ -25,6 +25,7 @@ pub mod semantic;
 pub mod sysex;
 pub mod taste;
 pub mod tempo;
+pub mod tempo_map;
 pub mod tracks;
 pub mod transport;
 
@@ -43,6 +44,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(music_gen::tools());
     v.extend(music_harmony::tools());
     v.extend(arrange::tools());
+    v.extend(tempo_map::tools());
     v.extend(devices::tools());
     v.extend(semantic::tools());
     v.extend(sysex::tools());

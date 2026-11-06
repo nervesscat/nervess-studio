@@ -1531,6 +1531,42 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.ladder",
+        &[
+            (
+                Brighter,
+                &[mul("cutoff", 1.6, 200.0, 18_000.0).when("mode", 0.0)],
+            ),
+            (
+                Darker,
+                &[mul("cutoff", 0.62, 150.0, 20_000.0).when("mode", 0.0)],
+            ),
+            (
+                Warmer,
+                &[
+                    add("drive", 3.0, 0.0, 12.0),
+                    add("bass", 0.2, 0.0, 1.0),
+                    mul("cutoff", 0.85, 300.0, 20_000.0).when("mode", 0.0),
+                ],
+            ),
+            (Punchier, &[add("env_amount", 0.5, -4.0, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("drive", 6.0, 0.0, 30.0),
+                    add("resonance", 0.1, 0.0, 0.9),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("resonance", -0.1, 0.0, 1.0),
+                    add("drive", -3.0, 0.0, 36.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.transient",
         &[
             (

@@ -34,6 +34,7 @@ pub mod gated_verb;
 pub mod glue;
 pub mod hall;
 pub mod imager;
+pub mod ladder;
 pub mod limiter;
 pub mod lofi;
 pub mod master_limiter;
@@ -105,6 +106,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&imager::INFO, |sr| Box::new(imager::Imager::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
+    (&ladder::INFO, |sr| Box::new(ladder::LadderFilter::new(sr))),
     (&comb_filter::INFO, |sr| {
         Box::new(comb_filter::CombFilter::new(sr))
     }),

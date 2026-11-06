@@ -21,6 +21,7 @@ pub mod exciter;
 pub mod filter;
 pub mod flanger;
 pub mod gate;
+pub mod gated_verb;
 pub mod glue;
 pub mod hall;
 pub mod limiter;
@@ -106,6 +107,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&ringmod::INFO, |sr| Box::new(ringmod::RingMod::new(sr))),
     (&channel_strip::INFO, |sr| {
         Box::new(channel_strip::ChannelStrip::new(sr))
+    }),
+    (&gated_verb::INFO, |sr| {
+        Box::new(gated_verb::GatedVerb::new(sr))
     }),
     (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
     (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),

@@ -7,6 +7,7 @@ pub mod amp;
 pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
+pub mod clipper;
 pub mod compressor;
 pub mod deesser;
 pub mod delay;
@@ -56,6 +57,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(vintage_eq::VintageEq::new(sr))
     }),
     (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
+    (&clipper::INFO, |sr| Box::new(clipper::Clipper::new(sr))),
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),

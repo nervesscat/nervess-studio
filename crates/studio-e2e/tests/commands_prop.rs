@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 42;
+const VARIANTS: usize = 43;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -69,6 +69,7 @@ fn variant_index(c: &Command) -> usize {
         SetSend { .. } => 39,
         RemoveSend { .. } => 40,
         SetSidechain { .. } => 41,
+        SetAudioClip { .. } => 42,
     }
 }
 
@@ -566,6 +567,13 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         41 => SetSidechain {
             device: if s.flag { effect } else { device },
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
+        },
+        42 => SetAudioClip {
+            clip,
+            offset_seconds: opt(s.some[0], b0),
+            gain_db: opt(s.some[1], s.level),
+            fade_in_beats: opt(s.some[2], b1),
+            fade_out_beats: opt(s.some[3], b0),
         },
         _ => unreachable!(),
     }

@@ -66,6 +66,14 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "role": "instrument"
   },
   {
+    "category": "Analog",
+    "description": "Mono/Poly-style four-VCO synth: Mono (four VCOs stacked), Poly (each VCO a voice), Unison/Share; Sync and X-Mod effects with an envelope sweep, 24 dB filter. Fat leads, sync sweeps, x-mod bells, four-voice pads, arps.",
+    "kind": "synth.monopoly",
+    "name": "MonoPoly",
+    "presets": 12,
+    "role": "instrument"
+  },
+  {
     "category": "Chip",
     "description": "NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, 16-level volume, arpeggio (chord shapes or held keys), period-stepped portamento, mono/legato, sweep and vibrato. Noise pitch follows the tracker convention (16 periods, repeating every 16 semitones).",
     "kind": "synth.chip",
@@ -99,23 +107,15 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "Analog",
+    "description": "Memorymoog-style 6-voice poly: three VCOs per voice with sync and a low-freq VCO-3, noise, 24 dB Moog ladder, filter and loudness contours, poly-mod, LFO, mono/unison, glide. Huge basses, brass, leads, warm pads.",
+    "kind": "synth.memorymoog",
+    "name": "Memorymoog",
+    "presets": 12,
+    "role": "instrument"
+  },
+  {
+    "category": "Analog",
     "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
-    "kind": "synth.poly",
-    "name": "Poly",
-    "presets": 18,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "Prophet-5-style 10-voice poly: two VCOs with sync, Poly-Mod (filter env and osc B into osc A and the filter), 4-pole filter, unison. Brass, sync leads, bells, pads.",
-    "kind": "synth.prophet",
-    "name": "Prophet",
-    "presets": 17,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "CS-80-style 8-voice poly with two full layers per voice: VCO (saw, square with PWM, sine, noise), resonant high-pass into low-pass, IL/AL filter envelope and ADSR per layer; sub-osc LFO, sweeping ring modulator, touch brilliance. Brass, pads, bells, expressive leads.",
-… (118 more lines)
+… (158 more lines)
 ```
 

@@ -124,3 +124,12 @@ suite("log privacy events", () => {
     expect(ev("log_forgotten", { entries: 1 })).toBe("Forgot 1 action");
   });
 });
+
+suite("agent verdicts", () => {
+  const ev = (what: string, detail: unknown = null) => describe(entry(1, { action: "event", what, detail }), ctx);
+  it("reads the agent panel's accept and reject", () => {
+    expect(ev("agent_accepted", { agent: "claude", edits: 3 })).toBe("Accepted claude's 3 edits");
+    expect(ev("agent_rejected", { agent: "claude", edits: 1 })).toBe("Rejected claude's 1 edit");
+    expect(ev("agent_rejected")).toBe("Rejected an agent's edits");
+  });
+});

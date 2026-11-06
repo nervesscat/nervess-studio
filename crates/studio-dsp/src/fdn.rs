@@ -41,6 +41,8 @@ pub struct Fdn {
     damp_hz: f32,
     mod_rate: f32,
     mod_depth: f32,
+    /// Scales the modulation: 1 normally, glides to 0 when frozen.
+    mod_amount: Smoother,
     freeze: bool,
 }
 
@@ -72,6 +74,7 @@ impl Fdn {
             damp_hz: 8_000.0,
             mod_rate: 0.5,
             mod_depth: 0.0,
+            mod_amount: Smoother::new(1.0, 50.0, sample_rate),
             freeze: false,
         };
         f.set_modulation(0.5, 0.0);
@@ -114,9 +117,12 @@ impl Fdn {
         }
     }
 
-    /// Infinite decay: loop gain exactly one, no damping.
+    /// Infinite decay: loop gain exactly one, no damping. The modulation glides out over
+    /// a few hundred ms and the lines are then read at whole samples, so nothing in the loop
+    /// filters the tail (interpolated reads lose a little treble on every pass).
     pub fn set_freeze(&mut self, freeze: bool) {
         self.freeze = freeze;
+        self.mod_amount.target = if freeze { 0.0 } else { 1.0 };
         self.update_gains();
     }
 
@@ -142,6 +148,7 @@ impl Fdn {
             l.lfo.set_phase(i as f32 / FDN_LINES as f32);
             l.drift = Drift::new(l.seed);
         }
+        self.mod_amount.snap();
         self.set_modulation(self.mod_rate, self.mod_depth);
     }
 
@@ -149,14 +156,21 @@ impl Fdn {
     #[inline]
     pub fn process(&mut self, input: [f32; FDN_LINES]) -> [f32; FDN_LINES] {
         let mut y = [0.0f32; FDN_LINES];
-        let depth = self.mod_depth;
+        let depth = self.mod_depth * self.mod_amount.next();
+        // Frozen and still: whole-sample reads keep the loop exactly lossless.
+        let exact = self.freeze && depth < 0.05;
         for (o, l) in y.iter_mut().zip(self.lines.iter_mut()) {
             let m = if depth > 0.0 {
                 depth * (0.6 * l.lfo.next() + 0.4 * l.drift.next())
             } else {
                 0.0
             };
-            let d = l.line.read_cubic(l.len.next() + m - 1.0);
+            let len = l.len.next();
+            let d = if exact {
+                l.line.tap((len.round() as usize).max(1) - 1)
+            } else {
+                l.line.read_cubic(len + m - 1.0)
+            };
             *o = if self.freeze {
                 d
             } else {
@@ -218,6 +232,44 @@ mod tests {
         f.set_freeze(true);
         let first = energy(&mut f, 9_600, true);
         let late = energy(&mut f, 9_600, false);
-        assert!(late > first * 0.7 && late < first * 1.01, "{first} {late}");
+        // The first window still has the modulation gliding out; after that nothing is lost.
+        assert!(late > first * 0.95 && late < first * 1.05, "{first} {late}");
+    }
+
+    #[test]
+    fn modulated_freeze_holds_its_level() {
+        let sr = 48_000.0;
+        let mut f = Fdn::new(8_192, sr);
+        f.set_delays([
+            1_427.3, 1_781.6, 1_973.2, 2_099.7, 2_557.4, 2_879.9, 3_229.5, 3_511.1,
+        ]);
+        f.set_decay(2.0, 1.0, 250.0, 7_000.0);
+        f.set_modulation(0.7, 30.0);
+        f.clear();
+        for i in 0..9_600 {
+            let x = if i < 4_800 {
+                ((i * 7919) % 200) as f32 / 1_000.0 - 0.1
+            } else {
+                0.0
+            };
+            f.process([x; FDN_LINES]);
+        }
+        f.set_freeze(true);
+        let mut energy = |n: usize| -> f32 {
+            (0..n)
+                .map(|_| {
+                    f.process([0.0; FDN_LINES])
+                        .iter()
+                        .map(|v| v * v)
+                        .sum::<f32>()
+                })
+                .sum()
+        };
+        // Once the modulation has glided out the loop is exactly lossless.
+        energy(24_000);
+        let a = energy(4_800);
+        energy(48_000);
+        let b = energy(4_800);
+        assert!((b / a - 1.0).abs() < 0.02, "frozen level moved {a} -> {b}");
     }
 }

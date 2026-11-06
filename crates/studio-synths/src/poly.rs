@@ -1,7 +1,8 @@
 //! Juno-style polysynth, after the Roland Juno-60/106: one DCO per voice (saw, PWM pulse,
 //! sub-octave square, noise), the IR3109-style 4-pole low-pass, one ADSR shared by VCF and VCA
 //! (or a plain gate on the VCA), one delayed triangle LFO, a global high-pass and the BBD
-//! chorus I / II / I+II.
+//! chorus I / II / I+II. Unison stacks up to four detuned voices per note, panned across the
+//! stereo field ahead of the chorus.
 
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
@@ -16,7 +17,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "Analog",
     description: "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole \
-                  low-pass, one ADSR, delayed LFO and the lush BBD chorus I/II.",
+                  low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush \
+                  BBD chorus I/II.",
     params: &[
         ParamInfo::choice("range", "Range", &["16'", "8'", "4'"], 1).group("DCO"),
         ParamInfo::new("lfo_pitch", "LFO", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
@@ -27,6 +29,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("sub", "Sub", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
         ParamInfo::new("noise", "Noise", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
         ParamInfo::new("drift", "Drift", 0.0, 1.0, 0.3, Unit::Normal).group("DCO"),
+        ParamInfo::new("unison", "Voices", 1.0, 4.0, 1.0, Unit::Generic).group("Unison"),
+        ParamInfo::new("detune", "Detune", 0.0, 50.0, 10.0, Unit::Cents).group("Unison"),
+        ParamInfo::new("spread", "Spread", 0.0, 1.0, 0.6, Unit::Normal).group("Unison"),
         ParamInfo::choice("hpf", "HPF", &["0 (Boost)", "1 (Flat)", "2", "3"], 1).group("HPF"),
         ParamInfo::new("cutoff", "Freq", 20.0, 20_000.0, 3_000.0, Unit::Hz).group("VCF"),
         ParamInfo::new("resonance", "Res", 0.0, 1.0, 0.1, Unit::Normal).group("VCF"),
@@ -53,6 +58,8 @@ const VOICES: usize = 8;
 const CONTROL: usize = 16;
 /// Scales the DCO mix so one full note peaks around 0.3.
 const MIX: f32 = 0.35;
+/// Most voices one note can stack in unison.
+const MAX_UNISON: usize = 4;
 
 struct Voice {
     pitch: u8,
@@ -61,6 +68,10 @@ struct Voice {
     held: bool,
     /// Fixed detune in semitones, drawn at note-on.
     drift: f32,
+    /// Place in the note's unison stack, -1..1 (0 for a lone voice): sets detune and pan.
+    uni_pos: f32,
+    /// 1/sqrt(n) for a note of n stacked voices.
+    uni_gain: f32,
     saw: PolyBlepOsc,
     pulse: PolyBlepOsc,
     sub: PolyBlepOsc,
@@ -81,6 +92,8 @@ impl Voice {
             age: 0,
             held: false,
             drift: 0.0,
+            uni_pos: 0.0,
+            uni_gain: 1.0,
             saw: PolyBlepOsc::new(Waveform::Saw),
             pulse: PolyBlepOsc::new(Waveform::Square),
             sub,
@@ -118,6 +131,10 @@ pub struct Poly {
     sub: f32,
     noise: f32,
     drift: f32,
+    unison: usize,
+    /// Cents of the outermost unison voices from the note.
+    detune: f32,
+    spread: f32,
     cutoff: f32,
     resonance: f32,
     env_amt: f32,
@@ -137,6 +154,9 @@ pub struct Poly {
     hpf_mode: u8,
     hpf: OnePole,
     boost: OnePole,
+    /// The same filters for the side (L-R) signal of panned unison voices.
+    hpf_side: OnePole,
+    boost_side: OnePole,
     chorus: JunoChorus,
 }
 
@@ -163,6 +183,9 @@ impl Poly {
             sub: 0.0,
             noise: 0.0,
             drift: 0.3,
+            unison: 1,
+            detune: 10.0,
+            spread: 0.6,
             cutoff: 3_000.0,
             resonance: 0.1,
             env_amt: 0.3,
@@ -180,6 +203,8 @@ impl Poly {
             hpf_mode: 1,
             hpf: OnePole::default(),
             boost: OnePole::new(110.0, sample_rate),
+            hpf_side: OnePole::default(),
+            boost_side: OnePole::new(110.0, sample_rate),
             chorus: JunoChorus::new(sample_rate),
         };
         for p in INFO.params {
@@ -242,10 +267,14 @@ impl Instrument for Poly {
             "sub" => self.sub = value,
             "noise" => self.noise = value,
             "drift" => self.drift = value,
+            "unison" => self.unison = value.round().clamp(1.0, MAX_UNISON as f32) as usize,
+            "detune" => self.detune = value,
+            "spread" => self.spread = value,
             "hpf" => {
                 self.hpf_mode = value.round().clamp(0.0, 3.0) as u8;
                 let hz = if self.hpf_mode == 3 { 720.0 } else { 240.0 };
                 self.hpf.set(hz, self.sr);
+                self.hpf_side.set(hz, self.sr);
             }
             "cutoff" => self.cutoff = value,
             "resonance" => self.resonance = value,
@@ -283,22 +312,56 @@ impl Instrument for Poly {
         if !self.voices.iter().any(|v| v.held) {
             self.lfo_time = 0.0;
         }
-        // Same note again, else a free voice, else the oldest.
-        let i = self
-            .voices
-            .iter()
-            .position(|v| v.pitch == pitch && self.voice_active(v))
-            .or_else(|| self.voices.iter().position(|v| !self.voice_active(v)))
-            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
-        let drift = self.rand() * self.drift * 0.08;
-        let v = &mut self.voices[i];
-        v.pitch = pitch;
-        v.velocity = velocity.clamp(0.0, 1.0);
-        v.age = self.clock;
-        v.held = true;
-        v.drift = drift;
-        v.env.gate_on();
-        v.gate.gate_on();
+        // A note takes `unison` voices; each is the same note again, else a free voice, else
+        // the oldest (all voices of a note share its age, so the oldest note goes first).
+        let n = self.unison.min(VOICES);
+        let mut taken = [usize::MAX; MAX_UNISON];
+        for k in 0..n {
+            let untaken = |i: &usize| !taken[..k].contains(i);
+            let i = (0..VOICES)
+                .filter(untaken)
+                .find(|&i| self.voices[i].pitch == pitch && self.voice_active(&self.voices[i]))
+                .or_else(|| {
+                    (0..VOICES)
+                        .filter(untaken)
+                        .find(|&i| !self.voice_active(&self.voices[i]))
+                })
+                .or_else(|| {
+                    (0..VOICES)
+                        .filter(untaken)
+                        .min_by_key(|&i| self.voices[i].age)
+                })
+                .unwrap_or(0);
+            taken[k] = i;
+            let was_active = self.voice_active(&self.voices[i]);
+            let drift = self.rand() * self.drift * 0.08;
+            // Stacked voices start at their own phase so they do not lock up on the attack;
+            // a voice still sounding keeps running, so it does not click.
+            let phase = if n > 1 && !was_active {
+                Some(self.rand() * 0.5 + 0.5)
+            } else {
+                None
+            };
+            let v = &mut self.voices[i];
+            v.pitch = pitch;
+            v.velocity = velocity.clamp(0.0, 1.0);
+            v.age = self.clock;
+            v.held = true;
+            v.drift = drift;
+            v.uni_pos = if n > 1 {
+                2.0 * k as f32 / (n - 1) as f32 - 1.0
+            } else {
+                0.0
+            };
+            v.uni_gain = 1.0 / (n as f32).sqrt();
+            if let Some(phase) = phase {
+                v.saw.reset(phase);
+                v.pulse.reset(phase);
+                v.sub.reset(phase * 0.5);
+            }
+            v.env.gate_on();
+            v.gate.gate_on();
+        }
     }
 
     fn note_off(&mut self, pitch: u8) {
@@ -329,7 +392,10 @@ impl Instrument for Poly {
             let lfo = self.lfo.next() * self.lfo_fade();
             self.lfo_time += len as f32 / self.sr;
 
+            // Mid (L+R)/2 and side (L-R)/2 of the voice sum: the chorus takes the mid, the
+            // side carries the pan of stacked unison voices (zero without unison).
             let mut buf = [0.0f32; CONTROL];
+            let mut side = [0.0f32; CONTROL];
             let env_sign = if self.env_neg { -1.0 } else { 1.0 };
             let vca_gate = self.vca_gate;
             for v in self.voices.iter_mut() {
@@ -343,7 +409,9 @@ impl Instrument for Poly {
                 }
                 // Control-rate modulation.
                 let lfo_semis = lfo * self.lfo_pitch * self.lfo_pitch * 3.0;
-                let hz = midi_to_hz(v.pitch as f32 + self.range + v.drift + lfo_semis);
+                let unison_semis = v.uni_pos * self.detune * 0.01;
+                let hz =
+                    midi_to_hz(v.pitch as f32 + self.range + v.drift + unison_semis + lfo_semis);
                 v.saw.set_freq(hz, self.sr);
                 v.pulse.set_freq(hz, self.sr);
                 v.sub.set_freq(hz * 0.5, self.sr);
@@ -359,9 +427,22 @@ impl Instrument for Poly {
                 v.filter
                     .set(self.cutoff * octaves.exp2(), self.resonance, self.sr);
                 let amp = (1.0 - self.vel_sens * (1.0 - v.velocity)) * self.level * MIX;
+                // Equal-power pan, unity on both sides at the centre.
+                let (gl, gr) = if v.uni_pos == 0.0 {
+                    (1.0, 1.0)
+                } else {
+                    let theta = (1.0 + v.uni_pos * self.spread) * std::f32::consts::FRAC_PI_4;
+                    let (sin, cos) = theta.sin_cos();
+                    (
+                        cos * std::f32::consts::SQRT_2,
+                        sin * std::f32::consts::SQRT_2,
+                    )
+                };
+                let amp = amp * v.uni_gain;
+                let (mid_amp, side_amp) = (amp * 0.5 * (gl + gr), amp * 0.5 * (gl - gr));
 
                 let mut e = v.env_value;
-                for out in buf.iter_mut().take(len) {
+                for (out, out_side) in buf.iter_mut().zip(side.iter_mut()).take(len) {
                     e = v.env.next();
                     let g = if vca_gate { v.gate.next() } else { e };
                     let saw = v.saw.next();
@@ -377,20 +458,32 @@ impl Instrument for Poly {
                     if self.noise > 0.0 {
                         x += v.white() * self.noise;
                     }
-                    *out += v.filter.process(x) * g * amp;
+                    let y = v.filter.process(x) * g;
+                    *out += y * mid_amp;
+                    *out_side += y * side_amp;
                 }
                 v.env_value = e;
             }
 
-            for (i, &x) in buf.iter().take(len).enumerate() {
-                let x = match self.hpf_mode {
-                    0 => x + 0.7 * self.boost.lowpass(x),
-                    1 => x,
-                    _ => self.hpf.highpass(x),
+            // The chorus mixes its dry signal at 0.6 beside the wet; the side matches its power.
+            let side_gain = if self.chorus.mode() == JunoChorusMode::Off {
+                1.0
+            } else {
+                0.85
+            };
+            for (i, (&x, &sd)) in buf.iter().zip(&side).take(len).enumerate() {
+                let (x, sd) = match self.hpf_mode {
+                    0 => (
+                        x + 0.7 * self.boost.lowpass(x),
+                        sd + 0.7 * self.boost_side.lowpass(sd),
+                    ),
+                    1 => (x, sd),
+                    _ => (self.hpf.highpass(x), self.hpf_side.highpass(sd)),
                 };
                 let (l, r) = self.chorus.process(x);
-                left[start + i] += l * self.gain;
-                right[start + i] += r * self.gain;
+                let sd = sd * side_gain;
+                left[start + i] += (l + sd) * self.gain;
+                right[start + i] += (r - sd) * self.gain;
             }
             start += len;
         }
@@ -449,6 +542,7 @@ static PRESETS: &[Preset] = &[
             ("release", 0.1),
             ("vel_sens", 0.5),
             ("chorus", 0.0),
+            ("level", 0.38),
         ],
     },
     Preset {
@@ -470,6 +564,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.5),
             ("release", 0.4),
             ("chorus", 3.0),
+            ("level", 0.55),
         ],
     },
     Preset {
@@ -524,6 +619,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.3),
             ("release", 0.5),
             ("chorus", 2.0),
+            ("level", 0.65),
         ],
     },
     Preset {
@@ -578,6 +674,7 @@ static PRESETS: &[Preset] = &[
             ("vca_mode", 1.0),
             ("vel_sens", 0.0),
             ("chorus", 3.0),
+            ("level", 0.7),
         ],
     },
     Preset {
@@ -629,6 +726,7 @@ static PRESETS: &[Preset] = &[
             ("release", 0.08),
             ("vel_sens", 0.6),
             ("chorus", 0.0),
+            ("level", 0.65),
         ],
     },
     Preset {
@@ -641,6 +739,9 @@ static PRESETS: &[Preset] = &[
             ("lfo_rate", 0.4),
             ("sub", 0.5),
             ("drift", 0.8),
+            ("unison", 2.0),
+            ("detune", 12.0),
+            ("spread", 0.7),
             ("hpf", 0.0),
             ("cutoff", 1_400.0),
             ("resonance", 0.15),
@@ -650,6 +751,50 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.85),
             ("release", 1.6),
             ("chorus", 1.0),
+            ("level", 0.6),
+        ],
+    },
+    Preset {
+        name: "Unison Lead",
+        tags: &["lead", "wide", "80s", "unison"],
+        params: &[
+            ("pulse", 1.0),
+            ("pwm", 0.3),
+            ("unison", 4.0),
+            ("detune", 18.0),
+            ("spread", 0.8),
+            ("lfo_pitch", 0.2),
+            ("lfo_rate", 5.5),
+            ("lfo_delay", 0.6),
+            ("cutoff", 2_400.0),
+            ("resonance", 0.25),
+            ("env_amt", 0.25),
+            ("attack", 0.005),
+            ("decay", 0.9),
+            ("sustain", 0.75),
+            ("release", 0.3),
+            ("chorus", 1.0),
+            ("level", 0.6),
+        ],
+    },
+    Preset {
+        name: "Huge Unison Brass",
+        tags: &["brass", "pad", "wide", "80s", "unison"],
+        params: &[
+            ("sub", 0.3),
+            ("unison", 3.0),
+            ("detune", 25.0),
+            ("spread", 1.0),
+            ("drift", 0.5),
+            ("cutoff", 650.0),
+            ("resonance", 0.15),
+            ("env_amt", 0.5),
+            ("attack", 0.08),
+            ("decay", 0.8),
+            ("sustain", 0.7),
+            ("release", 0.5),
+            ("chorus", 2.0),
+            ("level", 0.6),
         ],
     },
 ];
@@ -680,6 +825,84 @@ mod tests {
         assert!(peak(&l) < 1e-3 && peak(&r) < 1e-3);
     }
 
+    fn render_secs(s: &mut Poly, frames: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+        s.render(&mut l, &mut r);
+        (l, r)
+    }
+
+    fn sounding(s: &Poly) -> usize {
+        s.voices.iter().filter(|v| s.voice_active(v)).count()
+    }
+
+    #[test]
+    fn unison_spread_widens_the_image_and_releases() {
+        let mut s = Poly::new(48_000.0);
+        s.set_param("chorus", 0.0);
+        s.set_param("unison", 3.0);
+        s.set_param("detune", 20.0);
+        s.set_param("spread", 1.0);
+        for pitch in [48, 55, 60, 64, 67] {
+            s.note_on(pitch, 1.0);
+        }
+        let (l, r) = render_secs(&mut s, 24_000);
+        assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+        let p = peak(&l).max(peak(&r));
+        assert!(p > 0.05 && p < 1.0, "peak {p}");
+        let diff = l
+            .iter()
+            .zip(&r)
+            .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(diff > 0.02, "L and R should differ, max diff {diff}");
+        for pitch in [48, 55, 60, 64, 67] {
+            s.note_off(pitch);
+        }
+        let (l, r) = render_secs(&mut s, 48_000);
+        assert!(peak(&l[40_000..]) < 1e-3 && peak(&r[40_000..]) < 1e-3);
+        assert_eq!(sounding(&s), 0);
+    }
+
+    #[test]
+    fn without_unison_or_spread_the_dry_image_stays_mono() {
+        for (unison, spread) in [(1.0, 1.0), (3.0, 0.0)] {
+            let mut s = Poly::new(48_000.0);
+            s.set_param("chorus", 0.0);
+            s.set_param("unison", unison);
+            s.set_param("spread", spread);
+            s.note_on(60, 1.0);
+            let (l, r) = render_secs(&mut s, 4_800);
+            assert!(peak(&l) > 0.05);
+            assert_eq!(l, r, "unison {unison}, spread {spread}");
+        }
+    }
+
+    #[test]
+    fn unison_voice_accounting_when_the_pool_fills() {
+        let mut s = Poly::new(48_000.0);
+        s.set_param("unison", 4.0);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        render_secs(&mut s, 480);
+        assert_eq!(sounding(&s), VOICES);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 60).count(), 4);
+        // Same note again retriggers its own stack, no extra voices.
+        s.note_on(64, 1.0);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 64).count(), 4);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 60).count(), 4);
+        // A third note steals the oldest note's whole stack.
+        s.note_on(67, 1.0);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 67).count(), 4);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 64).count(), 4);
+        // Releasing a note releases every voice of it.
+        s.note_off(67);
+        assert!(s.voices.iter().filter(|v| v.pitch == 67).all(|v| !v.held));
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 4);
+        s.note_off(64);
+        let (l, r) = render_secs(&mut s, 48_000);
+        assert!(peak(&l[40_000..]) < 1e-3 && peak(&r[40_000..]) < 1e-3);
+        assert_eq!(sounding(&s), 0);
+    }
+
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
         assert!((10..=16).contains(&PRESETS.len()));
@@ -698,7 +921,7 @@ mod tests {
             s.render(&mut l, &mut r);
             let p = peak(&l).max(peak(&r));
             assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
-            assert!(p > 0.005 && p < 2.5, "{}: peak {p}", preset.name);
+            assert!(p > 0.005 && p < 1.0, "{}: peak {p}", preset.name);
         }
     }
 }

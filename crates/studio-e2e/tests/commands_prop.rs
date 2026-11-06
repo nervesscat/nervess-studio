@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 55;
+const VARIANTS: usize = 62;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -82,11 +82,18 @@ fn variant_index(c: &Command) -> usize {
         JoinClips { .. } => 52,
         FreezeTrack { .. } => 53,
         UnfreezeTrack { .. } => 54,
+        RecordMidi { .. } => 55,
+        RecordAudio { .. } => 56,
+        SelectTake { .. } => 57,
+        RemoveTake { .. } => 58,
+        AddMidiMapping { .. } => 59,
+        RemoveMidiMapping { .. } => 60,
+        SetMetronome { .. } => 61,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -317,6 +324,9 @@ struct Ids {
     effects: Vec<Id>,
     markers: Vec<Id>,
     groups: Vec<Id>,
+    /// (clip, take) for every take.
+    takes: Vec<(Id, Id)>,
+    mappings: Vec<Id>,
 }
 
 fn ids(p: &Project) -> Ids {
@@ -341,6 +351,12 @@ fn ids(p: &Project) -> Ids {
             .collect(),
         clips: p.clips.iter().map(|c| c.id).collect(),
         markers: p.markers.iter().map(|m| m.id).collect(),
+        takes: p
+            .clips
+            .iter()
+            .flat_map(|c| c.takes.iter().map(|t| (c.id, t.id)))
+            .collect(),
+        mappings: p.midi_mappings.iter().map(|m| m.id).collect(),
         ..Default::default()
     };
     for c in &p.clips {
@@ -666,6 +682,79 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: s.text.clone(),
         },
         54 => UnfreezeTrack { track },
+        55 => RecordMidi {
+            track,
+            start: b0,
+            length: b1,
+            mode: if s.flag {
+                RecordMode::Replace
+            } else {
+                RecordMode::Overdub
+            },
+            takes: if s.some[0] {
+                vec![notes.clone(), notes]
+            } else {
+                vec![notes]
+            },
+        },
+        56 => RecordAudio {
+            track,
+            start: b0,
+            length: b1,
+            source: s.text.clone(),
+            mode: if s.flag {
+                RecordMode::Replace
+            } else {
+                RecordMode::Overdub
+            },
+            takes: if s.some[0] {
+                vec![
+                    AudioTake {
+                        offset_seconds: 0.0,
+                    },
+                    AudioTake { offset_seconds: b0 },
+                ]
+            } else {
+                Vec::new()
+            },
+        },
+        57 | 58 => {
+            let (clip, take) = match (&s.picks[1], ids.takes.is_empty()) {
+                (Pick::Existing(n), false) => ids.takes[n % ids.takes.len()],
+                (pick, _) => (clip, resolve(pick, &[])),
+            };
+            if s.variant % VARIANTS == 57 {
+                SelectTake { clip, take }
+            } else {
+                RemoveTake { clip, take }
+            }
+        }
+        59 => AddMidiMapping {
+            channel: opt(s.some[0], s.u8s[0] % 20),
+            cc: s.u8s[1],
+            target: match s.index % 4 {
+                0 => MappingTarget::Param {
+                    device,
+                    param: param_name(s.index),
+                },
+                1 => MappingTarget::TrackVolume { track },
+                2 => MappingTarget::Bypass { device },
+                _ => MappingTarget::Tempo,
+            },
+            min: opt(s.some[1], s.level),
+            max: opt(s.some[2], 1.0 - s.level),
+        },
+        60 => RemoveMidiMapping {
+            mapping: resolve(&s.picks[1], &ids.mappings),
+        },
+        61 => SetMetronome {
+            metronome: Metronome {
+                enabled: s.flag,
+                volume_db: s.level,
+                count_in_bars: s.u8s[0] % 12,
+                ..Metronome::default()
+            },
+        },
         _ => unreachable!(),
     }
 }
@@ -986,6 +1075,34 @@ fn furnished() -> Project {
         SetSidechain {
             device: limiter,
             source: Some(lead),
+        },
+    );
+    let take = |pitch| {
+        vec![NoteSpec {
+            pitch,
+            start: 0.0,
+            length: 1.0,
+            velocity: 0.8,
+        }]
+    };
+    run(
+        &mut s,
+        RecordMidi {
+            track: lead,
+            start: 32.0,
+            length: 4.0,
+            mode: RecordMode::Overdub,
+            takes: vec![take(60), take(62), take(64)],
+        },
+    );
+    run(
+        &mut s,
+        AddMidiMapping {
+            channel: None,
+            cc: 74,
+            target: MappingTarget::TrackVolume { track: lead },
+            min: None,
+            max: None,
         },
     );
     s.project().clone()

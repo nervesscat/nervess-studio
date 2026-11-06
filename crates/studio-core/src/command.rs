@@ -4,6 +4,7 @@
 //! Adding a command: add a variant here, handle it in [`apply`], add a test. Keep variants
 //! serialisable and self-describing: they are the action log's records and the MCP tools' inputs.
 
+use crate::live;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -299,6 +300,61 @@ pub enum Command {
         fade_in_beats: Option<Beats>,
         fade_out_beats: Option<Beats>,
     },
+    // Live input and recording (see `live.rs`)
+    /// A MIDI recording on `track`, as one undo step. It lands in the MIDI clip under `start`
+    /// (extended to fit) or in a new clip spanning `start..start + length`. Notes start relative
+    /// to `start`. Each entry of `takes` is one pass of a loop recording: the last becomes the
+    /// clip's content, and with more than one they are all kept as the clip's takes.
+    /// `Replace` first clears the clip's notes that start inside the recorded span.
+    RecordMidi {
+        track: Id,
+        start: Beats,
+        length: Beats,
+        #[serde(default)]
+        mode: RecordMode,
+        takes: Vec<Vec<NoteSpec>>,
+    },
+    /// An audio recording: `source` (a WAV the recorder wrote) becomes a clip on an audio track.
+    /// A loop recording writes one file and passes one take per pass with its offset into it.
+    /// `Replace` first removes the track's audio clips that lie inside the span.
+    RecordAudio {
+        track: Id,
+        start: Beats,
+        length: Beats,
+        source: String,
+        #[serde(default)]
+        mode: RecordMode,
+        #[serde(default)]
+        takes: Vec<AudioTake>,
+    },
+    /// Makes one of a clip's takes the one that plays (the current content goes back into the
+    /// active take first, so edits are kept).
+    SelectTake {
+        clip: Id,
+        take: Id,
+    },
+    RemoveTake {
+        clip: Id,
+        take: Id,
+    },
+    /// Maps a controller CC to a target (MIDI learn). A mapping for the same CC and channel is
+    /// replaced. `min`/`max`: the part of the target's range swept, 0..1 (default 0 and 1).
+    AddMidiMapping {
+        #[serde(default)]
+        channel: Option<u8>,
+        cc: u8,
+        target: MappingTarget,
+        #[serde(default)]
+        min: Option<f32>,
+        #[serde(default)]
+        max: Option<f32>,
+    },
+    RemoveMidiMapping {
+        mapping: Id,
+    },
+    SetMetronome {
+        metronome: Metronome,
+    },
 }
 
 /// A note without an id, as given in commands; ids are allocated when it is added.
@@ -511,6 +567,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                         n.id = p.alloc_id();
                     }
                 }
+                live::fresh_take_ids(p, &mut c);
                 out.created.push(c.id);
                 p.clips.push(c);
             }
@@ -796,6 +853,8 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 start: *start,
                 length: *length,
                 content: ClipContent::Midi { notes: Vec::new() },
+                takes: Vec::new(),
+                active_take: None,
             });
             out.created.push(id);
         }
@@ -827,6 +886,8 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     fade_in_beats: 0.0,
                     fade_out_beats: 0.0,
                 },
+                takes: Vec::new(),
+                active_take: None,
             });
             out.created.push(id);
         }
@@ -862,6 +923,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     n.id = p.alloc_id();
                 }
             }
+            live::fresh_take_ids(p, &mut copy);
             p.clips.push(copy);
             out.created.push(id);
         }
@@ -1092,6 +1154,64 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 *fo = *v;
             }
         }
+        RecordMidi {
+            track,
+            start,
+            length,
+            mode,
+            takes,
+        } => {
+            check_span(*start, *length)?;
+            for t in takes {
+                validate_notes(t)?;
+            }
+            live::record_midi(p, *track, *start, *length, *mode, takes, &mut out.created)?;
+        }
+        RecordAudio {
+            track,
+            start,
+            length,
+            source,
+            mode,
+            takes,
+        } => {
+            check_span(*start, *length)?;
+            live::record_audio(
+                p,
+                *track,
+                *start,
+                *length,
+                source,
+                *mode,
+                takes,
+                &mut out.created,
+            )?;
+        }
+        SelectTake { clip, take } => live::select_take(p, *clip, *take)?,
+        RemoveTake { clip, take } => live::remove_take(p, *clip, *take)?,
+        AddMidiMapping {
+            channel,
+            cc,
+            target,
+            min,
+            max,
+        } => live::add_mapping(
+            p,
+            *channel,
+            *cc,
+            target,
+            min.unwrap_or(0.0),
+            max.unwrap_or(1.0),
+            &mut out.created,
+        )?,
+        RemoveMidiMapping { mapping } => live::remove_mapping(p, *mapping)?,
+        SetMetronome { metronome } => live::set_metronome(p, metronome)?,
+    }
+    if matches!(
+        cmd,
+        RemoveTrack { .. } | RemoveDevice { .. } | SetInstrument { .. }
+    ) {
+        live::prune_mappings(p);
     }
     Ok(out)
 }

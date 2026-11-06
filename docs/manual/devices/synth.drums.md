@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.drums` · category Drums
 
-Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. Per-sound tune, decay, level, pan and choke group (a pad cuts the others sounding in its group; the hats share group 1).
+Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. With Accent up, notes at velocity 100 and over are louder and punchier, like the machines' accent step. Per-sound tune, decay, level, pan and choke group (a pad cuts the others sounding in its group; the hats share group 1).
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (61)
+## Parameters (62)
 
 ### Kick
 
@@ -136,13 +136,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `model` | Model | 0 808 · 1 909 | 808 | choice |
 | `velocity` | Velocity | 0–100 % | 80 % | % (0..1) |
+| `accent` | Accent | 0–100 % | 0 % | % (0..1) |
 | `drive` | Drive | 0–100 % | 0 % | % (0..1) |
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | -6 | dB |
 
-## Presets (15)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -153,8 +154,8 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Miami Bass | 808, kit, electro, bass, boomy | kick_decay 2.5, kick_tune -5 semitones, cowbell_level -3 dB, rim_level -2 dB, drive 15 % |
 | Electro Funk | 808, kit, electro, funk, tight | kick_decay 0.6, snare_snappy 85 %, snare_decay 0.7, closed_hat_decay 0.7, cowbell_level -4 dB, open_hat_decay 0.6 |
 | Lo-fi 808 | 808, kit, lofi, dusty, warm | kick_tune -2 semitones, kick_decay 0.8, snare_tune -2 semitones, closed_hat_tune -4 semitones, open_hat_tune -4 semitones, velocity 50 %, drive 60 %, gain -9 dB |
-| 909 House | 909, kit, house, dance, classic | model 909, clap_level 1 dB, open_hat_decay 0.8 |
-| 909 Techno | 909, kit, techno, dance, hard | model 909, kick_decay 0.8, kick_attack 80 %, kick_tune -1 semitones, closed_hat_decay 0.6, open_hat_decay 0.5, drive 45 % |
+| 909 House | 909, kit, house, dance, classic | model 909, clap_level 1 dB, open_hat_decay 0.8, accent 50 % |
+| 909 Techno | 909, kit, techno, dance, hard | model 909, kick_decay 0.8, kick_attack 80 %, kick_tune -1 semitones, closed_hat_decay 0.6, open_hat_decay 0.5, drive 45 %, accent 60 % |
 | Big Room 909 | 909, kit, edm, dance, boomy | model 909, kick_decay 1.6, kick_tune -2 semitones, kick_level 3 dB, clap_decay 1.5, clap_level 2 dB, crash_decay 1.5 |
 | Industrial | 909, kit, industrial, distorted, hard | model 909, kick_attack 100 %, snare_snappy 100 %, snare_tune -3 semitones, low_tom_decay 1.5, drive 100 %, gain -9 dB |
 | Tight Breaks | 808, kit, breaks, tight, funk | kick_decay 0.4, kick_tune 2 semitones, snare_decay 0.6, snare_tune 2 semitones, closed_hat_decay 0.5, low_tom_decay 0.6, mid_tom_decay 0.6, high_tom_decay 0.6 |
@@ -163,3 +164,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Acid House 909 | 909, kit, acid, house, classic | model 909, kick_attack 70 %, kick_level 1 dB, clap_level 2 dB, open_hat_decay 0.7, crash_level -4 dB, drive 20 % |
 | Choked Cymbals | 909, kit, techno, tight, choke | model 909, crash_choke 1, crash_decay 2, open_hat_decay 1.5, closed_hat_decay 0.7, kick_decay 0.7, drive 30 % |
 | Boom Bap 808 | 808, kit, hiphop, dusty, boomy | kick_decay 1.8, kick_tune -4 semitones, snare_tune -3 semitones, snare_snappy 75 %, rim_level 1 dB, closed_hat_decay 0.8, velocity 60 %, drive 40 %, gain -8 dB |
+| Deep Dub | drums, 808, dark, warm | kick_tune -4 semitones, kick_decay 2.2, snare_tune -4 semitones, snare_decay 1.4, snare_snappy 30 %, rim_level 2 dB, rim_tune -3 semitones, closed_hat_tune -5 semitones, closed_hat_decay 1.3, open_hat_tune -5 semitones |
+| Synthpop Kit | drums, 808, 80s, bright | snare_snappy 90 %, snare_decay 1.5, snare_tune 1 semitones, clap_level 1 dB, low_tom_decay 1.8, mid_tom_decay 1.8, high_tom_decay 1.8, low_tom_tune 2 semitones, mid_tom_tune 2 semitones, high_tom_tune 2 semitones, crash_decay 1.3 |
+| Toy Box | drums, lofi, chiptune, fx | gain -2.5 dB, kick_tune 7 semitones, kick_decay 0.4, snare_tune 7 semitones, snare_decay 0.4, clap_tune 7 semitones, closed_hat_tune 9 semitones, closed_hat_decay 0.4, open_hat_tune 9 semitones, cowbell_tune 5 semitones, drive 20 % |

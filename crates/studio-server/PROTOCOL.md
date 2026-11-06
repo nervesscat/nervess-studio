@@ -60,8 +60,9 @@ playhead, loop and meters behave the same, nothing is heard.
 | `GET /api/transport` | `{playing, position_beats}` |
 | `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
 | `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
-| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`; `device` is null on the silent clock |
-| `POST /api/audio {action: "reopen", silent?}` | closes the output and opens it again (the default device as it is now, or the silent clock with `silent: true`), keeping position and playback; answers as `GET` |
+| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled, buffer_size}`; `device` is null on the silent clock, `buffer_size` null for the device's default |
+| `GET /api/audio/devices` | `{devices: [name], device, buffer_size}`: the output devices there are now, and the device and buffer size asked for (`--audio-device`, `--buffer-size`, the config file or the last reopen; null: the defaults) |
+| `POST /api/audio {action: "reopen", silent?, device?, buffer_size?}` | closes the output and opens it again (the device asked for as it is now, or the silent clock with `silent: true`), keeping position and playback; `device` picks an output by name (`""`: the default; a missing one falls back to the default), `buffer_size` a buffer in frames (0: the device's default), both logged as `audio_output`; answers as `GET` |
 
 When a playing device stops calling back (unplugged, taken by another program) the studio
 reopens the output by itself, on the new default device or the silent clock.

@@ -416,8 +416,18 @@ export interface AudioInfo {
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** The buffer size asked for in frames; null is the device's default. */
+  buffer_size: number | null;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
+}
+
+/** The output devices there are and what is asked for (GET /api/audio/devices); null is the
+ * default. */
+export interface AudioDevices {
+  devices: string[];
+  device: string | null;
+  buffer_size: number | null;
 }
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */

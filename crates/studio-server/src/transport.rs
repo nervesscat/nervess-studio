@@ -49,6 +49,19 @@ pub fn set_output(device: Option<String>, buffer_frames: Option<u32>) {
     *OUTPUT.write().unwrap_or_else(|e| e.into_inner()) = (device, buffer_frames);
 }
 
+/// The output device and buffer size asked for (`None`: the defaults).
+pub fn output_choice() -> (Option<String>, Option<u32>) {
+    OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The names of the output devices there are now (none when built without audio output).
+pub fn output_devices() -> Vec<String> {
+    #[cfg(feature = "audio")]
+    return studio_engine::output::output_device_names();
+    #[cfg(not(feature = "audio"))]
+    Vec::new()
+}
+
 /// What the studio plays on: `GET /api/audio`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioInfo {

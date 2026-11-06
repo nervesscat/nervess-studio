@@ -13,6 +13,7 @@ import type {
   AdjectiveInfo,
   AdjectiveResult,
   AdjectiveTarget,
+  AudioDevices,
   AudioInfo,
   Command,
   DeviceInfoWithPresets,
@@ -103,6 +104,10 @@ export const api = {
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  audioDevices: () => fetch("/api/audio/devices").then((r) => json<AudioDevices>(r)),
+  /** Reopens on `device` ("" = the default) with `buffer_size` frames (0 = the device's). */
+  setAudioOutput: (out: { device?: string; buffer_size?: number }) =>
+    post("/api/audio", { action: "reopen", ...out }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),

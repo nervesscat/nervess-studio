@@ -4,6 +4,11 @@
 //! `describe` for the plugins in each. Results (and failures) are cached per file with its
 //! modification time, so a rescan only loads files that are new or changed, and a file that
 //! failed is not loaded again until it changes.
+//!
+//! The standard scan ([`load_or_scan`]) describes each file in a scanner subprocess (see
+//! [`crate::scanner`]), so a plugin that crashes or hangs while loading takes down the scanner,
+//! not the studio. Such a file is *blocked*: kept in the cache as crashed and never loaded in
+//! the studio's process until it changes or is unblocked. The user can block files too.
 
 use crate::{clap, vst3, Format, PluginDesc};
 use serde::{Deserialize, Serialize};
@@ -156,12 +161,53 @@ pub struct CachedFile {
     /// Why describing it failed; the file is not loaded again until it changes.
     #[serde(default)]
     pub error: Option<String>,
+    /// Describing it crashed or hung the scanner (`error` says how): it is blocked.
+    #[serde(default)]
+    pub crashed: bool,
+}
+
+/// Why describing a file failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanFailure {
+    pub message: String,
+    /// The scanner crashed or hung on it, rather than the file being refused cleanly.
+    pub crashed: bool,
+}
+
+impl ScanFailure {
+    pub fn crashed(message: impl Into<String>) -> ScanFailure {
+        ScanFailure {
+            message: message.into(),
+            crashed: true,
+        }
+    }
+}
+
+impl From<String> for ScanFailure {
+    fn from(message: String) -> ScanFailure {
+        ScanFailure {
+            message,
+            crashed: false,
+        }
+    }
+}
+
+/// A file the studio will not load, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Blocked {
+    pub path: PathBuf,
+    pub reason: String,
+    /// Blocked by the user, rather than for crashing the scanner.
+    pub by_user: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Cache {
     pub version: u32,
     pub files: Vec<CachedFile>,
+    /// Files (or bundles) the user blocked: not loaded, whatever their state.
+    #[serde(default)]
+    pub blocklist: Vec<PathBuf>,
 }
 
 impl Default for Cache {
@@ -169,6 +215,7 @@ impl Default for Cache {
         Self {
             version: CACHE_VERSION,
             files: Vec::new(),
+            blocklist: Vec::new(),
         }
     }
 }
@@ -179,6 +226,9 @@ impl Cache {
     pub fn plugins(&self) -> Vec<PluginDesc> {
         let mut out: Vec<PluginDesc> = Vec::new();
         for f in &self.files {
+            if self.blocklist.contains(&f.path) {
+                continue;
+            }
             for p in &f.plugins {
                 if !out.iter().any(|o| o.format == p.format && o.id == p.id) {
                     out.push(p.clone());
@@ -193,6 +243,47 @@ impl Cache {
         self.files
             .iter()
             .filter_map(|f| f.error.as_deref().map(|e| (f.path.as_path(), e)))
+    }
+
+    /// Every blocked file: the user's blocklist first, then files that crashed the scanner.
+    pub fn blocked(&self) -> Vec<Blocked> {
+        let user = self.blocklist.iter().map(|p| Blocked {
+            path: p.clone(),
+            reason: "blocked by the user".into(),
+            by_user: true,
+        });
+        let crashed = self
+            .files
+            .iter()
+            .filter(|f| f.crashed && !self.blocklist.contains(&f.path))
+            .map(|f| Blocked {
+                path: f.path.clone(),
+                reason: f
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "crashed the scanner".into()),
+                by_user: false,
+            });
+        user.chain(crashed).collect()
+    }
+
+    /// Blocks a file: it is no longer loaded, and a rescan does not describe it.
+    pub fn block(&mut self, path: &Path) {
+        if !self.blocklist.iter().any(|p| p == path) {
+            self.blocklist.push(path.to_path_buf());
+        }
+    }
+
+    /// Lifts a block, the user's or a crash's: the next scan describes the file again.
+    /// Returns whether it was blocked.
+    pub fn unblock(&mut self, path: &Path) -> bool {
+        let was = self.blocklist.iter().any(|p| p == path)
+            || self.files.iter().any(|f| f.crashed && f.path == path);
+        if was {
+            self.blocklist.retain(|p| p != path);
+            self.files.retain(|f| f.path != path);
+        }
+        was
     }
 
     /// Reads a cache file; a missing, unreadable or old-version file is an empty cache.
@@ -235,13 +326,17 @@ pub fn cache_path() -> Option<PathBuf> {
 }
 
 /// Scans `dirs` per format, reusing `old`'s entry for every file whose modification time is
-/// unchanged and calling `describe` for the rest. Files no longer present are dropped.
-pub fn scan_with(
+/// unchanged and calling `describe` for the rest. Files no longer present are dropped; files
+/// on the user's blocklist are listed but never described.
+pub fn scan_with<E: Into<ScanFailure>>(
     dirs: &[(Format, Vec<PathBuf>)],
     old: &Cache,
-    mut describe: impl FnMut(Format, &Path) -> Result<Vec<PluginDesc>, String>,
+    mut describe: impl FnMut(Format, &Path) -> Result<Vec<PluginDesc>, E>,
 ) -> Cache {
-    let mut cache = Cache::default();
+    let mut cache = Cache {
+        blocklist: old.blocklist.clone(),
+        ..Cache::default()
+    };
     for (format, paths) in dirs {
         for path in find_plugin_files(*format, paths) {
             let modified_ms = modified_ms(&path);
@@ -251,10 +346,21 @@ pub fn scan_with(
                 .find(|f| f.format == *format && f.path == path && f.modified_ms == modified_ms);
             let entry = match reused {
                 Some(f) => f.clone(),
+                None if cache.blocklist.contains(&path) => CachedFile {
+                    path,
+                    format: *format,
+                    modified_ms,
+                    plugins: Vec::new(),
+                    error: Some("blocked by the user".into()),
+                    crashed: false,
+                },
                 None => {
-                    let (plugins, error) = match describe(*format, &path) {
-                        Ok(p) => (p, None),
-                        Err(e) => (Vec::new(), Some(e)),
+                    let (plugins, error, crashed) = match describe(*format, &path) {
+                        Ok(p) => (p, None, false),
+                        Err(e) => {
+                            let e = e.into();
+                            (Vec::new(), Some(e.message), e.crashed)
+                        }
                     };
                     CachedFile {
                         path,
@@ -262,6 +368,7 @@ pub fn scan_with(
                         modified_ms,
                         plugins,
                         error,
+                        crashed,
                     }
                 }
             };
@@ -271,7 +378,7 @@ pub fn scan_with(
     cache
 }
 
-/// Describes the plugins in one file with the format's host.
+/// Describes the plugins in one file with the format's host, in this process.
 pub fn describe(format: Format, path: &Path) -> Result<Vec<PluginDesc>, String> {
     match format {
         Format::Clap => clap::describe(path),
@@ -279,20 +386,36 @@ pub fn describe(format: Format, path: &Path) -> Result<Vec<PluginDesc>, String> 
     }
 }
 
-/// Scans the standard search paths against the cache on disk, saves the cache when it changed
-/// and returns every plugin found.
+/// The cache on disk (empty when there is none).
+pub fn load_cache() -> Cache {
+    cache_path().as_deref().map(Cache::load).unwrap_or_default()
+}
+
+fn save_cache(cache: &Cache) {
+    if let Some(path) = cache_path() {
+        if let Err(e) = cache.save(&path) {
+            eprintln!("plugin cache {}: {e}", path.display());
+        }
+    }
+}
+
+/// Changes the cache on disk (to block or unblock a file); the next scan follows it.
+pub fn edit_cache<R>(edit: impl FnOnce(&mut Cache) -> R) -> R {
+    let mut cache = load_cache();
+    let r = edit(&mut cache);
+    save_cache(&cache);
+    r
+}
+
+/// Scans the standard search paths against the cache on disk, describing new and changed files
+/// in the scanner subprocess, saves the cache when it changed and returns every plugin found.
 pub fn load_or_scan() -> Vec<PluginDesc> {
-    let path = cache_path();
-    let old = path.as_deref().map(Cache::load).unwrap_or_default();
+    let old = load_cache();
     let dirs: Vec<(Format, Vec<PathBuf>)> =
         Format::ALL.iter().map(|f| (*f, search_paths(*f))).collect();
-    let cache = scan_with(&dirs, &old, describe);
-    if let Some(path) = &path {
-        if cache != old {
-            if let Err(e) = cache.save(path) {
-                eprintln!("plugin cache {}: {e}", path.display());
-            }
-        }
+    let cache = scan_with(&dirs, &old, crate::scanner::describe_isolated);
+    if cache != old {
+        save_cache(&cache);
     }
     for (path, e) in cache.errors() {
         eprintln!("plugin {}: {e}", path.display());
@@ -353,7 +476,7 @@ mod tests {
         std::fs::write(d.join("bad.clap"), b"").unwrap();
         let dirs = vec![(Format::Clap, vec![d.clone()])];
         let mut calls = 0;
-        let mut describe = |f: Format, p: &Path| {
+        let mut describe = |f: Format, p: &Path| -> Result<Vec<PluginDesc>, String> {
             calls += 1;
             if p.ends_with("bad.clap") {
                 Err("no entry point".to_string())
@@ -385,10 +508,83 @@ mod tests {
         let mut again = 0;
         let third = scan_with(&dirs, &stale, |f, p| {
             again += 1;
-            Ok(vec![plugin(f, p)])
+            Ok::<_, String>(vec![plugin(f, p)])
         });
         assert_eq!(again, 1);
         assert_eq!(third.files.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn crashed_and_user_blocked_files_stay_blocked() {
+        let d = temp_dir("blocked");
+        for f in ["crash.clap", "good.clap", "mine.clap"] {
+            std::fs::write(d.join(f), b"").unwrap();
+        }
+        let dirs = vec![(Format::Clap, vec![d.clone()])];
+        let mut described = Vec::new();
+        let mut describe = |f: Format, p: &Path| {
+            described.push(p.file_name().unwrap().to_string_lossy().into_owned());
+            if p.ends_with("crash.clap") {
+                Err(ScanFailure::crashed("the plugin crashed the scanner"))
+            } else {
+                Ok(vec![plugin(f, p)])
+            }
+        };
+        let mut cache = scan_with(&dirs, &Cache::default(), &mut describe);
+        assert_eq!(cache.plugins().len(), 2);
+        let blocked = cache.blocked();
+        assert_eq!(blocked.len(), 1);
+        assert!(blocked[0].path.ends_with("crash.clap") && !blocked[0].by_user);
+
+        // The user blocks a file: its plugins go, and it survives a disk round trip.
+        cache.block(&d.join("mine.clap"));
+        cache.block(&d.join("mine.clap"));
+        assert_eq!(cache.blocklist.len(), 1);
+        let ids: Vec<String> = cache.plugins().into_iter().map(|p| p.id).collect();
+        assert_eq!(ids, ["good"]);
+        let file = d.join("cache/plugins.json");
+        cache.save(&file).unwrap();
+        let loaded = Cache::load(&file);
+        assert_eq!(loaded, cache);
+
+        // A rescan describes nothing: the crash is cached, the block kept.
+        let again = scan_with(&dirs, &loaded, &mut describe);
+        assert_eq!(again.blocked().len(), 2);
+        assert_eq!(again.plugins().len(), 1);
+
+        // Unblocking the crashed file and the user's: both are described on the next scan.
+        let mut lifted = again.clone();
+        assert!(lifted.unblock(&d.join("crash.clap")));
+        assert!(lifted.unblock(&d.join("mine.clap")));
+        assert!(!lifted.unblock(&d.join("good.clap")));
+        let last = scan_with(&dirs, &lifted, &mut describe);
+        assert_eq!(last.plugins().len(), 2);
+        assert_eq!(
+            described,
+            [
+                "crash.clap",
+                "good.clap",
+                "mine.clap",
+                "crash.clap",
+                "mine.clap"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn caches_from_before_the_blocklist_still_load() {
+        let d = temp_dir("old-cache");
+        let f = d.join("plugins.json");
+        std::fs::write(
+            &f,
+            br#"{"version":1,"files":[{"path":"/a.clap","format":"clap","modified_ms":5,"error":"x"}]}"#,
+        )
+        .unwrap();
+        let c = Cache::load(&f);
+        assert_eq!(c.files.len(), 1);
+        assert!(!c.files[0].crashed && c.blocklist.is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 

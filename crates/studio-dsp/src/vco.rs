@@ -57,7 +57,7 @@ impl Vco {
         let saw = 2.0 * t - 1.0 - blep(t, dt);
         let mut pulse = if t < pw { 1.0 } else { -1.0 };
         pulse += blep(t, dt);
-        pulse -= blep((t - pw + 1.0).fract(), dt);
+        pulse -= blep(crate::math::fract(t - pw + 1.0), dt);
         let tri = 1.0 - 4.0 * (t - 0.5).abs();
         self.phase += dt;
         let wrapped = if self.phase >= 1.0 {

@@ -2,6 +2,7 @@
 
 import type { Clip, Note, Project } from "../../api/types";
 import { inScale, MAX_PITCH, MIN_PITCH } from "./geometry";
+import { arpeggiate, invert, SCALE_CHORDS, scaleChord, strum } from "./harmony";
 
 const tidy = (b: number) => Math.round(b * 1e6) / 1e6;
 const clampPitch = (p: number) => Math.min(MAX_PITCH, Math.max(MIN_PITCH, Math.round(p)));
@@ -24,9 +25,18 @@ export const CHORDS: Record<string, readonly number[]> = {
   m9: [0, 3, 7, 10, 14],
 };
 
-/** The chord's pitches on `root`, dropping any above 127. */
-export const chordPitches = (root: number, chord: string): number[] =>
-  (CHORDS[chord] ?? [0]).map((i) => root + i).filter((p) => p >= MIN_PITCH && p <= MAX_PITCH);
+/** Every chord the stamp offers: fixed shapes, then the ones built from the scale. */
+export const CHORD_NAMES: readonly string[] = [...Object.keys(CHORDS), ...Object.keys(SCALE_CHORDS)];
+
+/**
+ * The chord's pitches on `root`, dropping any above 127. Scale chords stack the scale's thirds
+ * from `root`'s degree (key root and scale from `key`; chromatic without one).
+ */
+export function chordPitches(root: number, chord: string, key: { root: number; scale: string } = { root: 0, scale: "Chromatic" }): number[] {
+  const size = SCALE_CHORDS[chord];
+  if (size) return scaleChord(root, size, key.root, key.scale);
+  return (CHORDS[chord] ?? [0]).map((i) => root + i).filter((p) => p >= MIN_PITCH && p <= MAX_PITCH);
+}
 
 /** Each note runs up to the next later start (chords share it); the last ones keep their length. */
 export function legato(notes: readonly Note[]): Note[] {
@@ -101,6 +111,11 @@ export const FUNCTIONS = [
   "Velocity −10%",
   "Octave up",
   "Octave down",
+  "Arpeggiate up",
+  "Arpeggiate down",
+  "Strum",
+  "Invert up",
+  "Invert down",
 ] as const;
 export type NoteFunction = (typeof FUNCTIONS)[number];
 
@@ -123,5 +138,15 @@ export function applyFunction(fn: NoteFunction, notes: readonly Note[], o: { roo
       return shiftPitch(notes, 12);
     case "Octave down":
       return shiftPitch(notes, -12);
+    case "Arpeggiate up":
+      return arpeggiate(notes, o.grid || 0.25);
+    case "Arpeggiate down":
+      return arpeggiate(notes, o.grid || 0.25, true);
+    case "Strum":
+      return strum(notes, 1 / 32);
+    case "Invert up":
+      return invert(notes, true);
+    case "Invert down":
+      return invert(notes, false);
   }
 }

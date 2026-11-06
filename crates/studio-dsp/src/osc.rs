@@ -50,7 +50,7 @@ impl PolyBlepOsc {
                 let pw = self.pulse_width.clamp(0.01, 0.99);
                 let mut sq = if t < pw { 1.0 } else { -1.0 };
                 sq += poly_blep(t, dt);
-                sq -= poly_blep((t - pw + 1.0).fract(), dt);
+                sq -= poly_blep(crate::math::fract(t - pw + 1.0), dt);
                 if self.waveform == Waveform::Triangle {
                     // Leaky integration of the band-limited square.
                     self.tri_state = dt * 4.0 * sq + (1.0 - dt) * self.tri_state;

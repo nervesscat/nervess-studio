@@ -92,7 +92,7 @@ impl Wavetable {
         let w = self.wave(wave, mip);
         let x = phase * WAVE_LEN as f32;
         let i = x as usize % WAVE_LEN;
-        let f = x - x.floor();
+        let f = x - crate::math::floor(x);
         w[i] + (w[(i + 1) % WAVE_LEN] - w[i]) * f
     }
 

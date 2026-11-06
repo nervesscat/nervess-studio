@@ -21,33 +21,33 @@ Off-grid columns are dB re harmonics (lower is cleaner); clicks are dB over the 
 
 | Instrument | C7 off-grid 48k | 192k | Aliasing | C4 off-grid | Click on / off / steal | DC dBFS | Corr. | RMS / peak dBFS | Attack | Release | Verdict |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `synth.basic` | -69.9 | -95.9 | -69.9 | -88.4 | -13.5 / -12.9 / 3.7 | -93.5 | 1.00 | -17.9 / -6.4 | 89 / 100 | 151 / 300 | pass |
-| `synth.monopoly` | -47.9 | -71.7 | -47.9 | -54.2 | -3.6 / -1.9 / 10.5 | -76.9 | 1.00 | -17.0 / -8.0 | 424 / 100 | 142 / 300 | open: aliasing, steal click, attack time |
-| `synth.chip` | -39.9 | -89.4 | -39.9 | -88.4 | -0.4 / -13.3 / 3.1 | -88.7 | 1.00 | -17.6 / -7.6 | 88 / 100 | 97 / 300 | open: aliasing |
-| `synth.mono` | -58.3 | -73.1 | -58.5 | -85.3 | -1.6 / -1.4 / 0.3 | -56.1 | 1.00 | -18.2 / -11.7 | — | — | pass |
+| `synth.basic` | -69.9 | -95.9 | -69.9 | -88.4 | 1.2 / 5.2 / 3.7 | -93.5 | 1.00 | -17.9 / -6.5 | 86 / 100 | 149 / 300 | pass |
+| `synth.monopoly` | -47.9 | -71.7 | -47.9 | -54.2 | -0.7 / 11.4 / 12.3 | -76.9 | 1.00 | -17.0 / -8.0 | 424 / 100 | 140 / 300 | open: aliasing, release click, steal click, attack time |
+| `synth.chip` | -39.9 | -89.4 | -39.9 | -88.4 | 0.3 / -14.8 / 2.9 | -88.7 | 1.00 | -17.6 / -3.5 | 88 / 100 | 97 / 300 | open: aliasing |
+| `synth.mono` | -58.3 | -73.1 | -58.5 | -85.3 | -1.5 / 5.2 / 0.3 | -56.1 | 1.00 | -18.2 / -11.7 | — | — | pass |
 | `synth.acid` | -46.7 | -55.1 | -47.4 | -74.7 | 0.4 / -0.0 / -0.0 | -95.6 | 1.00 | -41.4 / -10.1 | — | 147 / 300 | open: aliasing |
 | `synth.organ` | -48.6 | -71.4 | -48.6 | -81.8 | 5.0 / 3.7 / 6.2 | -50.4 | 0.72 | -14.4 / -4.4 | — | — | open: aliasing, steal click |
-| `synth.memorymoog` | -48.4 | -50.1 | -53.3 | -54.9 | -0.1 / -0.0 / -2.8 | -58.4 | 0.99 | -18.9 / -6.9 | 80 / 100 | 143 / 300 | pass |
-| `synth.poly` | -39.2 | -49.3 | -39.6 | -53.1 | -8.8 / -8.8 / 4.5 | -80.9 | 0.53 | -19.4 / -7.4 | 354 / 100 | 136 / 300 | open: aliasing, attack time |
-| `synth.prophet` | -56.4 | -64.5 | -57.1 | -66.5 | -3.1 / -4.3 / -3.4 | -84.5 | 1.00 | -18.6 / -8.4 | 87 / 100 | 150 / 300 | pass |
+| `synth.memorymoog` | -48.4 | -50.1 | -53.3 | -54.9 | 3.0 / 6.0 / -2.5 | -58.4 | 0.99 | -18.9 / -6.9 | 78 / 100 | 142 / 300 | pass |
+| `synth.poly` | -39.2 | -49.3 | -39.6 | -53.1 | -1.7 / 1.2 / 5.8 | -80.9 | 0.53 | -19.4 / -7.4 | 354 / 100 | 135 / 300 | open: aliasing, attack time |
+| `synth.prophet` | -56.4 | -64.5 | -57.1 | -66.5 | 3.6 / 5.9 / 3.2 | -84.5 | 1.00 | -18.6 / -8.4 | 86 / 100 | 150 / 300 | pass |
 | `synth.cs80` | -94.9 | -90.0 | — | -96.7 | -6.0 / -6.0 / -2.8 | -80.1 | 1.00 | -20.5 / -8.3 | — | — | pass |
-| `synth.obx` | -47.9 | -71.2 | -48.0 | -70.4 | -19.1 / -18.7 / -2.8 | -92.8 | 0.97 | -16.3 / -3.2 | 53 / 100 | 146 / 300 | open: aliasing |
+| `synth.obx` | -47.9 | -71.2 | -48.0 | -70.4 | -17.9 / -7.5 / 0.4 | -92.8 | 0.97 | -16.3 / -3.2 | 53 / 100 | 144 / 300 | open: aliasing |
 | `synth.drums` | — | — | — | — | — | — | 1.00 | — / — | — | — | pass (excused check) |
 | `synth.dx` | -96.9 | -96.9 | — | -88.3 | 4.7 / 16.2 / 8.6 | -88.6 | 1.00 | -15.2 / -7.5 | — | — | open: release click, steal click |
-| `synth.matrix` | -43.5 | -57.7 | -43.7 | -61.6 | -8.6 / -1.6 / 3.5 | -74.5 | 1.00 | -20.2 / -10.0 | — | — | open: aliasing |
-| `synth.fm4` | -97.1 | -96.4 | — | -88.0 | 0.2 / 0.0 / 6.4 | -95.4 | 1.00 | -16.1 / -4.1 | — | — | open: steal click |
+| `synth.matrix` | -43.5 | -57.7 | -43.7 | -61.6 | -8.5 / -1.9 / 5.2 | -74.5 | 1.00 | -20.2 / -10.0 | — | — | open: aliasing |
+| `synth.fm4` | -97.1 | -96.4 | — | -88.0 | 4.8 / 0.2 / 7.5 | -95.5 | 1.00 | -16.1 / -4.1 | — | — | open: steal click |
 | `synth.strings` | -12.0 | -11.9 | — | -14.9 | -12.7 / -0.7 / 1.0 | -71.6 | 0.51 | -18.9 / -7.3 | 66 / 100 | 133 / 300 | pass |
-| `synth.sid` | -49.4 | -61.7 | -49.7 | -79.4 | -17.5 / -17.6 / 0.8 | -87.2 | 1.00 | -16.0 / -7.5 | — | — | open: aliasing |
-| `synth.sh101` | -48.0 | -64.9 | -48.1 | -83.5 | 0.2 / -1.2 / 15.0 | -86.3 | 1.00 | -27.1 / -14.4 | 86 / 100 | 149 / 300 | open: aliasing, steal click |
-| `synth.wave` | -71.2 | -89.1 | -71.3 | -86.9 | 0.8 / 1.5 / 6.7 | -99.2 | 1.00 | -15.4 / -3.3 | 86 / 100 | 151 / 300 | open: steal click |
-| `synth.vector` | -51.0 | -41.4 | — | -65.9 | -4.8 / -4.2 / -2.2 | -66.3 | 0.96 | -21.5 / -9.7 | 90 / 100 | 149 / 300 | pass |
+| `synth.sid` | -49.4 | -61.7 | -49.7 | -79.4 | -12.2 / -17.2 / 0.9 | -87.2 | 1.00 | -16.0 / -7.0 | — | — | open: aliasing |
+| `synth.sh101` | -48.0 | -64.9 | -48.1 | -83.5 | 6.4 / 4.6 / 17.9 | -86.3 | 1.00 | -27.1 / -13.9 | 86 / 100 | 148 / 300 | open: aliasing, attack click, steal click |
+| `synth.wave` | -71.2 | -89.1 | -71.3 | -87.0 | 16.8 / 20.3 / 6.4 | -99.2 | 1.00 | -15.4 / -3.3 | 86 / 100 | 148 / 300 | open: release click, attack click, steal click |
+| `synth.vector` | -51.0 | -41.4 | — | -65.9 | 1.1 / 12.3 / -2.1 | -66.3 | 0.96 | -21.5 / -9.7 | 90 / 100 | 149 / 300 | open: release click |
 | `synth.gameboy` | -57.3 | -77.9 | -57.3 | -88.9 | 3.0 / -41.0 / 3.7 | -80.4 | 1.00 | -15.9 / -5.1 | — | 200 / 300 | pass (excused check) |
 | `synth.amiga` | -20.7 | -32.0 | -21.0 | -34.9 | -5.9 / -6.1 / 3.9 | -77.1 | 0.71 | -13.0 / -6.6 | — | 207 / 300 | pass (excused check) |
 | `synth.drumkit` | — | — | — | — | — | — | 1.00 | -74.5 / -15.4 | — | — | pass (excused check) |
-| `synth.sampler` | — | — | — | -82.1 | -3.1 / -3.9 / 39.3 | -74.6 | 1.00 | -13.3 / -4.5 | 89 / 100 | 150 / 300 | open: steal click |
+| `synth.sampler` | — | — | — | -82.1 | 10.0 / 6.7 / 39.3 | -74.6 | 1.00 | -13.3 / -4.5 | 88 / 100 | 150 / 300 | open: release click, attack click, steal click |
 | `synth.drumsampler` | — | — | — | — | — | — | 1.00 | — / — | — | — | pass (excused check) |
-| `synth.additive` | -95.1 | -97.4 | -98.9 | -86.1 | 3.7 / 1.0 / 22.9 | -97.1 | 0.98 | -23.2 / -10.7 | 85 / 100 | 149 / 300 | open: steal click |
-| `synth.cz` | -72.9 | -97.2 | -72.9 | -65.7 | 0.0 / -0.0 / 13.1 | -80.7 | 1.00 | -22.2 / -8.2 | — | — | open: steal click |
+| `synth.additive` | -94.6 | -97.4 | -97.9 | -86.0 | 7.6 / 16.3 / 22.9 | -97.1 | 0.98 | -23.2 / -10.7 | 82 / 100 | 148 / 300 | open: release click, attack click, steal click |
+| `synth.cz` | -72.9 | -97.2 | -72.9 | -65.7 | 2.6 / 0.2 / 12.8 | -80.7 | 1.00 | -22.2 / -8.3 | — | — | open: steal click |
 
 ## Effects
 
@@ -133,7 +133,8 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | Device | Check | Measured |
 | --- | --- | --- |
 | `synth.monopoly` | aliasing | C7 aliasing -47.9 dB > -50 dB |
-| `synth.monopoly` | steal click | 10.5 dB > 6 dB |
+| `synth.monopoly` | release click | 11.4 dB > 6 dB |
+| `synth.monopoly` | steal click | 12.3 dB > 6 dB |
 | `synth.monopoly` | attack time | `amp_attack` 100 ms reaches 90 % in 424 ms |
 | `synth.chip` | aliasing | C7 aliasing -39.9 dB > -50 dB |
 | `synth.acid` | aliasing | C7 aliasing -47.4 dB > -50 dB |
@@ -145,14 +146,22 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 | `synth.dx` | release click | 16.2 dB > 6 dB |
 | `synth.dx` | steal click | 8.6 dB > 6 dB |
 | `synth.matrix` | aliasing | C7 aliasing -43.7 dB > -50 dB |
-| `synth.fm4` | steal click | 6.4 dB > 6 dB |
+| `synth.fm4` | steal click | 7.5 dB > 6 dB |
 | `synth.sid` | aliasing | C7 aliasing -49.7 dB > -50 dB |
 | `synth.sh101` | aliasing | C7 aliasing -48.1 dB > -50 dB |
-| `synth.sh101` | steal click | 15.0 dB > 6 dB |
-| `synth.wave` | steal click | 6.7 dB > 6 dB |
+| `synth.sh101` | attack click | 6.4 dB > 6 dB |
+| `synth.sh101` | steal click | 17.9 dB > 6 dB |
+| `synth.wave` | release click | 20.3 dB > 6 dB |
+| `synth.wave` | attack click | 16.8 dB > 6 dB |
+| `synth.wave` | steal click | 6.4 dB > 6 dB |
+| `synth.vector` | release click | 12.3 dB > 6 dB |
+| `synth.sampler` | release click | 6.7 dB > 6 dB |
+| `synth.sampler` | attack click | 10.0 dB > 6 dB |
 | `synth.sampler` | steal click | 39.3 dB > 6 dB |
+| `synth.additive` | release click | 16.3 dB > 6 dB |
+| `synth.additive` | attack click | 7.6 dB > 6 dB |
 | `synth.additive` | steal click | 22.9 dB > 6 dB |
-| `synth.cz` | steal click | 13.1 dB > 6 dB |
+| `synth.cz` | steal click | 12.8 dB > 6 dB |
 | `fx.drive` | zipper | `output` sweep 8.3 dB > 6 dB |
 | `fx.compressor` | zipper | `makeup` sweep 11.7 dB > 6 dB |
 | `fx.opto` | zipper | `gain` sweep 7.4 dB > 6 dB |

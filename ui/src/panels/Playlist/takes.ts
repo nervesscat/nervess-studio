@@ -6,8 +6,17 @@ import { useStudio } from "../../store";
 
 const run = (cmd: Command) => void useStudio.getState().run(cmd);
 
-/** The clip's takes to pick from (`select_take`), and deleting the playing one (`remove_take`). */
-export function takeEntries(clip: Clip): MenuEntry[] {
+/** Whether a clip's take lanes are open in the playlist, and opening / closing them. */
+export interface LanesToggle {
+  shown: boolean;
+  toggle: () => void;
+}
+
+/**
+ * The clip's takes to pick from (`select_take`), deleting the playing one (`remove_take`) and,
+ * given `lanes`, showing its take lanes (for swipe comping).
+ */
+export function takeEntries(clip: Clip, lanes?: LanesToggle): MenuEntry[] {
   const takes = clip.takes ?? [];
   const active = takes.find((t) => t.id === clip.active_take);
   return [
@@ -21,6 +30,7 @@ export function takeEntries(clip: Clip): MenuEntry[] {
       }),
     ),
     SEPARATOR,
+    ...(lanes ? [{ label: lanes.shown ? "Hide take lanes" : "Show take lanes", checked: lanes.shown, run: lanes.toggle }] : []),
     {
       label: `Delete take${active ? `: ${active.name || "active"}` : ""}`,
       disabled: !active,
@@ -31,9 +41,9 @@ export function takeEntries(clip: Clip): MenuEntry[] {
 }
 
 /** A plain right-click on a clip with takes: its takes, or delete the clip(s) as before. */
-export function takeMenu(clip: Clip, clipCount: number, removeClips: () => void): MenuEntry[] {
+export function takeMenu(clip: Clip, clipCount: number, removeClips: () => void, lanes?: LanesToggle): MenuEntry[] {
   return [
-    ...takeEntries(clip),
+    ...takeEntries(clip, lanes),
     { label: clipCount > 1 ? `Delete ${clipCount} clips` : "Delete clip", danger: true, run: removeClips },
   ];
 }

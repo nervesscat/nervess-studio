@@ -6,7 +6,7 @@ use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Prese
 use studio_dsp::biquad::{Biquad, Shape};
 use studio_dsp::oversample::Oversampler;
 use studio_dsp::saturate::tube;
-use studio_dsp::{DelayLine, Drift, Lfo, LfoShape, OnePole, PinkNoise};
+use studio_dsp::{DelayLine, Drift, Lfo, LfoShape, OnePole, PinkNoise, Smoother};
 
 const SPEEDS: &[&str] = &["7.5 ips", "15 ips", "30 ips"];
 /// Head bump centre, and the frequency the HF loss reaches at full amount, per speed.
@@ -204,7 +204,8 @@ pub struct Tape {
     wow: f32,
     flutter: f32,
     hiss: f32,
-    output: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     mix: f32,
     /// Scales the hiss source to unit RMS.
     hiss_norm: f32,
@@ -242,7 +243,7 @@ impl Tape {
             wow: 0.0,
             flutter: 0.0,
             hiss: 0.0,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
             mix: 1.0,
             hiss_norm: 1.0,
             ch: [channel(101), channel(202)],
@@ -331,7 +332,7 @@ impl Effect for Tape {
                 let db = value.clamp(-90.0, -30.0);
                 self.hiss = if db <= -90.0 { 0.0 } else { db_to_gain(db) };
             }
-            "output" => self.output = db_to_gain(value.clamp(-12.0, 12.0)),
+            "output" => self.output.target = db_to_gain(value.clamp(-12.0, 12.0)),
             "mix" => self.mix = value.clamp(0.0, 1.0),
             _ => return,
         }
@@ -347,7 +348,7 @@ impl Effect for Tape {
         let wobble = wow_amp > 0.0 || flut_amp > 0.0;
         let (bias, amount) = (self.bias, self.saturation);
         // Drive into the tape, and take most of it back out after so the sweep stays usable.
-        let (drive, makeup) = (self.drive, self.output / self.drive.sqrt());
+        let (drive, take_back) = (self.drive, 1.0 / self.drive.sqrt());
         let hiss = self.hiss * self.hiss_norm;
         // The dry path lines up with the wet one, wow and flutter's mean delay included.
         let lat = self.latency().min(DRY_LEN - 1);
@@ -360,6 +361,7 @@ impl Effect for Tape {
             } else {
                 0.0
             };
+            let makeup = self.output.next() * take_back;
             for (c, s) in self.ch.iter_mut().zip([&mut *l, &mut *r]) {
                 let dry = *s;
                 c.dry[c.pos] = dry;
@@ -386,6 +388,7 @@ impl Effect for Tape {
         self.wow_lfo.set_phase(0.0);
         self.wow_drift.reset();
         self.flutter_src.reset();
+        self.output.snap();
     }
 
     fn latency(&self) -> usize {

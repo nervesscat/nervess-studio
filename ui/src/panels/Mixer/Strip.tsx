@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id, Send } from "../../api/types";
-import { Fader, Learnable, Meter, PanKnob, Toggle } from "../../components";
+import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
@@ -44,7 +44,10 @@ const STRIP_TYPE = "application/x-nervess-strip";
 const INSERT_TYPE = "application/x-nervess-insert";
 
 /** One channel strip: name, inserts, pan, mute/solo/arm, peak, fader and meter. */
-export function Strip(p: StripProps) {
+/** Re-renders only when its data changes (memoLatest): an edit on another track skips it. */
+export const Strip = memoLatest(StripView, "Strip");
+
+function StripView(p: StripProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const setUi = useStudio((s) => s.setUi);

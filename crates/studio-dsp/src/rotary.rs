@@ -69,8 +69,10 @@ impl Rotor {
         let (s2, c2) = (s * ca + c * sa, c * ca - s * sa);
         // With the mics opposite, the left sees the rotor approach while the right sees it
         // recede.
-        let l = self.line.read(self.centre + self.depth * s) * (1.0 - self.am * (0.5 + 0.5 * c));
-        let r = self.line.read(self.centre + self.depth * s2) * (1.0 - self.am * (0.5 + 0.5 * c2));
+        let l =
+            self.line.read_cubic(self.centre + self.depth * s) * (1.0 - self.am * (0.5 + 0.5 * c));
+        let r = self.line.read_cubic(self.centre + self.depth * s2)
+            * (1.0 - self.am * (0.5 + 0.5 * c2));
         (l, r)
     }
 

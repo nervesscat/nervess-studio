@@ -6,11 +6,15 @@
 
 pub mod atomic;
 pub mod bounce;
+pub mod dawproject;
 pub mod midi;
 pub mod presets;
 pub mod project;
 pub mod recovery;
 pub mod samples;
+pub mod summary;
+pub mod track_presets;
+pub mod versions;
 
 use std::path::{Path, PathBuf};
 

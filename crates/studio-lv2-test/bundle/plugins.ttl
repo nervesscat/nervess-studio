@@ -103,3 +103,15 @@
 		lv2:minimum 0.0 ;
 		lv2:maximum 1.0
 	] .
+
+<urn:nervess:test:lv2:gain#loud-inverted>
+	a <http://lv2plug.in/ns/ext/presets#Preset> ;
+	lv2:appliesTo <urn:nervess:test:lv2:gain> ;
+	rdfs:label "Loud, inverted" ;
+	lv2:port [
+		lv2:symbol "gain" ;
+		<http://lv2plug.in/ns/ext/presets#value> 1.5
+	] , [
+		lv2:symbol "polarity" ;
+		<http://lv2plug.in/ns/ext/presets#value> 10
+	] .

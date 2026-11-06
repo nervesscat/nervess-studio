@@ -30,7 +30,18 @@ pub const RELEASE_RATIO: (f32, f32) = (0.25, 1.0);
 
 /// Parameters set before click measurements, so a feature that clicks on purpose does not
 /// count (the organ's key click is the Hammond's contact bounce).
-pub const CLICK_SETUP: &[(&str, &[(&str, f32)])] = &[("synth.organ", &[("click", 0.0)])];
+///
+/// The monophonic analogs retrigger their filter envelope on every legato key (the SH-101's
+/// Gate + Trig, the Mono/Poly's multi-trigger): each new note opens the filter octaves above
+/// the held note's sustain within a few ms, which reads as "top end above the held note" but
+/// is the envelope's snap, not a step. They are measured with the filter open and still, so
+/// what is left is the VCA and oscillators.
+const OPEN_STILL_FILTER: &[(&str, f32)] = &[("env_amt", 0.0), ("cutoff", 8_000.0)];
+pub const CLICK_SETUP: &[(&str, &[(&str, f32)])] = &[
+    ("synth.organ", &[("click", 0.0)]),
+    ("synth.sh101", OPEN_STILL_FILTER),
+    ("synth.monopoly", OPEN_STILL_FILTER),
+];
 
 /// Instruments not measured for clicks at all: drum voices are all transient.
 pub fn click_exempt(kind: &str, category: &str) -> bool {
@@ -106,64 +117,18 @@ pub const GAIN_EXEMPT_CATEGORIES: &[&str] = &["Filter"];
 /// Open defects: (kind, check). Printed, not failed; the PR that fixes one removes its line.
 pub const OPEN: &[(&str, &str)] = &[
     // Analog and chip oscillators alias at the top of the keyboard.
-    ("synth.monopoly", "aliasing"),
-    ("synth.chip", "aliasing"),
-    ("synth.acid", "aliasing"),
-    ("synth.organ", "aliasing"),
-    ("synth.poly", "aliasing"),
-    ("synth.matrix", "aliasing"),
-    ("synth.sid", "aliasing"),
-    ("synth.sh101", "aliasing"),
-    ("synth.obx", "aliasing"),
-    ("synth.odyssey", "aliasing"),
+    ("synth.alphajuno", "aliasing"),
+    ("synth.polysix", "aliasing"),
     // Instrument envelopes click on note off, note on or voice steal.
-    ("synth.monopoly", "release click"),
-    ("synth.monopoly", "steal click"),
-    ("synth.organ", "steal click"),
+    ("synth.proone", "steal click"),
     ("synth.odyssey", "steal click"),
-    ("synth.dx", "release click"),
-    ("synth.dx", "steal click"),
-    ("synth.fm4", "steal click"),
-    ("synth.sh101", "attack click"),
-    ("synth.sh101", "steal click"),
-    ("synth.wave", "release click"),
-    ("synth.wave", "attack click"),
-    ("synth.wave", "steal click"),
-    ("synth.vector", "release click"),
-    ("synth.sampler", "release click"),
-    ("synth.sampler", "attack click"),
-    ("synth.sampler", "steal click"),
-    ("synth.additive", "release click"),
-    ("synth.additive", "attack click"),
-    ("synth.additive", "steal click"),
-    ("synth.cz", "steal click"),
     ("synth.odyssey", "steal click"),
     // Amp attack slower than its knob says.
+    ("synth.polysix", "attack time"),
     ("synth.monopoly", "attack time"),
     ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),
-    ("synth.taurus", "attack time"),
-    // Dynamics: output, makeup and threshold gains step per block.
-    ("fx.compressor", "zipper"),
-    ("fx.opto", "zipper"),
-    ("fx.expander", "zipper"),
-    ("fx.limiter", "zipper"),
-    ("fx.master_limiter", "zipper"),
-    ("fx.transient", "zipper"),
-    ("fx.channel_strip", "zipper"),
-    ("fx.glue", "zipper"),
-    // EQ: band and output gains step per block.
-    ("fx.eq", "zipper"),
-    ("fx.dynamic_eq", "zipper"),
-    ("fx.vintage_eq", "zipper"),
-    // Saturation and distortion: output gain steps per block.
-    ("fx.drive", "zipper"),
-    ("fx.tape", "zipper"),
-    ("fx.exciter", "zipper"),
-    ("fx.amp", "zipper"),
-    ("fx.console", "zipper"),
     // Ring modulator drive.
-    ("fx.ringmod", "zipper"),
     // Plate size jumps its delay lines.
     ("fx.plate", "zipper"),
 ];

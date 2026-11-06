@@ -14,6 +14,8 @@ mod diff;
 mod doctor;
 mod flac;
 mod image;
+mod info;
+mod interchange;
 mod log;
 mod ls;
 mod play;
@@ -23,6 +25,7 @@ mod replay;
 mod run;
 mod stems;
 mod tags;
+mod tempo;
 mod validate;
 
 use anyhow::{bail, Context, Result};
@@ -179,7 +182,8 @@ enum Cmd {
         #[arg(long)]
         envelope: bool,
     },
-    /// Convert an audio file between WAV and FLAC, bit depths and sample rates.
+    /// Convert an audio file between WAV and FLAC, bit depths and sample rates, or a project
+    /// between .nervess and .dawproject (Bitwig, Studio One, Cubase), or to .mid.
     Convert {
         input: PathBuf,
         /// The output file; its extension (.wav or .flac) sets the format.
@@ -202,6 +206,19 @@ enum Cmd {
         /// Replace an existing output file.
         #[arg(long)]
         force: bool,
+    },
+    /// Estimate the tempo (BPM) of WAV/FLAC files, folders of them, or projects.
+    Tempo {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Slowest tempo considered.
+        #[arg(long, default_value_t = 70.0)]
+        min: f64,
+        /// Fastest tempo considered.
+        #[arg(long, default_value_t = 180.0)]
+        max: f64,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
     },
     /// Draw a waveform (or --spectrogram) of a WAV, FLAC or project as a PNG.
     Image {
@@ -251,6 +268,9 @@ enum Cmd {
     Diff {
         a: PathBuf,
         b: PathBuf,
+        /// Only the counts: added, removed, changed.
+        #[arg(long)]
+        stat: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
@@ -308,6 +328,9 @@ enum Cmd {
     Tools {
         /// Only tools whose name or description contains this.
         query: Option<String>,
+        /// Only the names, one per line.
+        #[arg(long)]
+        names: bool,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -356,6 +379,22 @@ enum Cmd {
         no_audio: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
+    },
+    /// Print how to register `nervess mcp` with an MCP client (this binary's full path).
+    McpConfig {
+        /// json: an `mcpServers` entry for a client's config file; claude: a `claude mcp add`
+        /// command line.
+        #[arg(long, value_parser = ["json", "claude"], default_value = "json")]
+        r#for: String,
+        /// The server's name in the client.
+        #[arg(long, default_value = "nervess-studio")]
+        name: String,
+        /// Pass `--no-audio` to the server.
+        #[arg(long)]
+        no_audio: bool,
+        /// Pass `--data <dir>` to the server.
+        #[arg(long)]
+        data: Option<PathBuf>,
     },
     /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
     Mcp {
@@ -894,6 +933,35 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let saved = studio_files::project::save(&out, &project)?;
             print_json(&json!({ "saved": saved, "tracks": imported }));
         }
+        Cmd::Tempo {
+            files,
+            min,
+            max,
+            format,
+        } => {
+            if !(20.0..=999.0).contains(&min) || max <= min || max > 999.0 {
+                bail!("--min and --max must be 20 to 999 BPM, min below max");
+            }
+            let mut rows = Vec::new();
+            for file in expand_audio(&files)? {
+                let audio = if is_project(&file) {
+                    let p = open(&file)?;
+                    if p.length_beats() <= 0.0 {
+                        bail!("{}: the project has no clips", file.display());
+                    }
+                    let seconds = p.beats_to_seconds(p.length_beats());
+                    render::render_audio(&p, base_dir(&file).as_deref(), 48_000, 0.0, seconds)
+                } else {
+                    analyse::read_audio(&file)?
+                };
+                rows.push(tempo::detect(&file.display().to_string(), &audio, min, max));
+            }
+            match format {
+                OutFormat::Json if rows.len() == 1 => print_json(&serde_json::to_value(&rows[0])?),
+                OutFormat::Json => print_json(&serde_json::to_value(&rows)?),
+                OutFormat::Md => print!("{}", tempo::markdown(&rows)),
+            }
+        }
         Cmd::Image {
             input,
             out,
@@ -936,6 +1004,10 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             mono,
             force,
         } => {
+            if interchange::handles(&input, &output) {
+                print_json(&interchange::convert(&input, &output, force)?);
+                return Ok(0);
+            }
             if output.exists() && !force {
                 bail!("{} exists (--force to replace it)", output.display());
             }
@@ -1009,9 +1081,18 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 print_json(&json!({ "saved": out, "tracks": ids }));
             }
         }
-        Cmd::Diff { a, b, format } => {
+        Cmd::Diff { a, b, stat, format } => {
             let changes = diff::diff(&open(&a)?, &open(&b)?);
+            let count = |op: &str| changes.iter().filter(|c| c.op == op).count();
             match format {
+                _ if stat => {
+                    let (add, rem, chg) = (count("added"), count("removed"), count("changed"));
+                    if format == OutFormat::Json {
+                        print_json(&json!({ "added": add, "removed": rem, "changed": chg }));
+                    } else {
+                        println!("{add} added, {rem} removed, {chg} changed");
+                    }
+                }
                 OutFormat::Json => print_json(&serde_json::to_value(&changes)?),
                 OutFormat::Md => out(&diff::markdown(&changes)),
             }
@@ -1109,7 +1190,20 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             };
             print_json(&json!({ "saved": saved, "changed": changed, "result": result }));
         }
-        Cmd::Tools { query, format } => match format {
+        Cmd::Tools {
+            query,
+            names,
+            format,
+        } => match format {
+            _ if names => {
+                for t in call::tools_json(query.as_deref())
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    println!("{}", t["name"].as_str().unwrap_or(""));
+                }
+            }
             OutFormat::Json => print_json(&call::tools_json(query.as_deref())),
             OutFormat::Md => out(&call::tools_markdown(query.as_deref())),
         },
@@ -1208,6 +1302,43 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => print_json(&r),
                 OutFormat::Md => print!("{}", doctor::markdown(&r)),
+            }
+        }
+        Cmd::McpConfig {
+            r#for,
+            name,
+            no_audio,
+            data,
+        } => {
+            let exe = std::env::current_exe()
+                .ok()
+                .and_then(|p| std::fs::canonicalize(p).ok())
+                .map_or_else(|| "nervess".to_string(), |p| p.display().to_string());
+            let mut args = vec!["mcp".to_string()];
+            if no_audio {
+                args.push("--no-audio".into());
+            }
+            if let Some(d) = data {
+                args.push("--data".into());
+                args.push(std::path::absolute(&d).unwrap_or(d).display().to_string());
+            }
+            if r#for == "claude" {
+                let quote = |s: &str| {
+                    if s.contains([' ', '"', '\'']) {
+                        format!("'{}'", s.replace('\'', "'\\''"))
+                    } else {
+                        s.to_string()
+                    }
+                };
+                let rest: Vec<String> = args.iter().map(|a| quote(a)).collect();
+                println!(
+                    "claude mcp add {} -- {} {}",
+                    quote(&name),
+                    quote(&exe),
+                    rest.join(" ")
+                );
+            } else {
+                print_json(&json!({ "mcpServers": { name: { "command": exe, "args": args } } }));
             }
         }
         Cmd::Mcp {
@@ -1464,6 +1595,10 @@ fn info_json(p: &Project) -> serde_json::Value {
         "length_beats": p.length_beats(),
         "length_seconds": (p.beats_to_seconds(p.length_beats()) * 100.0).round() / 100.0,
         "markers": p.markers.iter().map(|m| json!({"beat": m.beat, "name": m.name})).collect::<Vec<_>>(),
+        "sections": info::sections(p),
+        "loop_region": p.loop_region,
+        "tempo_changes": p.tempo_changes.iter().map(|t| json!({"beat": t.beat, "bpm": t.bpm})).collect::<Vec<_>>(),
+        "totals": info::totals(p),
         "master": p.master.effects.iter().map(device_label).collect::<Vec<_>>(),
         "tracks": p.tracks.iter().map(|t| {
             let clips: Vec<_> = p.clips.iter().filter(|c| c.track == t.id).collect();
@@ -1520,5 +1655,6 @@ fn info_markdown(p: &Project) -> String {
         let fx: Vec<_> = p.master.effects.iter().map(|d| d.kind.as_str()).collect();
         s.push_str(&format!("\nMaster: {}\n", fx.join(", ")));
     }
+    s.push_str(&info::sections_markdown(p));
     s
 }

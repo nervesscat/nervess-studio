@@ -10,12 +10,14 @@ import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
 import { RecoverDialog } from "./RecoverDialog";
-import { FileMenu } from "./FileMenu";
+import { ImportInput } from "./ImportInput";
+import { VersionsDialog } from "./VersionsDialog";
+import { StartPage } from "../StartPage";
+import { ProjectInfoDialog } from "./ProjectInfoDialog";
 import { MetronomeControls } from "./MetronomeControls";
 import { PianoKeys } from "./PianoKeys";
 import { Position } from "./Position";
 import { RecordButton, RecordOptions } from "./RecordControls";
-import { ViewMenu } from "./ViewMenu";
 import { DENOMINATORS, parseTempo, pushTap, tapBpm } from "./tap";
 import "./transport.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
@@ -71,8 +73,7 @@ export function TransportBar() {
         <span className="tp-logo" title="nervess studio">
           N
         </span>
-        <FileMenu />
-        <ViewMenu />
+        <ImportInput />
         {renaming !== null ? (
           <input
             className="tp-name-input"
@@ -235,6 +236,9 @@ export function TransportBar() {
       <FileDialog />
       <SaveTemplateDialog />
       <RecoverDialog />
+      <VersionsDialog />
+      <StartPage />
+      <ProjectInfoDialog />
       <ExportDialog />
     </div>
   );

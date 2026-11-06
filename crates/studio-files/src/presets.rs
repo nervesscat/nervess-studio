@@ -152,7 +152,7 @@ impl std::fmt::Display for FavKey {
 }
 
 /// Something stored one per JSON file in a directory, found by its name.
-trait Entry: Serialize + for<'de> Deserialize<'de> {
+pub(crate) trait Entry: Serialize + for<'de> Deserialize<'de> {
     fn name(&self) -> &str;
     fn set_name(&mut self, name: String);
     fn stamp(&mut self, created: u64, modified: u64);
@@ -472,7 +472,7 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Every entry in `dir` that parses; files that do not are skipped (never lost: left as they are).
-fn read_all<T: Entry>(dir: &Path) -> Vec<(PathBuf, T)> {
+pub(crate) fn read_all<T: Entry>(dir: &Path) -> Vec<(PathBuf, T)> {
     let mut v: Vec<(PathBuf, T)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -488,7 +488,7 @@ fn read_all<T: Entry>(dir: &Path) -> Vec<(PathBuf, T)> {
     v
 }
 
-fn find<T: Entry>(dir: &Path, name: &str) -> Option<(PathBuf, T)> {
+pub(crate) fn find<T: Entry>(dir: &Path, name: &str) -> Option<(PathBuf, T)> {
     read_all::<T>(dir)
         .into_iter()
         .find(|(_, t)| same(t.name(), name))
@@ -511,7 +511,7 @@ fn write_entry<T: Entry>(path: &Path, t: &T) -> Result<()> {
     write_atomic(path, &bytes)
 }
 
-fn save<T: Entry>(dir: &Path, mut t: T, overwrite: bool) -> Result<T> {
+pub(crate) fn save<T: Entry>(dir: &Path, mut t: T, overwrite: bool) -> Result<T> {
     let name = clean_name(t.name()).map_err(|e| invalid(dir, e))?;
     t.set_name(name.clone());
     let now = now_secs();
@@ -554,7 +554,7 @@ fn rename<T: Entry>(dir: &Path, from: &str, to: &str) -> Result<(String, T)> {
     Ok((old, t))
 }
 
-fn delete<T: Entry>(dir: &Path, name: &str) -> Result<T> {
+pub(crate) fn delete<T: Entry>(dir: &Path, name: &str) -> Result<T> {
     let (path, t) =
         find::<T>(dir, name).ok_or_else(|| invalid(dir, format!("no {:?}", name.trim())))?;
     std::fs::remove_file(&path).map_err(io_err(&path))?;

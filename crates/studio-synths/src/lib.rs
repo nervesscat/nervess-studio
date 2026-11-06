@@ -5,6 +5,7 @@ use studio_device::{DeviceInfo, Instrument};
 
 pub mod acid;
 pub mod additive;
+pub mod alphajuno;
 pub mod amiga;
 pub mod arp;
 pub mod basic;
@@ -13,6 +14,7 @@ pub(crate) mod chipseq;
 pub mod cs80;
 pub mod cz;
 pub mod drumkit;
+pub mod drummachine;
 pub mod drums;
 pub mod drumsampler;
 pub mod dx;
@@ -28,6 +30,8 @@ pub mod obx;
 pub mod odyssey;
 pub mod organ;
 pub mod poly;
+pub mod polysix;
+pub mod proone;
 pub mod prophet;
 pub mod retro;
 pub mod sampler;
@@ -44,6 +48,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&basic::INFO, |sr| Box::new(basic::Basic::new(sr))),
     (&monopoly::INFO, |sr| Box::new(monopoly::MonoPoly::new(sr))),
     (&chip::INFO, |sr| Box::new(chip::Chip::new(sr))),
+    (&proone::INFO, |sr| Box::new(proone::ProOne::new(sr))),
     (&mono::INFO, |sr| Box::new(mono::Mono::new(sr))),
     (&acid::INFO, |sr| Box::new(acid::Acid::new(sr))),
     (&odyssey::INFO, |sr| Box::new(odyssey::Odyssey::new(sr))),
@@ -52,9 +57,13 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
         Box::new(memorymoog::Memorymoog::new(sr))
     }),
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
+    (&alphajuno::INFO, |sr| {
+        Box::new(alphajuno::AlphaJuno::new(sr))
+    }),
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&cs80::INFO, |sr| Box::new(cs80::Cs80::new(sr))),
     (&obx::INFO, |sr| Box::new(obx::Obx::new(sr))),
+    (&polysix::INFO, |sr| Box::new(polysix::Polysix::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
     (&dx::INFO, |sr| Box::new(dx::Dx::new(sr))),
     (&matrix::INFO, |sr| Box::new(matrix::Matrix::new(sr))),
@@ -72,6 +81,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&sampler::INFO, |sr| Box::new(sampler::Sampler::new(sr))),
     (&drumsampler::INFO, |sr| {
         Box::new(drumsampler::DrumSampler::new(sr))
+    }),
+    (&drummachine::INFO, |sr| {
+        Box::new(drummachine::DrumMachine::new(sr))
     }),
     (&additive::INFO, |sr| Box::new(additive::Additive::new(sr))),
     (&cz::INFO, |sr| Box::new(cz::Cz::new(sr))),

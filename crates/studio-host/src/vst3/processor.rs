@@ -474,6 +474,9 @@ impl Processor {
 pub(crate) struct Vst3Instrument(pub Processor);
 
 impl Instrument for Vst3Instrument {
+    fn latency(&self) -> usize {
+        self.0.shared.latency.load(Ordering::Relaxed)
+    }
     fn info(&self) -> &'static DeviceInfo {
         self.0.info
     }

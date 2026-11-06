@@ -136,6 +136,11 @@ pub trait Instrument: Send {
     fn take_data(&mut self) -> Vec<(String, String)> {
         Vec::new()
     }
+    /// How many frames late the output is (a hosted plugin with lookahead), for delay
+    /// compensation as with [`Effect::latency`]. May change between blocks.
+    fn latency(&self) -> usize {
+        0
+    }
 }
 
 pub trait Effect: Send {

@@ -314,6 +314,14 @@ impl Audio {
         self.ctl().note_off(track, pitch);
     }
 
+    pub fn pitch_bend(&mut self, track: Id, bend: f32) {
+        self.ctl().pitch_bend(track, bend);
+    }
+
+    pub fn mod_wheel(&mut self, track: Id, amount: f32) {
+        self.ctl().mod_wheel(track, amount);
+    }
+
     /// Drops what the audio thread let go of and sends what is still queued.
     pub fn poll(&mut self) {
         self.ctl().poll();

@@ -42,6 +42,7 @@ playhead, loop and meters behave the same, nothing is heard.
 | `POST /api/transport {action: "play"\|"stop"\|"toggle"\|"seek"\|"panic", beats?}` | `{playing, position_beats}`; `seek` needs `beats`; `panic` silences every note and tail |
 | `GET /api/transport` | `{playing, position_beats}` |
 | `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
+| `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
 | `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`; `device` is null on the silent clock |
 | `POST /api/audio {action: "reopen", silent?}` | closes the output and opens it again (the default device as it is now, or the silent clock with `silent: true`), keeping position and playback; answers as `GET` |
 

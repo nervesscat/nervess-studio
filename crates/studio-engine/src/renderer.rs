@@ -677,6 +677,21 @@ impl Renderer {
         }
     }
 
+    /// Sets the pitch wheel (-1..1) of a track's instrument (live input). It stays until set
+    /// again, across notes; the instrument scales it by its own bend range.
+    pub fn pitch_bend(&mut self, track: Id, bend: f32) {
+        if let Some(i) = self.track_instrument(track) {
+            i.pitch_bend(bend);
+        }
+    }
+
+    /// Sets the mod wheel (0..1) of a track's instrument (live input).
+    pub fn mod_wheel(&mut self, track: Id, amount: f32) {
+        if let Some(i) = self.track_instrument(track) {
+            i.mod_wheel(amount);
+        }
+    }
+
     fn track_instrument(&mut self, track: Id) -> Option<&mut Box<dyn Instrument>> {
         let id = self.project.track(track)?.instrument.as_ref()?.id;
         self.instruments.get_mut(&id)
@@ -1216,6 +1231,50 @@ mod tests {
             total += got.len();
         }
         assert!(total > 100, "{total} events");
+    }
+
+    #[test]
+    fn the_pitch_wheel_bends_a_live_note() {
+        let (mut s, t, _) = held_note();
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.poly".into(),
+                name: None,
+            },
+        );
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        // Rising zero crossings of the idle (transport stopped) render over `blocks` blocks.
+        let crossings = |r: &mut Renderer, blocks: usize| {
+            let (mut n, mut last) = (0, 0f32);
+            for _ in 0..blocks {
+                let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+                r.render_idle(&mut l, &mut rr);
+                for x in l {
+                    if last < 0.0 && x >= 0.0 {
+                        n += 1;
+                    }
+                    last = x;
+                }
+            }
+            n
+        };
+        r.note_on(t, 45, 1.0);
+        crossings(&mut r, 20);
+        let straight = crossings(&mut r, 100) as f32;
+        // Full bend up, two semitones by default: about 12% faster.
+        r.pitch_bend(t, 1.0);
+        r.mod_wheel(t, 0.0);
+        crossings(&mut r, 20);
+        let bent = crossings(&mut r, 100) as f32;
+        let ratio = bent / straight;
+        assert!(
+            (ratio - 1.122).abs() < 0.03,
+            "{bent} / {straight} = {ratio}"
+        );
     }
 
     #[test]

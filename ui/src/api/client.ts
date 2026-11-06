@@ -61,6 +61,9 @@ export const api = {
   /** Plays (`on`) or releases a note on a track's instrument now: piano keys, note previews. */
   audition: (track: number, pitch: number, on: boolean, velocity = 0.8) =>
     post("/api/audition", { track, pitch, on, velocity }).then((r) => json<{ ok: boolean }>(r)),
+  /** Moves a track instrument's pitch wheel (-1..1, held until moved) and/or mod wheel (0..1). */
+  wheels: (track: number, wheels: { bend?: number; mod_wheel?: number }) =>
+    post("/api/wheels", { track, ...wheels }).then((r) => json<{ ok: boolean }>(r)),
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),

@@ -190,6 +190,21 @@ async fn auditioned_notes_light_the_meters_while_stopped() {
         .unwrap();
     assert_eq!(resp.status(), 404);
 
+    // The wheels: a held bend is accepted; out-of-range positions and unknown tracks are not.
+    let wheels = |body: Value| c.post(format!("{}/api/wheels", r.url())).json(&body).send();
+    let ok = wheels(json!({ "track": track, "bend": 0.5, "mod_wheel": 1.0 }))
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), 200);
+    let bad = wheels(json!({ "track": track, "bend": 2.0 }))
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400);
+    let missing = wheels(json!({ "track": 999_999, "bend": 0.0 }))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+
     let audio: Value = c
         .get(format!("{}/api/audio", r.url()))
         .send()

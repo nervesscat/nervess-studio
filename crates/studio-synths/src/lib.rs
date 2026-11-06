@@ -29,6 +29,7 @@ pub mod obx;
 pub mod odyssey;
 pub mod organ;
 pub mod poly;
+pub mod proone;
 pub mod prophet;
 pub mod retro;
 pub mod sampler;
@@ -45,6 +46,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&basic::INFO, |sr| Box::new(basic::Basic::new(sr))),
     (&monopoly::INFO, |sr| Box::new(monopoly::MonoPoly::new(sr))),
     (&chip::INFO, |sr| Box::new(chip::Chip::new(sr))),
+    (&proone::INFO, |sr| Box::new(proone::ProOne::new(sr))),
     (&mono::INFO, |sr| Box::new(mono::Mono::new(sr))),
     (&acid::INFO, |sr| Box::new(acid::Acid::new(sr))),
     (&odyssey::INFO, |sr| Box::new(odyssey::Odyssey::new(sr))),

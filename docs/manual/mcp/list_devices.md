@@ -83,6 +83,14 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "Analog",
+    "description": "Pro-One-style monosynth: two VCOs with sync, a low-freq Osc B, noise, 24 dB filter, two ADSRs and the Pro-One mod panel (filter env, Osc B and LFO, direct or by wheel, into osc pitch, PW and filter), glide, arpeggiator.",
+    "kind": "synth.proone",
+    "name": "Pro-One",
+    "presets": 10,
+    "role": "instrument"
+  },
+  {
+    "category": "Analog",
     "description": "Minimoog-style monosynth: 3 oscillators, noise, overdriven mixer into the Moog ladder, filter/loudness contours, glide and legato. Fat basses and leads.",
     "kind": "synth.mono",
     "name": "Mono",
@@ -108,14 +116,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   {
     "category": "Organ",
     "description": "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker, with an optional pedal-bass split (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.",
-    "kind": "synth.organ",
-    "name": "Organ",
-    "presets": 18,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "Memorymoog-style 6-voice poly: three VCOs per voice with sync and a low-freq VCO-3, noise, 24 dB Moog ladder, filter and loudness contours, poly-mod, LFO, mono/unison, glide. Huge basses, brass, leads, warm pads.",
-… (190 more lines)
+… (198 more lines)
 ```
 

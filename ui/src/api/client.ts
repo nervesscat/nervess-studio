@@ -24,6 +24,7 @@ import type {
   FileEntry,
   UnsavedWork,
   InboxRequest,
+  DiskInfo,
   ForgetPreview,
   ForgetRange,
   ForgetResult,
@@ -103,6 +104,7 @@ export const api = {
     post("/api/wheels", { track, ...wheels }).then((r) => json<{ ok: boolean }>(r)),
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
+  disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),

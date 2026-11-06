@@ -18,6 +18,7 @@ pub mod live;
 pub mod log;
 pub mod master_chain;
 pub mod mastering;
+pub mod meter_map;
 pub mod mixer;
 pub mod mixfix;
 pub mod music;
@@ -69,6 +70,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(music_harmony::tools());
     v.extend(arrange::tools());
     v.extend(tempo_map::tools());
+    v.extend(meter_map::tools());
     v.extend(devices::tools());
     v.extend(semantic::tools());
     v.extend(sysex::tools());

@@ -15,6 +15,7 @@ pub mod project;
 pub mod recovery;
 pub mod samples;
 pub mod semantic;
+pub mod status;
 pub mod taste;
 pub mod transport;
 pub mod ui;
@@ -43,6 +44,7 @@ pub fn app(state: AppState) -> Router {
         .merge(peaks::router())
         .merge(taste::router())
         .merge(semantic::router())
+        .merge(status::router())
         .merge(inbox::router())
         .merge(ws::router())
         .merge(mcp::router())

@@ -41,7 +41,11 @@ xdotool openssl`.
 - WebView2 is part of Windows 10/11; the installers bootstrap it where it is missing.
 - Audio goes through WASAPI (cpal's default Windows host): nothing extra to install.
 - The `.msi` is built with WiX and the setup `.exe` with NSIS; the Tauri CLI downloads both on
-  first use.
+  first use. The setup `.exe` asks whether to install for the current user (no admin rights)
+  or for everyone, and puts its shortcut in a "nervess studio" Start menu folder. The MSI's
+  upgrade code is pinned in `tauri.conf.json` (`bundle.windows.wix.upgradeCode`): it must never
+  change, or Windows treats the next version as a different app and installs it beside the old
+  one instead of upgrading.
 
 Checking that the shell still compiles for Windows from Linux, without a Windows machine (the
 icon/manifest resource step needs mingw's `windres`):

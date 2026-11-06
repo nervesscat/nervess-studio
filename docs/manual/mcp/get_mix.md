@@ -56,6 +56,8 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "mute": false,
       "name": "Drums",
       "pan": 0.0,
+      "return": false,
+      "sends": [],
       "solo": false,
       "volume_db": 0.0
     },
@@ -66,6 +68,8 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "mute": false,
       "name": "Bass",
       "pan": 0.0,
+      "return": false,
+      "sends": [],
       "solo": false,
       "volume_db": -4.0
     },
@@ -83,18 +87,14 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "mute": false,
       "name": "Pads",
       "pan": 0.0,
+      "return": false,
+      "sends": [],
       "solo": false,
       "volume_db": 0.0
     },
     {
       "audible": true,
       "effects": [],
-      "id": 88,
-      "mute": false,
-      "name": "Sub",
-      "pan": 0.0,
-      "solo": false,
-      "volume_db": 0.0
-… (13 more lines)
+… (23 more lines)
 ```
 

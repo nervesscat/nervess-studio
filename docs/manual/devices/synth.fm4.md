@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (39)
+## Parameters (42)
 
 ### Op 1
 
@@ -81,11 +81,19 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `vib_rate` | Vibrato Rate | 0.1 – 12 | 5.5 | Hz |
 | `vib_depth` | Vibrato Depth | 0–100 % | 0 % | % (0..1) |
 
+### Unison
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `unison` | Unison | 1 – 4 | 1 |  |
+| `detune` | Detune | 0 – 50 | 12 | cents |
+| `spread` | Spread | 0–100 % | 70 % | % (0..1) |
+
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
 
-## Presets (12)
+## Presets (14)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -100,6 +108,8 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Funky Clav | keys, clav, funk, percussive | algorithm 4: (4>3 + 2)>1, op1_level 100 %, op1_decay 0.6 s, op1_sustain 0 %, op1_release 0.05 s, op2_ratio 3, op2_level 78 %, op2_decay 0.3 s, op2_sustain 0 %, op2_vel 70 %, op3_level 80 %, op3_decay 0.4 s, op3_sustain 10 %, op4_level 70 %, op4_decay 0.2 s, op4_sustain 0 %, feedback 60 %, gain -1.5 dB |
 | Digital Pluck | pluck, 80s, bright, short | algorithm 5: 4>3 + 2>1, op1_level 100 %, op1_decay 0.5 s, op1_sustain 0 %, op1_release 0.3 s, op2_ratio 2, op2_level 75 %, op2_decay 0.15 s, op2_sustain 0 %, op3_ratio 2, op3_level 70 %, op3_decay 0.3 s, op3_sustain 0 %, op3_release 0.2 s, op4_ratio 6, op4_level 50 %, op4_decay 0.05 s, op4_sustain 0 % |
 | 80s Lead | lead, 80s, bright, vibrato | algorithm 1: 4>3>2>1, op1_level 100 %, op1_attack 0.01 s, op1_sustain 90 %, op1_release 0.2 s, op2_level 80 %, op2_sustain 80 %, op3_ratio 2, op3_level 60 %, op3_sustain 80 %, op4_level 60 %, op4_sustain 80 %, feedback 60 %, vib_depth 25 %, vib_rate 5.5 Hz, gain -3 dB |
-| Glass Pad | pad, glassy, bell, airy | algorithm 5: 4>3 + 2>1, op1_level 100 %, op1_attack 0.8 s, op1_decay 3 s, op1_sustain 70 %, op1_release 2 s, op2_ratio 3, op2_level 60 %, op2_attack 1.2 s, op2_sustain 60 %, op2_release 2 s, op3_ratio 2, op3_detune 7 cents, op3_level 85 %, op3_attack 1 s, op3_decay 3 s, op3_sustain 70 %, op3_release 2 s, op4_ratio 7, op4_level 55 %, op4_attack 1.5 s, op4_sustain 50 %, op4_release 2 s, vib_depth 5 % |
+| Glass Pad | pad, glassy, bell, airy | algorithm 5: 4>3 + 2>1, op1_level 100 %, op1_attack 0.8 s, op1_decay 3 s, op1_sustain 70 %, op1_release 2 s, op2_ratio 3, op2_level 60 %, op2_attack 1.2 s, op2_sustain 60 %, op2_release 2 s, op3_ratio 2, op3_detune 7 cents, op3_level 85 %, op3_attack 1 s, op3_decay 3 s, op3_sustain 70 %, op3_release 2 s, op4_ratio 7, op4_level 55 %, op4_attack 1.5 s, op4_sustain 50 %, op4_release 2 s, vib_depth 5 %, unison 2, detune 8 cents, spread 60 % |
 | Mega Bass | bass, genesis, 16bit, game, punchy | algorithm 4: (4>3 + 2)>1, op1_level 100 %, op1_decay 0.8 s, op1_sustain 50 %, op1_release 0.08 s, op2_ratio 2, op2_level 72 %, op2_decay 0.25 s, op2_sustain 30 %, op3_level 68 %, op3_decay 0.3 s, op3_sustain 20 %, op4_level 62 %, op4_decay 0.4 s, op4_sustain 30 %, feedback 55 %, rate_scale 0 %, gain -1.5 dB |
 | Breathy Flute | flute, woodwind, soft, lead | algorithm 7: 4>3 + 2 + 1, op1_level 100 %, op1_attack 0.06 s, op1_sustain 90 %, op1_release 0.15 s, op2_ratio 2, op2_level 55 %, op2_attack 0.08 s, op2_sustain 80 %, op2_release 0.15 s, op3_level 60 %, op3_attack 0.03 s, op3_decay 0.2 s, op3_sustain 40 %, op3_release 0.1 s, op4_level 55 %, op4_sustain 60 %, feedback 95 %, vib_depth 12 %, vib_rate 5 Hz |
+| Super FM Pad | pad, wide, 80s, detuned, lush | algorithm 5: 4>3 + 2>1, op1_level 100 %, op1_attack 0.6 s, op1_decay 2 s, op1_sustain 85 %, op1_release 1.5 s, op1_vel 20 %, op2_level 74 %, op2_attack 0.4 s, op2_decay 2.5 s, op2_sustain 70 %, op2_release 1.5 s, op3_level 90 %, op3_attack 0.6 s, op3_decay 2 s, op3_sustain 85 %, op3_release 1.5 s, op3_vel 20 %, op4_level 70 %, op4_attack 0.3 s, op4_sustain 80 %, op4_release 1.5 s, feedback 75 %, unison 4, detune 28 cents, spread 90 %, vib_depth 4 %, gain -1 dB |
+| Unison Lead | lead, wide, 80s, detuned, bright | algorithm 1: 4>3>2>1, op1_level 100 %, op1_attack 0.008 s, op1_sustain 90 %, op1_release 0.25 s, op2_level 78 %, op2_sustain 75 %, op3_ratio 2, op3_level 55 %, op3_sustain 70 %, op4_level 60 %, op4_sustain 80 %, feedback 65 %, unison 3, detune 14 cents, spread 50 %, vib_depth 15 %, vib_rate 5.5 Hz, gain -3 dB |

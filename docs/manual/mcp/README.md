@@ -90,7 +90,7 @@ Sent with `initialize`; what an agent reads first:
 | Tool | What it does |
 | --- | --- |
 | [`get_mix`](get_mix.md) | The mixer at a glance: each track's volume_db, pan, mute, solo and effect chain (name, kind, bypass), whether it is audible (solo and mute applied), and the master's volume and chain. |
-| [`mix`](mix.md) | Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo}; `master_volume_db` sets the master fader; `unsolo_all: true` clears every solo first. |
+| [`mix`](mix.md) | Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind "return"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first. |
 
 ### Rendering
 

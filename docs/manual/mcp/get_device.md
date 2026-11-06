@@ -79,7 +79,9 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "80s Lead",
     "Glass Pad",
     "Mega Bass",
-    "Breathy Flute"
+    "Breathy Flute",
+    "Super FM Pad",
+    "Unison Lead"
   ]
 }
 ```

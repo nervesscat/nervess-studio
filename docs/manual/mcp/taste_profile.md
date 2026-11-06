@@ -113,6 +113,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           "kept": 1,
           "reverted": 0,
           "steps": 1,
-… (1276 more lines)
+… (1312 more lines)
 ```
 

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Mixer · `crates/studio-mcp/src/tools/mixer.rs`
 
-Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo}; `master_volume_db` sets the master fader; `unsolo_all: true` clears every solo first.
+Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind "return"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first.
 
 ## Arguments
 
@@ -30,6 +30,35 @@ Set several channel strips in one undoable step: `tracks` is a list of {track (i
           },
           "pan": {
             "type": "number"
+          },
+          "sends": {
+            "items": {
+              "properties": {
+                "level_db": {
+                  "description": "Send level; null removes the send",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "pre_fader": {
+                  "description": "Tap before the fader and pan; default false",
+                  "type": "boolean"
+                },
+                "to": {
+                  "description": "Return track id or name",
+                  "type": [
+                    "integer",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "to"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           },
           "solo": {
             "type": "boolean"
@@ -111,6 +140,8 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "mute": false,
         "name": "Drums",
         "pan": 0.0,
+        "return": false,
+        "sends": [],
         "solo": false,
         "volume_db": -2.0
       },
@@ -121,6 +152,8 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "mute": false,
         "name": "Bass",
         "pan": 0.0,
+        "return": false,
+        "sends": [],
         "solo": false,
         "volume_db": -4.0
       },
@@ -138,16 +171,12 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "mute": false,
         "name": "Pads",
         "pan": 0.0,
+        "return": false,
+        "sends": [],
         "solo": false,
         "volume_db": 0.0
       },
       {
-        "audible": true,
-        "effects": [],
-        "id": 88,
-        "mute": false,
-        "name": "Sub",
-        "pan": 0.0,
-… (17 more lines)
+… (27 more lines)
 ```
 

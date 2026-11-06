@@ -136,6 +136,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "device": 66,
       "params": {
         "algorithm": 0.0,
+        "detune": 12.0,
         "feedback": 0.4000000059604645,
         "gain": -1.5,
         "op1_attack": 0.0020000000949949026,
@@ -171,7 +172,9 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "op4_sustain": 0.0,
         "op4_vel": 0.30000001192092896,
         "rate_scale": 0.30000001192092896,
+        "spread": 0.699999988079071,
         "transpose": 0.0,
+        "unison": 1.0,
         "vib_depth": 0.0,
         "vib_rate": 5.5
       },
@@ -181,9 +184,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "created": []
     },
     "project": "Night Drive",
-    "seq": 41,
-    "source": "mcp",
-    "tempo_bpm": 112.0
-… (24 more lines)
+… (27 more lines)
 ```
 

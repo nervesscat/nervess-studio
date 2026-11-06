@@ -70,6 +70,18 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
             "weight": 1.0
           }
         },
+        "detune": {
+          "human_tweaks": 0,
+          "settled": {
+            "count": 1,
+            "max": 12.0,
+            "mean": 12.0,
+            "median": 12.0,
+            "min": 12.0,
+            "recent": 12.0,
+            "weight": 1.0
+          }
+        },
         "feedback": {
           "human_tweaks": 1,
           "settled": {
@@ -95,18 +107,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           }
         },
         "op1_attack": {
-          "human_tweaks": 0,
-          "settled": {
-            "count": 1,
-            "max": 0.0020000000949949026,
-            "mean": 0.0020000000949949026,
-            "median": 0.0020000000949949026,
-            "min": 0.0020000000949949026,
-            "recent": 0.0020000000949949026,
-            "weight": 1.0
-          }
-        },
-        "op1_decay": {
-… (437 more lines)
+… (473 more lines)
 ```
 

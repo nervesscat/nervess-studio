@@ -64,9 +64,41 @@ macro_rules! dx_op_params {
     };
 }
 
+/// Each algorithm in the notation the UI draws (`a>b`: a modulates b; `+`: side by side;
+/// parentheses group): the DX7 chart, checked against `ALGOS` by a test.
 const ALGO_NAMES: &[&str] = &[
-    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
-    "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32",
+    "1: 2>1 + 6>5>4>3",
+    "2: 2>1 + 6>5>4>3",
+    "3: 3>2>1 + 6>5>4",
+    "4: 3>2>1 + 6>5>4",
+    "5: 2>1 + 4>3 + 6>5",
+    "6: 2>1 + 4>3 + 6>5",
+    "7: 2>1 + (6>5+4)>3",
+    "8: 2>1 + (6>5+4)>3",
+    "9: 2>1 + (6>5+4)>3",
+    "10: 3>2>1 + (6+5)>4",
+    "11: 3>2>1 + (6+5)>4",
+    "12: 2>1 + (6+5+4)>3",
+    "13: 2>1 + (6+5+4)>3",
+    "14: 2>1 + (6+5)>4>3",
+    "15: 2>1 + (6+5)>4>3",
+    "16: (6>5+4>3+2)>1",
+    "17: (6>5+4>3+2)>1",
+    "18: (6>5>4+3+2)>1",
+    "19: 3>2>1 + 6>(4+5)",
+    "20: 3>(1+2) + (6+5)>4",
+    "21: 3>(1+2) + 6>(4+5)",
+    "22: 2>1 + 6>(3+4+5)",
+    "23: 1 + 3>2 + 6>(4+5)",
+    "24: 1 + 2 + 6>(3+4+5)",
+    "25: 1 + 2 + 3 + 6>(4+5)",
+    "26: 1 + 3>2 + (6+5)>4",
+    "27: 1 + 3>2 + (6+5)>4",
+    "28: 2>1 + 5>4>3 + 6",
+    "29: 1 + 2 + 4>3 + 6>5",
+    "30: 1 + 2 + 5>4>3 + 6",
+    "31: 1 + 2 + 3 + 4 + 6>5",
+    "32: 1 + 2 + 3 + 4 + 5 + 6",
 ];
 const LFO_WAVES: &[&str] = &["Triangle", "Saw Down", "Saw Up", "Square", "Sine", "S/Hold"];
 /// Keyboard level scaling curves, in the DX7's order (its SysEx values 0..3).
@@ -1714,6 +1746,68 @@ static PRESETS: &[Preset] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The algorithm labels spell exactly the modulators and carriers of `ALGOS`.
+    #[test]
+    fn algorithm_labels_match_the_chart() {
+        // A small parser for the label notation: `>` chains, `+` lists, parentheses group.
+        fn parse(src: &str) -> ([u8; 6], u8) {
+            let s: Vec<char> = src
+                .split_once(": ")
+                .unwrap()
+                .1
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect();
+            let mut mods = [0u8; 6];
+            let mut i = 0;
+            // Returns (ops whose output leaves, ops that take what feeds the term).
+            fn list(s: &[char], i: &mut usize, mods: &mut [u8; 6]) -> (u8, u8) {
+                let (mut outs, mut ins) = chain(s, i, mods);
+                while *i < s.len() && s[*i] == '+' {
+                    *i += 1;
+                    let (o, n) = chain(s, i, mods);
+                    outs |= o;
+                    ins |= n;
+                }
+                (outs, ins)
+            }
+            fn chain(s: &[char], i: &mut usize, mods: &mut [u8; 6]) -> (u8, u8) {
+                let (mut outs, ins) = term(s, i, mods);
+                while *i < s.len() && s[*i] == '>' {
+                    *i += 1;
+                    let (o, n) = term(s, i, mods);
+                    for to in 0..6 {
+                        if n & (1 << to) != 0 {
+                            mods[to] |= outs;
+                        }
+                    }
+                    outs = o;
+                }
+                (outs, ins)
+            }
+            fn term(s: &[char], i: &mut usize, mods: &mut [u8; 6]) -> (u8, u8) {
+                if s[*i] == '(' {
+                    *i += 1;
+                    let r = list(s, i, mods);
+                    assert_eq!(s[*i], ')');
+                    *i += 1;
+                    return r;
+                }
+                let op = 1u8 << (s[*i].to_digit(10).unwrap() - 1);
+                *i += 1;
+                (op, op)
+            }
+            let (carriers, _) = list(&s, &mut i, &mut mods);
+            assert_eq!(i, s.len(), "{src}");
+            (mods, carriers)
+        }
+        assert_eq!(ALGO_NAMES.len(), 32);
+        for (k, (label, algo)) in ALGO_NAMES.iter().zip(ALGOS.iter()).enumerate() {
+            assert!(label.starts_with(&format!("{}: ", k + 1)), "{label}");
+            assert_eq!(parse(label), (algo.mods, algo.carriers), "{label}");
+        }
+    }
 
     fn peak(x: &[f32]) -> f32 {
         x.iter().fold(0f32, |m, v| m.max(v.abs()))

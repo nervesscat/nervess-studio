@@ -123,7 +123,7 @@ async fn save_new_open_and_recover() {
     )
     .await;
     assert_eq!(s, StatusCode::OK);
-    let path = dir.join("projects/song.nervess");
+    let path = dir.join("projects").join("song.nervess");
     assert_eq!(saved["path"], json!(path));
     assert_eq!(saved["dirty"], false);
     assert!(path.is_file());

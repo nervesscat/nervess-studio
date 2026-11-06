@@ -52,6 +52,19 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious
       - run: cargo test --workspace
 
+  # The studio server and its files on Windows: paths, data dir, audio output (WASAPI).
+  # Reported, not yet gating: a Windows-only break elsewhere must not hold up every merge.
+  windows:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name != 'pull_request'
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p studio-files -p studio-server
+
   ui:
     needs: changes
     if: needs.changes.outputs.ui == 'true' || github.event_name != 'pull_request'

@@ -84,3 +84,8 @@ it back on later requests so the action log names the agent (its `clientInfo.nam
 Notifications answer 202. `tools/list` lists the tools; `tools/call` answers
 `{content: [{type: "text", text}], structuredContent}`, with `isError: true` for a failed call.
 The same tools run over stdin/stdout with `nervess-studio --stdio`.
+
+Over HTTP the server adds tools that need the running engine, not just the project:
+
+- `get_meters` → live `{playing, tracks: [{track, name, peak_db, rms_db}], master, clipped}`;
+- `audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear.

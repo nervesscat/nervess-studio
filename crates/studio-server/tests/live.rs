@@ -217,7 +217,7 @@ async fn mcp(
 }
 
 #[tokio::test]
-async fn agents_play_audition_and_read_the_meters_over_mcp() {
+async fn agents_audition_and_read_the_meters_over_mcp() {
     let (r, c) = server("mcp").await;
     let track = synth_track(&c, &r).await;
     let (_, sid) = mcp(
@@ -238,7 +238,7 @@ async fn agents_play_audition_and_read_the_meters_over_mcp() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    for t in ["transport", "get_meters", "audition", "create_track"] {
+    for t in ["get_meters", "audition", "create_track"] {
         assert!(names.contains(&t), "{t}: {names:?}");
     }
     let call = |id: u64, name: &'static str, args: Value| {
@@ -271,17 +271,7 @@ async fn agents_play_audition_and_read_the_meters_over_mcp() {
     assert_eq!(t["track"], track, "{m}");
     assert!(t["peak_db"][0].as_f64().unwrap() > -40.0, "{m}");
 
-    let s = call(5, "transport", json!({ "action": "seek", "beats": 2.0 })).await;
-    assert_eq!(s["structuredContent"]["position_beats"], 2.0, "{s}");
-    let s = call(6, "transport", json!({ "action": "play" })).await;
-    assert_eq!(s["structuredContent"]["playing"], true);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let s = call(7, "transport", json!({})).await["structuredContent"].clone();
-    assert!(s["position_beats"].as_f64().unwrap() > 2.0, "{s}");
-    call(8, "transport", json!({ "action": "stop" })).await;
     let bad = call(9, "audition", json!({ "track": 424242, "pitches": [60] })).await;
-    assert_eq!(bad["isError"], true, "{bad}");
-    let bad = call(10, "transport", json!({ "action": "seek" })).await;
     assert_eq!(bad["isError"], true, "{bad}");
 
     let actions: Value = c
@@ -299,8 +289,6 @@ async fn agents_play_audition_and_read_the_meters_over_mcp() {
         .filter(|a| a["actor"]["name"] == "ear")
         .filter_map(|a| a["what"].as_str())
         .collect();
-    for w in ["audition", "play", "stop"] {
-        assert!(by_ear.contains(&w), "{w}: {by_ear:?}");
-    }
+    assert!(by_ear.contains(&"audition"), "{by_ear:?}");
     r.shutdown().await.unwrap();
 }

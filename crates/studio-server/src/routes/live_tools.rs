@@ -1,6 +1,6 @@
-//! MCP tools that need the running studio rather than the project: the realtime transport,
-//! the live meters and auditioning notes on the engine. Served over HTTP `/mcp` next to
-//! studio-mcp's tools (which work on the session alone, so they also run over stdio).
+//! MCP tools that need the running engine rather than the project: the live meters and
+//! auditioning notes. Served over HTTP `/mcp` next to studio-mcp's tools (which work on the
+//! session, so they also run over stdio).
 
 use crate::state::AppState;
 use serde_json::{json, Value};
@@ -11,17 +11,6 @@ use studio_engine::analysis::to_db;
 /// The tool definitions, as `tools/list` lists them.
 pub fn list() -> Vec<Value> {
     vec![
-        json!({
-            "name": "transport",
-            "description": "Play, stop, toggle or seek the studio's realtime transport (what the human hears), or just read it. Returns {playing, position_beats}. To judge how something sounds, prefer render_and_analyze: this is for playing to the human.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["play", "stop", "toggle", "seek", "status"], "description": "Default status" },
-                    "beats": { "type": "number", "minimum": 0, "description": "Where to seek to (action seek)" },
-                },
-            },
-        }),
         json!({
             "name": "get_meters",
             "description": "The live meters of the realtime engine right now: peak and RMS in dBFS per track and for the master, and whether the master clipped since the last call. Meaningful while the transport plays or notes sound.",
@@ -45,7 +34,7 @@ pub fn list() -> Vec<Value> {
 }
 
 pub fn handles(name: &str) -> bool {
-    matches!(name, "transport" | "get_meters" | "audition")
+    matches!(name, "get_meters" | "audition")
 }
 
 fn db(x: f32) -> f64 {
@@ -55,51 +44,10 @@ fn db(x: f32) -> f64 {
 /// Runs a tool for `actor`; `Err` is the error text the agent sees.
 pub fn call(st: &AppState, actor: &Actor, name: &str, args: &Value) -> Result<Value, String> {
     match name {
-        "transport" => transport(st, actor, args),
         "get_meters" => Ok(meters(st)),
         "audition" => audition(st, actor, args),
         _ => Err(format!("unknown tool {name}")),
     }
-}
-
-fn transport(st: &AppState, actor: &Actor, args: &Value) -> Result<Value, String> {
-    let action = args
-        .get("action")
-        .and_then(Value::as_str)
-        .unwrap_or("status");
-    let (before, after) = {
-        let mut a = st.audio.lock().unwrap();
-        let before = a.is_playing();
-        let after = match action {
-            "play" => a.play(),
-            "stop" => a.stop(),
-            "toggle" => a.toggle(),
-            "status" => a.status(),
-            "seek" => match args.get("beats").and_then(Value::as_f64) {
-                Some(b) if b.is_finite() && b >= 0.0 => a.seek(b),
-                _ => return Err("seek needs beats ≥ 0".into()),
-            },
-            other => {
-                return Err(format!(
-                    "unknown action {other}: play, stop, toggle, seek, status"
-                ))
-            }
-        };
-        (before, after)
-    };
-    if before != after.playing {
-        let what = if after.playing { "play" } else { "stop" };
-        st.studio.lock().unwrap().session.note_event(
-            actor,
-            Source::Mcp,
-            what,
-            json!({ "position_beats": after.position_beats }),
-        );
-    }
-    if action != "status" {
-        st.broadcast(&crate::transport::transport_msg(after));
-    }
-    Ok(json!(after))
 }
 
 fn meters(st: &AppState) -> Value {

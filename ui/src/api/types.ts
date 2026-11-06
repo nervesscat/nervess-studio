@@ -45,6 +45,14 @@ export interface FilesCurrent {
   recovery?: FileEntry | null;
 }
 
+/** A demo song built into the studio (`GET /api/files/demos`, `routes/demos.rs`). */
+export interface DemoEntry {
+  /** Its folder under `demos/`; open it with `POST /api/files/demos/open {id}`. */
+  id: string;
+  name: string;
+  style: string;
+}
+
 /** A recent project or an autosave, from `/api/files/recent` and `/api/files/autosaves`. */
 export interface FileEntry {
   path: string;

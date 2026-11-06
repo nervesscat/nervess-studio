@@ -170,6 +170,77 @@ fn a_controller_plays_the_armed_track_and_the_note_off_follows_the_note() {
 }
 
 #[test]
+fn an_unplugged_controller_releases_its_notes_and_reconnects_when_it_comes_back() {
+    let mut r = rig();
+    r.live.connect_midi("Keystation").unwrap();
+    r.arm(r.keys, true);
+    let k = r.keys;
+    r.midi.send("Keystation", &[0x90, 60, 100]);
+    r.midi.unplug("Keystation");
+    r.live.rescan_midi().unwrap();
+    // The note it was holding does not hang.
+    assert_eq!(
+        *r.played.lock().unwrap(),
+        vec![(k, 60, true), (k, 60, false)]
+    );
+    let st = r.live.status();
+    assert!(st.midi_inputs.iter().all(|p| p.id != "Keystation"));
+    assert_eq!(r.midi.open_count(), 0);
+    // Plugged back in: connected again without asking.
+    r.midi.plug("Keystation");
+    r.live.rescan_midi().unwrap();
+    let st = r.live.status();
+    assert!(st
+        .midi_inputs
+        .iter()
+        .any(|p| p.id == "Keystation" && p.connected));
+    assert!(r.midi.send("Keystation", &[0x90, 62, 100]));
+    // Disconnected by hand, it stays disconnected across a replug.
+    r.live.disconnect_midi("Keystation");
+    r.midi.unplug("Keystation");
+    r.live.rescan_midi().unwrap();
+    r.midi.plug("Keystation");
+    r.live.rescan_midi().unwrap();
+    assert_eq!(r.midi.open_count(), 0);
+}
+
+#[test]
+fn all_notes_off_releases_held_and_sustained_notes_and_is_never_learnt() {
+    let mut r = rig();
+    r.live.connect_midi("Keystation").unwrap();
+    r.arm(r.keys, true);
+    let k = r.keys;
+    r.midi.send("Keystation", &[0xb0, 64, 127]); // sustain down
+    r.midi.send("Keystation", &[0x90, 60, 100]);
+    r.midi.send("Keystation", &[0x80, 60, 0]); // held by the pedal
+    r.midi.send("Keystation", &[0x90, 64, 100]); // still down
+    r.live
+        .learn(Some(MappingTarget::TrackVolume { track: k }))
+        .unwrap();
+    r.midi.send("Keystation", &[0xb0, 123, 0]); // All Notes Off
+    let mut played = r.played.lock().unwrap().clone();
+    played.sort();
+    assert_eq!(
+        played,
+        vec![(k, 60, false), (k, 60, true), (k, 64, false), (k, 64, true)]
+    );
+    // Learn is still waiting for a real control, and the pedal is up again.
+    assert!(r.live.status().learn.is_some());
+    assert!(r.drain().is_empty());
+    r.played.lock().unwrap().clear();
+    r.midi.send("Keystation", &[0x90, 67, 100]);
+    r.midi.send("Keystation", &[0x80, 67, 0]);
+    assert_eq!(
+        *r.played.lock().unwrap(),
+        vec![(k, 67, true), (k, 67, false)]
+    );
+    // Reset All Controllers (121) and Local Control (122) leave notes alone.
+    r.midi.send("Keystation", &[0x90, 69, 100]);
+    r.midi.send("Keystation", &[0xb0, 121, 0]);
+    assert_eq!(r.played.lock().unwrap().len(), 3);
+}
+
+#[test]
 fn midi_learn_maps_a_cc_then_the_knob_drives_the_target_as_one_gesture() {
     let mut r = rig();
     r.live.connect_midi("Knobs").unwrap();

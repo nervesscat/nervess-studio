@@ -155,6 +155,8 @@ struct Inner {
     hardware: bool,
     ports: Vec<MidiPortInfo>,
     connections: Vec<(MidiPortInfo, Box<dyn MidiConnection>)>,
+    /// Ports that were connected when they went away: they connect again when they come back.
+    unplugged: Vec<String>,
     audio_devices: Vec<AudioInputInfo>,
     input: Option<OpenInput>,
     /// The monitor ring of the open input, until a hook takes it.
@@ -209,6 +211,7 @@ impl Live {
             hardware: cfg.hardware,
             ports: Vec::new(),
             connections: Vec::new(),
+            unplugged: Vec::new(),
             audio_devices: Vec::new(),
             input: None,
             pending_monitor: None,
@@ -271,13 +274,56 @@ impl Live {
         Box::new(hook)
     }
 
-    /// Lists the ports again (devices plugged in or out).
+    /// Lists the ports again (devices plugged in or out), MIDI and audio.
     pub fn rescan(&self) -> Result<(), IoError> {
+        self.rescan_midi()?;
         let mut i = self.lock();
-        let ports = i.midi.ports()?;
         let audio = i.audio.devices()?;
-        i.ports = ports;
         i.audio_devices = audio;
+        Ok(())
+    }
+
+    /// Lists the MIDI ports again; cheap enough to call every few seconds. A connected
+    /// controller that went away is closed (its sounding notes released) and remembered; when
+    /// it comes back it is connected again, as it was.
+    pub fn rescan_midi(&self) -> Result<(), IoError> {
+        let (gone, back) = {
+            let mut i = self.lock();
+            let ports = i.midi.ports()?;
+            let listed = |id: &str| ports.iter().any(|p| p.id == id);
+            let mut gone = Vec::new();
+            let mut at = 0;
+            while at < i.connections.len() {
+                if listed(&i.connections[at].0.id) {
+                    at += 1;
+                } else {
+                    let (info, conn) = i.connections.remove(at);
+                    i.unplugged.push(info.id);
+                    gone.push(conn);
+                }
+            }
+            if !gone.is_empty() {
+                i.release_all();
+            }
+            let back: Vec<String> = i
+                .unplugged
+                .iter()
+                .filter(|id| listed(id))
+                .cloned()
+                .collect();
+            i.unplugged.retain(|id| !listed(id));
+            let changed = i.ports != ports || !gone.is_empty();
+            i.ports = ports;
+            if changed {
+                let _ = i.tx.send(LiveEvent::Status);
+            }
+            (gone, back)
+        };
+        // Closing a port can wait for its callback thread, which may be waiting for the lock.
+        drop(gone);
+        for id in back {
+            self.connect_midi(&id)?;
+        }
         Ok(())
     }
 
@@ -313,6 +359,7 @@ impl Live {
     pub fn disconnect_midi(&self, port: &str) {
         let conn = {
             let mut i = self.lock();
+            i.unplugged.retain(|id| id != port);
             let at = i.connections.iter().position(|(p, _)| p.id == port);
             let conn = at.map(|at| i.connections.remove(at));
             let _ = i.tx.send(LiveEvent::Status);
@@ -534,6 +581,11 @@ impl Live {
         Ok(())
     }
 
+    /// Whether the ports are real hardware (worth rescanning for plugged-in devices).
+    pub fn is_hardware(&self) -> bool {
+        self.lock().hardware
+    }
+
     /// Whether a recording is running (counting in or recording).
     pub fn is_recording(&self) -> bool {
         self.lock().recording.is_some()
@@ -721,6 +773,14 @@ impl Inner {
     }
 
     fn control(&mut self, channel: u8, cc: u8, value: u8) {
+        // Channel mode messages (120..127) are not controls: never learnt or mapped. All Sound
+        // Off, All Notes Off and the mode changes (which imply it) release every live note.
+        if cc >= 120 {
+            if cc == 120 || cc >= 123 {
+                self.release_all();
+            }
+            return;
+        }
         let last = self.last_cc.insert((channel, cc), value);
         if let Some(target) = self.learn.take() {
             let _ = self.tx.send(LiveEvent::Learned {

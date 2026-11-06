@@ -14,12 +14,14 @@ import { Mixer } from "./panels/Mixer";
 import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
 import { Inbox } from "./panels/Inbox";
+import { AgentPanel } from "./panels/Agent";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
 import { Toasts } from "./overlays/Toasts";
+import { Presets } from "./panels/Presets";
 
-/** The studio window: transport on top, browser left, arrangement centre, editors below, agent inbox and log right. */
+/** The studio window: transport on top, browser left, arrangement centre, editors below, agent inbox, agent panel and log right. */
 export function App() {
   useEffect(() => {
     const s = useStudio.getState();
@@ -56,10 +58,11 @@ export function App() {
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets /> }}
         log={
           <div className="side-stack">
             <Inbox />
+            <AgentPanel />
             <ActionLog />
           </div>
         }

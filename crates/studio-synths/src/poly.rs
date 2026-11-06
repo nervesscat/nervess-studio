@@ -992,6 +992,39 @@ static PRESETS: &[Preset] = &[
             ("level", 0.6),
         ],
     },
+    Preset {
+        name: "Saw Arp Pluck",
+        tags: &["pluck", "arp", "80s", "bright"],
+        params: &[
+            ("cutoff", 600.0),
+            ("resonance", 0.35),
+            ("env_amt", 0.55),
+            ("attack", 0.001),
+            ("decay", 0.5),
+            ("sustain", 0.0),
+            ("release", 0.15),
+            ("chorus", 1.0),
+            ("gain", 4.5),
+        ],
+    },
+    Preset {
+        name: "Soft Square Keys",
+        tags: &["keys", "soft", "80s"],
+        params: &[
+            ("saw", 0.0),
+            ("pulse", 1.0),
+            ("pwm", 0.0),
+            ("cutoff", 1_200.0),
+            ("env_amt", 0.35),
+            ("key_follow", 0.6),
+            ("attack", 0.002),
+            ("decay", 1.2),
+            ("sustain", 0.25),
+            ("release", 0.5),
+            ("chorus", 1.0),
+            ("gain", -0.5),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -1108,7 +1141,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((10..=16).contains(&PRESETS.len()));
+        assert!((10..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Poly::new(48_000.0);
             for &(id, value) in preset.params {

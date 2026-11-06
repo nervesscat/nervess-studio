@@ -30,7 +30,10 @@ async fn lists_devices_and_reopens_on_a_chosen_output() {
     assert_eq!(devices["device"], Value::Null);
     assert_eq!(devices["buffer_size"], 512, "from the options");
     assert_eq!(devices["host"], Value::Null);
-    assert!(devices["hosts"].is_array() && devices["details"].is_array(), "{devices}");
+    assert!(
+        devices["hosts"].is_array() && devices["details"].is_array(),
+        "{devices}"
+    );
     let a: Value = c
         .post(format!("{}/api/audio", r.url()))
         .json(&json!({ "action": "reopen", "host": "JACK", "sample_rate": 96000 }))
@@ -62,7 +65,10 @@ async fn lists_devices_and_reopens_on_a_chosen_output() {
         .json()
         .await
         .unwrap();
-    assert_eq!(listed["host"], "jack", "listing another API does not switch to it");
+    assert_eq!(
+        listed["host"], "jack",
+        "listing another API does not switch to it"
+    );
     c.post(format!("{}/api/audio", r.url()))
         .json(&json!({ "action": "reopen", "host": "", "sample_rate": 0 }))
         .send()
@@ -120,10 +126,12 @@ async fn lists_devices_and_reopens_on_a_chosen_output() {
         .await
         .unwrap();
     assert_eq!(devices["device"], Value::Null);
-    reopen(json!({ "action": "reopen", "device": "Desk", "buffer_size": 64, "host": "jack",
-        "sample_rate": 48000, "remember": true }))
-        .await
-        .unwrap();
+    reopen(
+        json!({ "action": "reopen", "device": "Desk", "buffer_size": 64, "host": "jack",
+        "sample_rate": 48000, "remember": true }),
+    )
+    .await
+    .unwrap();
     let saved = std::fs::read_to_string(data.join("config.toml")).unwrap();
     assert!(
         saved.contains("device = \"Desk\"")

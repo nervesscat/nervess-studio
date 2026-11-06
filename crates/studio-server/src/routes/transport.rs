@@ -277,7 +277,10 @@ async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Res
         );
         crate::transport::set_output(device, buffer);
     }
-    if let Some(r) = b.sample_rate.filter(|r| *r != 0 && !crate::config::RATE_RANGE.contains(r)) {
+    if let Some(r) = b
+        .sample_rate
+        .filter(|r| *r != 0 && !crate::config::RATE_RANGE.contains(r))
+    {
         return error(
             StatusCode::BAD_REQUEST,
             format!("sample_rate {r} is outside 8000-384000 Hz"),

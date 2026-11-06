@@ -227,7 +227,7 @@ impl Effects {
                 (0.7 * x + 0.7 * l, 0.7 * x + 0.7 * r)
             }
             2 => {
-                self.phase_lfo.next();
+                self.phase_lfo.advance();
                 if self.phase_counter == 0 {
                     // Sweep 250 Hz up by one to five octaves; the right side a quarter turn on.
                     let span = 1.0 + 4.0 * self.intensity;

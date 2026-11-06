@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { noteEventThrottled, onFrame } from "../../components";
+import { applyFunction, chordPitches, ghostNotes, type NoteFunction } from "./tools";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
@@ -14,13 +15,26 @@ interface Prefs {
   snap: number;
   root: number;
   scale: string;
+  /** Chord the draw tool stamps ("Note" = single notes). */
+  chord: string;
+  ghosts: boolean;
+  /** Scroll with the playhead while playing. */
+  follow: boolean;
 }
 
 /** The piano roll for the selected MIDI clip. */
 export function PianoRoll() {
   const project = useStudio((s) => s.project);
   const selectedClip = useStudio((s) => s.selectedClip);
-  const [prefs, setPrefs] = useState<Prefs>({ tool: "draw", snap: 0.25, root: 0, scale: "Chromatic" });
+  const [prefs, setPrefs] = useState<Prefs>({
+    tool: "draw",
+    snap: 0.25,
+    root: 0,
+    scale: "Chromatic",
+    chord: "Note",
+    ghosts: true,
+    follow: true,
+  });
 
   if (!project) return <Hint text="Connecting to the studio…" />;
   const clip = project.clips.find((c) => c.id === selectedClip);
@@ -101,6 +115,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     return out;
   }, [notes, overlay]);
   const clipLength = lengthPreview ?? clip.length;
+  const ghosts = useMemo(() => (prefs.ghosts ? ghostNotes(project, clip) : []), [prefs.ghosts, project, clip]);
 
   // The studio's new notes replace the held preview; vanished notes leave the selection.
   useEffect(() => {
@@ -173,6 +188,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       {
         view,
         notes: shown,
+        ghosts,
         selected,
         color,
         clipLength,
@@ -192,7 +208,27 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const paintRef = useRef(paint);
   paintRef.current = paint;
   useLayoutEffect(() => paint());
-  useEffect(() => (playing ? onFrame(() => paintRef.current()) : undefined), [playing]);
+  // Page along with the playhead while playing.
+  const follow = () => {
+    if (!prefs.follow || view.width === 0) return;
+    const x = g.beatToX(currentBeat() - clip.start, view);
+    if (x > view.width - 24 || x < g.KEYS_W) {
+      const beat = currentBeat() - clip.start;
+      setView((v) => g.clampView({ ...v, scrollBeat: beat - 16 / v.beatPx }));
+    }
+  };
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  useEffect(
+    () =>
+      playing
+        ? onFrame(() => {
+            followRef.current();
+            paintRef.current();
+          })
+        : undefined,
+    [playing],
+  );
 
   // ---- Wheel: scroll, Shift horizontal, Ctrl zoom time, Alt zoom pitch ----
   useEffect(() => {
@@ -227,6 +263,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   // ---- Edits (each one run call = one undo step) ----
   const selectedNotes = () => shown.filter((n) => selected.has(n.id));
+  /** The selection's first note (earliest, lowest): what the inspector shows. */
+  const inspected = shown
+    .filter((n) => selected.has(n.id))
+    .sort((a, b) => a.start - b.start || a.pitch - b.pitch)[0];
 
   const addNotes = async (specs: NoteSpec[]) => {
     if (!specs.length) return;
@@ -269,6 +309,24 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     const targets = selected.size ? selectedNotes() : shown;
     const q = g.quantise(targets, grid || 0.25, ends);
     if (q.length) updateNotes(targets.filter((n) => q.some((x) => x.id === n.id)), q);
+  };
+
+  const runFunction = (fn: NoteFunction) => {
+    const targets = selected.size ? selectedNotes() : shown;
+    if (targets.length) updateNotes(targets, applyFunction(fn, targets, { root: prefs.root, scale: prefs.scale, grid }));
+  };
+
+  /** The inspector edits the selection: pitch and start move it, length and velocity set it. */
+  const inspect = (field: "pitch" | "start" | "length" | "velocity", value: number) => {
+    const sel = selectedNotes();
+    const first = inspected;
+    if (!sel.length || !first) return;
+    if (field === "pitch") return transpose(value - first.pitch);
+    if (field === "start") {
+      const dt = g.clampShift(sel, value - first.start);
+      return updateNotes(sel, sel.map((n) => ({ ...n, start: tidy(n.start + dt) })));
+    }
+    updateNotes(sel, sel.map((n) => ({ ...n, [field]: value })));
   };
 
   const copy = () => {
@@ -402,11 +460,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (prefs.tool === "draw" && !e.shiftKey) {
       const pitch = g.clampPitch(g.yToPitch(y, view));
       const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), e.altKey ? 0 : grid));
-      const draft: Note = { id: DRAFT, pitch, start, length: lastLength.current, velocity: lastVelocity.current };
-      setOverlay(new Map([[DRAFT, draft]]));
+      const drafts: Note[] = chordPitches(pitch, prefs.chord).map((p, i) => ({
+        id: DRAFT - i,
+        pitch: p,
+        start,
+        length: lastLength.current,
+        velocity: lastVelocity.current,
+      }));
+      setOverlay(new Map(drafts.map((n) => [n.id, n])));
       setSelected(new Set());
-      audition(pitch, draft.velocity);
-      return begin(e, { kind: "draw", anchor: draft, preview: [draft] }, x, y);
+      drafts.forEach((n) => audition(n.pitch, n.velocity));
+      return begin(e, { kind: "draw", anchor: drafts[0], originals: drafts, preview: drafts }, x, y);
     }
     if (!e.shiftKey) setSelected(new Set());
     setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), e.altKey ? 0 : grid)));
@@ -488,7 +552,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         const a = d.anchor!;
         const end = g.xToBeat(x, view);
         const length = Math.max(gr > 0 ? gr : g.MIN_LENGTH, (gr > 0 ? g.snapRound(end, gr) : end) - a.start);
-        show([{ ...a, length: tidy(length) }]);
+        show(d.originals.map((n) => ({ ...n, length: tidy(length) })));
         return;
       }
       case "velocity": {
@@ -519,10 +583,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setMarquee(null);
         return;
       case "draw": {
-        const n = d.preview[0] ?? d.anchor!;
-        lastLength.current = n.length;
+        const drawn = d.preview.length ? d.preview : d.originals;
+        if (drawn[0]) lastLength.current = drawn[0].length;
         hold();
-        void addNotes([spec(n)]);
+        void addNotes(drawn.map(spec));
         return;
       }
       case "copy":
@@ -582,6 +646,15 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         selectedCount={selected.size}
         noteCount={notes.length}
         onZoom={zoom}
+        chord={prefs.chord}
+        setChord={(chord) => setPrefs({ chord })}
+        ghosts={prefs.ghosts}
+        setGhosts={(ghosts) => setPrefs({ ghosts })}
+        follow={prefs.follow}
+        setFollow={(follow) => setPrefs({ follow })}
+        onFunction={runFunction}
+        inspected={inspected ?? null}
+        onInspect={inspect}
       />
       <div className="pr-canvas-wrap" ref={wrap}>
         <canvas

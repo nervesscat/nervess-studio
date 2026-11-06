@@ -1,5 +1,7 @@
-import { NumberDrag, Select } from "../../components";
-import { NOTE_NAMES, SCALES, SNAPS } from "./geometry";
+import type { Note } from "../../api/types";
+import { NumberDrag, Select, Toggle } from "../../components";
+import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
+import { CHORDS, FUNCTIONS, type NoteFunction } from "./tools";
 
 export type Tool = "draw" | "select";
 
@@ -22,6 +24,16 @@ export interface ToolbarProps {
   selectedCount: number;
   noteCount: number;
   onZoom: (factor: number) => void;
+  chord: string;
+  setChord: (c: string) => void;
+  ghosts: boolean;
+  setGhosts: (on: boolean) => void;
+  follow: boolean;
+  setFollow: (on: boolean) => void;
+  onFunction: (fn: NoteFunction) => void;
+  /** The selection's first note, or null. */
+  inspected: Note | null;
+  onInspect: (field: "pitch" | "start" | "length" | "velocity", value: number) => void;
 }
 
 const fmtBeats = (bar: number) => (b: number) => {
@@ -30,8 +42,76 @@ const fmtBeats = (bar: number) => (b: number) => {
   return rest ? `${bars}:${rest}` : `${bars} bar${bars === 1 ? "" : "s"}`;
 };
 
-/** Tools, snap, scale, clip length and quantise for the piano roll. */
+/** Tools, snap, scale, clip length and quantise; chord stamp, functions and the note inspector. */
 export function Toolbar(p: ToolbarProps) {
+  return (
+    <>
+      <MainBar {...p} />
+      <SubBar {...p} />
+    </>
+  );
+}
+
+function SubBar(p: ToolbarProps) {
+  const n = p.inspected;
+  const off = !n;
+  return (
+    <div className="pr-toolbar pr-subbar">
+      <label className="pr-field" title="What the draw tool stamps">
+        Chord
+        <Select value={p.chord} options={Object.keys(CHORDS).map((c) => ({ value: c, label: c }))} onChange={p.setChord} />
+      </label>
+      <select
+        className="w-select"
+        value=""
+        title="Apply to the selection (or every note)"
+        onChange={(e) => e.target.value && p.onFunction(e.target.value as NoteFunction)}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <option value="">Functions…</option>
+        {FUNCTIONS.map((f) => (
+          <option key={f} value={f}>
+            {f}
+          </option>
+        ))}
+      </select>
+      <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show the track's other clips behind" />
+      <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
+      <span className="pr-sep" />
+      <div className={`pr-inspector${off ? " is-off" : ""}`} title={off ? "Select notes to edit them here" : "Selected notes"}>
+        <label className="pr-field">
+          Pitch
+          <NumberDrag value={n?.pitch ?? 60} min={0} max={127} step={1} format={pitchName} width={44} disabled={off} onCommit={(v) => p.onInspect("pitch", v)} />
+        </label>
+        <label className="pr-field">
+          Start
+          <NumberDrag value={n?.start ?? 0} min={0} step={0.25} pixelsPerStep={3} width={50} disabled={off} onCommit={(v) => p.onInspect("start", v)} />
+        </label>
+        <label className="pr-field">
+          Len
+          <NumberDrag value={n?.length ?? 1} min={1 / 64} step={0.125} pixelsPerStep={3} width={50} disabled={off} onCommit={(v) => p.onInspect("length", v)} />
+        </label>
+        <label className="pr-field">
+          Vel
+          <NumberDrag
+            value={Math.round((n?.velocity ?? 0.8) * 100)}
+            min={1}
+            max={100}
+            step={1}
+            pixelsPerStep={2}
+            format={(v) => `${v}%`}
+            parse={(t) => parseFloat(t)}
+            width={44}
+            disabled={off}
+            onCommit={(v) => p.onInspect("velocity", v / 100)}
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+function MainBar(p: ToolbarProps) {
   return (
     <div className="pr-toolbar">
       <span className="pr-chip" style={{ background: p.color }} />

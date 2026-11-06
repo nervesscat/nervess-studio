@@ -170,7 +170,8 @@ mod tests {
             });
             t += Duration::from_micros(250);
         }
-        assert!(times.len() > 20);
+        // 187 ms of clock at 120 BPM: nine ticks.
+        assert!(times.len() >= 8, "{} ticks", times.len());
         // A tick every 1000 frames (20.833 ms); the pump grain here is 0.25 ms.
         for w in times.windows(2).skip(1) {
             let gap = w[1] - w[0];

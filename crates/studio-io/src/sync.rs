@@ -43,8 +43,12 @@ pub struct ClockFollower {
     ticks: u64,
     /// The time of the last tick, microseconds.
     last_tick: Option<u64>,
-    /// Smoothed tick period, microseconds.
+    /// Smoothed tick period, microseconds (slow: evens out jitter).
     period: Option<f64>,
+    /// A quick estimate of the same, to notice a real tempo change.
+    fast: f64,
+    /// Ticks in a row the quick estimate has stood away from the slow one, on one side.
+    drift: i32,
     /// Ticks seen since the period estimate was (re)started.
     seen: u32,
 }
@@ -65,6 +69,8 @@ impl ClockFollower {
             ticks: 0,
             last_tick: None,
             period: None,
+            fast: 0.0,
+            drift: 0,
             seen: 0,
         }
     }
@@ -130,28 +136,42 @@ impl ClockFollower {
         if dt == 0 || dt > Self::MAX_GAP_US {
             // A pause or a clock that went away: start the estimate over.
             self.period = None;
+            self.drift = 0;
             self.seen = 0;
             return;
         }
         let dt = dt as f64;
         self.seen = self.seen.saturating_add(1);
-        self.period = Some(match self.period {
-            None => dt,
-            Some(p) => {
-                // A tick far from the estimate twice running is a tempo change: follow it fast.
-                // Otherwise a slow average evens out the interface's jitter.
-                let off = (dt - p).abs() / p;
-                let k = if self.seen < 24 {
-                    // Warming up: an average of what came so far.
-                    1.0 / self.seen as f64
-                } else if off > 0.25 {
-                    0.25
-                } else {
-                    1.0 / 24.0
-                };
-                p + (dt - p) * k
-            }
-        });
+        let Some(p) = self.period else {
+            self.period = Some(dt);
+            self.fast = dt;
+            self.drift = 0;
+            return;
+        };
+        // Two estimates: a slow average evens out the interface's jitter (which goes either
+        // way), a quick one notices a real change (which stays on one side). When the quick one
+        // has stood more than 4 % off for eight ticks running, the tempo changed: jump to it.
+        self.fast += (dt - self.fast) * 0.25;
+        let k = if self.seen < 24 {
+            // Warming up: an average of what came so far.
+            1.0 / self.seen as f64
+        } else {
+            1.0 / 24.0
+        };
+        let mut p = p + (dt - p) * k;
+        let off = (self.fast - p) / p;
+        self.drift = if off.abs() < 0.04 {
+            0
+        } else if off.signum() as i32 == self.drift.signum() || self.drift == 0 {
+            self.drift + off.signum() as i32
+        } else {
+            off.signum() as i32
+        };
+        if self.drift.abs() >= 8 {
+            p = self.fast;
+            self.drift = 0;
+        }
+        self.period = Some(p);
     }
 }
 

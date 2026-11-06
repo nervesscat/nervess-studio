@@ -115,6 +115,50 @@ pub fn clip_arg(p: &Project, args: &Value, key: &str) -> Result<Id, String> {
     }
 }
 
+/// The clips an edit applies to: one clip by id or name, or with `all_named: true` every clip
+/// with that name (the copies `repeat` and `duplicate_clip` make share their original's name).
+/// Linked clips count once: an edit to one of them already reaches the rest.
+pub fn clips_arg(p: &Project, args: &Value, key: &str) -> Result<Vec<Id>, String> {
+    let all_named = match args.get("all_named") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(v) => return Err(format!("`all_named` is true or false, got {v}")),
+    };
+    if all_named {
+        if let Some(name) = args.get(key).and_then(Value::as_str) {
+            let ids: Vec<Id> = p
+                .clips
+                .iter()
+                .filter(|c| c.name.eq_ignore_ascii_case(name.trim()))
+                .map(|c| c.id)
+                .collect();
+            if ids.is_empty() {
+                return Err(format!("no clip named {name:?}"));
+            }
+            let mut seen = Vec::new();
+            let ids = ids
+                .into_iter()
+                .filter(|id| match p.clip(*id).and_then(|c| c.link) {
+                    Some(g) if seen.contains(&g) => false,
+                    Some(g) => {
+                        seen.push(g);
+                        true
+                    }
+                    None => true,
+                })
+                .collect();
+            return Ok(ids);
+        }
+    }
+    clip_arg(p, args, key).map(|id| vec![id]).map_err(|e| {
+        if e.contains(" are named ") {
+            format!("{e}, or `all_named: true` to edit them all")
+        } else {
+            e
+        }
+    })
+}
+
 /// Every device in the project, instruments first per track, then the master chain.
 pub fn devices(p: &Project) -> Vec<Located<'_>> {
     let mut out = Vec::new();

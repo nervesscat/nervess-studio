@@ -4,6 +4,7 @@
 //! Adding a command: add a variant here, handle it in [`apply`], add a test. Keep variants
 //! serialisable and self-describing: they are the action log's records and the MCP tools' inputs.
 
+use crate::live;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -135,6 +136,16 @@ pub enum Command {
         track: Id,
         target: Id,
     },
+    /// Freezes a track: from now on it plays `source`, audio rendered from its instrument,
+    /// clips and effects (before the fader, from beat 0), instead of running its devices.
+    FreezeTrack {
+        track: Id,
+        source: String,
+    },
+    /// Goes back to running the track's devices (a track that is not frozen stays as it is).
+    UnfreezeTrack {
+        track: Id,
+    },
 
     // Devices (instruments and effects)
     /// Puts an instrument on an instrument track, replacing the one there.
@@ -211,6 +222,13 @@ pub enum Command {
         clip: Id,
         length: Beats,
     },
+    /// Moves a clip's start, keeping its end where it is: MIDI notes keep their place in the
+    /// song (those now before the start go), audio keeps playing the same sound at the same
+    /// time (its offset in the sample moves with the start; never before the sample begins).
+    TrimClipStart {
+        clip: Id,
+        start: Beats,
+    },
     RenameClip {
         clip: Id,
         name: String,
@@ -218,9 +236,42 @@ pub enum Command {
     DuplicateClip {
         clip: Id,
         start: Option<Beats>,
+        /// The track the copy goes on (one of the clip's kind); `None`: the clip's own track.
+        /// A copy-drag onto another track is then one command, so one undo step.
+        track: Option<Id>,
     },
     RemoveClip {
         clip: Id,
+    },
+    /// Links clips (two or more, all MIDI or all audio) into one pattern: they all take the
+    /// first clip's content, and from then on an edit to the notes or audio settings of any of
+    /// them is an edit to all. A clip already linked brings its whole group along.
+    LinkClips {
+        clips: Vec<Id>,
+    },
+    /// Takes a linked clip out of its link group; it keeps the content it has. A clip that is
+    /// not linked stays as it is.
+    MakeClipUnique {
+        clip: Id,
+    },
+    /// Cuts a clip in two at song beat `at`: the clip keeps the left part, the right part is a
+    /// new clip (MIDI notes that start after the cut move to it; audio carries on in its sample).
+    SplitClip {
+        clip: Id,
+        at: Beats,
+    },
+    /// Joins clips on one track into the earliest of them, spanning from the first start to the
+    /// last end; the others are removed. MIDI notes keep their song positions; audio clips join
+    /// when they are pieces of one take (as a split leaves them).
+    JoinClips {
+        clips: Vec<Id>,
+    },
+    /// Moves an effect to another chain (`track: None` is the master bus) at `index`, keeping
+    /// its id, params, bypass and sidechain; a sidechain from the new track itself is let go.
+    MoveEffectToTrack {
+        device: Id,
+        track: Option<Id>,
+        index: usize,
     },
 
     // Arrangement time: whole stretches of the song, across every track
@@ -241,6 +292,15 @@ pub enum Command {
     DuplicateTime {
         start: Beats,
         end: Beats,
+    },
+    /// Moves `start..end` (a section: "swap the verse and the chorus") so it begins where `to`
+    /// is in the song as it stands; `to` lies outside the stretch. The gap it leaves closes, the
+    /// song opens up where it lands, and its clips and markers go with it. Tempo changes stay
+    /// where they are in the song.
+    MoveTime {
+        start: Beats,
+        end: Beats,
+        to: Beats,
     },
 
     // Notes
@@ -265,6 +325,13 @@ pub enum Command {
         clip: Id,
         notes: Vec<NoteSpec>,
     },
+    /// Transforms notes of a MIDI clip: the ones listed, or every note if `notes` is empty.
+    TransformNotes {
+        clip: Id,
+        #[serde(default)]
+        notes: Vec<Id>,
+        transform: NoteTransform,
+    },
 
     // Audio clips
     /// Changes how an audio clip plays its sample; fields left out stay as they are.
@@ -274,6 +341,61 @@ pub enum Command {
         gain_db: Option<f32>,
         fade_in_beats: Option<Beats>,
         fade_out_beats: Option<Beats>,
+    },
+    // Live input and recording (see `live.rs`)
+    /// A MIDI recording on `track`, as one undo step. It lands in the MIDI clip under `start`
+    /// (extended to fit) or in a new clip spanning `start..start + length`. Notes start relative
+    /// to `start`. Each entry of `takes` is one pass of a loop recording: the last becomes the
+    /// clip's content, and with more than one they are all kept as the clip's takes.
+    /// `Replace` first clears the clip's notes that start inside the recorded span.
+    RecordMidi {
+        track: Id,
+        start: Beats,
+        length: Beats,
+        #[serde(default)]
+        mode: RecordMode,
+        takes: Vec<Vec<NoteSpec>>,
+    },
+    /// An audio recording: `source` (a WAV the recorder wrote) becomes a clip on an audio track.
+    /// A loop recording writes one file and passes one take per pass with its offset into it.
+    /// `Replace` first removes the track's audio clips that lie inside the span.
+    RecordAudio {
+        track: Id,
+        start: Beats,
+        length: Beats,
+        source: String,
+        #[serde(default)]
+        mode: RecordMode,
+        #[serde(default)]
+        takes: Vec<AudioTake>,
+    },
+    /// Makes one of a clip's takes the one that plays (the current content goes back into the
+    /// active take first, so edits are kept).
+    SelectTake {
+        clip: Id,
+        take: Id,
+    },
+    RemoveTake {
+        clip: Id,
+        take: Id,
+    },
+    /// Maps a controller CC to a target (MIDI learn). A mapping for the same CC and channel is
+    /// replaced. `min`/`max`: the part of the target's range swept, 0..1 (default 0 and 1).
+    AddMidiMapping {
+        #[serde(default)]
+        channel: Option<u8>,
+        cc: u8,
+        target: MappingTarget,
+        #[serde(default)]
+        min: Option<f32>,
+        #[serde(default)]
+        max: Option<f32>,
+    },
+    RemoveMidiMapping {
+        mapping: Id,
+    },
+    SetMetronome {
+        metronome: Metronome,
     },
 
     // Automation (one lane per target; values in the target's own units)
@@ -306,6 +428,39 @@ pub enum Command {
         lane: Id,
         enabled: bool,
     },
+}
+
+/// What [`Command::TransformNotes`] does to the notes it is given.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum NoteTransform {
+    /// Moves pitches by `semitones`; notes pushed outside 0..127 are an error.
+    Transpose { semitones: i32 },
+    /// Pulls starts toward the nearest multiple of `grid` beats by `strength` (0..1, 1 = fully);
+    /// with `ends`, note ends too (a note never shrinks below a tenth of the grid).
+    Quantize {
+        grid: Beats,
+        #[serde(default = "full")]
+        strength: f64,
+        #[serde(default)]
+        ends: bool,
+    },
+    /// Each note runs to the start of the next later note (the last keeps its length).
+    Legato,
+    /// velocity * factor + offset, kept within 0.01..1.
+    ScaleVelocity {
+        factor: f32,
+        #[serde(default)]
+        offset: f32,
+    },
+    /// Mirrors the notes in time within the span they cover (first start to last end).
+    Reverse,
+    /// Scales starts (from the first note's start) and lengths by `factor`.
+    Stretch { factor: f64 },
+}
+
+fn full() -> f64 {
+    1.0
 }
 
 /// A note without an id, as given in commands; ids are allocated when it is added.
@@ -352,6 +507,12 @@ const TRACK_COLORS: &[&str] = &[
 
 /// Applies a command to the project. On error the project is left unchanged.
 pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
+    let out = apply_edit(p, cmd)?;
+    crate::links::follow(p, cmd, &out);
+    Ok(out)
+}
+
+fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     use Command::*;
     let mut out = Outcome::default();
     match cmd {
@@ -464,6 +625,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 armed: false,
                 sends: Vec::new(),
                 group: None,
+                frozen: None,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -526,6 +688,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                         n.id = p.alloc_id();
                     }
                 }
+                live::fresh_take_ids(p, &mut c);
                 out.created.push(c.id);
                 p.clips.push(c);
             }
@@ -624,6 +787,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 solo: false,
                 armed: false,
                 group: outer,
+                frozen: None,
                 sends: Vec::new(),
             };
             for t in &tops {
@@ -655,6 +819,13 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
         SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
+        FreezeTrack { track, source } => {
+            if source.trim().is_empty() {
+                return Err(CommandError::Invalid("freeze needs an audio file".into()));
+            }
+            track_mut(p, *track)?.frozen = Some(source.clone());
+        }
+        UnfreezeTrack { track } => track_mut(p, *track)?.frozen = None,
         SetMasterVolume { volume_db } => {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)
@@ -838,6 +1009,9 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 start: *start,
                 length: *length,
                 content: ClipContent::Midi { notes: Vec::new() },
+                takes: Vec::new(),
+                active_take: None,
+                link: None,
             });
             out.created.push(id);
         }
@@ -869,22 +1043,18 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     fade_in_beats: 0.0,
                     fade_out_beats: 0.0,
                 },
+                takes: Vec::new(),
+                active_take: None,
+                link: None,
             });
             out.created.push(id);
         }
         MoveClip { clip, start, track } => {
             check_span(*start, clip_mut(p, *clip)?.length)?;
             if let Some(t) = track {
-                let kind = track_mut(p, *t)?.kind;
-                let c = clip_mut(p, *clip)?;
-                let clip_kind = match c.content {
-                    ClipContent::Midi { .. } => TrackKind::Instrument,
-                    ClipContent::Audio { .. } => TrackKind::Audio,
-                };
-                if kind != clip_kind {
-                    return Err(CommandError::Invalid("clip does not fit that track".into()));
-                }
-                c.track = *t;
+                let c = clip_mut(p, *clip)?.clone();
+                check_fits(p, &c, *t)?;
+                clip_mut(p, *clip)?.track = *t;
             }
             clip_mut(p, *clip)?.start = *start;
         }
@@ -893,22 +1063,166 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_span(c.start, *length)?;
             c.length = *length;
         }
+        TrimClipStart { clip, start } => {
+            let c = p.clip(*clip).ok_or(CommandError::NoClip(*clip))?.clone();
+            let end = c.start + c.length;
+            let mut start = *start;
+            if let ClipContent::Audio { offset_seconds, .. } = &c.content {
+                // Not before the first sample of the file (through the tempo map).
+                let first = p.seconds_to_beats(p.beats_to_seconds(c.start) - offset_seconds);
+                start = start.max(first);
+            }
+            check_span(start, end - start)?;
+            let d = start - c.start;
+            // The sound at the new start, in seconds into the sample.
+            let shift = p.beats_to_seconds(start) - p.beats_to_seconds(c.start);
+            let c = clip_mut(p, *clip)?;
+            match &mut c.content {
+                ClipContent::Midi { notes } => {
+                    notes.retain(|n| n.start >= d - 1e-9);
+                    for n in notes.iter_mut() {
+                        n.start = (n.start - d).max(0.0);
+                    }
+                }
+                ClipContent::Audio { offset_seconds, .. } => {
+                    *offset_seconds = (*offset_seconds + shift).max(0.0);
+                }
+            }
+            c.start = start;
+            c.length = end - start;
+        }
         RenameClip { clip, name } => clip_mut(p, *clip)?.name = name.clone(),
-        DuplicateClip { clip, start } => {
+        DuplicateClip { clip, start, track } => {
             let src = clip_mut(p, *clip)?.clone();
             let at = start.unwrap_or(src.start + src.length);
             check_span(at, src.length)?;
+            if let Some(t) = track {
+                check_fits(p, &src, *t)?;
+            }
             let id = p.alloc_id();
             let mut copy = src.clone();
             copy.id = id;
             copy.start = at;
+            copy.track = track.unwrap_or(src.track);
             if let ClipContent::Midi { notes } = &mut copy.content {
                 for n in notes.iter_mut() {
                     n.id = p.alloc_id();
                 }
             }
+            live::fresh_take_ids(p, &mut copy);
             p.clips.push(copy);
             out.created.push(id);
+        }
+        SplitClip { clip, at } => {
+            let c = clip_mut(p, *clip)?.clone();
+            let end = c.start + c.length;
+            if !(at.is_finite() && *at > c.start + CUT_EPS && *at < end - CUT_EPS) {
+                return Err(CommandError::Invalid(
+                    "the split point must lie inside the clip".into(),
+                ));
+            }
+            let left = slice(p, &c, c.start, *at, Some(c.id));
+            let right = slice(p, &c, *at, end, None);
+            out.created.push(right.id);
+            let i = p.clips.iter().position(|x| x.id == c.id).unwrap();
+            p.clips[i] = left;
+            p.clips.insert(i + 1, right);
+        }
+        JoinClips { clips } => {
+            let mut parts = Vec::new();
+            for id in clips {
+                if !parts.iter().any(|c: &Clip| c.id == *id) {
+                    parts.push(clip_mut(p, *id)?.clone());
+                }
+            }
+            if parts.len() < 2 {
+                return Err(CommandError::Invalid("join takes two clips or more".into()));
+            }
+            if parts.iter().any(|c| c.track != parts[0].track) {
+                return Err(CommandError::Invalid(
+                    "joined clips must be on one track".into(),
+                ));
+            }
+            parts.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let start = parts[0].start;
+            let end = parts
+                .iter()
+                .map(|c| c.start + c.length)
+                .fold(f64::MIN, f64::max);
+            if let ClipContent::Audio { .. } = parts[0].content {
+                let content = join_audio(p, &parts)?;
+                let keep = parts[0].id;
+                p.clips
+                    .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
+                let c = clip_mut(p, keep)?;
+                c.length = end - start;
+                c.content = content;
+                return Ok(out);
+            }
+            if parts
+                .iter()
+                .any(|c| !matches!(c.content, ClipContent::Midi { .. }))
+            {
+                return Err(CommandError::Invalid(
+                    "MIDI and audio clips do not join".into(),
+                ));
+            }
+            let mut notes = Vec::new();
+            for c in &parts {
+                let ClipContent::Midi { notes: ns } = &c.content else {
+                    unreachable!()
+                };
+                // Notes past their clip's end were silent there; they stay silent.
+                for n in ns.iter().filter(|n| n.start < c.length) {
+                    notes.push(Note {
+                        start: n.start + c.start - start,
+                        length: n.length.min(c.length - n.start),
+                        ..n.clone()
+                    });
+                }
+            }
+            notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let keep = parts[0].id;
+            p.clips
+                .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
+            let c = clip_mut(p, keep)?;
+            c.length = end - start;
+            c.content = ClipContent::Midi { notes };
+            // The joined clip is a new whole: the first part's takes no longer fit it.
+            c.takes.clear();
+            c.active_take = None;
+        }
+        MoveEffectToTrack {
+            device,
+            track,
+            index,
+        } => {
+            if let Some(t) = track {
+                track_index(p, *t)?;
+            }
+            let chain = p
+                .tracks
+                .iter_mut()
+                .map(|t| &mut t.bus.effects)
+                .chain(std::iter::once(&mut p.master.effects))
+                .find(|c| c.iter().any(|d| d.id == *device));
+            let Some(chain) = chain else {
+                return Err(match p.device(*device) {
+                    Some(_) => CommandError::Invalid("only effects move between chains".into()),
+                    None => CommandError::NoDevice(*device),
+                });
+            };
+            let i = chain.iter().position(|d| d.id == *device).unwrap();
+            let mut d = chain.remove(i);
+            if d.sidechain.is_some() && d.sidechain == *track {
+                d.sidechain = None;
+            }
+            let chain = match track {
+                Some(t) => &mut track_mut(p, *t)?.bus.effects,
+                None => &mut p.master.effects,
+            };
+            let at = (*index).min(chain.len());
+            chain.insert(at, d);
         }
         InsertTime { at, length } => {
             check_time(*at, *length)?;
@@ -975,6 +1289,57 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             sort_markers(p);
         }
+        MoveTime { start, end, to } => {
+            check_time(*start, end - start)?;
+            check_time(*to, end - start)?;
+            let (a, b) = (*start, *end);
+            if *to > a + CUT_EPS && *to < b - CUT_EPS {
+                return Err(CommandError::Invalid(
+                    "a stretch cannot move inside itself".into(),
+                ));
+            }
+            let d = b - a;
+            // Clips wholly inside keep their ids; the parts of clips across an edge are new.
+            let kept: Vec<Id> = p.clips.iter().map(|c| c.id).collect();
+            let parts: Vec<Clip> = p
+                .clips
+                .iter()
+                .filter(|c| c.start < b - CUT_EPS && c.start + c.length > a + CUT_EPS)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|c| {
+                    let inside = c.start >= a - CUT_EPS && c.start + c.length <= b + CUT_EPS;
+                    let (from, until) = (c.start.max(a), (c.start + c.length).min(b));
+                    slice(p, &c, from, until, inside.then_some(c.id))
+                })
+                .collect();
+            let marks: Vec<Marker> = p
+                .markers
+                .iter()
+                .filter(|m| m.beat >= a && m.beat < b)
+                .cloned()
+                .collect();
+            remove_time(p, a, b);
+            let t = if *to >= b { to - d } else { *to };
+            insert_time(p, t, d);
+            for mut c in parts {
+                c.start = c.start - a + t;
+                if !kept.contains(&c.id) {
+                    out.created.push(c.id);
+                }
+                p.clips.push(c);
+            }
+            for m in marks {
+                p.markers.push(Marker {
+                    beat: m.beat - a + t,
+                    ..m
+                });
+            }
+            sort_markers(p);
+        }
+        LinkClips { clips } => crate::links::link(p, clips)?,
+        MakeClipUnique { clip } => crate::links::make_unique(p, *clip)?,
         RemoveClip { clip } => {
             let before = p.clips.len();
             p.clips.retain(|c| c.id != *clip);
@@ -1040,6 +1405,24 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             *midi_notes(p, *clip)? = new;
         }
 
+        TransformNotes {
+            clip,
+            notes,
+            transform,
+        } => {
+            let all = midi_notes(p, *clip)?;
+            for id in notes {
+                if !all.iter().any(|n| n.id == *id) {
+                    return Err(CommandError::NoNote(*id));
+                }
+            }
+            let mut changed = all.clone();
+            let chosen: Vec<usize> = (0..changed.len())
+                .filter(|&i| notes.is_empty() || notes.contains(&changed[i].id))
+                .collect();
+            transform_notes(&mut changed, &chosen, transform)?;
+            *midi_notes(p, *clip)? = changed;
+        }
         SetAudioClip {
             clip,
             offset_seconds,
@@ -1082,6 +1465,58 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 *fo = *v;
             }
         }
+        RecordMidi {
+            track,
+            start,
+            length,
+            mode,
+            takes,
+        } => {
+            check_span(*start, *length)?;
+            for t in takes {
+                validate_notes(t)?;
+            }
+            live::record_midi(p, *track, *start, *length, *mode, takes, &mut out.created)?;
+        }
+        RecordAudio {
+            track,
+            start,
+            length,
+            source,
+            mode,
+            takes,
+        } => {
+            check_span(*start, *length)?;
+            live::record_audio(
+                p,
+                *track,
+                *start,
+                *length,
+                source,
+                *mode,
+                takes,
+                &mut out.created,
+            )?;
+        }
+        SelectTake { clip, take } => live::select_take(p, *clip, *take)?,
+        RemoveTake { clip, take } => live::remove_take(p, *clip, *take)?,
+        AddMidiMapping {
+            channel,
+            cc,
+            target,
+            min,
+            max,
+        } => live::add_mapping(
+            p,
+            *channel,
+            *cc,
+            target,
+            min.unwrap_or(0.0),
+            max.unwrap_or(1.0),
+            &mut out.created,
+        )?,
+        RemoveMidiMapping { mapping } => live::remove_mapping(p, *mapping)?,
+        SetMetronome { metronome } => live::set_metronome(p, metronome)?,
         AddAutomationLane { target, points } => {
             match target {
                 AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
@@ -1134,6 +1569,12 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         SetAutomationEnabled { lane, enabled } => lane_mut(p, *lane)?.enabled = *enabled,
     }
+    if matches!(
+        cmd,
+        RemoveTrack { .. } | RemoveDevice { .. } | SetInstrument { .. }
+    ) {
+        live::prune_mappings(p);
+    }
     Ok(out)
 }
 
@@ -1147,6 +1588,148 @@ fn copy_name(p: &Project, name: &str) -> String {
         .map(|n| format!("{base} {n}"))
         .find(|c| p.tracks.iter().all(|t| &t.name != c))
         .unwrap_or_else(|| format!("{base} copy"))
+}
+
+/// Applies a note transform to `notes[i]` for each `i` in `chosen`; on error nothing is kept.
+fn transform_notes(
+    notes: &mut [Note],
+    chosen: &[usize],
+    t: &NoteTransform,
+) -> Result<(), CommandError> {
+    let invalid = |m: &str| Err(CommandError::Invalid(m.into()));
+    match t {
+        NoteTransform::Transpose { semitones } => {
+            for &i in chosen {
+                let pitch = notes[i].pitch as i32 + semitones;
+                if !(0..=127).contains(&pitch) {
+                    return invalid("transposing takes a note outside 0..127");
+                }
+                notes[i].pitch = pitch as u8;
+            }
+        }
+        NoteTransform::Quantize {
+            grid,
+            strength,
+            ends,
+        } => {
+            if !(grid.is_finite() && *grid >= 1.0 / 64.0) {
+                return invalid("quantize grid must be at least 1/64 beat");
+            }
+            if !(0.0..=1.0).contains(strength) {
+                return invalid("quantize strength must be 0..1");
+            }
+            let snap = |x: Beats| x + ((x / grid).round() * grid - x) * strength;
+            for &i in chosen {
+                let n = &mut notes[i];
+                let end = n.start + n.length;
+                n.start = snap(n.start).max(0.0);
+                let end = if *ends { snap(end) } else { end };
+                n.length = (end - n.start).max(grid / 10.0);
+            }
+        }
+        NoteTransform::Legato => {
+            for &i in chosen {
+                let start = notes[i].start;
+                let next = chosen
+                    .iter()
+                    .map(|&j| notes[j].start)
+                    .filter(|&s| s > start + 1e-9)
+                    .fold(f64::INFINITY, f64::min);
+                if next.is_finite() {
+                    notes[i].length = next - start;
+                }
+            }
+        }
+        NoteTransform::ScaleVelocity { factor, offset } => {
+            if !(factor.is_finite() && offset.is_finite() && *factor >= 0.0) {
+                return invalid("velocity factor must be >= 0 and finite");
+            }
+            for &i in chosen {
+                notes[i].velocity = (notes[i].velocity * factor + offset).clamp(0.01, 1.0);
+            }
+        }
+        NoteTransform::Reverse => {
+            let from = chosen
+                .iter()
+                .map(|&i| notes[i].start)
+                .fold(f64::INFINITY, f64::min);
+            let to = chosen
+                .iter()
+                .map(|&i| notes[i].start + notes[i].length)
+                .fold(f64::NEG_INFINITY, f64::max);
+            for &i in chosen {
+                let n = &mut notes[i];
+                n.start = (from + to - (n.start + n.length)).max(0.0);
+            }
+        }
+        NoteTransform::Stretch { factor } => {
+            if !(factor.is_finite() && (1.0 / 64.0..=64.0).contains(factor)) {
+                return invalid("stretch factor must be 1/64..64");
+            }
+            let from = chosen
+                .iter()
+                .map(|&i| notes[i].start)
+                .fold(f64::INFINITY, f64::min);
+            for &i in chosen {
+                let n = &mut notes[i];
+                n.start = from + (n.start - from) * factor;
+                n.length *= factor;
+            }
+        }
+    }
+    // Starts and lengths stay valid whatever the transform did.
+    for &i in chosen {
+        check_span(notes[i].start, notes[i].length)?;
+    }
+    notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+    Ok(())
+}
+
+/// Audio clips join when they are pieces of one take: the same sample and gain, each playing
+/// the sample from where the first would have reached at its start (as a split leaves them).
+/// The joined clip plays the take straight through, gaps included, with the first clip's fade-in
+/// and the last one's fade-out. `parts` is sorted by start.
+fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> {
+    let ClipContent::Audio {
+        source,
+        offset_seconds,
+        gain_db,
+        fade_in_beats,
+        ..
+    } = &parts[0].content
+    else {
+        unreachable!()
+    };
+    let t0 = p.beats_to_seconds(parts[0].start) - offset_seconds;
+    for c in parts {
+        let ClipContent::Audio {
+            source: s,
+            offset_seconds: o,
+            gain_db: g,
+            ..
+        } = &c.content
+        else {
+            return Err(CommandError::Invalid(
+                "MIDI and audio clips do not join".into(),
+            ));
+        };
+        let lined_up = (p.beats_to_seconds(c.start) - o - t0).abs() < 1e-6;
+        if s != source || g != gain_db || !lined_up {
+            return Err(CommandError::Invalid(
+                "audio clips join only when they are pieces of one take".into(),
+            ));
+        }
+    }
+    let ClipContent::Audio { fade_out_beats, .. } = &parts[parts.len() - 1].content else {
+        unreachable!()
+    };
+    Ok(ClipContent::Audio {
+        source: source.clone(),
+        offset_seconds: *offset_seconds,
+        gain_db: *gain_db,
+        fade_in_beats: *fade_in_beats,
+        fade_out_beats: *fade_out_beats,
+    })
 }
 
 fn lane_mut(p: &mut Project, id: Id) -> Result<&mut AutomationLane, CommandError> {
@@ -1330,11 +1913,22 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
             },
         },
     };
+    // Only the whole clip, unchanged, still holds its pattern; a part of it is unique.
+    let link = c.link.filter(|_| {
+        cut <= CUT_EPS
+            && to >= c.start + c.length - CUT_EPS
+            && crate::links::same_content(&content, &c.content)
+    });
     Clip {
         id,
         start: from,
         length,
         content,
+        // A cut commits the take that plays: the other takes are of the whole recording and
+        // would not fit the part (and must not share ids between parts).
+        takes: Vec::new(),
+        active_take: None,
+        link,
         ..c.clone()
     }
 }
@@ -1581,6 +2175,19 @@ fn check_span(start: Beats, length: Beats) -> Result<(), CommandError> {
             "start must be >= 0 and length > 0".into(),
         ))
     }
+}
+
+/// A clip may only go on a track of its kind: MIDI on instrument tracks, audio on audio tracks.
+fn check_fits(p: &mut Project, clip: &Clip, track: Id) -> Result<(), CommandError> {
+    let kind = track_mut(p, track)?.kind;
+    let clip_kind = match clip.content {
+        ClipContent::Midi { .. } => TrackKind::Instrument,
+        ClipContent::Audio { .. } => TrackKind::Audio,
+    };
+    if kind != clip_kind {
+        return Err(CommandError::Invalid("clip does not fit that track".into()));
+    }
+    Ok(())
 }
 
 fn validate_notes(notes: &[NoteSpec]) -> Result<(), CommandError> {

@@ -11,6 +11,7 @@
 
 mod api;
 mod args;
+mod audio;
 mod menu;
 
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use std::sync::Mutex;
 use studio_server::state::AppState;
 use studio_server::{Options, Running};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// What the shell keeps: the running server (taken at exit to shut it down cleanly).
 pub struct Shell {
@@ -31,6 +32,12 @@ pub struct Shell {
 pub const MAIN: &str = "main";
 
 fn main() {
+    // Before the single-instance plugin, so `--version` never hands itself to a running window.
+    // (Release builds on Windows have no console, so there it prints only when redirected.)
+    if let Some(text) = args::info_flag(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        print!("{text}");
+        return;
+    }
     tauri::Builder::default()
         // First, so a second launch hands over its arguments before it builds anything.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
@@ -43,23 +50,20 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let handle = app.handle().clone();
+            app.manage(Pending::default());
             let cwd = std::env::current_dir().unwrap_or_default();
             let project = args::project_arg(std::env::args().skip(1), &cwd);
-            let shell = start_server(&handle, project)?;
-            let url: tauri::Url = shell.url.parse()?;
-            let state = shell.state.clone();
-            app.manage(shell);
-
-            menu::install(&handle)?;
-            WebviewWindowBuilder::new(app, MAIN, WebviewUrl::External(url))
-                .title(menu::title(&state))
+            // The window comes up at once with the splash; the studio loads behind it and the
+            // window moves to the UI when it serves.
+            WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+                .title("nervess studio")
                 .inner_size(1600.0, 960.0)
                 .min_inner_size(1024.0, 640.0)
                 .maximized(true)
                 .disable_drag_drop_handler()
                 .build()?;
-            menu::follow_project(&handle, state);
             exit_on_signal(&handle);
+            tauri::async_runtime::spawn(boot(handle, project));
             Ok(())
         })
         .on_menu_event(menu::on_event)
@@ -77,9 +81,43 @@ fn main() {
         });
 }
 
+/// Project files asked for (a second launch, the file manager) before the studio served: opened
+/// once it does.
+#[derive(Default)]
+pub struct Pending(pub Mutex<Vec<PathBuf>>);
+
+/// Starts the studio, then shows the UI in the splash's place. If the studio cannot start at
+/// all, says why and quits.
+async fn boot(app: AppHandle, project: Option<PathBuf>) {
+    splash_status(&app, "Starting the audio engine…");
+    let shell = match start_server(&app, project).await {
+        Ok(shell) => shell,
+        Err(e) => return fatal(&app, format!("nervess studio could not start.\n\n{e:#}")),
+    };
+    let state = shell.state.clone();
+    let url: tauri::Url = match shell.url.parse() {
+        Ok(u) => u,
+        Err(e) => return fatal(&app, format!("nervess studio could not start.\n\n{e}")),
+    };
+    app.manage(shell);
+    if let Err(e) = menu::install(&app) {
+        eprintln!("menu: {e}");
+    }
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.set_title(&menu::title(&state));
+        let _ = w.navigate(url);
+    }
+    menu::follow_project(&app, state.clone());
+    let pending = std::mem::take(&mut *app.state::<Pending>().0.lock().unwrap());
+    for path in pending {
+        api::open_project(&app, path);
+    }
+    audio::check(&app, &state);
+}
+
 /// Starts the studio in-process on a free port. A project that fails to open is reported and
 /// the studio starts with an empty one instead.
-fn start_server(app: &AppHandle, project: Option<PathBuf>) -> anyhow::Result<Shell> {
+async fn start_server(app: &AppHandle, project: Option<PathBuf>) -> anyhow::Result<Shell> {
     let ui = app
         .path()
         .resource_dir()
@@ -92,12 +130,16 @@ fn start_server(app: &AppHandle, project: Option<PathBuf>) -> anyhow::Result<She
         project,
         ..Options::default()
     };
-    let running = match tauri::async_runtime::block_on(studio_server::start(&opts)) {
+    let running = match studio_server::start(&opts).await {
         Ok(r) => r,
         Err(e) if opts.project.is_some() => {
-            let path = opts.project.take().unwrap_or_default();
-            error_dialog(app, format!("Could not open {}:\n{e}", path.display()));
-            tauri::async_runtime::block_on(studio_server::start(&opts))?
+            opts.project = None;
+            // `e` already names the file; say what happens next instead.
+            error_dialog(
+                app,
+                format!("{e}\n\nThe studio started with a new, empty project instead."),
+            );
+            studio_server::start(&opts).await?
         }
         Err(e) => return Err(e),
     };
@@ -107,6 +149,30 @@ fn start_server(app: &AppHandle, project: Option<PathBuf>) -> anyhow::Result<She
         data_dir: opts.data,
         running: Mutex::new(Some(running)),
     })
+}
+
+/// A line under the splash's logo (best effort: the page may not have loaded yet).
+fn splash_status(app: &AppHandle, text: &str) {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let text = serde_json::to_string(text).unwrap_or_default();
+        let _ = w.eval(format!("window.splash && window.splash.status({text})"));
+    }
+}
+
+/// The studio cannot run: the splash and an error window say why, and closing it quits.
+fn fatal(app: &AppHandle, message: String) {
+    eprintln!("{message}");
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let text = serde_json::to_string(&message).unwrap_or_default();
+        let _ = w.eval(format!("window.splash && window.splash.fail({text})"));
+    }
+    let handle = app.clone();
+    app.dialog()
+        .message(message)
+        .title("nervess studio")
+        .kind(MessageDialogKind::Error)
+        .buttons(MessageDialogButtons::OkCustom("Quit".into()))
+        .show(move |_| handle.exit(1));
 }
 
 /// Stops serving, autosaves unsaved changes and logs `session_end`.

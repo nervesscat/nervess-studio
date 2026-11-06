@@ -22,10 +22,14 @@ one JSON-RPC message per request, answered with a JSON reply (`202 Accepted` for
 notifications). `GET /mcp` is not supported (no server-sent stream). The reply to `initialize`
 carries an `mcp-session-id` header: send it back on every later request, so the action log
 records your edits under the name you gave in `clientInfo.name` (without it you are logged as
-`mcp`). The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
+`mcp`). A session id the studio does not know (one kept from before it restarted) gets
+`404 Not Found`: initialize again. The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
 
 For Claude Code there is a ready plugin in [`agent/claude/`](../../agent/claude/) (an `.mcp.json` and a
-skill that teaches the workflow): `claude --plugin-dir agent/claude`.
+skill that teaches the workflow, with `/compose`, `/mix-review`, `/remix`, `/sound` and `/inbox`):
+`claude --plugin-dir agent/claude`. For your own agent, [`agent/examples/`](../../agent/examples/)
+has small MCP clients in Python and TypeScript, a song built end to end with render-and-fix, and
+an inbox answerer; `studio-e2e` runs them against a real server.
 
 A typical client entry (the exact shape depends on your MCP client):
 
@@ -38,6 +42,41 @@ reply per line on stdout, until stdin closes. Note that this runs *instead of* t
 it opens its own session (an empty project, or `--project <file>`) that the UI does not see. Use
 it for headless work; to work alongside a human in the UI, use HTTP. Pass the same `--data <dir>`
 as the human's studio if you want to read their action log and taste.
+
+### In Claude Code and Claude Desktop
+
+Start the studio (`cargo run -p studio-server`, or the `nervess-studio` binary), then in Claude
+Code:
+
+```sh
+# Alongside the human's studio and UI (HTTP):
+claude mcp add --transport http nervess-studio http://127.0.0.1:7340/mcp
+
+# Or headless, a studio of its own per Claude Code session (stdio; no server needed first):
+claude mcp add nervess-studio -- /path/to/nervess-studio --stdio
+```
+
+`claude mcp list` should show `nervess-studio ... ✓ Connected`. Add `--scope project` to write
+the entry to the repository's `.mcp.json` instead of your local config. From a checkout, the
+binary is `target/debug/nervess-studio` after `cargo build -p studio-server`.
+
+Claude Desktop starts its MCP servers as subprocesses, so it uses stdio. In
+`claude_desktop_config.json` (Settings → Developer → Edit Config):
+
+```json
+{
+  "mcpServers": {
+    "nervess-studio": {
+      "command": "/path/to/nervess-studio",
+      "args": ["--stdio"]
+    }
+  }
+}
+```
+
+Use an absolute path to the binary, and restart Claude Desktop after editing. A stdio studio plays
+no audio (its transport keeps a playhead only); it renders offline like any other. To share the human's data
+(their action log and taste), add `"--data", "<their data dir>"` to `args`.
 
 Other options: `--data <dir>` (default `~/.local/share/nervess-studio` on Linux,
 `~/Library/Application Support/nervess-studio` on macOS, `%APPDATA%\nervess-studio` on Windows;
@@ -53,13 +92,19 @@ A successful one returns its result as `structuredContent`, and the same as JSON
 
 `initialize` returns these instructions (`crates/studio-mcp/src/guide.rs`):
 
-> nervess-studio is a DAW. Start with get_project to see tracks, clips and devices, and
-> list_devices for the instruments and effects you can use (with their parameters). Change the
-> project with execute (one or more commands, applied as one undoable step). You cannot hear:
-> after changes, render_and_analyze gives levels, clipping and the loudness over time,
-> analyze_mix the loudness, frequency balance and level of each track and section, and spectrum
-> the bands of one track. Every action you take is logged next to the human's; read_actions
-> shows what the human did, so you can follow their taste.
+> nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds,
+> mix, which bars play, chords), get_project when you need ids, and list_devices for the
+> instruments and effects you can use (with their parameters). Change the project with execute
+> (one or more commands, applied as one undoable step). You cannot hear: after changes,
+> render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness,
+> frequency balance and level of each track and section, and spectrum the bands of one track.
+> Every action you take is logged next to the human's, and the human's taste is learnt from it:
+> taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting
+> points (instrument, preset, settings, levels, note range) before you add a part or set up a
+> device; recent_feedback shows which of your edits they undid or changed; log_feedback records
+> what they tell you they like or dislike. The prompts make_a_track and mix_check walk through
+> whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text
+> syntax and every scale, progression and drum genre.
 
 `execute` takes raw commands with numeric ids. Most of the time the higher-level tools below are
 easier: they take names, positions in bars, note text and presets, and each call is still one
@@ -76,25 +121,33 @@ Resources (`resources/read`):
 | `studio://project/summary` | The project as readable markdown (same as `describe_project`) |
 | `studio://taste` | The human's taste profile as markdown (same as `taste_profile`) |
 | `studio://actions/recent` | The human's last 50 actions, oldest first (same as `read_actions` with `actor: "human"`) |
+| `studio://inbox` | The human's open requests to agents (same as `inbox`) |
 | `studio://guide/notation`, `studio://guide/theory` | Note text and step grids; every scale, chord, progression, rhythm and drum genre |
 
 Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_check`
-(target_lufs, fix), `continue_track` (section), `remix_this` (style, keep, tempo) and
-`sound_design` (sound, track).
+(target_lufs, fix), `continue_track` (section), `remix_this` (style, keep, tempo),
+`sound_design` (sound, track) and `answer_inbox` (limit).
 
 ## The tools at a glance
 
 | Area | Tools |
 | --- | --- |
-| Project | `get_project`, `execute`, `undo`, `redo` |
+| Project | `get_project`, `execute`, `undo`, `redo`, `describe_project` |
 | Tracks | `create_track`, `list_tracks`, `update_track`, `remove_track` |
-| Clips | `add_clip`, `edit_clip`, `duplicate_clip`, `remove_clips`, `list_clips` |
+| Clips and sections | `add_clip`, `edit_clip`, `duplicate_clip`, `remove_clips`, `list_clips`, `set_sections`, `list_sections` |
 | Notes | `get_notes`, `add_notes`, `set_notes`, `remove_notes`, `transform_notes` |
 | Music | `scale_info`, `progression_info`, `write_chords`, `write_bassline`, `write_arpeggio`, `write_drums`, `humanize`, `quantize`, `fit_to_scale`, `transpose_in_key` |
-| Devices | `list_devices`, `find_devices`, `list_presets`, `get_device`, `set_params`, `apply_preset`, `add_effect`, `edit_device`, `set_device_data` |
+| Arrangement | `set_song`, `arrange` |
+| Devices | `list_devices`, `find_devices`, `list_presets`, `get_device`, `set_params`, `apply_preset`, `add_effect`, `edit_device`, `set_device_data`, `load_dx_sysex` |
+| Sound macros | `apply_adjective`, `list_adjectives` |
+| Plugins | `list_plugins`, `rescan_plugins`, `block_plugin`, `unblock_plugin` |
+| User presets | `list_user_presets`, `save_preset`, `apply_user_preset`, `rename_preset`, `delete_preset`, `favourite_preset`, `list_chain_presets`, `save_chain_preset`, `apply_chain_preset`, `list_templates`, `save_template`, `new_from_template` |
 | Mixer | `get_mix`, `mix` |
-| Listening | `render_and_analyze`, `analyze_mix`, `spectrum` |
-| Taste | `read_actions`, `query_actions`, `list_sessions`, `taste_profile`, `taste_for_device`, `recent_feedback`, `log_feedback` |
+| Transport and live | `transport_status`, `play`, `stop`, `seek`, `get_meters`, `audition` |
+| Listening | `render_and_analyze`, `analyze_mix`, `spectrum`, `render_track`, `key_hint`, `snapshot_render`, `compare_renders` |
+| Files | `save_project`, `open_project`, `new_project`, `list_projects`, `import_midi`, `export_midi`, `bounce`, `import_sample` |
+| Taste and the log | `read_actions`, `query_actions`, `list_sessions`, `taste_profile`, `taste_for_device`, `recent_feedback`, `log_feedback`, `logging`, `forget_actions`, `replay_log`, `suggest_from_taste` |
+| Inbox | `inbox`, `inbox_done` |
 
 There is no dedicated tempo tool: set the tempo with
 `execute {"commands": [{"type": "set_tempo", "bpm": 92}]}`. The same goes for the time signature,
@@ -104,6 +157,15 @@ the `execute` description lists with their fields.
 `undo` and `redo` act on the session's single history, the human's edits included: `undo` takes
 back the last change *whoever* made it. Check `read_actions` (or the `revision` your last edit
 returned) before undoing if the human may have edited since.
+
+## The agent inbox
+
+The human can post requests to agents from the UI's *Agent inbox* panel ("make the bass darker",
+"add a breakdown at bar 33"), optionally about one track. `inbox` lists the open ones
+(`include_handled` for the rest); do what one asks, then `inbox_done {id, reply}` with a short
+reply, which the UI shows next to the request. Requests and replies are taste events in the
+action log (`agent_request`, `agent_request_handled`), so the inbox survives restarts; while logging is paused
+nothing can be posted or marked handled.
 
 ## Naming things
 

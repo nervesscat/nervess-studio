@@ -1,18 +1,21 @@
 //! Four-operator FM synth in the spirit of the Yamaha DX100/TX81Z and the YM2612 (Mega Drive):
 //! the eight classic 4-op algorithms, per-operator ratio, detune, output level, ADSR and
 //! velocity sensitivity, feedback on operator 4, vibrato and envelope rate scaling, plus
-//! unison: up to four detuned voices per note, spread across the stereo field.
+//! unison: up to four detuned voices per note, spread across the stereo field. Mono and
+//! Legato modes play one note (stacked in unison) that returns to earlier held keys, with
+//! constant-time portamento.
 //!
 //! Operator 4 is the top of every stack (it carries the feedback); operator 1 is always a
 //! carrier. Output levels follow the DX curve (about 0.75 dB per 1/99th), so a modulator at
 //! 0.6-0.75 gives the gentle bark of an e-piano and 0.9+ the clang of a bell.
 
+use crate::arp::{self, Arp};
 use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::fm_op::{level_to_gain, MAX_INDEX};
-use studio_dsp::{Adsr, FmOp, Lfo, LfoShape};
+use studio_dsp::{Adsr, DcBlocker, FmOp, Glide, Lfo, LfoShape};
 
 macro_rules! fm4_params {
     ($(($op:literal, $group:literal, $level:expr)),* ; $($global:expr),* $(,)?) => {
@@ -75,9 +78,16 @@ pub static INFO: DeviceInfo = DeviceInfo {
             .group("Unison"),
         ParamInfo::new("detune", "Detune", 0.0, 50.0, 12.0, Unit::Cents).group("Unison"),
         ParamInfo::new("spread", "Spread", 0.0, 1.0, 0.7, Unit::Normal).group("Unison"),
+        ParamInfo::choice("voice_mode", "Mode", &["Poly", "Mono", "Legato"], 0).group("Voice"),
+        ParamInfo::new("portamento", "Portamento", 0.0, 2.0, 0.0, Unit::Seconds).group("Voice"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
         wheels::BEND_RANGE,
         wheels::WHEEL_VIB,
+        arp::MODE,
+        arp::RANGE,
+        arp::RATE,
+        arp::GATE,
+        arp::HOLD,
     ),
 };
 
@@ -129,6 +139,8 @@ const VOICES: usize = 12;
 /// Most voices one note can stack.
 const MAX_UNISON: usize = 4;
 const CONTROL: usize = 16;
+/// Keys the Mono and Legato modes remember, for returning to an earlier held key.
+const MAX_KEYS: usize = 16;
 /// One carrier at full level peaks at this.
 const OUT: f32 = 0.24;
 
@@ -169,10 +181,14 @@ struct Voice {
     out: [f32; 2],
     ops: [FmOp; 4],
     envs: [Adsr; 4],
+    /// The pitch it sounds at (semitones), gliding to `pitch` with portamento.
+    glide: Glide,
 }
 
 pub struct Fm4 {
     sr: f32,
+    /// Output coupling: feedback and some algorithms leave an offset.
+    dc: [DcBlocker; 2],
     voices: Vec<Voice>,
     clock: u64,
     ops: [OpParams; 4],
@@ -190,6 +206,15 @@ pub struct Fm4 {
     /// Bend, and the mod wheel, which deepens the vibrato by up to `wheel_vib` semitones.
     wheels: Wheels,
     wheel_vib: f32,
+    arp: Arp,
+    /// 0 Poly, 1 Mono (every key retriggers), 2 Legato (overlapping keys glide, no retrigger).
+    voice_mode: u8,
+    portamento: f32,
+    /// The last note played, where portamento glides from.
+    last_pitch: Option<u8>,
+    /// Keys held down in Mono and Legato, oldest first, with their velocities.
+    keys: [(u8, f32); MAX_KEYS],
+    nkeys: usize,
 }
 
 impl Fm4 {
@@ -205,10 +230,12 @@ impl Fm4 {
                 out: [1.0; 2],
                 ops: Default::default(),
                 envs: Default::default(),
+                glide: Glide::new(60.0),
             })
             .collect();
         let mut s = Self {
             sr: sample_rate,
+            dc: [DcBlocker::new(5.0, sample_rate); 2],
             voices,
             clock: 0,
             ops: [OpParams::default(); 4],
@@ -224,6 +251,12 @@ impl Fm4 {
             uni_spread: 0.7,
             wheels: Wheels::new(sample_rate / CONTROL as f32),
             wheel_vib: 0.0,
+            arp: Arp::new(),
+            voice_mode: 0,
+            portamento: 0.0,
+            last_pitch: None,
+            keys: [(0, 0.0); MAX_KEYS],
+            nkeys: 0,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -241,6 +274,190 @@ impl Fm4 {
     fn voice_active(&self, v: &Voice) -> bool {
         let carriers = ALGOS[self.algo].carriers;
         (0..4).any(|k| carriers & (1 << k) != 0 && v.envs[k].is_active())
+    }
+
+    fn voice_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        let n = self.unison.clamp(1, MAX_UNISON);
+        // Pick n voices: those already sounding this pitch (a retrigger), then free ones, then
+        // the oldest others.
+        let mut slots = [usize::MAX; MAX_UNISON];
+        let mut count = 0;
+        for i in 0..VOICES {
+            if count < n && self.voices[i].pitch == pitch && self.voice_active(&self.voices[i]) {
+                slots[count] = i;
+                count += 1;
+            }
+        }
+        for i in 0..VOICES {
+            if count < n && !slots.contains(&i) && !self.voice_active(&self.voices[i]) {
+                slots[count] = i;
+                count += 1;
+            }
+        }
+        while count < n {
+            let oldest = (0..VOICES)
+                .filter(|i| !slots.contains(i))
+                .min_by_key(|&i| self.voices[i].age)
+                .unwrap_or(0);
+            slots[count] = oldest;
+            count += 1;
+        }
+        let time_scale = (-self.rate_scale * (pitch as f32 - 60.0) / 24.0).exp2();
+        let unison_gain = 1.0 / (n as f32).sqrt();
+        let from = self.last_pitch.filter(|_| self.portamento > 0.0);
+        for (j, &i) in slots.iter().take(n).enumerate() {
+            let restart = !self.voice_active(&self.voices[i]);
+            // Position in the stack, -1 (lowest, left) ..= 1 (highest, right).
+            let t = if n > 1 {
+                2.0 * j as f32 / (n - 1) as f32 - 1.0
+            } else {
+                0.0
+            };
+            let pan = t * self.uni_spread;
+            {
+                let v = &mut self.voices[i];
+                v.pitch = pitch;
+                match from {
+                    Some(from) => {
+                        v.glide.jump(from as f32);
+                        v.glide.set_target(pitch as f32);
+                    }
+                    None => v.glide.jump(pitch as f32),
+                }
+                v.velocity = velocity.clamp(0.0, 1.0);
+                v.age = self.clock;
+                v.held = true;
+                v.time_scale = time_scale;
+                v.detune = if n > 1 {
+                    (t * 0.5 * self.uni_detune / 1200.0).exp2()
+                } else {
+                    1.0
+                };
+                v.out = [
+                    (1.0 - pan.max(0.0)) * unison_gain,
+                    (1.0 + pan.min(0.0)) * unison_gain,
+                ];
+            }
+            for op in 0..4 {
+                self.set_env(op, i);
+            }
+            let v = &mut self.voices[i];
+            for k in 0..4 {
+                // Key sync for a fresh voice so attacks are consistent; a retriggered voice
+                // keeps running to avoid clicks.
+                if restart {
+                    v.ops[k].reset();
+                    if j > 0 {
+                        // Each stacked voice starts at its own phase so the stack does not
+                        // begin as one loud in-phase spike.
+                        let phase = (j as f32 * 0.618_034 + k as f32 * 0.271_828).fract();
+                        advance_phase(&mut v.ops[k], phase, self.sr);
+                    }
+                }
+                v.envs[k].gate_on();
+            }
+        }
+        self.last_pitch = Some(pitch);
+    }
+
+    /// Moves the held voices to `pitch` (gliding with portamento), retriggering their
+    /// envelopes in Mono; plays it afresh when nothing is held.
+    fn retune(&mut self, pitch: u8, velocity: f32, retrigger: bool) {
+        if !self.voices.iter().any(|v| v.held) {
+            self.voice_on(pitch, velocity);
+            return;
+        }
+        self.clock += 1;
+        let time_scale = (-self.rate_scale * (pitch as f32 - 60.0) / 24.0).exp2();
+        for i in 0..VOICES {
+            if !self.voices[i].held {
+                continue;
+            }
+            let v = &mut self.voices[i];
+            v.pitch = pitch;
+            v.glide.set_target(pitch as f32);
+            v.age = self.clock;
+            if retrigger {
+                // A retriggered note takes its own key's rate scaling, as a fresh one would.
+                v.velocity = velocity.clamp(0.0, 1.0);
+                v.time_scale = time_scale;
+                for op in 0..4 {
+                    self.set_env(op, i);
+                }
+                for e in &mut self.voices[i].envs {
+                    e.gate_on();
+                }
+            }
+        }
+        self.last_pitch = Some(pitch);
+    }
+
+    /// A key (or an arpeggio step) goes down: Poly plays it on its own voices; Mono and
+    /// Legato move the one sounding note to it.
+    fn key_on(&mut self, pitch: u8, velocity: f32) {
+        if self.voice_mode == 0 {
+            self.voice_on(pitch, velocity);
+            return;
+        }
+        let legato = self.voice_mode == 2 && self.nkeys > 0;
+        self.forget_key(pitch);
+        if self.nkeys == MAX_KEYS {
+            self.keys.copy_within(1.., 0);
+            self.nkeys -= 1;
+        }
+        self.keys[self.nkeys] = (pitch, velocity);
+        self.nkeys += 1;
+        self.retune(pitch, velocity, !legato);
+    }
+
+    /// A key comes up: in Mono and Legato the note returns to the latest key still held.
+    fn key_off(&mut self, pitch: u8) {
+        if self.voice_mode == 0 {
+            self.voice_off(pitch);
+            return;
+        }
+        let was_top = self.nkeys > 0 && self.keys[self.nkeys - 1].0 == pitch;
+        self.forget_key(pitch);
+        if !was_top {
+            return;
+        }
+        match self.nkeys {
+            0 => self.voice_off(pitch),
+            n => {
+                let (p, vel) = self.keys[n - 1];
+                self.retune(p, vel, self.voice_mode == 1);
+            }
+        }
+    }
+
+    fn forget_key(&mut self, pitch: u8) {
+        if let Some(i) = self.keys[..self.nkeys].iter().position(|k| k.0 == pitch) {
+            self.keys.copy_within(i + 1..self.nkeys, i);
+            self.nkeys -= 1;
+        }
+    }
+
+    fn release_voices(&mut self) {
+        for v in &mut self.voices {
+            v.held = false;
+            for e in &mut v.envs {
+                e.gate_off();
+            }
+        }
+    }
+
+    fn voice_off(&mut self, pitch: u8) {
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.pitch == pitch && v.held)
+        {
+            v.held = false;
+            for e in &mut v.envs {
+                e.gate_off();
+            }
+        }
     }
 }
 
@@ -296,108 +513,51 @@ impl Instrument for Fm4 {
             "spread" => self.uni_spread = value.clamp(0.0, 1.0),
             // The wheel deepens this synth's own vibrato, so `Wheels` keeps no vibrato.
             "wheel_vib" => self.wheel_vib = value,
+            "voice_mode" => {
+                let mode = value.round().clamp(0.0, 2.0) as u8;
+                if mode != self.voice_mode {
+                    self.voice_mode = mode;
+                    self.nkeys = 0;
+                    self.release_voices();
+                }
+            }
+            "portamento" => {
+                self.portamento = value.max(0.0);
+                let rate = self.sr / CONTROL as f32;
+                for v in &mut self.voices {
+                    v.glide.set_time(self.portamento, rate);
+                }
+            }
             _ => {
-                self.wheels.set_param(id, value);
+                if !self.wheels.set_param(id, value) {
+                    let was = self.arp.enabled();
+                    if self.arp.set_param(id, value) && !was && self.arp.enabled() {
+                        // Notes played straight on the voices give way to the arpeggio.
+                        self.release_voices();
+                    }
+                }
             }
         }
     }
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
-        self.clock += 1;
-        let n = self.unison.clamp(1, MAX_UNISON);
-        // Pick n voices: those already sounding this pitch (a retrigger), then free ones, then
-        // the oldest others.
-        let mut slots = [usize::MAX; MAX_UNISON];
-        let mut count = 0;
-        for i in 0..VOICES {
-            if count < n && self.voices[i].pitch == pitch && self.voice_active(&self.voices[i]) {
-                slots[count] = i;
-                count += 1;
-            }
-        }
-        for i in 0..VOICES {
-            if count < n && !slots.contains(&i) && !self.voice_active(&self.voices[i]) {
-                slots[count] = i;
-                count += 1;
-            }
-        }
-        while count < n {
-            let oldest = (0..VOICES)
-                .filter(|i| !slots.contains(i))
-                .min_by_key(|&i| self.voices[i].age)
-                .unwrap_or(0);
-            slots[count] = oldest;
-            count += 1;
-        }
-        let time_scale = (-self.rate_scale * (pitch as f32 - 60.0) / 24.0).exp2();
-        let unison_gain = 1.0 / (n as f32).sqrt();
-        for (j, &i) in slots.iter().take(n).enumerate() {
-            let restart = !self.voice_active(&self.voices[i]);
-            // Position in the stack, -1 (lowest, left) ..= 1 (highest, right).
-            let t = if n > 1 {
-                2.0 * j as f32 / (n - 1) as f32 - 1.0
-            } else {
-                0.0
-            };
-            let pan = t * self.uni_spread;
-            {
-                let v = &mut self.voices[i];
-                v.pitch = pitch;
-                v.velocity = velocity.clamp(0.0, 1.0);
-                v.age = self.clock;
-                v.held = true;
-                v.time_scale = time_scale;
-                v.detune = if n > 1 {
-                    (t * 0.5 * self.uni_detune / 1200.0).exp2()
-                } else {
-                    1.0
-                };
-                v.out = [
-                    (1.0 - pan.max(0.0)) * unison_gain,
-                    (1.0 + pan.min(0.0)) * unison_gain,
-                ];
-            }
-            for op in 0..4 {
-                self.set_env(op, i);
-            }
-            let v = &mut self.voices[i];
-            for k in 0..4 {
-                // Key sync for a fresh voice so attacks are consistent; a retriggered voice
-                // keeps running to avoid clicks.
-                if restart {
-                    v.ops[k].reset();
-                    if j > 0 {
-                        // Each stacked voice starts at its own phase so the stack does not
-                        // begin as one loud in-phase spike.
-                        let phase = (j as f32 * 0.618_034 + k as f32 * 0.271_828).fract();
-                        advance_phase(&mut v.ops[k], phase, self.sr);
-                    }
-                }
-                v.envs[k].gate_on();
-            }
+        self.arp.key_on(pitch, velocity);
+        if !self.arp.enabled() {
+            self.key_on(pitch, velocity);
         }
     }
 
     fn note_off(&mut self, pitch: u8) {
-        for v in self
-            .voices
-            .iter_mut()
-            .filter(|v| v.pitch == pitch && v.held)
-        {
-            v.held = false;
-            for e in &mut v.envs {
-                e.gate_off();
-            }
+        self.arp.key_off(pitch);
+        if !self.arp.enabled() {
+            self.key_off(pitch);
         }
     }
 
     fn all_notes_off(&mut self) {
-        for v in &mut self.voices {
-            v.held = false;
-            for e in &mut v.envs {
-                e.gate_off();
-            }
-        }
+        self.arp.clear();
+        self.nkeys = 0;
+        self.release_voices();
     }
 
     fn pitch_bend(&mut self, bend: f32) {
@@ -408,6 +568,10 @@ impl Instrument for Fm4 {
         self.wheels.set_wheel(amount);
     }
 
+    fn set_tempo(&mut self, bpm: f32) {
+        self.arp.set_tempo(bpm);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
         let algo = ALGOS[self.algo];
@@ -416,6 +580,13 @@ impl Instrument for Fm4 {
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CONTROL);
+            let step = self.arp.step(len, self.sr);
+            if let Some(pitch) = step.off {
+                self.key_off(pitch);
+            }
+            if let Some((pitch, velocity)) = step.on {
+                self.key_on(pitch, velocity);
+            }
             let bend = self.wheels.tick();
             let depth = self.vib_depth + self.wheels.wheel() * self.wheel_vib;
             let vib = self.vib.next() * depth + bend;
@@ -425,7 +596,9 @@ impl Instrument for Fm4 {
                 if !(0..4).any(|k| algo.carriers & (1 << k) != 0 && v.envs[k].is_active()) {
                     continue;
                 }
-                let base = midi_to_hz(v.pitch as f32 + self.transpose + vib) * v.detune;
+                // Control-rate glide; unison detune, bend, vibrato and transpose ride on it.
+                let pitch = v.glide.next();
+                let base = midi_to_hz(pitch + self.transpose + vib) * v.detune;
                 let mut gains = [0.0f32; 4];
                 for k in 0..4 {
                     let p = &self.ops[k];
@@ -462,8 +635,8 @@ impl Instrument for Fm4 {
                 }
             }
             for i in 0..len {
-                left[start + i] += buf_l[i] * self.gain;
-                right[start + i] += buf_r[i] * self.gain;
+                left[start + i] += self.dc[0].process(buf_l[i]) * self.gain;
+                right[start + i] += self.dc[1].process(buf_r[i]) * self.gain;
             }
             start += len;
         }
@@ -856,6 +1029,94 @@ static PRESETS: &[Preset] = &[
             ("gain", -3.0),
         ],
     },
+    Preset {
+        name: "Kalimba",
+        tags: &["pluck", "bell", "soft", "clean"],
+        params: &[
+            ("gain", 3.0),
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_decay", 0.9),
+            ("op1_sustain", 0.0),
+            ("op1_release", 0.6),
+            ("op1_vel", 0.5),
+            ("op2_ratio", 6.0),
+            ("op2_level", 0.45),
+            ("op2_decay", 0.12),
+            ("op2_sustain", 0.0),
+            ("op2_vel", 0.8),
+            ("op3_ratio", 3.0),
+            ("op3_level", 0.35),
+            ("op3_decay", 0.4),
+            ("op3_sustain", 0.0),
+            ("op3_release", 0.3),
+            ("op4_ratio", 1.0),
+            ("op4_level", 0.3),
+            ("op4_decay", 0.2),
+            ("op4_sustain", 0.0),
+            ("rate_scale", 0.6),
+        ],
+    },
+    Preset {
+        name: "Mega Drive Lead",
+        tags: &["lead", "chiptune", "bright", "mono"],
+        params: &[
+            ("gain", -4.5),
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 0.005),
+            ("op1_sustain", 0.85),
+            ("op1_release", 0.15),
+            ("op2_ratio", 2.0),
+            ("op2_level", 0.7),
+            ("op2_decay", 0.6),
+            ("op2_sustain", 0.55),
+            ("op3_ratio", 1.0),
+            ("op3_level", 0.6),
+            ("op3_sustain", 0.85),
+            ("op3_release", 0.15),
+            ("op4_ratio", 3.0),
+            ("op4_level", 0.55),
+            ("op4_sustain", 0.6),
+            ("feedback", 0.5),
+            ("vib_depth", 0.12),
+            ("vib_rate", 6.0),
+        ],
+    },
+    Preset {
+        name: "Dark Pad",
+        tags: &["pad", "dark", "warm", "ambient"],
+        params: &[
+            ("gain", 5.0),
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 1.2),
+            ("op1_decay", 3.0),
+            ("op1_sustain", 0.9),
+            ("op1_release", 2.5),
+            ("op1_vel", 0.1),
+            ("op2_ratio", 1.0),
+            ("op2_level", 0.4),
+            ("op2_attack", 1.5),
+            ("op2_sustain", 0.6),
+            ("op2_release", 2.5),
+            ("op3_ratio", 0.5),
+            ("op3_level", 0.8),
+            ("op3_detune", 7.0),
+            ("op3_attack", 1.5),
+            ("op3_sustain", 0.9),
+            ("op3_release", 2.5),
+            ("op4_ratio", 2.0),
+            ("op4_level", 0.3),
+            ("op4_attack", 2.0),
+            ("op4_sustain", 0.5),
+            ("op4_release", 2.5),
+            ("unison", 2.0),
+            ("detune", 10.0),
+            ("vib_depth", 0.05),
+            ("vib_rate", 4.5),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -892,7 +1153,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((10..=16).contains(&PRESETS.len()));
+        assert!((10..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Fm4::new(48_000.0);
             for &(id, value) in preset.params {
@@ -993,5 +1254,152 @@ mod tests {
                 assert_eq!(m & a.carriers, 0, "carriers do not modulate here");
             }
         }
+    }
+
+    #[test]
+    fn the_arpeggiator_plays_held_keys_one_at_a_time_and_stops_on_release() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("arp", 1.0);
+        s.set_param("op1_release", 0.01);
+        s.set_param("op2_release", 0.01);
+        s.set_tempo(120.0);
+        for p in [60, 64, 67] {
+            s.note_on(p, 1.0);
+        }
+        let render = |s: &mut Fm4, frames: usize| {
+            let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+            s.render(&mut l, &mut r);
+            l
+        };
+        // 1/16 at 120 bpm = 6000 samples: within each step only that step's key is held.
+        let mut held = Vec::new();
+        for _ in 0..6 {
+            let l = render(&mut s, 6_000);
+            assert!(peak(&l) > 0.01 && peak(&l) < 1.0);
+            let keys: Vec<u8> = s
+                .voices
+                .iter()
+                .filter(|v| v.held)
+                .map(|v| v.pitch)
+                .collect();
+            assert!(keys.len() <= 1, "{keys:?}");
+            held.extend(keys);
+        }
+        assert!(held.is_empty() || held.iter().all(|p| [60, 64, 67].contains(p)));
+        for p in [60, 64, 67] {
+            s.note_off(p);
+        }
+        render(&mut s, 4_800);
+        assert_eq!(s.voices.iter().filter(|v| s.voice_active(v)).count(), 0);
+        // Switched off, notes play straight on the voices again.
+        s.set_param("arp", 0.0);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        render(&mut s, 480);
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 2);
+    }
+
+    fn render_secs(s: &mut Fm4, frames: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+        s.render(&mut l, &mut r);
+        (l, r)
+    }
+
+    fn held(s: &Fm4) -> Vec<u8> {
+        s.voices
+            .iter()
+            .filter(|v| v.held)
+            .map(|v| v.pitch)
+            .collect()
+    }
+
+    fn sounding(s: &Fm4) -> usize {
+        s.voices.iter().filter(|v| s.voice_active(v)).count()
+    }
+
+    #[test]
+    fn mono_and_legato_play_one_note_and_return_to_held_keys() {
+        for mode in [1.0, 2.0] {
+            let mut s = Fm4::new(48_000.0);
+            s.set_param("voice_mode", mode);
+            s.set_param("op1_release", 0.01);
+            s.set_param("op2_release", 0.01);
+            s.note_on(60, 1.0);
+            s.note_on(64, 1.0);
+            s.note_on(67, 1.0);
+            let (l, _) = render_secs(&mut s, 4_800);
+            assert!(peak(&l) > 0.01 && peak(&l) < 1.0);
+            assert_eq!(held(&s), [67]);
+            assert_eq!(sounding(&s), 1, "mode {mode}");
+            // Releasing the top key goes back to the latest key still held.
+            s.note_off(67);
+            assert_eq!(held(&s), [64]);
+            s.note_off(60);
+            assert_eq!(held(&s), [64]);
+            s.note_off(64);
+            assert!(held(&s).is_empty());
+            render_secs(&mut s, 4_800);
+            assert_eq!(sounding(&s), 0);
+        }
+    }
+
+    #[test]
+    fn mono_with_unison_moves_the_whole_stack() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("voice_mode", 1.0);
+        s.set_param("unison", 3.0);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        render_secs(&mut s, 480);
+        assert_eq!(held(&s), [64, 64, 64]);
+        assert_eq!(sounding(&s), 3);
+    }
+
+    #[test]
+    fn portamento_glides_from_the_last_note() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("voice_mode", 2.0);
+        s.set_param("portamento", 0.1);
+        s.note_on(48, 1.0);
+        render_secs(&mut s, 480);
+        s.note_on(60, 1.0);
+        // Half way through the glide the voice sits between the two notes; at its end, on the
+        // new one.
+        render_secs(&mut s, 2_400);
+        let v = s.voices.iter().find(|v| v.held).unwrap();
+        let mid = v.glide.value();
+        assert!(mid > 50.0 && mid < 58.0, "{mid}");
+        render_secs(&mut s, 4_800);
+        let v = s.voices.iter().find(|v| v.held).unwrap();
+        assert_eq!(v.glide.value(), 60.0);
+        // Without portamento a new note jumps.
+        s.set_param("portamento", 0.0);
+        s.note_on(72, 1.0);
+        render_secs(&mut s, 16);
+        assert_eq!(
+            s.voices.iter().find(|v| v.held).unwrap().glide.value(),
+            72.0
+        );
+    }
+
+    #[test]
+    fn mono_retrigger_takes_the_new_keys_rate_scaling() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("voice_mode", 1.0);
+        s.set_param("rate_scale", 1.0);
+        s.note_on(36, 1.0);
+        let low = s.voices.iter().find(|v| v.held).unwrap().time_scale;
+        s.note_on(84, 1.0);
+        let high = s.voices.iter().find(|v| v.held).unwrap().time_scale;
+        // Two octaves above middle C runs the envelopes twice as fast, two below half as fast.
+        assert!(
+            (low - 2.0).abs() < 1e-4 && (high - 0.5).abs() < 1e-4,
+            "{low} {high}"
+        );
+        // Legato keeps the first key's envelope timing.
+        s.set_param("voice_mode", 2.0);
+        s.note_on(36, 1.0);
+        s.note_on(84, 1.0);
+        assert!((s.voices.iter().find(|v| v.held).unwrap().time_scale - 2.0).abs() < 1e-4);
     }
 }

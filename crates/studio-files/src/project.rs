@@ -18,6 +18,10 @@ pub const VERSION: u32 = 1;
 pub const EXTENSION: &str = "nervess";
 /// How many recent projects are remembered.
 pub const RECENT_LIMIT: usize = 10;
+/// The folder next to a project file that keeps its previous versions.
+pub const BACKUP_DIR: &str = "Backup";
+/// How many previous versions of each project are kept there.
+pub const BACKUP_LIMIT: usize = 10;
 
 /// The project file as JSON text.
 pub fn to_json(project: &Project) -> String {
@@ -67,10 +71,110 @@ fn migrate(project: Value, version: u32) -> Value {
 }
 
 /// Saves a project to `path` (atomically). Returns the path written.
+///
+/// The version it replaces is kept first in [`BACKUP_DIR`] next to it, as
+/// `<name> [YYYY-MM-DD HHMMSS].nervess` (UTC), the last [`BACKUP_LIMIT`] of them. A backup that
+/// cannot be written does not stop the save.
 pub fn save(path: &Path, project: &Project) -> Result<PathBuf> {
     let path = with_extension(path);
-    write_atomic(&path, to_json(project).as_bytes())?;
+    let text = to_json(project);
+    if let Err(e) = backup(&path, &text) {
+        eprintln!("no backup of {}: {e}", path.display());
+    }
+    write_atomic(&path, text.as_bytes())?;
+    // Temporary files of saves that were killed before their rename.
+    crate::atomic::clean_leftovers(&path, LEFTOVER_AGE);
     Ok(path)
+}
+
+/// How old a temporary file of an earlier save must be before a save deletes it: a save of the
+/// same file running right now (another window, the CLI) keeps its own.
+const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Copies the file at `path` into its backup folder, unless it is missing or already `text`.
+fn backup(path: &Path, text: &str) -> Result<()> {
+    let Ok(old) = std::fs::read(path) else {
+        return Ok(());
+    };
+    if old == text.as_bytes() {
+        return Ok(());
+    }
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
+        return Ok(());
+    };
+    let stem = stem.to_string_lossy();
+    let dir = dir.join(BACKUP_DIR);
+    let to = dir.join(format!("{stem} [{}].{EXTENSION}", timestamp(now_secs())));
+    write_atomic(&to, &old)?;
+    let mut kept = backup_paths(path);
+    kept.reverse(); // oldest first
+    while kept.len() > BACKUP_LIMIT {
+        let _ = std::fs::remove_file(kept.remove(0));
+    }
+    Ok(())
+}
+
+/// The backups of the project at `path`, newest first; `name` is the backup's file stem
+/// (`<name> [YYYY-MM-DD HHMMSS]`), `at` when it was written.
+pub fn backups(path: &Path) -> Vec<FileEntry> {
+    backup_paths(path)
+        .into_iter()
+        .map(|path| FileEntry {
+            name: path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            at: modified_secs(&path).unwrap_or(0),
+            path,
+        })
+        .collect()
+}
+
+fn backup_paths(path: &Path) -> Vec<PathBuf> {
+    let path = with_extension(path);
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
+        return Vec::new();
+    };
+    let prefix = format!("{} [", stem.to_string_lossy());
+    let suffix = format!("].{EXTENSION}");
+    let Ok(entries) = std::fs::read_dir(dir.join(BACKUP_DIR)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .map(|n| n.to_string_lossy())
+                .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(&suffix))
+        })
+        .collect();
+    // The timestamp sorts as text.
+    out.sort();
+    out.reverse();
+    out
+}
+
+/// `YYYY-MM-DD HHMMSS` (UTC) for Unix seconds.
+fn timestamp(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}{:02}{:02}",
+        rem / 3600,
+        rem / 60 % 60,
+        rem % 60
+    )
 }
 
 pub fn open(path: &Path) -> Result<Project> {
@@ -133,6 +237,7 @@ pub fn autosave_path(data_dir: &Path, path: Option<&Path>, project: &Project) ->
 pub fn autosave(data_dir: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
     let to = autosave_path(data_dir, path, project);
     write_atomic(&to, to_json(project).as_bytes())?;
+    crate::recovery::write_meta(&to, path, project)?;
     Ok(to)
 }
 
@@ -225,6 +330,21 @@ pub fn add_recent(data_dir: &Path, path: &Path, name: &str) -> Result<()> {
     write_atomic(&recent_file(data_dir), text.as_bytes())
 }
 
+/// Takes `path` off the recent projects (the file itself stays), or clears the list when
+/// `path` is `None`.
+pub fn forget_recent(data_dir: &Path, path: Option<&Path>) -> Result<()> {
+    let mut list = recent(data_dir);
+    match path {
+        Some(p) => {
+            let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            list.retain(|e| e.path != p);
+        }
+        None => list.clear(),
+    }
+    let text = serde_json::to_string_pretty(&list).unwrap_or_default();
+    write_atomic(&recent_file(data_dir), text.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,6 +372,74 @@ mod tests {
         p.name = "Song".into();
         p.tempo_bpm = 97.0;
         p
+    }
+
+    #[test]
+    fn recent_projects_can_be_forgotten() {
+        let dir = tmp_dir("forget-recent");
+        let (a, b) = (dir.join("a.nervess"), dir.join("b.nervess"));
+        for f in [&a, &b] {
+            save(f, &sample()).unwrap();
+            add_recent(&dir, f, "x").unwrap();
+        }
+        assert_eq!(recent(&dir).len(), 2);
+        forget_recent(&dir, Some(&a)).unwrap();
+        let left: Vec<_> = recent(&dir).into_iter().map(|e| e.path).collect();
+        assert_eq!(left, [std::fs::canonicalize(&b).unwrap()]);
+        assert!(a.is_file(), "the file itself stays");
+        forget_recent(&dir, None).unwrap();
+        assert!(recent(&dir).is_empty());
+    }
+
+    #[test]
+    fn timestamps_are_utc_dates() {
+        assert_eq!(timestamp(0), "1970-01-01 000000");
+        assert_eq!(timestamp(951_782_400), "2000-02-29 000000");
+        assert_eq!(timestamp(1_793_983_845), "2026-11-06 165045");
+    }
+
+    #[test]
+    fn saving_over_a_file_keeps_the_last_versions_as_backups() {
+        let dir = tmp_dir("backups");
+        let path = dir.join("Song.nervess");
+        let mut p = sample();
+        save(&path, &p).unwrap();
+        assert!(backups(&path).is_empty(), "nothing replaced yet");
+        save(&path, &p).unwrap();
+        assert!(
+            backups(&path).is_empty(),
+            "the same content is not backed up"
+        );
+        p.tempo_bpm = 99.0;
+        save(&path, &p).unwrap();
+        let b = backups(&path);
+        assert_eq!(b.len(), 1);
+        assert_eq!(
+            open(&b[0].path).unwrap().tempo_bpm,
+            sample().tempo_bpm,
+            "the old version"
+        );
+        assert_eq!(open(&path).unwrap().tempo_bpm, 99.0);
+        // Older backups beyond the limit go; other projects' backups stay.
+        let bdir = dir.join(BACKUP_DIR);
+        for i in 0..BACKUP_LIMIT + 3 {
+            std::fs::write(
+                bdir.join(format!("Song [2000-01-01 0000{i:02}].nervess")),
+                "{}",
+            )
+            .unwrap();
+        }
+        std::fs::write(bdir.join("Other [2000-01-01 000000].nervess"), "{}").unwrap();
+        p.tempo_bpm = 100.0;
+        save(&path, &p).unwrap();
+        let b = backups(&path);
+        assert_eq!(b.len(), BACKUP_LIMIT);
+        assert_eq!(
+            open(&b[0].path).unwrap().tempo_bpm,
+            99.0,
+            "the newest is kept"
+        );
+        assert!(bdir.join("Other [2000-01-01 000000].nervess").is_file());
     }
 
     #[test]

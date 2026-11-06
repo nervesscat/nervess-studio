@@ -126,6 +126,8 @@ const DIVISION_BEATS: [f32; 8] = [8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 2.0 / 3.0, 1.0 
 /// Fixed settings of the Juno panel buttons: (LFO Hz, centre ms, sweep ±ms).
 const MODES: [(f32, f32, f32); 3] = [(0.513, 3.5, 1.85), (0.863, 3.5, 1.85), (9.75, 3.5, 0.2)];
 const MAX_DELAY_MS: f32 = 42.0;
+/// Seed of the BBD noise, restarted on reset so renders repeat exactly.
+const RNG_SEED: u32 = 0x1234_5678;
 /// BBD hiss at full noise, about -54 dBFS.
 const NOISE_LEVEL: f32 = 0.002;
 
@@ -215,7 +217,7 @@ impl Chorus {
             sweep: Smoother::new(1.85, 30.0, sample_rate),
             a: Bbd::new(sample_rate),
             b: Bbd::new(sample_rate),
-            rng: 0x1234_5678,
+            rng: RNG_SEED,
         };
         c.set_tone(9_000.0);
         c.update_mod();
@@ -286,6 +288,15 @@ impl Effect for Chorus {
         self.update_mod();
     }
 
+    /// Synced, the LFO is locked to the song: a cycle starts on every division from the top,
+    /// wherever playback starts or loops.
+    fn set_position(&mut self, beats: f64) {
+        if self.mode == 3 && self.sync && self.bpm / 60.0 / DIVISION_BEATS[self.division] <= 10.0 {
+            let cycles = beats / DIVISION_BEATS[self.division] as f64;
+            self.lfo.set_phase(cycles.rem_euclid(1.0) as f32);
+        }
+    }
+
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let ms = self.sr * 0.001;
         let noise_amp = self.noise * NOISE_LEVEL;
@@ -311,6 +322,7 @@ impl Effect for Chorus {
         self.a.clear();
         self.b.clear();
         self.lfo.set_phase(0.0);
+        self.rng = RNG_SEED;
         self.centre.snap();
         self.sweep.snap();
     }

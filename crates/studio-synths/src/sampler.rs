@@ -5,15 +5,24 @@
 //!
 //! Samples come from the project's `Device::data` (see [`Instrument::set_data`]):
 //! - `sample` = a WAV path, played across the whole keyboard from the `root` param;
-//! - `zone.<name>` = `"<root> <lo> <hi> [<vel_lo> <vel_hi>] <path>"`, one multisample zone
-//!   (keys and velocities are MIDI 0..127, inclusive);
+//! - `zone.<name>` = `"<root> <lo> <hi> [<vel_lo> <vel_hi>] [tune=<st>] [gain=<dB>]
+//!   [pan=<-1..1>] <path>"`, one multisample zone (keys and velocities are MIDI 0..127,
+//!   inclusive; the options fine-tune, level and place that zone's sample);
 //! - `folder` = a directory of WAVs whose names end in a note (`Piano_C4.wav`, `bass-F#2.wav`,
 //!   `60.wav`): each file becomes a zone at its note, split half-way to its neighbours.
 //!
-//! Zones from `zone.*` and `folder` win over `sample`; with neither, a built-in looped tone at
-//! C4 plays so the instrument (and its presets) sound before anything is loaded.
+//! Wherever a path goes, `factory:<name>` names one of the synthesised [`crate::factory`]
+//! samples instead (`factory:piano`, `factory:kick`).
+//!
+//! Zones from `zone.*` and `folder` win over `sample`; with neither, the factory sample picked
+//! by the `builtin` param plays, so the instrument (and its presets) sound with no files. The
+//! `retro` param gives the output an SP-1200, MPC60, 8-bit, S950 or Mirage sampler's character.
 
 use std::path::Path;
+use std::sync::Arc;
+
+use crate::factory::{self, Kind};
+use crate::retro::{self, Retro};
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::{Adsr, Glide, Svf};
@@ -24,9 +33,15 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "Sampler",
     description: "WAV multisample player: data `sample` = a WAV path (root key from Root), \
-                  `zone.<name>` = \"root lo hi [vel_lo vel_hi] path\", or `folder` = a directory \
+                  `zone.<name>` = \"root lo hi [vel_lo vel_hi] [tune=st] [gain=dB] [pan=-1..1] \
+                  path\", or `folder` = a directory \
                   of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, \
-                  reverse, one-shot, amp and filter envelopes, mono/legato glide.",
+                  reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may \
+                  be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in \
+                  factory sample plays. Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character. Overlaps: zones \
+                  that cover the same key and velocity layer, take turns (round robin) or \
+                  alternate at random. Pitch Env: a decaying pitch offset per note (drum drops, \
+                  zaps); Vel > Start: soft notes start later in the sample, skipping the attack.",
     params: &[
         ParamInfo::new("root", "Root Key", 0.0, 127.0, 60.0, Unit::Generic).group("Sample"),
         ParamInfo::new("tune", "Tune", -24.0, 24.0, 0.0, Unit::Semitones).group("Sample"),
@@ -72,6 +87,15 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("glide", "Glide", 0.0, 2.0, 0.0, Unit::Seconds).group("Voice"),
         ParamInfo::new("pan", "Pan", -1.0, 1.0, 0.0, Unit::Generic).group("Voice"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
+        ParamInfo::choice("builtin", "Built-in", factory::TONAL_LABELS, 0).group("Sample"),
+        ParamInfo::choice("retro", "Retro", retro::LABELS, 0).group("Character"),
+        ParamInfo::choice("layers", "Overlaps", &["Layer", "Round robin", "Random"], 0)
+            .group("Zones"),
+        ParamInfo::new("pitch_env", "Pitch Env", -48.0, 48.0, 0.0, Unit::Semitones)
+            .group("Pitch Env"),
+        ParamInfo::new("pitch_decay", "Pitch Decay", 0.001, 5.0, 0.1, Unit::Seconds)
+            .group("Pitch Env"),
+        ParamInfo::new("vel_start", "Vel > Start", 0.0, 1.0, 0.0, Unit::Normal).group("Sample"),
     ],
 };
 
@@ -86,7 +110,7 @@ const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 /// A decoded sample: float frames at the file's rate, mono or stereo.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct SampleBuf {
+pub struct SampleBuf {
     pub left: Vec<f32>,
     /// Empty for mono.
     pub right: Vec<f32>,
@@ -105,7 +129,7 @@ impl SampleBuf {
 
 /// Reads a WAV file (8/16/24/32-bit integer or 32-bit float, any channel count; channels past
 /// the second are dropped) and its `smpl` chunk's root key and first loop, if any.
-pub(crate) fn load_wav(path: &Path) -> Result<SampleBuf, String> {
+pub fn load_wav(path: &Path) -> Result<SampleBuf, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_BYTES {
         return Err(format!(
@@ -233,28 +257,11 @@ fn parse_note(t: &str) -> Option<u8> {
     (0..=127).contains(&n).then_some(n as u8)
 }
 
-/// A one-second looped tone at C4, so the sampler sounds before anything is loaded: a soft
-/// saw-like spectrum with an exact whole number of cycles, so it loops without a click.
-fn builtin() -> SampleBuf {
-    const PERIOD: usize = 184;
-    const CYCLES: usize = 260;
-    let len = PERIOD * CYCLES;
-    let mut cycle = [0f32; PERIOD];
-    for (i, s) in cycle.iter_mut().enumerate() {
-        let ph = i as f32 / PERIOD as f32 * std::f32::consts::TAU;
-        *s = (1..=24)
-            .map(|k| (ph * k as f32).sin() / (k as f32).powf(1.4))
-            .sum();
-    }
-    let peak = cycle.iter().fold(0f32, |m, s| m.max(s.abs()));
-    let left = (0..len).map(|i| cycle[i % PERIOD] * 0.7 / peak).collect();
-    SampleBuf {
-        left,
-        right: Vec::new(),
-        // So the tone's pitch is exactly C4 (261.63 Hz) at its root.
-        rate: PERIOD as f32 * 261.625_57,
-        file_loop: Some((0, len)),
-        file_root: Some(60),
+/// Loads a sample from a WAV path or a `factory:<name>`.
+pub fn load_source(value: &str) -> Result<Arc<SampleBuf>, String> {
+    match factory::parse(value) {
+        Some(name) => factory::get(name).ok_or_else(|| format!("no factory sample {name:?}")),
+        None => load_wav(Path::new(value.trim())).map(Arc::new),
     }
 }
 
@@ -278,7 +285,30 @@ struct Zone {
     hi: u8,
     vel_lo: u8,
     vel_hi: u8,
-    buf: SampleBuf,
+    buf: Arc<SampleBuf>,
+    /// Semitones added to this zone's pitch.
+    tune: f32,
+    gain: f32,
+    /// Pan as left/right gains, (1, 1) at the centre.
+    pan: (f32, f32),
+}
+
+/// A zone's `tune=`, `gain=` and `pan=` options.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ZoneOpts {
+    tune: f32,
+    gain_db: f32,
+    pan: f32,
+}
+
+impl Default for ZoneOpts {
+    fn default() -> Self {
+        Self {
+            tune: 0.0,
+            gain_db: 0.0,
+            pan: 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -290,7 +320,7 @@ enum LoopMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Interp {
+pub(crate) enum Interp {
     Cubic,
     Linear,
     Drop,
@@ -318,6 +348,8 @@ struct Voice {
     pitch: Glide,
     amp: Adsr,
     fenv: Adsr,
+    /// The pitch envelope's level, 1 at note on, decaying to 0.
+    penv: f32,
     svf: [Svf; 2],
     tick: usize,
 }
@@ -339,6 +371,7 @@ impl Voice {
             fenv: Adsr::default(),
             svf: [Svf::default(), Svf::default()],
             tick: 0,
+            penv: 0.0,
         }
     }
 }
@@ -377,11 +410,30 @@ pub struct Sampler {
     pan: (f32, f32),
     gain: f32,
     params: [f32; 2],
+    /// The tonal factory samples, made up front so picking one never allocates.
+    builtins: Vec<Arc<SampleBuf>>,
+    retro: Retro,
+    /// Voices render here before the retro stage.
+    scratch: [Vec<f32>; 2],
+    /// How overlapping zones play: 0 layer, 1 round robin, 2 random.
+    layers: u8,
+    /// Round-robin counter and random state.
+    rr: u32,
+    rng: u32,
+    /// The zone last picked from overlaps, so random never repeats it.
+    last_pick: usize,
+    pitch_env: f32,
+    pitch_decay: f32,
+    vel_start: f32,
 }
+
+/// The most frames rendered at once through the retro stage.
+const CHUNK: usize = 1024;
 
 impl Sampler {
     pub fn new(sample_rate: f32) -> Self {
-        let b = builtin();
+        let builtins = factory::all(Kind::Tonal);
+        let b = builtins[0].clone();
         let mut s = Self {
             sr: sample_rate,
             zones: vec![Zone {
@@ -393,6 +445,9 @@ impl Sampler {
                 vel_lo: 0,
                 vel_hi: 127,
                 buf: b,
+                tune: 0.0,
+                gain: 1.0,
+                pan: (1.0, 1.0),
             }],
             voices: (0..VOICES).map(|_| Voice::new()).collect(),
             clock: 0,
@@ -426,6 +481,16 @@ impl Sampler {
             ),
             gain: db_to_gain(-6.0),
             params: [0.0, 0.0],
+            builtins,
+            retro: Retro::new(sample_rate),
+            scratch: [vec![0.0; CHUNK], vec![0.0; CHUNK]],
+            layers: 0,
+            rr: 0,
+            rng: 0x6d2b_79f5,
+            last_pick: usize::MAX,
+            pitch_env: 0.0,
+            pitch_decay: 0.1,
+            vel_start: 0.0,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -493,7 +558,7 @@ impl Sampler {
         root: f32,
         keys: (u8, u8),
         vel: (u8, u8),
-        buf: SampleBuf,
+        buf: Arc<SampleBuf>,
     ) {
         self.zones.push(Zone {
             key: key.to_string(),
@@ -504,6 +569,9 @@ impl Sampler {
             vel_lo: vel.0.min(vel.1),
             vel_hi: vel.0.max(vel.1),
             buf,
+            tune: 0.0,
+            gain: 1.0,
+            pan: (1.0, 1.0),
         });
     }
 
@@ -529,8 +597,33 @@ impl Sampler {
                 ))
             }
         };
-        let buf = load_wav(Path::new(rest))?;
+        let mut opts = ZoneOpts::default();
+        loop {
+            let (tok, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            let Some((k, v)) = tok.split_once('=') else {
+                break;
+            };
+            let (Ok(v), false) = (v.parse::<f32>(), tail.trim().is_empty()) else {
+                break;
+            };
+            match k {
+                "tune" if v.is_finite() => opts.tune = v.clamp(-48.0, 48.0),
+                "gain" if v.is_finite() => opts.gain_db = v.clamp(-60.0, 24.0),
+                "pan" if v.is_finite() => opts.pan = v.clamp(-1.0, 1.0),
+                _ => return Err(format!("unknown zone option {tok:?} in {value}")),
+            }
+            rest = tail.trim_start();
+        }
+        let buf = load_source(rest)?;
         self.add_zone(key, Source::Multi, root as f32, keys, vel, buf);
+        let z = self.zones.last_mut().expect("just added");
+        z.tune = opts.tune;
+        z.gain = db_to_gain(opts.gain_db);
+        let a = (opts.pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        z.pan = (
+            a.cos() * std::f32::consts::SQRT_2,
+            a.sin() * std::f32::consts::SQRT_2,
+        );
         Ok(())
     }
 
@@ -561,7 +654,7 @@ impl Sampler {
                 Some((next, _)) => ((root as u16 + *next as u16) / 2) as u8,
                 None => 127,
             };
-            let buf = load_wav(&found[i].1)?;
+            let buf = Arc::new(load_wav(&found[i].1)?);
             self.add_zone(key, Source::Multi, root as f32, (lo, hi), (0, 127), buf);
             lo = hi.saturating_add(1);
         }
@@ -587,10 +680,45 @@ impl Sampler {
         }
     }
 
+    /// The zones a note plays: every match when layering, else one of them in turn or at random.
+    fn pick_zones(&mut self, note: u8, vel: u8) -> ([usize; 8], usize) {
+        let mut zones = [0usize; 8];
+        let mut n = 0;
+        self.for_zones(note, vel, |z| {
+            if n < zones.len() {
+                zones[n] = z;
+                n += 1;
+            }
+        });
+        if n > 1 && self.layers > 0 {
+            let k = if self.layers == 1 {
+                self.rr = self.rr.wrapping_add(1);
+                (self.rr as usize - 1) % n
+            } else {
+                self.rng ^= self.rng << 13;
+                self.rng ^= self.rng >> 17;
+                self.rng ^= self.rng << 5;
+                let mut k = self.rng as usize % n;
+                if zones[k] == self.last_pick {
+                    k = (k + 1 + (self.rng >> 8) as usize % (n - 1)) % n;
+                }
+                k
+            };
+            zones[0] = zones[k];
+            n = 1;
+        }
+        if n > 0 {
+            self.last_pick = zones[0];
+        }
+        (zones, n)
+    }
+
     fn start_voice(&mut self, i: usize, note: u8, zone: usize, velocity: f32) {
         self.clock += 1;
         let len = self.zones[zone].buf.len() as f64;
-        let pos = self.start as f64 * (len - 1.0).max(0.0);
+        // Up to a quarter of the sample later for the softest notes.
+        let at = (self.start + self.vel_start * (1.0 - velocity) * 0.25).min(0.99);
+        let pos = at as f64 * (len - 1.0).max(0.0);
         let v = &mut self.voices[i];
         let from = if v.active {
             v.pitch.value()
@@ -610,6 +738,7 @@ impl Sampler {
         v.svf[1].reset();
         v.amp.gate_on();
         v.fenv.gate_on();
+        v.penv = 1.0;
         if self.mode == VoiceMode::Poly {
             v.pitch.jump(note as f32);
         } else {
@@ -637,17 +766,14 @@ impl Sampler {
             return;
         }
         let vel = (velocity * 127.0).round() as u8;
-        let mut zone = None;
-        self.for_zones(note, vel, |z| {
-            zone.get_or_insert(z);
-        });
-        if let Some(z) = zone {
-            self.start_voice(0, note, z, velocity);
+        let (zones, n) = self.pick_zones(note, vel);
+        if n > 0 {
+            self.start_voice(0, note, zones[0], velocity);
         }
     }
 
     #[inline]
-    fn read(buf: &[f32], pos: f64, reverse: bool, interp: Interp) -> f32 {
+    pub(crate) fn read(buf: &[f32], pos: f64, reverse: bool, interp: Interp) -> f32 {
         let n = buf.len() as isize;
         let tap = |i: isize| -> f32 {
             if i < 0 || i >= n {
@@ -672,6 +798,125 @@ impl Sampler {
                 let c2 = xm - 2.5 * x0 + 2.0 * x1 - 0.5 * x2;
                 let c3 = 0.5 * (x2 - xm) + 1.5 * (x0 - x1);
                 ((c3 * t + c2) * t + c1) * t + x0
+            }
+        }
+    }
+
+    /// Adds every voice into `left`/`right` (the same length).
+    fn render_voices(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        let filter = self.filter;
+        let reverse = self.reverse;
+        // The vintage machines played their samples back without interpolation.
+        let interp = if self.retro.mode() == retro::Mode::Off {
+            self.interp
+        } else {
+            Interp::Drop
+        };
+        let gain = self.gain;
+        let (pl, pr) = self.pan;
+        let penv_k = (-(CONTROL as f32) / (self.pitch_decay * self.sr)).exp();
+        for vi in 0..VOICES {
+            if !self.voices[vi].active {
+                continue;
+            }
+            let zone = &self.zones[self.voices[vi].zone];
+            let root = self.root_of(zone);
+            let (ztune, zgain) = (zone.tune, zone.gain);
+            let (pl, pr) = (pl * zone.pan.0, pr * zone.pan.1);
+            let lp = self.loop_region(&zone.buf);
+            let (buf_l, buf_r) = (&zone.buf.left[..], &zone.buf.right[..]);
+            let stereo = !buf_r.is_empty();
+            let len = buf_l.len() as f64;
+            let ratio = zone.buf.rate as f64 / self.sr as f64;
+            let ping = self.loop_mode == LoopMode::PingPong;
+            let xfade = match lp {
+                Some((s, e)) if !ping => (self.crossfade as f64 * (e - s)).min(s),
+                _ => 0.0,
+            };
+            let v = &mut self.voices[vi];
+            let vel_gain = 1.0 - self.vel_sens + self.vel_sens * v.velocity * v.velocity;
+            let base_cut = self.cutoff
+                * 2f32.powf(
+                    (v.note as f32 - 60.0) / 12.0 * self.key_follow
+                        + v.velocity * self.vel_cutoff * 4.0,
+                );
+            for j in 0..n {
+                if v.tick == 0 {
+                    let note = v.pitch.next();
+                    let semis = if self.keytrack { note - root } else { 0.0 }
+                        + self.tune
+                        + ztune
+                        + self.pitch_env * v.penv;
+                    v.penv *= penv_k;
+                    v.inc = ratio * 2f64.powf(semis as f64 / 12.0);
+                    if filter > 0 {
+                        let env = v.fenv.next();
+                        let cut = base_cut * 2f32.powf(env * self.env_amt / 12.0);
+                        v.svf[0].set(cut, self.resonance, self.sr);
+                        v.svf[1].set(cut, self.resonance, self.sr);
+                    }
+                }
+                v.tick = (v.tick + 1) % CONTROL;
+
+                let mut l = Self::read(buf_l, v.pos, reverse, interp);
+                let mut r = if stereo {
+                    Self::read(buf_r, v.pos, reverse, interp)
+                } else {
+                    l
+                };
+                if xfade > 0.0 {
+                    if let Some((s, e)) = lp {
+                        let from = e - xfade;
+                        if v.pos >= from {
+                            let t = ((v.pos - from) / xfade) as f32;
+                            let back = v.pos - (e - s);
+                            let bl = Self::read(buf_l, back, reverse, interp);
+                            let br = if stereo {
+                                Self::read(buf_r, back, reverse, interp)
+                            } else {
+                                bl
+                            };
+                            l = l * (1.0 - t) + bl * t;
+                            r = r * (1.0 - t) + br * t;
+                        }
+                    }
+                }
+                if filter > 0 {
+                    let (a, b) = (v.svf[0].process(l), v.svf[1].process(r));
+                    (l, r) = match filter {
+                        1 => (a.low, b.low),
+                        2 => (a.band, b.band),
+                        _ => (a.high, b.high),
+                    };
+                }
+                let amp = v.amp.next() * vel_gain * gain * zgain;
+                left[j] += l * amp * pl;
+                right[j] += r * amp * pr;
+
+                v.pos += v.inc * v.dir;
+                match lp {
+                    Some((s, e)) if ping => {
+                        if v.dir > 0.0 && v.pos >= e - 1.0 {
+                            v.pos = (2.0 * (e - 1.0) - v.pos).max(s);
+                            v.dir = -1.0;
+                        } else if v.dir < 0.0 && v.pos < s {
+                            v.pos = (2.0 * s - v.pos).min(e - 1.0);
+                            v.dir = 1.0;
+                        }
+                    }
+                    Some((s, e)) => {
+                        if v.pos >= e {
+                            v.pos = s + (v.pos - e) % (e - s);
+                        }
+                    }
+                    None => {}
+                }
+                if v.pos >= len || !v.amp.is_active() {
+                    v.active = false;
+                    v.held = false;
+                    break;
+                }
             }
         }
     }
@@ -741,6 +986,32 @@ impl Instrument for Sampler {
                 self.pan = (a.cos(), a.sin());
             }
             "gain" => self.gain = db_to_gain(value),
+            "builtin" => {
+                let i = (value.round().max(0.0) as usize).min(self.builtins.len() - 1);
+                for z in self
+                    .zones
+                    .iter_mut()
+                    .filter(|z| z.source == Source::Builtin)
+                {
+                    if !Arc::ptr_eq(&z.buf, &self.builtins[i]) {
+                        z.buf = self.builtins[i].clone();
+                        for v in &mut self.voices {
+                            v.active = false;
+                        }
+                    }
+                }
+            }
+            "pitch_env" => self.pitch_env = value.clamp(-48.0, 48.0),
+            "pitch_decay" => self.pitch_decay = value.clamp(0.001, 5.0),
+            "vel_start" => self.vel_start = value.clamp(0.0, 1.0),
+            "layers" => self.layers = value.round().clamp(0.0, 2.0) as u8,
+            "retro" => {
+                let mode = retro::Mode::from_param(value);
+                if mode != self.retro.mode() {
+                    self.retro.set_mode(mode);
+                    self.retro.reset();
+                }
+            }
             _ => return,
         }
         self.tune = self.params[0] + self.params[1] / 100.0;
@@ -762,14 +1033,7 @@ impl Instrument for Sampler {
                     v.fenv.gate_off();
                 }
                 let vel = (velocity * 127.0).round() as u8;
-                let mut zones = [0usize; 8];
-                let mut n = 0;
-                self.for_zones(pitch, vel, |z| {
-                    if n < zones.len() {
-                        zones[n] = z;
-                        n += 1;
-                    }
-                });
+                let (zones, n) = self.pick_zones(pitch, vel);
                 for &z in &zones[..n] {
                     let i = self.free_voice();
                     self.voices[i].active = false;
@@ -834,107 +1098,24 @@ impl Instrument for Sampler {
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
-        let filter = self.filter;
-        let (interp, reverse) = (self.interp, self.reverse);
-        let gain = self.gain;
-        let (pl, pr) = self.pan;
-        for vi in 0..VOICES {
-            if !self.voices[vi].active {
-                continue;
-            }
-            let zone = &self.zones[self.voices[vi].zone];
-            let root = self.root_of(zone);
-            let lp = self.loop_region(&zone.buf);
-            let (buf_l, buf_r) = (&zone.buf.left[..], &zone.buf.right[..]);
-            let stereo = !buf_r.is_empty();
-            let len = buf_l.len() as f64;
-            let ratio = zone.buf.rate as f64 / self.sr as f64;
-            let ping = self.loop_mode == LoopMode::PingPong;
-            let xfade = match lp {
-                Some((s, e)) if !ping => (self.crossfade as f64 * (e - s)).min(s),
-                _ => 0.0,
-            };
-            let v = &mut self.voices[vi];
-            let vel_gain = 1.0 - self.vel_sens + self.vel_sens * v.velocity * v.velocity;
-            let base_cut = self.cutoff
-                * 2f32.powf(
-                    (v.note as f32 - 60.0) / 12.0 * self.key_follow
-                        + v.velocity * self.vel_cutoff * 4.0,
-                );
-            for j in 0..n {
-                if v.tick == 0 {
-                    let note = v.pitch.next();
-                    let semis = if self.keytrack { note - root } else { 0.0 } + self.tune;
-                    v.inc = ratio * 2f64.powf(semis as f64 / 12.0);
-                    if filter > 0 {
-                        let env = v.fenv.next();
-                        let cut = base_cut * 2f32.powf(env * self.env_amt / 12.0);
-                        v.svf[0].set(cut, self.resonance, self.sr);
-                        v.svf[1].set(cut, self.resonance, self.sr);
-                    }
-                }
-                v.tick = (v.tick + 1) % CONTROL;
-
-                let mut l = Self::read(buf_l, v.pos, reverse, interp);
-                let mut r = if stereo {
-                    Self::read(buf_r, v.pos, reverse, interp)
-                } else {
-                    l
-                };
-                if xfade > 0.0 {
-                    if let Some((s, e)) = lp {
-                        let from = e - xfade;
-                        if v.pos >= from {
-                            let t = ((v.pos - from) / xfade) as f32;
-                            let back = v.pos - (e - s);
-                            let bl = Self::read(buf_l, back, reverse, interp);
-                            let br = if stereo {
-                                Self::read(buf_r, back, reverse, interp)
-                            } else {
-                                bl
-                            };
-                            l = l * (1.0 - t) + bl * t;
-                            r = r * (1.0 - t) + br * t;
-                        }
-                    }
-                }
-                if filter > 0 {
-                    let (a, b) = (v.svf[0].process(l), v.svf[1].process(r));
-                    (l, r) = match filter {
-                        1 => (a.low, b.low),
-                        2 => (a.band, b.band),
-                        _ => (a.high, b.high),
-                    };
-                }
-                let amp = v.amp.next() * vel_gain * gain;
-                left[j] += l * amp * pl;
-                right[j] += r * amp * pr;
-
-                v.pos += v.inc * v.dir;
-                match lp {
-                    Some((s, e)) if ping => {
-                        if v.dir > 0.0 && v.pos >= e - 1.0 {
-                            v.pos = (2.0 * (e - 1.0) - v.pos).max(s);
-                            v.dir = -1.0;
-                        } else if v.dir < 0.0 && v.pos < s {
-                            v.pos = (2.0 * s - v.pos).min(e - 1.0);
-                            v.dir = 1.0;
-                        }
-                    }
-                    Some((s, e)) => {
-                        if v.pos >= e {
-                            v.pos = s + (v.pos - e) % (e - s);
-                        }
-                    }
-                    None => {}
-                }
-                if v.pos >= len || !v.amp.is_active() {
-                    v.active = false;
-                    v.held = false;
-                    break;
-                }
+        if self.retro.mode() == retro::Mode::Off {
+            self.render_voices(&mut left[..n], &mut right[..n]);
+            return;
+        }
+        let [mut sl, mut sr] = std::mem::take(&mut self.scratch);
+        for start in (0..n).step_by(CHUNK) {
+            let m = (n - start).min(CHUNK);
+            let (a, b) = (&mut sl[..m], &mut sr[..m]);
+            a.fill(0.0);
+            b.fill(0.0);
+            self.render_voices(a, b);
+            self.retro.process(a, b);
+            for j in 0..m {
+                left[start + j] += a[j];
+                right[start + j] += b[j];
             }
         }
+        self.scratch = [sl, sr];
     }
 
     fn presets(&self) -> &'static [Preset] {
@@ -956,7 +1137,7 @@ impl Instrument for Sampler {
             return;
         }
         let loaded = match (source, key) {
-            (Source::Single, _) => load_wav(Path::new(value)).map(|buf| {
+            (Source::Single, _) => load_source(value).map(|buf| {
                 let root = buf.file_root.unwrap_or(60) as f32;
                 self.add_zone(key, Source::Single, root, (0, 127), (0, 127), buf);
             }),
@@ -1033,6 +1214,7 @@ static PRESETS: &[Preset] = &[
             ("cutoff", 4_000.0),
             ("resonance", 0.2),
             ("vel_sens", 0.4),
+            ("gain", -8.0),
         ],
     },
     Preset {
@@ -1043,6 +1225,7 @@ static PRESETS: &[Preset] = &[
             ("one_shot", 1.0),
             ("release", 0.05),
             ("vel_sens", 0.8),
+            ("gain", -10.0),
         ],
     },
     Preset {
@@ -1140,6 +1323,189 @@ static PRESETS: &[Preset] = &[
             ("attack", 0.05),
             ("release", 0.6),
             ("vel_sens", 0.3),
+            ("gain", -8.0),
+        ],
+    },
+    Preset {
+        name: "Factory Piano",
+        tags: &["keys", "piano", "acoustic", "factory", "dynamic"],
+        params: &[
+            ("builtin", 1.0),
+            ("decay", 4.0),
+            ("sustain", 0.0),
+            ("release", 0.4),
+            ("vel_sens", 0.8),
+            ("filter", 1.0),
+            ("cutoff", 2_500.0),
+            ("vel_cutoff", 0.6),
+            ("key_follow", 0.5),
+        ],
+    },
+    Preset {
+        name: "Factory Strings",
+        tags: &["strings", "ensemble", "pad", "factory", "warm"],
+        params: &[
+            ("builtin", 2.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.35),
+            ("release", 1.0),
+            ("filter", 1.0),
+            ("cutoff", 5_000.0),
+            ("vel_sens", 0.3),
+        ],
+    },
+    Preset {
+        name: "Drawbar Organ",
+        tags: &["organ", "drawbar", "keys", "factory", "gospel"],
+        params: &[
+            ("builtin", 3.0),
+            ("loop_mode", 3.0),
+            ("release", 0.05),
+            ("vel_sens", 0.0),
+        ],
+    },
+    Preset {
+        name: "Warm Pad",
+        tags: &["pad", "warm", "soft", "factory", "ambient"],
+        params: &[
+            ("builtin", 4.0),
+            ("loop_mode", 3.0),
+            ("attack", 1.0),
+            ("release", 2.0),
+            ("filter", 1.0),
+            ("cutoff", 2_000.0),
+            ("f_attack", 1.5),
+            ("f_sustain", 0.6),
+            ("env_amt", 12.0),
+        ],
+    },
+    Preset {
+        name: "Choir Aah",
+        tags: &["choir", "vox", "vocal", "pad", "factory"],
+        params: &[
+            ("builtin", 5.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.3),
+            ("release", 1.0),
+            ("vel_sens", 0.3),
+        ],
+    },
+    Preset {
+        name: "Glass Bell",
+        tags: &["bell", "fm", "glass", "factory", "bright"],
+        params: &[("builtin", 6.0), ("release", 1.5), ("vel_sens", 0.7)],
+    },
+    Preset {
+        name: "Nylon Pluck",
+        tags: &["pluck", "guitar", "nylon", "factory", "short"],
+        params: &[
+            ("builtin", 7.0),
+            ("release", 0.4),
+            ("vel_sens", 0.7),
+            ("filter", 1.0),
+            ("cutoff", 4_000.0),
+            ("vel_cutoff", 0.5),
+        ],
+    },
+    Preset {
+        name: "Sub Bass",
+        tags: &["bass", "sub", "mono", "factory", "deep"],
+        params: &[
+            ("builtin", 8.0),
+            ("loop_mode", 3.0),
+            ("voices", 2.0),
+            ("glide", 0.05),
+            ("tune", -24.0),
+            ("release", 0.08),
+            ("gain", -3.0),
+        ],
+    },
+    Preset {
+        name: "Brass Section",
+        tags: &["brass", "stab", "horns", "factory", "bright"],
+        params: &[
+            ("builtin", 9.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.04),
+            ("release", 0.25),
+            ("filter", 1.0),
+            ("cutoff", 900.0),
+            ("env_amt", 30.0),
+            ("f_attack", 0.05),
+            ("f_decay", 0.4),
+            ("f_sustain", 0.5),
+            ("vel_cutoff", 0.5),
+        ],
+    },
+    Preset {
+        name: "SP-1200 Keys",
+        tags: &["retro", "sp-1200", "lofi", "hip-hop", "keys", "gritty"],
+        params: &[
+            ("builtin", 1.0),
+            ("retro", 1.0),
+            ("decay", 3.0),
+            ("sustain", 0.0),
+            ("release", 0.3),
+            ("vel_sens", 0.6),
+        ],
+    },
+    Preset {
+        name: "MPC60 Strings",
+        tags: &["retro", "mpc60", "strings", "boom-bap", "warm"],
+        params: &[
+            ("builtin", 2.0),
+            ("retro", 2.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.2),
+            ("release", 0.8),
+            ("filter", 1.0),
+            ("cutoff", 6_000.0),
+        ],
+    },
+    Preset {
+        name: "Zap Drop",
+        tags: &["fx", "zap", "laser", "pitch", "drop"],
+        params: &[
+            ("builtin", 8.0),
+            ("loop_mode", 3.0),
+            ("pitch_env", 36.0),
+            ("pitch_decay", 0.06),
+            ("decay", 0.3),
+            ("sustain", 0.0),
+            ("release", 0.05),
+        ],
+    },
+    Preset {
+        name: "8-bit Choir",
+        tags: &["retro", "8-bit", "choir", "80s", "lofi"],
+        params: &[
+            ("builtin", 5.0),
+            ("retro", 3.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.15),
+            ("release", 0.8),
+        ],
+    },
+    Preset {
+        name: "S950 Strings",
+        tags: &["retro", "s950", "strings", "house", "smooth"],
+        params: &[
+            ("builtin", 2.0),
+            ("retro", 4.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.25),
+            ("release", 1.0),
+        ],
+    },
+    Preset {
+        name: "Mirage Keys",
+        tags: &["retro", "mirage", "keys", "80s", "grainy"],
+        params: &[
+            ("builtin", 1.0),
+            ("retro", 5.0),
+            ("decay", 2.5),
+            ("sustain", 0.2),
+            ("release", 0.4),
         ],
     },
 ];
@@ -1364,5 +1730,178 @@ mod tests {
             let (l, _) = render(&mut s, 1_000);
             assert!(peak(&l) < 1e-3, "{} releases", p.name);
         }
+    }
+
+    #[test]
+    fn factory_samples_load_by_name_and_by_builtin_param() {
+        let mut s = Sampler::new(48_000.0);
+        s.set_data("sample", "factory:bell");
+        assert_eq!(
+            s.zones
+                .iter()
+                .filter(|z| z.source == Source::Single)
+                .count(),
+            1
+        );
+        s.note_on(60, 1.0);
+        let (l, _) = render(&mut s, 4_800);
+        assert!(peak(&l) > 0.05);
+        // An unknown name loads nothing; the built-in plays.
+        s.set_data("sample", "factory:nope");
+        assert!(s.zones.iter().all(|z| z.source == Source::Builtin));
+
+        // The piano decays, the looped tone does not.
+        let tail = |builtin: f32| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("builtin", builtin);
+            s.set_param("loop_mode", 3.0);
+            s.note_on(60, 1.0);
+            let (l, _) = render(&mut s, 48_000);
+            peak(&l[43_200..]) / peak(&l[..4_800])
+        };
+        assert!(tail(0.0) > 0.8, "{}", tail(0.0));
+        assert!(tail(1.0) < 0.6, "{}", tail(1.0));
+        // Every built-in pick sounds near C4 at its root.
+        for i in [0.0, 2.0, 3.0, 4.0, 8.0] {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("builtin", i);
+            s.set_param("loop_mode", 3.0);
+            s.note_on(60, 1.0);
+            let (l, _) = render(&mut s, 24_000);
+            assert!(peak(&l) > 0.05, "{i}");
+        }
+    }
+
+    #[test]
+    fn zones_take_factory_paths() {
+        let mut s = Sampler::new(48_000.0);
+        s.set_data("zone.kick", "60 36 36 factory:kick");
+        s.set_data("zone.keys", "60 48 96 factory:piano");
+        assert_eq!(
+            s.zones.iter().filter(|z| z.source == Source::Multi).count(),
+            2
+        );
+        s.note_on(36, 1.0);
+        let (l, _) = render(&mut s, 4_800);
+        assert!(peak(&l) > 0.05);
+    }
+
+    #[test]
+    fn retro_sp1200_quantises_the_output_and_mode_off_is_unchanged() {
+        let play = |retro: f32| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("retro", retro);
+            s.set_param("loop_mode", 3.0);
+            s.note_on(60, 0.8);
+            render(&mut s, 9_600).0
+        };
+        let clean = play(0.0);
+        let sp = play(1.0);
+        assert!(sp
+            .iter()
+            .all(|x| ((x * 2048.0).round() - x * 2048.0).abs() < 1e-3));
+        assert!(sp.iter().all(|x| x.abs() < 1.0));
+        let changes = sp.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!(changes < 9_600 * 6 / 10, "{changes}");
+        assert!(clean.windows(2).filter(|w| w[0] != w[1]).count() > 9_000);
+        for mode in [2.0, 3.0] {
+            let x = play(mode);
+            assert!(peak(&x) > 0.05 && peak(&x) < 1.0, "{mode}");
+        }
+    }
+
+    #[test]
+    fn overlapping_zones_layer_take_turns_or_alternate() {
+        let picks = |layers: f32, hits: usize| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("layers", layers);
+            s.set_data("zone.a", "60 0 127 factory:kick");
+            s.set_data("zone.b", "60 0 127 factory:snare");
+            s.set_data("zone.c", "60 0 127 factory:clap");
+            let mut out = Vec::new();
+            for _ in 0..hits {
+                s.note_on(60, 1.0);
+                let playing: Vec<String> = s
+                    .voices
+                    .iter()
+                    .filter(|v| v.active && v.held)
+                    .map(|v| s.zones[v.zone].key.clone())
+                    .collect();
+                out.push(playing);
+                s.note_off(60);
+                render(&mut s, 256);
+            }
+            out
+        };
+        assert!(picks(0.0, 1)[0].len() == 3, "layer plays them all");
+        let rr: Vec<String> = picks(1.0, 6).into_iter().map(|p| p.join(",")).collect();
+        assert_eq!(
+            rr,
+            ["zone.a", "zone.b", "zone.c", "zone.a", "zone.b", "zone.c"]
+        );
+        let rnd: Vec<String> = picks(2.0, 30).into_iter().map(|p| p.join(",")).collect();
+        assert!(
+            rnd.windows(2).all(|w| w[0] != w[1]),
+            "never the same twice: {rnd:?}"
+        );
+        for z in ["zone.a", "zone.b", "zone.c"] {
+            assert!(rnd.iter().any(|p| p == z), "{z} never picked");
+        }
+    }
+
+    #[test]
+    fn pitch_env_drops_to_the_note_and_velocity_moves_the_start() {
+        let mut s = Sampler::new(48_000.0);
+        s.set_param("loop_mode", 3.0);
+        s.set_param("pitch_env", 12.0);
+        s.set_param("pitch_decay", 0.02);
+        s.note_on(60, 1.0);
+        let (l, _) = render(&mut s, 24_000);
+        let early = hz(&l[0..1_200], 48_000.0);
+        let late = hz(&l[12_000..], 48_000.0);
+        assert!(early > 330.0, "{early}");
+        assert!((late - 261.6).abs() < 5.0, "{late}");
+
+        let start_of = |vel: f32| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("vel_start", 1.0);
+            s.note_on(60, vel);
+            s.voices.iter().find(|v| v.active).unwrap().pos
+        };
+        assert_eq!(start_of(1.0), 0.0);
+        assert!(start_of(0.2) > 1_000.0);
+    }
+
+    #[test]
+    fn zone_options_tune_level_and_pan_a_zone() {
+        let play = |spec: &str| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("loop_mode", 3.0);
+            s.set_data("zone.a", spec);
+            assert_eq!(
+                s.zones.iter().filter(|z| z.source == Source::Multi).count(),
+                1,
+                "{spec}"
+            );
+            s.note_on(60, 1.0);
+            render(&mut s, 24_000)
+        };
+        let (base, _) = play("60 0 127 factory:tone");
+        let (up, _) = play("60 0 127 tune=12 factory:tone");
+        assert!((hz(&up[2_000..], 48_000.0) / hz(&base[2_000..], 48_000.0) - 2.0).abs() < 0.05);
+        let (quiet, _) = play("60 0 127 gain=-6.02 factory:tone");
+        assert!((peak(&quiet) / peak(&base) - 0.5).abs() < 0.02);
+        let (l, r) = play("60 0 127 0 127 pan=-1 tune=0 factory:tone");
+        assert!(peak(&r) < 1e-4 && peak(&l) > peak(&base));
+        // Unknown options are an error, and the zone is not added.
+        let mut s = Sampler::new(48_000.0);
+        s.set_data("zone.a", "60 0 127 detune=3 factory:tone");
+        assert!(s.zones.iter().all(|z| z.source == Source::Builtin));
+        // Without options a zone loads as before.
+        s.set_data("zone.b", "60 0 127 factory:tone");
+        assert_eq!(
+            s.zones.iter().filter(|z| z.source == Source::Multi).count(),
+            1
+        );
     }
 }

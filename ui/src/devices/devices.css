@@ -29,3 +29,39 @@
 .dv-gr-bar > span { position: absolute; right: 0; top: 0; bottom: 0; background: var(--warn); }
 .dv-gr-val { text-align: right; color: var(--text); }
 .dv-gr-foot { margin-top: auto; color: var(--dim); }
+
+/* Chip arpeggio: a tracker step grid, chord chips and the step rate. */
+.dv-arp { display: flex; flex-direction: column; gap: 4px; flex: none; }
+.dv-arp-row { fill: transparent; }
+.dv-arp-row.is-root { fill: color-mix(in srgb, var(--line) 40%, transparent); }
+.dv-arp-grid .dv-axis.is-used { fill: var(--text); }
+.dv-arp-cell { fill: var(--dv-curve, var(--accent)); }
+.dv-arp-cell.is-start { fill: var(--accent-2); }
+.dv-arp-cell.is-off { fill: var(--dim); opacity: .5; }
+.dv-arp-bar { display: flex; gap: 6px; align-items: center; justify-content: space-between; max-width: 300px; }
+.dv-arp-chords { display: flex; flex-wrap: wrap; gap: 2px; }
+.dv-chip { padding: 1px 5px; font: 600 9px var(--mono); color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; }
+.dv-chip:hover { color: var(--text); border-color: var(--line-2); }
+.dv-chip.is-on { color: var(--bg); background: var(--dv-curve, var(--accent)); border-color: var(--dv-curve, var(--accent)); }
+.dv-arp-rate { flex: none; padding: 1px 4px; font: 9px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; cursor: ns-resize; touch-action: none; user-select: none; outline: none; white-space: nowrap; }
+.dv-arp-rate:hover, .dv-arp-rate:focus-visible { border-color: var(--dv-curve, var(--accent)); }
+
+/* Wavetable: the table's waves stacked, the current one lit and drawn large. */
+.dv-wave { cursor: ew-resize; outline: none; }
+.dv-wave:focus-visible .dv-bg { stroke: var(--dv-curve, var(--accent)); }
+.dv-wave-hide { fill: var(--bg); opacity: .85; pointer-events: none; }
+.dv-wave-frame { fill: none; stroke: var(--dim); stroke-width: 1; pointer-events: none; }
+.dv-wave-now { stroke-width: 1.8; }
+.dv-gr-live { padding-bottom: 3px; margin-bottom: 1px; border-bottom: 1px solid var(--line); }
+.dv-gr-live .dv-gr-in { color: var(--text); }
+.dv-gr-live .dv-gr-bar > span { background: var(--danger); }
+.dv-gr-solo { min-width: 150px; justify-content: flex-start; }
+
+/* The hovered or focused handle's values, in the graph's top-right corner. */
+.dv-readout { fill: var(--text-bright, var(--text)); font: 600 9px var(--mono); text-anchor: end; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+
+/* Delay echoes and reverb decay. */
+.dv-tap line, line.dv-tap { stroke: var(--dv-curve, var(--accent)); stroke-width: 2; pointer-events: none; }
+.dv-tap.is-r line { stroke: var(--accent-2); }
+line.dv-tap.is-early { stroke: var(--accent-2); stroke-width: 1; }
+.dv-tap-dry { stroke: var(--text); stroke-width: 2; pointer-events: none; }

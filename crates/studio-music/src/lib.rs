@@ -3,14 +3,20 @@
 //! - [`euclid`]: euclidean rhythms (Bjorklund) as step grids and notes.
 //! - [`melody`]: melodies constrained to a scale, a range and a contour.
 //! - [`transform`]: retrograde and inversion, chromatic or within a scale.
+//! - [`harmony`]: chord recognition from notes, and diatonic harmony lines.
+//! - [`voicing`]: re-voicing chords already written: inversions, drop voicings, voice leading.
+//! - [`groove`]: swing and feel templates, grooves taken from a played part, applied to notes.
 //!
 //! Scales are given as a tonic pitch class and the semitone offsets of their degrees
 //! (`[0, 2, 4, 5, 7, 9, 11]` for major), so callers can bring their own key types.
 
 pub mod euclid;
+pub mod groove;
+pub mod harmony;
 pub mod melody;
 pub mod rng;
 pub mod transform;
+pub mod voicing;
 
 /// A scale as a tonic pitch class (0 = C) and ascending semitone offsets from it, the first 0.
 #[derive(Clone, Debug, PartialEq)]

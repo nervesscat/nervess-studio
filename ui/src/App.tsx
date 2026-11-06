@@ -13,14 +13,16 @@ import { PianoRoll } from "./panels/PianoRoll";
 import { Mixer } from "./panels/Mixer";
 import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
+import { Inbox } from "./panels/Inbox";
+import { AgentPanel } from "./panels/Agent";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
+import { AskAgent } from "./overlays/AskAgent";
+import { Toasts } from "./overlays/Toasts";
+import { Presets } from "./panels/Presets";
 
-/** The studio window: transport on top, browser left, arrangement centre, editors below, log right. */
+/** The studio window: transport on top, browser left, arrangement centre, editors below, agent inbox, agent panel and log right. */
 export function App() {
-  const error = useStudio((s) => s.error);
-  const setError = useStudio((s) => s.setError);
-
   useEffect(() => {
     const s = useStudio.getState();
     api.devices().then(s.setDevices).catch(() => {});
@@ -50,29 +52,25 @@ export function App() {
     document.title = title;
   }, [title]);
 
-  // Errors fade after a few seconds.
-  useEffect(() => {
-    if (!error) return;
-    const t = setTimeout(() => setError(null), 5000);
-    return () => clearTimeout(t);
-  }, [error, setError]);
-
   return (
     <>
       <Shell
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack /> }}
-        log={<ActionLog />}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets /> }}
+        log={
+          <div className="side-stack">
+            <Inbox />
+            <AgentPanel />
+            <ActionLog />
+          </div>
+        }
       />
       <UndoHistory />
       <ContextMenuHost />
-      {error && (
-        <div className="toast-error" onClick={() => setError(null)}>
-          {error}
-        </div>
-      )}
+      <Toasts />
+      <AskAgent />
     </>
   );
 }

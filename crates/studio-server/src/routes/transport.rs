@@ -26,6 +26,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/transport", post(post_transport).get(get_transport))
         .route("/api/audition", post(post_audition))
+        .route("/api/wheels", post(post_wheels))
         .route("/api/audio", get(get_audio).post(post_audio))
 }
 
@@ -51,6 +52,23 @@ async fn get_transport(State(st): State<AppState>) -> Response {
 }
 
 async fn post_transport(State(st): State<AppState>, Json(body): Json<TransportBody>) -> Response {
+    // Stopping the transport stops a recording first (it reads the position it stops at).
+    let stopping = match body.action {
+        TransportAction::Stop => true,
+        TransportAction::Toggle => st.audio.lock().unwrap().is_playing(),
+        _ => false,
+    };
+    if stopping && st.io.live.is_recording() {
+        if let Err(e) = super::io::finish_recording(&st) {
+            return error(StatusCode::BAD_REQUEST, e);
+        }
+        st.broadcast(&st.io.status_msg());
+    }
+    // A panic also forgets live input's held and pedalled notes, so the next key press starts
+    // clean. Before the audio lock: releasing plays note-offs through it.
+    if matches!(body.action, TransportAction::Panic) {
+        st.io.live.release_all();
+    }
     let (before, after) = {
         let mut a = st.audio.lock().unwrap();
         let before = a.is_playing();
@@ -123,6 +141,43 @@ async fn post_audition(State(st): State<AppState>, Json(b): Json<AuditionBody>) 
         a.note_on(b.track, b.pitch, b.velocity);
     } else {
         a.note_off(b.track, b.pitch);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+/// Live pitch and mod wheel positions for a track's instrument; either may be left out.
+#[derive(Deserialize)]
+struct WheelsBody {
+    track: Id,
+    #[serde(default)]
+    bend: Option<f32>,
+    #[serde(default)]
+    mod_wheel: Option<f32>,
+}
+
+async fn post_wheels(State(st): State<AppState>, Json(b): Json<WheelsBody>) -> Response {
+    let bend_ok = b.bend.is_none_or(|x| (-1.0..=1.0).contains(&x));
+    let wheel_ok = b.mod_wheel.is_none_or(|x| (0.0..=1.0).contains(&x));
+    if !bend_ok || !wheel_ok {
+        return error(StatusCode::BAD_REQUEST, "bend -1..=1, mod_wheel 0..=1");
+    }
+    if st
+        .studio
+        .lock()
+        .unwrap()
+        .session
+        .project()
+        .track(b.track)
+        .is_none()
+    {
+        return error(StatusCode::NOT_FOUND, format!("no track {}", b.track));
+    }
+    let mut a = st.audio.lock().unwrap();
+    if let Some(bend) = b.bend {
+        a.pitch_bend(b.track, bend);
+    }
+    if let Some(amount) = b.mod_wheel {
+        a.mod_wheel(b.track, amount);
     }
     Json(json!({ "ok": true })).into_response()
 }

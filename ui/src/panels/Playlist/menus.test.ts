@@ -49,7 +49,7 @@ describe("trackMenu", () => {
 });
 
 describe("clipMenu", () => {
-  const deps = () => ({ run: vi.fn<(...c: Command[]) => void>(), open: vi.fn(), ask: vi.fn(() => "New"), split: vi.fn() });
+  const deps = () => ({ run: vi.fn<(...c: Command[]) => void>(), open: vi.fn(), ask: vi.fn(() => "New"), split: vi.fn(), copy: vi.fn(), cut: vi.fn() });
 
   it("duplicates and deletes every target in one batch", () => {
     const d = deps();
@@ -75,5 +75,42 @@ describe("clipMenu", () => {
     expect(item(menu, "Split").disabled).toBe(false);
     item(menu, "Open in piano roll").run!();
     expect(d.open).toHaveBeenCalledWith(1);
+  });
+  it("cuts and copies through the playlist's clipboard", () => {
+    const d = deps();
+    const a = clip(1, 0, 4);
+    const menu = clipMenu(a, [a], 2, 4, d);
+    item(menu, "Cut").run!();
+    item(menu, "Copy").run!();
+    expect(d.cut).toHaveBeenCalledTimes(1);
+    expect(d.copy).toHaveBeenCalledTimes(1);
+  });
+  it("duplicates N times and joins clips on one track", () => {
+    const d = { ...deps(), ask: vi.fn(() => "2") };
+    const a = clip(1, 0, 4);
+    const b = clip(2, 4, 4);
+    const menu = clipMenu(a, [a, b], 0, 4, d);
+    item(menu, "Duplicate N times").run!();
+    expect(d.run).toHaveBeenLastCalledWith(
+      { type: "duplicate_clip", clip: 1, start: 8 },
+      { type: "duplicate_clip", clip: 2, start: 12 },
+      { type: "duplicate_clip", clip: 1, start: 16 },
+      { type: "duplicate_clip", clip: 2, start: 20 },
+    );
+    item(menu, "Join").run!();
+    expect(d.run).toHaveBeenLastCalledWith({ type: "join_clips", clips: [1, 2] });
+    expect(item(clipMenu(a, [a], 0, 4, d), "Join")).toBeUndefined();
+  });
+  it("transforms the notes of every MIDI target", () => {
+    const d = deps();
+    const a = clip(1, 0, 4);
+    const notes = item(clipMenu(a, [a], 0, 4, d), "Notes").items!;
+    item(notes, "Octave up").run!();
+    expect(d.run).toHaveBeenLastCalledWith({
+      type: "transform_notes",
+      clip: 1,
+      notes: [],
+      transform: { op: "transpose", semitones: 12 },
+    });
   });
 });

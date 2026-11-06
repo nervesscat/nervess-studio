@@ -23,9 +23,9 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "save_project",
-            description: "Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. `path` is optional: absolute, relative to the studio's data directory, or a bare file name (goes in <data>/projects); \".nervess\" is added when it has no extension. Default: <data>/projects/<project name>.nervess (overwritten if it exists). Saving is not an edit and does not touch undo history. Returns the absolute path written, the project name and the revision saved.",
+            description: "Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. `path` is optional: absolute, relative to the studio's data directory, or a bare file name (goes in <data>/projects); \".nervess\" is added when it has no extension. Default: the file the project was opened from or last saved to, when the studio knows one, else <data>/projects/<project name>.nervess (overwritten if it exists). The studio then counts the project as saved. Saving is not an edit and does not touch undo history. Returns the absolute path written, the project name and the revision saved.",
             input_schema: || json!({ "type": "object", "properties": {
-                "path": { "type": "string", "description": "Where to save; default <data>/projects/<project name>.nervess" },
+                "path": { "type": "string", "description": "Where to save; default the open file, else <data>/projects/<project name>.nervess" },
             } }),
             call: save_project,
         },
@@ -48,7 +48,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_projects",
-            description: "Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}; plus `projects_dir`, where save_project puts files by default. Pass a path from here to open_project.",
+            description: "Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}; plus `projects_dir`, where save_project puts new files, and `current`, the file the studio has open (null when unsaved or outside the studio). Pass a path from here to open_project.",
             input_schema: || json!({ "type": "object", "properties": {} }),
             call: list_projects,
         },
@@ -108,7 +108,18 @@ pub fn tools() -> Vec<Tool> {
 }
 
 /// The data directory, absolute.
-fn data_dir(ctx: &Ctx) -> PathBuf {
+/// Where audio clips' relative sample paths resolve: next to the open project's file, else in
+/// `<data>/projects`, as the studio's engine resolves them.
+fn sample_dir(ctx: &Ctx) -> PathBuf {
+    ctx.host
+        .as_ref()
+        .and_then(|h| h.project_file())
+        .and_then(|f| f.parent().map(Path::to_path_buf))
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| data_dir(ctx).join("projects"))
+}
+
+pub(crate) fn data_dir(ctx: &Ctx) -> PathBuf {
     std::path::absolute(&ctx.data_dir).unwrap_or_else(|_| ctx.data_dir.clone())
 }
 
@@ -173,16 +184,33 @@ fn note_event(ctx: &mut Ctx, what: &str, detail: Value) {
     ctx.session.note_event(&actor, Source::Mcp, what, detail);
 }
 
-/// Replaces the session's project, autosaving the old one first if it has anything in it.
-/// Returns the autosave's path.
-fn load(ctx: &mut Ctx, project: Project, path: Option<&Path>) -> Result<Option<PathBuf>, String> {
+/// The file the studio has open (opened from or last saved to), when a host keeps one.
+fn current_file(ctx: &Ctx) -> Option<PathBuf> {
+    ctx.host.as_ref().and_then(|h| h.project_file())
+}
+
+/// Replaces the session's project, autosaving the old one first if it has anything in it, and
+/// makes `path` the studio's open file. Returns the autosave's path.
+pub(crate) fn load(
+    ctx: &mut Ctx,
+    project: Project,
+    path: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     let old = ctx.session.project();
     let previous = if old.tracks.is_empty() && old.clips.is_empty() {
         None
     } else {
-        Some(doc::autosave(&data_dir(ctx), None, old).map_err(|e| e.to_string())?)
+        let current = current_file(ctx);
+        Some(doc::autosave(&data_dir(ctx), current.as_deref(), old).map_err(|e| e.to_string())?)
     };
     ctx.session.load(project);
+    let revision = ctx.session.revision();
+    if let Some(host) = ctx.host.as_mut() {
+        host.set_project_file(path.map(Path::to_path_buf), revision);
+    }
+    if let Some(h) = ctx.host.as_deref_mut() {
+        h.project_loaded();
+    }
     let detail = json!({ "project": ctx.session.project(), "path": path });
     note_event(ctx, "project_loaded", detail);
     Ok(previous)
@@ -196,13 +224,23 @@ fn track_summary(p: &Project) -> Vec<Value> {
 }
 
 fn save_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    // Without a path: the file the project came from (when the studio knows it), else
+    // <data>/projects/<name>.
+    let open_file = ctx.host.as_ref().and_then(|h| h.project_file());
     let path = match args::opt_str(args, "path")?.filter(|p| !p.trim().is_empty()) {
         Some(p) => project_path(ctx, p)?,
-        None => projects_dir(ctx).join(doc::file_stem(&ctx.session.project().name)),
+        None => match open_file {
+            Some(f) => f,
+            None => projects_dir(ctx).join(doc::file_stem(&ctx.session.project().name)),
+        },
     };
     let project = ctx.session.project();
     let written = doc::save(&path, project).map_err(|e| e.to_string())?;
     let name = project.name.clone();
+    let revision = ctx.session.revision();
+    if let Some(host) = ctx.host.as_mut() {
+        host.set_project_file(Some(written.clone()), revision);
+    }
     // The save succeeded; a recent list that cannot be written is not worth failing over.
     let recent = doc::add_recent(&data_dir(ctx), &written, &name).err();
     note_event(ctx, "project_saved", json!({ "path": written }));
@@ -273,6 +311,7 @@ fn list_projects(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
         "recent": doc::recent(&data),
         "autosaves": doc::autosaves(&data),
         "projects_dir": projects_dir(ctx),
+        "current": current_file(ctx),
     }))
 }
 
@@ -440,6 +479,7 @@ fn bounce(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         tracks: tracks_arg(p, args, "tracks")?,
         master_fx: args::bool_or(args, "master_fx", true)?,
         normalize_db: args::opt_f64(args, "normalize_db")?.map(|x| x as f32),
+        sample_dir: Some(sample_dir(ctx)),
     };
     if !opts.mix && !opts.stems {
         return Err("nothing to write: `mix` and `stems` are both false".into());
@@ -576,6 +616,42 @@ mod tests {
         assert_eq!(s.project().tempo_bpm, 97.0);
         assert_eq!(note_count(&s), 4);
         assert!(s.call("open_project", json!({ "path": "nope" })).is_err());
+    }
+
+    #[test]
+    fn the_studio_knows_the_open_file() {
+        use crate::testing::FakeHost;
+        let mut s = Studio::new();
+        s.host = Some(FakeHost::default());
+        s.ok("new_project", json!({ "name": "Elsewhere" }));
+        assert_eq!(s.host.as_ref().unwrap().file.as_ref().unwrap().0, None);
+
+        // Saved somewhere of its own, then saved again without a path: the same file.
+        let custom = s.data_dir.join("mine/custom.nervess");
+        s.ok("save_project", json!({ "path": custom }));
+        let (file, rev) = s.host.as_ref().unwrap().file.clone().unwrap();
+        assert_eq!(file.as_deref(), Some(custom.as_path()));
+        assert_eq!(rev, s.session.revision());
+        s.ok(
+            "create_track",
+            json!({ "name": "Pad", "instrument": "basic" }),
+        );
+        let again = s.ok("save_project", json!({}));
+        assert_eq!(PathBuf::from(again["path"].as_str().unwrap()), custom);
+        assert_eq!(
+            s.host.as_ref().unwrap().file.as_ref().unwrap().1,
+            s.session.revision()
+        );
+
+        // Opening a file makes it the open one, at the revision of the load.
+        s.ok("new_project", json!({}));
+        s.ok("open_project", json!({ "path": custom }));
+        let (file, rev) = s.host.as_ref().unwrap().file.clone().unwrap();
+        assert!(file.unwrap().ends_with("mine/custom.nervess"));
+        assert_eq!(rev, s.session.revision());
+        assert_eq!(s.host.as_ref().unwrap().loads, 3);
+        let open = s.host.as_ref().unwrap().file.clone().unwrap().0;
+        assert_eq!(s.ok("list_projects", json!({}))["current"], json!(open));
     }
 
     #[test]

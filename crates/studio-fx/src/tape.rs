@@ -16,8 +16,9 @@ const EMPHASIS_HZ: f32 = 3000.0;
 const EMPHASIS_DB: f32 = 6.0;
 const WOW_MS: f32 = 2.0;
 const FLUTTER_MS: f32 = 0.15;
-/// The dry path's delay buffer: longer than the 2x oversampler's latency.
-const DRY_LEN: usize = 32;
+/// The dry path's delay buffer: longer than the 2x oversampler's latency plus the longest mean
+/// wow and flutter delay (about 105 samples at 48 kHz, 210 at 96 kHz).
+const DRY_LEN: usize = 512;
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "fx.tape",
@@ -289,6 +290,17 @@ impl Tape {
 
     /// Tape-ish saturation of one (oversampled) sample with a little memory.
     #[inline]
+    /// The mean read delay wow and flutter add, in samples: 0 while both are off.
+    fn wobble_mean(&self) -> f32 {
+        let ms = 0.001 * self.sr;
+        let (wow, flutter) = (self.wow * WOW_MS * ms, self.flutter * FLUTTER_MS * ms);
+        if wow > 0.0 || flutter > 0.0 {
+            1.0 + wow + flutter
+        } else {
+            0.0
+        }
+    }
+
     fn saturate(bias: f32, amount: f32, mem: &mut f32, x: f32) -> f32 {
         // Low bias: grittier, more asymmetric, more memory (a lazier magnetic response).
         let asym = 0.25 * (1.0 - bias);
@@ -337,7 +349,8 @@ impl Effect for Tape {
         // Drive into the tape, and take most of it back out after so the sweep stays usable.
         let (drive, makeup) = (self.drive, self.output / self.drive.sqrt());
         let hiss = self.hiss * self.hiss_norm;
-        let lat = self.ch[0].os.latency();
+        // The dry path lines up with the wet one, wow and flutter's mean delay included.
+        let lat = self.latency().min(DRY_LEN - 1);
         let mix = self.mix;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let delay = if wobble {
@@ -376,7 +389,9 @@ impl Effect for Tape {
     }
 
     fn latency(&self) -> usize {
-        self.ch[0].os.latency()
+        // Wow and flutter read the tape behind the write head: on average by the wobble's
+        // centre, which delay compensation should make up for like the oversampler's delay.
+        self.ch[0].os.latency() + self.wobble_mean().round() as usize
     }
 
     fn presets(&self) -> &'static [Preset] {
@@ -477,6 +492,10 @@ mod tests {
         let rms = (y.iter().map(|v| v * v).sum::<f32>() / y.len() as f32).sqrt();
         let db = 20.0 * rms.log10();
         assert!((db + 40.0).abs() < 2.0, "{db}");
+        // The 2x oversampler, plus the default wow and flutter's mean read delay.
+        assert_eq!(t.latency(), 16 + 11);
+        t.set_param("wow", 0.0);
+        t.set_param("flutter", 0.0);
         assert_eq!(t.latency(), 16);
     }
 

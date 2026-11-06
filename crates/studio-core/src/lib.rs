@@ -5,10 +5,12 @@
 //! log for free. No audio code lives here.
 
 pub mod command;
+pub mod links;
+pub mod live;
 pub mod model;
 pub mod session;
 
-pub use command::{apply, Command, CommandError, NoteSpec, Outcome};
+pub use command::{apply, Command, CommandError, NoteSpec, NoteTransform, Outcome};
 pub use model::*;
 pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};
 

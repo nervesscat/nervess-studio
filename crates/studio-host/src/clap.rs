@@ -5,9 +5,12 @@
 //! activated instance into an [`Instrument`] or [`Effect`]. Everything past loading works on an
 //! entry point, so the tests drive an in-process plugin instead of a file.
 
+#[cfg(feature = "editor")]
+mod gui;
 mod host;
 mod library;
 mod plugin;
+pub mod pool;
 mod processor;
 
 #[cfg(test)]
@@ -350,6 +353,52 @@ mod tests {
 
         drop(gain);
         assert!(mine().is_none(), "dropping the device unregisters it");
+    }
+
+    #[cfg(feature = "editor")]
+    #[test]
+    fn editor_opens_in_a_window_and_follows_resize_requests() {
+        use crate::live::{self, TEST_LOCK};
+        use std::sync::atomic::Ordering;
+        use std::time::{Duration, Instant};
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tag = 0xED17;
+        let desc = described().remove(1);
+        let gain = effect_from(fake::entry(), &desc, leak_info(&desc), 48_000.0, tag).unwrap();
+        assert!(live::has_editor(tag));
+        assert!(live::open_editor(0xDEAD).is_err());
+        if !crate::editor::available() {
+            let e = live::open_editor(tag).unwrap_err();
+            eprintln!("no window system here ({e}); run under xvfb-run for the rest");
+            assert!(!fake::gui::CREATED.load(Ordering::Relaxed), "{e}");
+            return;
+        }
+        // Editor requests from here run on the plugins' own main thread.
+        live::start_main_thread();
+        live::open_editor(tag).unwrap();
+        live::open_editor(tag).unwrap();
+        assert!(live::editor_open(tag));
+        assert!(fake::gui::CREATED.load(Ordering::Relaxed));
+        assert_ne!(fake::gui::PARENT.load(Ordering::Relaxed), 0);
+        // The editor's timer runs from idle; its resize request reaches window and plugin.
+        let start = Instant::now();
+        while fake::gui::SIZE.load(Ordering::Relaxed) != (320 << 32 | 240) {
+            assert!(start.elapsed() < Duration::from_secs(5), "no resize");
+            std::thread::sleep(Duration::from_millis(2));
+            live::idle();
+        }
+        assert!(fake::gui::TICKS.load(Ordering::Relaxed) >= 1);
+        live::close_editor(tag);
+        assert!(!live::editor_open(tag));
+        assert!(
+            !fake::gui::CREATED.load(Ordering::Relaxed),
+            "destroyed, timer gone"
+        );
+        let ticks = fake::gui::TICKS.load(Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(5));
+        live::idle();
+        assert_eq!(fake::gui::TICKS.load(Ordering::Relaxed), ticks);
+        drop(gain);
     }
 
     #[test]

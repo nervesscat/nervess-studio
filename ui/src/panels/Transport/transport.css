@@ -64,3 +64,19 @@
 .ex-result { border-top: 1px solid var(--line); padding: 6px 12px; max-height: 180px; overflow: auto; }
 .ex-file { display: grid; grid-template-columns: 110px 1fr auto auto auto auto; gap: 10px; align-items: center; height: 22px; font-size: var(--fs-small); }
 .ex-clip { color: var(--danger); font-weight: 600; }
+.tp-cpu { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; background: var(--panel); font-family: var(--mono); }
+.tp-cpu-bar { position: relative; width: 36px; height: 6px; background: var(--lcd-bg); border: 1px solid var(--line-2); border-radius: 2px; overflow: hidden; }
+.tp-cpu-fill { position: absolute; inset: 0 auto 0 0; background: var(--meter-low); transition: width .25s; }
+.tp-cpu-warn .tp-cpu-fill { background: var(--meter-mid); }
+.tp-cpu-hot .tp-cpu-fill { background: var(--meter-high); }
+.tp-cpu-val { min-width: 30px; text-align: right; font-size: var(--fs-tiny); font-variant-numeric: tabular-nums; color: var(--text); }
+.tp-cpu-hot .tp-cpu-val { color: var(--danger); }
+.tp-cpu-xruns { font-size: 9px; padding: 0 3px; border-radius: 2px; color: var(--muted); border: 1px solid var(--line-2); }
+.tp-cpu.xrun .tp-cpu-xruns { color: var(--on-accent); background: var(--danger); border-color: var(--danger); }
+.tp-cpu.stalled { border-color: var(--warn); }
+
+/* Unsaved work */
+.rd-item { grid-template-columns: 1fr 2fr auto auto; height: 28px; align-items: center; }
+.rd-actions { display: flex; gap: 4px; }
+.rd-settings { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); }
+.rd-settings input[type="number"] { width: 56px; }

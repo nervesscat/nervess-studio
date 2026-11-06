@@ -5,6 +5,7 @@ import { cascadeDb, FREQ_GRID, freqLabel, freqToX, linePath, logFreqs, xToFreq }
 import { bandSections, eqLayout, type EqBand } from "./layouts";
 import type { DeviceViewProps } from "./types";
 import { useParamDrag } from "./useParamDrag";
+import { useWheel } from "./useWheel";
 
 const W = 300;
 const H = 112;
@@ -35,6 +36,18 @@ export function EqView({ info, value, setMany }: DeviceViewProps) {
       .filter((p): p is ParamInfo => !!p)
       .map((p) => `${p.name} ${formatValue(v(p), p.unit, p.choices)}`)
       .join(", ");
+  /** Compact values for the corner readout: "1.20 kHz  +4.5 dB  Q 1.40". */
+  const readout = (b: EqBand) =>
+    enabled(b)
+      ? [
+          formatValue(v(b.freq), b.freq.unit),
+          b.gain && formatValue(v(b.gain), b.gain.unit),
+          b.q && `Q ${v(b.q).toFixed(2)}`,
+          b.slope && b.slope.choices[Math.round(v(b.slope))],
+        ]
+          .filter(Boolean)
+          .join("  ")
+      : "off";
   const enabled = (b: EqBand) => !b.on || v(b.on) >= 0.5;
 
   const dragTo = (b: EqBand) => (start: (p: ParamInfo) => number, dx: number, dy: number, fine: boolean) => {
@@ -45,8 +58,16 @@ export function EqView({ info, value, setMany }: DeviceViewProps) {
     return out;
   };
 
+  /** Q up (narrower) or down by a step; Shift for a fine one. */
+  const qStep = (b: EqBand, dir: number, fine: boolean): Record<string, number> =>
+    b.q ? { [b.q.id]: clamp(v(b.q) * Math.pow(fine ? 1.03 : 1.12, dir), b.q.min, b.q.max) } : {};
+  // The wheel over a band's handle sets its Q (and keeps the rack from scrolling).
+  const wheelRef = useWheel<SVGSVGElement>((dir, fine) => {
+    if (focused?.q) d.nudge(qStep(focused, dir, fine));
+  }, () => !!focused?.q);
+
   return (
-    <svg className="dv-graph dv-eq" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${info.name} curve`}>
+    <svg ref={wheelRef} className="dv-graph dv-eq" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${info.name} curve`}>
       <rect className="dv-bg" width={W} height={H} rx={2} />
       {FREQ_GRID.map((f) => (
         <g key={f}>
@@ -80,6 +101,8 @@ export function EqView({ info, value, setMany }: DeviceViewProps) {
           aria-valuetext={describe(b)}
           onPointerEnter={() => setHover(b.key)}
           onPointerLeave={() => !d.dragging() && setHover(null)}
+          onFocus={() => setHover(b.key)}
+          onBlur={() => setHover(null)}
           onPointerDown={(e) => d.begin(e, [b.freq, b.gain].filter((p): p is ParamInfo => !!p))}
           onPointerMove={(e) => d.move(e, dragTo(b))}
           onPointerUp={d.end}
@@ -88,14 +111,13 @@ export function EqView({ info, value, setMany }: DeviceViewProps) {
             if (b.on) d.set({ [b.on.id]: enabled(b) ? 0 : 1 });
             else d.set(Object.fromEntries([b.freq, b.gain, b.q].filter((p): p is ParamInfo => !!p).map((p) => [p.id, p.default])));
           }}
-          onWheel={(e) => {
-            if (!b.q) return;
-            e.stopPropagation();
-            const q = b.q;
-            const next = clamp(v(q) * Math.pow(1.12, e.deltaY < 0 ? 1 : -1), q.min, q.max);
-            d.nudge({ [q.id]: next });
-          }}
           onKeyDown={(e) => {
+            if (b.q && (e.key === "PageUp" || e.key === "PageDown")) {
+              e.preventDefault();
+              e.stopPropagation();
+              d.nudge(qStep(b, e.key === "PageUp" ? 1 : -1, e.shiftKey));
+              return;
+            }
             const step = e.shiftKey ? 1 : 6;
             const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
             if (!mv) return;
@@ -109,6 +131,11 @@ export function EqView({ info, value, setMany }: DeviceViewProps) {
           <title>{describe(b)}</title>
         </g>
       ))}
+      {focused && (
+        <text className="dv-readout" x={W - 4} y={10}>
+          {`${focused.kind === "band" ? `Band ${focused.label}` : focused.kind === "lowcut" ? "Low cut" : "High cut"}  ${readout(focused)}`}
+        </text>
+      )}
     </svg>
   );
 }

@@ -54,8 +54,19 @@ pub static QUALITIES: &[(&str, &[u8])] = &[
     ("7b9", &[0, 4, 7, 10, 13]),
     ("7#9", &[0, 4, 7, 10, 15]),
     ("7#11", &[0, 4, 7, 10, 18]),
+    ("maj7#11", &[0, 4, 7, 11, 18]),
+    ("maj9#11", &[0, 4, 7, 11, 14, 18]),
     ("7b5", &[0, 4, 6, 10]),
 ];
+
+/// Every quality suffix, for error messages ("" is the major triad).
+pub fn quality_names() -> String {
+    QUALITIES
+        .iter()
+        .map(|(n, _)| if n.is_empty() { "(major)" } else { n })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 pub fn quality(suffix: &str) -> Option<&'static [u8]> {
     QUALITIES
@@ -143,7 +154,8 @@ pub fn parse_chord(s: &str) -> Result<Chord, String> {
     let root = pitch::pitch_class(&root_str).ok_or_else(|| format!("{s:?}: bad root"))?;
     let mut c = Chord::new(root, &suffix).ok_or_else(|| {
         format!(
-            "{s:?}: unknown chord quality {suffix:?}; try one of m, 7, maj7, m7, dim, aug, sus2, sus4, 6, 9, add9, m7b5, dim7"
+            "{s:?}: unknown chord quality {suffix:?}; known: {}",
+            quality_names()
         )
     })?;
     c.bass = bass;
@@ -236,6 +248,19 @@ pub fn voice(c: &Chord, octave: i32, voicing: Voicing, prev: Option<&[i32]>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lydian_chords_and_the_full_quality_list() {
+        assert_eq!(
+            parse_chord("Gmaj7#11").unwrap().note_names(),
+            ["G", "B", "D", "F#", "C#"]
+        );
+        let e = parse_chord("Gmaj7b13x").unwrap_err();
+        assert!(
+            e.contains("maj9") && e.contains("m11") && e.contains("maj7#11"),
+            "{e}"
+        );
+    }
 
     #[test]
     fn symbols_and_voicings() {

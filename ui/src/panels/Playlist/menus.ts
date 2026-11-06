@@ -15,6 +15,8 @@ export interface TrackMenuDeps {
   confirm: (message: string) => boolean;
   /** Logs a solo, as the S button does. */
   noteSolo: () => void;
+  /** Colours every track by its type, in one undo step. */
+  colorAll?: () => void;
 }
 
 export function trackMenu(track: Track, index: number, count: number, d: TrackMenuDeps): MenuEntry[] {
@@ -34,6 +36,8 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
     },
     { label: "Record arm", checked: track.armed, run: () => d.run({ type: "set_track_armed", track: id, armed: !track.armed }) },
     SEPARATOR,
+    d.colorAll && { label: "Colour all tracks by type", run: d.colorAll },
+    SEPARATOR,
     { label: "Move up", disabled: index <= 0, run: () => d.run({ type: "move_track", track: id, index: index - 1 }) },
     { label: "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },
     SEPARATOR,
@@ -45,6 +49,35 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
   ]);
 }
 
+/** Most copies "Duplicate N times" makes in one go. */
+const MAX_COPIES = 64;
+
+/**
+ * Whether clips may be joined: two or more of one type on one track (audio clips must also be
+ * pieces of one take; the command checks that and says so).
+ */
+export const joinable = (clips: Clip[]) =>
+  clips.length > 1 && clips.every((c) => c.content.type === clips[0].content.type && c.track === clips[0].track);
+
+/** Note transforms for every target MIDI clip, all in one undo step. */
+function noteItems(midi: Clip[], d: ClipMenuDeps): MenuEntry[] {
+  const all = (transform: Record<string, unknown>) => () =>
+    d.run(...midi.map((c): Command => ({ type: "transform_notes", clip: c.id, notes: [], transform })));
+  return [
+    { label: "Octave up", run: all({ op: "transpose", semitones: 12 }) },
+    { label: "Octave down", run: all({ op: "transpose", semitones: -12 }) },
+    SEPARATOR,
+    { label: "Quantize to 1/16", run: all({ op: "quantize", grid: 0.25, strength: 1, ends: false }) },
+    { label: "Legato", run: all({ op: "legato" }) },
+    { label: "Reverse", run: all({ op: "reverse" }) },
+    SEPARATOR,
+    { label: "Double speed", run: all({ op: "stretch", factor: 0.5 }) },
+    { label: "Half speed", run: all({ op: "stretch", factor: 2 }) },
+    { label: "Softer (velocity −10%)", run: all({ op: "scale_velocity", factor: 0.9, offset: 0 }) },
+    { label: "Louder (velocity +10%)", run: all({ op: "scale_velocity", factor: 1.1, offset: 0 }) },
+  ];
+}
+
 export interface ClipMenuDeps {
   run: (...cmds: Command[]) => void;
   /** Opens a MIDI clip in the piano roll. */
@@ -52,6 +85,10 @@ export interface ClipMenuDeps {
   ask: (label: string, value: string) => string | null;
   /** Splits the selection at the playhead (the playlist's Ctrl+E). */
   split: () => void;
+  /** Copies the menu's clips to the playlist's clipboard. */
+  copy: () => void;
+  /** Copies them, then deletes them. */
+  cut: () => void;
 }
 
 /**
@@ -63,6 +100,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
   const start = Math.min(...targets.map((c) => c.start));
   const end = Math.max(...targets.map((c) => c.start + c.length));
   const span = snapTo(end - start, bar, "ceil") || bar;
+  const midi = targets.filter((c) => c.content.type === "midi");
   return tidyEntries([
     clip.content.type === "midi" && { label: "Open in piano roll", keys: "dbl-click", run: () => d.open(clip.id) },
     {
@@ -75,12 +113,31 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
       },
     },
     SEPARATOR,
+    { label: "Cut", keys: "Ctrl+X", run: d.cut },
+    { label: "Copy", keys: "Ctrl+C", run: d.copy },
     {
       label: many ? `Duplicate ${targets.length} clips` : "Duplicate",
       keys: "Ctrl+D",
       run: () => d.run(...targets.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span }))),
     },
     { label: "Split at playhead", keys: "Ctrl+E", disabled: !targets.some((c) => canSplit(c, playhead)), run: d.split },
+    {
+      label: "Duplicate N times…",
+      run: () => {
+        const n = Number(d.ask("How many copies?", "4"));
+        if (!Number.isInteger(n) || n < 1 || n > MAX_COPIES) return;
+        const copies = Array.from({ length: n }, (_, i) =>
+          targets.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span * (i + 1) })),
+        );
+        d.run(...copies.flat());
+      },
+    },
+    many && {
+      label: `Join ${targets.length} clips`,
+      disabled: !joinable(targets),
+      run: () => d.run({ type: "join_clips", clips: targets.map((c) => c.id) }),
+    },
+    midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
     SEPARATOR,
     {
       label: many ? `Delete ${targets.length} clips` : "Delete",

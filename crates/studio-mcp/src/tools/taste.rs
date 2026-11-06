@@ -4,19 +4,21 @@
 
 use crate::{Ctx, Tool};
 use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Mutex;
 use studio_core::Source;
 use studio_log::privacy;
 use studio_log::query::{self, kind_matches, Filter, DEFAULT_SESSION_GAP_MS};
 use studio_log::replay::Replay;
 use studio_log::suggest::{self, Request};
-use studio_log::taste::{agent_edit_fates, Fate, Feedback, TasteProfile};
+use studio_log::taste::{Fate, Feedback, TasteBuilder, TasteProfile};
 use studio_log::{taste_md, Entry};
 
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "query_actions",
-            description: "Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.",
+            description: "Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window (or the last few minutes), session (-1 for the latest), track, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -31,6 +33,9 @@ pub fn tools() -> Vec<Tool> {
                         "until_ms": { "type": "integer", "description": "Unix ms, inclusive" },
                         "device": { "type": ["integer", "string"], "description": "A device id, a kind (synth.basic) or a namespace (fx)" },
                         "project": { "type": "string", "description": "Project name" },
+                        "track": { "type": "integer", "description": "A track id: commands on it, its devices and clips, events about them" },
+                        "session": { "type": "integer", "description": "A session index from list_sessions; -1 is the latest, -2 the one before" },
+                        "last_minutes": { "type": "number", "description": "Only the last this many minutes" },
                         "limit": { "type": "integer", "description": "Newest this many, default 200" }
                     }
                 })
@@ -156,7 +161,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "suggest_from_taste",
-            description: "Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature and key for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.",
+            description: "Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -182,6 +187,27 @@ pub(crate) fn log_entries(ctx: &Ctx) -> Vec<Entry> {
     studio_log::read_all_rotated(&log_path(ctx)).unwrap_or_default()
 }
 
+/// The profile learnt so far from the log in use, kept between calls so each call replays only
+/// what was logged since (the whole log again after a forget or a rotation).
+static LEARNT: Mutex<Option<(PathBuf, TasteBuilder)>> = Mutex::new(None);
+
+/// Runs `f` on the profile builder caught up with `entries`, the whole log of `ctx`.
+fn with_builder<R>(ctx: &Ctx, entries: &[Entry], f: impl FnOnce(&TasteBuilder) -> R) -> R {
+    let path = log_path(ctx);
+    let mut slot = LEARNT.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.as_ref().is_none_or(|(p, _)| *p != path) {
+        *slot = Some((path, TasteBuilder::default()));
+    }
+    let (_, b) = slot.as_mut().expect("just set");
+    b.catch_up(entries);
+    f(b)
+}
+
+/// The taste profile from the whole log.
+pub(crate) fn profile(ctx: &Ctx) -> TasteProfile {
+    with_builder(ctx, &log_entries(ctx), TasteBuilder::profile)
+}
+
 fn query_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let mut filter: Filter =
         serde_json::from_value(args.clone()).map_err(|e| format!("bad filter: {e}"))?;
@@ -205,7 +231,7 @@ fn list_sessions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 }
 
 fn taste_profile(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
-    let profile = TasteProfile::build(&log_entries(ctx));
+    let profile = profile(ctx);
     let md = taste_md::to_markdown(&profile);
     let mut saved = None;
     if args.get("save").and_then(Value::as_bool).unwrap_or(false) {
@@ -240,7 +266,7 @@ fn taste_for_device(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         .and_then(Value::as_str)
         .filter(|k| !k.is_empty())
         .ok_or("kind: a device kind such as synth.basic, or a namespace such as fx")?;
-    let profile = TasteProfile::build(&log_entries(ctx));
+    let profile = profile(ctx);
     let found: Vec<_> = profile
         .devices
         .iter()
@@ -280,7 +306,7 @@ fn recent_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
             )
         })
         .collect();
-    for f in agent_edit_fates(&entries) {
+    for f in with_builder(ctx, &entries, TasteBuilder::fates) {
         if agent.is_some_and(|a| a != f.agent)
             || f.fate == Fate::Withdrawn
             || (f.fate == Fate::Kept && !include_kept)
@@ -475,6 +501,17 @@ mod tests {
         let sessions = list_sessions(&mut ctx, &json!({})).unwrap();
         assert_eq!(sessions.as_array().unwrap().len(), 1);
         assert_eq!(sessions[0]["entries"], 3);
+        let latest = json!({ "session": -1, "last_minutes": 5, "track": 7 });
+        assert_eq!(query_actions(&mut ctx, &latest).unwrap(), json!([]));
+        let latest = json!({ "session": -1, "last_minutes": 5 });
+        assert_eq!(
+            query_actions(&mut ctx, &latest)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

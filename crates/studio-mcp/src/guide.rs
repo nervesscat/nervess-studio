@@ -9,5 +9,6 @@ take is logged next to the human's, and the human's taste is learnt from it: tas
 undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) \
 before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; \
 log_feedback records what they tell you they like or dislike. \
+The human may leave you requests in the inbox tool: do them and mark each with inbox_done. \
 The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and \
 studio://guide/theory list the note text syntax and every scale, progression and drum genre.";

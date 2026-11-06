@@ -1,17 +1,18 @@
 //! Six-operator FM after the Yamaha DX7: all 32 algorithms with their feedback loops, the
 //! DX rate/level envelopes, ratio or fixed frequencies (coarse/fine/detune), output levels on
 //! the DX curve, velocity, keyboard rate and level scaling, the pitch EG, oscillator and LFO
-//! key sync, and the LFO with pitch and amplitude modulation. Values are in DX units (0..99, 0..7) so DX programmers feel at home.
+//! key sync, the LFO with pitch and amplitude modulation, and Poly/Mono/Legato with portamento. Values are in DX units (0..99, 0..7) so DX programmers feel at home.
 
 pub mod sysex;
 
+use crate::arp::{self, Arp};
 use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::dx_env::level_db;
 use studio_dsp::fm_op::MAX_INDEX;
-use studio_dsp::{DxEnv, FmOp};
+use studio_dsp::{DxEnv, FmOp, Glide};
 
 macro_rules! dx_op_params {
     ($(($n:literal, $group:literal, $level:expr)),* ; $($global:expr),* $(,)?) => {
@@ -111,7 +112,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "FM",
     description: "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed \
-                  operators, LFO. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
+                  operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
     params: dx_op_params!(
         (1, "Op 1", 99.0),
         (2, "Op 2", 0.0),
@@ -124,6 +125,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("transpose", "Transpose", -24.0, 24.0, 0.0, Unit::Semitones)
             .group("Global"),
         ParamInfo::new("osc_sync", "Osc Key Sync", 0.0, 1.0, 1.0, Unit::Toggle).group("Global"),
+        ParamInfo::choice("voice_mode", "Mode", &["Poly", "Mono", "Legato"], 0).group("Global"),
+        ParamInfo::new("portamento", "Portamento", 0.0, 99.0, 0.0, Unit::Generic).group("Global"),
         ParamInfo::new("pitch_r1", "R1", 0.0, 99.0, 99.0, Unit::Generic).group("Pitch EG"),
         ParamInfo::new("pitch_r2", "R2", 0.0, 99.0, 99.0, Unit::Generic).group("Pitch EG"),
         ParamInfo::new("pitch_r3", "R3", 0.0, 99.0, 99.0, Unit::Generic).group("Pitch EG"),
@@ -142,6 +145,11 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
         wheels::BEND_RANGE,
         wheels::WHEEL_VIB,
+        arp::MODE,
+        arp::RANGE,
+        arp::RATE,
+        arp::GATE,
+        arp::HOLD,
     ),
 };
 
@@ -211,10 +219,17 @@ const ALGOS: [Algo; 32] = [
 ];
 
 const VOICES: usize = 16;
+/// Keys a Mono or Legato voice remembers to return to.
+const MAX_KEYS: usize = 16;
 const CONTROL: usize = 16;
 const OUT: f32 = 0.2;
 /// Pitch modulation sensitivity 0..7 as semitones of swing at full depth.
 const PMS: [f32; 8] = [0.0, 0.08, 0.16, 0.27, 0.5, 0.9, 2.0, 4.0];
+/// Portamento time 0..99 in seconds: a square law up to 2 s (50 is about half a second).
+fn portamento_secs(t: f32) -> f32 {
+    let x = t.clamp(0.0, 99.0) / 99.0;
+    2.0 * x * x
+}
 /// Amplitude modulation sensitivity 0..3 as dB of dip at full depth.
 const AMS: [f32; 4] = [0.0, 8.0, 20.0, 40.0];
 
@@ -419,6 +434,8 @@ struct Voice {
     /// Each op's output level gain for this note, keyboard level scaling included.
     level_gains: [f32; 6],
     pitch_eg: PitchEg,
+    /// The note it sounds at (semitones), gliding to `pitch` with portamento.
+    glide: Glide,
 }
 
 pub struct Dx {
@@ -446,6 +463,16 @@ pub struct Dx {
     rng: u32,
     gain: f32,
     wheels: Wheels,
+    arp: Arp,
+    /// 0 Poly, 1 Mono (every key retriggers), 2 Legato (overlapping keys glide, no retrigger).
+    voice_mode: u8,
+    /// Portamento in DX units (0..99); see `portamento_secs`.
+    portamento: f32,
+    /// The last note played, where portamento glides from.
+    last_pitch: Option<u8>,
+    /// Keys held in Mono and Legato, oldest first, with their velocities.
+    keys: [(u8, f32); MAX_KEYS],
+    nkeys: usize,
 }
 
 impl Dx {
@@ -462,6 +489,7 @@ impl Dx {
                 hist: [[0.0; 2]; 6],
                 level_gains: [0.0; 6],
                 pitch_eg: PitchEg::default(),
+                glide: Glide::new(60.0),
             })
             .collect();
         let mut s = Self {
@@ -489,6 +517,12 @@ impl Dx {
             rng: 0x2F6B_1D3A,
             gain: 1.0,
             wheels: Wheels::new(sample_rate / CONTROL as f32),
+            arp: Arp::new(),
+            voice_mode: 0,
+            portamento: 0.0,
+            last_pitch: None,
+            keys: [(0, 0.0); MAX_KEYS],
+            nkeys: 0,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -515,6 +549,165 @@ impl Dx {
     fn voice_active(&self, v: &Voice) -> bool {
         let carriers = ALGOS[self.algo].carriers;
         (0..6).any(|k| carriers & (1 << k) != 0 && v.envs[k].is_active())
+    }
+
+    /// Plays a note on a voice of its own (a Poly key, or a Mono note from silence).
+    fn voice_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        if !self.voices.iter().any(|v| v.held) {
+            self.lfo_time = 0.0;
+        }
+        if self.lfo_sync {
+            // As MSFA: the LFO restarts half way through its cycle.
+            self.lfo_phase = 0.5;
+        }
+        let i = self
+            .voices
+            .iter()
+            .position(|v| v.pitch == pitch && self.voice_active(v))
+            .or_else(|| self.voices.iter().position(|v| !self.voice_active(v)))
+            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        let restart = !self.voice_active(&self.voices[i]);
+        {
+            let v = &mut self.voices[i];
+            v.pitch = pitch;
+            v.velocity = velocity.clamp(0.0, 1.0);
+            v.age = self.clock;
+            v.held = true;
+            match self.last_pitch.filter(|_| self.portamento > 0.0) {
+                Some(from) => {
+                    v.glide.jump(from as f32);
+                    v.glide.set_target(pitch as f32);
+                }
+                None => v.glide.jump(pitch as f32),
+            }
+        }
+        self.last_pitch = Some(pitch);
+        for k in 0..6 {
+            self.set_env(k, i);
+            self.set_level(k, i);
+        }
+        let v = &mut self.voices[i];
+        for k in 0..6 {
+            if restart {
+                // Key sync off: the operators run on from wherever they were.
+                if self.osc_sync {
+                    v.ops[k].reset();
+                }
+                v.hist[k] = [0.0; 2];
+                v.gains[k] = 0.0;
+            }
+            v.envs[k].key_on();
+        }
+        v.pitch_eg.key_on(&self.pitch_levels);
+    }
+
+    fn voice_off(&mut self, pitch: u8) {
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.pitch == pitch && v.held)
+        {
+            v.held = false;
+            v.pitch_eg.key_off();
+            for e in &mut v.envs {
+                e.key_off();
+            }
+        }
+    }
+
+    fn release_voices(&mut self) {
+        for v in &mut self.voices {
+            v.held = false;
+            v.pitch_eg.key_off();
+            for e in &mut v.envs {
+                e.key_off();
+            }
+        }
+    }
+
+    /// Moves the held voice to `pitch` (gliding with portamento), retriggering its envelopes
+    /// in Mono; plays it afresh when nothing is held.
+    fn retune(&mut self, pitch: u8, velocity: f32, retrigger: bool) {
+        if !self.voices.iter().any(|v| v.held) {
+            self.voice_on(pitch, velocity);
+            return;
+        }
+        self.clock += 1;
+        if retrigger && self.lfo_sync {
+            self.lfo_phase = 0.5;
+        }
+        for i in 0..VOICES {
+            if !self.voices[i].held {
+                continue;
+            }
+            {
+                let v = &mut self.voices[i];
+                v.pitch = pitch;
+                v.glide.set_target(pitch as f32);
+                v.age = self.clock;
+                if retrigger {
+                    v.velocity = velocity.clamp(0.0, 1.0);
+                }
+            }
+            for k in 0..6 {
+                self.set_env(k, i);
+                self.set_level(k, i);
+            }
+            if retrigger {
+                let v = &mut self.voices[i];
+                for e in &mut v.envs {
+                    e.key_on();
+                }
+                v.pitch_eg.key_on(&self.pitch_levels);
+            }
+        }
+        self.last_pitch = Some(pitch);
+    }
+
+    /// A key goes down: Poly plays it on its own voice; Mono and Legato move the one
+    /// sounding note to it.
+    fn key_on(&mut self, pitch: u8, velocity: f32) {
+        if self.voice_mode == 0 {
+            self.voice_on(pitch, velocity);
+            return;
+        }
+        let legato = self.voice_mode == 2 && self.nkeys > 0;
+        self.forget_key(pitch);
+        if self.nkeys == MAX_KEYS {
+            self.keys.copy_within(1.., 0);
+            self.nkeys -= 1;
+        }
+        self.keys[self.nkeys] = (pitch, velocity);
+        self.nkeys += 1;
+        self.retune(pitch, velocity, !legato);
+    }
+
+    /// A key comes up: in Mono and Legato the note returns to the latest key still held.
+    fn key_off(&mut self, pitch: u8) {
+        if self.voice_mode == 0 {
+            self.voice_off(pitch);
+            return;
+        }
+        let was_top = self.nkeys > 0 && self.keys[self.nkeys - 1].0 == pitch;
+        self.forget_key(pitch);
+        if !was_top {
+            return;
+        }
+        match self.nkeys {
+            0 => self.voice_off(pitch),
+            n => {
+                let (p, vel) = self.keys[n - 1];
+                self.retune(p, vel, self.voice_mode == 1);
+            }
+        }
+    }
+
+    fn forget_key(&mut self, pitch: u8) {
+        if let Some(i) = self.keys[..self.nkeys].iter().position(|k| k.0 == pitch) {
+            self.keys.copy_within(i + 1..self.nkeys, i);
+            self.nkeys -= 1;
+        }
     }
 
     /// Advances the LFO by one control block; returns (bipolar value, delay fade).
@@ -659,76 +852,56 @@ impl Instrument for Dx {
             "lfo_amd" => self.amd = value / 99.0,
             "pms" => self.pms = value.round().clamp(0.0, 7.0) as usize,
             "gain" => self.gain = db_to_gain(value),
+            "voice_mode" => {
+                let mode = value.round().clamp(0.0, 2.0) as u8;
+                if mode != self.voice_mode {
+                    self.voice_mode = mode;
+                    self.nkeys = 0;
+                    self.release_voices();
+                }
+            }
+            "portamento" => {
+                self.portamento = value.clamp(0.0, 99.0);
+                let (secs, rate) = (portamento_secs(self.portamento), self.sr / CONTROL as f32);
+                for v in &mut self.voices {
+                    v.glide.set_time(secs, rate);
+                }
+            }
             _ => {
-                self.wheels.set_param(id, value);
+                if !self.wheels.set_param(id, value) {
+                    let was = self.arp.enabled();
+                    if self.arp.set_param(id, value) && !was && self.arp.enabled() {
+                        // Notes played straight on the voices give way to the arpeggio.
+                        self.nkeys = 0;
+                        self.release_voices();
+                    }
+                }
             }
         }
     }
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
-        self.clock += 1;
-        if !self.voices.iter().any(|v| v.held) {
-            self.lfo_time = 0.0;
+        self.arp.key_on(pitch, velocity);
+        if !self.arp.enabled() {
+            self.key_on(pitch, velocity);
         }
-        if self.lfo_sync {
-            // As MSFA: the LFO restarts half way through its cycle.
-            self.lfo_phase = 0.5;
-        }
-        let i = self
-            .voices
-            .iter()
-            .position(|v| v.pitch == pitch && self.voice_active(v))
-            .or_else(|| self.voices.iter().position(|v| !self.voice_active(v)))
-            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
-        let restart = !self.voice_active(&self.voices[i]);
-        {
-            let v = &mut self.voices[i];
-            v.pitch = pitch;
-            v.velocity = velocity.clamp(0.0, 1.0);
-            v.age = self.clock;
-            v.held = true;
-        }
-        for k in 0..6 {
-            self.set_env(k, i);
-            self.set_level(k, i);
-        }
-        let v = &mut self.voices[i];
-        for k in 0..6 {
-            if restart {
-                // Key sync off: the operators run on from wherever they were.
-                if self.osc_sync {
-                    v.ops[k].reset();
-                }
-                v.hist[k] = [0.0; 2];
-                v.gains[k] = 0.0;
-            }
-            v.envs[k].key_on();
-        }
-        v.pitch_eg.key_on(&self.pitch_levels);
     }
 
     fn note_off(&mut self, pitch: u8) {
-        for v in self
-            .voices
-            .iter_mut()
-            .filter(|v| v.pitch == pitch && v.held)
-        {
-            v.held = false;
-            v.pitch_eg.key_off();
-            for e in &mut v.envs {
-                e.key_off();
-            }
+        self.arp.key_off(pitch);
+        if !self.arp.enabled() {
+            self.key_off(pitch);
         }
     }
 
+    fn set_tempo(&mut self, bpm: f32) {
+        self.arp.set_tempo(bpm);
+    }
+
     fn all_notes_off(&mut self) {
-        for v in &mut self.voices {
-            v.held = false;
-            v.pitch_eg.key_off();
-            for e in &mut v.envs {
-                e.key_off();
-            }
-        }
+        self.arp.clear();
+        self.nkeys = 0;
+        self.release_voices();
     }
 
     fn pitch_bend(&mut self, bend: f32) {
@@ -747,6 +920,13 @@ impl Instrument for Dx {
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CONTROL);
+            let step = self.arp.step(len, self.sr);
+            if let Some(pitch) = step.off {
+                self.key_off(pitch);
+            }
+            if let Some((pitch, velocity)) = step.on {
+                self.key_on(pitch, velocity);
+            }
             let (lfo, fade) = self.lfo_tick(len);
             let pitch_mod = lfo * fade * self.pmd * PMS[self.pms] + self.wheels.tick();
             let am = (0.5 + 0.5 * lfo) * fade * self.amd;
@@ -758,7 +938,8 @@ impl Instrument for Dx {
                 if !(0..6).any(|k| algo.carriers & (1 << k) != 0 && v.envs[k].is_active()) {
                     continue;
                 }
-                let note_hz = midi_to_hz(v.pitch as f32 + self.transpose + pitch_mod);
+                // Portamento moves the ratio ops; fixed-frequency ones ignore the note.
+                let note_hz = midi_to_hz(v.glide.next() + self.transpose + pitch_mod);
                 // The pitch EG moves every op, fixed-frequency ones too (as MSFA).
                 let eg_oct = v
                     .pitch_eg
@@ -940,7 +1121,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Rubber Bass",
         &["bass", "80s", "dx", "punchy"],
-        [("algorithm", 0.0), ("feedback", 5.0), ("gain", 0.0)],
+        [("algorithm", 0.0), ("feedback", 5.0), ("gain", 0.5)],
         [
             (
                 1,
@@ -1221,7 +1402,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Marimba",
         &["mallet", "percussive", "dx", "wood"],
-        [("algorithm", 4.0), ("gain", 3.0)],
+        [("algorithm", 4.0), ("gain", 6.5)],
         [
             (
                 1,
@@ -1268,7 +1449,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Harpsichord",
         &["keys", "baroque", "dx", "bright", "pluck"],
-        [("algorithm", 4.0), ("feedback", 4.0)],
+        [("algorithm", 4.0), ("feedback", 4.0), ("gain", 2.5)],
         [
             (
                 1,
@@ -1335,7 +1516,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Funk Clav",
         &["keys", "clav", "funk", "dx"],
-        [("algorithm", 2.0), ("feedback", 6.0)],
+        [("algorithm", 2.0), ("feedback", 6.0), ("gain", 1.5)],
         [
             (
                 1,
@@ -1756,6 +1937,249 @@ static PRESETS: &[Preset] = &[
             ),
         ]
     ),
+    dx_preset!(
+        "Pick Bass",
+        &["bass", "80s", "bright", "mono"],
+        [("algorithm", 0.0), ("feedback", 6.0), ("gain", 5.0)],
+        [
+            (
+                1,
+                0.0,
+                0.0,
+                0.0,
+                99.0,
+                [99.0, 45.0, 25.0, 70.0],
+                [94.0, 93.0, 90.0, 0.0],
+                2.0
+            ),
+            (
+                2,
+                0.0,
+                0.0,
+                0.0,
+                80.0,
+                [99.0, 60.0, 30.0, 70.0],
+                [99.0, 80.0, 70.0, 0.0],
+                4.0
+            ),
+            (
+                3,
+                0.0,
+                0.0,
+                1.0,
+                78.0,
+                [99.0, 50.0, 30.0, 70.0],
+                [99.0, 85.0, 0.0, 0.0],
+                1.0
+            ),
+            (
+                4,
+                1.0,
+                0.0,
+                0.0,
+                72.0,
+                [99.0, 70.0, 30.0, 70.0],
+                [99.0, 50.0, 0.0, 0.0],
+                5.0
+            ),
+        ]
+    ),
+    dx_preset!(
+        "FM Vibes",
+        &["bell", "keys", "soft", "clean"],
+        [
+            ("algorithm", 4.0),
+            ("gain", 3.0),
+            ("lfo_wave", 4.0),
+            ("lfo_speed", 40.0),
+            ("lfo_amd", 25.0),
+            ("op1_ams", 1.0),
+            ("op3_ams", 1.0),
+        ],
+        [
+            (
+                1,
+                1.0,
+                0.0,
+                0.0,
+                99.0,
+                [99.0, 32.0, 28.0, 50.0],
+                [99.0, 85.0, 0.0, 0.0],
+                2.0
+            ),
+            (
+                2,
+                4.0,
+                0.0,
+                0.0,
+                60.0,
+                [99.0, 60.0, 40.0, 50.0],
+                [99.0, 40.0, 0.0, 0.0],
+                4.0
+            ),
+            (
+                3,
+                1.0,
+                0.0,
+                3.0,
+                90.0,
+                [99.0, 32.0, 28.0, 50.0],
+                [99.0, 85.0, 0.0, 0.0],
+                2.0
+            ),
+            (
+                4,
+                3.0,
+                0.0,
+                0.0,
+                55.0,
+                [99.0, 75.0, 40.0, 50.0],
+                [99.0, 0.0, 0.0, 0.0],
+                5.0
+            ),
+            (
+                5,
+                4.0,
+                0.0,
+                -2.0,
+                70.0,
+                [99.0, 55.0, 30.0, 50.0],
+                [99.0, 0.0, 0.0, 0.0],
+                2.0
+            ),
+            (
+                6,
+                14.0,
+                0.0,
+                0.0,
+                45.0,
+                [99.0, 80.0, 40.0, 50.0],
+                [99.0, 0.0, 0.0, 0.0],
+                6.0
+            ),
+        ]
+    ),
+    dx_preset!(
+        "Koto Pluck",
+        &["pluck", "bright", "clean"],
+        [("algorithm", 0.0), ("feedback", 4.0), ("gain", 7.0)],
+        [
+            (
+                1,
+                1.0,
+                0.0,
+                0.0,
+                99.0,
+                [99.0, 35.0, 15.0, 55.0],
+                [92.0, 84.0, 0.0, 0.0],
+                2.0
+            ),
+            (
+                2,
+                3.0,
+                0.0,
+                0.0,
+                78.0,
+                [99.0, 65.0, 30.0, 55.0],
+                [99.0, 0.0, 0.0, 0.0],
+                5.0
+            ),
+            (
+                3,
+                2.0,
+                0.0,
+                2.0,
+                85.0,
+                [99.0, 40.0, 15.0, 55.0],
+                [92.0, 80.0, 0.0, 0.0],
+                2.0
+            ),
+            (
+                4,
+                5.0,
+                0.0,
+                0.0,
+                65.0,
+                [99.0, 80.0, 30.0, 55.0],
+                [99.0, 0.0, 0.0, 0.0],
+                6.0
+            ),
+        ]
+    ),
+    dx_preset!(
+        "Space Pad",
+        &["pad", "ambient", "wide", "80s"],
+        [
+            ("algorithm", 4.0),
+            ("feedback", 3.0),
+            ("gain", 5.5),
+            ("lfo_wave", 0.0),
+            ("lfo_speed", 25.0),
+            ("lfo_pmd", 6.0),
+        ],
+        [
+            (
+                1,
+                1.0,
+                0.0,
+                -4.0,
+                92.0,
+                [40.0, 30.0, 25.0, 35.0],
+                [99.0, 90.0, 85.0, 0.0],
+                0.0
+            ),
+            (
+                2,
+                2.0,
+                0.0,
+                0.0,
+                62.0,
+                [35.0, 25.0, 25.0, 35.0],
+                [99.0, 80.0, 70.0, 0.0],
+                1.0
+            ),
+            (
+                3,
+                1.0,
+                0.0,
+                4.0,
+                92.0,
+                [40.0, 30.0, 25.0, 35.0],
+                [99.0, 90.0, 85.0, 0.0],
+                0.0
+            ),
+            (
+                4,
+                1.0,
+                0.0,
+                0.0,
+                58.0,
+                [30.0, 25.0, 25.0, 35.0],
+                [99.0, 85.0, 80.0, 0.0],
+                1.0
+            ),
+            (
+                5,
+                0.0,
+                0.0,
+                0.0,
+                80.0,
+                [35.0, 30.0, 25.0, 35.0],
+                [99.0, 90.0, 85.0, 0.0],
+                0.0
+            ),
+            (
+                6,
+                3.0,
+                0.0,
+                0.0,
+                50.0,
+                [30.0, 20.0, 25.0, 35.0],
+                [99.0, 70.0, 60.0, 0.0],
+                0.0
+            ),
+        ]
+    ),
 ];
 
 #[cfg(test)]
@@ -1854,7 +2278,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((12..=16).contains(&PRESETS.len()));
+        assert!((12..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Dx::new(48_000.0);
             for &(id, value) in preset.params {
@@ -2010,5 +2434,127 @@ mod tests {
         assert_eq!(ALGOS[4].carriers, O1 | O3 | O5);
         assert_eq!(ALGOS[31].carriers, 0b11_1111);
         assert_eq!(ALGOS[3].fb, (3, 5), "alg 4 loops op 4 back into op 6");
+    }
+    fn render_dx(s: &mut Dx, n: usize) -> Vec<f32> {
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        s.render(&mut l, &mut r);
+        l
+    }
+
+    fn held(s: &Dx) -> Vec<u8> {
+        s.voices
+            .iter()
+            .filter(|v| v.held)
+            .map(|v| v.pitch)
+            .collect()
+    }
+
+    fn sounding(s: &Dx) -> usize {
+        s.voices.iter().filter(|v| s.voice_active(v)).count()
+    }
+
+    #[test]
+    fn mono_and_legato_play_one_note_and_return_to_held_keys() {
+        for mode in [1.0, 2.0] {
+            let mut s = Dx::new(48_000.0);
+            s.set_param("voice_mode", mode);
+            s.set_param("op1_r4", 99.0);
+            s.note_on(60, 1.0);
+            s.note_on(64, 1.0);
+            s.note_on(67, 1.0);
+            let l = render_dx(&mut s, 4_800);
+            assert!(peak(&l) > 0.05 && peak(&l) < 1.0, "mode {mode}");
+            assert_eq!(held(&s), [67]);
+            assert_eq!(sounding(&s), 1, "mode {mode}");
+            // Releasing the top key goes back to the latest key still held.
+            s.note_off(67);
+            assert_eq!(held(&s), [64]);
+            s.note_off(60);
+            assert_eq!(held(&s), [64]);
+            render_dx(&mut s, 960);
+            assert_eq!(sounding(&s), 1, "mode {mode}");
+            s.note_off(64);
+            assert!(held(&s).is_empty());
+            render_dx(&mut s, 9_600);
+            assert_eq!(sounding(&s), 0, "mode {mode}");
+            assert!(peak(&render_dx(&mut s, 480)) < 1e-6);
+        }
+    }
+
+    #[test]
+    fn portamento_glides_from_the_last_note() {
+        let mut s = Dx::new(48_000.0);
+        s.set_param("voice_mode", 2.0);
+        // 50 is about half a second.
+        s.set_param("portamento", 50.0);
+        s.note_on(48, 1.0);
+        render_dx(&mut s, 480);
+        s.note_on(60, 1.0);
+        render_dx(&mut s, 6_000);
+        let mid = s.voices.iter().find(|v| v.held).unwrap().glide.value();
+        assert!(mid > 50.0 && mid < 58.0, "{mid}");
+        render_dx(&mut s, 19_200);
+        assert_eq!(
+            s.voices.iter().find(|v| v.held).unwrap().glide.value(),
+            60.0
+        );
+        // Without portamento a new note jumps.
+        s.set_param("portamento", 0.0);
+        s.note_on(72, 1.0);
+        render_dx(&mut s, 16);
+        assert_eq!(
+            s.voices.iter().find(|v| v.held).unwrap().glide.value(),
+            72.0
+        );
+    }
+
+    #[test]
+    fn portamento_leaves_fixed_operators_alone() {
+        let mut s = Dx::new(48_000.0);
+        s.set_param("op1_mode", 1.0);
+        s.set_param("op1_coarse", 2.0);
+        s.set_param("portamento", 99.0);
+        s.note_on(48, 1.0);
+        render_dx(&mut s, 160);
+        s.note_on(72, 1.0);
+        let a = render_dx(&mut s, 4_800);
+        // A fixed 100 Hz carrier: zero crossings stay at 2 per cycle whatever the glide.
+        let crossings = a.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        assert!((9..=11).contains(&crossings), "{crossings}");
+    }
+
+    #[test]
+    fn the_arpeggiator_plays_held_keys_one_at_a_time_and_stops_on_release() {
+        let mut s = Dx::new(48_000.0);
+        s.set_param("arp", 1.0);
+        s.set_param("op1_r4", 99.0);
+        s.set_tempo(120.0);
+        for p in [60, 64, 67] {
+            s.note_on(p, 1.0);
+        }
+        // 1/16 at 120 bpm = 6000 samples a step.
+        let mut heard = Vec::new();
+        for _ in 0..4 {
+            // Gate 0.5: the step's note is held through its first half.
+            let out = render_dx(&mut s, 2_400);
+            assert!(out.iter().all(|x| x.is_finite() && x.abs() < 1.0));
+            assert!(out.iter().any(|x| x.abs() > 0.001));
+            let held: Vec<u8> = s
+                .voices
+                .iter()
+                .filter(|v| v.held)
+                .map(|v| v.pitch)
+                .collect();
+            assert!(held.len() <= 1, "{held:?}");
+            heard.extend(held);
+            render_dx(&mut s, 3_600);
+        }
+        assert_eq!(heard, [60, 64, 67, 60]);
+        for p in [60, 64, 67] {
+            s.note_off(p);
+        }
+        render_dx(&mut s, 24_000);
+        let tail = render_dx(&mut s, 4_800);
+        assert!(tail.iter().all(|x| x.abs() < 1e-3), "rings after release");
     }
 }

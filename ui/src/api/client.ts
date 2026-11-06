@@ -284,6 +284,13 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
 /** The last controller message (WS `midi_in`), for activity lights read from animation frames. */
 export const midiIn: { latest: MidiInEvent | null; at: number } = { latest: null, at: 0 };
 
+const midiListeners = new Set<(e: MidiInEvent) => void>();
+/** Hears every controller message (WS `midi_in`) until the returned function is called. */
+export function onMidiIn(listener: (e: MidiInEvent) => void): () => void {
+  midiListeners.add(listener);
+  return () => midiListeners.delete(listener);
+}
+
 export interface StudioHandlers {
   project: (p: Project) => void;
   transport?: (t: TransportState) => void;
@@ -322,6 +329,7 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       midiIn.latest = e;
       midiIn.at = performance.now();
       handlers.midiIn?.(e);
+      for (const l of midiListeners) l(e);
       break;
     }
   }

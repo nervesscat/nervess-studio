@@ -36,3 +36,4 @@
 .pr-auto-lane.is-off .pr-auto-line { stroke: var(--dim); }
 .pr-auto-point { fill: var(--panel); stroke: var(--accent-2); stroke-width: 1.5; cursor: move; outline: none; }
 .pr-auto-point:hover, .pr-auto-point:focus-visible, .pr-auto-point.is-drag { fill: var(--accent-2); }
+.pr-step { display: inline-flex; align-items: center; gap: 4px; }

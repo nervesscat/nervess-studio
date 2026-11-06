@@ -11,6 +11,7 @@ import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { AutomationLane } from "./AutomationLane";
+import { StepInput } from "./StepInput";
 import "./pianoroll.css";
 
 /** Editor settings that outlive switching clips. */
@@ -786,6 +787,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         onFunction={runFunction}
         inspected={inspected ?? null}
         onInspect={inspect}
+        extra={
+          <StepInput
+            clip={clip}
+            bar={bar}
+            grid={grid}
+            cursor={cursor}
+            setCursor={setCursor}
+            run={run}
+            onAdded={(ids) => setSelected(new Set(ids))}
+          />
+        }
       />
       <div className="pr-canvas-wrap" ref={wrap}>
         <canvas

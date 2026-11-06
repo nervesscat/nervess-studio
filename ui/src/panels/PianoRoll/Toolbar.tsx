@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Note } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
@@ -44,6 +45,8 @@ export interface ToolbarProps {
   /** The selection's first note, or null. */
   inspected: Note | null;
   onInspect: (field: "pitch" | "start" | "length" | "velocity", value: number) => void;
+  /** More controls after Follow (step input). */
+  extra?: ReactNode;
 }
 
 const pct = (v: number) => `${v}%`;
@@ -89,6 +92,7 @@ function SubBar(p: ToolbarProps) {
       </select>
       <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show the track's other clips behind" />
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
+      {p.extra}
       <span className="pr-sep" />
       <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
         {p.chordName ?? ""}

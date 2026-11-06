@@ -20,6 +20,9 @@ describe("taste panel model", () => {
     expect(keyLabel("role:bass")).toBe("Bass");
     expect(keyLabel("tempo")).toBe("Tempo");
     expect(keyLabel("said:12")).toBe("#12");
+    expect(keyLabel("adjust:param:synth.mono/cutoff", names)).toBe("Agents' Mono › cutoff");
+    expect(keyLabel("adjust:mix:level")).toBe("Agents' levels");
+    expect(grouped([fact("adjust:tempo")])[0].id).toBe("agents");
   });
 
   it("pins numbers as numbers and words as words", () => {

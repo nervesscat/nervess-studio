@@ -99,3 +99,16 @@ export function segmentBpms(markers: readonly WarpMarker[]): (number | null)[] {
 /** Total pitch change in semitones. */
 export const pitchSemitones = (w: Warp) => w.transpose + w.cents / 100;
 
+
+/**
+ * A clip's warp in a few characters for its title strip: "♩96" when it follows the tempo (from
+ * that original tempo), "+3st" / "-0.5st" when transposed, both when both; "" for a plain clip.
+ */
+export function warpBadge(w: Warp | undefined): string {
+  if (!w) return "";
+  const parts: string[] = [];
+  if (w.enabled) parts.push(w.original_bpm ? `♩${Math.round(w.original_bpm * 10) / 10}` : "♩");
+  const st = Math.round(pitchSemitones(w) * 100) / 100;
+  if (st !== 0) parts.push(`${st > 0 ? "+" : ""}${st}st`);
+  return parts.join(" ");
+}

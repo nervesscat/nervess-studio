@@ -12,6 +12,7 @@ import type {
   BounceResult,
   MidiImportOptions,
   AudioImportOptions,
+  SampleEntry,
   SampleInfo,
   SamplePeaks,
   MidiImportResult,
@@ -107,6 +108,11 @@ export const api = {
     if (perSecond !== undefined) q.set("per_second", String(perSecond));
     return fetch(`/api/samples/peaks?${q}`).then((r) => json<SamplePeaks>(r));
   },
+  /** The samples stored in the studio's data folder, by name. */
+  samples: () => fetch("/api/samples").then((r) => json<SampleEntry[]>(r)),
+  /** Places a stored (or any readable) WAV as an audio clip: on `track`, or a new audio track. */
+  placeSample: (path: string, opts: AudioImportOptions = {}) =>
+    post("/api/import/audio", { path, ...opts }).then((r) => json<SampleInfo>(r)),
   /** The project (or some tracks) as a MIDI file. */
   exportMidi: async (tracks?: number[]): Promise<Blob> => {
     const r = await post("/api/export/midi", tracks ? { tracks } : {});

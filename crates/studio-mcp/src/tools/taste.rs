@@ -161,7 +161,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "suggest_from_taste",
-            description: "Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.",
+            description: "Concrete starting points from the human's taste (their pins first), before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -465,7 +465,8 @@ fn suggest_from_taste(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         role: s("role"),
         kind: s("kind"),
     };
-    let found = suggest::suggest(&profile(ctx), &req);
+    let mut found = suggest::suggest(&profile(ctx), &req);
+    studio_log::corrections::Corrections::load(&log_path(ctx)).apply_to_suggestions(&mut found);
     match args
         .get("format")
         .and_then(Value::as_str)

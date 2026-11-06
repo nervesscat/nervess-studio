@@ -20,6 +20,8 @@ pub mod transport;
 #[cfg(test)]
 mod controllers_tests;
 #[cfg(test)]
+mod history_tests;
+#[cfg(test)]
 mod io_tests;
 #[cfg(test)]
 mod tests;

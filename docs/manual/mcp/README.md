@@ -20,6 +20,8 @@ Sent with `initialize`; what an agent reads first:
 | [`execute`](execute.md) | Apply commands to the project, as one undoable step (all or nothing). |
 | [`undo`](undo.md) | Undo the last change (yours or the human's). |
 | [`redo`](redo.md) | Redo the last undone change. |
+| [`undo_history`](undo_history.md) | The undo history: every step that can be undone or redone (oldest first), each with a label, who made it (the human or an agent) and how many commands it holds, and `position`, how many steps are applied. |
+| [`jump_history`](jump_history.md) | Undoes or redoes until `position` steps of undo_history are applied: 0 undoes everything, a number past the end redoes everything. |
 
 ### Reading the arrangement
 

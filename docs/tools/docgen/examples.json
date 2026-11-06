@@ -40,6 +40,8 @@
   { "tool": "mix", "arguments": { "tracks": [ { "track": "Drums", "volume_db": -2 }, { "track": "Sub", "volume_db": -6, "pan": 0 } ], "master_volume_db": -1 } },
   { "tool": "undo" },
   { "tool": "redo" },
+  { "tool": "undo_history" },
+  { "tool": "jump_history", "arguments": { "position": 1000 } },
   { "tool": "render_and_analyze", "arguments": { "seconds": 2, "envelope": "1s" }, "volatile": true },
   { "tool": "analyze_mix", "arguments": { "seconds": 2 }, "volatile": true },
   { "tool": "spectrum", "arguments": { "track": "Bass", "seconds": 2 }, "volatile": true },

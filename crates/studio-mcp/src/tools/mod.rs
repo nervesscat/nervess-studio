@@ -19,6 +19,7 @@ pub mod files;
 pub mod gainstage;
 pub mod groups;
 pub mod hints;
+pub mod history;
 pub mod inbox;
 pub mod interchange;
 pub mod links;
@@ -73,6 +74,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(project::tools());
     v.extend(automation::tools());
     v.extend(project_info::tools());
+    v.extend(history::tools());
     v.extend(describe::tools());
     v.extend(tracks::tools());
     v.extend(groups::tools());

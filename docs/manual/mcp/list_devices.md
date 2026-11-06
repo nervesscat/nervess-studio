@@ -83,10 +83,10 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "Organ",
-    "description": "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker. Jazz, gospel, rock, soul.",
+    "description": "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker, with an optional pedal-bass split (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.",
     "kind": "synth.organ",
     "name": "Organ",
-    "presets": 12,
+    "presets": 14,
     "role": "instrument"
   },
   {
@@ -115,7 +115,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "FM",
-    "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-… (62 more lines)
+    "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
+… (94 more lines)
 ```
 

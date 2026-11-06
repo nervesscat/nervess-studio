@@ -3,7 +3,7 @@ import type { Command, Id, Project } from "../../api/types";
 import { Toggle } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
-import { type ClickMode, dropIndex, isAudible, muteCommands, soloCommands, splitReturns } from "./helpers";
+import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
 import { Strip } from "./Strip";
 import "./mixer.css";
 
@@ -35,7 +35,11 @@ export function Mixer() {
   const note = useStudio((s) => s.note);
   const select = useStudio((s) => s.select);
   const [body, height] = useHeight<HTMLDivElement>();
-  const [narrow, setNarrow] = useState(false);
+  const [narrow, setNarrowState] = useState(loadNarrow);
+  const setNarrow = (on: boolean) => {
+    setNarrowState(on);
+    saveNarrow(on);
+  };
   const [peakReset, setPeakReset] = useState(0);
   const split = splitReturns(project?.tracks ?? []);
   const returnList = split.returns.map((r) => ({ id: r.id, name: r.name }));
@@ -91,7 +95,7 @@ export function Mixer() {
           + Return
         </button>
         <span className="mx-fill" />
-        <Toggle on={narrow} onChange={setNarrow} label="Narrow" wide title="Narrow strips" />
+        <Toggle on={narrow} onChange={setNarrow} label="Narrow" wide title="Narrow strips (remembered)" />
         <button className="mx-head-btn" title="Reset every peak readout" onClick={() => setPeakReset((n) => n + 1)}>
           Reset peaks
         </button>

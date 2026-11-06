@@ -4,22 +4,29 @@
 use studio_device::{DeviceInfo, Effect};
 
 pub mod amp;
+pub mod beat_repeat;
 pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
 pub mod clipper;
 pub mod compressor;
+pub mod console;
 pub mod deesser;
 pub mod delay;
+pub mod dimension;
 pub mod drive;
 pub mod ducker;
 pub mod dynamic_eq;
 pub mod ensemble;
 pub mod eq;
 pub mod exciter;
+pub mod expander;
 pub mod filter;
 pub mod flanger;
+pub mod freeze;
+pub mod freqshift;
 pub mod gate;
+pub mod gated_verb;
 pub mod glue;
 pub mod hall;
 pub mod limiter;
@@ -31,6 +38,7 @@ pub mod opto;
 pub mod phaser;
 pub mod pitch;
 pub mod plate;
+pub mod pro_eq;
 pub mod ringmod;
 pub mod rotary;
 pub mod shimmer;
@@ -48,10 +56,16 @@ pub mod widener;
 /// Every built-in effect: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&bitcrush::INFO, |sr| Box::new(bitcrush::Bitcrush::new(sr))),
+    (&beat_repeat::INFO, |sr| {
+        Box::new(beat_repeat::BeatRepeat::new(sr))
+    }),
     (&chorus::INFO, |sr| Box::new(chorus::Chorus::new(sr))),
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),
     (&drive::INFO, |sr| Box::new(drive::Drive::new(sr))),
+    (&dimension::INFO, |sr| {
+        Box::new(dimension::Dimension::new(sr))
+    }),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
@@ -63,10 +77,12 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&ducker::INFO, |sr| Box::new(ducker::Ducker::new(sr))),
     (&opto::INFO, |sr| Box::new(opto::Opto::new(sr))),
     (&gate::INFO, |sr| Box::new(gate::Gate::new(sr))),
+    (&expander::INFO, |sr| Box::new(expander::Expander::new(sr))),
     (&eq::INFO, |sr| Box::new(eq::Eq::new(sr))),
     (&dynamic_eq::INFO, |sr| {
         Box::new(dynamic_eq::DynamicEq::new(sr))
     }),
+    (&pro_eq::INFO, |sr| Box::new(pro_eq::ProEq::new(sr))),
     (&vintage_eq::INFO, |sr| {
         Box::new(vintage_eq::VintageEq::new(sr))
     }),
@@ -95,15 +111,23 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(multiband::Multiband::new(sr))
     }),
     (&hall::INFO, |sr| Box::new(hall::Hall::new(sr))),
+    (&freeze::INFO, |sr| Box::new(freeze::Freeze::new(sr))),
     (&spring::INFO, |sr| Box::new(spring::SpringReverb::new(sr))),
     (&plate::INFO, |sr| Box::new(plate::PlateReverb::new(sr))),
     (&ringmod::INFO, |sr| Box::new(ringmod::RingMod::new(sr))),
     (&channel_strip::INFO, |sr| {
         Box::new(channel_strip::ChannelStrip::new(sr))
     }),
+    (&gated_verb::INFO, |sr| {
+        Box::new(gated_verb::GatedVerb::new(sr))
+    }),
     (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
+    (&console::INFO, |sr| Box::new(console::Console::new(sr))),
     (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),
     (&widener::INFO, |sr| Box::new(widener::Widener::new(sr))),
+    (&freqshift::INFO, |sr| {
+        Box::new(freqshift::FreqShift::new(sr))
+    }),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

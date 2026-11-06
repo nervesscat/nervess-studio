@@ -389,6 +389,15 @@ impl Effect for Compressor {
         true
     }
 
+    fn gain_reduction_db(&self) -> f32 {
+        let red = self.det[0].red.max(self.det[1].red);
+        if red.is_finite() {
+            red.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn process_sidechain(
         &mut self,
         left: &mut [f32],
@@ -448,10 +457,13 @@ mod tests {
         c.set_param("knee", 0.0);
         c.set_param("attack", 1.0);
         c.set_param("release", 200.0);
-        // 12 dB over at ratio 4 -> 9 dB of reduction.
+        // 12 dB over at ratio 4 -> 9 dB of reduction, and the meter says so.
         let gr = change_db(&mut c, db_to_lin(-8.0));
         assert!((gr + 9.0).abs() < 1.0, "{gr}");
+        let meter = c.gain_reduction_db();
+        assert!((meter - 9.0).abs() < 1.5, "{meter}");
         assert!(change_db(&mut c, db_to_lin(-30.0)).abs() < 0.1);
+        assert!(c.gain_reduction_db() < 0.1);
         // FET all buttons on a hot signal: heavy reduction, finite, bounded.
         c.set_param("mode", 1.0);
         c.set_param("ratio", 20.0);

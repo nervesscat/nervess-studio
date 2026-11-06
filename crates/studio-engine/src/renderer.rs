@@ -10,7 +10,7 @@
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
 use crate::pdc::{DelayLine, MAX_COMPENSATION};
-use crate::samples::{AudioClipPlan, SampleCache};
+use crate::samples::{AudioClipPlan, FrozenPlan, SampleCache};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use studio_core::{ClipContent, Device, Id, Project, TrackKind};
@@ -71,6 +71,8 @@ struct TrackState {
     level: Level,
     /// The track's audio clips with their samples.
     audio: Vec<AudioClipPlan>,
+    /// Set while the track is frozen (and its audio loaded): played instead of its devices.
+    frozen: Option<FrozenPlan>,
     /// This track's MIDI clips in the snapshot, by start. Built off the audio thread, so each
     /// block finds the clips and notes it plays by binary search instead of scanning them all.
     clips: Vec<ClipIndex>,
@@ -149,6 +151,7 @@ impl TrackState {
             audible: true,
             sending: false,
             input: [Vec::new(), Vec::new()],
+            frozen: None,
         }
     }
 
@@ -463,13 +466,23 @@ impl Syncer {
                 .filter(|c| c.track == t.id)
                 .filter_map(|c| AudioClipPlan::new(c, project, &mut self.samples))
                 .collect();
+            state.frozen = t
+                .frozen
+                .as_deref()
+                .and_then(|source| self.samples.get(source))
+                .map(|sample| FrozenPlan { sample });
         }
         // Samples no clip uses any more are dropped here (the renderer holds its own `Arc`s).
-        self.samples
-            .retain_sources(project.clips.iter().filter_map(|c| match &c.content {
-                ClipContent::Audio { source, .. } => Some(source.as_str()),
-                ClipContent::Midi { .. } => None,
-            }));
+        self.samples.retain_sources(
+            project
+                .clips
+                .iter()
+                .filter_map(|c| match &c.content {
+                    ClipContent::Audio { source, .. } => Some(source.as_str()),
+                    ClipContent::Midi { .. } => None,
+                })
+                .chain(project.tracks.iter().filter_map(|t| t.frozen.as_deref())),
+        );
         let sr = self.sample_rate;
 
         let mut mirror = HashMap::with_capacity(inst_devices.len());
@@ -663,9 +676,9 @@ impl Renderer {
         self.sample_rate
     }
 
-    /// The latency of the slowest track chain in the last block, in frames: every other track is
-    /// held back to line up with it, so what is heard trails the transport by this much (plus
-    /// the master chain's own latency).
+    /// The latency of the slowest track chain (instrument plus effects) in the last block, in
+    /// frames: every other track is held back to line up with it, so what is heard trails the
+    /// transport by this much (plus the master chain's own latency).
     pub fn latency(&self) -> usize {
         self.latency
     }
@@ -794,6 +807,15 @@ impl Renderer {
         self.master_level
     }
 
+    /// Effects turning their signal down right now, with how far (dB): the gain-reduction
+    /// meters. Does not allocate.
+    pub fn reductions(&self) -> impl Iterator<Item = (Id, f32)> + '_ {
+        self.effects
+            .iter()
+            .map(|(id, fx)| (*id, fx.gain_reduction_db()))
+            .filter(|(_, db)| *db > 0.0)
+    }
+
     /// Renders `left.len()` frames (at most [`BLOCK`]) starting at `start_beats`, adding the mix
     /// into `left`/`right`, at the tempo at `start_beats`. Does not allocate. Size blocks with
     /// [`tempo_span`] so none crosses a tempo change.
@@ -826,43 +848,63 @@ impl Renderer {
             }
             self.effect_tempo = tempo;
         }
+        if let Some(beats) = start {
+            // Synced LFOs lock to the beat.
+            for e in self.effects.values_mut() {
+                e.set_position(beats);
+            }
+        }
         let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
-        // Delay compensation: every track lines up with the slowest effect chain.
-        let chain_latency = |track: &studio_core::Track, effects: &HashMap<Id, Box<dyn Effect>>| {
-            track
-                .bus
-                .effects
-                .iter()
-                .filter(|d| !d.bypass)
-                .filter_map(|d| effects.get(&d.id))
-                .map(|e| e.latency())
-                .sum::<usize>()
+        // Delay compensation: every track lines up with the slowest chain (its instrument plus
+        // its effects).
+        let chain_latency = |track: &studio_core::Track,
+                             instruments: &HashMap<Id, Box<dyn Instrument>>,
+                             effects: &HashMap<Id, Box<dyn Effect>>| {
+            let instrument = match track.kind {
+                TrackKind::Instrument => track
+                    .instrument
+                    .as_ref()
+                    .and_then(|d| instruments.get(&d.id))
+                    .map_or(0, |i| i.latency()),
+                _ => 0,
+            };
+            instrument
+                + track
+                    .bus
+                    .effects
+                    .iter()
+                    .filter(|d| !d.bypass)
+                    .filter_map(|d| effects.get(&d.id))
+                    .map(|e| e.latency())
+                    .sum::<usize>()
         };
         // Each source lines up with the slowest path to the master: its own chain plus the
         // chains of the groups it goes through. Returns are not lined up: their input already
         // is, and they add their own latency.
-        let path_latency =
-            |ti: usize, tracks: &[TrackState], effects: &HashMap<Id, Box<dyn Effect>>| {
-                let mut sum = project
+        let path_latency = |ti: usize,
+                            tracks: &[TrackState],
+                            instruments: &HashMap<Id, Box<dyn Instrument>>,
+                            effects: &HashMap<Id, Box<dyn Effect>>| {
+            let mut sum = project
+                .tracks
+                .get(ti)
+                .map_or(0, |t| chain_latency(t, instruments, effects));
+            let mut at = tracks.get(ti).and_then(|s| s.parent);
+            // Groups nest a few levels at most; the bound only guards against a bad snapshot.
+            for _ in 0..tracks.len() {
+                let Some(g) = at else { break };
+                sum += project
                     .tracks
-                    .get(ti)
-                    .map_or(0, |t| chain_latency(t, effects));
-                let mut at = tracks.get(ti).and_then(|s| s.parent);
-                // Groups nest a few levels at most; the bound only guards against a bad snapshot.
-                for _ in 0..tracks.len() {
-                    let Some(g) = at else { break };
-                    sum += project
-                        .tracks
-                        .get(g)
-                        .map_or(0, |t| chain_latency(t, effects));
-                    at = tracks.get(g).and_then(|s| s.parent);
-                }
-                sum
-            };
+                    .get(g)
+                    .map_or(0, |t| chain_latency(t, instruments, effects));
+                at = tracks.get(g).and_then(|s| s.parent);
+            }
+            sum
+        };
         let max_latency = self
             .order
             .iter()
-            .map(|&i| path_latency(i, &self.tracks, &self.effects))
+            .map(|&i| path_latency(i, &self.tracks, &self.instruments, &self.effects))
             .max()
             .unwrap_or(0)
             .min(MAX_COMPENSATION - 1);
@@ -887,7 +929,12 @@ impl Renderer {
             // A group's tracks are already lined up when they reach it.
             let delay = match project.tracks.get(ti) {
                 Some(t) if t.kind == TrackKind::Instrument || t.kind == TrackKind::Audio => {
-                    max_latency.saturating_sub(path_latency(ti, &self.tracks, &self.effects))
+                    max_latency.saturating_sub(path_latency(
+                        ti,
+                        &self.tracks,
+                        &self.instruments,
+                        &self.effects,
+                    ))
                 }
                 _ => 0,
             };
@@ -936,7 +983,17 @@ impl Renderer {
                 tr[..frames].fill(0.0);
             }
 
-            if track.kind == TrackKind::Instrument {
+            let frozen = state.frozen.is_some();
+            if let (Some(f), Some(start)) = (&state.frozen, start) {
+                let seconds = project.beats_to_seconds(start);
+                f.render(
+                    seconds,
+                    self.sample_rate as f64,
+                    &mut tl[..frames],
+                    &mut tr[..frames],
+                );
+            }
+            if !frozen && track.kind == TrackKind::Instrument {
                 if let Some(inst) = track
                     .instrument
                     .as_ref()
@@ -963,7 +1020,7 @@ impl Renderer {
                     inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
                 }
             }
-            if let Some(start) = start {
+            if let (false, Some(start)) = (frozen, start) {
                 let seconds = project.beats_to_seconds(start);
                 for clip in &state.audio {
                     clip.render(
@@ -976,14 +1033,17 @@ impl Renderer {
             }
 
             let (fl, fr) = (&mut tl[..frames], &mut tr[..frames]);
-            run_chain(
-                &track.bus.effects,
-                &mut self.effects,
-                &sc.slots,
-                &sc.keys,
-                fl,
-                fr,
-            );
+            // A frozen track's audio already went through its effects.
+            if !frozen {
+                run_chain(
+                    &track.bus.effects,
+                    &mut self.effects,
+                    &sc.slots,
+                    &sc.keys,
+                    fl,
+                    fr,
+                );
+            }
             store_key(&mut sc.keys, key, fl, fr);
             state
                 .compensation
@@ -1937,5 +1997,109 @@ mod tests {
         let (track, r, master) = peaks(&s, t, ret);
         assert!((r - track).abs() < 1e-6 && track > 0.01);
         assert!((master - 2.0 * track).abs() < 1e-5);
+    }
+
+    /// Clicks once per note, `latency` frames after the note-on, and reports that latency.
+    struct Click {
+        latency: usize,
+        countdown: Option<usize>,
+    }
+
+    static CLICK: DeviceInfo = DeviceInfo {
+        kind: "synth.test_click",
+        name: "Click",
+        role: studio_device::DeviceRole::Instrument,
+        category: "Test",
+        description: "A single sample per note, after a fixed latency.",
+        params: &[],
+    };
+
+    impl Instrument for Click {
+        fn info(&self) -> &'static DeviceInfo {
+            &CLICK
+        }
+        fn set_param(&mut self, _: &str, _: f32) {}
+        fn note_on(&mut self, _: u8, _: f32) {
+            self.countdown = Some(self.latency);
+        }
+        fn note_off(&mut self, _: u8) {}
+        fn all_notes_off(&mut self) {}
+        fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                match self.countdown {
+                    Some(0) => {
+                        *l += 1.0;
+                        *r += 1.0;
+                        self.countdown = None;
+                    }
+                    Some(n) => self.countdown = Some(n - 1),
+                    None => {}
+                }
+            }
+        }
+        fn latency(&self) -> usize {
+            self.latency
+        }
+    }
+
+    #[test]
+    fn instrument_latency_holds_back_the_other_tracks() {
+        const N: usize = 100;
+        let (mut s, _, slow) = held_note();
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "B".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let plain = run(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        )[0];
+        let c = run(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 16.0,
+                name: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::AddNotes {
+                clip: c,
+                notes: vec![NoteSpec {
+                    pitch: 57,
+                    start: 0.0,
+                    length: 16.0,
+                    velocity: 1.0,
+                }],
+            },
+        );
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        for (id, latency) in [(slow, N), (plain, 0)] {
+            r.instruments.insert(
+                id,
+                Box::new(Click {
+                    latency,
+                    countdown: None,
+                }),
+            );
+        }
+        let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+        r.render_block(0.0, &mut l, &mut rr);
+        assert_eq!(r.latency(), N);
+        let clicks: Vec<usize> = (0..BLOCK).filter(|&i| l[i] != 0.0).collect();
+        assert_eq!(clicks, vec![N], "both clicks land together, N frames late");
     }
 }

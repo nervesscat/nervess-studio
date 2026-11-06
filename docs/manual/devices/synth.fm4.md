@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (44)
+## Parameters (51)
 
 ### Op 1
 
@@ -89,6 +89,13 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `detune` | Detune | 0 – 50 | 12 | cents |
 | `spread` | Spread | 0–100 % | 70 % | % (0..1) |
 
+### Voice
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `voice_mode` | Mode | 0 Poly · 1 Mono · 2 Legato | Poly | choice |
+| `portamento` | Portamento | 0 – 2 | 0 | s |
+
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
@@ -99,6 +106,16 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `bend_range` | Bend Range | 0 – 24 | 2 | semitones |
 | `wheel_vib` | Wheel Vibrato | 0 – 2 | 0.5 | semitones |
+
+### Arp
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `arp` | Arp | 0 Off · 1 Up · 2 Down · 3 Up & Down · 4 Random | Off | choice |
+| `arp_range` | Range | 0 1 · 1 2 · 2 3 · 3 4 | 1 | choice |
+| `arp_rate` | Rate | 0 1/4 · 1 1/8 · 2 1/8T · 3 1/16 · 4 1/16T · 5 1/32 | 1/16 | choice |
+| `arp_gate` | Gate | 5–100 % | 50 % | % (0..1) |
+| `arp_hold` | Hold | off / on | off | on/off |
 
 ## Presets (14)
 

@@ -6,7 +6,6 @@
 use crate::flac;
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
-use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use studio_core::{Beats, Id, Project};
 use studio_engine::analysis::analyze;
@@ -51,6 +50,86 @@ pub struct RenderOptions {
     pub tracks: Vec<String>,
     pub master_fx_on_stems: bool,
     pub normalize_db: Option<f32>,
+    /// Gain the mix to this integrated loudness (LUFS); the stems get the same gain, so they
+    /// still sum to the mix.
+    pub lufs: Option<f32>,
+    /// With `lufs`: the true peak (dBTP) the gain may not push the mix above.
+    pub ceiling_db: f32,
+    /// A gain worked out elsewhere (dB), in place of measuring for `lufs`: sections of a song
+    /// take the whole song's.
+    pub fixed_gain_db: Option<(f32, bool)>,
+}
+
+/// What a render wrote, and the loudness gain it applied.
+#[derive(Debug, Serialize)]
+pub struct Report {
+    pub files: Vec<Rendered>,
+    /// The gain `--lufs` applied to every file, in dB.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gain_db: Option<f32>,
+    /// The target loudness could not be reached without passing the true-peak ceiling: the
+    /// gain stops at the ceiling (put a limiter on the master to get louder).
+    pub limited_by_true_peak: bool,
+}
+
+/// The gain (dB) that brings `audio` to `target` LUFS without its true peak passing `ceiling`,
+/// and whether the ceiling limited it.
+pub fn loudness_gain(audio: &Stereo, target: f32, ceiling: f32) -> Result<(f32, bool)> {
+    if !(-70.0..=0.0).contains(&target) {
+        bail!("--lufs must be -70 to 0");
+    }
+    let Some(lufs) = studio_engine::analysis::loudness_lufs(audio) else {
+        bail!("the mix is silent: no gain reaches {target} LUFS");
+    };
+    let gain = target - lufs;
+    let peak = crate::analyse::true_peak_db(audio);
+    if peak + gain > ceiling {
+        Ok((ceiling - peak, true))
+    } else {
+        Ok((gain, false))
+    }
+}
+
+/// The beat range of a marker section (by name, or 1-based number) or of the loop region:
+/// `(from, to)`.
+pub fn range_of(
+    project: &Project,
+    section: Option<&str>,
+    loop_region: bool,
+) -> Result<Option<(Beats, Beats)>> {
+    if loop_region {
+        return match project.loop_region {
+            Some((a, b)) if b > a => Ok(Some((a, b))),
+            _ => bail!("the project has no loop region"),
+        };
+    }
+    let Some(name) = section else {
+        return Ok(None);
+    };
+    let mut markers: Vec<_> = project.markers.iter().collect();
+    markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    let i = markers
+        .iter()
+        .position(|m| m.name.eq_ignore_ascii_case(name.trim()))
+        .or_else(|| {
+            name.trim()
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=markers.len()).contains(n))
+                .map(|n| n - 1)
+        })
+        .with_context(|| {
+            let names: Vec<_> = markers.iter().map(|m| m.name.as_str()).collect();
+            format!("no section {name:?} (sections: {})", names.join(", "))
+        })?;
+    let from = markers[i].beat;
+    let to = markers
+        .get(i + 1)
+        .map_or_else(|| project.length_beats(), |m| m.beat);
+    if to <= from {
+        bail!("section {name:?} is empty");
+    }
+    Ok(Some((from, to)))
 }
 
 #[derive(Debug, Serialize)]
@@ -85,7 +164,7 @@ pub fn render(
     base_dir: Option<&Path>,
     out: &Path,
     opts: &RenderOptions,
-) -> Result<Vec<Rendered>> {
+) -> Result<Report> {
     if !(8_000..=192_000).contains(&opts.sample_rate) {
         bail!("sample rate must be 8000 to 192000");
     }
@@ -96,19 +175,7 @@ pub fn render(
             None => Format::Wav,
         },
     };
-    let bits = opts
-        .bits
-        .clone()
-        .unwrap_or_else(|| if format == Format::Flac { "24" } else { "32f" }.into());
-    let depth = match bits.as_str() {
-        "16" => BitDepth::Int16,
-        "24" => BitDepth::Int24,
-        "32f" | "32" | "float" => BitDepth::Float32,
-        other => bail!("unknown bit depth {other:?} (16, 24 or 32f)"),
-    };
-    if format == Format::Flac && depth == BitDepth::Float32 {
-        bail!("FLAC is 16 or 24 bit");
-    }
+    let depth = parse_depth(format, opts.bits.as_deref())?;
     let from = opts.from_beats.max(0.0);
     let seconds = match opts.to_beats {
         Some(to) if to > from => project.beats_to_seconds(to - from),
@@ -135,11 +202,33 @@ pub fn render(
     let chosen = stem_tracks(project, &opts.tracks)?;
 
     let mut done = Vec::new();
-    let write = |path: &Path, audio: Stereo, track: Option<Id>, name: &str| {
-        write_file(path, audio, track, name, format, depth, opts.normalize_db)
+    let mix = (opts.mix || (opts.lufs.is_some() && opts.fixed_gain_db.is_none()))
+        .then(|| render_audio(project, base_dir, opts.sample_rate, from, seconds));
+    let (gain_db, limited) = match (opts.lufs, &mix) {
+        _ if opts.fixed_gain_db.is_some() => {
+            let (g, l) = opts.fixed_gain_db.unwrap();
+            (Some(g), l)
+        }
+        (Some(target), Some(audio)) => {
+            let (g, l) = loudness_gain(audio, target, opts.ceiling_db)?;
+            (Some(studio_engine::analysis::round1(g)), l)
+        }
+        _ => (None, false),
     };
-    if opts.mix {
-        let audio = render_audio(project, base_dir, opts.sample_rate, from, seconds);
+    let gain = gain_db.map_or(1.0, |g| 10f32.powf(g / 20.0));
+    let write = |path: &Path, audio: Stereo, track: Option<Id>, name: &str| {
+        write_file(
+            path,
+            audio,
+            gain,
+            track,
+            name,
+            format,
+            depth,
+            opts.normalize_db,
+        )
+    };
+    if let Some(audio) = mix.filter(|_| opts.mix) {
         done.push(write(&out, audio, None, &project.name)?);
     }
     if opts.stems {
@@ -182,7 +271,11 @@ pub fn render(
             done.push(write(&file, audio, Some(track.id), &track.name)?);
         }
     }
-    Ok(done)
+    Ok(Report {
+        files: done,
+        gain_db,
+        limited_by_true_peak: limited,
+    })
 }
 
 /// The tracks to stem: those named (by id or name), else every unmuted one that makes sound
@@ -210,15 +303,56 @@ fn stem_tracks(project: &Project, wanted: &[String]) -> Result<Vec<Id>> {
         .collect()
 }
 
+/// The bit depth for `format` from "16", "24" or "32f" (default 32f for WAV, 24 for FLAC).
+fn parse_depth(format: Format, bits: Option<&str>) -> Result<BitDepth> {
+    let bits = bits.unwrap_or(if format == Format::Flac { "24" } else { "32f" });
+    let depth = match bits {
+        "16" => BitDepth::Int16,
+        "24" => BitDepth::Int24,
+        "32f" | "32" | "float" => BitDepth::Float32,
+        other => bail!("unknown bit depth {other:?} (16, 24 or 32f)"),
+    };
+    if format == Format::Flac && depth == BitDepth::Float32 {
+        bail!("FLAC is 16 or 24 bit");
+    }
+    Ok(depth)
+}
+
+/// Writes audio to WAV or FLAC with a gain and optional peak normalisation, and measures it.
+pub fn write_audio(
+    path: &Path,
+    audio: Stereo,
+    gain: f32,
+    format: Format,
+    bits: Option<&str>,
+    normalize_db: Option<f32>,
+) -> Result<Rendered> {
+    let depth = parse_depth(format, bits)?;
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    write_file(path, audio, gain, None, &name, format, depth, normalize_db)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn write_file(
     path: &Path,
     mut audio: Stereo,
+    gain: f32,
     track: Option<Id>,
     name: &str,
     format: Format,
     depth: BitDepth,
     normalize_db: Option<f32>,
 ) -> Result<Rendered> {
+    if gain != 1.0 {
+        audio
+            .left
+            .iter_mut()
+            .chain(audio.right.iter_mut())
+            .for_each(|s| *s *= gain);
+    }
     if let Some(target) = normalize_db {
         let peak = audio
             .left
@@ -260,6 +394,80 @@ fn write_file(
     })
 }
 
-pub fn report(files: &[Rendered]) -> Value {
-    json!({ "files": files })
+/// Every marker section of the project: name and beat range, in order.
+pub fn sections(project: &Project) -> Vec<(String, Beats, Beats)> {
+    let mut markers: Vec<_> = project.markers.iter().collect();
+    markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    let end = project.length_beats();
+    markers
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let to = markers.get(i + 1).map_or(end, |n| n.beat);
+            (m.name.clone(), m.beat, to)
+        })
+        .filter(|(_, a, b)| b > a)
+        .collect()
+}
+
+/// One section's report.
+#[derive(Debug, Serialize)]
+pub struct SectionReport {
+    pub section: String,
+    pub from_beats: Beats,
+    pub to_beats: Beats,
+    #[serde(flatten)]
+    pub report: Report,
+}
+
+/// Renders each marker section to `<stem> NN <section>.<ext>` next to `out` (stems of each in
+/// their own folder). With `lufs`, every section gets the whole song's gain, so they keep their
+/// balance against each other.
+pub fn render_sections(
+    project: &Project,
+    base_dir: Option<&Path>,
+    out: &Path,
+    opts: &RenderOptions,
+) -> Result<Vec<SectionReport>> {
+    let list = sections(project);
+    if list.is_empty() {
+        bail!("the project has no sections: add markers (add_marker) first");
+    }
+    let mut opts = opts.clone();
+    if let Some(target) = opts.lufs {
+        let seconds = project.beats_to_seconds(project.length_beats()) + opts.tail_seconds;
+        let song = render_audio(project, base_dir, opts.sample_rate, 0.0, seconds);
+        let (g, limited) = loudness_gain(&song, target, opts.ceiling_db)?;
+        opts.fixed_gain_db = Some((studio_engine::analysis::round1(g), limited));
+    }
+    let ext = out
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "wav".into());
+    let stem = out
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "render".into());
+    let dir = out.parent().unwrap_or(Path::new("."));
+    let mut done = Vec::new();
+    for (i, (name, from, to)) in list.into_iter().enumerate() {
+        let file = dir.join(format!(
+            "{stem} {:02} {}.{ext}",
+            i + 1,
+            studio_files::project::file_stem(&name)
+        ));
+        let o = RenderOptions {
+            from_beats: from,
+            to_beats: Some(to),
+            ..opts.clone()
+        };
+        let report = render(project, base_dir, &file, &o)?;
+        done.push(SectionReport {
+            section: name,
+            from_beats: from,
+            to_beats: to,
+            report,
+        });
+    }
+    Ok(done)
 }

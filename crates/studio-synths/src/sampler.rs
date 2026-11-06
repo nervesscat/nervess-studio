@@ -36,7 +36,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
                   of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, \
                   reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may \
                   be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in \
-                  factory sample plays. Retro: SP-1200, MPC60 or 8-bit character.",
+                  factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. Overlaps: zones \
+                  that cover the same key and velocity layer, take turns (round robin) or \
+                  alternate at random.",
     params: &[
         ParamInfo::new("root", "Root Key", 0.0, 127.0, 60.0, Unit::Generic).group("Sample"),
         ParamInfo::new("tune", "Tune", -24.0, 24.0, 0.0, Unit::Semitones).group("Sample"),
@@ -84,6 +86,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
         ParamInfo::choice("builtin", "Built-in", factory::TONAL_LABELS, 0).group("Sample"),
         ParamInfo::choice("retro", "Retro", retro::LABELS, 0).group("Character"),
+        ParamInfo::choice("layers", "Overlaps", &["Layer", "Round robin", "Random"], 0)
+            .group("Zones"),
     ],
 };
 
@@ -285,7 +289,7 @@ enum LoopMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Interp {
+pub(crate) enum Interp {
     Cubic,
     Linear,
     Drop,
@@ -377,6 +381,13 @@ pub struct Sampler {
     retro: Retro,
     /// Voices render here before the retro stage.
     scratch: [Vec<f32>; 2],
+    /// How overlapping zones play: 0 layer, 1 round robin, 2 random.
+    layers: u8,
+    /// Round-robin counter and random state.
+    rr: u32,
+    rng: u32,
+    /// The zone last picked from overlaps, so random never repeats it.
+    last_pick: usize,
 }
 
 /// The most frames rendered at once through the retro stage.
@@ -433,6 +444,10 @@ impl Sampler {
             builtins,
             retro: Retro::new(sample_rate),
             scratch: [vec![0.0; CHUNK], vec![0.0; CHUNK]],
+            layers: 0,
+            rr: 0,
+            rng: 0x6d2b_79f5,
+            last_pick: usize::MAX,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -594,6 +609,39 @@ impl Sampler {
         }
     }
 
+    /// The zones a note plays: every match when layering, else one of them in turn or at random.
+    fn pick_zones(&mut self, note: u8, vel: u8) -> ([usize; 8], usize) {
+        let mut zones = [0usize; 8];
+        let mut n = 0;
+        self.for_zones(note, vel, |z| {
+            if n < zones.len() {
+                zones[n] = z;
+                n += 1;
+            }
+        });
+        if n > 1 && self.layers > 0 {
+            let k = if self.layers == 1 {
+                self.rr = self.rr.wrapping_add(1);
+                (self.rr as usize - 1) % n
+            } else {
+                self.rng ^= self.rng << 13;
+                self.rng ^= self.rng >> 17;
+                self.rng ^= self.rng << 5;
+                let mut k = self.rng as usize % n;
+                if zones[k] == self.last_pick {
+                    k = (k + 1 + (self.rng >> 8) as usize % (n - 1)) % n;
+                }
+                k
+            };
+            zones[0] = zones[k];
+            n = 1;
+        }
+        if n > 0 {
+            self.last_pick = zones[0];
+        }
+        (zones, n)
+    }
+
     fn start_voice(&mut self, i: usize, note: u8, zone: usize, velocity: f32) {
         self.clock += 1;
         let len = self.zones[zone].buf.len() as f64;
@@ -644,17 +692,14 @@ impl Sampler {
             return;
         }
         let vel = (velocity * 127.0).round() as u8;
-        let mut zone = None;
-        self.for_zones(note, vel, |z| {
-            zone.get_or_insert(z);
-        });
-        if let Some(z) = zone {
-            self.start_voice(0, note, z, velocity);
+        let (zones, n) = self.pick_zones(note, vel);
+        if n > 0 {
+            self.start_voice(0, note, zones[0], velocity);
         }
     }
 
     #[inline]
-    fn read(buf: &[f32], pos: f64, reverse: bool, interp: Interp) -> f32 {
+    pub(crate) fn read(buf: &[f32], pos: f64, reverse: bool, interp: Interp) -> f32 {
         let n = buf.len() as isize;
         let tap = |i: isize| -> f32 {
             if i < 0 || i >= n {
@@ -875,6 +920,7 @@ impl Instrument for Sampler {
                     }
                 }
             }
+            "layers" => self.layers = value.round().clamp(0.0, 2.0) as u8,
             "retro" => {
                 let mode = retro::Mode::from_param(value);
                 if mode != self.retro.mode() {
@@ -903,14 +949,7 @@ impl Instrument for Sampler {
                     v.fenv.gate_off();
                 }
                 let vel = (velocity * 127.0).round() as u8;
-                let mut zones = [0usize; 8];
-                let mut n = 0;
-                self.for_zones(pitch, vel, |z| {
-                    if n < zones.len() {
-                        zones[n] = z;
-                        n += 1;
-                    }
-                });
+                let (zones, n) = self.pick_zones(pitch, vel);
                 for &z in &zones[..n] {
                     let i = self.free_voice();
                     self.voices[i].active = false;
@@ -1646,6 +1685,45 @@ mod tests {
         for mode in [2.0, 3.0] {
             let x = play(mode);
             assert!(peak(&x) > 0.05 && peak(&x) < 1.0, "{mode}");
+        }
+    }
+
+    #[test]
+    fn overlapping_zones_layer_take_turns_or_alternate() {
+        let picks = |layers: f32, hits: usize| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("layers", layers);
+            s.set_data("zone.a", "60 0 127 factory:kick");
+            s.set_data("zone.b", "60 0 127 factory:snare");
+            s.set_data("zone.c", "60 0 127 factory:clap");
+            let mut out = Vec::new();
+            for _ in 0..hits {
+                s.note_on(60, 1.0);
+                let playing: Vec<String> = s
+                    .voices
+                    .iter()
+                    .filter(|v| v.active && v.held)
+                    .map(|v| s.zones[v.zone].key.clone())
+                    .collect();
+                out.push(playing);
+                s.note_off(60);
+                render(&mut s, 256);
+            }
+            out
+        };
+        assert!(picks(0.0, 1)[0].len() == 3, "layer plays them all");
+        let rr: Vec<String> = picks(1.0, 6).into_iter().map(|p| p.join(",")).collect();
+        assert_eq!(
+            rr,
+            ["zone.a", "zone.b", "zone.c", "zone.a", "zone.b", "zone.c"]
+        );
+        let rnd: Vec<String> = picks(2.0, 30).into_iter().map(|p| p.join(",")).collect();
+        assert!(
+            rnd.windows(2).all(|w| w[0] != w[1]),
+            "never the same twice: {rnd:?}"
+        );
+        for z in ["zone.a", "zone.b", "zone.c"] {
+            assert!(rnd.iter().any(|p| p == z), "{z} never picked");
         }
     }
 }

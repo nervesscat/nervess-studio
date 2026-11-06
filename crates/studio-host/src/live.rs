@@ -172,6 +172,22 @@ pub(crate) trait Control: Send {
     fn studio_value(&self, id: u32, raw: f64) -> f32;
     /// The plugin's state as device data entries.
     fn save(&mut self) -> Vec<(String, String)>;
+    /// Whether the plugin has an editor this platform can show.
+    #[cfg(feature = "editor")]
+    fn has_editor(&self) -> bool {
+        false
+    }
+    /// Opens the plugin's editor in a window (or leaves an open one as it is).
+    #[cfg(feature = "editor")]
+    fn open_editor(&mut self) -> Result<(), String> {
+        Err("this plugin has no editor".into())
+    }
+    #[cfg(feature = "editor")]
+    fn close_editor(&mut self) {}
+    #[cfg(feature = "editor")]
+    fn editor_open(&self) -> bool {
+        false
+    }
 }
 
 struct Live {
@@ -278,6 +294,95 @@ pub fn take_states() -> Vec<(u64, String, String)> {
         }
         out
     })
+}
+
+#[cfg(feature = "editor")]
+type Job = Box<dyn FnOnce() + Send>;
+
+#[cfg(feature = "editor")]
+static MAIN_THREAD: std::sync::OnceLock<(
+    std::thread::ThreadId,
+    Mutex<std::sync::mpsc::Sender<Job>>,
+)> = std::sync::OnceLock::new();
+
+/// Starts the plugins' own main thread: it calls [`idle`] about 60 times a second, and editor
+/// requests ([`open_editor`], [`close_editor`]) from other threads run on it, so editor windows
+/// are always made and pumped by one thread (Windows requires it). Idempotent.
+#[cfg(feature = "editor")]
+pub fn start_main_thread() {
+    MAIN_THREAD.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        let handle = std::thread::Builder::new()
+            .name("plugin-main".into())
+            .spawn(move || loop {
+                match rx.recv_timeout(std::time::Duration::from_millis(16)) {
+                    Ok(job) => job(),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+                idle();
+            })
+            .expect("could not start the plugin main thread");
+        (handle.thread().id(), Mutex::new(tx))
+    });
+}
+
+/// Runs `f` on the plugins' main thread if one was started, else here; under the lock.
+#[cfg(feature = "editor")]
+fn on_main<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+    if let Some((id, tx)) = MAIN_THREAD.get() {
+        if std::thread::current().id() != *id {
+            let (rtx, rrx) = std::sync::mpsc::channel();
+            let job: Job = Box::new(move || {
+                let _ = rtx.send(main_thread(f));
+            });
+            if tx.lock().unwrap().send(job).is_ok() {
+                if let Ok(r) = rrx.recv() {
+                    return r;
+                }
+            }
+            panic!("the plugin main thread is gone");
+        }
+    }
+    main_thread(f)
+}
+
+/// Runs `f` on the newest instance registered under `tag`.
+#[cfg(feature = "editor")]
+fn with_tag<R: Send + 'static>(
+    tag: u64,
+    f: impl FnOnce(&mut dyn Control) -> R + Send + 'static,
+) -> Option<R> {
+    on_main(move || {
+        let mut l = live();
+        l.iter_mut()
+            .rev()
+            .find(|e| e.shared.tag == tag)
+            .map(|e| f(e.control.as_mut()))
+    })
+}
+
+/// Whether the running instance `tag` has an editor this platform can show.
+#[cfg(feature = "editor")]
+pub fn has_editor(tag: u64) -> bool {
+    with_tag(tag, |c| c.has_editor()).unwrap_or(false)
+}
+
+/// Opens the editor of the running instance `tag` in a window of its own; an open editor stays
+/// as it is. The user closing the window closes the editor (on the next [`idle`]).
+#[cfg(feature = "editor")]
+pub fn open_editor(tag: u64) -> Result<(), String> {
+    with_tag(tag, |c| c.open_editor()).unwrap_or_else(|| Err(format!("no plugin runs as {tag}")))
+}
+
+#[cfg(feature = "editor")]
+pub fn close_editor(tag: u64) {
+    with_tag(tag, |c| c.close_editor());
+}
+
+#[cfg(feature = "editor")]
+pub fn editor_open(tag: u64) -> bool {
+    with_tag(tag, |c| c.editor_open()).unwrap_or(false)
 }
 
 /// A running instance: its tag, kind and current latency in samples.

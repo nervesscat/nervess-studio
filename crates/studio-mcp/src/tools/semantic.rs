@@ -6,18 +6,18 @@ use crate::plan::{reply, Plan};
 use crate::resolve;
 use crate::{args, catalog, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::{Device, Id, Project};
+use studio_core::{Command, Device, Id, Project};
 use studio_semantic::{Adjective, Source};
 
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "apply_adjective",
-            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it. `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. `dry_run: true` only reports. Returns each changed parameter with its old and new value, and what to add when nothing on the track answers to the word.",
+            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it. `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: \"a bit warmer and much wider\", \"less dirty\". `dry_run: true` only reports. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.",
             input_schema: || json!({ "type": "object", "properties": {
                 "track": { "type": ["integer", "string"], "description": "Track id or name, or \"master\": every enabled device on it" },
                 "device": { "type": ["integer", "string"], "description": "Device id, or a path: \"Bass\" (its instrument), \"Bass/Reverb\", \"master/Limiter\"" },
-                "adjective": { "type": "string", "enum": ["brighter", "darker", "warmer", "punchier", "wider", "more_space", "dirtier", "softer"] },
+                "adjective": { "type": "string", "description": "brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: \"a bit brighter and much wider\", \"less wide\"" },
                 "amount": { "type": "number", "minimum": -3, "maximum": 3, "description": "Step size, default 1" },
                 "dry_run": { "type": "boolean" },
             }, "required": ["adjective"] }),
@@ -25,22 +25,36 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_adjectives",
-            description: "The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now.",
+            description: "The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now, and `steps_left`: how many more whole steps would still change something (0 at the end of its range; counted up to 8).",
             input_schema: || json!({ "type": "object", "properties": {
                 "device": { "type": ["integer", "string"] },
                 "kind": { "type": "string" },
             } }),
             call: list_adjectives,
         },
+        Tool {
+            name: "macro_taste",
+            description: "How the human uses the sound macros, from the action log: per adjective, how often they applied it, how often they kept it (did not undo it next), their usual amount, and the device kinds they used it on. Optional `kind` narrows to one device kind. Use it to pick the words and amounts they like.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "kind": { "type": "string", "description": "Only macros applied to this device kind" },
+            } }),
+            call: macro_taste,
+        },
     ]
 }
 
-fn adjective_arg(a: &Value) -> Result<Adjective, String> {
+fn unknown(w: &str) -> String {
+    let ids: Vec<_> = Adjective::ALL.iter().map(|a| a.id()).collect();
+    format!(
+        "unknown adjective {w:?}; one of {} (with \"a bit\", \"much\", \"less\", joined by \"and\")",
+        ids.join(", ")
+    )
+}
+
+/// The adjectives of a phrase ("a bit brighter and much wider"), each with its amount.
+fn phrase_arg(a: &Value) -> Result<Vec<(Adjective, f32)>, String> {
     let w = args::str(a, "adjective")?;
-    Adjective::parse(w).ok_or_else(|| {
-        let ids: Vec<_> = Adjective::ALL.iter().map(|a| a.id()).collect();
-        format!("unknown adjective {w:?}; one of {}", ids.join(", "))
-    })
+    Adjective::parse_phrase(w).ok_or_else(|| unknown(w))
 }
 
 /// The devices an adjective acts on: the one named, or every enabled one on a track / master.
@@ -87,8 +101,8 @@ fn source_name(s: Source) -> &'static str {
     }
 }
 
-fn changes_json(pl: &studio_semantic::Plan) -> Value {
-    pl.changes
+fn changes_json(changes: &[studio_semantic::Change]) -> Value {
+    changes
         .iter()
         .map(|c| {
             json!({
@@ -103,8 +117,13 @@ fn changes_json(pl: &studio_semantic::Plan) -> Value {
 }
 
 fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let adjective = adjective_arg(a)?;
+    let phrase = phrase_arg(a)?;
     let amount = args::in_range("amount", args::f64_or(a, "amount", 1.0)?, -3.0, 3.0)? as f32;
+    let steps: Vec<(Adjective, f32)> = phrase
+        .iter()
+        .map(|&(adj, k)| (adj, (k * amount).clamp(-3.0, 3.0)))
+        .collect();
+    let adjective = steps[0].0;
     let dry_run = args::bool_or(a, "dry_run", false)?;
     let p = ctx.session.project();
     let (ids, track) = targets(p, a)?;
@@ -117,31 +136,59 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             untouched.push(json!({ "device": id, "name": d.name, "kind": d.kind, "why": "unknown device kind" }));
             continue;
         };
-        let pl = studio_semantic::plan(info, &d.params, adjective, amount);
-        match pl.command(id) {
-            Some(cmd) => {
-                if !dry_run {
-                    plan.push(cmd)?;
-                }
-                changed.push(json!({
-                    "device": id,
-                    "name": d.name,
-                    "kind": d.kind,
-                    "mapping": source_name(pl.source),
-                    "changes": changes_json(&pl),
-                }));
-            }
-            None => untouched.push(json!({ "device": id, "name": d.name, "kind": d.kind })),
+        let (plans, changes) = studio_semantic::plan_many(info, &d.params, &steps);
+        if changes.is_empty() {
+            untouched.push(json!({ "device": id, "name": d.name, "kind": d.kind }));
+            continue;
         }
+        if !dry_run {
+            plan.push(Command::SetParams {
+                device: id,
+                params: changes
+                    .iter()
+                    .map(|c| (c.param.to_string(), c.to))
+                    .collect(),
+            })?;
+        }
+        let mut entry = json!({
+            "device": id,
+            "name": d.name,
+            "kind": d.kind,
+            "mapping": source_name(plans[0].source),
+            "changes": changes_json(&changes),
+        });
+        let at_limit: Vec<_> = plans
+            .iter()
+            .filter(|p| p.exhausted)
+            .map(|p| p.adjective.id())
+            .collect();
+        if !at_limit.is_empty() {
+            entry["at_limit"] = json!(at_limit);
+        }
+        changed.push(entry);
     }
-    if !dry_run {
+    if !dry_run && !plan.is_empty() {
         plan.commit(ctx)?;
+        let actor = ctx.actor.clone();
+        let kinds: Vec<&Value> = changed.iter().map(|c| &c["kind"]).collect();
+        let detail = json!({
+            "adjective": adjective.id(),
+            "phrase": args::str(a, "adjective")?,
+            "amount": f32_num(steps[0].1),
+            "kinds": kinds,
+        });
+        ctx.session
+            .note_event(&actor, studio_core::Source::Mcp, "macro", detail);
     }
-    let mut out = json!({
-        "adjective": adjective.id(),
-        "amount": f32_num(amount),
-        "changed": changed,
-    });
+    let mut out = if steps.len() == 1 {
+        json!({ "adjective": adjective.id(), "amount": f32_num(steps[0].1) })
+    } else {
+        json!({ "adjectives": steps
+            .iter()
+            .map(|&(a, k)| json!({ "adjective": a.id(), "amount": f32_num(k) }))
+            .collect::<Vec<_>>() })
+    };
+    out["changed"] = json!(changed);
     if dry_run {
         out["dry_run"] = json!(true);
     }
@@ -187,12 +234,77 @@ fn list_adjectives(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             if let Some(info) = info {
                 let pl = studio_semantic::plan(info, params, adj, 1.0);
                 v["mapping"] = json!(source_name(pl.source));
-                v["changes"] = changes_json(&pl);
+                v["changes"] = changes_json(&pl.changes);
+                v["steps_left"] = json!(studio_semantic::steps_left(info, params, adj, 8));
             }
             v
         })
         .collect();
     Ok(json!(list))
+}
+
+#[derive(Default)]
+struct MacroUse {
+    applied: u32,
+    undone: u32,
+    amounts: Vec<f64>,
+    kinds: std::collections::BTreeMap<String, u32>,
+}
+
+fn macro_taste(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    use studio_core::{Action, ActorKind};
+    let only = args::opt_str(a, "kind")?;
+    let entries = crate::tools::taste::log_entries(ctx);
+    let mut by: std::collections::BTreeMap<&'static str, MacroUse> = Default::default();
+    for (i, e) in entries.iter().enumerate() {
+        if e.actor.kind != ActorKind::Human {
+            continue;
+        }
+        let Action::Event { what, detail } = &e.action else {
+            continue;
+        };
+        if what != "macro" {
+            continue;
+        }
+        let Some(adj) = detail["adjective"].as_str().and_then(Adjective::parse) else {
+            continue;
+        };
+        let kind = detail["kind"].as_str().map(str::to_string);
+        if only.is_some_and(|k| kind.as_deref() != Some(k)) {
+            continue;
+        }
+        let u = by.entry(adj.id()).or_default();
+        u.applied += 1;
+        u.amounts.push(detail["amount"].as_f64().unwrap_or(1.0));
+        if let Some(k) = kind {
+            *u.kinds.entry(k).or_default() += 1;
+        }
+        // Undone when the human's next action is an undo.
+        let next = entries[i + 1..]
+            .iter()
+            .find(|n| n.actor.kind == ActorKind::Human);
+        if next.is_some_and(|n| matches!(n.action, Action::Undo)) {
+            u.undone += 1;
+        }
+    }
+    let list: Vec<Value> = by
+        .into_iter()
+        .map(|(adj, mut u)| {
+            u.amounts.sort_by(|x, y| x.total_cmp(y));
+            let median = u.amounts.get(u.amounts.len() / 2).copied().unwrap_or(1.0);
+            let mut kinds: Vec<_> = u.kinds.into_iter().collect();
+            kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
+            json!({
+                "adjective": adj,
+                "applied": u.applied,
+                "kept": u.applied - u.undone,
+                "undone": u.undone,
+                "usual_amount": median,
+                "kinds": kinds.into_iter().take(5).map(|(k, n)| json!({ "kind": k, "times": n })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    Ok(json!({ "macros": list }))
 }
 
 #[cfg(test)]
@@ -289,6 +401,80 @@ mod tests {
     }
 
     #[test]
+    fn a_phrase_moves_several_adjectives_in_one_step() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Pad", "instrument": "synth.poly" }),
+        );
+        let before = s.project().clone();
+        let v = s.ok(
+            "apply_adjective",
+            json!({ "track": "Pad", "adjective": "a bit darker and much wider" }),
+        );
+        assert_eq!(v["adjectives"][0]["adjective"], "darker");
+        assert_eq!(v["adjectives"][0]["amount"], json!(0.5));
+        assert_eq!(v["adjectives"][1]["amount"], json!(2.0));
+        let params: Vec<_> = v["changed"][0]["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["param"].as_str().unwrap().to_string())
+            .collect();
+        assert!(params.contains(&"cutoff".to_string()) && params.contains(&"unison".to_string()));
+        s.ok("undo", json!({}));
+        assert_eq!(s.project().tracks, before.tracks);
+        // Pushed to the end of its range, it says so.
+        s.ok(
+            "apply_adjective",
+            json!({ "track": "Pad", "adjective": "wider", "amount": 3 }),
+        );
+        let v = s.ok(
+            "apply_adjective",
+            json!({ "track": "Pad", "adjective": "wider", "amount": 3 }),
+        );
+        assert_eq!(v["changed"][0]["at_limit"], json!(["wider"]), "{v}");
+    }
+
+    #[test]
+    fn macro_taste_counts_what_the_human_keeps() {
+        use studio_core::{Actor, Session, Source};
+        let dir =
+            std::env::temp_dir().join(format!("studio-mcp-macro-taste-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = studio_log::ActionLog::open(dir.join("actions.jsonl")).unwrap();
+        let mut session = Session::new(studio_core::Project::default()).with_sink(Box::new(log));
+        let h = Actor::human();
+        let ev = |adj: &str, amount: f64| json!({ "device": 1, "kind": "synth.poly", "adjective": adj, "amount": amount });
+        session.note_event(&h, Source::Ui, "macro", ev("warmer", 0.5));
+        session.note_event(&h, Source::Ui, "macro", ev("warmer", 0.5));
+        session
+            .execute(
+                &h,
+                Source::Ui,
+                studio_core::Command::SetTempo { bpm: 100.0 },
+            )
+            .unwrap();
+        session.note_event(&h, Source::Ui, "macro", ev("brighter", 1.0));
+        assert!(session.undo(&h, Source::Ui));
+        session.note_event(&Actor::agent("x"), Source::Mcp, "macro", ev("dirtier", 1.0));
+        let mut ctx = crate::Ctx::new(&mut session, Actor::agent("test"), dir.clone());
+        let v = super::macro_taste(&mut ctx, &json!({})).unwrap();
+        let m = v["macros"].as_array().unwrap();
+        assert_eq!(m.len(), 2, "agents' macros are not the human's taste: {v}");
+        let warm = m.iter().find(|x| x["adjective"] == "warmer").unwrap();
+        assert_eq!(warm["applied"], 2);
+        assert_eq!(warm["kept"], 2);
+        assert_eq!(warm["usual_amount"], json!(0.5));
+        assert_eq!(warm["kinds"][0]["kind"], "synth.poly");
+        let bright = m.iter().find(|x| x["adjective"] == "brighter").unwrap();
+        assert_eq!(bright["undone"], 1);
+        let none = super::macro_taste(&mut ctx, &json!({ "kind": "fx.delay" })).unwrap();
+        assert!(none["macros"].as_array().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn nothing_to_move_says_what_to_add() {
         let mut s = Studio::new();
         s.ok(
@@ -316,5 +502,6 @@ mod tests {
             .find(|a| a["adjective"] == "more_space")
             .unwrap();
         assert!(!space["changes"].as_array().unwrap().is_empty());
+        assert!(space["steps_left"].as_u64().unwrap() >= 2);
     }
 }

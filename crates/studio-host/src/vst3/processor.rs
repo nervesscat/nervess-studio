@@ -107,10 +107,29 @@ struct Vst3Control {
     plugin: Arc<Plugin>,
     scales: Vec<(ParamID, Scale)>,
     sample_rate: f64,
+    #[cfg(feature = "editor")]
+    name: &'static str,
+    #[cfg(feature = "editor")]
+    editor: Option<super::view::Vst3Editor>,
+}
+
+#[cfg(feature = "editor")]
+impl Drop for Vst3Control {
+    fn drop(&mut self) {
+        if let Some(e) = self.editor.take() {
+            main_thread(|| e.close());
+        }
+    }
 }
 
 impl Control for Vst3Control {
     fn idle(&mut self, shared: &Shared) {
+        #[cfg(feature = "editor")]
+        if let Some(e) = &mut self.editor {
+            if !e.idle() {
+                self.close_editor();
+            }
+        }
         if self.plugin.handler.restart.swap(false, Ordering::AcqRel) {
             shared.restart.store(true, Ordering::Release);
         }
@@ -139,6 +158,31 @@ impl Control for Vst3Control {
             out.push((CONTROLLER_STATE_KEY.to_string(), encode(&c)));
         }
         out
+    }
+
+    #[cfg(feature = "editor")]
+    fn has_editor(&self) -> bool {
+        super::view::has_editor(&self.plugin)
+    }
+
+    #[cfg(feature = "editor")]
+    fn open_editor(&mut self) -> Result<(), String> {
+        if self.editor.is_none() {
+            self.editor = Some(super::view::Vst3Editor::open(&self.plugin, self.name)?);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "editor")]
+    fn close_editor(&mut self) {
+        if let Some(e) = self.editor.take() {
+            e.close();
+        }
+    }
+
+    #[cfg(feature = "editor")]
+    fn editor_open(&self) -> bool {
+        self.editor.is_some()
     }
 }
 
@@ -236,6 +280,10 @@ impl Processor {
                 plugin: plugin.clone(),
                 scales: scales.clone(),
                 sample_rate: sample_rate as f64,
+                #[cfg(feature = "editor")]
+                name: info.name,
+                #[cfg(feature = "editor")]
+                editor: None,
             }),
         );
         Ok(Processor {

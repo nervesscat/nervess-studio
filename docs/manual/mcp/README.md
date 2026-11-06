@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (96)
+## Tools (100)
 
 ### Project, commands, undo
 
@@ -139,11 +139,14 @@ Sent with `initialize`; what an agent reads first:
 | [`duplicate_time`](duplicate_time.md) | Repeat `start`..`end` (beats or "bar.beat") right after itself, `times` times (default 1), across every track: the song after it moves later and the clips and markers inside are copied into the gap. |
 | [`write_euclid`](write_euclid.md) | Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. |
 | [`write_melody`](write_melody.md) | Generate a melody in `key` (default C major) that follows a `contour` (arch, valley, rise, fall, wave, flat, random; default arch), steps more than it leaps (`max_leap` scale steps, default 4), repeats its first bar's rhythm as a motif, and ends on the tonic. |
-| [`melodic_transform`](melodic_transform.md) | Rework a clip's line in one undoable step. |
+| [`melodic_transform`](melodic_transform.md) | Rework a clip's line in one undoable step (the clip grows if the line does). |
+| [`apply_groove`](apply_groove.md) | Put a clip's notes on a groove in one undoable step. |
 | [`name_chords`](name_chords.md) | Name the chords in a clip, span by span (`per`, default one bar; "2 beats", 2, "1/2"), weighting notes by how long they sound; neighbouring spans with the same chord merge. |
 | [`harmonize`](harmonize.md) | Add diatonic harmony to a clip's melody in one undoable step: for each of `intervals` (scale steps; 2 a third above, -2 a third below, 4 a fifth, 5 a sixth above, -5 a sixth below, 7 an octave; or words "3rd above", "6th below", "octave") a copy of every note moved that many steps in `key`'s scale (default C major), a little softer. |
 | [`set_song`](set_song.md) | Set the song's settings in one undoable step; give only what changes. |
 | [`arrange`](arrange.md) | Lay out a song structure from existing material, in one undoable step. |
+| [`get_tempo_map`](get_tempo_map.md) | The project's tempo map: `bpm` (the starting tempo) and `changes`, each {at ("bar.beat"), beat, bpm, seconds (clock time it happens)}, in order; plus the song's length in beats and seconds through the map. |
+| [`set_tempo_map`](set_tempo_map.md) | Lay out the tempo map in one undoable step. |
 | [`apply_adjective`](apply_adjective.md) | Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). |
 | [`list_adjectives`](list_adjectives.md) | The words apply_adjective understands, each with what it does. |
 | [`load_dx_sysex`](load_dx_sysex.md) | Read a Yamaha DX7 SysEx file (.syx: a 32-voice cartridge bank or a single voice). |
@@ -165,6 +168,7 @@ Sent with `initialize`; what an agent reads first:
 | [`seek`](seek.md) | Move the playhead to `to`, playing or not. |
 | [`get_meters`](get_meters.md) | The realtime engine's meters right now: peak and RMS in dBFS per track and for the master (null while silent), whether the transport plays, and whether the master clipped since the last get_meters. |
 | [`audition`](audition.md) | Play notes on a track's instrument now, through the studio's audio output, for the human to hear: a chord or a single note, released after `seconds`. |
+| [`master_chain`](master_chain.md) | Put a complete mastering chain on the master bus in one undoable step: `style` streaming (default), transparent, loud, club, warm, acoustic or broadcast. |
 | [`render_track`](render_track.md) | Render one `track` (id or name) alone, whatever the mute/solo state, and measure it like render_and_analyze: peak_db, rms_db, loudness_lufs (BS.1770 gated, null for silence), clipped_samples, stereo_correlation, silent (peak below -100 dB) and dominant bands (within 6 dB of the loudest of sub/bass/low_mid/mid/high_mid/air). |
 | [`key_hint`](key_hint.md) | Estimate the key and feel from the notes (no rendering) of the whole project (default; drum tracks, synth.drums, are left out of the key), one `track`, or one `clip` (ids or names). |
 | [`snapshot_render`](snapshot_render.md) | Render the project (or a range) and save its measurements under `label` (letters, digits, - and _; up to 64 characters; an existing label is overwritten) in <data dir>/analysis/<label>.json, for compare_renders. |
@@ -184,6 +188,7 @@ Read with `resources/read`.
 | `studio://project/summary` | text/markdown | The project as readable markdown: tracks, sounds, mix, which bars play, chords per bar (same as describe_project). |
 | `studio://taste` | text/markdown | What the human's action log says they like, as markdown: tempos, keys, devices, presets, parameter ranges, what they keep and undo (same as taste_profile). |
 | `studio://actions/recent` | application/json | The human's last 50 actions from the action log, oldest first, as JSON (same as read_actions with actor "human"): what they just did, so you can follow on from it. |
+| `studio://inbox` | application/json | The requests the human posted to agents that are still open, oldest first, as JSON (same as the inbox tool): do them, then mark each with inbox_done. |
 | `studio://guide/notation` | text/markdown | The compact note text ("C4:1/8 E4 G4 \| [C4 E4 G4]:2") and step grid ("x...x...") syntax that add_notes, set_notes and the writers accept. |
 | `studio://guide/theory` | text/markdown | Every scale, chord symbol, named progression, chord rhythm, bass style, arpeggio mode and drum genre the music tools know. |
 
@@ -198,3 +203,4 @@ Listed by `prompts/list`, filled in by `prompts/get`.
 | `continue_track` | `section?` | Extend the current project in the style the human has set up: read it and their recent actions, then add the next section. |
 | `remix_this` | `style`, `keep?`, `tempo?` | Remix the current project into another style: keep its hook and harmony, change tempo, groove, sounds and arrangement, on new tracks so the original stays intact. |
 | `sound_design` | `sound`, `track?` | Design one sound from a description ("warm detuned pad", "808 that cuts through"): pick an instrument and preset, shape its parameters and effects, and check it by rendering the track alone. |
+| `answer_inbox` | `limit?` | Work through the requests the human left in the agent inbox: do each one in undoable steps, check it, and reply with inbox_done. |

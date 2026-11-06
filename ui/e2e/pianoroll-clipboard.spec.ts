@@ -1,0 +1,97 @@
+// Piano roll selection and clipboard: an off-grid note (Alt) quantised with Q, a Shift-marquee
+// over two of three notes, Ctrl+C and Ctrl+V at a cursor set on the ruler, Ctrl+X, and the
+// select tool (V) whose empty-grid clicks draw nothing.
+
+import type { Note, Project } from "../src/api/types";
+import { addTrackFromUi, expect, expectProject, gridAt, lanesAt, test } from "./fixtures";
+
+const notesOf = (p: Project): Note[] => {
+  const c = p.clips[0]?.content;
+  return c && c.type === "midi" ? c.notes : [];
+};
+const starts = (p: Project) => notesOf(p).map((n) => [n.pitch, n.start] as [number, number]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+
+test("piano roll: quantise, marquee, copy, paste at the cursor, cut, select tool", async ({ studio: page, request }) => {
+  await addTrackFromUi(page, request);
+  const { lanes, position } = await lanesAt(page, 0, 0);
+  await lanes.dblclick({ position });
+  await expectProject(request, (p) => p.clips.length === 1, "a clip");
+  const grid = page.getByTestId("pianoroll-grid");
+
+  // Alt-click draws off the grid; Q pulls its start onto the grid.
+  {
+    const { position } = await gridAt(page, 62, 1.1);
+    await grid.click({ position, modifiers: ["Alt"] });
+  }
+  let p = await expectProject(request, (p) => notesOf(p).length === 1, "an off-grid note");
+  expect(notesOf(p)[0].start).toBeGreaterThan(1.02);
+  await expect(grid).toHaveAttribute("data-selected-count", "1");
+  await grid.focus();
+  await page.keyboard.press("q");
+  p = await expectProject(request, (p) => Math.abs(notesOf(p)[0].start - 1) < 1e-6, "quantised to beat 1");
+
+  // Two more notes (C at 0, G at 2).
+  for (const [pitch, beat] of [
+    [60, 0],
+    [67, 2],
+  ]) {
+    const { position } = await gridAt(page, pitch, beat);
+    await grid.click({ position });
+  }
+  p = await expectProject(request, (p) => notesOf(p).length === 3, "three notes");
+  await expect(grid).toHaveAttribute("data-note-count", "3");
+
+  // Shift-drag a marquee from above-left of the C to below-right of the D: two notes selected.
+  await page.keyboard.press("Escape");
+  await expect(grid).toHaveAttribute("data-selected-count", "0");
+  {
+    const box = (await grid.boundingBox())!;
+    const tl = await gridAt(page, 64, 0);
+    const br = await gridAt(page, 59, 1.6);
+    await page.keyboard.down("Shift");
+    await page.mouse.move(box.x + tl.position.x - 2, box.y + tl.position.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) {
+      await page.mouse.move(box.x + tl.position.x - 2 + ((br.position.x - tl.position.x) * i) / 6, box.y + tl.position.y + ((br.position.y - tl.position.y) * i) / 6);
+    }
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+  }
+  await expect(grid).toHaveAttribute("data-selected-count", "2");
+
+  // Copy them; click the ruler at beat 3 (the cursor); paste: two more notes from beat 3.
+  await page.keyboard.press("Control+c");
+  {
+    const { position } = await gridAt(page, 60, 3);
+    await grid.click({ position: { x: position.x - 3, y: 8 } });
+  }
+  await grid.focus();
+  await page.keyboard.press("Control+v");
+  p = await expectProject(request, (p) => notesOf(p).length === 5, "pasted two notes");
+  expect(starts(p)).toEqual([
+    [60, 0],
+    [62, 1],
+    [67, 2],
+    [60, 3],
+    [62, 4],
+  ]);
+
+  // The pasted notes are selected: Ctrl+X takes them away again.
+  await expect(grid).toHaveAttribute("data-selected-count", "2");
+  await page.keyboard.press("Control+x");
+  p = await expectProject(request, (p) => notesOf(p).length === 3, "cut");
+  expect(starts(p)).toEqual([
+    [60, 0],
+    [62, 1],
+    [67, 2],
+  ]);
+
+  // V: the select tool; a click on an empty cell draws nothing.
+  await page.keyboard.press("v");
+  {
+    const { position } = await gridAt(page, 65, 3);
+    await grid.click({ position });
+  }
+  await page.waitForTimeout(300);
+  await expect(grid).toHaveAttribute("data-note-count", "3");
+});

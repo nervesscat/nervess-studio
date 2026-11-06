@@ -333,6 +333,8 @@ mod tests {
             start: 0.0,
             length: 4.0,
             content: ClipContent::Midi { notes: vec![] },
+            takes: Vec::new(),
+            active_take: None,
         });
         clip.track = 999;
         p.clips.push(clip);

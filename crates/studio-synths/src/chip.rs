@@ -2,12 +2,14 @@
 //! stepped triangle and the LFSR noise (long hiss or the short metallic loop), with 16-level
 //! volume, 11-bit period pitch, tracker-style arpeggio (chord shapes or the held keys, with
 //! direction, octave range and a rate in Hz or 60 Hz frames), portamento that slides the 11-bit
-//! period register, mono/legato last-note priority, pitch sweep and vibrato. Pitch and arpeggio
+//! period register, mono/legato last-note priority, pitch sweep, vibrato and duty sequences
+//! (the driver macro that steps the pulse duty every few frames: plucks, swells, wobbles). Pitch and arpeggio
 //! update every 64 samples, like a sound driver ticking on frames, only faster.
 
 use crate::chipseq::{
-    Arp, ArpState, Glide, HeldNotes, VoiceMode, P_ARP_DIR, P_ARP_FRAMES, P_ARP_MODE, P_ARP_OCTAVES,
-    P_ARP_RETRIG, P_ARP_SYNC, P_GLIDE, P_GLIDE_MODE, VOICE_MODES,
+    Arp, ArpState, DutySeq, Glide, HeldNotes, VoiceMode, P_ARP_DIR, P_ARP_FRAMES, P_ARP_MODE,
+    P_ARP_OCTAVES, P_ARP_RETRIG, P_ARP_SYNC, P_DUTY_FRAMES, P_DUTY_SEQ, P_GLIDE, P_GLIDE_MODE,
+    VOICE_MODES,
 };
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::{Adsr, ChipNoise, LfsrKind, OnePole, StepOsc, TAU};
@@ -38,6 +40,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::choice("pitch_mode", "Pitch", &["Chip (11-bit)", "Exact"], 0).group("Channel"),
         ParamInfo::choice("voices", "Voices", VOICE_MODES, 0).group("Channel"),
         ParamInfo::choice("duty", "Duty", &["12.5%", "25%", "50%", "75%"], 2).group("Pulse"),
+        P_DUTY_SEQ,
+        P_DUTY_FRAMES,
         ParamInfo::new("detune", "Pulse 2 Detune", 0.0, 50.0, 6.0, Unit::Cents).group("Pulse"),
         ParamInfo::choice("noise_mode", "Noise Mode", &["Long", "Short (metallic)"], 0)
             .group("Noise"),
@@ -159,6 +163,8 @@ struct Voice {
     glide: Glide,
     /// Semitones swept so far.
     sweep: f32,
+    /// The duty pattern the pulses play now.
+    duty_now: usize,
 }
 
 pub struct Chip {
@@ -168,6 +174,7 @@ pub struct Chip {
     exact_pitch: bool,
     mode: VoiceMode,
     duty: usize,
+    duty_seq: DutySeq,
     detune: f32,
     noise: LfsrKind,
     adsr: [f32; 4],
@@ -205,6 +212,7 @@ impl Chip {
                     arp: ArpState::new(i as u32),
                     glide: Glide::default(),
                     sweep: 0.0,
+                    duty_now: 2,
                 };
                 v.pulse[0].set_pattern(&DUTY[2]);
                 v.pulse[1].set_pattern(&DUTY[2]);
@@ -220,6 +228,7 @@ impl Chip {
             exact_pitch: false,
             mode: VoiceMode::Poly,
             duty: 2,
+            duty_seq: DutySeq::default(),
             detune: 6.0,
             noise: LfsrKind::NesLong,
             adsr: [0.0, 0.4, 0.7, 0.1],
@@ -257,6 +266,12 @@ impl Chip {
 
     /// Updates a voice's oscillators for the next `n` samples (one driver tick).
     fn tick(&self, v: &mut Voice, n: usize) {
+        let duty = self.duty_seq.duty_at(self.duty, v.t);
+        if duty != v.duty_now {
+            v.duty_now = duty;
+            v.pulse[0].set_pattern(&DUTY[duty]);
+            v.pulse[1].set_pattern(&DUTY[duty]);
+        }
         let dt = n as f32 / self.sr;
         v.t += dt;
         let shape = ARPS[self.arp_shape];
@@ -331,10 +346,12 @@ impl Instrument for Chip {
             "duty" => {
                 self.duty = i.min(3);
                 for v in &mut self.voices {
+                    v.duty_now = self.duty;
                     v.pulse[0].set_pattern(&DUTY[self.duty]);
                     v.pulse[1].set_pattern(&DUTY[self.duty]);
                 }
             }
+            id if self.duty_seq.set_param(id, value) => {}
             "detune" => self.detune = value,
             "noise_mode" => {
                 self.noise = if i == 1 {
@@ -849,5 +866,36 @@ mod tests {
             }
         }
         assert!((8..=16).contains(&PRESETS.len()));
+    }
+
+    #[test]
+    fn a_duty_sequence_steps_the_pulse_every_few_frames() {
+        let mut s = Chip::new(48_000.0);
+        s.set_param("duty_seq", 1.0); // Pluck 12.5-25-50, one-shot
+        s.set_param("duty_frames", 2.0);
+        s.note_on(60, 1.0);
+        let mut seen = Vec::new();
+        // 2 frames at 60 Hz = 1600 samples a step; watch 8 steps' worth.
+        for _ in 0..(8 * 1600 / 320) {
+            let (mut l, mut r) = ([0.0; 320], [0.0; 320]);
+            s.render(&mut l, &mut r);
+            assert!(l.iter().all(|x| x.is_finite() && x.abs() < 2.0));
+            let d = s.voices.iter().find(|v| v.pitch == 60).unwrap().duty_now;
+            if seen.last() != Some(&d) {
+                seen.push(d);
+            }
+        }
+        assert_eq!(seen, [0, 1, 2], "one-shot pluck then holds 50%");
+        // A looping sequence keeps going.
+        s.set_param("duty_seq", 4.0);
+        let mut changes = 0;
+        let mut last = s.voices.iter().find(|v| v.pitch == 60).unwrap().duty_now;
+        for _ in 0..40 {
+            s.render(&mut [0.0; 320], &mut [0.0; 320]);
+            let d = s.voices.iter().find(|v| v.pitch == 60).unwrap().duty_now;
+            changes += (d != last) as u32;
+            last = d;
+        }
+        assert!(changes >= 4, "wobble stopped after {changes} changes");
     }
 }

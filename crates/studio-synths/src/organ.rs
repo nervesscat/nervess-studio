@@ -1,6 +1,7 @@
 //! Tonewheel drawbar organ after the Hammond B-3: nine drawbars on tempered tonewheel
 //! pitches with foldback, single-trigger percussion, the vibrato/chorus scanner, key click,
-//! tonewheel leakage, a tube-style preamp and a rotary speaker.
+//! tonewheel leakage, a tube-style preamp and a rotary speaker; optionally the keys below a split
+//! point play the pedalboard, on its own 16' and 8' drawbars, without percussion.
 
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
@@ -20,7 +21,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "Organ",
     description: "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, \
-                  key click, overdrive and a rotary speaker. Jazz, gospel, rock, soul.",
+                  key click, overdrive and a rotary speaker, with an optional pedal-bass split \
+                  (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.",
     params: &[
         drawbar!("db_16", "16'", 8.0),
         drawbar!("db_5_1_3", "5 1/3'", 8.0),
@@ -43,6 +45,10 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("drive", "Drive", 0.0, 1.0, 0.1, Unit::Normal).group("Tone"),
         ParamInfo::choice("rotary", "Rotary", &["Off", "Slow", "Fast"], 1).group("Rotary"),
         ParamInfo::new("rotary_mix", "Rotary Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Rotary"),
+        ParamInfo::new("pedal", "Pedal Split", 0.0, 1.0, 0.0, Unit::Toggle).group("Pedals"),
+        ParamInfo::new("split_key", "Split Key", 24.0, 72.0, 48.0, Unit::Generic).group("Pedals"),
+        ParamInfo::new("pedal_16", "Pedal 16'", 0.0, 8.0, 8.0, Unit::Generic).group("Pedals"),
+        ParamInfo::new("pedal_8", "Pedal 8'", 0.0, 8.0, 4.0, Unit::Generic).group("Pedals"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
     ],
 };
@@ -75,6 +81,8 @@ struct Voice {
     inc: [f32; 9],
     amp: f32,
     perc: f32,
+    /// Played below the split: the pedal registration, no percussion.
+    pedal: bool,
 }
 
 impl Voice {
@@ -89,6 +97,9 @@ pub struct Organ {
     clock: u64,
     sine: Vec<f32>,
     bars: [f32; 9],
+    pedal_on: bool,
+    split_key: u8,
+    pedal_bars: [f32; 2],
     perc_on: bool,
     perc_third: bool,
     perc_coef: f32,
@@ -127,6 +138,7 @@ impl Organ {
                 inc: [0.0; 9],
                 amp: 0.0,
                 perc: 0.0,
+                pedal: false,
             })
             .collect();
         let mut scanner_lfo = Lfo::new(LfoShape::Triangle);
@@ -139,6 +151,9 @@ impl Organ {
             clock: 0,
             sine,
             bars: [0.0; 9],
+            pedal_on: false,
+            split_key: 48,
+            pedal_bars: [1.0, 0.5],
             perc_on: false,
             perc_third: true,
             perc_coef: 0.0,
@@ -188,8 +203,9 @@ impl Organ {
         (x >> 8) as f32 * (2.0 / 16_777_216.0) - 1.0
     }
 
+    /// Whether a key on the manual (not the pedals) is down.
     fn any_held(&self) -> bool {
-        self.voices.iter().any(|v| v.held)
+        self.voices.iter().any(|v| v.held && !v.pedal)
     }
 }
 
@@ -242,6 +258,10 @@ impl Instrument for Organ {
                 }
             },
             "rotary_mix" => self.rotary_mix = value,
+            "pedal" => self.pedal_on = value >= 0.5,
+            "split_key" => self.split_key = value.round().clamp(0.0, 127.0) as u8,
+            "pedal_16" => self.pedal_bars[0] = drawbar_gain(value),
+            "pedal_8" => self.pedal_bars[1] = drawbar_gain(value),
             "gain" => self.gain = db_to_gain(value),
             _ => {}
         }
@@ -250,8 +270,9 @@ impl Instrument for Organ {
     fn note_on(&mut self, pitch: u8, velocity: f32) {
         let _ = velocity; // A tonewheel organ is not touch-sensitive.
         self.clock += 1;
-        // Single-trigger percussion: it only strikes when no other key is down.
-        let strike = !self.any_held();
+        let pedal = self.pedal_on && pitch < self.split_key;
+        // Single-trigger percussion: it only strikes when no other manual key is down.
+        let strike = !pedal && !self.any_held();
         let i = self
             .voices
             .iter()
@@ -274,8 +295,11 @@ impl Instrument for Organ {
         v.pitch = pitch;
         v.age = self.clock;
         v.held = true;
+        v.pedal = pedal;
         if strike {
             v.perc = 1.0;
+        } else if pedal {
+            v.perc = 0.0;
         }
         self.click_env = 1.0;
     }
@@ -317,6 +341,11 @@ impl Instrument for Organ {
         let leak = self.leakage * 0.012;
         let total: f32 = bars.iter().sum::<f32>().max(1.0);
         let voice_scale = 0.33 / total.sqrt();
+        // The pedals sound their 16' and 8' as the 16' and 8' wheels of the played key.
+        let mut pedal_bars = [0.0; 9];
+        pedal_bars[0] = self.pedal_bars[0];
+        pedal_bars[2] = self.pedal_bars[1];
+        let pedal_scale = 0.33 / (self.pedal_bars[0] + self.pedal_bars[1]).max(1.0).sqrt();
         let perc_level = if self.perc_soft { 0.35 } else { 0.7 };
         let perc_index = if self.perc_third { 4 } else { 3 };
         let (vib_depth_ms, chorus) = match self.vib_mode {
@@ -343,13 +372,18 @@ impl Instrument for Organ {
                 if !self.voices[vi].active() {
                     continue;
                 }
+                let (vbars, vscale) = if self.voices[vi].pedal {
+                    (&pedal_bars, pedal_scale)
+                } else {
+                    (&bars, voice_scale)
+                };
                 for out in buf.iter_mut().take(len) {
                     let v = &self.voices[vi];
                     let mut sum = 0.0;
                     let mut perc_sine = 0.0;
                     for k in 0..9 {
                         let s = self.sin(v.phase[k]);
-                        sum += s * (bars[k] + leak);
+                        sum += s * (vbars[k] + leak);
                         if k == perc_index {
                             perc_sine = s;
                         }
@@ -366,7 +400,7 @@ impl Instrument for Organ {
                     } else {
                         v.amp *= self.release_coef;
                     }
-                    let mut y = sum * voice_scale;
+                    let mut y = sum * vscale;
                     if self.perc_on && v.perc > 1e-4 {
                         y += perc_sine * v.perc * perc_level * 0.33;
                         v.perc *= self.perc_coef;
@@ -569,6 +603,38 @@ static PRESETS: &[Preset] = &[
         [8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 8.0, 8.0, 8.0],
         [("drive", 0.75), ("rotary", 2.0), ("click", 0.5)]
     ),
+    preset!(
+        "Gospel Split",
+        &["organ", "gospel", "split", "bass", "full"],
+        [8.0, 8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [
+            ("perc", 1.0),
+            ("perc_harm", 1.0),
+            ("vib_on", 1.0),
+            ("rotary", 1.0),
+            ("drive", 0.25),
+            ("pedal", 1.0),
+            ("split_key", 48.0),
+            ("pedal_16", 8.0),
+            ("pedal_8", 5.0)
+        ]
+    ),
+    preset!(
+        "Organ Trio Bass",
+        &["organ", "jazz", "split", "bass", "60s"],
+        [8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [
+            ("perc", 1.0),
+            ("perc_harm", 1.0),
+            ("perc_decay", 0.0),
+            ("click", 0.5),
+            ("rotary", 1.0),
+            ("pedal", 1.0),
+            ("split_key", 53.0),
+            ("pedal_16", 8.0),
+            ("pedal_8", 3.0)
+        ]
+    ),
 ];
 
 #[cfg(test)]
@@ -619,7 +685,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((10..=16).contains(&PRESETS.len()));
+        assert!((12..=16).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Organ::new(48_000.0);
             for &(id, value) in preset.params {
@@ -636,5 +702,43 @@ mod tests {
             assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
             assert!(p > 0.05 && p < 1.0, "{}: peak {p}", preset.name);
         }
+    }
+
+    #[test]
+    fn pedal_split_plays_low_keys_on_the_pedal_drawbars() {
+        let mut s = Organ::new(48_000.0);
+        s.set_param("rotary", 0.0);
+        s.set_param("perc", 1.0);
+        s.set_param("pedal", 1.0);
+        s.set_param("split_key", 48.0);
+        // A pedal note first: no percussion, and it leaves the manual's single trigger alone.
+        s.note_on(36, 1.0);
+        let pedal = s.voices.iter().find(|v| v.pitch == 36).unwrap();
+        assert!(pedal.pedal && pedal.perc == 0.0);
+        s.note_on(60, 1.0);
+        let manual = s.voices.iter().find(|v| v.pitch == 60).unwrap();
+        assert!(
+            !manual.pedal && manual.perc == 1.0,
+            "manual key lost its percussion"
+        );
+        let (l, _) = render(&mut s, 9_600);
+        assert!(l.iter().all(|x| x.is_finite()));
+        let p = peak(&l);
+        assert!(p > 0.1 && p < 1.0, "peak {p}");
+        // With both pedal drawbars in, the pedal note alone is silent.
+        let mut s = Organ::new(48_000.0);
+        s.set_param("rotary", 0.0);
+        s.set_param("pedal", 1.0);
+        s.set_param("pedal_16", 0.0);
+        s.set_param("pedal_8", 0.0);
+        s.set_param("leakage", 0.0);
+        s.set_param("click", 0.0);
+        s.note_on(36, 1.0);
+        let (l, _) = render(&mut s, 4_800);
+        assert!(
+            peak(&l) < 1e-3,
+            "pedal plays the manual's drawbars: {}",
+            peak(&l)
+        );
     }
 }

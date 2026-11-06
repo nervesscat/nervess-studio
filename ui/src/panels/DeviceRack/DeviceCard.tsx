@@ -1,11 +1,14 @@
+import { deviceMenu } from "./menus";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
-import type { Device, DeviceInfo, Id } from "../../api/types";
+import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
 import { DevicePicker, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
 import { useStudio } from "../../store";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
-import { type AbState, abCopyAToB, abSwitch, emptyAb, groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { MacroStrip } from "./MacroStrip";
+import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
   device: Device;
@@ -55,6 +58,8 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
   const select = useStudio((s) => s.select);
   const devices = useStudio((s) => s.devices);
   const [folded, setFolded] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const [dropSide, setDropSide] = useState<"before" | "after" | null>(null);
   const [, setCopiedTick] = useState(0);
   const hasFace = !!info && !!faceFor(info);
@@ -114,6 +119,12 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
           e.dataTransfer.effectAllowed = "move";
         }}
         title={info?.description}
+        onContextMenu={(e) => {
+          if ((e.target as HTMLElement).closest("select, input")) return;
+          e.preventDefault();
+          const ctx = { device, info, isEffect, index, count, presets, current };
+          openContextMenu(e.clientX, e.clientY, deviceMenu(ctx, { run: (...c) => void run(...c), applyPreset, moveTo }));
+        }}
       >
         <Toggle
           on={!device.bypass}
@@ -222,13 +233,14 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
             {showFace ? "◎" : "▦"}
           </button>
         )}
-        <button className="rack-btn" title="Reset to defaults" disabled={!info} onClick={() => info && moveTo(presetValues(info, null))}>
+        <button className="rack-btn" title="Reset all to defaults" disabled={!info || !info.params.some((p) => isChanged(device, p))} onClick={() => info && moveTo(presetValues(info, null))}>
           ↺
         </button>
         <button className="rack-btn rack-remove" title={isEffect ? "Remove effect" : "Remove instrument"} onClick={() => void run({ type: "remove_device", device: device.id })}>
           ✕
         </button>
       </div>
+      {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
         <div className="rack-card-body">
           {info && info.params.length === 0 && Object.keys(device.data ?? {}).length === 0 && <div className="muted">No parameters.</div>}
@@ -243,29 +255,124 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               usual={(p) => usual[p.id]}
             />
           )}
-          {info &&
-            !showFace &&
-            groupParams(info.params).map((g) => (
-              <div className="rack-group" key={g.name}>
-                {g.name && <div className="rack-group-name">{g.name}</div>}
-                <div className="rack-group-params">
-                  {g.params.map((p) => (
-                    <ParamControl
-                      key={p.id}
-                      param={p}
-                      value={paramValue(device, p)}
-                      usual={usual[p.id]}
-                      onCommit={(value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
+          {info && !showFace && info.params.length > 0 && (
+            <KnobGroups
+              device={device}
+              info={info}
+              usual={usual}
+              filter={filter}
+              setFilter={setFilter}
+              closed={closedGroups}
+              setClosed={setClosedGroups}
+              moveTo={moveTo}
+              onCommit={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
+            />
+          )}
           {!info && <UnknownParams device={device} />}
           <DataFields device={device} />
         </div>
       )}
     </div>
+  );
+}
+
+interface KnobGroupsProps {
+  device: Device;
+  info: DeviceInfo;
+  usual: Record<string, number | undefined>;
+  filter: string;
+  setFilter: (q: string) => void;
+  closed: ReadonlySet<string>;
+  setClosed: (s: ReadonlySet<string>) => void;
+  moveTo: (target: Record<string, number>) => void;
+  onCommit: (p: ParamInfo, value: number) => void;
+}
+
+/**
+ * The knob view: a filter box (devices with many params), fold/unfold of every group,
+ * a dot on each param changed from its default, and Alt-click on a group or a param's
+ * label to move it back to its defaults (one command).
+ */
+function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed, moveTo, onCommit }: KnobGroupsProps) {
+  const all = groupParams(info.params);
+  const shown = filterGroups(all, filter);
+  const filtering = filter.trim() !== "";
+  const named = all.filter((g) => g.name).map((g) => g.name);
+  const allClosed = named.length > 0 && named.every((n) => closed.has(n));
+  const toggle = (name: string) => {
+    const next = new Set(closed);
+    if (next.has(name)) next.delete(name);
+    else next.add(name);
+    setClosed(next);
+  };
+  return (
+    <>
+      {(info.params.length > 8 || named.length > 1) && (
+        <div className="rack-tools">
+          {info.params.length > 8 && (
+            <input
+              className="rack-filter"
+              type="search"
+              placeholder="Filter…"
+              aria-label={`Filter ${device.name} parameters`}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") setFilter("");
+              }}
+            />
+          )}
+          {named.length > 1 && (
+            <button className="rack-btn" title={allClosed ? "Expand all groups" : "Collapse all groups"} onClick={() => setClosed(allClosed ? new Set() : new Set(named))}>
+              {allClosed ? "⊞" : "⊟"}
+            </button>
+          )}
+        </div>
+      )}
+      {filtering && shown.length === 0 && <div className="muted">No parameter matches “{filter}”.</div>}
+      {shown.map((g) => {
+        const open = filtering || !g.name || !closed.has(g.name);
+        const changed = g.params.filter((p) => isChanged(device, p)).length;
+        return (
+          <div className={`rack-group${open ? "" : " is-closed"}`} key={g.name}>
+            {g.name && (
+              <button
+                className="rack-group-name"
+                aria-expanded={open}
+                title={`${open ? "Collapse" : "Expand"}${changed ? `; Alt-click resets ${changed} changed` : ""}`}
+                onClick={(e) => {
+                  if (e.altKey) moveTo(defaultsOf(g.params));
+                  else if (!filtering) toggle(g.name);
+                }}
+              >
+                {open ? "▾" : "▸"} {g.name}
+                {changed > 0 && <span className="rack-changed-count">{changed}</span>}
+              </button>
+            )}
+            {open && (
+              <div className="rack-group-params">
+                {g.params.map((p) => (
+                  <div
+                    key={p.id}
+                    className={`rack-param${isChanged(device, p) ? " is-changed" : ""}`}
+                    title={isChanged(device, p) ? `${p.name}: changed (Alt-click to reset)` : p.name}
+                    onClickCapture={(e) => {
+                      if (!e.altKey) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (isChanged(device, p)) onCommit(p, p.default);
+                    }}
+                  >
+                    <ParamControl param={p} value={paramValue(device, p)} usual={usual[p.id]} onCommit={(value) => onCommit(p, value)} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </>
   );
 }
 

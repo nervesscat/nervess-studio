@@ -132,9 +132,6 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.proone", "steal click"),
     ("synth.organ", "steal click"),
     ("synth.odyssey", "steal click"),
-    ("synth.dx", "release click"),
-    ("synth.dx", "steal click"),
-    ("synth.fm4", "steal click"),
     ("synth.odyssey", "steal click"),
     // Amp attack slower than its knob says.
     ("synth.monopoly", "attack time"),

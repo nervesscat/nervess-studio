@@ -22,7 +22,10 @@
 //! bend range, mod-wheel vibrato, interpolation and a vintage sampler character.
 //!
 //! Samples are decoded when the data is set (off the audio thread) and shared between zones
-//! that use the same file; nothing on the audio thread allocates, locks or does I/O.
+//! that use the same file; nothing on the audio thread allocates, locks or does I/O. WAVs
+//! longer than 10 s (data `stream_over` = seconds, or `off`) keep only their first frames in
+//! memory and stream the rest from disk ([`crate::stream`]), so large libraries load fast and
+//! fit in memory.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -35,6 +38,7 @@ use crate::factory;
 use crate::retro::{self, Retro};
 use crate::sampler::{load_source, Interp, SampleBuf, Sampler};
 use crate::sfz::{self, FilterType, LoopMode, Region, Trigger};
+use crate::stream::{self, Request, Streamer};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.multisampler",
@@ -94,6 +98,10 @@ const MIN_ATTACK: f32 = 0.002;
 const MIN_RELEASE: f32 = 0.02;
 /// Time constant of the envelopes' declick smoother (seconds).
 const DECLICK: f32 = 0.0007;
+/// Frames of a streamed voice's read window (enough for 4 octaves up with cubic taps).
+const WIN: usize = 64;
+/// Samples longer than this (seconds) stream from disk unless data `stream_over` says else.
+const STREAM_OVER: f32 = 10.0;
 
 /// A zone, ready to play: its region and everything derived from it and its sample.
 struct Zone {
@@ -114,11 +122,28 @@ struct Zone {
     res: f32,
     /// How many note-ons matched it, for round robin.
     seq_count: u32,
+    /// The disk stream source, when only the sample's head is in memory.
+    stream: Option<usize>,
+    /// The sample's full length in frames.
+    frames: usize,
 }
 
 impl Zone {
     fn new(key: &str, region: Region, buf: Arc<SampleBuf>) -> Self {
-        let len = buf.len() as f64;
+        let len = buf.len();
+        Self::with_len(key, region, buf, len, None)
+    }
+
+    /// A zone whose sample is `len` frames long, of which `buf` may hold only the head
+    /// (`stream` then names the disk source of the rest).
+    fn with_len(
+        key: &str,
+        region: Region,
+        buf: Arc<SampleBuf>,
+        frames: usize,
+        stream: Option<usize>,
+    ) -> Self {
+        let len = frames as f64;
         let root = region.keycenter.or(buf.file_root).unwrap_or(60) as f32;
         let has_loop =
             buf.file_loop.is_some() || region.loop_start.is_some() || region.loop_end.is_some();
@@ -127,7 +152,7 @@ impl Zone {
         } else {
             LoopMode::NoLoop
         });
-        let (fs, fe) = buf.file_loop.unwrap_or((0, buf.len()));
+        let (fs, fe) = buf.file_loop.unwrap_or((0, frames));
         let s = region.loop_start.map_or(fs, |s| s as usize) as f64;
         let e = region.loop_end.map_or(fe, |e| e as usize + 1) as f64;
         let e = e.min(len);
@@ -153,6 +178,8 @@ impl Zone {
             end,
             res,
             seq_count: 0,
+            stream,
+            frames,
             region,
             buf,
         }
@@ -314,6 +341,12 @@ struct Voice {
     /// Control-rate values.
     cut: f32,
     lfo_gain: f32,
+    /// The disk stream slot, for a streamed zone: frames past the head come from it into
+    /// the window, `[win_start, win_end)` in playing order.
+    slot: Option<usize>,
+    win: Box<[[f32; 2]; WIN]>,
+    win_start: usize,
+    win_end: usize,
 }
 
 impl Voice {
@@ -338,6 +371,10 @@ impl Voice {
             tick: 0,
             cut: 20_000.0,
             lfo_gain: 1.0,
+            slot: None,
+            win: Box::new([[0.0; 2]; WIN]),
+            win_start: stream::HEAD,
+            win_end: stream::HEAD,
         }
     }
 }
@@ -378,6 +415,11 @@ pub struct Multisampler {
     scratch: [Vec<f32>; 2],
     /// The `sf2` file and `sf2_preset` selector.
     sf2: (String, String),
+    /// Disk streaming, started with the first long sample.
+    streamer: Option<Streamer>,
+    stream_over: f32,
+    /// The `sfz` and `region.*` data, to load again when `stream_over` changes.
+    data: Vec<(String, String)>,
 }
 
 impl Multisampler {
@@ -425,6 +467,9 @@ impl Multisampler {
             retro: Retro::new(sample_rate),
             scratch: [vec![0.0; CHUNK], vec![0.0; CHUNK]],
             sf2: (String::new(), String::new()),
+            streamer: None,
+            stream_over: STREAM_OVER,
+            data: Vec::new(),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -465,7 +510,15 @@ impl Multisampler {
     fn kill_all(&mut self) {
         for v in &mut self.voices {
             v.active = false;
+            if let (Some(slot), Some(st)) = (v.slot.take(), self.streamer.as_mut()) {
+                st.stop(slot);
+            }
         }
+    }
+
+    /// How many zones stream from disk.
+    pub fn streamed_zones(&self) -> usize {
+        self.zones.iter().filter(|z| z.stream.is_some()).count()
     }
 
     /// Fades out every voice whose zone is cut off by a new note in `group`.
@@ -534,10 +587,40 @@ impl Multisampler {
             ];
             let f = r.fileg;
             let fil_t = [0.0, f[0], f[1], f[2], f[3] / 100.0, f[4]];
-            let offset = (r.offset as f64).min((z.end - 1.0).max(0.0));
+            let mut offset = (r.offset as f64).min((z.end - 1.0).max(0.0));
+            if z.stream.is_some() {
+                offset = offset.min(stream::HEAD as f64 / 2.0);
+            }
             (amp_t, fil_t, offset, (r.delay * sr) as u32)
         };
+        let req = {
+            let z = &self.zones()[zi];
+            z.stream.map(|source| {
+                let loops = matches!(z.loop_mode, LoopMode::Continuous | LoopMode::Sustain);
+                let lp =
+                    z.lp.filter(|&(_, e)| loops && e > stream::HEAD as f64)
+                        .map(|(s, e)| (s as usize, e as usize));
+                Request {
+                    source,
+                    end: z.end as usize,
+                    lp,
+                    xfade: z.xfade as usize,
+                }
+            })
+        };
+        if let Some(old) = self.voices[vi].slot.take() {
+            if let Some(st) = self.streamer.as_mut() {
+                st.stop(old);
+            }
+        }
+        let slot = match (req, self.streamer.as_mut()) {
+            (Some(req), Some(st)) => st.start(req),
+            _ => None,
+        };
         let v = &mut self.voices[vi];
+        v.slot = slot;
+        v.win_start = stream::HEAD;
+        v.win_end = stream::HEAD;
         v.active = true;
         v.note = note;
         v.velocity = velocity;
@@ -622,11 +705,18 @@ impl Multisampler {
         } else {
             &self.zones
         };
+        let mut streamer = self.streamer.as_mut();
         for v in self.voices.iter_mut().filter(|v| v.active) {
             let z = &zones[v.zone];
             let r = &z.region;
             let (buf_l, buf_r) = (&z.buf.left[..], &z.buf.right[..]);
             let stereo = !buf_r.is_empty();
+            let head_len = buf_l.len();
+            // Loops inside the memory wrap here; streamed ones past the head are unrolled by
+            // the stream, so the voice reads on in playing order and ends with the stream.
+            let mem_loop = z.stream.is_none() || z.lp.is_some_and(|(_, e)| e <= head_len as f64);
+            let unrolled =
+                !mem_loop && matches!(z.loop_mode, LoopMode::Continuous | LoopMode::Sustain);
             let ratio = z.buf.rate as f64 / sr as f64;
             let ftype = match forced {
                 0 => r.fil_type.or(r.cutoff.map(|_| FilterType::LowPass)),
@@ -687,13 +777,61 @@ impl Multisampler {
                 v.tick = (v.tick + 1) % CONTROL;
                 v.fenv.next();
 
-                let mut l = Sampler::read(buf_l, v.pos, false, interp);
-                let mut rr = if stereo {
-                    Sampler::read(buf_r, v.pos, false, interp)
+                let (mut l, mut rr);
+                if z.stream.is_some() && v.pos + 3.0 >= head_len as f64 {
+                    let need = v.pos.floor() as usize + 2;
+                    let mut starved = v.slot.is_none() && need >= v.win_end;
+                    if let (Some(slot), Some(st)) = (v.slot, streamer.as_mut()) {
+                        while v.win_end <= need {
+                            let Some((a, b)) = st.pop(slot) else {
+                                starved = true;
+                                break;
+                            };
+                            v.win[v.win_end % WIN] = [a, b];
+                            v.win_end += 1;
+                            v.win_start = v.win_start.max(v.win_end.saturating_sub(WIN));
+                        }
+                    }
+                    if starved {
+                        let done = match (v.slot, streamer.as_ref()) {
+                            (Some(slot), Some(st)) => st.finished(slot),
+                            _ => true,
+                        };
+                        if done {
+                            v.active = false;
+                            break;
+                        }
+                        // The disk is behind: hold the position until it catches up.
+                        continue;
+                    }
+                    let (win, ws, we) = (&v.win, v.win_start, v.win_end);
+                    let tap = |i: isize, c: usize| -> f32 {
+                        if i < 0 {
+                            0.0
+                        } else if (i as usize) < head_len {
+                            if c == 1 && stereo {
+                                buf_r[i as usize]
+                            } else {
+                                buf_l[i as usize]
+                            }
+                        } else if (ws..we).contains(&(i as usize)) {
+                            win[i as usize % WIN][c]
+                        } else {
+                            0.0
+                        }
+                    };
+                    l = interpolate(|i| tap(i, 0), v.pos, interp);
+                    rr = interpolate(|i| tap(i, 1), v.pos, interp);
                 } else {
-                    l
-                };
-                let looping = z.lp.is_some()
+                    l = Sampler::read(buf_l, v.pos, false, interp);
+                    rr = if stereo {
+                        Sampler::read(buf_r, v.pos, false, interp)
+                    } else {
+                        l
+                    };
+                }
+                let looping = mem_loop
+                    && z.lp.is_some()
                     && match z.loop_mode {
                         LoopMode::Continuous => true,
                         LoopMode::Sustain => !v.released,
@@ -740,9 +878,14 @@ impl Multisampler {
                         }
                     }
                 }
-                if v.pos >= z.end || !v.amp.active() || v.fade <= 0.0 {
+                if (!unrolled && v.pos >= z.end) || !v.amp.active() || v.fade <= 0.0 {
                     v.active = false;
                     break;
+                }
+            }
+            if !v.active {
+                if let (Some(slot), Some(st)) = (v.slot.take(), streamer.as_mut()) {
+                    st.stop(slot);
                 }
             }
         }
@@ -751,32 +894,75 @@ impl Multisampler {
     /// Loads zones for a data key, decoding each distinct sample once (reusing ones already
     /// loaded).
     fn load(&mut self, key: &str, regions: Vec<Region>) -> Result<(), String> {
-        let mut pool: HashMap<String, Arc<SampleBuf>> = self
-            .zones
-            .iter()
-            .filter(|z| z.key != "sf2")
-            .map(|z| (z.region.sample.clone(), Arc::clone(&z.buf)))
-            .collect();
+        type Loaded = (Arc<SampleBuf>, usize, Option<usize>);
+        let mut pool: HashMap<String, Loaded> = HashMap::new();
+        for z in self.zones.iter().filter(|z| z.key != "sf2") {
+            pool.entry(z.region.sample.clone())
+                .or_insert_with(|| (Arc::clone(&z.buf), z.frames, z.stream));
+        }
         let mut errors = Vec::new();
         for r in regions {
-            let buf = match pool.get(&r.sample) {
-                Some(b) => Arc::clone(b),
-                None => match load_sample(&r.sample) {
-                    Ok(b) => {
-                        pool.insert(r.sample.clone(), Arc::clone(&b));
-                        b
-                    }
-                    Err(e) => {
-                        errors.push(format!("{}: {e}", r.sample));
-                        continue;
-                    }
-                },
+            let loaded = match pool.get(&r.sample) {
+                Some(l) => Ok(l.clone()),
+                None => self.open_sample(&r.sample),
             };
-            self.zones.push(Zone::new(key, r, buf));
+            match loaded {
+                Ok(l) => {
+                    pool.insert(r.sample.clone(), l.clone());
+                    let (buf, frames, stream) = l;
+                    self.zones.push(Zone::with_len(key, r, buf, frames, stream));
+                }
+                Err(e) => errors.push(format!("{}: {e}", r.sample)),
+            }
         }
         match errors.len() {
             0 => Ok(()),
             n => Err(format!("{n} sample(s) not loaded, first: {}", errors[0])),
+        }
+    }
+
+    /// Decodes a sample, or for a WAV longer than `stream_over` seconds, only its head, with
+    /// the rest streamed from disk. Returns the buffer, the full length and the stream source.
+    fn open_sample(
+        &mut self,
+        value: &str,
+    ) -> Result<(Arc<SampleBuf>, usize, Option<usize>), String> {
+        let is_file = !value.starts_with('*') && factory::parse(value).is_none();
+        if is_file && self.stream_over > 0.0 {
+            let path = Path::new(value.trim());
+            if let Ok((frames, rate)) = stream::wav_length(path) {
+                if frames > stream::HEAD && frames as f32 > self.stream_over * rate {
+                    let (src, head) = stream::open(path)?;
+                    let frames = src.frames;
+                    let st = self.streamer.get_or_insert_with(Streamer::new);
+                    let id = st.add(src);
+                    return Ok((head, frames, Some(id)));
+                }
+            }
+        }
+        let buf = load_sample(value)?;
+        let frames = buf.len();
+        Ok((buf, frames, None))
+    }
+}
+
+/// Reads between frames with `tap(i)` giving frame `i`, as [`Sampler::read`] does.
+#[inline]
+fn interpolate(tap: impl Fn(isize) -> f32, pos: f64, interp: Interp) -> f32 {
+    let i = pos.floor() as isize;
+    let t = (pos - pos.floor()) as f32;
+    match interp {
+        Interp::Drop => tap(i),
+        Interp::Linear => {
+            let (a, b) = (tap(i), tap(i + 1));
+            a + (b - a) * t
+        }
+        Interp::Cubic => {
+            let (xm, x0, x1, x2) = (tap(i - 1), tap(i), tap(i + 1), tap(i + 2));
+            let c1 = 0.5 * (x1 - xm);
+            let c2 = xm - 2.5 * x0 + 2.0 * x1 - 0.5 * x2;
+            let c3 = 0.5 * (x2 - xm) + 1.5 * (x0 - x1);
+            ((c3 * t + c2) * t + c1) * t + x0
         }
     }
 }
@@ -899,6 +1085,11 @@ impl Instrument for Multisampler {
         for v in self.voices.iter_mut() {
             if v.active && v.note == pitch && !v.released {
                 v.released = true;
+                if let (Some(slot), Some(st)) = (v.slot, self.streamer.as_ref()) {
+                    if zones[v.zone].loop_mode == LoopMode::Sustain {
+                        st.release_loop(slot);
+                    }
+                }
                 if zones[v.zone].loop_mode != LoopMode::OneShot {
                     v.amp.release();
                     v.fenv.release();
@@ -974,15 +1165,40 @@ impl Instrument for Multisampler {
             }
             return;
         }
+        if key == "stream_over" {
+            // Seconds; 0 or "off" keeps every sample in memory. Applies to samples loaded
+            // after it.
+            self.stream_over = match value.trim() {
+                "" => STREAM_OVER,
+                "off" => 0.0,
+                v => v.parse::<f32>().unwrap_or(STREAM_OVER).max(0.0),
+            };
+            // Load everything again under the new threshold.
+            self.kill_all();
+            self.zones.retain(|z| z.key == "sf2");
+            for (k, v) in self.data.clone() {
+                self.load_data(&k, &v);
+            }
+            return;
+        }
         if key != "sfz" && !key.starts_with("region.") {
             return;
         }
         self.kill_all();
         self.zones.retain(|z| z.key != key);
+        self.data.retain(|(k, _)| k != key);
         let value = value.trim();
         if value.is_empty() {
             return;
         }
+        self.data.push((key.to_string(), value.to_string()));
+        self.load_data(key, value);
+    }
+}
+
+impl Multisampler {
+    /// Loads the zones of an `sfz` or `region.*` data entry.
+    fn load_data(&mut self, key: &str, value: &str) {
         let regions = if key == "sfz" {
             sfz::load(Path::new(value)).map(|p| p.regions)
         } else {
@@ -1309,7 +1525,10 @@ mod tests {
         s.note_on(57, 1.0);
         let (l, _) = render(&mut s, 48_000);
         let c = crossings(&l[4_800..]) as f32 / 0.9;
-        assert!((c - 220.5).abs() < 3.0, "{c} Hz: loops, an octave under the root");
+        assert!(
+            (c - 220.5).abs() < 3.0,
+            "{c} Hz: loops, an octave under the root"
+        );
         s.all_notes_off();
         // Upper zone: an octave higher and exclusive class 2 chokes itself.
         s.note_on(81, 1.0);
@@ -1322,6 +1541,86 @@ mod tests {
         assert_eq!(s.zone_count(), 2);
         s.set_data("sf2", "");
         assert_eq!(s.zone_count(), 0);
+        std::fs::remove_file(p).ok();
+    }
+
+    /// Renders in blocks, giving the streaming thread time as a real-time callback would.
+    fn render_paced(s: &mut Multisampler, frames: usize) -> Vec<f32> {
+        let mut out = Vec::with_capacity(frames);
+        let (mut l, mut r) = ([0.0f32; 256], [0.0f32; 256]);
+        while out.len() < frames {
+            l.fill(0.0);
+            r.fill(0.0);
+            s.render(&mut l, &mut r);
+            out.extend_from_slice(&l);
+            std::thread::sleep(std::time::Duration::from_micros(300));
+        }
+        out
+    }
+
+    #[test]
+    fn streams_long_samples_from_disk() {
+        let p = std::env::temp_dir().join(format!("msamp-long-{}.wav", std::process::id()));
+        let frames = stream::HEAD + 96_000;
+        crate::stream::tests::write_sine(&p, frames, 200.0, 48_000);
+        let mut s = Multisampler::new(SR);
+        s.set_data(
+            "region.a",
+            &format!("sample={} pitch_keycenter=60", p.display()),
+        );
+        assert_eq!(s.streamed_zones(), 0, "2.7 s is under the 10 s default");
+        s.set_data("stream_over", "1");
+        assert_eq!((s.zone_count(), s.streamed_zones()), (1, 1));
+        assert_eq!(
+            s.zones[0].buf.len(),
+            stream::HEAD,
+            "only the head is in memory"
+        );
+        s.note_on(60, 1.0);
+        let l = render_paced(&mut s, frames + 4_800);
+        let st = s.streamer.as_ref().unwrap();
+        assert!(st.frames_read() >= 90_000, "read {}", st.frames_read());
+        // Continuous across the head: a 200 Hz sine never jumps.
+        let jump = l[1_000..frames - 1_000]
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        let peak = l.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(jump < peak * 0.05, "jump {jump} vs peak {peak}");
+        let tail = &l[stream::HEAD + 10_000..stream::HEAD + 58_000];
+        let hz = crossings(tail) as f32;
+        assert!((hz - 200.0).abs() < 3.0, "{hz} Hz past the head");
+        assert!(s.voices.iter().all(|v| !v.active), "ends with the file");
+        std::fs::remove_file(p).ok();
+    }
+
+    #[test]
+    fn streamed_sustain_loops_reach_past_the_head() {
+        let p = std::env::temp_dir().join(format!("msamp-loop-{}.wav", std::process::id()));
+        let frames = stream::HEAD + 24_000;
+        crate::stream::tests::write_sine(&p, frames, 100.0, 48_000);
+        let mut s = Multisampler::new(SR);
+        s.set_data("stream_over", "0.1");
+        s.set_data(
+            "region.a",
+            &format!(
+                "sample={} pitch_keycenter=60 loop_mode=loop_sustain loop_start={} \
+                 loop_end={} ampeg_release=0.05",
+                p.display(),
+                stream::HEAD - 4_800,
+                stream::HEAD + 4_799
+            ),
+        );
+        assert_eq!(s.streamed_zones(), 1);
+        s.note_on(60, 1.0);
+        let l = render_paced(&mut s, frames + 24_000);
+        assert!(
+            rms(&l[frames..]) > 0.05,
+            "still looping past the file's length"
+        );
+        s.note_off(60);
+        render_paced(&mut s, 9_600);
+        assert!(s.voices.iter().all(|v| !v.active));
         std::fs::remove_file(p).ok();
     }
 

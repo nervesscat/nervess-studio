@@ -44,6 +44,7 @@ pub mod sfz;
 pub mod sh101;
 pub mod sid;
 pub mod slicer;
+pub mod stream;
 pub mod strings;
 pub mod taurus;
 pub mod vector;

@@ -53,6 +53,37 @@ export interface FileEntry {
   at: number;
 }
 
+/** An autosave holding work its project file does not have (`/api/files/unsaved`). */
+export interface UnsavedItem {
+  /** The autosave file: pass it to `unsaved/open` or `unsaved/discard`. */
+  autosave: string;
+  /** The project file it belongs to; null for a project never saved. */
+  source: string | null;
+  name: string;
+  /** Unix seconds when it was autosaved. */
+  at: number;
+  /** Unix seconds when the project file was last written, if it exists. */
+  saved_at: number | null;
+  tracks: number;
+  clips: number;
+}
+
+/** `GET /api/files/unsaved`. */
+export interface UnsavedWork {
+  /** The last session that did not stop cleanly (until dismissed), else null. */
+  crashed: { pid: number; started: number } | null;
+  items: UnsavedItem[];
+}
+
+/** `GET/POST /api/files/autosave-settings`. */
+export interface AutosaveSettings {
+  enabled: boolean;
+  /** At most this long between autosaves while there are unsaved changes. */
+  interval_secs: number;
+  /** Autosave this long after the last edit (0: only on the interval). */
+  idle_secs: number;
+}
+
 /** From `beat` on, the tempo is `bpm` (until the next change). */
 export interface TempoChange {
   beat: Beats;

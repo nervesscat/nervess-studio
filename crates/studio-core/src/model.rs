@@ -316,6 +316,10 @@ pub struct Clip {
     pub takes: Vec<Take>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_take: Option<Id>,
+    /// The link group of a linked clip: clips with the same link share their content, so an
+    /// edit to one is an edit to all (see [`crate::links`]). `None`: the clip is unique.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Id>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -12,6 +12,7 @@ pub mod io;
 pub mod log;
 pub mod mcp;
 pub mod midi;
+pub mod music;
 pub mod peaks;
 pub mod plugins;
 pub mod presets;
@@ -48,6 +49,7 @@ pub fn app(state: AppState) -> Router {
         .merge(controllers::router())
         .merge(midi::router())
         .merge(dawproject::router())
+        .merge(music::router())
         .merge(bounce::router())
         .merge(audio_tools::router())
         .merge(samples::router())

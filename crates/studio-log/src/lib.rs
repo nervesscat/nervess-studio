@@ -1,11 +1,12 @@
 //! The action log: every action on a session, by whom, from where, appended as one JSON line.
 //! Agents read it back to learn the human's taste (what they keep, undo, tweak, solo, replay).
 
+pub mod query;
 pub mod replay;
 
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use studio_core::{Action, ActionSink, Actor, Project, Source};
 
@@ -24,28 +25,70 @@ pub struct Entry {
     pub tempo_bpm: f64,
 }
 
+/// The log rotates when it grows past this: 32 MiB.
+pub const DEFAULT_CAP_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Rotated logs kept besides the live one: `actions.1.jsonl` (newest) to `actions.3.jsonl`.
+pub const ROTATED_KEPT: usize = 3;
+
 pub struct ActionLog {
     path: PathBuf,
     file: File,
     seq: u64,
+    /// Bytes in the live file.
+    size: u64,
+    cap: u64,
 }
 
 impl ActionLog {
-    /// Opens (or creates) the log at `path`, continuing its sequence.
+    /// Opens (or creates) the log at `path`, continuing its sequence (from the live file, or
+    /// the newest rotated one when the live file is empty). Rotates at [`DEFAULT_CAP_BYTES`].
     pub fn open(path: impl AsRef<Path>) -> std::io::Result<Self> {
         let path = path.as_ref().to_path_buf();
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let seq = read_all(&path)
-            .map(|e| e.last().map_or(0, |e| e.seq))
+        let seq = std::iter::once(path.clone())
+            .chain((1..=ROTATED_KEPT).map(|n| rotated_path(&path, n)))
+            .find_map(|p| last_seq(&p))
             .unwrap_or(0);
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
-        Ok(Self { path, file, seq })
+        let size = file.metadata()?.len();
+        Ok(Self {
+            path,
+            file,
+            seq,
+            size,
+            cap: DEFAULT_CAP_BYTES,
+        })
+    }
+
+    /// Sets the size past which the log rotates.
+    pub fn with_cap(mut self, bytes: u64) -> Self {
+        self.cap = bytes.max(1);
+        self
     }
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Moves the live file to `.1` (shifting older ones, dropping the oldest) and starts afresh.
+    fn rotate(&mut self) -> std::io::Result<()> {
+        let _ = std::fs::remove_file(rotated_path(&self.path, ROTATED_KEPT));
+        for n in (1..ROTATED_KEPT).rev() {
+            let from = rotated_path(&self.path, n);
+            if from.exists() {
+                std::fs::rename(&from, rotated_path(&self.path, n + 1))?;
+            }
+        }
+        std::fs::rename(&self.path, rotated_path(&self.path, 1))?;
+        self.file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)?;
+        self.size = 0;
+        Ok(())
     }
 }
 
@@ -62,7 +105,13 @@ impl ActionSink for ActionLog {
             tempo_bpm: project.tempo_bpm,
         };
         if let Ok(line) = serde_json::to_string(&entry) {
-            let _ = writeln!(self.file, "{line}");
+            let len = line.len() as u64 + 1;
+            if self.size > 0 && self.size + len > self.cap {
+                let _ = self.rotate();
+            }
+            if writeln!(self.file, "{line}").is_ok() {
+                self.size += len;
+            }
         }
     }
 }
@@ -75,6 +124,60 @@ pub fn read_all(path: &Path) -> std::io::Result<Vec<Entry>> {
         .map_while(Result::ok)
         .filter_map(|l| serde_json::from_str(&l).ok())
         .collect())
+}
+
+/// `actions.jsonl` → `actions.<n>.jsonl`.
+pub fn rotated_path(path: &Path, n: usize) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("actions");
+    let name = match path.extension().and_then(|e| e.to_str()) {
+        Some(ext) => format!("{stem}.{n}.{ext}"),
+        None => format!("{stem}.{n}"),
+    };
+    path.with_file_name(name)
+}
+
+/// Every entry of the live log and its rotated files, oldest first. Missing files are skipped.
+pub fn read_all_rotated(path: &Path) -> std::io::Result<Vec<Entry>> {
+    let mut out = Vec::new();
+    for n in (1..=ROTATED_KEPT).rev() {
+        if let Ok(mut e) = read_all(&rotated_path(path, n)) {
+            out.append(&mut e);
+        }
+    }
+    match read_all(path) {
+        Ok(mut e) => out.append(&mut e),
+        Err(e) if out.is_empty() => return Err(e),
+        Err(_) => {}
+    }
+    Ok(out)
+}
+
+/// The seq of the last readable entry of a file, reading only its tail.
+fn last_seq(path: &Path) -> Option<u64> {
+    let mut f = File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let mut window = 64 * 1024u64;
+    loop {
+        let start = len.saturating_sub(window);
+        f.seek(SeekFrom::Start(start)).ok()?;
+        let mut buf = Vec::new();
+        (&mut f).take(len - start).read_to_end(&mut buf).ok()?;
+        let text = String::from_utf8_lossy(&buf);
+        // Skip the first line of a window that starts mid-file: it may be cut.
+        let lines: Vec<&str> = text.lines().skip(usize::from(start > 0)).collect();
+        let found = lines
+            .iter()
+            .rev()
+            .find_map(|l| serde_json::from_str::<Entry>(l).ok())
+            .map(|e| e.seq);
+        if found.is_some() || start == 0 {
+            return found;
+        }
+        window *= 4;
+    }
 }
 
 fn now_ms() -> u64 {
@@ -107,6 +210,42 @@ mod tests {
         // Reopening continues the sequence.
         let log = ActionLog::open(&path).unwrap();
         assert_eq!(log.seq, 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rotation_keeps_three_files_and_the_sequence() {
+        let dir = std::env::temp_dir().join(format!("studio-log-rot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("actions.jsonl");
+        let log = ActionLog::open(&path).unwrap().with_cap(600);
+        let mut s = Session::new(Project::default()).with_sink(Box::new(log));
+        for i in 0..40 {
+            s.execute(
+                &Actor::human(),
+                Source::Ui,
+                Command::SetTempo {
+                    bpm: 60.0 + i as f64,
+                },
+            )
+            .unwrap();
+        }
+        drop(s);
+        assert!(rotated_path(&path, 3).exists());
+        assert!(!rotated_path(&path, 4).exists());
+        assert!(std::fs::metadata(&path).unwrap().len() <= 600);
+        let all = read_all_rotated(&path).unwrap();
+        let seqs: Vec<u64> = all.iter().map(|e| e.seq).collect();
+        assert!(seqs.windows(2).all(|w| w[1] == w[0] + 1), "{seqs:?}");
+        assert_eq!(*seqs.last().unwrap(), 40);
+        assert!(seqs[0] > 1, "the oldest file was dropped");
+        // Reopening continues from the tail, even right after a rotation left the file empty.
+        assert_eq!(ActionLog::open(&path).unwrap().seq, 40);
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(
+            ActionLog::open(&path).unwrap().seq,
+            last_seq(&rotated_path(&path, 1)).unwrap()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

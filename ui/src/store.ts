@@ -4,7 +4,7 @@ import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Pr
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {
@@ -218,7 +218,14 @@ export const useStudio = create<StudioState>((set, get) => {
     setDevices: (devices) => set({ devices }),
     setConnected: (connected) => set({ connected }),
     setError: (error) => set({ error }),
-    select: (s) => set(s),
+    select: (s) => {
+      const before = get();
+      set(s);
+      // Hardware controller knobs follow the selected device (and a track alone, its first one).
+      const { selectedTrack: track, selectedDevice: device, ioAvailable } = get();
+      if (ioAvailable && (device !== before.selectedDevice || (s.selectedTrack !== undefined && track !== before.selectedTrack)))
+        api.io.focus(track, device).catch(() => {});
+    },
     run: async (...commands) => {
       if (commands.length === 0) return [];
       try {

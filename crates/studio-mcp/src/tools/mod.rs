@@ -67,6 +67,7 @@ pub mod stereomap;
 pub mod strip_silence;
 pub mod sysex;
 pub mod taste;
+pub mod taste_apply;
 pub mod taste_brief;
 pub mod tempo;
 pub mod tempo_map;

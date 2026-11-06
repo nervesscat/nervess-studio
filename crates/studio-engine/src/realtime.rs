@@ -250,7 +250,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         monitoring: AtomicU32::new(0),
         meters: Meters::default(),
     });
-    let controller = Controller {
+    let mut controller = Controller {
         sample_rate,
         syncer: Syncer::new(sample_rate),
         tx,
@@ -258,9 +258,14 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         old_hooks: hrx,
         pending: VecDeque::new(),
         shared: shared.clone(),
+        last: None,
     };
+    // Edits never wait on a sample file: it is decoded on the cache's own thread.
+    *controller.syncer.samples() = crate::SampleCache::background();
+    let mut renderer = Renderer::new(sample_rate);
+    renderer.set_realtime_threads(crate::renderer::default_threads());
     let processor = Processor {
-        renderer: Renderer::new(sample_rate),
+        renderer,
         rx,
         garbage: gtx,
         old_hooks: htx,
@@ -298,6 +303,8 @@ pub struct Controller {
     /// Messages that did not fit the ring yet, in order.
     pending: VecDeque<Msg>,
     shared: Arc<Shared>,
+    /// The project last sent, prepared again when a sample it uses finishes loading.
+    last: Option<Arc<Project>>,
 }
 
 impl Controller {
@@ -323,6 +330,7 @@ impl Controller {
     /// after every change; only what changed is sent.
     pub fn set_project(&mut self, project: &Project) {
         let p = self.syncer.prepare(project);
+        self.last = Some(Arc::clone(p.project()));
         self.send(Msg::Update(p));
     }
 
@@ -401,13 +409,20 @@ impl Controller {
         Monitor(self.shared.clone())
     }
 
-    /// Drops returned garbage and sends what is still queued.
+    /// Drops returned garbage, sends what is still queued, and sends clips whose samples have
+    /// finished loading. Call it regularly (a few times a second) from the control side.
     pub fn poll(&mut self) {
         while let Ok(g) = self.garbage.pop() {
             drop(g);
         }
         while let Ok(h) = self.old_hooks.pop() {
             drop(h);
+        }
+        // Samples that finished loading: send the clips that use them.
+        if self.syncer.samples().poll_loaded() {
+            if let Some(project) = self.last.take() {
+                self.set_project(&project);
+            }
         }
         while let Some(m) = self.pending.pop_front() {
             if let Err(rtrb::PushError::Full(m)) = self.tx.push(m) {
@@ -1141,5 +1156,103 @@ mod tests {
         c.note_off(t, 64);
         pump(&mut p, 1.0);
         assert_eq!(pump(&mut p, 0.05), 0.0);
+    }
+
+    #[test]
+    fn an_audio_clip_joins_once_its_sample_has_loaded() {
+        let dir = std::env::temp_dir().join(format!("studio-rt-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone = crate::Stereo {
+            sample_rate: 48_000,
+            left: vec![0.5; 48_000],
+            right: vec![0.5; 48_000],
+        };
+        crate::wav::write(&dir.join("pad.wav"), &tone).unwrap();
+        let mut s = Session::new(Project::default());
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Audio".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::AddAudioClip {
+                track: t,
+                start: 0.0,
+                length: 8.0,
+                source: "pad.wav".into(),
+                name: None,
+            },
+        );
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_sample_dir(Some(dir.clone()));
+        c.set_project(s.project());
+        c.play();
+        // The edit did not wait for the file: nothing plays until the loader is done.
+        let t0 = std::time::Instant::now();
+        while c.samples().is_loading() || c.samples().get("pad.wav").is_none() {
+            assert!(t0.elapsed().as_secs() < 10, "loader stuck");
+            std::thread::yield_now();
+            c.samples().poll_loaded();
+        }
+        // poll_loaded above took the result in, so a poll would not re-send: do it by hand.
+        c.set_project(s.project());
+        assert!(pump(&mut p, 0.1) > 0.4);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn poll_sends_the_project_again_when_a_sample_arrives() {
+        let dir = std::env::temp_dir().join(format!("studio-rt-poll-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone = crate::Stereo {
+            sample_rate: 48_000,
+            left: vec![0.5; 4 * 48_000],
+            right: vec![0.5; 4 * 48_000],
+        };
+        crate::wav::write(&dir.join("pad.wav"), &tone).unwrap();
+        let mut s = Session::new(Project::default());
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Audio".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::AddAudioClip {
+                track: t,
+                start: 0.0,
+                length: 8.0,
+                source: "pad.wav".into(),
+                name: None,
+            },
+        );
+        // Loop the clip, so the playhead waits for the (slow, unoptimised) test build's decode.
+        run(
+            &mut s,
+            Command::SetLoopRegion {
+                region: Some((0.0, 4.0)),
+            },
+        );
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_sample_dir(Some(dir.clone()));
+        c.set_project(s.project());
+        c.play();
+        let t0 = std::time::Instant::now();
+        let mut peak = 0.0;
+        while peak < 0.4 {
+            assert!(t0.elapsed().as_secs() < 10, "the clip never started");
+            c.poll();
+            peak = pump(&mut p, 0.02);
+        }
+        std::fs::remove_dir_all(dir).ok();
     }
 }

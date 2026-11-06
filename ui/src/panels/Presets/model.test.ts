@@ -3,6 +3,7 @@ import type { ChainPreset, DeviceInfoWithPresets, ListedUserPreset, Project, Tem
 import {
   NO_FILTER,
   NO_GENRE,
+  canRevertAudition,
   chainKey,
   deviceKey,
   filterChains,
@@ -110,5 +111,15 @@ describe("target device", () => {
 describe("tags", () => {
   it("are trimmed, lower-cased and deduped", () => {
     expect(parseTags(" Warm, bass,,warm ")).toEqual(["bass", "warm"]);
+  });
+});
+
+describe("canRevertAudition", () => {
+  it("reverts only at the audition's own revision", () => {
+    expect(canRevertAudition(5, 5)).toBe(true);
+    expect(canRevertAudition(5, 6)).toBe(false);
+    expect(canRevertAudition(5, 4)).toBe(false);
+    expect(canRevertAudition(undefined, 5)).toBe(false);
+    expect(canRevertAudition(5, undefined)).toBe(false);
   });
 });

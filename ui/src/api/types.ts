@@ -577,6 +577,8 @@ export interface AdjectiveInfo {
   available?: boolean;
   /** With `?device=`: how many more steps would still change something (counted up to 8). */
   steps_left?: number;
+  /** With `?device=`: where the device sits along the word's axis, 0 (as little) to 1 (as much). */
+  position?: number;
 }
 
 /** One parameter an adjective moved (`studio_semantic::Change`). */
@@ -589,11 +591,13 @@ export interface ParamChange {
 }
 
 /** What `POST /api/adjective` acts on. */
-export type AdjectiveTarget = { device: Id } | { track: Id } | { master: true };
+export type AdjectiveTarget = { device: Id } | { track: Id; children?: boolean } | { master: true };
 
 export interface AdjectiveResult {
   adjective: AdjectiveId;
   /** Every device's changes. */
   changes: ParamChange[];
   devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
+  /** On a track: the sends to reverb and delay returns that "more space" moved. */
+  sends?: { to: string; from_db: number; to_db: number }[];
 }

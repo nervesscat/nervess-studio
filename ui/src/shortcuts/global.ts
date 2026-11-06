@@ -4,7 +4,7 @@ import { layoutPatch, type LayoutPreset } from "../layout/presets";
 import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
-import { currentBeat, useStudio } from "../store";
+import { currentBeat, useStudio, type BottomTab } from "../store";
 import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
 import type { Shortcut } from "./registry";
 
@@ -59,6 +59,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+Alt+T", label: "Next colour theme", group: "View", run: () => st().setUi({ theme: nextTheme(st().ui.theme) }) },
     { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },
     { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", run: () => showTab("pianoroll") },
+    { keys: "Alt+4", label: "Presets", group: "View", run: () => showTab("presets") },
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },
     { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", run: () => showTab("mixer") },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },
@@ -91,7 +92,7 @@ export function globalShortcuts(): Shortcut[] {
 }
 
 /** F-key habit: the tab already shown hides the editor area; another one switches and focuses it. */
-function showTab(tab: "pianoroll" | "mixer" | "rack") {
+function showTab(tab: BottomTab) {
   st().toggleBottom(tab);
   if (st().ui.bottomOpen) requestAnimationFrame(() => focusArea(tab));
 }

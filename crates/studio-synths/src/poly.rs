@@ -11,8 +11,8 @@ use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::{
-    Adsr, Glide, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass, PolyBlepOsc,
-    Waveform,
+    Adsr, DcBlocker, Glide, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass,
+    PolyBlepOsc, Waveform,
 };
 
 pub static INFO: DeviceInfo = DeviceInfo {
@@ -188,6 +188,9 @@ pub struct Poly {
     /// The same filters for the side (L-R) signal of panned unison voices.
     hpf_side: OnePole,
     boost_side: OnePole,
+    /// The output coupling: pulse waves off 50% duty carry an offset.
+    dc: DcBlocker,
+    dc_side: DcBlocker,
     chorus: JunoChorus,
     wheels: Wheels,
     arp: Arp,
@@ -247,6 +250,8 @@ impl Poly {
             boost: OnePole::new(110.0, sample_rate),
             hpf_side: OnePole::default(),
             boost_side: OnePole::new(110.0, sample_rate),
+            dc: DcBlocker::new(5.0, sample_rate),
+            dc_side: DcBlocker::new(5.0, sample_rate),
             chorus: JunoChorus::new(sample_rate),
             wheels: Wheels::new(sample_rate / CONTROL as f32),
             arp: Arp::new(),
@@ -675,6 +680,7 @@ impl Instrument for Poly {
                     1 => (x, sd),
                     _ => (self.hpf.highpass(x), self.hpf_side.highpass(sd)),
                 };
+                let (x, sd) = (self.dc.process(x), self.dc_side.process(sd));
                 let (l, r) = self.chorus.process(x);
                 let sd = sd * side_gain;
                 left[start + i] += (l + sd) * self.gain;
@@ -738,6 +744,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.5),
             ("chorus", 0.0),
             ("level", 0.38),
+            ("gain", 1.0),
         ],
     },
     Preset {
@@ -777,6 +784,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.0),
             ("release", 0.4),
             ("chorus", 1.0),
+            ("gain", 1.0),
         ],
     },
     Preset {
@@ -834,6 +842,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.8),
             ("release", 2.0),
             ("chorus", 2.0),
+            ("gain", 2.0),
         ],
     },
     Preset {
@@ -870,6 +879,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.0),
             ("chorus", 3.0),
             ("level", 0.7),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -886,6 +896,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.0),
             ("release", 0.2),
             ("chorus", 2.0),
+            ("gain", 7.0),
         ],
     },
     Preset {
@@ -922,6 +933,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.6),
             ("chorus", 0.0),
             ("level", 0.65),
+            ("gain", 1.0),
         ],
     },
     Preset {
@@ -990,6 +1002,39 @@ static PRESETS: &[Preset] = &[
             ("release", 0.5),
             ("chorus", 2.0),
             ("level", 0.6),
+        ],
+    },
+    Preset {
+        name: "Saw Arp Pluck",
+        tags: &["pluck", "arp", "80s", "bright"],
+        params: &[
+            ("cutoff", 600.0),
+            ("resonance", 0.35),
+            ("env_amt", 0.55),
+            ("attack", 0.001),
+            ("decay", 0.5),
+            ("sustain", 0.0),
+            ("release", 0.15),
+            ("chorus", 1.0),
+            ("gain", 4.5),
+        ],
+    },
+    Preset {
+        name: "Soft Square Keys",
+        tags: &["keys", "soft", "80s"],
+        params: &[
+            ("saw", 0.0),
+            ("pulse", 1.0),
+            ("pwm", 0.0),
+            ("cutoff", 1_200.0),
+            ("env_amt", 0.35),
+            ("key_follow", 0.6),
+            ("attack", 0.002),
+            ("decay", 1.2),
+            ("sustain", 0.25),
+            ("release", 0.5),
+            ("chorus", 1.0),
+            ("gain", -0.5),
         ],
     },
 ];
@@ -1108,7 +1153,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((10..=16).contains(&PRESETS.len()));
+        assert!((10..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Poly::new(48_000.0);
             for &(id, value) in preset.params {

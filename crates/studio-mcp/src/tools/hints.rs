@@ -628,6 +628,40 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn render_track_sounds_through_its_group() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Kick", "instrument": "basic", "notes": "C3 C3 C3 C3" }),
+        );
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "basic", "notes": "C5 E5 G5 C6" }),
+        );
+        let kick = s.project().tracks[0].id;
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "group_tracks", "tracks": [kick], "name": "Drums" }] }),
+        );
+        let group = s.project().track(kick).unwrap().group.unwrap();
+        for track in [json!("Kick"), json!(group), json!("Lead")] {
+            let r = s.ok("render_track", json!({ "track": track, "seconds": 1.0 }));
+            assert_eq!(r["silent"], false, "{track}: {r}");
+        }
+        // The group alone is its tracks: as loud as the kick.
+        let k = s.ok("render_track", json!({ "track": "Kick", "seconds": 1.0 }));
+        let g = s.ok("render_track", json!({ "track": group, "seconds": 1.0 }));
+        assert_eq!(k["rms_db"], g["rms_db"]);
+        let mix = s.ok("analyze_mix", json!({}));
+        let tracks = mix["tracks"].as_array().unwrap();
+        let kick_level = tracks.iter().find(|t| t["name"] == "Kick").unwrap();
+        assert!(
+            kick_level["peak_db"].as_f64().is_some_and(|db| db > -60.0),
+            "{mix}"
+        );
+    }
+
+    #[test]
     fn render_track_alone_silent_and_playing() {
         let mut s = Studio::new();
         s.ok(

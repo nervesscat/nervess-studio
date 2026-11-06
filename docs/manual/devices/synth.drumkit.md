@@ -131,7 +131,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `companding` | DAC | 0 Linear · 1 Mu-law | Mu-law | choice |
 | `rate` | Sample Rate | 5000 – 32000 | 28000 | Hz |
 
-## Presets (13)
+## Presets (16)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -150,3 +150,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Latin Perc | latin, percussion, kit, congas, world | kick_level -4 dB, snare_level -4 dB, rim_level 1 dB, closed_hat_level -3 dB, cowbell_level 1 dB, tambourine_level 2 dB, conga_level 3 dB |
 | Hybrid Breaks | 909, breaks, hybrid, kit, funk | engine 909 Hybrid, bits 8, kick_tune 2 semitones, kick_decay 0.6, snare_tune 2 semitones, snare_decay 0.8, drive 25 % |
 | Minimal Tick | minimal, techno, tight, kit, 909 | engine 909 Hybrid, bits 7, companding Linear, kick_tune 1 semitones, kick_decay 0.7, rim_level 2 dB, clap_level -3 dB, closed_hat_decay 0.4 |
+| Dungeon 4-Bit | chiptune, lofi, dark, drums | bits 4, companding Linear, rate 11000 Hz, kick_tune -3 semitones, kick_level 4 dB, snare_tune -3 semitones, snare_level 4 dB, rim_level -4 dB, clap_level -4 dB, tom_level -4 dB, open_hat_level -6 dB, crash_level -10 dB, ride_level -6 dB, cowbell_level -6 dB, tambourine_level -6 dB, conga_level -6 dB |
+| 70s Soul Kit | 70s, warm, vintage, drums | bits 12, companding Mu-law, rate 22000 Hz, kick_tune -2 semitones, kick_decay 1.2, kick_level 4 dB, snare_tune -3 semitones, snare_decay 1.1, snare_level 4 dB, closed_hat_level 1 dB, rim_level -4 dB, clap_level -4 dB, tom_tune -3 semitones, tom_level -3 dB, open_hat_level -4 dB, crash_level -8 dB, ride_level -4 dB, cowbell_level -6 dB, tambourine_level -6 dB, conga_level -6 dB |
+| Driven 909 | drums, aggressive, loud | engine 909 Hybrid, drive 60 %, rate 32000 Hz, kick_decay 1.4, snare_level 1 dB, clap_level 1 dB, gain -0.5 dB |

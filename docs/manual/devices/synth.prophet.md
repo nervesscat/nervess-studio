@@ -130,7 +130,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `arp_gate` | Gate | 5–100 % | 50 % | % (0..1) |
 | `arp_hold` | Hold | off / on | off | on/off |
 
-## Presets (12)
+## Presets (17)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -142,9 +142,14 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Soft Pad | pad, warm, soft, lush | vel_sens 20 %, a_pulse on, a_pw 30 %, b_level 80 %, b_fine 9 cents, wm_amount 15 %, wm_pw on, wm_freq_a off, wm_freq_b off, lfo_rate 0.7 Hz, cutoff 1400 Hz, env_amt 20 %, f_attack 1.2 s, f_sustain 70 %, amp_attack 0.8 s, amp_release 1.8 s, vintage 50 % |
 | Unison Bass | bass, unison, fat, mono | unison on, unison_detune 40 %, gain 2 dB, a_freq -12 semitones, b_freq -12 semitones, b_level 100 %, b_pulse on, b_saw off, cutoff 350 Hz, resonance 25 %, env_amt 55 %, f_decay 0.35 s, f_sustain 15 %, amp_sustain 80 %, amp_release 0.12 s, glide 0.04 s, vel_filter 40 % |
 | Fifths Lead | lead, fifths, 70s, prog | vel_sens 30 %, b_freq 7 semitones, b_level 80 %, b_fine 3 cents, cutoff 1800 Hz, resonance 30 %, env_amt 35 %, glide 0.12 s, wm_amount 6 %, kbd Full |
-| Clav Pluck | pluck, keys, funk, percussive | a_saw off, a_pulse on, a_pw 15 %, cutoff 700 Hz, resonance 35 %, env_amt 60 %, f_decay 0.25 s, f_sustain 0 %, amp_decay 0.5 s, amp_sustain 0 %, amp_release 0.15 s, vel_sens 50 %, vel_filter 60 % |
+| Clav Pluck | pluck, keys, funk, percussive | a_saw off, a_pulse on, a_pw 15 %, cutoff 700 Hz, resonance 35 %, env_amt 60 %, f_decay 0.25 s, f_sustain 0 %, amp_decay 0.5 s, amp_sustain 0 %, amp_release 0.15 s, vel_sens 50 %, vel_filter 60 %, gain 4 dB |
 | Analog Strings | strings, pad, 80s, vintage | vel_sens 20 %, b_level 100 %, b_fine 12 cents, cutoff 2200 Hz, env_amt 15 %, f_attack 0.5 s, f_sustain 80 %, amp_attack 0.45 s, amp_release 1.2 s, wm_amount 5 %, lfo_rate 5.5 Hz, vintage 60 %, vel_filter 30 % |
 | Vintage Keys | keys, warm, 70s, soft | a_saw off, a_pulse on, a_pw 40 %, b_tri on, b_saw off, b_freq 12 semitones, b_level 50 %, cutoff 900 Hz, env_amt 40 %, f_decay 1.2 s, f_sustain 20 %, amp_decay 2 s, amp_sustain 30 %, amp_release 0.4 s, vel_sens 50 %, vel_filter 50 % |
 | Wah Pulse | pulse, pwm, funky, movement | vel_sens 30 %, a_saw off, a_pulse on, wm_amount 50 %, wm_pw on, wm_filter on, wm_freq_a off, wm_freq_b off, lfo_rate 2.5 Hz, cutoff 900 Hz, resonance 50 %, env_amt 20 % |
-| Laser Harp | fx, sweep, resonant, 80s | vel_sens 30 %, a_sync on, pm_fenv 80 %, pm_freq_a on, pm_filter on, cutoff 600 Hz, resonance 60 %, env_amt 50 %, f_decay 0.6 s, f_sustain 0 %, amp_decay 1 s, amp_sustain 0 %, amp_release 0.8 s |
-| Detroit Chord | stab, chord, techno, house | vel_sens 40 %, a_pulse on, b_level 70 %, b_freq 7 semitones, cutoff 1100 Hz, resonance 45 %, env_amt 45 %, f_decay 0.3 s, f_sustain 0 %, amp_decay 0.35 s, amp_sustain 0 %, amp_release 0.2 s, vel_filter 40 % |
+| Laser Harp | fx, sweep, resonant, 80s | vel_sens 30 %, a_sync on, pm_fenv 80 %, pm_freq_a on, pm_filter on, cutoff 600 Hz, resonance 60 %, env_amt 50 %, f_decay 0.6 s, f_sustain 0 %, amp_decay 1 s, amp_sustain 0 %, amp_release 0.8 s, gain 4 dB |
+| Detroit Chord | stab, chord, techno, house | vel_sens 40 %, a_pulse on, b_level 70 %, b_freq 7 semitones, cutoff 1100 Hz, resonance 45 %, env_amt 45 %, f_decay 0.3 s, f_sustain 0 %, amp_decay 0.35 s, amp_sustain 0 %, amp_release 0.2 s, vel_filter 40 %, gain 6.5 dB |
+| Sync Sweep | lead, 80s, aggressive | a_sync on, b_fine 0 cents, pm_fenv 70 %, pm_freq_a on, cutoff 4000 Hz, resonance 15 %, env_amt 10 %, f_attack 0.5 s, f_decay 1 s, f_sustain 30 %, glide 0.04 s, gain -0.5 dB |
+| Pulse Keys | keys, 80s, warm | vel_sens 40 %, a_saw off, a_pulse on, a_pw 50 %, b_level 50 %, b_saw off, b_pulse on, b_pw 50 %, b_fine 7 cents, cutoff 1500 Hz, env_amt 40 %, f_decay 0.6 s, f_sustain 20 %, amp_decay 1.2 s, amp_sustain 30 %, amp_release 0.4 s, gain 0.5 dB |
+| Wide Unison Lead | lead, wide, mono, bright | unison on, unison_detune 45 %, b_level 80 %, cutoff 2800 Hz, resonance 20 %, env_amt 30 %, f_decay 0.8 s, f_sustain 50 %, glide 0.05 s, gain 3.5 dB |
+| Warm Analog Pad | pad, warm, vintage, 80s | b_level 80 %, b_fine 10 cents, cutoff 900 Hz, env_amt 25 %, f_attack 1.2 s, f_decay 2 s, f_sustain 70 %, f_release 1.5 s, amp_attack 0.8 s, amp_sustain 100 %, amp_release 1.5 s, vintage 60 %, gain 0 dB |
+| Triangle Sub Bass | bass, dark, clean | a_saw off, a_pulse on, a_pw 50 %, a_freq -12 semitones, b_saw off, b_tri on, b_level 60 %, b_freq -12 semitones, b_fine 3 cents, cutoff 500 Hz, env_amt 40 %, f_decay 0.25 s, f_sustain 20 %, amp_sustain 100 %, amp_release 0.1 s, gain -3.5 dB |

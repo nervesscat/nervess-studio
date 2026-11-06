@@ -4,12 +4,13 @@
 
 [MCP reference](README.md) › Notes · `crates/studio-mcp/src/tools/notes.rs`
 
-Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip).
+Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip). `all_named: true` edits every clip with that name (a pattern and its copies) in the same step.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `all_named` | boolean |  | Every clip with this name: the copies `repeat` and `duplicate_clip` make share it |
 | `clip` | integer or string | yes | Clip id or name |
 | `from` | number |  | Only notes starting at or after (beats in the clip) |
 | `legato` | boolean |  |  |
@@ -31,6 +32,10 @@ Change a clip's notes in one undoable step, all of them or those matching the fi
 ```json
 {
   "properties": {
+    "all_named": {
+      "description": "Every clip with this name: the copies `repeat` and `duplicate_clip` make share it",
+      "type": "boolean"
+    },
     "clip": {
       "description": "Clip id or name",
       "type": [

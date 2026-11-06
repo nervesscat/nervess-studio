@@ -1,5 +1,6 @@
 //! String machine in the spirit of the ARP Solina, Elka Rhapsody and Roland RS-505: fully
-//! polyphonic divide-down-style saws (violin 8' + 4', viola 8' pulse, bass 16'), an
+//! polyphonic divide-down-style saws (violin 8' + 4', viola 8' pulse, bass 16'), the Solina's
+//! brass section (an 8' saw through a per-key low-pass that swells open as the note speaks), an
 //! attack/release envelope per key, a brightness low-pass with a body formant, and the
 //! three-line BBD ensemble that makes it sing.
 
@@ -15,11 +16,15 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "Analog",
     description: "70s string machine (Solina / RS-505 style): violin, viola and bass registers \
-                  through a lush three-line BBD ensemble. Oxygene pads, disco strings.",
+                  through a lush three-line BBD ensemble, plus a brass section with a swelling filter. \
+                  Oxygene pads, disco strings, string-and-horn stabs.",
     params: &[
         ParamInfo::new("violin", "Violin", 0.0, 1.0, 0.8, Unit::Normal).group("Registers"),
         ParamInfo::new("viola", "Viola", 0.0, 1.0, 0.5, Unit::Normal).group("Registers"),
         ParamInfo::new("bass", "Bass 16'", 0.0, 1.0, 0.0, Unit::Normal).group("Registers"),
+        ParamInfo::new("brass", "Brass", 0.0, 1.0, 0.0, Unit::Normal).group("Brass"),
+        ParamInfo::new("brass_tone", "Brass Tone", 0.0, 1.0, 0.5, Unit::Normal).group("Brass"),
+        ParamInfo::new("brass_swell", "Swell", 0.01, 2.0, 0.25, Unit::Seconds).group("Brass"),
         ParamInfo::new("brightness", "Brightness", 0.0, 1.0, 0.6, Unit::Normal).group("Tone"),
         ParamInfo::new("formant", "Body", 0.0, 1.0, 0.3, Unit::Normal).group("Tone"),
         ParamInfo::new("attack", "Attack", 0.001, 5.0, 0.15, Unit::Seconds).group("Envelope"),
@@ -37,6 +42,10 @@ const VOICES: usize = 16;
 const CHUNK: usize = 64;
 /// Scales the register mix so one key peaks around 0.3.
 const MIX: f32 = 0.22;
+/// The brass filter's resting cutoff, as a multiple of the note's pitch, before the swell opens
+/// it by up to `BRASS_OPEN` times.
+const BRASS_REST: f32 = 1.5;
+const BRASS_OPEN: f32 = 6.0;
 
 struct Voice {
     pitch: u8,
@@ -48,6 +57,10 @@ struct Voice {
     pulse8: PolyBlepOsc,
     saw16: PolyBlepOsc,
     env: Adsr,
+    hz: f32,
+    /// 0..1: how far the brass filter has opened since the key went down.
+    swell: f32,
+    brass_f: Svf,
 }
 
 pub struct Strings {
@@ -57,6 +70,9 @@ pub struct Strings {
     violin: f32,
     viola: f32,
     bass: f32,
+    brass: f32,
+    brass_tone: f32,
+    brass_swell: f32,
     formant: f32,
     attack: f32,
     release: f32,
@@ -84,6 +100,9 @@ impl Strings {
                 pulse8: PolyBlepOsc::new(Waveform::Square),
                 saw16: PolyBlepOsc::new(Waveform::Saw),
                 env: Adsr::default(),
+                hz: 440.0,
+                swell: 0.0,
+                brass_f: Svf::default(),
             })
             .collect();
         let mut body = Svf::default();
@@ -95,6 +114,9 @@ impl Strings {
             violin: 0.8,
             viola: 0.5,
             bass: 0.0,
+            brass: 0.0,
+            brass_tone: 0.5,
+            brass_swell: 0.25,
             formant: 0.3,
             attack: 0.15,
             release: 0.8,
@@ -135,6 +157,9 @@ impl Instrument for Strings {
             "violin" => self.violin = value,
             "viola" => self.viola = value,
             "bass" => self.bass = value,
+            "brass" => self.brass = value,
+            "brass_tone" => self.brass_tone = value.clamp(0.0, 1.0),
+            "brass_swell" => self.brass_swell = value.max(0.01),
             "brightness" => {
                 let hz = 800.0 * (value.clamp(0.0, 1.0) * 4.0).exp2();
                 self.tone.set(hz, 0.15, self.sr);
@@ -186,6 +211,11 @@ impl Instrument for Strings {
         v.saw4.set_freq(hz * 2.0, sr);
         v.pulse8.set_freq(hz, sr);
         v.saw16.set_freq(hz * 0.5, sr);
+        if !(v.env.is_active() && v.pitch == pitch) {
+            v.swell = 0.0;
+            v.brass_f.reset();
+        }
+        v.hz = hz;
         v.pitch = pitch;
         v.velocity = velocity.clamp(0.0, 1.0);
         v.age = self.clock;
@@ -213,7 +243,11 @@ impl Instrument for Strings {
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
-        let (violin, viola, bass) = (self.violin, self.viola, self.bass);
+        let (violin, viola, bass, brass) = (self.violin, self.viola, self.bass, self.brass);
+        // The swell's per-chunk step, and the brass filter's open cutoff for its tone.
+        let swell_k = 1.0 - (-(CHUNK as f32) / (self.brass_swell * self.sr)).exp();
+        let open = BRASS_OPEN * (0.4 + 1.2 * self.brass_tone);
+        let nyquist = 0.45 * self.sr;
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CHUNK);
@@ -222,10 +256,20 @@ impl Instrument for Strings {
             for v in self.voices.iter_mut().filter(|v| v.env.is_active()) {
                 any = true;
                 let amp = (1.0 - self.vel_sens * (1.0 - v.velocity)) * MIX;
+                if brass > 0.0 {
+                    // Once per chunk: the filter opens towards its swell target.
+                    v.swell += (1.0 - v.swell) * swell_k;
+                    let cutoff = v.hz * BRASS_REST * (1.0 + (open - 1.0) * v.swell);
+                    v.brass_f.set(cutoff.min(nyquist), 0.35, self.sr);
+                }
                 for out in buf.iter_mut().take(len) {
-                    let x = violin * (v.saw8.next() + 0.6 * v.saw4.next())
+                    let saw8 = v.saw8.next();
+                    let mut x = violin * (saw8 + 0.6 * v.saw4.next())
                         + viola * 0.8 * v.pulse8.next()
                         + bass * v.saw16.next();
+                    if brass > 0.0 {
+                        x += brass * 1.4 * v.brass_f.process(saw8).low;
+                    }
                     *out += x * v.env.next() * amp;
                 }
             }
@@ -446,6 +490,36 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.7),
         ],
     },
+    Preset {
+        name: "Strings and Horns",
+        tags: &["strings", "brass", "70s", "disco", "classic"],
+        params: &[
+            ("violin", 0.7),
+            ("viola", 0.4),
+            ("brass", 0.6),
+            ("brass_tone", 0.6),
+            ("brass_swell", 0.2),
+            ("brightness", 0.65),
+            ("attack", 0.08),
+            ("release", 0.5),
+        ],
+    },
+    Preset {
+        name: "Solina Brass",
+        tags: &["brass", "70s", "lead", "warm", "swell"],
+        params: &[
+            ("violin", 0.0),
+            ("viola", 0.0),
+            ("brass", 1.0),
+            ("brass_tone", 0.45),
+            ("brass_swell", 0.45),
+            ("brightness", 0.8),
+            ("formant", 0.45),
+            ("attack", 0.05),
+            ("release", 0.35),
+            ("ens_depth", 0.4),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -498,5 +572,37 @@ mod tests {
             assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
             assert!(p > 0.01 && p < 2.5, "{}: peak {p}", preset.name);
         }
+    }
+
+    #[test]
+    fn the_brass_filter_swells_open() {
+        let mut s = Strings::new(48_000.0);
+        for (id, v) in [
+            ("violin", 0.0),
+            ("viola", 0.0),
+            ("brass", 1.0),
+            ("ens_mode", 0.0),
+        ] {
+            s.set_param(id, v);
+        }
+        s.set_param("attack", 0.001);
+        s.set_param("brass_swell", 0.3);
+        s.note_on(48, 1.0);
+        // Brightness: the energy of the signal's first difference over its own energy.
+        let bright = |s: &mut Strings| {
+            let (mut l, mut r) = (vec![0.0; 2_400], vec![0.0; 2_400]);
+            s.render(&mut l, &mut r);
+            assert!(l.iter().all(|x| x.is_finite()));
+            let e: f32 = l.iter().map(|x| x * x).sum();
+            let d: f32 = l.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+            (e, d / e.max(1e-12))
+        };
+        let (e0, early) = bright(&mut s);
+        for _ in 0..20 {
+            bright(&mut s);
+        }
+        let (_, late) = bright(&mut s);
+        assert!(e0 > 1e-3, "brass is silent");
+        assert!(late > 1.5 * early, "no swell: early {early} late {late}");
     }
 }

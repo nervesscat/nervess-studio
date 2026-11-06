@@ -63,6 +63,10 @@ struct TrackState {
     id: Id,
     /// Notes sounding: (pitch, end in beats).
     sounding: Vec<(u8, f64)>,
+    /// The next block played starts the notes already under way at its start (note chasing):
+    /// set when the track appears and whenever notes are released (stop, seek, loop wrap), so
+    /// playing from the middle of a held chord sounds the chord.
+    chase: bool,
     /// Level of the last block, after fader and pan.
     level: Level,
     /// The track's audio clips with their samples.
@@ -79,6 +83,14 @@ struct TrackState {
     return_slot: Option<usize>,
     /// This track's sends, resolved to return buffers.
     sends: Vec<SendRoute>,
+    /// Index of the group track this one's output goes to (`None`: the master).
+    parent: Option<usize>,
+    /// Heard at all: not muted (itself or by a group it sits in) and not silenced by a solo.
+    audible: bool,
+    /// Feeds its sends: not muted and not silenced by a source solo, with sends to feed.
+    sending: bool,
+    /// A group's input: the sum of its tracks for this block. Empty for other tracks.
+    input: [Vec<f32>; 2],
 }
 
 /// A send resolved off the audio thread: which return buffer it feeds, at what linear gain.
@@ -125,6 +137,7 @@ impl TrackState {
         Self {
             id,
             sounding: Vec::with_capacity(MAX_SOUNDING),
+            chase: true,
             level: Level::default(),
             clips: Vec::new(),
             max_clip_len: 0.0,
@@ -132,6 +145,10 @@ impl TrackState {
             return_slot: None,
             sends: Vec::new(),
             audio: Vec::new(),
+            parent: None,
+            audible: true,
+            sending: false,
+            input: [Vec::new(), Vec::new()],
         }
     }
 
@@ -189,6 +206,65 @@ impl TrackState {
     }
 }
 
+/// Track states for a project, with group routing and audibility worked out, and the order to
+/// render the sources in: every track before the group it sits in. Returns are not sources
+/// and never sit in a group.
+///
+/// Mute: a track is silent if it or a group it sits in is muted. Solo: soloing a group plays
+/// everything in it, soloing a track keeps its groups open. A source solo silences the other
+/// sources (returns stay: they are solo-safe); a return solo keeps every source sending, so
+/// its wet signal is heard alone.
+fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
+    let tracks = &project.tracks;
+    let index = |id: Id| tracks.iter().position(|t| t.id == id);
+    let ancestors: Vec<Vec<usize>> = tracks
+        .iter()
+        .map(|t| {
+            if t.kind == TrackKind::Return {
+                return Vec::new();
+            }
+            project
+                .ancestors(t.id)
+                .into_iter()
+                .filter_map(index)
+                .take_while(|&i| tracks[i].kind == TrackKind::Group)
+                .collect()
+        })
+        .collect();
+    let soloed: Vec<bool> = (0..tracks.len())
+        .map(|i| {
+            tracks[i].solo
+                || ancestors[i].iter().any(|&a| tracks[a].solo)
+                || (0..tracks.len()).any(|j| tracks[j].solo && ancestors[j].contains(&i))
+        })
+        .collect();
+    let solo_source = tracks.iter().any(|t| t.solo && t.kind != TrackKind::Return);
+    let solo_return = tracks.iter().any(|t| t.solo && t.kind == TrackKind::Return);
+    let states = tracks
+        .iter()
+        .zip(TrackState::for_project(project))
+        .enumerate()
+        .map(|(i, (t, mut st))| {
+            if t.kind == TrackKind::Return {
+                return st;
+            }
+            let muted = t.mute || ancestors[i].iter().any(|&a| tracks[a].mute);
+            st.parent = ancestors[i].first().copied();
+            st.audible = !muted && (!(solo_source || solo_return) || soloed[i]);
+            st.sending = !muted && (!solo_source || soloed[i]) && !st.sends.is_empty();
+            if t.kind == TrackKind::Group {
+                st.input = std::array::from_fn(|_| vec![0.0; BLOCK]);
+            }
+            st
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..tracks.len())
+        .filter(|&i| tracks[i].kind != TrackKind::Return)
+        .collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(ancestors[i].len()));
+    (states, order)
+}
+
 /// An update for the renderer, built off the audio thread by [`Syncer::prepare`].
 pub struct Prepared {
     project: Arc<Project>,
@@ -201,6 +277,8 @@ pub struct Prepared {
     /// Set when the tempo changed: given to every kept effect.
     tempo: Option<f32>,
     tracks: Vec<TrackState>,
+    /// Source tracks in render order: every track before its group.
+    order: Vec<usize>,
     /// One stereo input buffer per return track, [`BLOCK`] long.
     returns: Vec<[Vec<f32>; 2]>,
 }
@@ -221,6 +299,7 @@ pub struct Garbage {
     keep_effects: Vec<Id>,
     params: Vec<ParamChange>,
     tracks: Vec<TrackState>,
+    order: Vec<usize>,
     returns: Vec<[Vec<f32>; 2]>,
 }
 
@@ -272,6 +351,7 @@ impl Syncer {
         }
         fx_devices.extend(&project.master.effects);
 
+        let (tracks, order) = track_states(project);
         let mut p = Prepared {
             project: Arc::new(project.clone()),
             instruments: HashMap::with_capacity(inst_devices.len()),
@@ -280,7 +360,8 @@ impl Syncer {
             keep_effects: Vec::new(),
             params: Vec::new(),
             tempo: tempo_changed.then_some(bpm),
-            tracks: TrackState::for_project(project),
+            tracks,
+            order,
             returns: project
                 .tracks
                 .iter()
@@ -325,8 +406,11 @@ impl Syncer {
                     m
                 }
                 None => {
-                    let made = studio_synths::create(&d.kind, sr)
-                        .or_else(|| hosted(&d.kind, |k| studio_host::create_instrument(k, sr)));
+                    let made = studio_synths::create(&d.kind, sr).or_else(|| {
+                        hosted(&d.kind, |k| {
+                            studio_host::create_instrument_tagged(k, sr, d.id)
+                        })
+                    });
                     let Some(mut inner) = made else {
                         continue;
                     };
@@ -368,8 +452,9 @@ impl Syncer {
                     m
                 }
                 None => {
-                    let made = studio_fx::create(&d.kind, sr)
-                        .or_else(|| hosted(&d.kind, |k| studio_host::create_effect(k, sr)));
+                    let made = studio_fx::create(&d.kind, sr).or_else(|| {
+                        hosted(&d.kind, |k| studio_host::create_effect_tagged(k, sr, d.id))
+                    });
                     let Some(mut inner) = made else {
                         continue;
                     };
@@ -449,6 +534,8 @@ pub struct Renderer {
     events: Vec<Event>,
     scratch: [Vec<f32>; 2],
     /// Input of each return track: the sum of the sends to it, rebuilt every block.
+    /// Source track indices in render order: every track before its group.
+    order: Vec<usize>,
     returns: Vec<[Vec<f32>; 2]>,
     master_level: Level,
     /// Latency of the slowest track chain in the last block, in frames.
@@ -478,6 +565,7 @@ impl Renderer {
             tracks: Vec::new(),
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
+            order: Vec::new(),
             returns: Vec::new(),
             master_level: Level::default(),
             latency: 0,
@@ -530,6 +618,7 @@ impl Renderer {
         for new in &mut p.tracks {
             if let Some(old) = self.tracks.iter_mut().find(|o| o.id == new.id) {
                 std::mem::swap(&mut new.sounding, &mut old.sounding);
+                new.chase = old.chase;
                 if new.compensation.is_unallocated() {
                     std::mem::swap(&mut new.compensation, &mut old.compensation);
                 }
@@ -544,6 +633,7 @@ impl Renderer {
             keep_effects: p.keep_effects,
             params: p.params,
             tracks: std::mem::replace(&mut self.tracks, p.tracks),
+            order: std::mem::replace(&mut self.order, p.order),
             returns: std::mem::replace(&mut self.returns, p.returns),
         }
     }
@@ -558,6 +648,7 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.chase = true;
             t.compensation.clear();
         }
     }
@@ -569,6 +660,7 @@ impl Renderer {
         }
         for t in &mut self.tracks {
             t.sounding.clear();
+            t.chase = true;
         }
     }
 
@@ -640,41 +732,67 @@ impl Renderer {
                 .map(|e| e.latency())
                 .sum::<usize>()
         };
-        // Returns are not lined up: their input already is, and they add their own latency.
-        let max_latency = project
-            .tracks
+        // Each source lines up with the slowest path to the master: its own chain plus the
+        // chains of the groups it goes through. Returns are not lined up: their input already
+        // is, and they add their own latency.
+        let path_latency =
+            |ti: usize, tracks: &[TrackState], effects: &HashMap<Id, Box<dyn Effect>>| {
+                let mut sum = project
+                    .tracks
+                    .get(ti)
+                    .map_or(0, |t| chain_latency(t, effects));
+                let mut at = tracks.get(ti).and_then(|s| s.parent);
+                // Groups nest a few levels at most; the bound only guards against a bad snapshot.
+                for _ in 0..tracks.len() {
+                    let Some(g) = at else { break };
+                    sum += project
+                        .tracks
+                        .get(g)
+                        .map_or(0, |t| chain_latency(t, effects));
+                    at = tracks.get(g).and_then(|s| s.parent);
+                }
+                sum
+            };
+        let max_latency = self
+            .order
             .iter()
-            .filter(|t| t.kind != TrackKind::Return)
-            .map(|t| chain_latency(t, &self.effects))
+            .map(|&i| path_latency(i, &self.tracks, &self.effects))
             .max()
             .unwrap_or(0)
             .min(MAX_COMPENSATION - 1);
         self.latency = max_latency;
-        // Soloing a source silences the other sources but keeps the returns (they are
-        // solo-safe); soloing a return keeps every source sending to it, so its wet signal is
-        // heard alone.
-        let solo_source = project
-            .tracks
-            .iter()
-            .any(|t| t.solo && t.kind != TrackKind::Return);
-        let solo_return = project
-            .tracks
-            .iter()
-            .any(|t| t.solo && t.kind == TrackKind::Return);
         for [rl, rr] in &mut self.returns {
             rl[..frames].fill(0.0);
             rr[..frames].fill(0.0);
         }
-
-        for (track, state) in project.tracks.iter().zip(self.tracks.iter_mut()) {
-            if track.kind == TrackKind::Return {
-                continue;
+        for g in &mut self.tracks {
+            for ch in &mut g.input {
+                ch.fill(0.0);
             }
-            let audible = !track.mute && (!(solo_source || solo_return) || track.solo);
-            let sending = !track.mute && (!solo_source || track.solo) && !state.sends.is_empty();
+        }
+
+        for &ti in &self.order {
+            // A group's tracks are already lined up when they reach it.
+            let delay = match project.tracks.get(ti) {
+                Some(t) if t.kind != TrackKind::Group => {
+                    max_latency.saturating_sub(path_latency(ti, &self.tracks, &self.effects))
+                }
+                _ => 0,
+            };
+            let (Some(track), Some(state)) = (project.tracks.get(ti), self.tracks.get_mut(ti))
+            else {
+                continue;
+            };
+            let (audible, sending, parent) = (state.audible, state.sending, state.parent);
             let [tl, tr] = &mut self.scratch;
-            tl[..frames].fill(0.0);
-            tr[..frames].fill(0.0);
+            if track.kind == TrackKind::Group {
+                // A group plays what its tracks sent it this block.
+                tl[..frames].copy_from_slice(&state.input[0][..frames]);
+                tr[..frames].copy_from_slice(&state.input[1][..frames]);
+            } else {
+                tl[..frames].fill(0.0);
+                tr[..frames].fill(0.0);
+            }
 
             if track.kind == TrackKind::Instrument {
                 if let Some(inst) = track
@@ -723,7 +841,6 @@ impl Renderer {
                     fx.process(&mut tl[..frames], &mut tr[..frames]);
                 }
             }
-            let delay = max_latency.saturating_sub(chain_latency(track, &self.effects));
             state
                 .compensation
                 .process(delay, &mut tl[..frames], &mut tr[..frames]);
@@ -740,18 +857,33 @@ impl Renderer {
             if sending {
                 add_sends(&state.sends, false, &mut self.returns, tl, tr, frames);
             }
-            if audible {
-                for i in 0..frames {
-                    left[i] += tl[i];
-                    right[i] += tr[i];
-                }
-                state.level = Level::measure(&tl[..frames], &tr[..frames]);
-            } else {
+            if !audible {
                 state.level = Level::default();
+                continue;
+            }
+            state.level = Level::measure(&tl[..frames], &tr[..frames]);
+            // Into the group it sits in, else the master.
+            let [ol, or] = match parent.and_then(|g| self.tracks.get_mut(g)) {
+                Some(g) if !g.input[0].is_empty() => &mut g.input,
+                _ => {
+                    for i in 0..frames {
+                        left[i] += tl[i];
+                        right[i] += tr[i];
+                    }
+                    continue;
+                }
+            };
+            for i in 0..frames {
+                ol[i] += tl[i];
+                or[i] += tr[i];
             }
         }
 
         // Return tracks: their effect chain on the summed sends, then fader and pan.
+        let solo_return = project
+            .tracks
+            .iter()
+            .any(|t| t.solo && t.kind == TrackKind::Return);
         for (track, state) in project.tracks.iter().zip(self.tracks.iter_mut()) {
             let Some([rl, rr]) = state.return_slot.and_then(|i| self.returns.get_mut(i)) else {
                 continue;
@@ -816,6 +948,39 @@ fn schedule_notes(
     // Clips are by start: skip the ones that ended for sure, stop at the first one after the block.
     let max_len = state.max_clip_len;
     let first = state.clips.partition_point(|c| c.start + max_len < start);
+    if std::mem::take(&mut state.chase) {
+        // Notes that began before the block and still have at least a frame to go start on its
+        // first frame. Their offs are scheduled below like any sounding note's.
+        for index in &state.clips[first..] {
+            if index.start >= start {
+                break;
+            }
+            let clip = &project.clips[index.clip];
+            let ClipContent::Midi { notes } = &clip.content else {
+                continue;
+            };
+            for &i in &index.notes {
+                let n = &notes[i as usize];
+                if clip.start + n.start >= start {
+                    break;
+                }
+                let off = clip.start + (n.start + n.length).min(clip.length);
+                if n.start >= clip.length || off <= start + 2.0 * half {
+                    continue;
+                }
+                if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
+                    break;
+                }
+                events.push(Event {
+                    at: 0,
+                    on: true,
+                    pitch: n.pitch,
+                    velocity: n.velocity,
+                });
+                sounding.push((n.pitch, off));
+            }
+        }
+    }
     for index in &state.clips[first..] {
         if index.start >= end {
             break;
@@ -1047,6 +1212,40 @@ mod tests {
             total += got.len();
         }
         assert!(total > 100, "{total} events");
+    }
+
+    #[test]
+    fn playing_from_inside_a_note_starts_it() {
+        let (mut s, _, d) = held_note();
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        // From beat 4 of a note held over beats 0..16: it sounds at once.
+        let peak = (0..8)
+            .map(|i| block(&mut r, 4.0 + (i * BLOCK) as f64 * bpf))
+            .fold(0f32, f32::max);
+        assert!(peak > 0.01, "{peak}");
+        assert_eq!(r.tracks[0].sounding.len(), 1);
+        // An edit while it plays does not start it a second time.
+        run(
+            &mut s,
+            Command::SetParam {
+                device: d,
+                param: "gain".into(),
+                value: -6.0,
+            },
+        );
+        drop(r.apply(sy.prepare(s.project())));
+        block(&mut r, 4.0 + (8 * BLOCK) as f64 * bpf);
+        assert_eq!(r.tracks[0].sounding.len(), 1);
+        // A seek after the note's end chases nothing; one onto its last beat does.
+        r.release_notes();
+        block(&mut r, 16.0);
+        assert!(r.tracks[0].sounding.is_empty());
+        r.release_notes();
+        block(&mut r, 15.0);
+        assert_eq!(r.tracks[0].sounding.len(), 1);
     }
 
     #[test]
@@ -1295,5 +1494,122 @@ mod tests {
         let track = r.track_levels().find(|(id, _)| *id == t).unwrap().1.peak[0];
         assert!(track > 0.01);
         assert!((r.master_level().peak[0] - track).abs() < 1e-6);
+    }
+
+    /// Peak of the master over blocks 20..60 (after the note's attack).
+    fn loudness(s: &Session) -> f32 {
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        (0..60)
+            .map(|i| block(&mut r, i as f64 * BLOCK as f64 * bpf))
+            .skip(20)
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn groups_mix_their_tracks_through_their_own_bus() {
+        let (mut s, t, _) = held_note();
+        let alone = loudness(&s);
+        assert!(alone > 0.05);
+        let g = run(
+            &mut s,
+            Command::GroupTracks {
+                tracks: vec![t],
+                name: None,
+            },
+        )[0];
+        let grouped = loudness(&s);
+        assert!((grouped - alone).abs() < 1e-4, "{alone} vs {grouped}");
+
+        run(
+            &mut s,
+            Command::SetTrackVolume {
+                track: g,
+                volume_db: -6.0,
+            },
+        );
+        let down = loudness(&s);
+        assert!(
+            (down / alone - 0.501).abs() < 0.01,
+            "the group's fader: {down}"
+        );
+        run(
+            &mut s,
+            Command::SetTrackVolume {
+                track: g,
+                volume_db: 0.0,
+            },
+        );
+
+        run(
+            &mut s,
+            Command::SetTrackMute {
+                track: g,
+                mute: true,
+            },
+        );
+        assert_eq!(loudness(&s), 0.0, "a muted group silences its tracks");
+        run(
+            &mut s,
+            Command::SetTrackMute {
+                track: g,
+                mute: false,
+            },
+        );
+
+        // Another track outside the group, soloed: the group goes quiet. Solo the track inside
+        // instead and the group stays open for it.
+        let other = run(
+            &mut s,
+            Command::AddTrack {
+                name: "B".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetTrackSolo {
+                track: other,
+                solo: true,
+            },
+        );
+        assert_eq!(loudness(&s), 0.0);
+        run(
+            &mut s,
+            Command::SetTrackSolo {
+                track: other,
+                solo: false,
+            },
+        );
+        run(
+            &mut s,
+            Command::SetTrackSolo {
+                track: t,
+                solo: true,
+            },
+        );
+        assert!((loudness(&s) - alone).abs() < 1e-4);
+        run(
+            &mut s,
+            Command::SetTrackSolo {
+                track: t,
+                solo: false,
+            },
+        );
+        run(
+            &mut s,
+            Command::SetTrackSolo {
+                track: g,
+                solo: true,
+            },
+        );
+        assert!(
+            (loudness(&s) - alone).abs() < 1e-4,
+            "soloing a group plays its tracks"
+        );
     }
 }

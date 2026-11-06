@@ -4,6 +4,7 @@
 pub mod privacy;
 pub mod query;
 pub mod replay;
+pub mod suggest;
 pub mod taste;
 pub mod taste_md;
 

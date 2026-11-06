@@ -76,8 +76,8 @@ pub(crate) fn load(path: &Path) -> Result<Factory, String> {
     }
     let bin = binary(path);
     // SAFETY: loading a plugin runs its initialisers; that is what hosting a plugin means.
-    let lib =
-        unsafe { libloading::Library::new(&bin) }.map_err(|e| format!("{}: {e}", bin.display()))?;
+    let lib = unsafe { crate::clap::open_library(&bin) }
+        .map_err(|e| format!("{}: {e}", bin.display()))?;
     let get_factory: GetFactory = unsafe {
         *lib.get::<GetFactory>(b"GetPluginFactory\0")
             .map_err(|e| format!("not a VST3 module: {e}"))?

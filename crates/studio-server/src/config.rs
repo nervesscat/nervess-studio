@@ -79,6 +79,8 @@ pub struct AutosaveConfig {
 pub struct LogConfig {
     pub level: Option<String>,
     pub dir: Option<PathBuf>,
+    /// Daily log files kept.
+    pub keep_days: Option<usize>,
 }
 
 impl Config {

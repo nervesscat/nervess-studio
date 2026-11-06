@@ -108,7 +108,8 @@ headers. Request bodies over `max_body_mb` get 413 (sample uploads have their ow
 
 The studio's own log (what the server did and what went wrong; the action log of your edits
 is separate) goes to stderr and to one file per day in the log folder,
-`studio.YYYY-MM-DD.log`, one JSON object per line. The last 14 days are kept.
+`studio.YYYY-MM-DD.log`, one JSON object per line. The last 14 days are kept
+(`keep_days` under `[log]`, `--log-keep-days`).
 
 The level applies to the studio's crates (dependencies log warnings and errors). Raise it
 while the studio runs to chase a problem, without losing the state that shows it:

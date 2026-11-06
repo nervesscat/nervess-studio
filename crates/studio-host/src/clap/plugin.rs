@@ -265,6 +265,13 @@ impl Plugin {
         &self.host
     }
 
+    /// A parameter's current value (`clap.params` get_value). Main thread.
+    pub fn param_value(&self, id: clap_id) -> Option<f64> {
+        let get = self.ext::<clap_plugin_params>(CLAP_EXT_PARAMS)?.get_value?;
+        let mut v = 0.0;
+        unsafe { get(self.raw, id, &mut v) }.then_some(v)
+    }
+
     /// Main thread.
     pub fn activate(&self, sample_rate: f64, max_frames: u32) -> Result<(), String> {
         let activate = self.vtable().activate.ok_or("plugin has no activate")?;

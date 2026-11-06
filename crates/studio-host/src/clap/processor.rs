@@ -208,6 +208,8 @@ impl Ports {
 struct ClapControl {
     plugin: Arc<Plugin>,
     sample_rate: f64,
+    /// Parameter values as last read from the plugin, to tell which a rescan changed.
+    values: Vec<(clap_id, f64)>,
     #[cfg(feature = "editor")]
     name: &'static str,
     #[cfg(feature = "editor")]
@@ -229,6 +231,18 @@ impl Control for ClapControl {
         let host = plugin.host();
         if host.callback.swap(false, Ordering::AcqRel) {
             self.plugin.on_main_thread();
+        }
+        // Values the plugin changed itself (it loaded a state or a preset of its own) become
+        // edits, so the project follows.
+        if host.params_rescan.swap(false, Ordering::AcqRel) {
+            for (id, last) in &mut self.values {
+                if let Some(now) = self.plugin.param_value(*id) {
+                    if now != *last {
+                        *last = now;
+                        shared.edits.record(*id, now, false);
+                    }
+                }
+            }
         }
         #[cfg(feature = "editor")]
         {
@@ -368,6 +382,10 @@ impl Processor {
         let registration = live::register(
             shared.clone(),
             Box::new(ClapControl {
+                values: cookies
+                    .iter()
+                    .map(|c| (c.0, plugin.param_value(c.0).unwrap_or(f64::NAN)))
+                    .collect(),
                 plugin: plugin.clone(),
                 sample_rate: sample_rate as f64,
                 #[cfg(feature = "editor")]

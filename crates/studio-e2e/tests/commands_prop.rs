@@ -145,6 +145,8 @@ struct Seed {
 enum Op {
     One(Seed),
     Batch(Vec<Seed>),
+    /// A fader drag: volume moves on the first track as one gesture, one undo step.
+    Gesture(Vec<f32>),
     Undo,
     Redo,
 }
@@ -296,6 +298,7 @@ fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         12 => seed().prop_map(Op::One),
         3 => prop::collection::vec(seed(), 0..5).prop_map(Op::Batch),
+        1 => prop::collection::vec(level(), 1..5).prop_map(Op::Gesture),
         2 => Just(Op::Undo),
         1 => Just(Op::Redo),
     ]
@@ -1043,9 +1046,10 @@ fn check_project(p: &Project) -> Result<(), String> {
 // ---------------------------------------------------------------------------------------------
 // The state machine.
 
-/// Counts what the session logs, to check every action reaches the sink once.
+/// Counts what the session logs, to check every action reaches the sink once, and keeps the
+/// log to replay it.
 #[derive(Clone, Default)]
-struct Counts(Arc<Mutex<(usize, usize, usize)>>);
+struct Counts(Arc<Mutex<(usize, usize, usize)>>, Arc<Mutex<Vec<Action>>>);
 
 impl ActionSink for Counts {
     fn record(&mut self, _: &Actor, _: Source, action: &Action, _: &Project) {
@@ -1055,6 +1059,7 @@ impl ActionSink for Counts {
             Action::Rejected { .. } => c.1 += 1,
             Action::Undo | Action::Redo | Action::Event { .. } => c.2 += 1,
         }
+        self.1.lock().unwrap().push(action.clone());
     }
 }
 
@@ -1256,7 +1261,7 @@ fn run_sequence(
 ) -> Result<(), TestCaseError> {
     let me = Actor::agent("prop");
     let counts = Counts::default();
-    let mut s = Session::new(start).with_sink(Box::new(counts.clone()));
+    let mut s = Session::new(start.clone()).with_sink(Box::new(counts.clone()));
     // What undo and redo must give back, newest last.
     let mut undo: Vec<Project> = Vec::new();
     let mut redo: Vec<Project> = Vec::new();
@@ -1319,6 +1324,28 @@ fn run_sequence(
                     }
                 }
             }
+            Op::Gesture(levels) => {
+                let Some(track) = before.tracks.first().map(|t| t.id) else {
+                    continue;
+                };
+                let mut ok = 0;
+                for &volume_db in levels {
+                    let cmd = Command::SetTrackVolume { track, volume_db };
+                    match s.execute_gesture(&me, Source::Ui, cmd, "fader") {
+                        Ok(_) => ok += 1,
+                        Err(_) => logged.1 += 1,
+                    }
+                }
+                logged.0 += ok;
+                if ok > 0 {
+                    let rev = s.revision() - 1;
+                    check_step(&mut s, &me, &before, rev)
+                        .map_err(|e| TestCaseError::fail(ctx(&format!("gesture: {e}"))))?;
+                    undo.push(before);
+                    redo.clear();
+                    logged.2 += 2;
+                }
+            }
             Op::Batch(seeds) => {
                 // Each command is built against the project as the batch has left it so far,
                 // so batches can refer to what earlier commands in them created.
@@ -1335,6 +1362,11 @@ fn run_sequence(
                 }
                 let ctx = |what: &str| format!("{}\ncommands: {cmds:#?}", ctx(what));
                 match s.execute_batch(&me, Source::Mcp, cmds.clone()) {
+                    Ok(outs) if cmds.is_empty() => {
+                        prop_assert!(outs.is_empty());
+                        prop_assert!(s.project() == &before, "{}", ctx("empty batch changed it"));
+                        prop_assert_eq!(s.revision(), rev, "{}", ctx("empty batch is a step"));
+                    }
                     Ok(outs) => {
                         prop_assert!(!fails, "{}", ctx("batch passed though a command fails"));
                         prop_assert_eq!(outs.len(), cmds.len());
@@ -1387,6 +1419,19 @@ fn run_sequence(
             step
         );
     }
+
+    // The log replays: what it recorded, done again from the start, ends where the session is.
+    let mut again = Session::new(start);
+    for (i, action) in counts.1.lock().unwrap().iter().enumerate() {
+        again
+            .replay(&me, Source::Ui, action)
+            .map_err(|e| TestCaseError::fail(format!("log entry {i} ({action:?}) fails: {e}")))?;
+    }
+    prop_assert!(
+        again.project() == s.project(),
+        "the log replays to another project"
+    );
+    prop_assert_eq!(again.can_undo(), s.can_undo(), "replayed undo history");
 
     // And all the way back: every step undoes to exactly what it was.
     while let Some(expected) = undo.pop() {

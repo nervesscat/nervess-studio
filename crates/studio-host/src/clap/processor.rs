@@ -327,6 +327,9 @@ impl Processor {
             .map(|id| (id, ptr::null_mut()))
             .collect();
         cookies.sort_by_key(|c| c.0);
+        if plugin.host().pool_exec.load(Ordering::Acquire) != 0 {
+            super::pool::start();
+        }
         plugin.activate(sample_rate as f64, MAX_FRAMES as u32)?;
         let latency = plugin.latency() as usize;
         let plugin = Arc::new(plugin);

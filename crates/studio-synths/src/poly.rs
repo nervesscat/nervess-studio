@@ -87,6 +87,41 @@ const VEL_FILTER_OCT: f32 = 3.0;
 /// Keys the Mono and Legato modes remember, for returning to an earlier held key.
 const MAX_KEYS: usize = 16;
 
+/// The voices sounding in one control block, in voice order, with their gains: what the
+/// audio-rate loop runs side by side.
+struct Lanes {
+    n: usize,
+    voice: [usize; VOICES],
+    mid: [f32; VOICES],
+    side: [f32; VOICES],
+    /// The envelope's last value, written back to the voice after the block.
+    env: [f32; VOICES],
+}
+
+impl Default for Lanes {
+    fn default() -> Self {
+        Self {
+            n: 0,
+            voice: [0; VOICES],
+            mid: [0.0; VOICES],
+            side: [0.0; VOICES],
+            env: [0.0; VOICES],
+        }
+    }
+}
+
+impl Lanes {
+    fn push(&mut self, voice: usize, mid: f32, side: f32, env: f32) {
+        if self.n < VOICES {
+            self.voice[self.n] = voice;
+            self.mid[self.n] = mid;
+            self.side[self.n] = side;
+            self.env[self.n] = env;
+            self.n += 1;
+        }
+    }
+}
+
 struct Voice {
     pitch: u8,
     velocity: f32,
@@ -594,7 +629,10 @@ impl Instrument for Poly {
             let mut side = [0.0f32; CONTROL];
             let env_sign = if self.env_neg { -1.0 } else { 1.0 };
             let vca_gate = self.vca_gate;
-            for v in self.voices.iter_mut() {
+            // Control rate first, per voice; then the audio-rate loop runs every sounding
+            // voice side by side, one sample at a time (see `Lanes`).
+            let mut lanes = Lanes::default();
+            for (vi, v) in self.voices.iter_mut().enumerate() {
                 let active = if vca_gate {
                     v.gate.is_active()
                 } else {
@@ -641,28 +679,39 @@ impl Instrument for Poly {
                 let amp = amp * v.uni_gain;
                 let (mid_amp, side_amp) = (amp * 0.5 * (gl + gr), amp * 0.5 * (gl - gr));
 
-                let mut e = v.env_value;
-                for (out, out_side) in buf.iter_mut().zip(side.iter_mut()).take(len) {
-                    e = v.env.next();
+                lanes.push(vi, mid_amp, side_amp, v.env_value);
+            }
+            // Each voice's filter is a long chain of dependent steps; running the voices
+            // side by side lets the CPU overlap them. Per voice the arithmetic is unchanged,
+            // and each sample still sums the voices in voice order, so the output is the same.
+            let (sub_level, use_saw, use_pulse, noise) =
+                (self.sub, self.saw, self.pulse, self.noise);
+            for (out, out_side) in buf.iter_mut().zip(side.iter_mut()).take(len) {
+                for k in 0..lanes.n {
+                    let v = &mut self.voices[lanes.voice[k]];
+                    let e = v.env.next();
+                    lanes.env[k] = e;
                     let g = if vca_gate { v.gate.next() } else { e };
                     let saw = v.saw.next();
                     let pulse = v.pulse.next();
                     let sub = v.sub.next();
-                    let mut x = sub * self.sub;
-                    if self.saw {
+                    let mut x = sub * sub_level;
+                    if use_saw {
                         x += saw;
                     }
-                    if self.pulse {
+                    if use_pulse {
                         x += pulse;
                     }
-                    if self.noise > 0.0 {
-                        x += v.white() * self.noise;
+                    if noise > 0.0 {
+                        x += v.white() * noise;
                     }
                     let y = v.filter.process(x) * g;
-                    *out += y * mid_amp;
-                    *out_side += y * side_amp;
+                    *out += y * lanes.mid[k];
+                    *out_side += y * lanes.side[k];
                 }
-                v.env_value = e;
+            }
+            for k in 0..lanes.n {
+                self.voices[lanes.voice[k]].env_value = lanes.env[k];
             }
 
             // The chorus mixes its dry signal at 0.6 beside the wet; the side matches its power.

@@ -11,6 +11,7 @@ mod call;
 mod convert;
 mod devices;
 mod diff;
+mod doctor;
 mod flac;
 mod image;
 mod log;
@@ -304,6 +305,16 @@ enum Cmd {
         ui: Option<PathBuf>,
         #[arg(long)]
         no_audio: bool,
+    },
+    /// What this install sees: data folder, audio output, plugin folders, UI, devices.
+    Doctor {
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// Skip opening the audio device.
+        #[arg(long)]
+        no_audio: bool,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
     },
     /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
     Mcp {
@@ -947,6 +958,18 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                     |_| {},
                     studio_server::shutdown_signal(),
                 ))?;
+        }
+        Cmd::Doctor {
+            data,
+            no_audio,
+            format,
+        } => {
+            let data = data.unwrap_or_else(studio_server::default_data_dir);
+            let r = doctor::report(&data, !no_audio);
+            match format {
+                OutFormat::Json => print_json(&r),
+                OutFormat::Md => print!("{}", doctor::markdown(&r)),
+            }
         }
         Cmd::Mcp {
             data,

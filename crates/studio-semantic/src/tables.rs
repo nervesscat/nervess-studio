@@ -1348,6 +1348,172 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.ms_eq",
+        &[
+            (
+                Brighter,
+                &[
+                    add("m_hs_gain", 1.5, -12.0, 6.0),
+                    add("s_hs_gain", 1.0, -12.0, 6.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    add("m_ls_gain", 1.5, -12.0, 5.0),
+                    add("m_hs_gain", -0.5, -6.0, 12.0),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    add("m_ls_gain", 1.0, -12.0, 5.0),
+                    add("m_b1_gain", -1.0, -5.0, 12.0),
+                ],
+            ),
+            (
+                Wider,
+                &[
+                    add("s_hs_gain", 1.5, -12.0, 6.0),
+                    add("s_b2_gain", 1.0, -12.0, 5.0),
+                    mul("mono_bass", 1.3, 80.0, 200.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("m_b2_gain", -1.5, -6.0, 12.0),
+                    add("s_hs_gain", -1.0, -6.0, 12.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.master_limiter",
+        &[
+            (
+                Punchier,
+                &[
+                    add("input", 1.5, 0.0, 9.0),
+                    mul("release", 0.8, 30.0, 1000.0),
+                ],
+            ),
+            (
+                Dirtier,
+                &[
+                    add("input", 3.0, 0.0, 15.0),
+                    mul("release", 0.7, 10.0, 1000.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("input", -1.5, 0.0, 24.0),
+                    mul("release", 1.3, 10.0, 400.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.tape_echo",
+        &[
+            (Brighter, &[add("treble", 2.0, -12.0, 6.0)]),
+            (
+                Warmer,
+                &[
+                    add("bass", 1.5, -12.0, 6.0),
+                    add("treble", -1.0, -6.0, 12.0),
+                    add("saturation", 0.1, 0.0, 0.7),
+                ],
+            ),
+            (Wider, &[add("width", 0.2, 0.0, 1.0)]),
+            (
+                MoreSpace,
+                &[add("mix", 0.08, 0.0, 0.6), add("intensity", 0.1, 0.0, 0.8)],
+            ),
+            (
+                Dirtier,
+                &[
+                    add("saturation", 0.2, 0.0, 1.0),
+                    add("wow", 0.1, 0.0, 0.7),
+                    add("hiss", 0.1, 0.0, 0.5),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("mix", -0.08, 0.05, 1.0),
+                    add("saturation", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.ringmod",
+        &[
+            (Brighter, &[mul("frequency", 1.5, 50.0, 4000.0)]),
+            (Darker, &[mul("frequency", 0.66, 20.0, 5000.0)]),
+            (Wider, &[add("stereo", 0.2, 0.0, 1.0)]),
+            (
+                Dirtier,
+                &[add("drive", 0.2, 0.0, 1.0), add("mix", 0.1, 0.0, 1.0)],
+            ),
+            (
+                Softer,
+                &[add("mix", -0.15, 0.1, 1.0), add("bias", 0.15, 0.0, 0.8)],
+            ),
+            (
+                Warmer,
+                &[
+                    add("bias", 0.15, 0.0, 0.7),
+                    mul("frequency", 0.85, 20.0, 5000.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.vocoder",
+        &[
+            (
+                Brighter,
+                &[
+                    mul("high", 1.3, 3000.0, 16_000.0),
+                    add("unvoiced", 0.1, 0.0, 0.8),
+                ],
+            ),
+            (
+                Darker,
+                &[
+                    mul("high", 0.75, 2000.0, 16_000.0),
+                    add("unvoiced", -0.1, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    add("formant", -1.0, -6.0, 12.0),
+                    mul("low", 0.85, 50.0, 1000.0),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("attack", 0.6, 0.5, 100.0),
+                    mul("release", 0.75, 15.0, 1000.0),
+                ],
+            ),
+            (Wider, &[add("spread", 0.2, 0.0, 1.0)]),
+            (MoreSpace, &[mul("release", 1.4, 5.0, 400.0)]),
+            (
+                Softer,
+                &[
+                    mul("attack", 1.6, 0.5, 30.0),
+                    add("unvoiced", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.hall",
         &[
             (Brighter, &[mul("damping", 1.4, 2000.0, 18_000.0)]),

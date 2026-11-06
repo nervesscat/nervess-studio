@@ -264,6 +264,9 @@ mod tests {
             a.take_data().is_empty(),
             "unchanged state is not reported again"
         );
+        // The project echoing the state back (sync after `SetDeviceData`) changes nothing.
+        a.set_data(STATE_KEY, &data[0].1);
+        assert!(a.take_data().is_empty());
 
         let mut b = instrument_from(fake::factory(), &desc, info, 48_000.0).unwrap();
         b.set_data(STATE_KEY, &data[0].1);

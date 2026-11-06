@@ -254,6 +254,8 @@ impl Processor {
             return;
         }
         match decode(value) {
+            // Our own state coming back from the project (after `take_data`): nothing to load.
+            Some(bytes) if self.state.as_ref() == Some(&bytes) => {}
             Some(bytes) if self.plugin.load_state(&bytes) => self.state = Some(bytes),
             _ => eprintln!("{}: could not restore the plugin state", self.info.name),
         }

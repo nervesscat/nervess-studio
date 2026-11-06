@@ -175,6 +175,15 @@ impl Processor {
             eprintln!("{}: {key} is not base64", self.info.name);
             return;
         };
+        let own = match key {
+            STATE_KEY => &self.state,
+            CONTROLLER_STATE_KEY => &self.controller_state,
+            _ => return,
+        };
+        if own.as_ref() == Some(&bytes) {
+            // Our own state coming back from the project (after `take_data`): nothing to load.
+            return;
+        }
         if key == CONTROLLER_STATE_KEY {
             // Applied with the component state; on its own it only updates the editor.
             if let Some(s) = &self.state {

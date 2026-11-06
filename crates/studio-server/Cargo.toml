@@ -13,7 +13,7 @@ studio-files.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "io-std", "io-util", "time", "fs"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "io-std", "io-util", "time", "fs", "signal"] }
 axum = { version = "0.8", features = ["ws"] }
 
 [[bin]]

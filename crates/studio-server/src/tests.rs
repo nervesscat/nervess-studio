@@ -199,3 +199,17 @@ async fn devices_and_midi_export() {
     let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
     assert_eq!(&bytes[..4], b"MThd");
 }
+
+#[tokio::test]
+async fn render_from_far_before_the_start_answers() {
+    let (app, _) = studio("render-bounds");
+    let (s, a) = call(
+        &app,
+        "POST",
+        "/api/render",
+        Some(json!({ "from_beats": -1e300 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(a["seconds"], 2.0, "the empty project plus its tail: {a}");
+}

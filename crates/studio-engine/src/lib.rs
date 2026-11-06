@@ -55,17 +55,31 @@ impl Stereo {
     }
 }
 
+/// The longest offline render, in seconds: an hour.
+pub const MAX_RENDER_SECONDS: f64 = 3600.0;
+
 /// Renders a project offline from `from_beats` for `seconds` (default: to the end of the last
-/// clip plus a two-second tail).
+/// clip plus a two-second tail). A start before 0 (or not finite) renders from 0; the length is
+/// at most [`MAX_RENDER_SECONDS`].
 pub fn render(
     project: &Project,
     sample_rate: u32,
     from_beats: f64,
     seconds: Option<f64>,
 ) -> Stereo {
+    let from_beats = if from_beats.is_finite() {
+        from_beats.max(0.0)
+    } else {
+        0.0
+    };
     let seconds = seconds.unwrap_or_else(|| {
         (project.beats_to_seconds(project.length_beats() - from_beats)).max(0.0) + 2.0
     });
+    let seconds = if seconds.is_finite() {
+        seconds.clamp(0.0, MAX_RENDER_SECONDS)
+    } else {
+        0.0
+    };
     let total = (seconds * sample_rate as f64).round() as usize;
     let mut r = Renderer::new(sample_rate as f32);
     drop(r.apply(Syncer::new(sample_rate as f32).prepare(project)));
@@ -90,6 +104,17 @@ pub fn render(
 mod tests {
     use super::*;
     use studio_core::{Actor, Command, NoteSpec, Session, Source, TrackKind};
+
+    #[test]
+    fn out_of_range_starts_and_lengths_stay_bounded() {
+        let p = Project::default();
+        // A start far before 0 used to ask for ~1e300 seconds (a capacity-overflow panic).
+        assert_eq!(render(&p, 1000, -1e300, None).len(), 2000);
+        assert_eq!(render(&p, 1000, f64::NAN, Some(0.5)).len(), 500);
+        assert_eq!(render(&p, 10, 0.0, Some(1e12)).len(), 36_000);
+        assert!(render(&p, 1000, 0.0, Some(f64::INFINITY)).is_empty());
+        assert!(render(&p, 1000, 0.0, Some(-3.0)).is_empty());
+    }
 
     #[test]
     fn renders_a_clip_and_silence_after_it() {

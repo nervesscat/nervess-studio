@@ -1255,6 +1255,13 @@ export interface RunningPlugin {
   /** It has an editor that can be shown on this system. */
   has_editor: boolean;
   editor_open: boolean;
+  /** Runs in a host process of its own (`studio_host::sandbox`). */
+  sandboxed: boolean;
+  pid: number | null;
+  /** Its host exited or stopped answering: bypassed until reloaded. */
+  crashed: boolean;
+  /** It stopped answering (rather than exiting). */
+  hung: boolean;
 }
 
 /** Step input: notes and chords played while not recording land in `clip` at `cursor`. */

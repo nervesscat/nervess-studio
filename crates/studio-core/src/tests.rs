@@ -2360,3 +2360,15 @@ fn time_edits_move_automation_with_the_song() {
     }
     assert_eq!(points(&s), [(0.0, -1.0), (8.0, 1.0)]);
 }
+
+#[test]
+fn removing_the_tempo_change_at_a_beat_that_is_not_a_number_removes_nothing() {
+    let mut p = Project::default();
+    for beat in [4.0, 8.0] {
+        apply(&mut p, &Command::AddTempoChange { beat, bpm: 100.0 }).unwrap();
+    }
+    for beat in [f64::NAN, f64::INFINITY] {
+        assert!(apply(&mut p, &Command::RemoveTempoChange { beat }).is_err());
+    }
+    assert_eq!(p.tempo_changes.len(), 2);
+}

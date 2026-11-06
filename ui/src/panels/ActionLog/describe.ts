@@ -131,6 +131,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Tempo → ${trimNum(num(f.bpm) ?? 0)} BPM`;
     case "set_time_signature":
       return `Time signature → ${f.numerator}/${f.denominator}`;
+    case "add_meter_change":
+      return `Time signature → ${f.numerator}/${f.denominator} at ${where(num(f.beat) ?? 0, ctx)}`;
+    case "remove_meter_change":
+      return `Removed the meter change at ${where(num(f.beat) ?? 0, ctx)}`;
     case "set_loop_region": {
       const r = f.region as [number, number] | null;
       return r ? `Loop ${where(r[0], ctx)} → ${where(r[1], ctx)}` : "Loop off";
@@ -224,6 +228,8 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Picked a take of ${clip()}`;
     case "remove_take":
       return `Removed a take of ${clip()}`;
+    case "comp_takes":
+      return `Comped ${clip()} from ${plural(((f.segments ?? []) as unknown[]).length, "part")}`;
     case "add_midi_mapping":
       return `Mapped CC ${num(f.cc) ?? "?"} to ${mappingTarget(f.target, ctx)}`;
     case "remove_midi_mapping":

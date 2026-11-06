@@ -11,6 +11,7 @@ pub mod gameboy;
 pub mod mono;
 pub mod organ;
 pub mod poly;
+pub mod prophet;
 pub mod sid;
 pub mod strings;
 pub mod wave;
@@ -22,6 +23,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&mono::INFO, |sr| Box::new(mono::Mono::new(sr))),
     (&organ::INFO, |sr| Box::new(organ::Organ::new(sr))),
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
+    (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
     (&fm4::INFO, |sr| Box::new(fm4::Fm4::new(sr))),
     (&strings::INFO, |sr| Box::new(strings::Strings::new(sr))),

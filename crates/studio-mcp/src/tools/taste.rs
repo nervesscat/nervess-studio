@@ -455,11 +455,7 @@ mod tests {
             )
             .unwrap();
         session.undo(&Actor::human(), Source::Ui);
-        let mut ctx = Ctx {
-            session: &mut session,
-            actor: Actor::agent("test"),
-            data_dir: dir.clone(),
-        };
+        let mut ctx = Ctx::new(&mut session, Actor::agent("test"), dir.clone());
         let undos = query_actions(&mut ctx, &json!({ "actions": ["undo"] })).unwrap();
         assert_eq!(undos.as_array().unwrap().len(), 1);
         let agent = query_actions(&mut ctx, &json!({ "actor_kind": "agent" })).unwrap();
@@ -507,11 +503,7 @@ mod tests {
         session
             .execute(&h, Source::Ui, Command::RemoveDevice { device: fx })
             .unwrap();
-        let mut ctx = Ctx {
-            session: &mut session,
-            actor: Actor::agent("claude"),
-            data_dir: dir.clone(),
-        };
+        let mut ctx = Ctx::new(&mut session, Actor::agent("claude"), dir.clone());
         let said = json!({ "text": "too washy", "about": "fx.reverb", "sentiment": "dislike" });
         log_feedback(&mut ctx, &said).unwrap();
         assert!(log_feedback(&mut ctx, &json!({ "text": " " })).is_err());

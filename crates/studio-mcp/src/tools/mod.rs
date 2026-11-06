@@ -23,6 +23,7 @@ pub mod history;
 pub mod inbox;
 pub mod inputs;
 pub mod interchange;
+pub mod level;
 pub mod links;
 pub mod live;
 pub mod log;
@@ -85,6 +86,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(consolidate::tools());
     v.extend(audio_clips::tools());
     v.extend(fades::tools());
+    v.extend(level::tools());
     v.extend(sections::tools());
     v.extend(edit_ops::tools());
     v.extend(links::tools());

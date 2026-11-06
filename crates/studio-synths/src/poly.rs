@@ -11,7 +11,7 @@ use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::{
-    Adsr, Glide, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass, PolyBlepOsc,
+    Adsr, DcBlocker, Glide, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass, PolyBlepOsc,
     Waveform,
 };
 
@@ -188,6 +188,9 @@ pub struct Poly {
     /// The same filters for the side (L-R) signal of panned unison voices.
     hpf_side: OnePole,
     boost_side: OnePole,
+    /// The output coupling: pulse waves off 50% duty carry an offset.
+    dc: DcBlocker,
+    dc_side: DcBlocker,
     chorus: JunoChorus,
     wheels: Wheels,
     arp: Arp,
@@ -247,6 +250,8 @@ impl Poly {
             boost: OnePole::new(110.0, sample_rate),
             hpf_side: OnePole::default(),
             boost_side: OnePole::new(110.0, sample_rate),
+            dc: DcBlocker::new(5.0, sample_rate),
+            dc_side: DcBlocker::new(5.0, sample_rate),
             chorus: JunoChorus::new(sample_rate),
             wheels: Wheels::new(sample_rate / CONTROL as f32),
             arp: Arp::new(),
@@ -675,6 +680,7 @@ impl Instrument for Poly {
                     1 => (x, sd),
                     _ => (self.hpf.highpass(x), self.hpf_side.highpass(sd)),
                 };
+                let (x, sd) = (self.dc.process(x), self.dc_side.process(sd));
                 let (l, r) = self.chorus.process(x);
                 let sd = sd * side_gain;
                 left[start + i] += (l + sd) * self.gain;

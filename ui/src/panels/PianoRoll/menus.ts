@@ -16,6 +16,8 @@ export interface NoteActions {
   quantise: (ends: boolean) => void;
   apply: (fn: NoteFunction) => void;
   velocity: (v: number) => void;
+  /** Loops the transport over the selection (or the clip). */
+  loop?: () => void;
 }
 
 export const VELOCITIES = [0.25, 0.5, 0.75, 1] as const;
@@ -38,6 +40,7 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
       items: VELOCITIES.map((v) => ({ label: `${Math.round(v * 100)}%`, run: () => act().velocity(v) })),
     },
     { label: none ? "Quantise all" : "Quantise", keys: "Q", run: () => act().quantise(false) },
+    { label: none ? "Loop the clip" : "Loop the selection", keys: "Ctrl+L", run: () => act().loop?.() },
     { label: "Functions", items: FUNCTIONS.map((fn) => ({ label: fn, run: () => act().apply(fn) })) },
     SEPARATOR,
     !none && { label: `Delete ${notes}`, keys: "Del", danger: true, run: () => act().remove() },

@@ -63,6 +63,8 @@ export interface Scene {
    * drawn over them.
    */
   layers?: { still: readonly Note[]; moving: readonly Note[] } | null;
+  /** The transport's loop region in this clip's time (beats), or null. */
+  loop?: readonly [number, number] | null;
 }
 
 export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): void {
@@ -179,6 +181,17 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.clip();
   ctx.fillStyle = pal.panel2;
   ctx.fillRect(KEYS_W, 0, W - KEYS_W, RULER_H);
+  if (s.loop) {
+    const lx0 = beatToX(s.loop[0], v);
+    const lx1 = beatToX(s.loop[1], v);
+    if (lx1 > KEYS_W && lx0 < W) {
+      ctx.fillStyle = pal.accent2;
+      ctx.globalAlpha = 0.35;
+      ctx.fillRect(lx0, 0, lx1 - lx0, RULER_H);
+      ctx.globalAlpha = 1;
+      ctx.fillRect(lx0, 0, Math.max(1, lx1 - lx0), 2);
+    }
+  }
   ctx.fillStyle = pal.line;
   ctx.fillRect(KEYS_W, RULER_H - 1, W - KEYS_W, 1);
   ctx.font = "10px sans-serif";

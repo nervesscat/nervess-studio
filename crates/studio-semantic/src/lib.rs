@@ -10,6 +10,7 @@
 //! `amount` scales a move: 1 is one clear, tasteful step; 0.5 half of it; 2 two steps; a
 //! negative amount goes the other way ("brighter" by -1 is a step darker).
 
+mod computed;
 pub mod generic;
 pub mod tables;
 
@@ -295,7 +296,11 @@ impl Move {
             Step::Steps(d) => (v + d * amount).round(),
             Step::Mul(f) => {
                 let k = f.powf(amount);
-                let base = if k > 1.0 && lo > 0.0 { v.max(lo) } else { v };
+                let base = if k > 1.0 && lo > 0.0 && v >= 0.0 {
+                    v.max(lo)
+                } else {
+                    v
+                };
                 base * k
             }
             Step::Set(t) => {

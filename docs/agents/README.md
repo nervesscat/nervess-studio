@@ -134,6 +134,7 @@ Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_ch
 | Music | `scale_info`, `progression_info`, `write_chords`, `write_bassline`, `write_arpeggio`, `write_drums`, `humanize`, `quantize`, `fit_to_scale`, `transpose_in_key` |
 | Arrangement | `set_song`, `arrange` |
 | Devices | `list_devices`, `find_devices`, `list_presets`, `get_device`, `set_params`, `apply_preset`, `add_effect`, `edit_device`, `set_device_data`, `load_dx_sysex` |
+| Sound macros | `apply_adjective`, `list_adjectives` |
 | Plugins | `list_plugins`, `rescan_plugins`, `block_plugin`, `unblock_plugin` |
 | Mixer | `get_mix`, `mix` |
 | Transport and live | `transport_status`, `play`, `stop`, `seek`, `get_meters`, `audition` |

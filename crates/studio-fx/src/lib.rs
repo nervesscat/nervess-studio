@@ -28,6 +28,7 @@ pub mod multiband;
 pub mod opto;
 pub mod phaser;
 pub mod plate;
+pub mod pro_eq;
 pub mod ringmod;
 pub mod rotary;
 pub mod shimmer;
@@ -60,6 +61,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&dynamic_eq::INFO, |sr| {
         Box::new(dynamic_eq::DynamicEq::new(sr))
     }),
+    (&pro_eq::INFO, |sr| Box::new(pro_eq::ProEq::new(sr))),
     (&vintage_eq::INFO, |sr| {
         Box::new(vintage_eq::VintageEq::new(sr))
     }),

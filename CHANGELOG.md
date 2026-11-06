@@ -51,6 +51,8 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
   `fx.transient`, `fx.deesser` [#59], `fx.multiband` [#66].
 - Tone: `fx.eq` (parametric), `fx.vintage_eq` [#11], `fx.filter` (multimode, LFO, envelope)
   [#48], `fx.exciter` [#116].
+- Mastering EQ: `fx.pro_eq`, eight bands (bell, shelves, 12-48 dB cuts, notch, band pass, tilt)
+  each on stereo, mid or side, with a global gain scale.
 - Colour: `fx.bitcrush`, `fx.drive` [#35], `fx.lofi` [#43], `fx.tape` [#54]; oversampled
   saturation in the vintage EQ, filter drive and FET compressor [#115].
 

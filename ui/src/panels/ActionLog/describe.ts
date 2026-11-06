@@ -224,7 +224,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "record_midi": {
       const takes = (f.takes ?? []) as unknown[][];
       const notes = takes.length ? takes[takes.length - 1].length : 0;
-      const how = f.mode === "replace" ? "Recorded (replace)" : "Recorded";
+      const how = f.mode === "replace" ? "Recorded (replace)" : f.mode === "takes" ? "Recorded a take" : "Recorded";
       const passes = takes.length > 1 ? `, ${plural(takes.length, "take")}` : "";
       return `${how} ${plural(notes, "note")} on ${track()} at ${where(num(f.start) ?? 0, ctx)}${passes}`;
     }

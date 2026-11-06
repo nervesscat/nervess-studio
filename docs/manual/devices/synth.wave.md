@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (30)
+## Parameters (33)
 
 ### Wave
 
@@ -30,6 +30,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `interpolate` | Interpolate | off / on | off | on/off |
 | `lofi` | Lo-fi 8-bit | off / on | off | on/off |
 | `vel_position` | Vel > Position | -1 – 1 | 0 |  |
+
+### LFO
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `lfo_shape` | LFO Shape | 0 Sine · 1 Triangle · 2 Saw · 3 Square · 4 S&H | Sine | choice |
+| `lfo_delay` | LFO Delay | 0 – 5 | 0 | s |
+| `lfo_pitch` | LFO > Pitch | 0 – 1 | 0 | semitones |
 
 ### Osc 2
 
@@ -91,7 +99,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Glass Bells | bell, ppg, 80s, digital, bright | table Metallic, position 60 %, env_position -0.5, mod_decay 1.5 s, mod_sustain 0 %, decay 2.5 s, sustain 0 %, release 1.5 s, osc2_mix 40 %, osc2_semi 12 semitones, spread 50 % |
 | Vocal Choir | pad, vox, choir, ppg, 80s | table Vocal, position 30 %, lfo_position 25 %, lfo_rate 0.3 Hz, interpolate on, osc2_mix 70 %, osc2_detune 12 cents, attack 0.6 s, release 1.2 s |
 | Stepped Arp Lead | lead, arp, ppg, digital, stepped | table Sync Sweep, position 0 %, env_position 0.9, mod_decay 0.4 s, mod_sustain 0 %, decay 0.4 s, sustain 30 %, mono on, glide 0.06 s |
-| PWM Strings | strings, pad, ppg, 80s, warm | table PWM, position 30 %, lfo_position 40 %, lfo_rate 0.7 Hz, interpolate on, osc2_mix 60 %, osc2_detune -8 cents, cutoff 4000 Hz, attack 0.4 s, release 0.9 s |
+| PWM Strings | strings, pad, ppg, 80s, warm | table PWM, position 30 %, lfo_position 40 %, lfo_rate 0.7 Hz, lfo_delay 0.8 s, lfo_pitch 0.1 semitones, interpolate on, osc2_mix 60 %, osc2_detune -8 cents, cutoff 4000 Hz, attack 0.4 s, release 0.9 s |
 | Wave Bass | bass, ppg, digital, punchy | table Resonant, position 5 %, env_position 0.4, mod_decay 0.25 s, mod_sustain 0 %, cutoff 1200 Hz, resonance 40 %, env_filter 2.5, decay 0.4 s, sustain 60 %, release 0.1 s, osc2_mix 50 %, osc2_semi -12 semitones |
 | FM Keys | keys, ppg, 80s, digital, bright | table FM Digital, position 50 %, env_position -0.4, mod_decay 0.8 s, mod_sustain 10 %, decay 1.2 s, sustain 20 %, release 0.5 s |
 | Lo-fi Organ | organ, keys, lofi, ppg, 8bit | table Organ, position 70 %, lofi on, sustain 100 %, release 0.1 s, gain -12 dB |

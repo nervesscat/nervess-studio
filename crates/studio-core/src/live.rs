@@ -205,6 +205,7 @@ pub(crate) fn record_midi(
                 content: ClipContent::Midi { notes: Vec::new() },
                 takes: Vec::new(),
                 active_take: None,
+                link: None,
             });
             created.push(id);
             id
@@ -308,6 +309,7 @@ pub(crate) fn record_audio(
         gain_db: 0.0,
         fade_in_beats: 0.0,
         fade_out_beats: 0.0,
+        props: Default::default(),
     };
     let mut clip_takes = Vec::new();
     if offsets.len() > 1 {
@@ -330,6 +332,7 @@ pub(crate) fn record_audio(
         content: content(*offsets.last().unwrap()),
         active_take: clip_takes.last().map(|t| t.id),
         takes: clip_takes,
+        link: None,
     });
     Ok(())
 }
@@ -536,6 +539,47 @@ mod tests {
                 assert!(ids.insert(t.id), "take id {} used twice", t.id);
             }
         }
+    }
+
+    #[test]
+    fn a_split_or_a_join_commits_the_playing_take() {
+        let mut s = session();
+        let me = Actor::human();
+        let t = add_synth_track(&mut s);
+        let rec = Command::RecordMidi {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            mode: RecordMode::Overdub,
+            takes: vec![vec![note(60, 0.0)], vec![note(62, 0.0), note(64, 3.0)]],
+        };
+        s.execute(&me, Source::Ui, rec).unwrap();
+        let clip = s.project().clips[0].id;
+        s.execute(&me, Source::Ui, Command::SplitClip { clip, at: 2.0 })
+            .unwrap();
+        let p = s.project();
+        assert_eq!(p.clips.len(), 2);
+        for c in &p.clips {
+            assert!(c.takes.is_empty() && c.active_take.is_none());
+        }
+        // The parts play the take that was playing.
+        assert_eq!(clip_notes(&s, clip), vec![(62, 0.0)]);
+        // Joined again: one clip with the notes and no takes. Undo brings them back.
+        let right = s.project().clips[1].id;
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::JoinClips {
+                clips: vec![clip, right],
+            },
+        )
+        .unwrap();
+        let c = s.project().clip(clip).unwrap();
+        assert!(c.takes.is_empty());
+        assert_eq!(clip_notes(&s, clip).len(), 2);
+        assert!(s.undo(&me, Source::Ui));
+        assert!(s.undo(&me, Source::Ui));
+        assert_eq!(s.project().clip(clip).unwrap().takes.len(), 2);
     }
 
     #[test]

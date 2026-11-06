@@ -74,3 +74,15 @@
 .tp-cpu-xruns { font-size: 9px; padding: 0 3px; border-radius: 2px; color: var(--muted); border: 1px solid var(--line-2); }
 .tp-cpu.xrun .tp-cpu-xruns { color: var(--on-accent); background: var(--danger); border-color: var(--danger); }
 .tp-cpu.stalled { border-color: var(--warn); }
+
+/* Unsaved work */
+.rd-item { grid-template-columns: 1fr 2fr auto auto; height: 28px; align-items: center; }
+.rd-actions { display: flex; gap: 4px; }
+.rd-settings { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); }
+.rd-settings input[type="number"] { width: 56px; }
+
+/* Recording */
+.tp-rec.is-count { background: #5a4419; border-color: var(--warn); color: var(--warn); animation: blink .5s infinite; }
+.tp-small { font-size: 9px; font-weight: 700; letter-spacing: .04em; min-width: 0; padding: 0 4px; }
+.tp-drop { min-width: 12px; padding: 0 2px; font-size: 9px; margin-left: -2px; }
+.tp-piano { font: 10px var(--mono); color: var(--accent); min-width: 54px; }

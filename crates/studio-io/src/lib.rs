@@ -14,8 +14,10 @@ pub mod fake;
 #[cfg(feature = "hardware")]
 pub mod hardware;
 pub mod hook;
+pub mod hui;
 pub mod learn;
 pub mod live;
+pub mod mackie;
 pub mod metronome;
 pub mod midi;
 pub mod quantize;

@@ -52,7 +52,6 @@ fn binary(path: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         // Windows bundles keep the binary under the bundle's own file name.
-        let _ = stem;
         let arch = if cfg!(target_arch = "aarch64") {
             "arm64-win"
         } else {

@@ -61,18 +61,21 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ## Drums (id 1)
 instrument: Drum Machine (synth.drums)
+sound: clean (apply_adjective changes it)
 mix: 0 dB, pan center
 1 clip, 61 notes, C2 to F#2 (drums)
 bars: ####
 
 ## Bass (id 65)
 instrument: FM4 (synth.fm4)
+sound: dry (apply_adjective changes it)
 mix: -4 dB, pan center
 1 clip, 5 notes, G1 to E2
 bars: #...
 
 ## Pads (id 73)
 instrument: Poly (synth.poly)
+sound: dry (apply_adjective changes it)
 mix: 0 dB, pan center
 1 clip, 12 notes, G4 to F5, key ≈ C major (0.93)
 bars: ####
@@ -80,12 +83,14 @@ chords: Am | F | C | G
 
 ## Sub (id 88)
 instrument: Mono (synth.mono)
+sound: clean (apply_adjective changes it)
 mix: 0 dB, pan center
 1 clip, 32 notes, C2 to A3, key ≈ F major (0.77)
 bars: ####
 
 ## Arp (id 123)
 instrument: Chip 2A03 (synth.chip)
+sound: dark, narrow, dry, clean (apply_adjective changes it)
 mix: 0 dB, pan center
 1 clip, 64 notes, G4 to F6, key ≈ C major (0.94)
 bars: ####

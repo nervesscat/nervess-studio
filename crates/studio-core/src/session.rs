@@ -52,6 +52,12 @@ pub enum Action {
     Command {
         command: Command,
         outcome: Outcome,
+        /// Whether this command joined the undo step of the command logged before it (the
+        /// second and later commands of a batch, a further step of a gesture), so a replay of
+        /// the log undoes them together as the session did. `None` in logs written before the
+        /// session said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        joins: Option<bool>,
     },
     Rejected {
         command: Command,
@@ -132,13 +138,25 @@ impl Session {
         source: Source,
         command: Command,
     ) -> Result<Outcome, CommandError> {
+        self.execute_step(actor, source, command, false)
+    }
+
+    /// Runs a command as a new undo step, or (`joins`) as part of the step on top of the undo
+    /// stack, which then undoes to the state from before that step.
+    fn execute_step(
+        &mut self,
+        actor: &Actor,
+        source: Source,
+        command: Command,
+        joins: bool,
+    ) -> Result<Outcome, CommandError> {
+        let joins = joins && !self.undo.is_empty();
         let mut next = self.project.clone();
         match apply(&mut next, &command) {
             Ok(outcome) => {
                 let prev = std::mem::replace(&mut self.project, next);
-                self.undo.push(prev);
-                if self.undo.len() > HISTORY_LIMIT {
-                    self.undo.remove(0);
+                if !joins {
+                    self.push_undo(prev);
                 }
                 self.redo.clear();
                 self.revision += 1;
@@ -148,6 +166,7 @@ impl Session {
                     Action::Command {
                         command,
                         outcome: outcome.clone(),
+                        joins: Some(joins),
                     },
                 );
                 Ok(outcome)
@@ -177,20 +196,9 @@ impl Session {
         command: Command,
         gesture: &str,
     ) -> Result<Outcome, CommandError> {
-        let joins = matches!(&self.gesture, Some((g, rev)) if g == gesture && *rev == self.revision)
-            && !self.undo.is_empty();
-        let before = joins.then(|| self.undo.pop()).flatten();
-        let out = self.execute(actor, source, command);
-        match (&out, before) {
-            (Ok(_), Some(before)) => {
-                // Replace this step's undo entry with the state from before the gesture.
-                self.undo.pop();
-                self.undo.push(before);
-            }
-            // Rejected: put the gesture's undo entry back as it was.
-            (Err(_), Some(before)) => self.undo.push(before),
-            _ => {}
-        }
+        let joins =
+            matches!(&self.gesture, Some((g, rev)) if g == gesture && *rev == self.revision);
+        let out = self.execute_step(actor, source, command, joins);
         if out.is_ok() {
             self.gesture = Some((gesture.to_string(), self.revision));
         }
@@ -198,12 +206,16 @@ impl Session {
     }
 
     /// Runs several commands as one undo step; stops at the first error and rolls all back.
+    /// An empty batch changes nothing (no undo step, nothing logged).
     pub fn execute_batch(
         &mut self,
         actor: &Actor,
         source: Source,
         commands: Vec<Command>,
     ) -> Result<Vec<Outcome>, CommandError> {
+        if commands.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut next = self.project.clone();
         let mut outcomes = Vec::with_capacity(commands.len());
         for c in &commands {
@@ -223,11 +235,23 @@ impl Session {
             }
         }
         let prev = std::mem::replace(&mut self.project, next);
-        self.undo.push(prev);
+        self.push_undo(prev);
         self.redo.clear();
         self.revision += 1;
-        for (command, outcome) in commands.into_iter().zip(outcomes.iter().cloned()) {
-            self.emit(actor, source, Action::Command { command, outcome });
+        for (i, (command, outcome)) in commands
+            .into_iter()
+            .zip(outcomes.iter().cloned())
+            .enumerate()
+        {
+            self.emit(
+                actor,
+                source,
+                Action::Command {
+                    command,
+                    outcome,
+                    joins: Some(i > 0),
+                },
+            );
         }
         Ok(outcomes)
     }
@@ -248,7 +272,7 @@ impl Session {
             return false;
         };
         let cur = std::mem::replace(&mut self.project, next);
-        self.undo.push(cur);
+        self.push_undo(cur);
         self.revision += 1;
         self.emit(actor, source, Action::Redo);
         true
@@ -278,6 +302,34 @@ impl Session {
         self.undo.clear();
         self.redo.clear();
         self.revision += 1;
+    }
+
+    /// Does what a logged action did, as the session that logged it did: a command that joined
+    /// the previous undo step joins it again, undo and redo undo and redo. Rejected commands and
+    /// events change nothing. Returns whether the project changed; a logged command that no
+    /// longer applies is an error. Replaying a whole log from the project it started with ends at
+    /// the project it ended with.
+    pub fn replay(
+        &mut self,
+        actor: &Actor,
+        source: Source,
+        action: &Action,
+    ) -> Result<bool, CommandError> {
+        match action {
+            Action::Command { command, joins, .. } => self
+                .execute_step(actor, source, command.clone(), joins.unwrap_or(false))
+                .map(|_| true),
+            Action::Rejected { .. } | Action::Event { .. } => Ok(false),
+            Action::Undo => Ok(self.undo(actor, source)),
+            Action::Redo => Ok(self.redo(actor, source)),
+        }
+    }
+
+    fn push_undo(&mut self, prev: Project) {
+        self.undo.push(prev);
+        if self.undo.len() > HISTORY_LIMIT {
+            self.undo.remove(0);
+        }
     }
 
     fn emit(&mut self, actor: &Actor, source: Source, action: Action) {
@@ -352,5 +404,56 @@ mod gesture_tests {
             .unwrap();
         assert!(s.undo(&me, Source::Ui));
         assert_eq!(s.project().track(t).unwrap().bus.volume_db, -10.0);
+    }
+
+    #[test]
+    fn the_log_says_which_commands_join_a_step_and_replays_as_one() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        struct Sink(std::sync::Arc<std::sync::Mutex<Vec<Action>>>);
+        impl ActionSink for Sink {
+            fn record(&mut self, _: &Actor, _: Source, a: &Action, _: &Project) {
+                self.0.lock().unwrap().push(a.clone());
+            }
+        }
+        let mut s = session().with_sink(Box::new(Sink(log.clone())));
+        let me = Actor::human();
+        let t = add_synth_track(&mut s);
+        let vol = |db: f32| Command::SetTrackVolume {
+            track: t,
+            volume_db: db,
+        };
+        s.execute_batch(&me, Source::Mcp, vec![vol(-1.0), vol(-2.0)])
+            .unwrap();
+        s.execute_gesture(&me, Source::Ui, vol(-3.0), "fader")
+            .unwrap();
+        s.execute_gesture(&me, Source::Ui, vol(-4.0), "fader")
+            .unwrap();
+        assert!(s
+            .execute_batch(&me, Source::Mcp, vec![])
+            .unwrap()
+            .is_empty());
+        s.undo(&me, Source::Ui);
+        let joins: Vec<Option<bool>> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|a| match a {
+                Action::Command { joins, .. } => Some(*joins),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(joins, [false, false, true, false, true].map(Some).to_vec());
+        // As JSON a command says it too, and reads back.
+        let json = serde_json::to_value(&log.lock().unwrap()[2]).unwrap();
+        assert_eq!(json["joins"], true);
+
+        let mut again = session();
+        for a in log.lock().unwrap().iter() {
+            again.replay(&me, Source::Ui, a).unwrap();
+        }
+        assert_eq!(again.project(), s.project());
+        assert_eq!(again.project().track(t).unwrap().bus.volume_db, -2.0);
+        again.undo(&me, Source::Ui);
+        assert_eq!(again.project().track(t).unwrap().bus.volume_db, 0.0);
     }
 }

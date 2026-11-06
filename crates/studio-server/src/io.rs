@@ -191,6 +191,7 @@ pub async fn run(st: AppState) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut n = 0u64;
     let mut seen_playing = false;
+    let mut rescan_error: Option<String> = None;
     loop {
         tick.tick().await;
         n += 1;
@@ -216,10 +217,13 @@ pub async fn run(st: AppState) {
         }
         // Controllers plugged in or out show up within two seconds; one that comes back
         // connects again.
+        // A machine without MIDI says so once, not every two seconds for as long as it runs.
         if n % 200 == 0 && st.io.live.is_hardware() {
-            if let Err(e) = st.io.live.rescan_midi() {
-                eprintln!("midi rescan: {e}");
+            let failed = st.io.live.rescan_midi().err().map(|e| e.to_string());
+            if failed.is_some() && failed != rescan_error {
+                eprintln!("midi rescan: {}", failed.as_deref().unwrap_or_default());
             }
+            rescan_error = failed;
         }
         if n % 10 == 0 && (recording || st.io.live.status().monitoring) {
             st.broadcast(&st.io.status_msg());

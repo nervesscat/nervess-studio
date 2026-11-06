@@ -17,12 +17,14 @@ use crate::audio::{
     InputMonitor,
 };
 use crate::capture::{self, CaptureBuffer};
+use crate::controllers::feedback::{self, Feedback, TransportLights};
 use crate::controllers::{self, Library, Outcome, Surface, SurfaceView, TransportAction};
 use crate::hook::{live_audio, LiveAudioControl};
 use crate::input_route::{InputRoute, Routed};
 use crate::learn::{self, DeviceLookup};
 use crate::metronome::ClickControl;
 use crate::midi::{MidiConnection, MidiInputs, MidiMessage, MidiPortInfo};
+use crate::midi_out::{MidiOutputs, MidiSender, NoMidiOut};
 use crate::monitor::{MidiMonitor, MonitorPage};
 use crate::recorder::{MidiRecorder, MonitorMode, RecordSettings, MAX_PRE_ROLL_BARS};
 use crate::step::{StepInput, Stepper};
@@ -249,6 +251,9 @@ struct Inner {
     assigned: HashMap<String, Option<String>>,
     surface_focus: controllers::Focus,
     step: Option<Stepper>,
+    /// Outputs back to the connected controllers, by input port id, with what they show.
+    outputs: Box<dyn MidiOutputs>,
+    feedback: HashMap<String, (Box<dyn MidiSender>, Feedback)>,
     settings: RecordSettings,
     recording: Option<Recording>,
     /// Notes played while not recording, for capture MIDI.
@@ -317,6 +322,8 @@ impl Live {
             assigned: HashMap::new(),
             surface_focus: controllers::Focus::default(),
             step: None,
+            outputs: Box::new(NoMidiOut),
+            feedback: HashMap::new(),
             settings: RecordSettings::default(),
             recording: None,
             heard: CaptureBuffer::default(),
@@ -362,6 +369,25 @@ impl Live {
             }
         }
         i.project = Arc::new(project.clone());
+        i.send_feedback();
+    }
+
+    /// Where controller feedback (LEDs, motorised faders) goes; opens the outputs of the
+    /// controllers already connected.
+    pub fn set_midi_outputs(&self, outputs: Box<dyn MidiOutputs>) {
+        let mut i = self.lock();
+        i.outputs = outputs;
+        i.feedback.clear();
+        let ports: Vec<MidiPortInfo> = i.connections.iter().map(|(p, _)| p.clone()).collect();
+        for p in ports {
+            i.open_feedback(&p);
+        }
+        i.send_feedback();
+    }
+
+    /// Brings the controllers' lights up to date with the transport (call a few times a second).
+    pub fn refresh_feedback(&self) {
+        self.lock().send_feedback();
     }
 
     /// The engine's live hook (metronome, input monitoring) for an engine at `sample_rate`.
@@ -474,7 +500,9 @@ impl Live {
             }),
         )?;
         i.attach_surface(&info);
+        i.open_feedback(&info);
         i.connections.push((info, conn));
+        i.send_feedback();
         let _ = i.tx.send(LiveEvent::Status);
         Ok(())
     }
@@ -486,6 +514,7 @@ impl Live {
             let at = i.connections.iter().position(|(p, _)| p.id == port);
             let conn = at.map(|at| i.connections.remove(at));
             i.surfaces.remove(port);
+            i.feedback.remove(port);
             let _ = i.tx.send(LiveEvent::Status);
             conn
         };
@@ -657,6 +686,7 @@ impl Live {
         if let Some(t) = i.surface_focus.track {
             i.focus = Some(t);
         }
+        i.send_feedback();
     }
 
     /// The connected controllers: port, script, and what they control now.
@@ -851,6 +881,7 @@ impl Live {
             }
         }
         i.recording = Some(Recording { start, midi, audio });
+        i.send_feedback();
         i.click.set_recording(true);
         i.follow_monitoring();
         let _ = i.tx.send(LiveEvent::Status);
@@ -902,7 +933,9 @@ impl Live {
     /// nothing was played). The caller runs the commands as one batch and stops the transport.
     pub fn stop_recording(&self) -> Result<Recorded, IoError> {
         let mut i = self.lock();
-        let Some(rec) = i.recording.take() else {
+        let rec = i.recording.take();
+        i.send_feedback();
+        let Some(rec) = rec else {
             return Ok(Recorded {
                 commands: Vec::new(),
                 detail: serde_json::Value::Null,
@@ -1145,6 +1178,9 @@ impl Inner {
 
     /// Gives a newly connected port its controller script.
     fn attach_surface(&mut self, port: &MidiPortInfo) {
+        if let Some((_, fb)) = self.feedback.get_mut(&port.id) {
+            fb.clear();
+        }
         let profile = match self.assigned.get(&port.id) {
             Some(Some(id)) => self.library.get(id),
             Some(None) => None,
@@ -1157,6 +1193,39 @@ impl Inner {
             }
             None => {
                 self.surfaces.remove(&port.id);
+            }
+        }
+    }
+
+    /// Opens the output back to the controller on input `port`, if it has one.
+    fn open_feedback(&mut self, port: &MidiPortInfo) {
+        self.feedback.remove(&port.id);
+        let outs = self.outputs.ports().unwrap_or_default();
+        let Some(id) = feedback::matching_output(&port.name, &outs) else {
+            return;
+        };
+        if let Ok(out) = self.outputs.open(&id) {
+            self.feedback
+                .insert(port.id.clone(), (out, Feedback::default()));
+        }
+    }
+
+    /// Sends each controller what changed on its lights and faders.
+    fn send_feedback(&mut self) {
+        if self.feedback.is_empty() {
+            return;
+        }
+        let lights = TransportLights {
+            playing: self.clock.now().playing,
+            recording: self.recording.is_some(),
+        };
+        for (port, (out, fb)) in self.feedback.iter_mut() {
+            let Some(s) = self.surfaces.get(port) else {
+                continue;
+            };
+            let now = feedback::state(&s.profile, &self.surface_focus, &self.project, lights);
+            for m in fb.changes(now) {
+                let _ = out.send(&m);
             }
         }
     }
@@ -1212,6 +1281,7 @@ impl Inner {
                         self.focus = Some(t);
                     }
                     let _ = self.tx.send(LiveEvent::Status);
+                    self.send_feedback();
                 }
             }
         }

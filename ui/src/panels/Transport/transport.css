@@ -25,15 +25,6 @@
 .tp-lcd.is-editing input { width: 100%; height: 24px; background: transparent; border: 0; font: 600 16px var(--mono); color: var(--accent); text-align: right; }
 
 /* File menu */
-.fm-btn { height: 22px; }
-.fm-section { display: contents; }
-.fm-menu { position: fixed; z-index: 60; min-width: 220px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 4px 0; box-shadow: 0 8px 28px var(--shadow); display: flex; flex-direction: column; }
-.fm-item { display: flex; justify-content: space-between; align-items: center; gap: 16px; border: 0; border-radius: 0; background: transparent; text-align: left; height: 24px; padding: 0 12px; }
-.fm-item:hover { background: var(--accent-2); color: #fff; }
-.fm-recent { color: var(--muted); padding-left: 20px; }
-.fm-recent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fm-sep { border-top: 1px solid var(--line); margin: 4px 0; padding: 2px 12px 0; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
-.fm-sep:empty { padding: 0; }
 
 /* File dialog */
 .fd { background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; width: min(620px, 92vw); max-height: 80vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px var(--shadow); }
@@ -44,6 +35,9 @@
 .fd-item.is-selected { background: var(--sel); }
 .fd-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fd-path { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+/* rtl puts the ellipsis on the left (the file name stays in view), but on its own it also moves a
+   path's leading "/" to the far end ("…/song.wav/"). The marks keep the path itself left to right. */
+.fd-path::before, .fd-path::after { content: "\200E"; }
 .fd-when { color: var(--dim); font-size: var(--fs-tiny); }
 .fd-path-row { display: flex; align-items: center; gap: 8px; }
 .fd-path-row input { flex: 1; }
@@ -74,3 +68,29 @@
 .tp-cpu-xruns { font-size: 9px; padding: 0 3px; border-radius: 2px; color: var(--muted); border: 1px solid var(--line-2); }
 .tp-cpu.xrun .tp-cpu-xruns { color: var(--on-accent); background: var(--danger); border-color: var(--danger); }
 .tp-cpu.stalled { border-color: var(--warn); }
+
+/* Unsaved work */
+.rd-item { grid-template-columns: 1fr 2fr auto auto; height: 28px; align-items: center; }
+.rd-actions { display: flex; gap: 4px; }
+.rd-settings { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); }
+.rd-settings input[type="number"] { width: 56px; }
+
+/* Recording */
+.tp-rec.is-count { background: #5a4419; border-color: var(--warn); color: var(--warn); animation: blink .5s infinite; }
+.tp-small { font-size: 9px; font-weight: 700; letter-spacing: .04em; min-width: 0; padding: 0 4px; }
+.tp-drop { min-width: 12px; padding: 0 2px; font-size: 9px; margin-left: -2px; }
+.tp-piano { font: 10px var(--mono); color: var(--accent); min-width: 54px; }
+
+/* Laptop widths (1366, 1280): the transport is wider than the window, so the master knob, its
+   meter and the help button fell off the right edge. The snap select goes first (the playlist
+   and piano roll have their own), then the CPU bar and the small labels. */
+@media (max-width: 1480px) {
+  .tp-snap { display: none; }
+}
+@media (max-width: 1340px) {
+  .tp-cpu-bar, .tp-cpu > .tp-unit, .tp-master > .tp-unit { display: none; }
+}
+/* Previous versions */
+.vd-list { max-height: 320px; }
+.vd-item { grid-template-columns: auto 1fr 2fr; height: 34px; align-items: center; }
+.project-thumb { display: block; border-radius: 2px; }

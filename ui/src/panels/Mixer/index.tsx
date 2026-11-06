@@ -6,9 +6,12 @@ import { useStudio } from "../../store";
 import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
 import { Strip } from "./Strip";
 import "./mixer.css";
+import { Connecting } from "../../components/EmptyState";
 
-/** Space the strip uses above and below the fader (name, inserts, pan, buttons, peak, readout). */
-const STRIP_CHROME = 214;
+/** Space the strip uses above and below the fader (colour, name, inserts, pan, buttons, peak, the
+ * gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
+ * wrong the strips no longer fit the panel and it scrolls. */
+const STRIP_CHROME = 226;
 /** The sends box, when there are returns to send to. */
 const SENDS_H = 66;
 
@@ -102,7 +105,7 @@ export function Mixer() {
       </div>
       <div className="mx-body" ref={body}>
         {!project ? (
-          <div className="muted">Connecting to the studio…</div>
+          <Connecting />
         ) : (
           <>
             <div className="mx-tracks">

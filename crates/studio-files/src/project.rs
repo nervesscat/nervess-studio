@@ -82,8 +82,14 @@ pub fn save(path: &Path, project: &Project) -> Result<PathBuf> {
         eprintln!("no backup of {}: {e}", path.display());
     }
     write_atomic(&path, text.as_bytes())?;
+    // Temporary files of saves that were killed before their rename.
+    crate::atomic::clean_leftovers(&path, LEFTOVER_AGE);
     Ok(path)
 }
+
+/// How old a temporary file of an earlier save must be before a save deletes it: a save of the
+/// same file running right now (another window, the CLI) keeps its own.
+const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// Copies the file at `path` into its backup folder, unless it is missing or already `text`.
 fn backup(path: &Path, text: &str) -> Result<()> {
@@ -231,6 +237,7 @@ pub fn autosave_path(data_dir: &Path, path: Option<&Path>, project: &Project) ->
 pub fn autosave(data_dir: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
     let to = autosave_path(data_dir, path, project);
     write_atomic(&to, to_json(project).as_bytes())?;
+    crate::recovery::write_meta(&to, path, project)?;
     Ok(to)
 }
 

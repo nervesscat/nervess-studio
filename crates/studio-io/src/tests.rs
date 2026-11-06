@@ -13,11 +13,16 @@ use studio_core::{
 struct FakeClock {
     pos: AtomicU64,
     playing: std::sync::atomic::AtomicBool,
+    secs: AtomicU64,
 }
 
 impl FakeClock {
     fn at(&self, beats: f64) {
         self.pos.store(beats.to_bits(), Relaxed);
+    }
+
+    fn time(&self, seconds: f64) {
+        self.secs.store(seconds.to_bits(), Relaxed);
     }
 }
 
@@ -29,6 +34,10 @@ impl Clock for FakeClock {
             counting_in: p < 0.0,
             position_beats: p,
         }
+    }
+
+    fn seconds(&self) -> f64 {
+        f64::from_bits(self.secs.load(Relaxed))
     }
 }
 
@@ -167,6 +176,77 @@ fn a_controller_plays_the_armed_track_and_the_note_off_follows_the_note() {
     r.live.disconnect_midi("Keystation");
     assert_eq!(r.midi.open_count(), 0);
     assert!(!r.midi.send("Keystation", &[0x90, 60, 100]));
+}
+
+#[test]
+fn an_unplugged_controller_releases_its_notes_and_reconnects_when_it_comes_back() {
+    let mut r = rig();
+    r.live.connect_midi("Keystation").unwrap();
+    r.arm(r.keys, true);
+    let k = r.keys;
+    r.midi.send("Keystation", &[0x90, 60, 100]);
+    r.midi.unplug("Keystation");
+    r.live.rescan_midi().unwrap();
+    // The note it was holding does not hang.
+    assert_eq!(
+        *r.played.lock().unwrap(),
+        vec![(k, 60, true), (k, 60, false)]
+    );
+    let st = r.live.status();
+    assert!(st.midi_inputs.iter().all(|p| p.id != "Keystation"));
+    assert_eq!(r.midi.open_count(), 0);
+    // Plugged back in: connected again without asking.
+    r.midi.plug("Keystation");
+    r.live.rescan_midi().unwrap();
+    let st = r.live.status();
+    assert!(st
+        .midi_inputs
+        .iter()
+        .any(|p| p.id == "Keystation" && p.connected));
+    assert!(r.midi.send("Keystation", &[0x90, 62, 100]));
+    // Disconnected by hand, it stays disconnected across a replug.
+    r.live.disconnect_midi("Keystation");
+    r.midi.unplug("Keystation");
+    r.live.rescan_midi().unwrap();
+    r.midi.plug("Keystation");
+    r.live.rescan_midi().unwrap();
+    assert_eq!(r.midi.open_count(), 0);
+}
+
+#[test]
+fn all_notes_off_releases_held_and_sustained_notes_and_is_never_learnt() {
+    let mut r = rig();
+    r.live.connect_midi("Keystation").unwrap();
+    r.arm(r.keys, true);
+    let k = r.keys;
+    r.midi.send("Keystation", &[0xb0, 64, 127]); // sustain down
+    r.midi.send("Keystation", &[0x90, 60, 100]);
+    r.midi.send("Keystation", &[0x80, 60, 0]); // held by the pedal
+    r.midi.send("Keystation", &[0x90, 64, 100]); // still down
+    r.live
+        .learn(Some(MappingTarget::TrackVolume { track: k }))
+        .unwrap();
+    r.midi.send("Keystation", &[0xb0, 123, 0]); // All Notes Off
+    let mut played = r.played.lock().unwrap().clone();
+    played.sort();
+    assert_eq!(
+        played,
+        vec![(k, 60, false), (k, 60, true), (k, 64, false), (k, 64, true)]
+    );
+    // Learn is still waiting for a real control, and the pedal is up again.
+    assert!(r.live.status().learn.is_some());
+    assert!(r.drain().is_empty());
+    r.played.lock().unwrap().clear();
+    r.midi.send("Keystation", &[0x90, 67, 100]);
+    r.midi.send("Keystation", &[0x80, 67, 0]);
+    assert_eq!(
+        *r.played.lock().unwrap(),
+        vec![(k, 67, true), (k, 67, false)]
+    );
+    // Reset All Controllers (121) and Local Control (122) leave notes alone.
+    r.midi.send("Keystation", &[0x90, 69, 100]);
+    r.midi.send("Keystation", &[0xb0, 121, 0]);
+    assert_eq!(r.played.lock().unwrap().len(), 3);
 }
 
 #[test]
@@ -335,4 +415,127 @@ fn an_audio_track_records_the_selected_input_to_a_wav_clip() {
         .collect();
     assert!(s.iter().all(|x| *x == 0.5), "channel 1 recorded");
     let _ = std::fs::remove_file(file);
+}
+
+#[test]
+fn capture_lands_the_last_phrase_played_while_not_recording_as_one_undo_step() {
+    let mut r = rig();
+    let k = r.keys;
+    assert!(
+        r.live.capture(None, None).is_err(),
+        "nothing armed, no focus"
+    );
+    assert_eq!(r.live.capture(Some(k), None), Ok(None), "nothing played");
+    assert!(r.live.capture(Some(r.vox), None).is_err());
+    r.arm(k, true);
+    // An old phrase, then a gap, then the one to capture; transport stopped at beat 5.2.
+    r.clock.at(5.2);
+    let mut play = |pitch, on: f64, off: f64| {
+        r.clock.time(on);
+        r.live.note(pitch, 0.8, true, None);
+        r.clock.time(off);
+        r.live.note(pitch, 0.0, false, None);
+    };
+    play(48, 0.0, 0.2);
+    play(60, 10.0, 10.5);
+    play(64, 10.5, 11.0);
+    r.clock.time(20.0);
+    assert_eq!(r.live.status().capture_notes, 2);
+    let cap = r.live.capture(None, None).unwrap().unwrap();
+    assert_eq!(cap.detail["midi"]["notes"], 2);
+    assert_eq!(r.live.status().capture_notes, 1, "the older phrase is next");
+    let me = Actor::human();
+    r.session
+        .execute_batch(&me, Source::Ui, cap.commands)
+        .unwrap();
+    let clip = &r.session.project().clips[0];
+    assert_eq!((clip.track, clip.start), (k, 4.0));
+    let ClipContent::Midi { notes } = &clip.content else {
+        panic!()
+    };
+    // The first note on the playhead's nearest beat (5), the next half a second later.
+    let bps = r.session.project().tempo_bpm / 60.0;
+    assert_eq!(notes[0].pitch, 60);
+    assert!((notes[0].start - 1.0).abs() < 1e-9);
+    assert!((notes[1].start - (1.0 + 0.5 * bps)).abs() < 1e-9);
+    r.session.undo(&me, Source::Ui);
+    assert!(r.session.project().clips.is_empty());
+
+    // While recording, notes go to the recording, not the capture buffer.
+    r.live.set_project(r.session.project());
+    r.live.capture(None, None).unwrap();
+    assert_eq!(r.live.status().capture_notes, 0);
+    r.clock.at(0.0);
+    r.live.start_recording().unwrap();
+    r.live.note(60, 0.8, true, None);
+    r.live.note(60, 0.0, false, None);
+    assert!(r.live.capture(None, None).is_err());
+    r.live.stop_recording().unwrap();
+    assert_eq!(r.live.status().capture_notes, 0);
+}
+
+#[test]
+fn the_midi_monitor_shows_every_input_including_what_live_input_ignores() {
+    let mut r = rig();
+    r.arm(r.keys, true);
+    r.live.connect_midi("Keystation").unwrap();
+    r.live.connect_midi("Knobs").unwrap();
+    r.midi.send("Keystation", &[0x90, 60, 100]);
+    r.midi.send("Knobs", &[0xc2, 7]);
+    r.midi.send("Knobs", &[0xd0, 40]);
+    r.midi.send("Keystation", &[0x80, 60, 0]);
+    let page = r.live.midi_monitor(0);
+    let seen: Vec<(&str, Decoded)> = page
+        .messages
+        .iter()
+        .map(|m| (m.port.as_str(), m.decoded))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (
+                "Keystation",
+                Decoded::NoteOn {
+                    channel: 1,
+                    note: 60,
+                    velocity: 100
+                }
+            ),
+            (
+                "Knobs",
+                Decoded::ProgramChange {
+                    channel: 3,
+                    program: 7
+                }
+            ),
+            (
+                "Knobs",
+                Decoded::ChannelPressure {
+                    channel: 1,
+                    value: 40
+                }
+            ),
+            (
+                "Keystation",
+                Decoded::NoteOff {
+                    channel: 1,
+                    note: 60,
+                    velocity: 0
+                }
+            ),
+        ]
+    );
+    // Monitoring changes nothing about playing: the note still sounded and stopped.
+    assert_eq!(
+        *r.played.lock().unwrap(),
+        vec![(r.keys, 60, true), (r.keys, 60, false)]
+    );
+    assert_eq!(r.live.midi_monitor(page.next).messages, vec![]);
+    // A port connected again keeps its name in the monitor.
+    r.live.disconnect_midi("Knobs");
+    r.live.connect_midi("Knobs").unwrap();
+    r.midi.send("Knobs", &[0xe0, 0, 0]);
+    let more = r.live.midi_monitor(page.next).messages;
+    assert_eq!(more.len(), 1);
+    assert_eq!(more[0].port, "Knobs");
 }

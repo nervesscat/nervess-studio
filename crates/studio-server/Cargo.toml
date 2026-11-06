@@ -15,6 +15,7 @@ studio-mcp.workspace = true
 studio-files.workspace = true
 studio-host = { workspace = true, features = ["editor"] }
 studio-semantic.workspace = true
+studio-io.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
@@ -22,6 +23,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 axum = { version = "0.8", features = ["ws"] }
 futures-util = "0.3"
 include_dir = { version = "0.7", optional = true }
+toml = "0.8"
+
+[target.'cfg(unix)'.dependencies]
+# Free space on the projects drive (the status bar), without unsafe code.
+rustix = { version = "1", features = ["fs"] }
 
 [features]
 default = ["audio"]
@@ -31,6 +37,8 @@ audio = ["studio-engine/realtime"]
 # Carry the built UI (ui/dist, so `pnpm build` first) inside the binary: one file that serves
 # the whole studio. A UI found on disk (--ui, NERVESS_UI_DIR, ui/dist) still wins.
 embed-ui = ["dep:include_dir"]
+# Real MIDI and audio inputs (midir, cpal; needs ALSA headers on Linux).
+hardware = ["studio-io/hardware"]
 
 [[bin]]
 name = "nervess-studio"

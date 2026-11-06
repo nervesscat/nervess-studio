@@ -289,7 +289,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
 }
 
 /// The first of `preferred` that is registered, else the first registered synth.
-fn default_instrument(preferred: &[&str]) -> Option<String> {
+pub(crate) fn default_instrument(preferred: &[&str]) -> Option<String> {
     let infos = studio_engine::device_infos();
     preferred
         .iter()

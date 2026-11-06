@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 42;
+const VARIANTS: usize = 43;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -69,6 +69,7 @@ fn variant_index(c: &Command) -> usize {
         SetSend { .. } => 39,
         RemoveSend { .. } => 40,
         SetSidechain { .. } => 41,
+        SetAudioClip { .. } => 42,
     }
 }
 
@@ -567,6 +568,13 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             device: if s.flag { effect } else { device },
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
         },
+        42 => SetAudioClip {
+            clip,
+            offset_seconds: opt(s.some[0], b0),
+            gain_db: opt(s.some[1], s.level),
+            fade_in_beats: opt(s.some[2], b1),
+            fade_out_beats: opt(s.some[3], b0.abs()),
+        },
         _ => unreachable!(),
     }
 }
@@ -713,10 +721,22 @@ fn check_project(p: &Project) -> Result<(), String> {
             ClipContent::Audio {
                 offset_seconds,
                 gain_db,
+                fade_in_beats,
+                fade_out_beats,
                 ..
             } => {
                 if !(offset_seconds.is_finite() && gain_db.is_finite()) {
                     bad(format!("audio clip {} offset/gain not finite", c.id));
+                }
+                if !(fade_in_beats.is_finite()
+                    && fade_out_beats.is_finite()
+                    && *fade_in_beats >= 0.0
+                    && *fade_out_beats >= 0.0)
+                {
+                    bad(format!(
+                        "audio clip {} fades {fade_in_beats}/{fade_out_beats}",
+                        c.id
+                    ));
                 }
             }
         }

@@ -51,6 +51,7 @@ pub mod refmatch;
 pub mod render;
 pub mod resonance;
 pub mod samples;
+pub mod section_edit;
 pub mod sections;
 pub mod semantic;
 pub mod sidechain;
@@ -88,6 +89,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(fades::tools());
     v.extend(sections::tools());
     v.extend(edit_ops::tools());
+    v.extend(section_edit::tools());
     v.extend(links::tools());
     v.extend(notes::tools());
     v.extend(controllers::tools());

@@ -4,7 +4,19 @@
 //! Tools live in [`tools`], one module per area. Every edit goes through the session's commands,
 //! so agent edits are undoable and logged exactly like the human's.
 
+pub mod args;
+pub mod guide;
+pub mod notation;
+pub mod pitch;
+pub mod plan;
+pub mod prompts;
+pub mod resolve;
+pub mod resources;
+pub mod theory;
 pub mod tools;
+
+#[cfg(test)]
+pub(crate) mod testing;
 
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -44,9 +56,13 @@ pub fn handle(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
             }
             Ok(json!({
                 "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": { "tools": { "listChanged": false } },
+                "capabilities": {
+                    "tools": { "listChanged": false },
+                    "resources": { "listChanged": false, "subscribe": false },
+                    "prompts": { "listChanged": false },
+                },
                 "serverInfo": { "name": "nervess-studio", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": INSTRUCTIONS,
+                "instructions": guide::INSTRUCTIONS,
             }))
         }
         "ping" => Ok(json!({})),
@@ -73,6 +89,65 @@ pub fn handle(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
                 None => Err((-32602, format!("unknown tool {name}"))),
             }
         }
+        "resources/list" => Ok(json!({
+            "resources": resources::all().iter().map(|r| json!({
+                "uri": r.uri,
+                "name": r.name,
+                "description": r.description,
+                "mimeType": r.mime_type,
+            })).collect::<Vec<_>>()
+        })),
+        "resources/templates/list" => Ok(json!({ "resourceTemplates": [] })),
+        "resources/read" => {
+            let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
+            match resources::all().into_iter().find(|r| r.uri == uri) {
+                Some(r) => (r.read)(ctx)
+                    .map(|text| {
+                        json!({ "contents": [{ "uri": uri, "mimeType": r.mime_type, "text": text }] })
+                    })
+                    .map_err(|e| (-32603, e)),
+                None => Err((-32002, format!("unknown resource {uri}"))),
+            }
+        }
+        "prompts/list" => Ok(json!({
+            "prompts": prompts::all().iter().map(|p| json!({
+                "name": p.name,
+                "description": p.description,
+                "arguments": p.arguments.iter().map(|a| json!({
+                    "name": a.name,
+                    "description": a.description,
+                    "required": a.required,
+                })).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>()
+        })),
+        "prompts/get" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+            match prompts::all().into_iter().find(|p| p.name == name) {
+                Some(p) => {
+                    let missing: Vec<_> = p
+                        .arguments
+                        .iter()
+                        .filter(|a| a.required && args.get(a.name).is_none())
+                        .map(|a| a.name)
+                        .collect();
+                    if missing.is_empty() {
+                        (p.render)(&args)
+                            .map(|text| json!({
+                                "description": p.description,
+                                "messages": [{ "role": "user", "content": { "type": "text", "text": text } }],
+                            }))
+                            .map_err(|e| (-32602, e))
+                    } else {
+                        Err((
+                            -32602,
+                            format!("prompt {name} needs: {}", missing.join(", ")),
+                        ))
+                    }
+                }
+                None => Err((-32602, format!("unknown prompt {name}"))),
+            }
+        }
         _ => Err((-32601, format!("method not found: {method}"))),
     };
     Some(match result {
@@ -89,9 +164,3 @@ fn text_of(v: &Value) -> String {
         _ => serde_json::to_string_pretty(v).unwrap_or_default(),
     }
 }
-
-const INSTRUCTIONS: &str = "nervess-studio is a DAW. Start with get_project to see tracks, clips and devices, \
-and list_devices for the instruments and effects you can use (with their parameters). Change the \
-project with execute (one or more commands, applied as one undoable step). You cannot hear: after \
-changes, render_and_analyze gives levels, clipping and the loudness over time. Every action you \
-take is logged next to the human's; read_actions shows what the human did, so you can follow their taste.";

@@ -6,6 +6,7 @@ import { useStudio } from "../../../store";
 import { pitchName } from "../../PianoRoll/geometry";
 import type { FaceHint } from "./detect";
 import { DrumFace } from "./DrumFace";
+import { PatternGrid } from "./PatternGrid";
 import { isSourceDrag, readDrop, resolveDrop } from "./drop";
 import { baseName, chokeLabel, dataCommand, dropCommands, mpcOrder, padGlobals, padSource, samplerPads, type SamplerPad } from "./pads";
 import type { FaceProps } from "./types";
@@ -18,10 +19,11 @@ const views = new Map<Id, { tab: number; pad: number }>();
  * plays, its note and choke group. Pressing a pad plays it and selects it; the selected pad's
  * knobs show beside the grid. Drop a sample (from the browser, a path, or a desktop file) on a
  * pad to load it, several to fill the pads from there, a folder to load it as the kit. The
- * "Steps" tab is the drum machine step grid over the track's pattern.
+ * "Steps" tab is the drum machine step grid over the track's pattern clip; a device with its own
+ * sequencer (synth.drummachine) also gets a "Pattern" tab for its built-in patterns.
  */
-export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"] }) {
-  const { device, info, value, set, usual, pads: padNotes } = props;
+export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"]; sequencer?: FaceHint["sequencer"] }) {
+  const { device, info, value, set, usual, pads: padNotes, sequencer } = props;
   const run = useStudio((s) => s.run);
   const setError = useStudio((s) => s.setError);
   const track = useStudio((s) => s.project?.tracks.find((t) => t.instrument?.id === device.id) ?? null);
@@ -36,6 +38,9 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"] }) {
   const [over, setOver] = useState<number | "kit" | null>(null);
   const held = useRef<number | null>(null);
   const data = device.data ?? {};
+  // A device with its own sequencer edits its patterns on a tab of their own; Steps is the
+  // track's MIDI pattern clip.
+  const tabs = sequencer ? ["Pads", "Pattern", "Steps"] : ["Pads", "Steps"];
   const selected = pads.find((p) => p.n === view.pad) ?? pads[0];
 
   const control = (p: ParamInfo) => <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
@@ -131,7 +136,7 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"] }) {
   return (
     <div className="fx-face fx-pads-face">
       <div className="fx-pads-head">
-        <Segmented value={view.tab} options={["Pads", "Steps"]} label={`${info.name} view`} onChange={(tab) => setView({ tab })} />
+        <Segmented value={Math.min(view.tab, tabs.length - 1)} options={tabs} label={`${info.name} view`} onChange={(tab) => setView({ tab })} />
         <div
           className={`fx-pads-kit${over === "kit" ? " is-over" : ""}`}
           title={data.kit ? `Kit: ${data.kit}` : "Drop a folder of samples here to load it as the kit"}
@@ -148,8 +153,10 @@ export function PadsFace(props: FaceProps & { pads?: FaceHint["pads"] }) {
           )}
         </div>
       </div>
-      {view.tab === 1 ? (
+      {tabs[view.tab] === "Steps" ? (
         <DrumFace {...props} pads={padNotes} />
+      ) : tabs[view.tab] === "Pattern" && sequencer ? (
+        <PatternGrid device={device} info={info} value={value} set={set} pads={pads} sequencer={sequencer} />
       ) : (
         <div className="fx-pads">
           {globals.length > 0 && <div className="fx-drums-globals">{globals.map(control)}</div>}

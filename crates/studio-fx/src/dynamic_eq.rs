@@ -9,6 +9,7 @@
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::biquad::{Biquad, Coeffs, Shape};
 use studio_dsp::follower::{lin_to_db, Detect, EnvelopeFollower};
+use studio_dsp::Smoother;
 
 const TYPES: &[&str] = &["Bell", "Low Shelf", "High Shelf"];
 const BANDS: usize = 4;
@@ -22,6 +23,8 @@ const KNEE: f32 = 6.0;
 const MAX_GAIN: f32 = 24.0;
 /// Coefficients are only recomputed when the band gain moved by more than this, in dB.
 const EPS_DB: f32 = 0.01;
+/// Static gain and output glide time, ms.
+const GLIDE_MS: f32 = 10.0;
 
 macro_rules! band_params {
     ($(($n:literal, $group:literal, $ty:literal, $freq:literal, $q:literal)),*) => {
@@ -190,6 +193,8 @@ struct Band {
     freq: f32,
     q: f32,
     gain: f32,
+    /// The static gain the filters use (dB), gliding to `gain` at the SUB rate.
+    glide: f32,
     threshold: f32,
     range: f32,
     attack: f32,
@@ -211,6 +216,7 @@ impl Band {
             freq,
             q,
             gain: 0.0,
+            glide: 0.0,
             threshold: -24.0,
             range: 0.0,
             attack: 5.0,
@@ -269,6 +275,7 @@ impl Band {
             .chain(self.eq.iter_mut())
             .for_each(Biquad::reset);
         self.env.iter_mut().for_each(EnvelopeFollower::reset);
+        self.glide = self.gain;
         self.dirty = true;
     }
 }
@@ -277,7 +284,10 @@ pub struct DynamicEq {
     sr: f32,
     bands: [Band; BANDS],
     link: f32,
-    output: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
+    /// Static gain glide coefficient per SUB samples.
+    glide_a: f32,
     /// Samples until the next coefficient update, counted across blocks so the sound does not
     /// depend on the block size.
     countdown: usize,
@@ -295,21 +305,26 @@ impl DynamicEq {
                 Band::new(Shape::HighShelf, 8000.0, 0.71, sr),
             ],
             link: 1.0,
-            output: 1.0,
+            output: Smoother::new(1.0, GLIDE_MS, sr),
+            glide_a: (-(SUB as f32) / (GLIDE_MS * 0.001 * sr)).exp(),
             countdown: 0,
         }
     }
 
     /// Sets the EQ filters of every band from its static gain and current envelopes.
     fn update_gains(&mut self) {
-        let (sr, link) = (self.sr, self.link);
+        let (sr, link, glide_a) = (self.sr, self.link, self.glide_a);
         for b in self.bands.iter_mut().filter(|b| b.on) {
+            b.glide = b.gain + (b.glide - b.gain) * glide_a;
+            if (b.glide - b.gain).abs() < 1e-3 {
+                b.glide = b.gain;
+            }
             let own = [b.env[0].value(), b.env[1].value()];
             let max = own[0].max(own[1]);
             let mut target = [0.0; 2];
             for ch in 0..2 {
                 let level = own[ch] + (max - own[ch]) * link;
-                target[ch] = (b.gain + b.dynamic_db(lin_to_db(level))).clamp(-MAX_GAIN, MAX_GAIN);
+                target[ch] = (b.glide + b.dynamic_db(lin_to_db(level))).clamp(-MAX_GAIN, MAX_GAIN);
             }
             let changed = |ch: usize| b.dirty || (target[ch] - b.cur_db[ch]).abs() > EPS_DB;
             let (c0, c1) = (changed(0), changed(1));
@@ -362,8 +377,9 @@ impl DynamicEq {
                     l = b.eq[0].process(l);
                     r = b.eq[1].process(r);
                 }
-                left[i] = l * self.output;
-                right[i] = r * self.output;
+                let g = self.output.next();
+                left[i] = l * g;
+                right[i] = r * g;
             }
             start = end;
         }
@@ -378,7 +394,7 @@ impl Effect for DynamicEq {
     fn set_param(&mut self, id: &str, value: f32) {
         match id {
             "link" => self.link = value.clamp(0.0, 1.0),
-            "output" => self.output = db_to_gain(value.clamp(-18.0, 18.0)),
+            "output" => self.output.target = db_to_gain(value.clamp(-18.0, 18.0)),
             _ => {
                 let Some((band, name)) = id.strip_prefix('b').and_then(|s| s.split_once('_'))
                 else {
@@ -442,6 +458,7 @@ impl Effect for DynamicEq {
     fn reset(&mut self) {
         self.bands.iter_mut().for_each(Band::reset);
         self.countdown = 0;
+        self.output.snap();
     }
 
     fn presets(&self) -> &'static [Preset] {

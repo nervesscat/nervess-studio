@@ -24,6 +24,7 @@ pub mod glue;
 pub mod hall;
 pub mod limiter;
 pub mod lofi;
+pub mod master_limiter;
 pub mod ms_eq;
 pub mod multiband;
 pub mod opto;
@@ -70,6 +71,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
     (&clipper::INFO, |sr| Box::new(clipper::Clipper::new(sr))),
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
+    (&master_limiter::INFO, |sr| {
+        Box::new(master_limiter::MasterLimiter::new(sr))
+    }),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),

@@ -276,3 +276,34 @@ async fn io_counts_in_on_the_engine_and_live_notes_sound() {
     }
     assert!(lit, "the note sounds");
 }
+
+#[tokio::test]
+async fn io_panic_releases_the_live_notes() {
+    let (app, st, midi, _mic, _dir) = studio_with_ports("io-panic");
+    call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": "Keys" })),
+    )
+    .await;
+    add_armed_track(&app, "instrument").await;
+    midi.send("Keys", &[0xb0, 64, 127]); // pedal down
+    midi.send("Keys", &[0x90, 60, 100]);
+    midi.send("Keys", &[0x80, 60, 0]);
+    // Answers (no lock taken twice), and live input still plays afterwards.
+    let (s, _) = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        call(
+            &app,
+            "POST",
+            "/api/transport",
+            Some(json!({ "action": "panic" })),
+        ),
+    )
+    .await
+    .expect("panic answered");
+    assert_eq!(s, StatusCode::OK);
+    assert!(midi.send("Keys", &[0x90, 62, 100]));
+    assert!(st.io.live.status().midi_inputs[0].connected);
+}

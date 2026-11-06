@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.sampler` · category Sampler
 
-WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character.
+WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. Overlaps: zones that cover the same key and velocity layer, take turns (round robin) or alternate at random.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (33)
+## Parameters (34)
 
 ### Sample
 
@@ -88,6 +88,12 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `retro` | Retro | 0 Off · 1 SP-1200 · 2 MPC60 · 3 8-bit | Off | choice |
+
+### Zones
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `layers` | Overlaps | 0 Layer · 1 Round robin · 2 Random | Layer | choice |
 
 ## Presets (25)
 

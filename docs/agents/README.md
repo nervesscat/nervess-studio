@@ -22,7 +22,8 @@ one JSON-RPC message per request, answered with a JSON reply (`202 Accepted` for
 notifications). `GET /mcp` is not supported (no server-sent stream). The reply to `initialize`
 carries an `mcp-session-id` header: send it back on every later request, so the action log
 records your edits under the name you gave in `clientInfo.name` (without it you are logged as
-`mcp`). The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
+`mcp`). A session id the studio does not know (one kept from before it restarted) gets
+`404 Not Found`: initialize again. The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
 
 For Claude Code there is a ready plugin in [`agent/claude/`](../../agent/claude/) (an `.mcp.json` and a
 skill that teaches the workflow): `claude --plugin-dir agent/claude`.
@@ -117,11 +118,12 @@ Resources (`resources/read`):
 | `studio://project/summary` | The project as readable markdown (same as `describe_project`) |
 | `studio://taste` | The human's taste profile as markdown (same as `taste_profile`) |
 | `studio://actions/recent` | The human's last 50 actions, oldest first (same as `read_actions` with `actor: "human"`) |
+| `studio://inbox` | The human's open requests to agents (same as `inbox`) |
 | `studio://guide/notation`, `studio://guide/theory` | Note text and step grids; every scale, chord, progression, rhythm and drum genre |
 
 Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_check`
-(target_lufs, fix), `continue_track` (section), `remix_this` (style, keep, tempo) and
-`sound_design` (sound, track).
+(target_lufs, fix), `continue_track` (section), `remix_this` (style, keep, tempo),
+`sound_design` (sound, track) and `answer_inbox` (limit).
 
 ## The tools at a glance
 

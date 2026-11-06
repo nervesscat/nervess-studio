@@ -50,6 +50,13 @@ suite("action log descriptions", () => {
     expect(describeCommand({ type: "brand_new_thing" }, ctx)).toBe("Brand new thing");
   });
 
+  it("describes clip and time edits in words", () => {
+    expect(describeCommand({ type: "transform_notes", clip: 3, notes: [], transform: { op: "transpose", semitones: 12 } }, ctx)).toBe(
+      "Transposed the notes of “Riff” by 12 semitones",
+    );
+    expect(describeCommand({ type: "join_clips", clips: [3, 4] }, ctx)).toBe("Joined 2 clips");
+    expect(describeCommand({ type: "split_clip", clip: 3, at: 2 }, ctx)).toMatch(/^Split “Riff” at /);
+  });
   it("describes undo, events and rejections", () => {
     expect(describe(entry(1, { action: "undo" }), ctx)).toBe("Undo");
     expect(describe(entry(2, { action: "event", what: "play", detail: { from_beats: 4 } }), ctx)).toBe("Played from bar 2");
@@ -99,5 +106,15 @@ suite("taste signals", () => {
     const log2 = [cmd(1, "human"), batch(2), batch(3), entry(4, { action: "undo" }), entry(5, { action: "redo" }), entry(6, { action: "undo" }), entry(7, { action: "undo" })];
     expect(stats(log2)).toEqual({ edits: { human: 1, claude: 2 }, undoneAgent: 1, events: 0 });
     expect(describe(entry(7, { action: "event", what: "play", detail: { position_beats: 8 } }), ctx)).toBe("Played from bar 3");
+  });
+});
+
+suite("log privacy events", () => {
+  const ev = (what: string, detail: unknown = null) => describe(entry(1, { action: "event", what, detail }), ctx);
+  it("reads pausing, resuming and forgetting, ignoring the project snapshot", () => {
+    expect(ev("logging_paused")).toBe("Paused logging");
+    expect(ev("logging_resumed")).toBe("Resumed logging");
+    expect(ev("log_forgotten", { entries: 12, since_ms: 0, until_ms: 5, project: { tracks: [] } })).toBe("Forgot 12 actions");
+    expect(ev("log_forgotten", { entries: 1 })).toBe("Forgot 1 action");
   });
 });

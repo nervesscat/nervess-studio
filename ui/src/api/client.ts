@@ -21,6 +21,10 @@ import type {
   Project,
   FileEntry,
   InboxRequest,
+  ForgetPreview,
+  ForgetRange,
+  ForgetResult,
+  LogPrivacy,
   FileStatus,
   Id,
   BounceOptions,
@@ -68,8 +72,8 @@ export const api = {
   adjectives: (device?: Id) =>
     fetch(device === undefined ? "/api/adjectives" : `/api/adjectives?device=${device}`).then((r) => json<AdjectiveInfo[]>(r)),
   /** A device, a track's chain or the master's; `adjective` may be a phrase ("a bit warmer and wider"). */
-  adjective: (target: AdjectiveTarget, adjective: AdjectiveId | string, amount = 1) =>
-    post("/api/adjective", { ...target, adjective, amount }).then((r) => json<AdjectiveResult>(r)),
+  adjective: (target: AdjectiveTarget, adjective: AdjectiveId | string, amount = 1, dryRun = false) =>
+    post("/api/adjective", { ...target, adjective, amount, dry_run: dryRun }).then((r) => json<AdjectiveResult>(r)),
   devices: () => fetch("/api/devices").then((r) => json<DeviceInfoWithPresets[]>(r)),
   actions: (limit = 200) => fetch(`/api/actions?limit=${limit}`).then((r) => json<ActionEntry[]>(r)),
   /** Play, stop, toggle or seek the realtime transport. */
@@ -188,6 +192,16 @@ export const api = {
     delete: (name: string) => post("/api/templates/delete", { name }).then((r) => json<unknown>(r)),
     /** Replaces the open project with a new one from the template. */
     new: (name: string) => post("/api/templates/new", { name }).then((r) => json<FileStatus>(r)),
+  },
+  /** The human's privacy controls for the action log. */
+  log: {
+    privacy: () => fetch("/api/log/privacy").then((r) => json<LogPrivacy>(r)),
+    /** Pauses (nothing is logged, not even feedback) or resumes logging. */
+    setPaused: (paused: boolean) => post("/api/log/privacy", { paused }).then((r) => json<LogPrivacy>(r)),
+    /** What `forget` would delete, without deleting it. */
+    forgetPreview: (range: ForgetRange) => post("/api/log/forget", range).then((r) => json<ForgetPreview>(r)),
+    /** Deletes the range's entries from the log, rotated files included. Cannot be undone. */
+    forget: (range: ForgetRange) => post("/api/log/forget", { ...range, confirm: true }).then((r) => json<ForgetResult>(r)),
   },
 };
 

@@ -34,8 +34,9 @@ struct AdjectivesQuery {
     device: Option<Id>,
 }
 
-/// `[{id, label, description, available?}]`: `available` (with `?device=`) says whether the word
-/// would move anything on that device.
+/// `[{id, label, description, available?, steps_left?}]`: with `?device=`, whether the word
+/// would move anything on that device, how many more steps it has (up to 8) and its `position`
+/// along the word's axis (0..1).
 async fn get_adjectives(State(st): State<AppState>, Query(q): Query<AdjectivesQuery>) -> Response {
     let s = st.studio.lock().unwrap();
     let target = match q.device {
@@ -58,9 +59,12 @@ async fn get_adjectives(State(st): State<AppState>, Query(q): Query<AdjectivesQu
         .map(|&a| {
             let mut v = json!({ "id": a.id(), "label": a.label(), "description": a.description() });
             if let Some((info, params)) = &target {
-                v["available"] = json!(!studio_semantic::plan(info, params, a, 1.0)
-                    .changes
-                    .is_empty());
+                let left = studio_semantic::steps_left(info, params, a, 8);
+                v["available"] = json!(left > 0);
+                v["steps_left"] = json!(left);
+                if let Some(pos) = studio_semantic::position(info, params, a) {
+                    v["position"] = json!((pos * 100.0).round() / 100.0);
+                }
             }
             v
         })
@@ -255,6 +259,10 @@ mod tests {
         assert_eq!(list.len(), 8);
         let wider = list.iter().find(|a| a["id"] == "wider").unwrap();
         assert_eq!(wider["available"], false, "a mono basic synth has no width");
+        let bright = list.iter().find(|a| a["id"] == "brighter").unwrap();
+        assert!(bright["steps_left"].as_u64().unwrap() > 1);
+        let pos = bright["position"].as_f64().unwrap();
+        assert!(pos > 0.0 && pos < 1.0, "{bright}");
 
         let (s, v) = call(
             "POST",

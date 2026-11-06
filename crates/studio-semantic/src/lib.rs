@@ -119,6 +119,10 @@ impl Adjective {
                 out.push((a, 1.0));
                 continue;
             }
+            if let Some((a, k)) = Adjective::parse_inverse(part) {
+                out.push((a, k));
+                continue;
+            }
             let mut amount = 1.0;
             let mut rest = part;
             loop {
@@ -156,9 +160,32 @@ impl Adjective {
                     break;
                 }
             }
-            out.push((Adjective::parse(rest)?, amount));
+            let (adj, sign) = match Adjective::parse(rest) {
+                Some(a) => (a, 1.0),
+                None => Adjective::parse_inverse(rest)?,
+            };
+            out.push((adj, amount * sign));
         }
         (!out.is_empty()).then_some(out)
+    }
+
+    /// Words for the other way of an adjective that has no opposite of its own: "drier" is
+    /// more space by -1, "narrower" wider by -1, "cleaner" dirtier by -1, "thinner" warmer by -1.
+    pub fn parse_inverse(s: &str) -> Option<(Adjective, f32)> {
+        let n = s.trim().to_ascii_lowercase();
+        let a = match n.as_str() {
+            "drier" | "dryer" | "dry" | "closer" | "tighter room" | "less reverb"
+            | "less space" | "more upfront" | "upfront" => Adjective::MoreSpace,
+            "narrower" | "narrow" | "mono" | "more mono" | "less wide" => Adjective::Wider,
+            "cleaner" | "clean" | "less dirty" | "less distorted" | "purer" | "pure" => {
+                Adjective::Dirtier
+            }
+            "thinner" | "thin" | "leaner" | "lean" | "colder" | "cold" | "less warm" => {
+                Adjective::Warmer
+            }
+            _ => return None,
+        };
+        Some((a, -1.0))
     }
 
     /// Reads an adjective from what a person or agent might type: "brighter", "bright",
@@ -208,6 +235,7 @@ pub enum Step {
     /// Adds this many units (dB, cents, 0..1 ...).
     Add(f32),
     /// Adds this many whole steps, rounding the result (unison voices, drawbars, choices).
+    /// Growing from below a positive `lo` starts from `lo`, as [`Step::Mul`] does.
     Steps(f32),
     /// Multiplies by this factor (frequencies, times, ratios): ×2 is an octave up.
     Mul(f32),
@@ -293,7 +321,16 @@ impl Move {
         let (lo, hi) = (self.lo, self.hi);
         let moved = match self.step {
             Step::Add(d) => v + d * amount,
-            Step::Steps(d) => (v + d * amount).round(),
+            Step::Steps(d) => {
+                // Growing from below the musical range starts at its low end (a silent FM
+                // modulator comes in at an audible level).
+                let base = if d * amount > 0.0 && lo > 0.0 && v >= 0.0 && v < lo {
+                    lo
+                } else {
+                    v
+                };
+                (base + d * amount).round()
+            }
             Step::Mul(f) => {
                 let k = f.powf(amount);
                 let base = if k > 1.0 && lo > 0.0 && v >= 0.0 {
@@ -510,6 +547,48 @@ fn plan_once(
         changes,
         exhausted: false,
     }
+}
+
+/// How many more whole steps of `adjective` would still change something, from `params`, up
+/// to `max`: 0 means it is at the end of its range (or the device has nothing for it).
+pub fn steps_left(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+    adjective: Adjective,
+    max: u32,
+) -> u32 {
+    steps_toward(info, params, adjective, 1.0, max)
+}
+
+/// Where a device sits along an adjective's axis, 0 (as little as its mapping goes, e.g. as
+/// dark as "brighter" can undo) to 1 (as much): the steps back over all the steps there are.
+/// `None` when the device has nothing for it.
+pub fn position(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+    adjective: Adjective,
+) -> Option<f32> {
+    let up = steps_toward(info, params, adjective, 1.0, 12);
+    let down = steps_toward(info, params, adjective, -1.0, 12);
+    (up + down > 0).then(|| down as f32 / (up + down) as f32)
+}
+
+fn steps_toward(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+    adjective: Adjective,
+    amount: f32,
+    max: u32,
+) -> u32 {
+    let mut cur = params.clone();
+    for n in 0..max {
+        let p = plan_once(info, &cur, adjective, amount);
+        if p.changes.is_empty() {
+            return n;
+        }
+        p.apply_to(&mut cur);
+    }
+    max
 }
 
 /// The adjectives that change something on a device of this kind at its defaults, for a UI

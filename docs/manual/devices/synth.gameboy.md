@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (28)
+## Parameters (30)
 
 ### Channel
 
@@ -31,6 +31,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `duty` | Duty | 0 12.5% · 1 25% · 2 50% · 3 75% | 50% | choice |
+| `duty_seq` | Duty Sequence | 0 Off · 1 Pluck 12.5-25-50 · 2 Pluck 25-50 · 3 Swell 50-25-12.5 · 4 Wobble 25/50 · 5 Shimmer 12.5/25 · 6 Cycle 12.5-25-50-25 | Off | choice |
+| `duty_frames` | Duty Frames/Step | 1 – 8 | 2 |  |
 | `sweep_pace` | Sweep Pace | 0 – 7 | 0 |  |
 | `sweep_dir` | Sweep | 0 Up · 1 Down | Down | choice |
 | `sweep_shift` | Sweep Shift | 1 – 7 | 3 |  |
@@ -89,7 +91,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `glide` | Glide | 0 – 2 | 0 | s |
 | `glide_mode` | Glide Mode | 0 Always · 1 Legato only | Always | choice |
 
-## Presets (16)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -111,3 +113,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Buzzy Hat | hat, drum, gameboy, 8bit, metallic | mode Noise, noise_width 7-bit (buzzy), env_pace 1 |
 | Held-Chord Arp | arp, chord, held, chiptune, gameboy, 8bit | duty 25%, arp_mode Held Notes, arp_sync Frames (60 Hz), arp_frames 2, release 0.08 s |
 | Portamento Lead | lead, glide, portamento, legato, gameboy, 8bit | duty 50%, voices Legato, glide 0.12 s, glide_mode Legato only, vib_depth 0.2 semitones, release 0.08 s |
+| Wave Bell | bell, keys, chiptune | mode Wave, wave Bell, vib_depth 0.05 semitones, release 0.4 s, gain -6 dB |
+| Growl Bass | bass, mono, aggressive, chiptune | mode Wave, wave Growl, voices Mono, release 0.03 s, gain -1.5 dB |

@@ -116,8 +116,10 @@ def main() -> int:
     studio.call("add_effect", {"track": "Lead", "effect": "delay",
                                "params": {"Division": "1/8.", "Feedback": 0.3, "Mix": "20%"}})
     studio.call("add_effect", {"track": "Pad", "effect": "hall"})
-    studio.call("add_effect", {"track": "master", "effect": "fx.limiter",
-                               "params": {"Ceiling": "-1dB"}})
+    # One limiter on the master, also when the script runs again on the same project.
+    if not any("fx.limiter" in str(e) for e in studio.call("get_mix")["master"]["effects"]):
+        studio.call("add_effect", {"track": "master", "effect": "fx.limiter",
+                                   "params": {"Ceiling": "-1dB"}})
     levels = {"Drums": -6.0, "Bass": -9.0, "Pad": -15.0, "Arp": -16.0, "Lead": -11.0}
     pans = {"Pad": -0.15, "Arp": 0.3, "Lead": 0.05}
     master_db = 0.0
@@ -133,7 +135,9 @@ def main() -> int:
             f"{lufs:.1f} LUFS, {clipped} clipped samples")
         fix: dict = {"tracks": []}
         for t in studio.call("analyze_mix").get("tracks", []):
-            if t["name"] in levels and t["rms_db"] < -40:  # lost in the mix
+            # Lost in the mix: judged by peak, since a part that plays a few bars has a low
+            # whole-song RMS however loud it is.
+            if t["name"] in levels and t["peak_db"] < -30:
                 levels[t["name"]] += 3.0
                 fix["tracks"].append({"track": t["name"], "volume_db": levels[t["name"]]})
         # Towards the target loudness, but never past the peak ceiling: the master fader comes

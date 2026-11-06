@@ -63,6 +63,10 @@ struct Shared {
     counting_in: AtomicBool,
     position: AtomicU64,
     cpu_load: AtomicU32,
+    /// The highest unsmoothed load of a callback since the last reset.
+    peak_load: AtomicU32,
+    /// Callbacks that took longer than the audio they made lasts.
+    overloads: AtomicU64,
     xruns: AtomicU64,
     non_finite: AtomicU64,
     /// The [`MonitorControls`] in effect, as bits (mono, dim, cut).
@@ -144,6 +148,24 @@ impl Monitor {
         &self.0.meters
     }
 
+    /// The highest load of a single callback since [`Monitor::reset_dsp_peak`] (1.0 = it took
+    /// as long as the audio it made lasts), for the peak mark on a DSP meter.
+    pub fn dsp_peak_load(&self) -> f32 {
+        f32::from_bits(self.0.peak_load.load(Relaxed))
+    }
+
+    /// Callbacks that missed their deadline (took longer than the audio they made lasts):
+    /// each is a likely dropout, even when the output reports no xrun.
+    pub fn dsp_overloads(&self) -> u64 {
+        self.0.overloads.load(Relaxed)
+    }
+
+    /// Forgets the peak load and the overload count (clicking the DSP meter).
+    pub fn reset_dsp_peak(&self) {
+        self.0.peak_load.store(0, Relaxed);
+        self.0.overloads.store(0, Relaxed);
+    }
+
     /// The speakers' mono, dim and cut as the audio thread last applied them.
     pub fn monitoring(&self) -> MonitorControls {
         MonitorControls::from_bits(self.0.monitoring.load(Relaxed))
@@ -200,6 +222,16 @@ pub trait LiveHook: Send {
     }
 }
 
+/// A transport position or count-in that cannot wedge the clock: below 0, NaN or infinite is 0,
+/// and nothing goes past a day of beats at 999 bpm.
+fn finite_beats(beats: Beats) -> Beats {
+    if beats.is_finite() {
+        beats.clamp(0.0, 999.0 * 60.0 * 24.0)
+    } else {
+        0.0
+    }
+}
+
 /// Creates a connected controller and processor for a stream at `sample_rate`.
 pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     let (tx, rx) = rtrb::RingBuffer::new(RING);
@@ -211,6 +243,8 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         counting_in: AtomicBool::new(false),
         position: AtomicU64::new(0f64.to_bits()),
         cpu_load: AtomicU32::new(0),
+        peak_load: AtomicU32::new(0),
+        overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
         non_finite: AtomicU64::new(0),
         monitoring: AtomicU32::new(0),
@@ -300,7 +334,7 @@ impl Controller {
     /// Starts playback after `beats` of count-in: the transport runs (a hook's metronome
     /// clicks) from `beats` before the current position, and the project plays from it.
     pub fn play_after(&mut self, beats: Beats) {
-        self.send(Msg::PlayAfter(beats.max(0.0)));
+        self.send(Msg::PlayAfter(finite_beats(beats)));
     }
 
     /// Installs (or with `None` removes) the live hook; the one it replaces is dropped here.
@@ -506,6 +540,9 @@ impl Processor {
                 self.renderer.panic();
                 self.shared.non_finite.fetch_add(1, Relaxed);
             }
+            self.shared
+                .meters
+                .publish_reductions(self.renderer.reductions());
             self.shared.meters.publish(
                 self.renderer.track_levels(),
                 self.renderer.master_level(),
@@ -552,6 +589,13 @@ impl Processor {
         if budget > 0.0 {
             let load = t0.elapsed().as_secs_f32() / budget;
             self.cpu_load += 0.1 * (load - self.cpu_load);
+            let peak = &self.shared.peak_load;
+            if load > f32::from_bits(peak.load(Relaxed)) {
+                peak.store(load.to_bits(), Relaxed);
+            }
+            if load > 1.0 {
+                self.shared.overloads.fetch_add(1, Relaxed);
+            }
         }
         self.shared.playing.store(self.playing, Relaxed);
         self.shared
@@ -614,7 +658,7 @@ impl Processor {
                     self.position = self.play_start;
                 }
                 Msg::Seek(beats) => {
-                    self.position = beats.max(0.0);
+                    self.position = finite_beats(beats);
                     self.play_start = self.position;
                     self.pre_roll = 0.0;
                     if self.playing {
@@ -857,6 +901,62 @@ mod tests {
         assert!(one[0] > 0.45, "{}", one[0]);
         let [l, _, cue] = settle(&mut p);
         assert!(l.abs() < 1e-4 && cue == 0.5, "{l}");
+    }
+
+    /// Takes far longer than a block lasts.
+    struct Slow;
+
+    impl LiveHook for Slow {
+        fn process(
+            &mut self,
+            _: &BlockInfo,
+            _: &mut [f32],
+            _: &mut [f32],
+            _: &mut [f32],
+            _: &mut [f32],
+        ) {
+            // A test hook; blocking here is the point.
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+    }
+
+    #[test]
+    fn a_callback_past_its_deadline_counts_as_an_overload() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        let mut buf = vec![0f32; 2 * BLOCK];
+        p.process(&mut buf, 2);
+        let m = c.monitor();
+        // (A slow debug build may already miss a deadline here; the slow hook surely does.)
+        let before = m.dsp_overloads();
+        // 15 ms for a block of about 5 ms.
+        c.set_hook(Some(Box::new(Slow)));
+        p.process(&mut buf, 2);
+        assert_eq!(m.dsp_overloads(), before + 1);
+        assert!(m.dsp_peak_load() > 2.0, "{}", m.dsp_peak_load());
+        m.reset_dsp_peak();
+        assert_eq!((m.dsp_overloads(), m.dsp_peak_load()), (0, 0.0));
+    }
+
+    #[test]
+    fn a_seek_or_count_in_that_is_not_finite_does_not_wedge_the_transport() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.seek(f64::INFINITY);
+        pump(&mut p, 0.05);
+        assert_eq!(c.transport().position_beats, 0.0);
+        c.play_after(f64::INFINITY);
+        pump(&mut p, 0.5);
+        let t = c.transport();
+        assert!(
+            t.playing && !t.counting_in && t.position_beats > 0.9,
+            "{t:?}"
+        );
+        c.seek(1e300);
+        pump(&mut p, 0.05);
+        assert!(c.transport().position_beats.is_finite());
     }
 
     #[test]

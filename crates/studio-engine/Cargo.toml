@@ -17,5 +17,5 @@ rtrb = "0.4.1"
 cpal = { version = "0.18.2", optional = true }
 
 [features]
-# Realtime output on the default audio device (cpal; needs ALSA headers on Linux).
-realtime = ["dep:cpal"]
+# Realtime output (cpal; needs ALSA headers on Linux). JACK is loaded at run time when present.
+realtime = ["dep:cpal", "cpal/jack"]

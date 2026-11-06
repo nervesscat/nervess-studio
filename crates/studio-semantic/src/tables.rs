@@ -509,10 +509,9 @@ static TABLES: &[(&str, Table)] = &[
             (
                 Warmer,
                 &[
-                    add("brightness", -0.1, 0.1, 1.0),
+                    add("brightness", -0.15, 0.1, 1.0),
                     add("viola", 0.15, 0.0, 1.0),
                     add("bass", 0.15, 0.0, 0.7),
-                    add("ens_depth", 0.1, 0.0, 1.0),
                 ],
             ),
             (
@@ -618,7 +617,7 @@ static TABLES: &[(&str, Table)] = &[
                 Warmer,
                 &[
                     mul("cutoff", 0.8, 400.0, 20_000.0),
-                    add("osc2_mix", 0.15, 0.0, 0.5),
+                    add("resonance", -0.05, 0.05, 1.0),
                 ],
             ),
             (
@@ -878,7 +877,7 @@ static TABLES: &[(&str, Table)] = &[
         "fx.ensemble",
         &[
             (Brighter, &[mul("tone", 1.3, 3000.0, 16_000.0)]),
-            (Warmer, &[mul("tone", 0.8, 3000.0, 16_000.0)]),
+            (Warmer, &[add("mix", 0.1, 0.0, 1.0)]),
             (
                 Wider,
                 &[
@@ -1553,8 +1552,6 @@ static TABLES: &[(&str, Table)] = &[
     (
         "fx.ringmod",
         &[
-            (Brighter, &[mul("frequency", 1.5, 50.0, 4000.0)]),
-            (Darker, &[mul("frequency", 0.66, 20.0, 5000.0)]),
             (Wider, &[add("stereo", 0.2, 0.0, 1.0)]),
             (
                 Dirtier,
@@ -1563,13 +1560,6 @@ static TABLES: &[(&str, Table)] = &[
             (
                 Softer,
                 &[add("mix", -0.15, 0.1, 1.0), add("bias", 0.15, 0.0, 0.8)],
-            ),
-            (
-                Warmer,
-                &[
-                    add("bias", 0.15, 0.0, 0.7),
-                    mul("frequency", 0.85, 20.0, 5000.0),
-                ],
             ),
         ],
     ),
@@ -2066,15 +2056,7 @@ static TABLES: &[(&str, Table)] = &[
     (
         "fx.formant",
         &[
-            (Brighter, &[add("shift", 2.0, -12.0, 9.0)]),
-            (Darker, &[add("shift", -2.0, -9.0, 12.0)]),
-            (
-                Warmer,
-                &[
-                    add("shift", -1.0, -7.0, 12.0),
-                    add("resonance", -0.1, 0.2, 1.0),
-                ],
-            ),
+            (Warmer, &[add("resonance", 0.1, 0.0, 0.9)]),
             (Punchier, &[add("env_amount", 0.2, -1.0, 0.9)]),
             (
                 Dirtier,

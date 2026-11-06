@@ -496,7 +496,7 @@ static PRESETS: &[Preset] = &[
     },
     preset! {"Square Pluck", ["pluck", "bass", "digital", "percussive"],
         shape: 1.0, hi_decay: 1.0, brightness: 0.2, vel_bright: 0.6, attack: 0.001, decay: 0.5,
-        sustain: 0.0, release: 0.15, spread: 0.0,
+        sustain: 0.0, release: 0.15, spread: 0.0, gain: -2.0,
     },
     preset! {"Tubular Chime", ["bell", "chime", "metallic", "ambient"],
         shape: 7.0, partials: 20.0, hi_decay: 0.4, brightness: -0.1, attack: 0.001, decay: 5.0,

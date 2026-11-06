@@ -525,7 +525,12 @@ static PRESETS: &[Preset] = &[
         "Rock Drive",
         &["organ", "rock", "70s", "driven", "gritty"],
         [8.0, 8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        [("drive", 0.65), ("rotary", 2.0), ("click", 0.6)]
+        [
+            ("drive", 0.65),
+            ("rotary", 2.0),
+            ("click", 0.6),
+            ("gain", -2.0)
+        ]
     ),
     preset!(
         "Whiter Shade",
@@ -601,7 +606,12 @@ static PRESETS: &[Preset] = &[
         "Screaming Lead",
         &["organ", "lead", "rock", "driven", "bright"],
         [8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 8.0, 8.0, 8.0],
-        [("drive", 0.75), ("rotary", 2.0), ("click", 0.5)]
+        [
+            ("drive", 0.75),
+            ("rotary", 2.0),
+            ("click", 0.5),
+            ("gain", -2.0)
+        ]
     ),
     preset!(
         "Gospel Split",

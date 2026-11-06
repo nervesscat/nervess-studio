@@ -1,6 +1,7 @@
 import type {
   TrackPreset,
   ActionEntry,
+  Beats,
   Analysis,
   ChainPreset,
   FavKey,
@@ -316,6 +317,10 @@ export const api = {
       post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
     /** The MIDI monitor: messages from every connected input after sequence number `since`. */
     midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
+    /** Step input on (`clip`) or off (`clip: null`); absent fields keep their value. */
+    step: (body: { clip: Id | null; cursor?: Beats; step?: Beats; gate?: number }) => post("/api/io/step", body).then((r) => json<IoStatus>(r)),
+    /** Moves the step cursor: 1 = a rest, -1 = back a step. */
+    stepAdvance: (steps: number) => post("/api/io/step/advance", { steps }).then((r) => json<IoStatus>(r)),
   },
 };
 
@@ -346,6 +351,7 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
     master_analysis: msg.master_analysis,
     loudness: msg.loudness,
     reduction: msg.reduction,
+    dsp: msg.dsp,
   };
 }
 

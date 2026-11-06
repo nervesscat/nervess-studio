@@ -29,6 +29,7 @@ pub mod midi_out;
 pub mod monitor;
 pub mod quantize;
 pub mod recorder;
+pub mod step;
 pub mod sync;
 
 #[cfg(test)]
@@ -46,6 +47,7 @@ pub use midi_out::{MidiOutputs, OutputPump};
 pub use monitor::{Decoded, MidiMonitor, MonitorPage, MonitoredMessage};
 pub use quantize::Quantize;
 pub use recorder::{MonitorMode, RecordSettings, MAX_OFFSET_MS, MAX_PRE_ROLL_BARS};
+pub use step::StepInput;
 
 use std::fmt;
 

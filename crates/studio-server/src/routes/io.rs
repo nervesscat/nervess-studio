@@ -19,6 +19,9 @@
 //!   recording becomes a clip (on `track`, else the armed instrument tracks), as one undo
 //!   step, logged as a `recording` event with `capture: true`. → `{status, created, notes}`;
 //!   400 when nothing was played. `status.capture_notes` says how many notes it would take.
+//! - `POST /api/io/step {clip, cursor?, step?, gate?}` turns step input on (notes and chords
+//!   played while not recording land in the clip at the cursor, which moves on by a step),
+//!   `{clip: null}` turns it off; `POST /api/io/step/advance {steps}` rests (1) or goes back (-1).
 //! - `POST /api/io/learn {target}`, `/learn/cancel {}`: MIDI learn.
 //! - `GET /api/io/midi/monitor?since=<seq>` → `{messages, next, dropped}`: the MIDI monitor, the
 //!   last messages from every connected input after `since` (oldest first), each
@@ -56,6 +59,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/io/record/stop", post(record_stop))
         .route("/api/io/note", post(note))
         .route("/api/io/capture", post(capture))
+        .route("/api/io/step", post(step))
+        .route("/api/io/step/advance", post(step_advance))
         .route("/api/io/learn", post(learn))
         .route("/api/io/learn/cancel", post(learn_cancel))
 }
@@ -336,4 +341,41 @@ async fn learn(State(st): State<AppState>, Json(b): Json<LearnBody>) -> Response
 async fn learn_cancel(State(st): State<AppState>, _: Option<Json<Value>>) -> Response {
     let _ = st.io.live.learn(None);
     answer(&st)
+}
+
+#[derive(Deserialize)]
+struct StepBody {
+    clip: Option<Id>,
+    cursor: Option<Beats>,
+    step: Option<Beats>,
+    gate: Option<f64>,
+}
+
+async fn step(State(st): State<AppState>, Json(b): Json<StepBody>) -> Response {
+    let was = st.io.live.status().step_input;
+    let input = b.clip.map(|clip| studio_io::StepInput {
+        clip,
+        cursor: b
+            .cursor
+            .or(was.filter(|w| w.clip == clip).map(|w| w.cursor))
+            .unwrap_or(0.0),
+        step: b.step.or(was.map(|w| w.step)).unwrap_or(0.25),
+        gate: b.gate.or(was.map(|w| w.gate)).unwrap_or(1.0),
+    });
+    match st.io.live.set_step_input(input) {
+        Ok(()) => answer(&st),
+        Err(e) => bad(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct StepsBody {
+    steps: i32,
+}
+
+async fn step_advance(State(st): State<AppState>, Json(b): Json<StepsBody>) -> Response {
+    match st.io.live.step_advance(b.steps) {
+        Ok(()) => answer(&st),
+        Err(e) => bad(e),
+    }
 }

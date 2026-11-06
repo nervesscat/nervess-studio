@@ -153,14 +153,10 @@ pub const GAIN_EXEMPT_CATEGORIES: &[&str] = &["Filter"];
 
 /// Open defects: (kind, check). Printed, not failed; the PR that fixes one removes its line.
 pub const OPEN: &[(&str, &str)] = &[
-    // Analog and chip oscillators alias at the top of the keyboard.
+    // The MS-20's oscillators alias at the top of the keyboard.
     ("synth.ms20", "aliasing"),
-    // Instrument envelopes click on note off, note on or voice steal.
+    // Its envelopes click on a voice steal.
     ("synth.ms20", "steal click"),
-    // Amp attack slower than its knob says.
-    // Ring modulator drive.
-    // Plate size jumps its delay lines.
-    // Reverb tails shorter than their Decay knob.
 ];
 
 pub fn exempt<'a>(list: &'a [(&str, &str)], kind: &str) -> Option<&'a str> {

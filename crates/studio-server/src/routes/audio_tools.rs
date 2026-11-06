@@ -29,6 +29,7 @@ pub const TOOLS: &[&str] = &[
     "strip_silence",
     "fade_clips",
     "crossfade_clips",
+    "level_clip",
 ];
 
 pub fn router() -> Router<AppState> {

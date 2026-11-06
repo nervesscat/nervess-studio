@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { download, fileSafe } from "../../lib/files";
 import { toast } from "../../overlays/toasts";
+import { showWelcome } from "../../overlays/Welcome/seen";
 import { formatCombo, listShortcuts, onShortcutsChange } from "../../shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
@@ -69,6 +70,7 @@ const actions: MenuActions = {
     if (p.file.dirty && !window.confirm(`Drop the changes since "${p.name}" was last saved? (They are autosaved first.)`)) return;
     await api.files.revert().catch(fail);
   },
+  showWelcome,
   exportMidi: async () => {
     try {
       download(await api.exportMidi(), `${fileSafe(st().project?.name ?? "")}.mid`);

@@ -547,6 +547,7 @@ const TRACK_COLORS: &[&str] = &[
 
 /// Applies a command to the project. On error the project is left unchanged.
 pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
+    check_json(cmd)?;
     let out = apply_edit(p, cmd)?;
     crate::links::follow(p, cmd, &out);
     Ok(out)
@@ -587,6 +588,8 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             );
         }
         RemoveTempoChange { beat } => {
+            // A NaN beat would match no change in `retain` below and so remove all of them.
+            check_beat(*beat)?;
             let before = p.tempo_changes.len();
             p.tempo_changes.retain(|c| (c.beat - beat).abs() > 1e-9);
             if p.tempo_changes.len() == before {
@@ -1688,8 +1691,9 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             l.points.insert(at, new.remove(0));
         }
         RemoveAutomationPoints { lane, from, to } => {
-            if from.is_nan() || to.is_nan() {
-                return Err(CommandError::Invalid("beats must be numbers".into()));
+            // Finite, so the command can be logged and sent as JSON (which has no infinity).
+            if !from.is_finite() || !to.is_finite() {
+                return Err(CommandError::Invalid("beats must be finite numbers".into()));
             }
             lane_mut(p, *lane)?
                 .points
@@ -2308,6 +2312,22 @@ fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
         )));
     }
     Ok(())
+}
+
+/// A command must survive JSON exactly: the action log, the MCP and the HTTP API carry commands
+/// as JSON, which has no NaN or infinity (they are written as `null`). One holding such a number
+/// would apply here but could not be logged, replayed or sent, so it is refused whatever it is.
+fn check_json(cmd: &Command) -> Result<(), CommandError> {
+    let back = serde_json::to_value(cmd)
+        .ok()
+        .and_then(|v| serde_json::from_value::<Command>(v).ok());
+    if back.as_ref() == Some(cmd) {
+        Ok(())
+    } else {
+        Err(CommandError::Invalid(
+            "numbers must be finite (not NaN or infinity)".into(),
+        ))
+    }
 }
 
 fn check_beat(beat: Beats) -> Result<(), CommandError> {

@@ -2118,6 +2118,21 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.ce1",
+        &[
+            (Warmer, &[add("level", 0.1, 0.0, 0.8)]),
+            (MoreSpace, &[add("intensity", 0.1, 0.0, 0.9)]),
+            (Dirtier, &[add("level", 0.2, 0.0, 1.0)]),
+            (
+                Softer,
+                &[
+                    add("intensity", -0.1, 0.05, 1.0),
+                    add("level", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.expander",
         &[
             (

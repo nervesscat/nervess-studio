@@ -19,7 +19,9 @@ import type {
   MeterFrame,
   PresetInfo,
   Project,
+  AutosaveSettings,
   FileEntry,
+  UnsavedWork,
   InboxRequest,
   ForgetPreview,
   ForgetRange,
@@ -114,6 +116,18 @@ export const api = {
     /** Saves to the project's file; fails (409) while it has none: use `saveAs`. */
     save: () => post("/api/files/save").then((r) => json<FileStatus>(r)),
     saveAs: (path: string) => post("/api/files/save-as", { path }).then((r) => json<FileStatus>(r)),
+    /** Autosaves newer than their file, and whether the last session crashed. */
+    unsaved: () => fetch("/api/files/unsaved").then((r) => json<UnsavedWork>(r)),
+    /** Opens an autosave as unsaved changes to the file it came from. */
+    recoverUnsaved: (autosave: string) => post("/api/files/unsaved/open", { autosave }).then((r) => json<FileStatus>(r)),
+    /** Deletes one autosave, or all of them without an argument. */
+    discardUnsaved: (autosave?: string) =>
+      post("/api/files/unsaved/discard", autosave ? { autosave } : {}).then((r) => json<UnsavedWork>(r)),
+    /** Forgets the crash; the autosaves stay (File > Unsaved work). */
+    dismissCrash: () => post("/api/files/unsaved/dismiss").then((r) => json<UnsavedWork>(r)),
+    autosaveSettings: () => fetch("/api/files/autosave-settings").then((r) => json<AutosaveSettings>(r)),
+    setAutosaveSettings: (s: Partial<AutosaveSettings>) =>
+      post("/api/files/autosave-settings", s).then((r) => json<AutosaveSettings>(r)),
   },
   /** Adds a MIDI file's tracks and clips (one undo step). */
   importMidi: (file: Blob, opts: MidiImportOptions = {}) => {

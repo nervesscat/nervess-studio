@@ -31,6 +31,12 @@ pub struct Shell {
 pub const MAIN: &str = "main";
 
 fn main() {
+    // Before the single-instance plugin, so `--version` never hands itself to a running window.
+    // (Release builds on Windows have no console, so there it prints only when redirected.)
+    if let Some(text) = args::info_flag(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        print!("{text}");
+        return;
+    }
     tauri::Builder::default()
         // First, so a second launch hands over its arguments before it builds anything.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {

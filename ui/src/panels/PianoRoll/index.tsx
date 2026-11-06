@@ -12,7 +12,9 @@ import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
+import { AutomationLane } from "./AutomationLane";
 import "./pianoroll.css";
+import { AudioClipEditor } from "../AudioClip";
 
 /** Editor settings that outlive switching clips. */
 interface Prefs {
@@ -58,8 +60,8 @@ export function PianoRoll() {
 
   if (!project) return <Hint text="Connecting to the studio…" />;
   const clip = project.clips.find((c) => c.id === selectedClip);
-  if (!clip) return <Hint text="Select a MIDI clip (double-click one in the playlist) to edit its notes." />;
-  if (clip.content.type !== "midi") return <Hint text="That is an audio clip: select a MIDI clip to edit notes." />;
+  if (!clip) return <Hint text="Select a clip (double-click one in the playlist) to edit its notes or audio." />;
+  if (clip.content.type !== "midi") return <AudioClipEditor key={clip.id} clip={clip} />;
   return <Editor key={clip.id} clip={clip} prefs={prefs} setPrefs={(p) => setPrefs((x) => ({ ...x, ...p }))} />;
 }
 
@@ -870,6 +872,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           onContextMenu={(e) => e.preventDefault()}
         />
       </div>
+      <AutomationLane clip={clip} track={track} view={view} grid={grid} />
     </div>
   );
 }

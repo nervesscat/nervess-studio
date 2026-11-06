@@ -19,6 +19,21 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 
+## Access (`src/security.rs`)
+
+- **Token**: with `auth_token` (config file), `--token` or `NERVESS_STUDIO_TOKEN`, every request
+  (API, `/ws`, `/mcp`, the UI) carries it as `Authorization: Bearer <token>`, `?token=<token>`
+  or the `nervess_token` cookie (set by any request carrying `?token=`). Otherwise 401 with
+  `WWW-Authenticate`. Binding beyond localhost (`--bind 0.0.0.0`) refuses to start without one.
+- **Host**: without a token only `localhost`, `*.localhost` and loopback `Host`s are answered
+  (403 otherwise), against DNS rebinding.
+- **Origin / CORS**: a request with an `Origin` other than the studio's own, a loopback one or
+  one in `allowed_origins` / `--allow-origin` gets 403. Allowed origins get
+  `Access-Control-Allow-Origin` (with credentials, exposing `mcp-session-id`); preflights
+  are answered with 204 before the token check.
+- **Body size**: bodies over `max_body_mb` / `--max-body-mb` (64 MB) get 413; sample uploads
+  keep their own limit.
+
 ## Project and edits
 
 | Request | Answer |
@@ -45,7 +60,8 @@ playhead, loop and meters behave the same, nothing is heard.
 | `GET /api/transport` | `{playing, position_beats}` |
 | `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
 | `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
-| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`; `device` is null on the silent clock |
+| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled, block_frames}`; `device` is null on the silent clock; `block_frames` is the frames per callback (the buffer size), 0 before the first |
+| `GET /api/status/disk` | `{path, free_bytes, total_bytes}`: room on the drive holding the projects folder (the status bar); the byte counts are null where the platform does not say |
 | `POST /api/audio {action: "reopen", silent?}` | closes the output and opens it again (the default device as it is now, or the silent clock with `silent: true`), keeping position and playback; answers as `GET` |
 
 When a playing device stops calling back (unplugged, taken by another program) the studio
@@ -77,6 +93,11 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `POST /api/files/open {path}` | the file status |
 | `POST /api/files/recover` | opens the newer autosave, keeping the file it belongs to, unsaved |
 | `POST /api/files/save` | the file status; 409 when the project has no path yet |
+| `GET /api/files/unsaved` | `{crashed, items}`: `crashed` is `{pid, started}` of a last session that did not stop cleanly (until dismissed) or null; `items` the autosaves newer than their file (or never saved), `[{autosave, source, name, at, saved_at, tracks, clips}]` newest first |
+| `POST /api/files/unsaved/open {autosave}` | opens that autosave as unsaved changes to its `source` file; the file status |
+| `POST /api/files/unsaved/discard {autosave?}` | deletes that autosave (all of them without `autosave`); the unsaved list |
+| `POST /api/files/unsaved/dismiss` | forgets the crash, keeping the autosaves; the unsaved list |
+| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); a POST changes any of them and keeps them for later sessions |
 | `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
 
 ## Import and export

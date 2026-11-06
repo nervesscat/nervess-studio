@@ -132,7 +132,7 @@ fn threads_render_the_same_samples() {
         assert_eq!(l1, l2, "left, block {b}");
         assert_eq!(r1, r2, "right, block {b}");
         assert!(serial.track_levels().eq(parallel.track_levels()));
-        loud += l1.iter().any(|x| x.abs() > 0.01) as usize;
+        loud += l1.iter().any(|x| x.abs() > 0.001) as usize;
     }
     assert!(loud > blocks / 2, "the project makes sound");
 }

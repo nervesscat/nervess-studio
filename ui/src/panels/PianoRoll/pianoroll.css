@@ -20,3 +20,20 @@
 .pr-inspector.is-off { opacity: .45; }
 .pr-chord { min-width: 48px; font: 600 11px var(--mono); color: var(--accent); white-space: nowrap; }
 .pr-rowname { min-width: 96px; font: 11px var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Automation lane ---- */
+.pr-auto { flex: none; border-top: 1px solid var(--line); background: var(--panel); }
+.pr-auto-head { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 6px; font-size: 10px; color: var(--muted); }
+.pr-auto-head .w-select { max-width: 280px; }
+.pr-auto-fold { height: 18px; padding: 0 4px; border: 0; background: none; color: var(--muted); font: 600 10px var(--font); text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
+.pr-auto-fold:hover, .pr-auto-fold:focus-visible { color: var(--text); }
+.pr-auto-hint { font: 9.5px var(--mono); }
+.pr-auto-lane { display: block; touch-action: none; cursor: crosshair; background: var(--bg); }
+.pr-auto-bg { fill: var(--panel-2); opacity: .5; }
+.pr-auto-max, .pr-auto-min, .pr-auto-readout { font: 9px var(--mono); fill: var(--muted); pointer-events: none; }
+.pr-auto-readout { fill: var(--text-bright); }
+.pr-auto-line { fill: none; stroke: var(--accent-2); stroke-width: 1.5; pointer-events: none; }
+.pr-auto-line.is-unset { stroke: var(--dim); stroke-dasharray: 3 3; }
+.pr-auto-lane.is-off .pr-auto-line { stroke: var(--dim); }
+.pr-auto-point { fill: var(--panel); stroke: var(--accent-2); stroke-width: 1.5; cursor: move; outline: none; }
+.pr-auto-point:hover, .pr-auto-point:focus-visible, .pr-auto-point.is-drag { fill: var(--accent-2); }

@@ -1,0 +1,105 @@
+import { useRef, type ReactNode } from "react";
+import { useStudio, type BottomTab, type UiState } from "../store";
+import { BottomArea } from "./BottomArea";
+import { HelpOverlay } from "./HelpOverlay";
+import { SidePane } from "./SidePane";
+import { Splitter } from "./Splitter";
+import { StatusBar } from "./StatusBar";
+import { dragSize, LIMITS } from "./sizes";
+import "./layout.css";
+
+interface Props {
+  transport: ReactNode;
+  browser: ReactNode;
+  playlist: ReactNode;
+  editors: Record<BottomTab, ReactNode>;
+  log: ReactNode;
+}
+
+/** Space the centre keeps when side panes grow. */
+const CENTRE_MIN_W = 360;
+const CENTRE_MIN_H = 140;
+
+/**
+ * The studio window: transport on top; browser | playlist over the editor tabs | action log;
+ * a status line below. Splitters resize, double-click collapses; sizes persist per browser.
+ */
+export function Shell({ transport, browser, playlist, editors, log }: Props) {
+  const ui = useStudio((s) => s.ui);
+  const setUi = useStudio((s) => s.setUi);
+  const start = useRef(0);
+  const centre = useRef<HTMLDivElement>(null);
+
+  const resize = (key: keyof typeof LIMITS, sign: 1 | -1, room: () => number) => ({
+    onStart: () => (start.current = ui[key]),
+    onDrag: (d: number) => setUi({ [key]: dragSize(start.current, d, sign, LIMITS[key], room()) } as Partial<UiState>),
+  });
+  const width = () => window.innerWidth;
+  const sideRoom = (other: number) => () => width() - other - CENTRE_MIN_W;
+
+  return (
+    <div className="studio">
+      <header className="area-transport" data-scope="transport">
+        {transport}
+      </header>
+      <div className="studio-main">
+        <SidePane
+          side="left"
+          open={ui.browserOpen}
+          width={ui.browserWidth}
+          label="Browser"
+          keys="F8"
+          scope="browser"
+          onToggle={() => setUi({ browserOpen: !ui.browserOpen })}
+        >
+          {browser}
+        </SidePane>
+        {ui.browserOpen && (
+          <Splitter
+            axis="x"
+            title="Drag to resize, double-click to hide"
+            {...resize("browserWidth", 1, sideRoom(ui.logOpen ? ui.logWidth : 0))}
+            onDoubleClick={() => setUi({ browserOpen: false })}
+          />
+        )}
+        <div className="studio-centre" ref={centre}>
+          <main className="area-playlist" data-scope="playlist" tabIndex={-1}>
+            {playlist}
+          </main>
+          {ui.bottomOpen && (
+            <Splitter
+              axis="y"
+              title="Drag to resize, double-click to hide"
+              {...resize("bottomHeight", -1, () => (centre.current?.clientHeight ?? 600) - CENTRE_MIN_H)}
+              onDoubleClick={() => setUi({ bottomOpen: false })}
+            />
+          )}
+          <div className="area-editor" style={ui.bottomOpen ? { height: ui.bottomHeight } : undefined}>
+            <BottomArea panels={editors} />
+          </div>
+        </div>
+        {ui.logOpen && (
+          <Splitter
+            axis="x"
+            title="Drag to resize, double-click to hide"
+            {...resize("logWidth", -1, sideRoom(ui.browserOpen ? ui.browserWidth : 0))}
+            onDoubleClick={() => setUi({ logOpen: false })}
+          />
+        )}
+        <SidePane
+          side="right"
+          open={ui.logOpen}
+          width={ui.logWidth}
+          label="Action log"
+          keys="F10"
+          scope="log"
+          onToggle={() => setUi({ logOpen: !ui.logOpen })}
+        >
+          {log}
+        </SidePane>
+      </div>
+      <StatusBar />
+      <HelpOverlay />
+    </div>
+  );
+}

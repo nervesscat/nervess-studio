@@ -1,40 +1,239 @@
 import { create } from "zustand";
 import { api } from "./api/client";
-import type { Command, DeviceInfo, Id, Project } from "./api/types";
+import type { Beats, Command, DeviceInfoWithPresets, Id, Project, TransportState } from "./api/types";
+import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 
-interface StudioState {
+export type BottomTab = "pianoroll" | "mixer" | "rack";
+
+/** Layout and editing preferences; kept in localStorage per browser. */
+export interface UiState {
+  bottomTab: BottomTab;
+  bottomOpen: boolean;
+  browserOpen: boolean;
+  logOpen: boolean;
+  /** Pane sizes in px. */
+  browserWidth: number;
+  logWidth: number;
+  bottomHeight: number;
+  /** Snap grid of the playlist (and the default for editors). */
+  snap: SnapId;
+  /** Metronome look; the engine may honour it later. */
+  metronome: boolean;
+  /** The shortcut cheat sheet. */
+  helpOpen: boolean;
+}
+
+export const DEFAULT_UI: UiState = {
+  bottomTab: "pianoroll",
+  bottomOpen: true,
+  browserOpen: true,
+  logOpen: true,
+  browserWidth: 230,
+  logWidth: 260,
+  bottomHeight: 300,
+  snap: "beat",
+  metronome: false,
+  helpOpen: false,
+};
+
+const UI_KEY = "nervess.ui.v1";
+
+function loadUi(): UiState {
+  try {
+    const raw = globalThis.localStorage?.getItem(UI_KEY);
+    if (raw) return { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
+  } catch {
+    /* no storage (tests, private mode) */
+  }
+  return { ...DEFAULT_UI };
+}
+
+function saveUi(ui: UiState) {
+  try {
+    globalThis.localStorage?.setItem(UI_KEY, JSON.stringify(ui));
+  } catch {
+    /* ignore */
+  }
+}
+
+const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+export interface Transport extends TransportState {
+  /** now() of the last report, to extrapolate the playhead between reports. */
+  at: number;
+  /** Record arm look (no recording engine yet). */
+  recording: boolean;
+}
+
+export interface StudioState {
   project: Project | null;
-  devices: DeviceInfo[];
+  devices: DeviceInfoWithPresets[];
+  connected: boolean;
   /** Selection, shared by the panels. */
   selectedTrack: Id | null;
   selectedClip: Id | null;
   selectedDevice: Id | null;
+  /** Clips selected in the playlist (selectedClip is the primary one). */
+  selectedClips: Id[];
   error: string | null;
+  transport: Transport;
+  /** The last loop region, so the loop button can switch it off and back on. */
+  lastLoop: [Beats, Beats] | null;
+  ui: UiState;
+
   setProject: (p: Project) => void;
-  setDevices: (d: DeviceInfo[]) => void;
-  select: (s: Partial<Pick<StudioState, "selectedTrack" | "selectedClip" | "selectedDevice">>) => void;
-  /** Sends commands to the studio; the new project arrives over the socket. */
+  setDevices: (d: DeviceInfoWithPresets[]) => void;
+  setConnected: (c: boolean) => void;
+  setError: (e: string | null) => void;
+  select: (
+    s: Partial<Pick<StudioState, "selectedTrack" | "selectedClip" | "selectedDevice" | "selectedClips">>,
+  ) => void;
+  /** Sends commands to the studio as one undo step; the new project arrives over the socket. */
   run: (...commands: Command[]) => Promise<number[][]>;
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
+  /** Logs a taste event (audition, solo, preset browse...). Fire and forget. */
+  note: (what: string, detail?: unknown) => void;
+
+  // Transport
+  setTransport: (t: TransportState) => void;
+  play: () => Promise<void>;
+  /** Stops; stopping while stopped returns to the start. */
+  stop: () => Promise<void>;
+  togglePlay: () => Promise<void>;
+  seek: (beats: Beats) => Promise<void>;
+  /** Switches the loop region off, or back on (the last one, else the first 4 bars). */
+  toggleLoop: () => Promise<void>;
+  toggleRecord: () => void;
+
+  // Layout
+  setUi: (patch: Partial<UiState>) => void;
+  /** Shows a bottom tab; asking for the tab already shown hides the bottom area (FL-style F-keys). */
+  toggleBottom: (tab: BottomTab) => void;
+  /** Selects a clip and opens it in the piano roll. */
+  openClip: (clip: Id) => void;
 }
 
-export const useStudio = create<StudioState>((set) => ({
-  project: null,
-  devices: [],
-  selectedTrack: null,
-  selectedClip: null,
-  selectedDevice: null,
-  error: null,
-  setProject: (project) => set({ project }),
-  setDevices: (devices) => set({ devices }),
-  select: (s) => set(s),
-  run: async (...commands) => {
+export const useStudio = create<StudioState>((set, get) => {
+  const fail = (e: unknown) => set({ error: e instanceof Error ? e.message : String(e) });
+  const transportCall = async (action: "play" | "stop" | "seek" | "toggle", beats?: number) => {
     try {
-      const r = await api.execute(commands);
-      set({ error: null });
-      return r.outcomes.map((o) => o.created);
+      const r = await api.transport(action, beats);
+      if (r && typeof r.playing === "boolean" && typeof r.position_beats === "number") {
+        get().setTransport({ playing: r.playing, position_beats: r.position_beats });
+      }
     } catch (e) {
-      set({ error: String(e) });
-      return [];
+      fail(e);
     }
-  },
-}));
+  };
+
+  return {
+    project: null,
+    devices: [],
+    connected: false,
+    selectedTrack: null,
+    selectedClip: null,
+    selectedDevice: null,
+    selectedClips: [],
+    error: null,
+    transport: { playing: false, position_beats: 0, at: 0, recording: false },
+    lastLoop: null,
+    ui: loadUi(),
+
+    setProject: (project) => {
+      const s = get();
+      // Drop selections that no longer exist.
+      const clipIds = new Set(project.clips.map((c) => c.id));
+      const trackIds = new Set(project.tracks.map((t) => t.id));
+      set({
+        project,
+        lastLoop: project.loop_region ?? s.lastLoop,
+        selectedClip: s.selectedClip !== null && clipIds.has(s.selectedClip) ? s.selectedClip : null,
+        selectedClips: s.selectedClips.filter((id) => clipIds.has(id)),
+        selectedTrack: s.selectedTrack !== null && trackIds.has(s.selectedTrack) ? s.selectedTrack : null,
+      });
+    },
+    setDevices: (devices) => set({ devices }),
+    setConnected: (connected) => set({ connected }),
+    setError: (error) => set({ error }),
+    select: (s) => set(s),
+    run: async (...commands) => {
+      if (commands.length === 0) return [];
+      try {
+        const r = await api.execute(commands);
+        set({ error: null });
+        return r.outcomes.map((o) => o.created);
+      } catch (e) {
+        fail(e);
+        return [];
+      }
+    },
+    undo: async () => {
+      try {
+        await api.undo();
+      } catch (e) {
+        fail(e);
+      }
+    },
+    redo: async () => {
+      try {
+        await api.redo();
+      } catch (e) {
+        fail(e);
+      }
+    },
+    note: (what, detail = null) => {
+      api.event(what, detail).catch(() => {});
+    },
+
+    setTransport: (t) => set((s) => ({ transport: { ...s.transport, ...t, at: now() } })),
+    play: () => {
+      set((s) => ({ transport: { ...s.transport, playing: true, at: now() } }));
+      return transportCall("play");
+    },
+    stop: () => {
+      const s = get();
+      const back = !s.transport.playing;
+      set({ transport: { ...s.transport, playing: false, at: now(), ...(back ? { position_beats: 0 } : {}) } });
+      return back ? transportCall("seek", 0) : transportCall("stop");
+    },
+    togglePlay: () => (get().transport.playing ? get().stop() : get().play()),
+    seek: (beats) => {
+      const b = Math.max(0, beats);
+      set((s) => ({ transport: { ...s.transport, position_beats: b, at: now() } }));
+      return transportCall("seek", b);
+    },
+    toggleLoop: async () => {
+      const { project, lastLoop, run } = get();
+      if (!project) return;
+      if (project.loop_region) {
+        await run({ type: "set_loop_region", region: null });
+      } else {
+        await run({ type: "set_loop_region", region: lastLoop ?? [0, beatsPerBar(project.time_signature) * 4] });
+      }
+    },
+    toggleRecord: () => set((s) => ({ transport: { ...s.transport, recording: !s.transport.recording } })),
+
+    setUi: (patch) => {
+      const ui = { ...get().ui, ...patch };
+      set({ ui });
+      saveUi(ui);
+    },
+    toggleBottom: (tab) => {
+      const { ui, setUi } = get();
+      if (ui.bottomOpen && ui.bottomTab === tab) setUi({ bottomOpen: false });
+      else setUi({ bottomOpen: true, bottomTab: tab });
+    },
+    openClip: (clip) => {
+      const c = get().project?.clips.find((x) => x.id === clip);
+      set({ selectedClip: clip, selectedClips: [clip], selectedTrack: c?.track ?? get().selectedTrack });
+      get().setUi({ bottomOpen: true, bottomTab: "pianoroll" });
+    },
+  };
+});
+
+/** The playhead now, extrapolated between transport reports (call it from animation frames). */
+export function currentBeat(): number {
+  const { transport, project } = useStudio.getState();
+  return playheadAt(transport, now(), project?.tempo_bpm ?? 120, project?.loop_region);
+}

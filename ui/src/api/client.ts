@@ -1,8 +1,28 @@
-import type { ActionEntry, Command, DeviceInfo, MeterFrame, Project } from "./types";
+import type {
+  ActionEntry,
+  Command,
+  DeviceInfoWithPresets,
+  MeterFrame,
+  PresetInfo,
+  Project,
+  ProjectFile,
+  ServerMessage,
+  TransportAction,
+  TransportState,
+} from "./types";
 
 async function json<T>(res: Response): Promise<T> {
-  const body = await res.json();
-  if (!res.ok) throw new Error(body?.error ?? res.statusText);
+  const text = await res.text();
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  if (!res.ok) {
+    const msg = (body as { error?: string } | null)?.error ?? (typeof body === "string" && body) ?? res.statusText;
+    throw new Error(msg || `HTTP ${res.status}`);
+  }
   return body as T;
 }
 
@@ -20,9 +40,28 @@ export const api = {
     post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
-  devices: () => fetch("/api/devices").then((r) => json<DeviceInfo[]>(r)),
+  devices: () => fetch("/api/devices").then((r) => json<DeviceInfoWithPresets[]>(r)),
   actions: (limit = 200) => fetch(`/api/actions?limit=${limit}`).then((r) => json<ActionEntry[]>(r)),
+  /** Play, stop, toggle or seek the realtime transport. */
+  transport: (action: TransportAction, beats?: number) =>
+    post("/api/transport", beats === undefined ? { action } : { action, beats }).then((r) =>
+      json<Partial<TransportState> | null>(r),
+    ),
+  /** Logs a non-edit that says something about taste (audition, solo, preset browse...). */
+  event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
+  files: {
+    list: () => fetch("/api/files").then((r) => json<ProjectFile[]>(r)),
+    new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<unknown>(r)),
+    open: (path: string) => post("/api/files/open", { path }).then((r) => json<unknown>(r)),
+    /** Saves to `path`, or to the project's current file when omitted. */
+    save: (path?: string) => post("/api/files/save", path ? { path } : {}).then((r) => json<unknown>(r)),
+  },
 };
+
+/** A preset's params as a plain map, whichever shape the server sent. */
+export function presetParams(p: PresetInfo): Record<string, number> {
+  return Array.isArray(p.params) ? Object.fromEntries(p.params) : { ...p.params };
+}
 
 /**
  * The latest meter frame from the socket. Meters update ~30 times a second, so they bypass React
@@ -31,28 +70,54 @@ export const api = {
  */
 export const meters: { latest: MeterFrame | null; at: number } = { latest: null, at: 0 };
 
-/** Live project updates: calls `onProject` on connect and after every change, reconnecting. */
-export function subscribe(onProject: (p: Project) => void): () => void {
+export interface StudioHandlers {
+  project: (p: Project) => void;
+  transport?: (t: TransportState) => void;
+  meters?: (m: MeterFrame) => void;
+  connection?: (connected: boolean) => void;
+}
+
+/** Live updates from the studio over /ws, reconnecting on loss. Returns an unsubscribe. */
+export function subscribe(handlers: StudioHandlers): () => void {
   let ws: WebSocket | null = null;
   let closed = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   const connect = () => {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onopen = () => handlers.connection?.(true);
     ws.onmessage = (e) => {
-      const msg = JSON.parse(e.data);
-      if (msg.type === "project") onProject(msg.project);
-      else if (msg.type === "meters") {
-        meters.latest = { tracks: msg.tracks ?? {}, master: msg.master ?? [0, 0] };
-        meters.at = performance.now();
+      let msg: ServerMessage;
+      try {
+        msg = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      switch (msg.type) {
+        case "project":
+          handlers.project(msg.project);
+          break;
+        case "transport":
+          handlers.transport?.({ playing: msg.playing, position_beats: msg.position_beats });
+          break;
+        case "meters": {
+          const frame: MeterFrame = { tracks: msg.tracks ?? {}, master: msg.master ?? [0, 0] };
+          meters.latest = frame;
+          meters.at = performance.now();
+          handlers.meters?.(frame);
+          break;
+        }
       }
     };
     ws.onclose = () => {
-      if (!closed) setTimeout(connect, 1000);
+      handlers.connection?.(false);
+      if (!closed) retry = setTimeout(connect, 1000);
     };
   };
   connect();
   return () => {
     closed = true;
+    clearTimeout(retry);
     ws?.close();
   };
 }

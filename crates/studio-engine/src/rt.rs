@@ -120,8 +120,19 @@ pub fn promote_when_ready(slot: &ThreadSlot, sample_rate: u32, wait: Duration) -
     promote(tid, sample_rate)
 }
 
+/// Makes the calling thread, a worker the audio thread waits for, realtime one priority below
+/// the audio thread. For the thread's own start, not the audio path (it may wait on rtkit).
+pub fn promote_worker() -> RealtimeStatus {
+    promote_at(current_tid(), -1)
+}
+
 /// Makes thread `tid` (of this process) realtime: directly when allowed, else through rtkit.
 pub fn promote(tid: i32, _sample_rate: u32) -> RealtimeStatus {
+    promote_at(tid, 0)
+}
+
+/// [`promote`], `below` priorities lower than the audio thread's (0 or negative).
+fn promote_at(tid: i32, below: i32) -> RealtimeStatus {
     let (policy, priority) = thread_policy(tid);
     if is_realtime(policy) {
         return status(policy, priority, "already", None);
@@ -129,7 +140,7 @@ pub fn promote(tid: i32, _sample_rate: u32) -> RealtimeStatus {
     if std::env::var_os("NERVESS_NO_REALTIME").is_some_and(|v| !v.is_empty() && v != "0") {
         return status(policy, priority, "off", None);
     }
-    let direct = set_fifo(tid, direct_priority(rtprio_limit()));
+    let direct = set_fifo(tid, (direct_priority(rtprio_limit()) + below).max(1));
     let direct_err = match direct {
         Ok(()) => {
             let (p, prio) = thread_policy(tid);
@@ -137,7 +148,7 @@ pub fn promote(tid: i32, _sample_rate: u32) -> RealtimeStatus {
         }
         Err(e) => e,
     };
-    match rtkit_promote(tid) {
+    match rtkit_promote(tid, below) {
         Ok(()) => {
             let (p, prio) = thread_policy(tid);
             if is_realtime(p) {
@@ -282,7 +293,7 @@ fn busctl(args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn rtkit_promote(tid: i32) -> Result<(), String> {
+fn rtkit_promote(tid: i32, below: i32) -> Result<(), String> {
     if !rtkit_installed() {
         return Err("not installed".into());
     }
@@ -296,7 +307,7 @@ fn rtkit_promote(tid: i32) -> Result<(), String> {
     .ok()
     .and_then(|o| parse_busctl_int(&o))
     .unwrap_or(RTKIT_PRIORITY as i64);
-    let prio = (max as i32).clamp(1, DIRECT_PRIORITY);
+    let prio = (max as i32 + below).clamp(1, DIRECT_PRIORITY);
     limit_rttime()?;
     let pid = std::process::id().to_string();
     busctl(&[
@@ -555,6 +566,20 @@ mod tests {
             }
         }
         assert!(!status.describe().is_empty());
+    }
+
+    #[test]
+    fn a_worker_runs_just_below_the_audio_thread() {
+        let worker = std::thread::spawn(|| (promote_worker(), current_thread()))
+            .join()
+            .unwrap();
+        let (status, seen) = worker;
+        if cfg!(target_os = "linux") && status.realtime {
+            assert_eq!(seen.policy, "fifo");
+            assert!(seen.priority >= 1 && seen.priority < DIRECT_PRIORITY.max(2));
+        } else {
+            assert!(!seen.realtime || status.via == "already");
+        }
     }
 
     #[test]

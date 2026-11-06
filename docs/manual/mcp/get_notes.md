@@ -4,14 +4,16 @@
 
 [MCP reference](README.md) › Notes · `crates/studio-mcp/src/tools/notes.rs`
 
-A clip's notes (clip by id or name) as compact text (the same syntax add_clip takes, starts relative to the clip), with the clip's length; `ids: true` also lists each note with its id, name and velocity.
+A clip's notes (clip by id or name) as compact text (the same syntax add_clip takes, starts relative to the clip), with the clip's length; `ids: true` also lists each note with its id, name and velocity. `grid: true` also gives them as step-grid rows, the form add_notes/set_notes take as `grid`: {"kick": "x...|x...", "C4": "x-.."} (drum names on drum tracks, note names otherwise; `|` every bar; x/X/o or 1-9 for velocity, - holds), with `step` (default 1/16) and `off_grid`, how many notes start between steps (shown on the nearest).
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `clip` | integer or string | yes |  |
+| `grid` | boolean |  | Also answer the notes as step-grid rows |
 | `ids` | boolean |  |  |
+| `step` | number or string |  | Grid step: beats or a note value (1/16, 1/8t); default 1/16 |
 
 <details><summary>Input schema</summary>
 
@@ -24,8 +26,19 @@ A clip's notes (clip by id or name) as compact text (the same syntax add_clip ta
         "string"
       ]
     },
+    "grid": {
+      "description": "Also answer the notes as step-grid rows",
+      "type": "boolean"
+    },
     "ids": {
       "type": "boolean"
+    },
+    "step": {
+      "description": "Grid step: beats or a note value (1/16, 1/8t); default 1/16",
+      "type": [
+        "number",
+        "string"
+      ]
     }
   },
   "required": [

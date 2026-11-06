@@ -40,3 +40,10 @@ audio live yet ([Transport](transport.md#playback)), so they stay at silence for
 | ← / → | Select the previous / next track |
 | M | Mute / unmute the selected track |
 | S | Solo / unsolo the selected track |
+
+## Words
+
+The ≈ button next to a strip's + (add insert) opens a word box: type "warmer", "more space",
+"drier" or "a bit brighter and wider" and press Enter to change every enabled device on that
+track (or the master) as one undo step. The button's tooltip then says what moved. See
+[Sound macros](macros.md).

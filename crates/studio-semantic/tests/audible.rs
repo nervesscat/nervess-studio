@@ -83,7 +83,18 @@ fn brighter_and_darker_move_the_spectrum_of_every_synth() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// The left channel only: summing to mono would cancel a chorus's or ensemble's wet signal
+/// against itself and hide what its tone does.
+fn process_fx_left(kind: &str, params: &BTreeMap<String, f32>) -> Vec<f32> {
+    process_fx_stereo(kind, params).0
+}
+
 fn process_fx(kind: &str, params: &BTreeMap<String, f32>) -> Vec<f32> {
+    let (l, r) = process_fx_stereo(kind, params);
+    l.iter().zip(&r).map(|(a, b)| 0.5 * (a + b)).collect()
+}
+
+fn process_fx_stereo(kind: &str, params: &BTreeMap<String, f32>) -> (Vec<f32>, Vec<f32>) {
     let mut fx = studio_fx::create(kind, SR).unwrap();
     for (k, v) in params {
         fx.set_param(k, *v);
@@ -103,7 +114,7 @@ fn process_fx(kind: &str, params: &BTreeMap<String, f32>) -> Vec<f32> {
         let e = (c + 256).min(frames);
         fx.process(&mut l[c..e], &mut r[c..e]);
     }
-    l.iter().zip(&r).map(|(a, b)| 0.5 * (a + b)).collect()
+    (l, r)
 }
 
 #[test]
@@ -226,6 +237,184 @@ fn dirtier_adds_harmonics_to_a_sine_in_every_distortion() {
         let (b0, b1) = (run(&base), run(&after));
         if b1 <= b0 * 1.02 {
             failures.push(format!("{}: {b0:.5} -> {b1:.5}", info.kind));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn wider_widens_a_stereo_signal_through_every_effect_that_answers_to_it() {
+    let mut failures = Vec::new();
+    for info in effects() {
+        let base = BTreeMap::new();
+        let p = plan(info, &base, Adjective::Wider, 1.0);
+        if p.changes.is_empty() {
+            continue;
+        }
+        let run = |params: &BTreeMap<String, f32>| {
+            let mut fx = studio_fx::create(info.kind, SR).unwrap();
+            for (k, v) in params {
+                fx.set_param(k, *v);
+            }
+            fx.set_tempo(120.0);
+            let n = 24_000;
+            let (mut seed1, mut seed2) = (1u32, 7u32);
+            let noise = |s: &mut u32| {
+                *s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (*s >> 9) as f32 / (1u32 << 23) as f32 * 2.0 - 1.0
+            };
+            let mut l = Vec::with_capacity(n);
+            let mut r = Vec::with_capacity(n);
+            for _ in 0..n {
+                let a = noise(&mut seed1);
+                let b = noise(&mut seed2);
+                l.push(0.3 * a);
+                r.push(0.3 * (0.8 * a + 0.2 * b));
+            }
+            for c in (0..n).step_by(256) {
+                let e = (c + 256).min(n);
+                fx.process(&mut l[c..e], &mut r[c..e]);
+            }
+            width(&l[12_000..], &r[12_000..])
+        };
+        let mut after = base.clone();
+        p.apply_to(&mut after);
+        let (w0, w1) = (run(&base), run(&after));
+        if w1 <= w0 * 1.03 {
+            failures.push(format!("{}: width {w0:.4} -> {w1:.4}", info.kind));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Energy in the first 15 ms over the next 150 ms: higher is a sharper attack.
+fn attack_share(x: &[f32]) -> f32 {
+    let a: f32 = x[..720].iter().map(|v| v * v).sum();
+    let b: f32 = x[720..7920].iter().map(|v| v * v).sum();
+    if b < 1e-12 {
+        0.0
+    } else {
+        a / b
+    }
+}
+
+#[test]
+fn punchier_sharpens_and_softer_softens_every_synth_attack() {
+    let mut failures = Vec::new();
+    for info in instruments() {
+        if info.kind == "synth.sampler" {
+            continue;
+        }
+        let base = BTreeMap::new();
+        let a0 = attack_share(&render_synth(info.kind, &base, 12_000));
+        if a0 == 0.0 {
+            continue;
+        }
+        for (adj, up) in [(Adjective::Punchier, true), (Adjective::Softer, false)] {
+            let p = plan(info, &base, adj, 1.0);
+            if p.changes.is_empty() {
+                continue;
+            }
+            let mut after = base.clone();
+            p.apply_to(&mut after);
+            let a1 = attack_share(&render_synth(info.kind, &after, 12_000));
+            // Never the other way. (An organ's or a drum machine's attack is already instant:
+            // there "softer" is less click and drive, "punchier" more level, not timing.)
+            let wrong = if up { a1 < a0 * 0.99 } else { a1 > a0 * 1.01 };
+            if wrong {
+                failures.push(format!("{} {adj:?}: {a0:.4} -> {a1:.4}", info.kind));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn warmer_never_brightens_a_synth_or_an_effect() {
+    let mut failures = Vec::new();
+    for info in instruments() {
+        if info.kind == "synth.sampler" {
+            continue;
+        }
+        let base = BTreeMap::new();
+        let p = plan(info, &base, Adjective::Warmer, 1.0);
+        if p.changes.is_empty() {
+            continue;
+        }
+        let b0 = brightness(&render_synth(info.kind, &base, 12_000));
+        let mut after = base.clone();
+        p.apply_to(&mut after);
+        let b1 = brightness(&render_synth(info.kind, &after, 12_000));
+        if b0 > 0.0 && b1 > b0 * 1.02 {
+            failures.push(format!("{}: {b0:.4} -> {b1:.4}", info.kind));
+        }
+    }
+    for info in effects() {
+        let base = BTreeMap::new();
+        let p = plan(info, &base, Adjective::Warmer, 1.0);
+        if p.changes.is_empty() {
+            continue;
+        }
+        let run =
+            |params: &BTreeMap<String, f32>| brightness(&process_fx(info.kind, params)[..9600]);
+        let mut after = base.clone();
+        p.apply_to(&mut after);
+        let (b0, b1) = (run(&base), run(&after));
+        if b0 > 0.0 && b1 > b0 * 1.02 {
+            failures.push(format!("{}: {b0:.4} -> {b1:.4}", info.kind));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Energy above about 2 kHz over energy below it (a one-pole split): how bright the ear finds
+/// it, unlike `brightness`, which white noise's top octave dominates.
+fn presence(x: &[f32]) -> f32 {
+    let k = 1.0 - (-std::f32::consts::TAU * 2000.0 / SR).exp();
+    let (mut lp, mut lo, mut hi) = (0.0f32, 0.0f32, 0.0f32);
+    for &v in x {
+        lp += k * (v - lp);
+        lo += lp * lp;
+        hi += (v - lp) * (v - lp);
+    }
+    if lo < 1e-12 {
+        0.0
+    } else {
+        hi / lo
+    }
+}
+
+#[test]
+fn brighter_and_darker_move_the_spectrum_through_every_effect() {
+    let mut failures = Vec::new();
+    for info in effects() {
+        let base = BTreeMap::new();
+        // Only effects without a tail: a reverb's, delay's or chorus's wet signal mixes "more wet"
+        // with "brighter" in this measure, and its dispersion and modulation move it besides.
+        let dry = process_fx_left(info.kind, &base);
+        let e = |x: &[f32]| x.iter().map(|v| v * v).sum::<f32>();
+        if e(&dry[2600..9600]) > 0.01 * e(&dry[..9600]) {
+            continue;
+        }
+        let run =
+            |params: &BTreeMap<String, f32>| presence(&process_fx_left(info.kind, params)[..9600]);
+        let b0 = run(&base);
+        if b0 == 0.0 {
+            continue;
+        }
+        for (adj, up) in [(Adjective::Brighter, true), (Adjective::Darker, false)] {
+            let p = plan(info, &base, adj, 1.0);
+            if p.changes.is_empty() {
+                continue;
+            }
+            let mut after = base.clone();
+            p.apply_to(&mut after);
+            let b1 = run(&after);
+            // Never the other way (a small move on a subtle effect may barely show).
+            let wrong = if up { b1 < b0 * 0.99 } else { b1 > b0 * 1.01 };
+            if wrong {
+                failures.push(format!("{} {adj:?}: {b0:.4} -> {b1:.4}", info.kind));
+            }
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");

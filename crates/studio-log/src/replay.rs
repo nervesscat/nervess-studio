@@ -4,7 +4,7 @@
 //!
 //! The log records commands, not states, so the shadow is rebuilt by applying each logged
 //! command with [`studio_core::apply`]. It starts from an empty project and resets whenever an
-//! event carries a full project snapshot (`session_start`, `project_loaded`: `detail.project`).
+//! event carries a full project snapshot (`session_start`, `project_loaded`, `logging_resumed`, `log_forgotten`: `detail.project`).
 //! When the server restarted without such an event, a fresh project is detected from the ids a
 //! command created (the log says `created: [1]`, the shadow would have allocated 57) and the
 //! shadow resets to an empty project. Anything else that fails to apply leaves the shadow
@@ -22,7 +22,12 @@ use studio_core::{apply, Action, Actor, Command, Id, Project, Source};
 pub type StepId = usize;
 
 /// Events whose `detail.project` is a full project snapshot the shadow resets to.
-pub const SNAPSHOT_EVENTS: &[&str] = &["session_start", "project_loaded"];
+pub const SNAPSHOT_EVENTS: &[&str] = &[
+    "session_start",
+    "project_loaded",
+    crate::privacy::RESUMED_EVENT,
+    crate::privacy::FORGOTTEN_EVENT,
+];
 
 /// Undo history kept by the shadow, like the session's own limit.
 const HISTORY_LIMIT: usize = 500;

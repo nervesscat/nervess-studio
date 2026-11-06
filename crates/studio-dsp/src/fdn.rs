@@ -1,0 +1,223 @@
+//! Feedback delay network: eight modulated delay lines mixed by a Householder matrix, with
+//! per-line two-band decay so the reverb time tracks a target RT60. The tank of a digital
+//! hall (Lexicon / REV7 style).
+
+use crate::delay::DelayLine;
+use crate::lfo::{Drift, Lfo, LfoShape};
+use crate::onepole::{OnePole, Smoother};
+
+/// Number of delay lines in [`Fdn`].
+pub const FDN_LINES: usize = 8;
+
+/// Spread of the per-line LFO rates around the set rate, so the lines never move together.
+const RATE_SPREAD: [f32; FDN_LINES] = [1.0, 0.83, 1.17, 0.91, 1.09, 0.77, 1.23, 0.97];
+
+#[derive(Debug, Clone)]
+struct Line {
+    line: DelayLine,
+    len: Smoother,
+    xover: OnePole,
+    damp: OnePole,
+    g_low: f32,
+    g_mid: f32,
+    lfo: Lfo,
+    drift: Drift,
+    seed: u32,
+}
+
+/// An 8-line FDN. Feed it eight inputs per sample with [`Fdn::process`]; it returns the eight
+/// line outputs (after damping), which are uncorrelated enough to be summed with different
+/// signs into left and right.
+///
+/// Stable by construction: the Householder matrix is lossless and every line's loop gain is
+/// below one at all frequencies (unless frozen, where it is exactly one).
+#[derive(Debug, Clone)]
+pub struct Fdn {
+    lines: [Line; FDN_LINES],
+    sr: f32,
+    rt60: f32,
+    low_mult: f32,
+    xover_hz: f32,
+    damp_hz: f32,
+    mod_rate: f32,
+    mod_depth: f32,
+    freeze: bool,
+}
+
+impl Fdn {
+    /// Lines that can hold up to `max_delay` samples (lengths plus modulation).
+    pub fn new(max_delay: usize, sample_rate: f32) -> Self {
+        let lines = std::array::from_fn(|i| {
+            let seed = 0x9E37_79B9u32.wrapping_mul(i as u32 + 1);
+            let mut lfo = Lfo::new(LfoShape::Sine);
+            lfo.set_phase(i as f32 / FDN_LINES as f32);
+            Line {
+                line: DelayLine::new(max_delay + 4),
+                len: Smoother::new((max_delay / 2) as f32, 60.0, sample_rate),
+                xover: OnePole::new(250.0, sample_rate),
+                damp: OnePole::new(8_000.0, sample_rate),
+                g_low: 0.0,
+                g_mid: 0.0,
+                lfo,
+                drift: Drift::new(seed),
+                seed,
+            }
+        });
+        let mut f = Self {
+            lines,
+            sr: sample_rate,
+            rt60: 2.0,
+            low_mult: 1.0,
+            xover_hz: 250.0,
+            damp_hz: 8_000.0,
+            mod_rate: 0.5,
+            mod_depth: 0.0,
+            freeze: false,
+        };
+        f.set_modulation(0.5, 0.0);
+        f.update_gains();
+        f
+    }
+
+    /// The longest delay (in samples) a line can be set to, modulation included.
+    pub fn max_delay(&self) -> f32 {
+        self.lines[0].line.max_delay() - 2.0
+    }
+
+    /// Line lengths in samples (glided to over about 60 ms, so size changes do not click).
+    pub fn set_delays(&mut self, delays: [f32; FDN_LINES]) {
+        let max = self.max_delay() - self.mod_depth;
+        for (l, d) in self.lines.iter_mut().zip(delays) {
+            l.len.target = d.clamp(1.0, max);
+        }
+        self.update_gains();
+    }
+
+    /// Mid-band reverb time in seconds, the low band's time as a multiple of it, the crossover
+    /// between the two, and a lowpass in the loop for high-frequency damping.
+    pub fn set_decay(&mut self, rt60: f32, low_mult: f32, xover_hz: f32, damp_hz: f32) {
+        self.rt60 = rt60.max(0.01);
+        self.low_mult = low_mult.max(0.01);
+        self.xover_hz = xover_hz;
+        self.damp_hz = damp_hz;
+        self.update_gains();
+    }
+
+    /// Delay modulation: LFO rate (Hz, spread per line) and depth in samples. Half of the
+    /// movement is a sine, half smoothed random wander.
+    pub fn set_modulation(&mut self, rate_hz: f32, depth_samples: f32) {
+        self.mod_rate = rate_hz;
+        self.mod_depth = depth_samples.clamp(0.0, 64.0);
+        for (l, s) in self.lines.iter_mut().zip(RATE_SPREAD) {
+            l.lfo.set_rate(rate_hz * s, self.sr);
+            l.drift.set_rate(rate_hz * s * 0.7, self.sr);
+        }
+    }
+
+    /// Infinite decay: loop gain exactly one, no damping.
+    pub fn set_freeze(&mut self, freeze: bool) {
+        self.freeze = freeze;
+        self.update_gains();
+    }
+
+    fn update_gains(&mut self) {
+        let sr = self.sr;
+        for l in &mut self.lines {
+            let n = l.len.target + self.mod_depth;
+            // Loss per pass so that the level drops 60 dB in rt60 seconds.
+            let gain = |rt: f32| 10f32.powf(-3.0 * n / (rt * sr)).min(0.9999);
+            l.g_mid = gain(self.rt60);
+            l.g_low = gain(self.rt60 * self.low_mult);
+            l.xover.set(self.xover_hz, sr);
+            l.damp.set(self.damp_hz, sr);
+        }
+    }
+
+    pub fn clear(&mut self) {
+        for (i, l) in self.lines.iter_mut().enumerate() {
+            l.line.clear();
+            l.len.snap();
+            l.xover.reset();
+            l.damp.reset();
+            l.lfo.set_phase(i as f32 / FDN_LINES as f32);
+            l.drift = Drift::new(l.seed);
+        }
+        self.set_modulation(self.mod_rate, self.mod_depth);
+    }
+
+    /// One sample: `input` is added into each line; returns the damped line outputs.
+    #[inline]
+    pub fn process(&mut self, input: [f32; FDN_LINES]) -> [f32; FDN_LINES] {
+        let mut y = [0.0f32; FDN_LINES];
+        let depth = self.mod_depth;
+        for (o, l) in y.iter_mut().zip(self.lines.iter_mut()) {
+            let m = if depth > 0.0 {
+                depth * (0.6 * l.lfo.next() + 0.4 * l.drift.next())
+            } else {
+                0.0
+            };
+            let d = l.line.read_cubic(l.len.next() + m - 1.0);
+            *o = if self.freeze {
+                d
+            } else {
+                let low = l.xover.lowpass(d);
+                l.damp.lowpass(l.g_mid * d + (l.g_low - l.g_mid) * low)
+            };
+        }
+        // Householder reflection: x - (2/N) * sum(x).
+        let s = y.iter().sum::<f32>() * (2.0 / FDN_LINES as f32);
+        for ((l, yi), xi) in self.lines.iter_mut().zip(y).zip(input) {
+            l.line.write(guard(yi - s + xi));
+        }
+        y
+    }
+}
+
+/// Exactly linear up to ±2, then bends smoothly towards ±4: only ever touches a runaway loop.
+#[inline]
+fn guard(x: f32) -> f32 {
+    let a = x.abs();
+    if a <= 2.0 {
+        x
+    } else {
+        let e = a - 2.0;
+        (2.0 + e / (1.0 + 0.5 * e)).copysign(x)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decays_and_freezes() {
+        let sr = 48_000.0;
+        let mut f = Fdn::new(4_096, sr);
+        let delays = [
+            1_427.0, 1_781.0, 1_973.0, 2_099.0, 2_557.0, 2_879.0, 3_229.0, 3_511.0,
+        ];
+        f.set_delays(delays);
+        f.set_decay(0.25, 1.0, 250.0, 20_000.0);
+        f.set_modulation(0.7, 8.0);
+        f.clear();
+        let energy = |f: &mut Fdn, n: usize, kick: bool| {
+            let mut e = 0.0;
+            for i in 0..n {
+                let x = if kick && i == 0 { 1.0 } else { 0.0 };
+                e += f.process([x; FDN_LINES]).iter().map(|v| v * v).sum::<f32>();
+            }
+            e
+        };
+        let first = energy(&mut f, 4_800, true);
+        energy(&mut f, 9_600, false);
+        let late = energy(&mut f, 4_800, false);
+        // 0.25 s RT60: 0.3 s later the level is down well over 60 dB.
+        assert!(late < first * 1e-6, "first {first} late {late}");
+
+        f.clear();
+        f.set_freeze(true);
+        let first = energy(&mut f, 9_600, true);
+        let late = energy(&mut f, 9_600, false);
+        assert!(late > first * 0.7 && late < first * 1.01, "{first} {late}");
+    }
+}

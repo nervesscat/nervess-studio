@@ -1,5 +1,6 @@
 //! `POST /api/transport {action: "play"|"stop"|"seek"|"toggle", beats?}` → `{playing, position_beats}`.
-//! Every change is also pushed to the sockets; play and stop are logged as taste events.
+//! Every change is also pushed to the sockets; play (with the loop region, if
+//! any) and stop are logged as taste events.
 
 use super::error;
 use crate::state::AppState;
@@ -55,13 +56,18 @@ async fn post_transport(State(st): State<AppState>, Json(body): Json<TransportBo
         (before, after)
     };
     if before != after.playing {
-        let what = if after.playing { "play" } else { "stop" };
-        st.studio.lock().unwrap().session.note_event(
-            &Actor::human(),
-            Source::Ui,
-            what,
-            json!({ "position_beats": after.position_beats }),
-        );
+        let mut s = st.studio.lock().unwrap();
+        let (what, detail) = if after.playing {
+            // Playing with the loop on is listening to that region over and over.
+            let loop_region = s.session.project().loop_region;
+            let detail =
+                json!({ "position_beats": after.position_beats, "loop_region": loop_region });
+            ("play", detail)
+        } else {
+            ("stop", json!({ "position_beats": after.position_beats }))
+        };
+        s.session
+            .note_event(&Actor::human(), Source::Ui, what, detail);
     }
     st.broadcast(&transport_msg(after));
     Json(after).into_response()

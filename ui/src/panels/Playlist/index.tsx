@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Clip, Command, Id, Marker } from "../../api/types";
 import { onFrame } from "../../components";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { importFiles, isFileDrag } from "../../lib/files";
+import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks";
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -115,6 +116,9 @@ export function Playlist() {
   const tracks = project?.tracks ?? [];
   const clips = project?.clips ?? [];
   const sig = project?.time_signature ?? [4, 4];
+  const bpm = project?.tempo_bpm ?? 120;
+  // Repaint when an audio clip's peaks arrive.
+  const peaksVersion = useSyncExternalStore(subscribePeaks, peaksVersionNow);
   const bar = beatsPerBar(sig);
   const loop = project?.loop_region ?? null;
   const markers = useMemo(() => project?.markers ?? [], [project?.markers]);
@@ -193,6 +197,7 @@ export function Playlist() {
       height: size.h,
       view,
       sig,
+      bpm,
       tracks,
       clips: drawn,
       selected,
@@ -202,7 +207,7 @@ export function Playlist() {
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
       markers: shownMarkers,
     });
-  }, [drawn, size, view, sig, tracks, selected, selectedTrack, loop, preview, shownMarkers]);
+  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion]);
 
   // Paint the ruler
   useEffect(() => {
@@ -685,7 +690,10 @@ export function Playlist() {
     const t = tracks.find((x) => x.id === selectedTrack);
     if (!t) return;
     if (field === "mute") void run({ type: "set_track_mute", track: t.id, mute: !t.mute });
-    else void run({ type: "set_track_solo", track: t.id, solo: !t.solo });
+    else {
+      void run({ type: "set_track_solo", track: t.id, solo: !t.solo });
+      if (!t.solo) useStudio.getState().note("solo_listen", { track: t.id });
+    }
   };
 
   const zoomBy = (f: number) => setView((v) => clampView(zoomAt(v, f, size.w / 2)));

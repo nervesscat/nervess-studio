@@ -7,6 +7,9 @@
 //!   ([`Garbage`]) back up another ring, to be dropped on the control side.
 //! - Transport position, CPU load and meters are atomics anyone can read through a [`Monitor`].
 //!
+//! - A [`LiveHook`] (set with [`Controller::set_hook`]) adds live audio after the mix each block:
+//!   the metronome, input monitoring, a cue pair of outputs (`studio-io`).
+//!
 //! [`Processor::process`] is what an audio callback calls; the cpal output in `output.rs`
 //! (feature `realtime`) is one such callback. Tests drive the processor directly.
 
@@ -24,17 +27,28 @@ const RING: usize = 256;
 
 enum Msg {
     Update(Prepared),
+    Hook(Option<Box<dyn LiveHook>>),
     Play,
+    /// Plays after `beats` of count-in (the position stays put meanwhile).
+    PlayAfter(Beats),
     Stop,
     Seek(Beats),
     Panic,
-    NoteOn { track: Id, pitch: u8, velocity: f32 },
-    NoteOff { track: Id, pitch: u8 },
+    NoteOn {
+        track: Id,
+        pitch: u8,
+        velocity: f32,
+    },
+    NoteOff {
+        track: Id,
+        pitch: u8,
+    },
 }
 
 /// State the audio thread publishes for everyone else.
 struct Shared {
     playing: AtomicBool,
+    counting_in: AtomicBool,
     position: AtomicU64,
     cpu_load: AtomicU32,
     xruns: AtomicU64,
@@ -45,6 +59,8 @@ struct Shared {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TransportState {
     pub playing: bool,
+    /// Counting in before playing: `position_beats` is then below the start, by what is left.
+    pub counting_in: bool,
     pub position_beats: Beats,
     /// Time spent rendering over the time the audio covers (1.0 = the deadline), smoothed.
     pub cpu_load: f32,
@@ -60,6 +76,7 @@ impl Monitor {
     pub fn transport(&self) -> TransportState {
         TransportState {
             playing: self.0.playing.load(Relaxed),
+            counting_in: self.0.counting_in.load(Relaxed),
             position_beats: f64::from_bits(self.0.position.load(Relaxed)),
             cpu_load: f32::from_bits(self.0.cpu_load.load(Relaxed)),
             xruns: self.0.xruns.load(Relaxed),
@@ -77,13 +94,52 @@ impl Monitor {
     }
 }
 
+/// What the audio thread tells a [`LiveHook`] about the block it is rendering.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BlockInfo {
+    pub sample_rate: f32,
+    pub frames: usize,
+    /// The transport is running (playing or counting in).
+    pub playing: bool,
+    pub counting_in: bool,
+    /// Where the block starts; during a count-in this is below the start position.
+    pub position_beats: Beats,
+    pub beats_per_frame: f64,
+    pub tempo_bpm: f64,
+    /// Quarter-note beats per bar, from the time signature (6/8 = 3.0).
+    pub beats_per_bar: f64,
+}
+
+/// Live audio added on the audio thread after the mix: the metronome, input monitoring
+/// (`studio-io`). Runs inside [`Processor::process`], so it must not allocate, lock or block.
+pub trait LiveHook: Send {
+    /// Adds to the main mix (`left`, `right`) and to the cue pair (`cue_left`, `cue_right`,
+    /// silent on entry), all `info.frames` long.
+    fn process(
+        &mut self,
+        info: &BlockInfo,
+        left: &mut [f32],
+        right: &mut [f32],
+        cue_left: &mut [f32],
+        cue_right: &mut [f32],
+    );
+
+    /// The first of the two output channels the cue pair goes to (0-based), if any. Channels the
+    /// device does not have are dropped; a cue on channels 0 and 1 mixes into the main outs.
+    fn cue_channel(&self) -> Option<usize> {
+        None
+    }
+}
+
 /// Creates a connected controller and processor for a stream at `sample_rate`.
 pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     let (tx, rx) = rtrb::RingBuffer::new(RING);
     // Room for one piece of garbage per queued update, so applying never has to wait on it.
     let (gtx, grx) = rtrb::RingBuffer::new(RING);
+    let (htx, hrx) = rtrb::RingBuffer::new(RING);
     let shared = Arc::new(Shared {
         playing: AtomicBool::new(false),
+        counting_in: AtomicBool::new(false),
         position: AtomicU64::new(0f64.to_bits()),
         cpu_load: AtomicU32::new(0),
         xruns: AtomicU64::new(0),
@@ -94,6 +150,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         syncer: Syncer::new(sample_rate),
         tx,
         garbage: grx,
+        old_hooks: hrx,
         pending: VecDeque::new(),
         shared: shared.clone(),
     };
@@ -101,12 +158,17 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         renderer: Renderer::new(sample_rate),
         rx,
         garbage: gtx,
+        old_hooks: htx,
+        hook: None,
         playing: false,
+        pre_roll: 0.0,
         position: 0.0,
         cpu_load: 0.0,
         fall: Meters::fall(BLOCK, sample_rate),
         left: vec![0.0; BLOCK],
         right: vec![0.0; BLOCK],
+        cue_left: vec![0.0; BLOCK],
+        cue_right: vec![0.0; BLOCK],
         shared,
     };
     (controller, processor)
@@ -120,6 +182,7 @@ pub struct Controller {
     syncer: Syncer,
     tx: rtrb::Producer<Msg>,
     garbage: rtrb::Consumer<Garbage>,
+    old_hooks: rtrb::Consumer<Box<dyn LiveHook>>,
     /// Messages that did not fit the ring yet, in order.
     pending: VecDeque<Msg>,
     shared: Arc<Shared>,
@@ -140,6 +203,17 @@ impl Controller {
     /// Starts playback from the current position.
     pub fn play(&mut self) {
         self.send(Msg::Play);
+    }
+
+    /// Starts playback after `beats` of count-in: the transport runs (a hook's metronome
+    /// clicks) from `beats` before the current position, and the project plays from it.
+    pub fn play_after(&mut self, beats: Beats) {
+        self.send(Msg::PlayAfter(beats.max(0.0)));
+    }
+
+    /// Installs (or with `None` removes) the live hook; the one it replaces is dropped here.
+    pub fn set_hook(&mut self, hook: Option<Box<dyn LiveHook>>) {
+        self.send(Msg::Hook(hook));
     }
 
     /// Stops playback where it is; notes release, effect tails ring out.
@@ -183,6 +257,9 @@ impl Controller {
         while let Ok(g) = self.garbage.pop() {
             drop(g);
         }
+        while let Ok(h) = self.old_hooks.pop() {
+            drop(h);
+        }
         while let Some(m) = self.pending.pop_front() {
             if let Err(rtrb::PushError::Full(m)) = self.tx.push(m) {
                 self.pending.push_front(m);
@@ -203,12 +280,18 @@ pub struct Processor {
     renderer: Renderer,
     rx: rtrb::Consumer<Msg>,
     garbage: rtrb::Producer<Garbage>,
+    old_hooks: rtrb::Producer<Box<dyn LiveHook>>,
+    hook: Option<Box<dyn LiveHook>>,
     playing: bool,
+    /// Beats of count-in left before the position starts moving.
+    pre_roll: Beats,
     position: Beats,
     cpu_load: f32,
     fall: f32,
     left: Vec<f32>,
     right: Vec<f32>,
+    cue_left: Vec<f32>,
+    cue_right: Vec<f32>,
     shared: Arc<Shared>,
 }
 
@@ -229,19 +312,32 @@ impl Processor {
         while done < frames {
             let mut n = (frames - done).min(BLOCK);
             let bpf = self.renderer.project().tempo_bpm / 60.0 / sr;
+            let counting_in = self.playing && self.pre_roll > 0.0;
             let lp = self
                 .renderer
                 .project()
                 .loop_region
-                .filter(|(a, b)| b > a && self.playing && self.position < *b);
+                .filter(|(a, b)| b > a && self.playing && !counting_in && self.position < *b);
             if let Some((_, end)) = lp {
                 let to_end = ((end - self.position) / bpf).ceil().max(1.0) as usize;
                 n = n.min(to_end);
             }
+            if counting_in {
+                // End the count-in on a block boundary so the project starts exactly on time.
+                let to_start = (self.pre_roll / bpf).ceil().max(1.0) as usize;
+                n = n.min(to_start);
+            }
             let (l, r) = (&mut self.left[..n], &mut self.right[..n]);
             l.fill(0.0);
             r.fill(0.0);
-            if self.playing {
+            let block_start = self.position - self.pre_roll;
+            if counting_in {
+                self.renderer.render_idle(l, r);
+                self.pre_roll -= n as f64 * bpf;
+                if self.pre_roll < 1e-9 {
+                    self.pre_roll = 0.0;
+                }
+            } else if self.playing {
                 self.renderer.render_block(self.position, l, r);
                 self.position += n as f64 * bpf;
                 if let Some((start, end)) = lp {
@@ -252,6 +348,25 @@ impl Processor {
                 }
             } else {
                 self.renderer.render_idle(l, r);
+            }
+            let (cl, cr) = (&mut self.cue_left[..n], &mut self.cue_right[..n]);
+            cl.fill(0.0);
+            cr.fill(0.0);
+            let mut cue = None;
+            if let Some(hook) = self.hook.as_mut() {
+                let (num, den) = self.renderer.project().time_signature;
+                let info = BlockInfo {
+                    sample_rate: sr as f32,
+                    frames: n,
+                    playing: self.playing,
+                    counting_in,
+                    position_beats: block_start,
+                    beats_per_frame: bpf,
+                    tempo_bpm: self.renderer.project().tempo_bpm,
+                    beats_per_bar: num.max(1) as f64 * 4.0 / den.max(1) as f64,
+                };
+                hook.process(&info, l, r, cl, cr);
+                cue = hook.cue_channel();
             }
             self.shared.meters.publish(
                 self.renderer.track_levels(),
@@ -275,6 +390,13 @@ impl Processor {
                     frame[1] = b;
                     frame[2..].fill(0.0);
                 }
+                if let Some(c) = cue {
+                    for (ch, x) in [(c, self.cue_left[i]), (c + 1, self.cue_right[i])] {
+                        if let Some(s) = frame.get_mut(ch) {
+                            *s = (*s + x).clamp(-1.0, 1.0);
+                        }
+                    }
+                }
             }
             done += n;
         }
@@ -286,7 +408,12 @@ impl Processor {
             self.cpu_load += 0.1 * (load - self.cpu_load);
         }
         self.shared.playing.store(self.playing, Relaxed);
-        self.shared.position.store(self.position.to_bits(), Relaxed);
+        self.shared
+            .counting_in
+            .store(self.playing && self.pre_roll > 0.0, Relaxed);
+        self.shared
+            .position
+            .store((self.position - self.pre_roll).to_bits(), Relaxed);
         self.shared.cpu_load.store(self.cpu_load.to_bits(), Relaxed);
     }
 
@@ -295,6 +422,7 @@ impl Processor {
             // An update is only taken when its garbage has somewhere to go.
             match self.rx.peek() {
                 Ok(Msg::Update(_)) if self.garbage.slots() == 0 => return,
+                Ok(Msg::Hook(_)) if self.old_hooks.slots() == 0 => return,
                 Ok(_) => {}
                 Err(_) => return,
             }
@@ -305,8 +433,21 @@ impl Processor {
                     // Cannot fail: a slot was checked above.
                     let _ = self.garbage.push(g);
                 }
+                Msg::Hook(h) => {
+                    if let Some(old) = std::mem::replace(&mut self.hook, h) {
+                        // Cannot fail: a slot was checked above.
+                        let _ = self.old_hooks.push(old);
+                    }
+                }
                 Msg::Play => self.playing = true,
+                Msg::PlayAfter(beats) => {
+                    if !self.playing {
+                        self.playing = true;
+                        self.pre_roll = beats;
+                    }
+                }
                 Msg::Stop => {
+                    self.pre_roll = 0.0;
                     if self.playing {
                         self.playing = false;
                         self.renderer.release_notes();
@@ -314,6 +455,7 @@ impl Processor {
                 }
                 Msg::Seek(beats) => {
                     self.position = beats.max(0.0);
+                    self.pre_roll = 0.0;
                     if self.playing {
                         self.renderer.release_notes();
                     }
@@ -485,6 +627,95 @@ mod tests {
         }
         assert!(c.pending.is_empty());
         assert_eq!(p.renderer.project(), s.project());
+    }
+
+    /// Counts blocks and samples what it was told; adds a constant to the main mix and the cue.
+    struct Probe {
+        log: Arc<std::sync::Mutex<Vec<BlockInfo>>>,
+        cue: Option<usize>,
+    }
+
+    impl LiveHook for Probe {
+        fn process(
+            &mut self,
+            info: &BlockInfo,
+            l: &mut [f32],
+            _r: &mut [f32],
+            cl: &mut [f32],
+            cr: &mut [f32],
+        ) {
+            // A test hook; locking here is fine.
+            self.log.lock().unwrap().push(*info);
+            l.iter_mut().for_each(|x| *x += 0.25);
+            cl.fill(0.5);
+            cr.fill(-0.5);
+        }
+
+        fn cue_channel(&self) -> Option<usize> {
+            self.cue
+        }
+    }
+
+    #[test]
+    fn a_hook_adds_to_the_mix_and_the_cue_pair() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        c.set_hook(Some(Box::new(Probe {
+            log: log.clone(),
+            cue: Some(2),
+        })));
+        let mut buf = vec![0f32; 4 * 256];
+        p.process(&mut buf, 4);
+        assert!(buf
+            .chunks(4)
+            .all(|f| f[0] == 0.25 && f[2] == 0.5 && f[3] == -0.5));
+        let first = log.lock().unwrap()[0];
+        assert!(!first.playing && first.beats_per_bar == 4.0 && first.tempo_bpm == 120.0);
+        // Replacing the hook hands the old one back to be dropped here.
+        c.set_hook(None);
+        p.process(&mut buf, 4);
+        assert!(buf.iter().all(|x| *x == 0.0));
+        c.poll();
+        assert_eq!(Arc::strong_count(&log), 1);
+    }
+
+    #[test]
+    fn count_in_runs_the_clock_then_plays_from_the_start() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        c.set_hook(Some(Box::new(Probe {
+            log: log.clone(),
+            cue: None,
+        })));
+        c.seek(4.0);
+        // One bar at 120 bpm: 2 s of count-in.
+        c.play_after(4.0);
+        pump(&mut p, 1.0);
+        let t = c.transport();
+        assert!(t.playing && t.counting_in, "{t:?}");
+        assert!((t.position_beats - 2.0).abs() < 0.05, "{t:?}");
+        pump(&mut p, 1.5);
+        let t = c.transport();
+        assert!(
+            !t.counting_in && (t.position_beats - 5.0).abs() < 0.05,
+            "{t:?}"
+        );
+        // The block that ends the count-in ends exactly on the start beat.
+        let log = log.lock().unwrap();
+        let first_played = log
+            .iter()
+            .position(|b| !b.counting_in && b.playing)
+            .unwrap();
+        assert!((log[first_played].position_beats - 4.0).abs() < 1e-9);
+        assert!(log[0].position_beats.abs() < 1e-9 && log[0].counting_in);
+        drop(log);
+        c.stop();
+        pump(&mut p, 0.05);
+        assert!(!c.transport().counting_in);
     }
 
     #[test]

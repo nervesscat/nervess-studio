@@ -11,13 +11,17 @@ pub mod delay;
 pub mod drive;
 pub mod ensemble;
 pub mod eq;
+pub mod exciter;
 pub mod filter;
 pub mod flanger;
 pub mod gate;
+pub mod hall;
 pub mod limiter;
 pub mod lofi;
 pub mod multiband;
 pub mod phaser;
+pub mod plate;
+pub mod spring;
 pub mod tape;
 pub mod transient;
 pub mod utility;
@@ -49,9 +53,13 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     }),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
+    (&exciter::INFO, |sr| Box::new(exciter::Exciter::new(sr))),
     (&multiband::INFO, |sr| {
         Box::new(multiband::Multiband::new(sr))
     }),
+    (&hall::INFO, |sr| Box::new(hall::Hall::new(sr))),
+    (&spring::INFO, |sr| Box::new(spring::SpringReverb::new(sr))),
+    (&plate::INFO, |sr| Box::new(plate::PlateReverb::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

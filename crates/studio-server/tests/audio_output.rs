@@ -14,6 +14,7 @@ async fn lists_devices_and_reopens_on_a_chosen_output() {
         data: data.clone(),
         audio: AudioMode::Silent,
         buffer_size: Some(512),
+        config_file: Some(data.join("config.toml")),
         ..Default::default()
     };
     let r = start(&opts).await.unwrap();
@@ -72,6 +73,14 @@ async fn lists_devices_and_reopens_on_a_chosen_output() {
         .await
         .unwrap();
     assert_eq!(devices["device"], Value::Null);
+    reopen(json!({ "action": "reopen", "device": "Desk", "buffer_size": 64, "remember": true }))
+        .await
+        .unwrap();
+    let saved = std::fs::read_to_string(data.join("config.toml")).unwrap();
+    assert!(
+        saved.contains("device = \"Desk\"") && saved.contains("buffer_size = 64"),
+        "{saved}"
+    );
     r.shutdown().await.unwrap();
     let log = std::fs::read_to_string(data.join("actions.jsonl")).unwrap();
     assert!(log.contains("audio_output"));

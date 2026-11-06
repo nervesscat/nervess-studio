@@ -99,6 +99,12 @@ struct OpValues {
     fine: u8,
     /// 0..14, 7 = centre.
     detune: u8,
+    /// Keyboard level scaling: break point, left/right depth, left/right curve (0..3).
+    bp: u8,
+    ld: u8,
+    rd: u8,
+    lc: u8,
+    rc: u8,
 }
 
 struct GlobalValues {
@@ -112,11 +118,15 @@ struct GlobalValues {
     pms: u8,
     /// 0..48, 24 = no transpose.
     transpose: u8,
+    pitch_rates: [u8; 4],
+    pitch_levels: [u8; 4],
+    osc_sync: u8,
+    lfo_sync: u8,
 }
 
 fn build(name: &[u8], ops: &[OpValues; 6], g: &GlobalValues) -> DxVoice {
     let mut b = Builder {
-        params: Vec::with_capacity(110),
+        params: Vec::with_capacity(150),
     };
     // The dump lists OP6 first.
     for (i, o) in ops.iter().enumerate() {
@@ -135,6 +145,11 @@ fn build(name: &[u8], ops: &[OpValues; 6], g: &GlobalValues) -> DxVoice {
         b.op(n, "coarse", o.coarse);
         b.op(n, "fine", o.fine);
         b.set(&format!("op{n}_detune"), o.detune as f32 - 7.0);
+        b.op(n, "bp", o.bp);
+        b.op(n, "ld", o.ld);
+        b.op(n, "rd", o.rd);
+        b.op(n, "lc", o.lc & 3);
+        b.op(n, "rc", o.rc & 3);
     }
     b.set("algorithm", g.algorithm as f32);
     b.set("feedback", g.feedback as f32);
@@ -145,6 +160,18 @@ fn build(name: &[u8], ops: &[OpValues; 6], g: &GlobalValues) -> DxVoice {
     b.set("lfo_wave", g.lfo_wave as f32);
     b.set("pms", g.pms as f32);
     b.set("transpose", g.transpose as f32 - 24.0);
+    for k in 0..4 {
+        b.set(
+            ["pitch_r1", "pitch_r2", "pitch_r3", "pitch_r4"][k],
+            g.pitch_rates[k] as f32,
+        );
+        b.set(
+            ["pitch_l1", "pitch_l2", "pitch_l3", "pitch_l4"][k],
+            g.pitch_levels[k] as f32,
+        );
+    }
+    b.set("osc_sync", (g.osc_sync & 1) as f32);
+    b.set("lfo_sync", (g.lfo_sync & 1) as f32);
     let name = name
         .iter()
         .map(|&c| {
@@ -178,6 +205,11 @@ fn parse_packed(v: &[u8]) -> DxVoice {
             mode: o[15] & 0x01,
             coarse: (o[15] >> 1) & 0x1F,
             fine: o[16],
+            bp: o[8],
+            ld: o[9],
+            rd: o[10],
+            lc: o[11] & 0x03,
+            rc: (o[11] >> 2) & 0x03,
         }
     });
     let g = GlobalValues {
@@ -190,6 +222,10 @@ fn parse_packed(v: &[u8]) -> DxVoice {
         lfo_wave: (v[116] >> 1) & 0x07,
         pms: (v[116] >> 4) & 0x07,
         transpose: v[117],
+        pitch_rates: [v[102], v[103], v[104], v[105]],
+        pitch_levels: [v[106], v[107], v[108], v[109]],
+        osc_sync: (v[111] >> 3) & 0x01,
+        lfo_sync: v[116] & 0x01,
     };
     build(&v[118..128], &ops, &g)
 }
@@ -209,6 +245,11 @@ fn parse_vced(v: &[u8]) -> DxVoice {
             coarse: o[18],
             fine: o[19],
             detune: o[20],
+            bp: o[8],
+            ld: o[9],
+            rd: o[10],
+            lc: o[11],
+            rc: o[12],
         }
     });
     let g = GlobalValues {
@@ -221,6 +262,10 @@ fn parse_vced(v: &[u8]) -> DxVoice {
         lfo_wave: v[142],
         pms: v[143],
         transpose: v[144],
+        pitch_rates: [v[126], v[127], v[128], v[129]],
+        pitch_levels: [v[130], v[131], v[132], v[133]],
+        osc_sync: v[136],
+        lfo_sync: v[141],
     };
     build(&v[145..155], &ops, &g)
 }
@@ -240,14 +285,23 @@ mod tests {
             o[13] = (3 << 2) | 1; // velocity 3, AMS 1
             o[14] = 40;
             o[15] = 1 << 1; // ratio, coarse 1
+            o[8] = 39; // break point C3
+            o[9] = 10;
+            o[10] = 20;
+            o[11] = (2 << 2) | 1; // right +EXP, left -EXP
         }
         let op1 = &mut v[5 * 17..6 * 17];
         op1[12] = (10 << 3) | 2;
         op1[14] = 99;
         op1[15] = 2 << 1;
+        op1[8] = 60;
+        op1[10] = 99;
+        op1[11] = 3 << 2; // right +LIN, left -LIN
+        v[102..106].copy_from_slice(&[90, 80, 70, 60]);
+        v[106..110].copy_from_slice(&[55, 48, 50, 45]);
         v[110] = 4;
         v[111] = (1 << 3) | 6;
-        v[116] = (3 << 4) | (4 << 1);
+        v[116] = (3 << 4) | (4 << 1); // LFO sync off
         v[117] = 24;
         v[118..118 + name.len()].copy_from_slice(name.as_bytes());
         v
@@ -284,6 +338,21 @@ mod tests {
         assert_eq!(value(v, "lfo_wave"), 4.0);
         assert_eq!(value(v, "pms"), 3.0);
         assert_eq!(value(v, "transpose"), 0.0);
+        assert_eq!(value(v, "op1_bp"), 60.0);
+        assert_eq!(value(v, "op1_rd"), 99.0);
+        assert_eq!(value(v, "op1_lc"), 0.0);
+        assert_eq!(value(v, "op1_rc"), 3.0);
+        assert_eq!(value(v, "op4_bp"), 39.0);
+        assert_eq!(value(v, "op4_ld"), 10.0);
+        assert_eq!(value(v, "op4_rd"), 20.0);
+        assert_eq!(value(v, "op4_lc"), 1.0);
+        assert_eq!(value(v, "op4_rc"), 2.0);
+        assert_eq!(value(v, "pitch_r1"), 90.0);
+        assert_eq!(value(v, "pitch_r4"), 60.0);
+        assert_eq!(value(v, "pitch_l1"), 55.0);
+        assert_eq!(value(v, "pitch_l4"), 45.0);
+        assert_eq!(value(v, "osc_sync"), 1.0);
+        assert_eq!(value(v, "lfo_sync"), 0.0);
         // Every id is a real parameter and the voice plays.
         let mut dx = super::super::Dx::new(48_000.0);
         for &(id, x) in &v.params {
@@ -294,6 +363,44 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 4_800], vec![0.0; 4_800]);
         studio_device::Instrument::render(&mut dx, &mut l, &mut r);
         assert!(l.iter().any(|x| x.abs() > 0.01) && l.iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn reads_a_single_voice_dump() {
+        let mut d = [0u8; 155];
+        for i in 0..6 {
+            let o = &mut d[i * 21..i * 21 + 21];
+            o[..8].copy_from_slice(&[99, 99, 99, 99, 99, 99, 99, 0]);
+            o[8] = 39;
+            o[18] = 1;
+            o[20] = 7;
+        }
+        // OP6 comes first: give it key scaling.
+        d[8..13].copy_from_slice(&[50, 30, 70, 2, 1]);
+        d[16] = 80;
+        d[126..134].copy_from_slice(&[99, 50, 40, 30, 60, 52, 50, 40]);
+        d[134] = 31;
+        d[136] = 0;
+        d[141] = 1;
+        d[144] = 24;
+        d[145..155].copy_from_slice(b"VCED VOICE");
+        let mut syx = vec![0xF0, 0x43, 0x00, 0x00, 0x01, 0x1B];
+        syx.extend_from_slice(&d);
+        syx.extend_from_slice(&[0x00, 0xF7]);
+        let v = &parse(&syx).unwrap()[0];
+        assert_eq!(v.name, "VCED VOICE");
+        assert_eq!(value(v, "op6_level"), 80.0);
+        assert_eq!(value(v, "op6_bp"), 50.0);
+        assert_eq!(value(v, "op6_ld"), 30.0);
+        assert_eq!(value(v, "op6_rd"), 70.0);
+        assert_eq!(value(v, "op6_lc"), 2.0);
+        assert_eq!(value(v, "op6_rc"), 1.0);
+        assert_eq!(value(v, "pitch_r2"), 50.0);
+        assert_eq!(value(v, "pitch_l1"), 60.0);
+        assert_eq!(value(v, "pitch_l4"), 40.0);
+        assert_eq!(value(v, "algorithm"), 31.0);
+        assert_eq!(value(v, "osc_sync"), 0.0);
+        assert_eq!(value(v, "lfo_sync"), 1.0);
     }
 
     #[test]

@@ -1388,7 +1388,8 @@ export interface ExportStems {
 
 /** `POST /api/export` body. `path` is a file or folder for a mix, a folder for stems; absent: the server's default. */
 export interface ExportRequest {
-  kind: "mix" | "stems";
+  /** sections: one file per marker section. */
+  kind: "mix" | "stems" | "sections";
   path?: string;
   range: ExportRange;
   format: string;
@@ -1399,9 +1400,21 @@ export interface ExportRequest {
   dither: "none" | "tpdf" | "shaped";
   normalize: ExportNormalize;
   tail_seconds: number;
+  /** Fold the tail onto the start: the file is exactly the range long (seamless loops). */
+  wrap_tail?: boolean;
   channels: "mono" | "stereo";
   metadata: ExportMetadata;
   stems?: ExportStems;
+}
+
+/** `GET /api/export/presets`: a complete set of options to start the dialog from (`studio_export::presets::Preset`). */
+export interface ExportPreset {
+  id: string;
+  name: string;
+  description: string;
+  kind: "mix" | "stems";
+  options: Omit<ExportRequest, "kind" | "path" | "stems"> & { range: ExportRange | { kind: "marker"; id: Id } };
+  stems?: Omit<ExportStems, "tracks"> & { tracks?: Id[] | null };
 }
 
 export interface ExportProgress {

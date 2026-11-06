@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { subscribe } from "../../api/client";
-import type { ExportFormat, ExportMessage, Exported, Project, Track } from "../../api/types";
+import type { ExportFormat, ExportMessage, ExportPreset, Exported, Project, Track } from "../../api/types";
 import { useStudio } from "../../store";
 import { ExportDialogBody } from ".";
 import { useExportJob } from "./job";
-import { buildRequest, DEFAULT_OPTIONS, defaultStems, fitToFormats, isrcOk, loadOptions, problem, saveOptions, stemRows } from "./options";
+import { applyPreset, buildRequest, DEFAULT_OPTIONS, defaultStems, fitToFormats, isrcOk, loadOptions, problem, saveOptions, stemRows } from "./options";
 import { ProgressView, ResultView } from "./Report";
 
 const FORMATS: ExportFormat[] = [
@@ -149,6 +149,54 @@ describe("export request", () => {
     };
     expect(loadOptions(broken)).toEqual(DEFAULT_OPTIONS);
     expect(() => saveOptions(DEFAULT_OPTIONS, broken)).not.toThrow();
+  });
+});
+
+describe("export presets and sections", () => {
+  const cd: ExportPreset = {
+    id: "cd",
+    name: "CD master",
+    description: "16-bit WAV at 44.1 kHz",
+    kind: "mix",
+    options: {
+      range: { kind: "song" },
+      format: "wav",
+      bit_depth: "16",
+      sample_rate: 44100,
+      render_rate: 48000,
+      dither: "shaped",
+      normalize: { mode: "peak", db: -0.3 },
+      tail_seconds: 2,
+      wrap_tail: false,
+      channels: "stereo",
+      metadata: {},
+    },
+  };
+
+  it("a preset sets format, level and range but keeps the tags and path", () => {
+    const before = { ...DEFAULT_OPTIONS, what: "stems" as const, path: "/out", meta: { ...DEFAULT_OPTIONS.meta, artist: "Me" } };
+    const o = applyPreset(before, cd);
+    expect(o).toMatchObject({ what: "mix", format: "wav", bitDepth: "16", sampleRate: 44100, dither: "shaped", normalize: "peak", peakDb: -0.3 });
+    expect(o.path).toBe("/out");
+    expect(o.meta.artist).toBe("Me");
+    const stems = applyPreset(DEFAULT_OPTIONS, {
+      ...cd,
+      kind: "stems",
+      stems: { master_fx: false, mix: false, same_gain_as_mix: true },
+      options: { ...cd.options, range: { kind: "loop" }, tail_seconds: 0, wrap_tail: true, normalize: { mode: "lufs", lufs: -23, true_peak_db: -1, limit: true } },
+    });
+    expect(stems).toMatchObject({ what: "stems", masterFx: false, range: "loop", wrapTail: true, normalize: "lufs", lufs: -23 });
+  });
+
+  it("sections need markers and send kind sections; wrap tail is sent when on", () => {
+    expect(problem({ ...DEFAULT_OPTIONS, what: "sections" }, project(), FORMATS)).toMatch(/markers/i);
+    const withMarkers = project({ markers: [{ id: 1, beat: 0, name: "A", color: "" }] } as Partial<Project>);
+    expect(problem({ ...DEFAULT_OPTIONS, what: "sections" }, withMarkers, FORMATS)).toBeNull();
+    const req = buildRequest({ ...DEFAULT_OPTIONS, what: "sections", wrapTail: true }, FORMATS);
+    expect(req.kind).toBe("sections");
+    expect(req.wrap_tail).toBe(true);
+    expect("stems" in req).toBe(false);
+    expect("wrap_tail" in buildRequest(DEFAULT_OPTIONS, FORMATS)).toBe(false);
   });
 });
 

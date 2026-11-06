@@ -50,6 +50,7 @@ import type {
   BounceOptions,
   BounceResult,
   ExportFormat,
+  ExportPreset,
   ExportJob,
   ExportMessage,
   ExportRequest,
@@ -322,6 +323,8 @@ export const api = {
     /** Starts a job (202). */
     start: (req: ExportRequest) => post("/api/export", req).then((r) => json<{ job: number }>(r)),
     cancel: (job: number) => post(`/api/export/${job}/cancel`).then((r) => json<{ ok: boolean }>(r)),
+    presets: () =>
+      fetch("/api/export/presets").then((r) => json<{ presets: ExportPreset[] }>(r)).then((b) => b.presets),
     jobs: () => fetch("/api/export/jobs").then((r) => json<{ jobs: ExportJob[] }>(r)).then((b) => b.jobs),
   },
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */

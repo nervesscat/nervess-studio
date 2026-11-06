@@ -462,7 +462,24 @@ fn main() {
 }
 
 pub(crate) fn print_json(v: &serde_json::Value) {
-    println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
+    out(&format!(
+        "{}\n",
+        serde_json::to_string_pretty(v).unwrap_or_default()
+    ));
+}
+
+/// Writes a result to stdout. A closed pipe (`nervess devices | head`) ends the program
+/// quietly, as for any Unix tool, instead of a panic.
+pub(crate) fn out(s: &str) {
+    use std::io::Write;
+    let mut o = std::io::stdout().lock();
+    if let Err(e) = o.write_all(s.as_bytes()).and_then(|()| o.flush()) {
+        if e.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        eprintln!("nervess: writing the result: {e}");
+        std::process::exit(1);
+    }
 }
 
 fn open(path: &Path) -> Result<Project> {
@@ -569,7 +586,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let v = info_json(&p);
             match format {
                 OutFormat::Json => print_json(&v),
-                OutFormat::Md => print!("{}", info_markdown(&p)),
+                OutFormat::Md => out(&info_markdown(&p)),
             }
         }
         Cmd::Devices {
@@ -581,7 +598,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
             match format {
                 OutFormat::Json => print_json(&devices::devices_json(&infos, params)),
-                OutFormat::Md => print!("{}", devices::devices_markdown(&infos, params)),
+                OutFormat::Md => out(&devices::devices_markdown(&infos, params)),
             }
         }
         Cmd::Presets {
@@ -592,7 +609,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
             match format {
                 OutFormat::Json => print_json(&devices::presets_json(&infos)),
-                OutFormat::Md => print!("{}", devices::presets_markdown(&infos)),
+                OutFormat::Md => out(&devices::presets_markdown(&infos)),
             }
         }
         Cmd::Analyze {
@@ -678,19 +695,22 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                     }
                 }
                 OutFormat::Md if rows.len() == 1 && spec.is_empty() => {
-                    print!("{}", analyse::markdown(&rows[0].0));
+                    out(&analyse::markdown(&rows[0].0));
                     if let Some(secs) = &extras[0].0 {
-                        print!("{}", analyse::sections_markdown(secs));
+                        out(&analyse::sections_markdown(secs));
                     }
                     if let Some(env) = &extras[0].1 {
                         let line: Vec<String> = env
                             .iter()
                             .map(|v| v.map_or("-".into(), |v| v.to_string()))
                             .collect();
-                        println!("\nShort-term loudness per second: {}", line.join(" "));
+                        out(&format!(
+                            "\nShort-term loudness per second: {}\n",
+                            line.join(" ")
+                        ));
                     }
                 }
-                OutFormat::Md => print!("{}", qc::table(&rows)),
+                OutFormat::Md => out(&qc::table(&rows)),
             }
             return Ok(failed as i32);
         }
@@ -834,7 +854,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let changes = diff::diff(&open(&a)?, &open(&b)?);
             match format {
                 OutFormat::Json => print_json(&serde_json::to_value(&changes)?),
-                OutFormat::Md => print!("{}", diff::markdown(&changes)),
+                OutFormat::Md => out(&diff::markdown(&changes)),
             }
             return Ok(!changes.is_empty() as i32);
         }
@@ -932,7 +952,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
         }
         Cmd::Tools { query, format } => match format {
             OutFormat::Json => print_json(&call::tools_json(query.as_deref())),
-            OutFormat::Md => print!("{}", call::tools_markdown(query.as_deref())),
+            OutFormat::Md => out(&call::tools_markdown(query.as_deref())),
         },
         Cmd::Completions { shell } => {
             clap_complete::generate(
@@ -967,14 +987,14 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                         let v = validate::validate(&p, base_dir(path).as_deref());
                         failed |= !v.ok || (strict && v.warnings > 0);
                         if format == OutFormat::Md {
-                            print!("{}", validate::markdown(&name, &v));
+                            out(&validate::markdown(&name, &v));
                         }
                         json!({ "file": name, "validation": v })
                     }
                     Err(e) => {
                         failed = true;
                         if format == OutFormat::Md {
-                            println!("{name}: INVALID\n- error: {e}");
+                            out(&format!("{name}: INVALID\n- error: {e}\n"));
                         }
                         json!({ "file": name, "validation": { "ok": false, "errors": 1,
                             "problems": [{ "severity": "error", "at": "file", "message": e.to_string() }] } })
@@ -1139,7 +1159,10 @@ fn cmd_render(a: &RenderArgs) -> Result<i32> {
             }
             seen[i] = now;
             match render_project(a, p) {
-                Ok(v) => println!("{}", serde_json::to_string(&v).unwrap_or_default()),
+                Ok(v) => out(&format!(
+                    "{}\n",
+                    serde_json::to_string(&v).unwrap_or_default()
+                )),
                 Err(e) => eprintln!("nervess: {}: {e:#}", p.display()),
             }
             renders += 1;

@@ -3,6 +3,7 @@
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
+use crate::warp::Warp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -340,6 +341,9 @@ pub enum ClipContent {
         /// Linear fade-out to the clip's end, in beats (0 = none).
         #[serde(default)]
         fade_out_beats: Beats,
+        /// Tempo-following, warp markers and pitch (see [`crate::warp`]).
+        #[serde(default, skip_serializing_if = "Warp::is_plain")]
+        warp: Warp,
     },
 }
 

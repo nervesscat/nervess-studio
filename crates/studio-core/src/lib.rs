@@ -9,10 +9,12 @@ pub mod links;
 pub mod live;
 pub mod model;
 pub mod session;
+pub mod warp;
 
 pub use command::{apply, Command, CommandError, NoteSpec, NoteTransform, Outcome};
 pub use model::*;
 pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};
+pub use warp::{Warp, WarpMap, WarpMarker, WarpMode};
 
 #[cfg(test)]
 mod tests;

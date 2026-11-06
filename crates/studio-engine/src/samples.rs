@@ -171,6 +171,7 @@ impl AudioClipPlan {
             gain_db,
             fade_in_beats,
             fade_out_beats,
+            ..
         } = &clip.content
         else {
             return None;

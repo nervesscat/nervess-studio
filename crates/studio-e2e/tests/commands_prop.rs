@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 74;
+const VARIANTS: usize = 79;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -101,11 +101,16 @@ fn variant_index(c: &Command) -> usize {
         SetAutomationEnabled { .. } => 71,
         LinkClips { .. } => 72,
         MakeClipUnique { .. } => 73,
+        SetAudioWarp { .. } => 74,
+        SetAudioPitch { .. } => 75,
+        AddWarpMarker { .. } => 76,
+        MoveWarpMarker { .. } => 77,
+        RemoveWarpMarker { .. } => 78,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59, 76];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -433,6 +438,25 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
     let lanes: Vec<Id> = p.automation.iter().map(|l| l.id).collect();
     let lane = resolve(&s.picks[1], &lanes);
     let kind = kinds[s.kind % kinds.len()].clone();
+    // An audio clip (on a MIDI clip the warp commands only ever fail), and one of its markers.
+    let audio_clip = resolve(
+        &match s.picks[0] {
+            Pick::Bogus(id) if !s.flag => Pick::Existing(id as usize),
+            ref other => other.clone(),
+        },
+        &p.clips
+            .iter()
+            .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+            .map(|c| c.id)
+            .collect::<Vec<_>>(),
+    );
+    let warp_marker = match p.clip(audio_clip).map(|c| &c.content) {
+        Some(ClipContent::Audio { warp, .. }) => resolve(
+            &s.picks[1],
+            &warp.markers.iter().map(|m| m.id).collect::<Vec<_>>(),
+        ),
+        _ => resolve(&s.picks[1], &[]),
+    };
     let name = opt(s.some[0], s.text.clone());
     let [b0, b1] = s.beats;
     let notes: Vec<NoteSpec> = s.notes.iter().map(note_spec).collect();
@@ -883,6 +907,38 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             },
         },
         73 => MakeClipUnique { clip },
+        74 => SetAudioWarp {
+            clip: audio_clip,
+            enabled: opt(s.some[0], s.flag || s.index % 3 != 0),
+            original_bpm: opt(s.some[1], if s.index % 4 == 0 { b0 } else { 96.0 }),
+            mode: opt(s.some[2], WarpMode::ALL[s.kind % 3]),
+        },
+        75 => SetAudioPitch {
+            clip: audio_clip,
+            transpose: opt(s.some[0], if s.index % 4 == 0 { s.level } else { 3.0 }),
+            cents: opt(s.some[1], if s.index % 4 == 0 { s.level } else { -25.0 }),
+            preserve_formants: opt(s.some[2], s.flag),
+        },
+        76 => AddWarpMarker {
+            clip: audio_clip,
+            sample_seconds: if s.index % 4 == 0 { b0 } else { b0.abs() % 8.0 },
+            beat: opt(s.some[1], b1),
+            snap: opt(s.some[2], if s.index % 4 == 0 { b1 } else { 0.25 }),
+        },
+        77 => MoveWarpMarker {
+            clip: audio_clip,
+            marker: warp_marker,
+            beat: b1,
+            sample_seconds: opt(
+                s.some[1],
+                if s.index % 4 == 0 { b0 } else { b0.abs() % 8.0 },
+            ),
+            snap: opt(s.some[2], 0.5),
+        },
+        78 => RemoveWarpMarker {
+            clip: audio_clip,
+            marker: warp_marker,
+        },
         _ => unreachable!(),
     }
 }
@@ -1029,10 +1085,31 @@ fn check_project(p: &Project) -> Result<(), String> {
             ClipContent::Audio {
                 offset_seconds,
                 gain_db,
+                warp,
                 ..
             } => {
                 if !(offset_seconds.is_finite() && gain_db.is_finite()) {
                     bad(format!("audio clip {} offset/gain not finite", c.id));
+                }
+                let bpm_ok = warp
+                    .original_bpm
+                    .is_none_or(|b| (20.0..=999.0).contains(&b));
+                let pitch_ok = (-48.0..=48.0).contains(&warp.transpose)
+                    && (-100.0..=100.0).contains(&warp.cents);
+                let markers_ok =
+                    warp.markers.iter().all(|m| {
+                        m.sample_seconds.is_finite() && m.beat.is_finite() && m.id < p.next_id
+                    }) && warp.markers.windows(2).all(|w| {
+                        w[0].sample_seconds < w[1].sample_seconds && w[0].beat < w[1].beat
+                    }) && warp
+                        .markers
+                        .iter()
+                        .map(|m| m.id)
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                        == warp.markers.len();
+                if !(bpm_ok && pitch_ok && markers_ok) {
+                    bad(format!("audio clip {} warp: {warp:?}", c.id));
                 }
             }
         }
@@ -1180,7 +1257,7 @@ fn furnished() -> Project {
             track: None,
         },
     );
-    run(
+    let vox_clip = run(
         &mut s,
         AddAudioClip {
             track: vox,
@@ -1189,7 +1266,28 @@ fn furnished() -> Project {
             source: "vox.wav".into(),
             name: None,
         },
+    )[0];
+    // Warped, with markers to move and remove.
+    run(
+        &mut s,
+        SetAudioWarp {
+            clip: vox_clip,
+            enabled: Some(true),
+            original_bpm: Some(100.0),
+            mode: None,
+        },
     );
+    for (sample_seconds, beat) in [(0.5, 1.0), (2.0, 4.0)] {
+        run(
+            &mut s,
+            AddWarpMarker {
+                clip: vox_clip,
+                sample_seconds,
+                beat: Some(beat),
+                snap: None,
+            },
+        );
+    }
     run(
         &mut s,
         AddMarker {
@@ -1579,7 +1677,7 @@ fn random_command_sequences_keep_every_property() {
 fn single_commands_on_a_furnished_project() {
     // One command at a time from the same start, so every variant meets real ids often (about
     // twenty tries each).
-    let mut r = runner(1024);
+    let mut r = runner(1100);
     run(
         &mut r,
         (

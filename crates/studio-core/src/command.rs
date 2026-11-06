@@ -6,6 +6,7 @@
 
 use crate::live;
 use crate::model::*;
+use crate::warp::{Warp, WarpMode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -341,6 +342,46 @@ pub enum Command {
         gain_db: Option<f32>,
         fade_in_beats: Option<Beats>,
         fade_out_beats: Option<Beats>,
+    },
+    /// Warping of an audio clip (see [`crate::warp`]): whether it follows the project's tempo,
+    /// the tempo its sample was played at, and how it is stretched. Fields left out stay as they
+    /// are. Turning warp on without an original tempo takes the project's tempo at the clip, so
+    /// nothing moves until the tempo changes.
+    SetAudioWarp {
+        clip: Id,
+        enabled: Option<bool>,
+        original_bpm: Option<f64>,
+        mode: Option<WarpMode>,
+    },
+    /// An audio clip's pitch, independent of its speed: semitones (-48..48), cents (-100..100),
+    /// and whether formants are kept. Fields left out stay as they are.
+    SetAudioPitch {
+        clip: Id,
+        transpose: Option<f32>,
+        cents: Option<f32>,
+        preserve_formants: Option<bool>,
+    },
+    /// Pins the moment `sample_seconds` into an audio clip's sample to `beat` (beats from the
+    /// clip's start; by default the beat it plays on now). `snap` rounds it so it lands on that
+    /// grid of the arrangement. It is kept between its neighbours. Creates the marker's id.
+    AddWarpMarker {
+        clip: Id,
+        sample_seconds: f64,
+        beat: Option<Beats>,
+        snap: Option<Beats>,
+    },
+    /// Moves a warp marker to `beat` (stretching the audio around it), and its sample point to
+    /// `sample_seconds` if given; `snap` as for [`Command::AddWarpMarker`].
+    MoveWarpMarker {
+        clip: Id,
+        marker: Id,
+        beat: Beats,
+        sample_seconds: Option<f64>,
+        snap: Option<Beats>,
+    },
+    RemoveWarpMarker {
+        clip: Id,
+        marker: Id,
     },
     // Live input and recording (see `live.rs`)
     /// A MIDI recording on `track`, as one undo step. It lands in the MIDI clip under `start`
@@ -1003,6 +1044,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     gain_db: 0.0,
                     fade_in_beats: 0.0,
                     fade_out_beats: 0.0,
+                    warp: Default::default(),
                 },
                 takes: Vec::new(),
                 active_take: None,
@@ -1028,15 +1070,31 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let c = p.clip(*clip).ok_or(CommandError::NoClip(*clip))?.clone();
             let end = c.start + c.length;
             let mut start = *start;
-            if let ClipContent::Audio { offset_seconds, .. } = &c.content {
-                // Not before the first sample of the file (through the tempo map).
-                let first = p.seconds_to_beats(p.beats_to_seconds(c.start) - offset_seconds);
+            if let ClipContent::Audio {
+                offset_seconds,
+                warp,
+                ..
+            } = &c.content
+            {
+                // Not before the first sample of the file (through the tempo map or the warp).
+                let first = if warp.enabled {
+                    c.start + warp.map(*offset_seconds, p.tempo_bpm).beat_at(0.0)
+                } else {
+                    p.seconds_to_beats(p.beats_to_seconds(c.start) - offset_seconds)
+                };
                 start = start.max(first);
             }
             check_span(start, end - start)?;
             let d = start - c.start;
             // The sound at the new start, in seconds into the sample.
-            let shift = p.beats_to_seconds(start) - p.beats_to_seconds(c.start);
+            let at = match &c.content {
+                ClipContent::Audio {
+                    offset_seconds,
+                    warp,
+                    ..
+                } => crate::warp::seconds_into_sample(p, c.start, *offset_seconds, warp, d),
+                ClipContent::Midi { .. } => 0.0,
+            };
             let c = clip_mut(p, *clip)?;
             match &mut c.content {
                 ClipContent::Midi { notes } => {
@@ -1045,8 +1103,13 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                         n.start = (n.start - d).max(0.0);
                     }
                 }
-                ClipContent::Audio { offset_seconds, .. } => {
-                    *offset_seconds = (*offset_seconds + shift).max(0.0);
+                ClipContent::Audio {
+                    offset_seconds,
+                    warp,
+                    ..
+                } => {
+                    *offset_seconds = at.max(0.0);
+                    crate::warp::shift_markers(warp, d);
                 }
             }
             c.start = start;
@@ -1417,6 +1480,35 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 *fo = *v;
             }
         }
+        SetAudioWarp {
+            clip,
+            enabled,
+            original_bpm,
+            mode,
+        } => crate::warp::set_warp(p, *clip, *enabled, *original_bpm, *mode)?,
+        SetAudioPitch {
+            clip,
+            transpose,
+            cents,
+            preserve_formants,
+        } => crate::warp::set_pitch(p, *clip, *transpose, *cents, *preserve_formants)?,
+        AddWarpMarker {
+            clip,
+            sample_seconds,
+            beat,
+            snap,
+        } => {
+            let id = crate::warp::add_marker(p, *clip, *sample_seconds, *beat, *snap)?;
+            out.created.push(id);
+        }
+        MoveWarpMarker {
+            clip,
+            marker,
+            beat,
+            sample_seconds,
+            snap,
+        } => crate::warp::move_marker(p, *clip, *marker, *beat, *sample_seconds, *snap)?,
+        RemoveWarpMarker { clip, marker } => crate::warp::remove_marker(p, *clip, *marker)?,
         RecordMidi {
             track,
             start,
@@ -1647,17 +1739,22 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
         offset_seconds,
         gain_db,
         fade_in_beats,
+        warp,
         ..
     } = &parts[0].content
     else {
         unreachable!()
     };
+    if warp.enabled {
+        return join_warped(parts);
+    }
     let t0 = p.beats_to_seconds(parts[0].start) - offset_seconds;
     for c in parts {
         let ClipContent::Audio {
             source: s,
             offset_seconds: o,
             gain_db: g,
+            warp: w,
             ..
         } = &c.content
         else {
@@ -1666,7 +1763,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
             ));
         };
         let lined_up = (p.beats_to_seconds(c.start) - o - t0).abs() < 1e-6;
-        if s != source || g != gain_db || !lined_up {
+        if s != source || g != gain_db || !lined_up || w != warp {
             return Err(CommandError::Invalid(
                 "audio clips join only when they are pieces of one take".into(),
             ));
@@ -1681,6 +1778,7 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
         gain_db: *gain_db,
         fade_in_beats: *fade_in_beats,
         fade_out_beats: *fade_out_beats,
+        warp: warp.clone(),
     })
 }
 
@@ -1732,6 +1830,78 @@ fn prune_automation(p: &mut Project) {
             AutomationTarget::DeviceParam { device, .. } => p.device(*device).is_some(),
         })
         .collect();
+}
+
+/// [`join_audio`] for warped clips: they line up when each one's markers are the first's
+/// shifted by where it starts (as a cut leaves them), with the same settings otherwise.
+fn join_warped(parts: &[Clip]) -> Result<ClipContent, CommandError> {
+    let first = &parts[0];
+    let ClipContent::Audio { warp: w0, .. } = &first.content else {
+        unreachable!()
+    };
+    let mut joined = first.content.clone();
+    for c in &parts[1..] {
+        let ClipContent::Audio {
+            source,
+            gain_db,
+            warp,
+            ..
+        } = &c.content
+        else {
+            return Err(CommandError::Invalid(
+                "MIDI and audio clips do not join".into(),
+            ));
+        };
+        let ClipContent::Audio {
+            source: s0,
+            gain_db: g0,
+            ..
+        } = &first.content
+        else {
+            unreachable!()
+        };
+        let d = c.start - first.start;
+        let same = Warp {
+            markers: Vec::new(),
+            ..warp.clone()
+        } == Warp {
+            markers: Vec::new(),
+            ..w0.clone()
+        };
+        let markers_line_up = warp.markers.len() == w0.markers.len()
+            && warp.markers.iter().zip(&w0.markers).all(|(a, b)| {
+                (a.sample_seconds - b.sample_seconds).abs() < 1e-9
+                    && (a.beat + d - b.beat).abs() < 1e-6
+            });
+        // Without markers, the offset must be where the first clip's map puts that start.
+        let offsets_line_up = !w0.markers.is_empty() || {
+            let ClipContent::Audio {
+                offset_seconds: o0, ..
+            } = &first.content
+            else {
+                unreachable!()
+            };
+            let ClipContent::Audio { offset_seconds, .. } = &c.content else {
+                unreachable!()
+            };
+            (w0.map(*o0, 120.0).seconds_at(d) - offset_seconds).abs() < 1e-6
+        };
+        if source != s0 || gain_db != g0 || !same || !markers_line_up || !offsets_line_up {
+            return Err(CommandError::Invalid(
+                "audio clips join only when they are pieces of one take".into(),
+            ));
+        }
+    }
+    let ClipContent::Audio { fade_out_beats, .. } = &parts[parts.len() - 1].content else {
+        unreachable!()
+    };
+    if let ClipContent::Audio {
+        fade_out_beats: f, ..
+    } = &mut joined
+    {
+        *f = *fade_out_beats;
+    }
+    Ok(joined)
 }
 
 fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
@@ -1848,9 +2018,26 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
             gain_db,
             fade_in_beats,
             fade_out_beats,
+            warp,
         } => ClipContent::Audio {
             source: source.clone(),
-            offset_seconds: offset_seconds + p.beats_to_seconds(from) - p.beats_to_seconds(c.start),
+            offset_seconds: crate::warp::seconds_into_sample(
+                p,
+                c.start,
+                *offset_seconds,
+                warp,
+                cut,
+            )
+            .max(0.0),
+            warp: {
+                // The markers stay on their sounds, with ids of their own in each part.
+                let mut w = warp.clone();
+                crate::warp::shift_markers(&mut w, cut);
+                for m in &mut w.markers {
+                    m.id = p.alloc_id();
+                }
+                w
+            },
             gain_db: *gain_db,
             // A fade stays with the part that keeps the clip's edge it belongs to.
             fade_in_beats: if cut <= CUT_EPS {

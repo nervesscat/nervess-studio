@@ -56,6 +56,8 @@ export interface ToolbarProps {
   setChords?: (on: boolean) => void;
   /** The arpeggiator's button (see ArpButton). */
   arp?: ReactNode;
+  /** The strum settings' button (see StrumButton). */
+  strum?: ReactNode;
   follow: boolean;
   setFollow: (on: boolean) => void;
   onFunction: (fn: NoteFunction) => void;
@@ -106,6 +108,7 @@ function SubBar(p: ToolbarProps) {
         ))}
       </select>
       {p.arp}
+      {p.strum}
       <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show other clips' notes behind" />
       {p.ghostSources && p.setGhostSource && (
         <Select value={p.ghostSource ?? "track"} options={p.ghostSources} onChange={p.setGhostSource} title="Ghost notes from" />

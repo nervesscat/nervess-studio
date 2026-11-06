@@ -8,6 +8,7 @@ pub mod atomic;
 pub mod bounce;
 pub mod dawproject;
 pub mod flp;
+pub mod interchange;
 pub mod midi;
 pub mod musicxml;
 pub mod presets;

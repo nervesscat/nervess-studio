@@ -71,6 +71,14 @@ const actions: MenuActions = {
       fail(e);
     }
   },
+  exportScore: async () => {
+    try {
+      download(await api.exportMusicXml(), `${fileSafe(st().project?.name ?? "")}.musicxml`);
+      st().note("musicxml_export", null);
+    } catch (e) {
+      fail(e);
+    }
+  },
 };
 
 /**

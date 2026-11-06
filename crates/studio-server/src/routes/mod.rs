@@ -7,6 +7,7 @@ pub mod demos;
 pub mod errors;
 pub mod files;
 pub mod inbox;
+pub mod interchange;
 pub mod io;
 pub mod log;
 pub mod mcp;
@@ -47,6 +48,7 @@ pub fn app(state: AppState) -> Router {
         .merge(controllers::router())
         .merge(midi::router())
         .merge(dawproject::router())
+        .merge(interchange::router())
         .merge(bounce::router())
         .merge(samples::router())
         .merge(presets::router())

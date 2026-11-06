@@ -65,7 +65,6 @@ fn check(xml: &str) -> roxmltree::Document<'_> {
     .unwrap();
     let root = doc.root_element();
     assert_eq!(root.tag_name().name(), "score-partwise");
-    let mut divisions = 0u64;
     let mut bar = 0u64;
     for part in root.children().filter(|c| c.has_tag_name("part")) {
         for m in part.children().filter(|c| c.has_tag_name("measure")) {
@@ -76,7 +75,7 @@ fn check(xml: &str) -> roxmltree::Document<'_> {
                         .and_then(|d| d.text())
                         .map(|t| t.parse::<u64>().unwrap())
                 };
-                divisions = get("divisions").unwrap();
+                let divisions = get("divisions").unwrap();
                 bar = get("beats").unwrap() * 4 * divisions / get("beat-type").unwrap();
             }
             let mut per_voice: std::collections::BTreeMap<String, u64> = Default::default();

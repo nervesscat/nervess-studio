@@ -2,6 +2,8 @@
 //! devices and the renderer. Used by the `budget` binary (`cargo run -p studio-bench --release
 //! --bin budget`) and the criterion benches; the numbers go in `docs/PERFORMANCE.md`.
 
+pub mod rt;
+
 use std::time::{Duration, Instant};
 use studio_core::{Actor, Command, Id, NoteSpec, Project, Session, Source, TrackKind};
 use studio_device::{Effect, Instrument};
@@ -203,6 +205,27 @@ pub fn renderer_with_threads(project: &Project, threads: usize) -> Renderer {
 /// and the output peak (so the work cannot be optimised away).
 pub fn time_render(r: &mut Renderer, project: &Project, seconds: f64) -> (Duration, f32) {
     time_render_from(r, project, 0.0, seconds)
+}
+
+/// The stress project with the transport stopped, once every tail has died away (what an open,
+/// idle studio costs): plays it through, waits `settle` seconds, then times `seconds` of
+/// `render_idle`.
+pub fn time_idle(r: &mut Renderer, project: &Project, settle: f64, seconds: f64) -> Duration {
+    let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+    let blocks = |s: f64| (s * SAMPLE_RATE as f64 / BLOCK as f64) as usize;
+    time_render(r, project, (BARS * 2) as f64);
+    r.release_notes();
+    for _ in 0..blocks(settle) {
+        r.render_idle(&mut l, &mut rr);
+    }
+    let t0 = Instant::now();
+    for _ in 0..blocks(seconds) {
+        l.fill(0.0);
+        rr.fill(0.0);
+        r.render_idle(&mut l, &mut rr);
+    }
+    std::hint::black_box((&l, &rr));
+    t0.elapsed()
 }
 
 /// Drives one instrument with the dense pattern (note-ons/offs at block boundaries, at 120 bpm),

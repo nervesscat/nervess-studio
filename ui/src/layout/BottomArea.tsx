@@ -7,6 +7,7 @@ export const TABS: { id: BottomTab; label: string; keys: string }[] = [
   { id: "mixer", label: "Mixer", keys: "F9" },
   { id: "rack", label: "Device rack", keys: "F6" },
   { id: "presets", label: "Presets", keys: "Alt+4" },
+  { id: "input", label: "Input", keys: "Alt+6" },
 ];
 
 /**

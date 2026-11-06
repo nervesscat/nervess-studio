@@ -1750,6 +1750,7 @@ dependencies = [
 name = "studio-synths"
 version = "0.1.0"
 dependencies = [
+ "hound",
  "studio-device",
  "studio-dsp",
 ]

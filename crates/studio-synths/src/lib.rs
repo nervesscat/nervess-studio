@@ -22,6 +22,7 @@ pub mod retro;
 pub mod sampler;
 pub mod sid;
 pub mod strings;
+pub mod vector;
 pub mod wave;
 pub mod wheels;
 
@@ -39,6 +40,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&strings::INFO, |sr| Box::new(strings::Strings::new(sr))),
     (&sid::INFO, |sr| Box::new(sid::Sid::new(sr))),
     (&wave::INFO, |sr| Box::new(wave::Wave::new(sr))),
+    (&vector::INFO, |sr| Box::new(vector::Vector::new(sr))),
     (&gameboy::INFO, |sr| Box::new(gameboy::Gameboy::new(sr))),
     (&amiga::INFO, |sr| Box::new(amiga::Amiga::new(sr))),
     (&drumkit::INFO, |sr| Box::new(drumkit::DrumKit::new(sr))),

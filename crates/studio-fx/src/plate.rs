@@ -369,7 +369,7 @@ impl Effect for PlateReverb {
             for (d, gd) in self.diffusers.iter_mut().zip(in_diff) {
                 x = d.process(x, gd, 0.0);
             }
-            self.lfo.next();
+            self.lfo.advance();
             let m = [
                 self.lfo.value_at(0.0) * excursion,
                 self.lfo.value_at(0.25) * excursion,

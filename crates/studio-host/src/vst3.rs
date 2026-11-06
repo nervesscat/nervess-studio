@@ -118,6 +118,7 @@ pub(crate) fn describe_factory(factory: Factory, path: &Path) -> Result<Vec<Plug
             description: String::new(),
             path: path.to_path_buf(),
             params,
+            presets: Vec::new(),
         });
     }
     Ok(out)

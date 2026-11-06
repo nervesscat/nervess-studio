@@ -23,6 +23,8 @@ import type {
   DemoEntry,
   FileEntry,
   UnsavedWork,
+  ProjectVersion,
+  StartPageData,
   InboxRequest,
   DiskInfo,
   ForgetPreview,
@@ -122,6 +124,12 @@ export const api = {
     autosaves: () => fetch("/api/files/autosaves").then((r) => json<FileEntry[]>(r)),
     /** The open project's backups (versions its saves replaced), newest first. */
     backups: () => fetch("/api/files/backups").then((r) => json<FileEntry[]>(r)),
+    /** The start page: recent projects with what each holds. */
+    start: () => fetch("/api/start").then((r) => json<StartPageData>(r)),
+    /** The open project's previous versions with what each holds, newest first. */
+    versions: () => fetch("/api/files/versions").then((r) => json<ProjectVersion[]>(r)),
+    /** Opens a previous version as unsaved changes to the open file. */
+    restoreVersion: (path: string) => post("/api/files/versions/restore", { path }).then((r) => json<FileStatus>(r)),
     new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r)),
     /** Absolute, or relative to the studio's projects folder. */
     open: (path: string) => post("/api/files/open", { path }).then((r) => json<FileStatus>(r)),

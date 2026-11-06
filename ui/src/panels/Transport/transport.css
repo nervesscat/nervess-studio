@@ -90,3 +90,7 @@
 @media (max-width: 1340px) {
   .tp-cpu-bar, .tp-cpu > .tp-unit, .tp-master > .tp-unit { display: none; }
 }
+/* Previous versions */
+.vd-list { max-height: 320px; }
+.vd-item { grid-template-columns: auto 1fr 2fr; height: 34px; align-items: center; }
+.project-thumb { display: block; border-radius: 2px; }

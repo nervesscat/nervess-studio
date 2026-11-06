@@ -79,8 +79,8 @@ async fn get_devices() -> Json<Value> {
 }
 
 /// Every device type with its presets (`presets: [{name, tags, params: {id: value}}]`, empty
-/// when it ships none). Built-in devices are instantiated once to read them; hosted plugins
-/// list none yet.
+/// when it ships none). Built-in devices are instantiated once to read them; hosted plugins'
+/// come from their scan.
 fn devices_json() -> &'static Value {
     static DEVICES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     DEVICES.get_or_init(|| {
@@ -88,6 +88,9 @@ fn devices_json() -> &'static Value {
             .into_iter()
             .map(|info| {
                 let presets = match info.role {
+                    _ if studio_host::is_hosted_kind(info.kind) => {
+                        Some(studio_host::presets(info.kind))
+                    }
                     DeviceRole::Instrument => {
                         studio_synths::create(info.kind, 48_000.0).map(|d| d.presets())
                     }

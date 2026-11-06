@@ -8,14 +8,17 @@ pub mod arp;
 pub mod basic;
 pub mod chip;
 pub(crate) mod chipseq;
+pub mod drumkit;
 pub mod drums;
 pub mod dx;
+pub mod factory;
 pub mod fm4;
 pub mod gameboy;
 pub mod mono;
 pub mod organ;
 pub mod poly;
 pub mod prophet;
+pub mod retro;
 pub mod sampler;
 pub mod sid;
 pub mod strings;
@@ -38,6 +41,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&wave::INFO, |sr| Box::new(wave::Wave::new(sr))),
     (&gameboy::INFO, |sr| Box::new(gameboy::Gameboy::new(sr))),
     (&amiga::INFO, |sr| Box::new(amiga::Amiga::new(sr))),
+    (&drumkit::INFO, |sr| Box::new(drumkit::DrumKit::new(sr))),
     (&sampler::INFO, |sr| Box::new(sampler::Sampler::new(sr))),
 ];
 

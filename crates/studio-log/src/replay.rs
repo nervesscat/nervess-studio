@@ -15,7 +15,8 @@
 //! commands from the same actor and source within the same millisecond are taken as one step.
 
 use crate::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use studio_core::{apply, Action, Actor, Command, Id, Project, Source};
 
 /// Index of a step in [`Replay::steps`].
@@ -101,11 +102,14 @@ impl Visit<'_> {
 }
 
 /// Replays entries one at a time; see the module docs.
+#[derive(Clone)]
 pub struct Replay {
     project: Project,
-    before: Project,
-    undo: Vec<(Project, StepId)>,
-    redo: Vec<(Project, StepId)>,
+    /// The project before the entry being fed; shared with the undo step it may start, so
+    /// each entry costs one copy of the project.
+    before: Arc<Project>,
+    undo: VecDeque<(Arc<Project>, StepId)>,
+    redo: Vec<(Arc<Project>, StepId)>,
     steps: Vec<Step>,
     /// The step the next command may join (same actor, source and millisecond).
     open: Option<StepId>,
@@ -129,9 +133,9 @@ impl Replay {
     /// Starts from a known project (e.g. the session's current one when reading only a tail).
     pub fn from_project(project: Project) -> Self {
         Self {
-            before: project.clone(),
+            before: Arc::new(project.clone()),
             project,
-            undo: Vec::new(),
+            undo: VecDeque::new(),
             redo: Vec::new(),
             steps: Vec::new(),
             open: None,
@@ -166,7 +170,7 @@ impl Replay {
 
     /// Applies one entry to the shadow and returns it in context.
     pub fn feed<'a>(&'a mut self, entry: &'a Entry) -> Visit<'a> {
-        self.before.clone_from(&self.project);
+        self.before = Arc::new(self.project.clone());
         let kind = match &entry.action {
             Action::Command { command, outcome } => {
                 let step = self.step_for(entry);
@@ -179,9 +183,9 @@ impl Replay {
             }
             Action::Undo => {
                 self.open = None;
-                let step = self.undo.pop().map(|(prev, sid)| {
-                    let cur = std::mem::replace(&mut self.project, prev);
-                    self.redo.push((cur, sid));
+                let step = self.undo.pop_back().map(|(prev, sid)| {
+                    let cur = std::mem::replace(&mut self.project, unshare(prev));
+                    self.redo.push((Arc::new(cur), sid));
                     self.steps[sid].undone_by = Some(entry.seq);
                     sid
                 });
@@ -190,8 +194,8 @@ impl Replay {
             Action::Redo => {
                 self.open = None;
                 let step = self.redo.pop().map(|(next, sid)| {
-                    let cur = std::mem::replace(&mut self.project, next);
-                    self.undo.push((cur, sid));
+                    let cur = std::mem::replace(&mut self.project, unshare(next));
+                    self.undo.push_back((Arc::new(cur), sid));
                     self.steps[sid].undone_by = None;
                     sid
                 });
@@ -260,9 +264,10 @@ impl Replay {
             at_ms: e.at_ms,
             undone_by: None,
         });
-        self.undo.push((self.project.clone(), sid));
+        // `before` is the project as it was before this entry: the state the step undoes to.
+        self.undo.push_back((Arc::clone(&self.before), sid));
         if self.undo.len() > HISTORY_LIMIT {
-            self.undo.remove(0);
+            self.undo.pop_front();
         }
         self.redo.clear();
         self.open = Some(sid);
@@ -272,13 +277,9 @@ impl Replay {
     /// Applies a logged command to the shadow. Returns whether the shadow reproduced it.
     fn apply_logged(&mut self, command: &Command, created: &[Id]) -> bool {
         self.remember_kinds(command, created);
-        let mut next = self.project.clone();
-        let reproduced = match apply(&mut next, command) {
-            Ok(out) => out.created == created,
-            Err(_) => false,
-        };
-        if reproduced {
-            self.project = next;
+        // In place: `apply` leaves the project unchanged when it fails.
+        let applied = apply(&mut self.project, command);
+        if matches!(&applied, Ok(out) if out.created == created) {
             return true;
         }
         // A fresh project the log never saw being loaded (a server restart): the logged ids
@@ -292,12 +293,9 @@ impl Replay {
                 return true;
             }
         }
+        // Not reproduced. What applied (ids may differ) stays, so the rest of the state stays
+        // close.
         self.drift += 1;
-        // Keep what applied (ids may differ) so the rest of the state stays close.
-        let mut next = self.project.clone();
-        if apply(&mut next, command).is_ok() {
-            self.project = next;
-        }
         false
     }
 
@@ -310,6 +308,11 @@ impl Replay {
             self.kinds.insert(id, kind.clone());
         }
     }
+}
+
+/// The project an undo or redo step holds, copied only if the replay still shares it.
+fn unshare(p: Arc<Project>) -> Project {
+    Arc::try_unwrap(p).unwrap_or_else(|p| (*p).clone())
 }
 
 #[cfg(test)]

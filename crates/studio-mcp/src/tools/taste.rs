@@ -4,12 +4,14 @@
 
 use crate::{Ctx, Tool};
 use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Mutex;
 use studio_core::Source;
 use studio_log::privacy;
 use studio_log::query::{self, kind_matches, Filter, DEFAULT_SESSION_GAP_MS};
 use studio_log::replay::Replay;
 use studio_log::suggest::{self, Request};
-use studio_log::taste::{agent_edit_fates, Fate, Feedback, TasteProfile};
+use studio_log::taste::{Fate, Feedback, TasteBuilder, TasteProfile};
 use studio_log::{taste_md, Entry};
 
 pub fn tools() -> Vec<Tool> {
@@ -182,6 +184,27 @@ pub(crate) fn log_entries(ctx: &Ctx) -> Vec<Entry> {
     studio_log::read_all_rotated(&log_path(ctx)).unwrap_or_default()
 }
 
+/// The profile learnt so far from the log in use, kept between calls so each call replays only
+/// what was logged since (the whole log again after a forget or a rotation).
+static LEARNT: Mutex<Option<(PathBuf, TasteBuilder)>> = Mutex::new(None);
+
+/// Runs `f` on the profile builder caught up with `entries`, the whole log of `ctx`.
+fn with_builder<R>(ctx: &Ctx, entries: &[Entry], f: impl FnOnce(&TasteBuilder) -> R) -> R {
+    let path = log_path(ctx);
+    let mut slot = LEARNT.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.as_ref().is_none_or(|(p, _)| *p != path) {
+        *slot = Some((path, TasteBuilder::default()));
+    }
+    let (_, b) = slot.as_mut().expect("just set");
+    b.catch_up(entries);
+    f(b)
+}
+
+/// The taste profile from the whole log.
+pub(crate) fn profile(ctx: &Ctx) -> TasteProfile {
+    with_builder(ctx, &log_entries(ctx), TasteBuilder::profile)
+}
+
 fn query_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let mut filter: Filter =
         serde_json::from_value(args.clone()).map_err(|e| format!("bad filter: {e}"))?;
@@ -205,7 +228,7 @@ fn list_sessions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 }
 
 fn taste_profile(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
-    let profile = TasteProfile::build(&log_entries(ctx));
+    let profile = profile(ctx);
     let md = taste_md::to_markdown(&profile);
     let mut saved = None;
     if args.get("save").and_then(Value::as_bool).unwrap_or(false) {
@@ -240,7 +263,7 @@ fn taste_for_device(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         .and_then(Value::as_str)
         .filter(|k| !k.is_empty())
         .ok_or("kind: a device kind such as synth.basic, or a namespace such as fx")?;
-    let profile = TasteProfile::build(&log_entries(ctx));
+    let profile = profile(ctx);
     let found: Vec<_> = profile
         .devices
         .iter()
@@ -280,7 +303,7 @@ fn recent_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
             )
         })
         .collect();
-    for f in agent_edit_fates(&entries) {
+    for f in with_builder(ctx, &entries, TasteBuilder::fates) {
         if agent.is_some_and(|a| a != f.agent)
             || f.fate == Fate::Withdrawn
             || (f.fate == Fate::Kept && !include_kept)

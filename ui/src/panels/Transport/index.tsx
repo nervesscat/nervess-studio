@@ -100,6 +100,7 @@ export function TransportBar() {
       <div className="tp-group">
         <button
           className="tp-btn"
+          aria-label="Undo"
           title={`Undo (${formatCombo("Ctrl+Z")})`}
           disabled={!project?.can_undo}
           onClick={() => void st().undo()}
@@ -108,6 +109,7 @@ export function TransportBar() {
         </button>
         <button
           className="tp-btn"
+          aria-label="Redo"
           title={`Redo (${formatCombo("Ctrl+Shift+Z")})`}
           disabled={!project?.can_redo}
           onClick={() => void st().redo()}

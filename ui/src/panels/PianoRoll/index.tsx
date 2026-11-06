@@ -660,6 +660,12 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         <canvas
           ref={canvas}
           style={{ width: view.width, height: view.height }}
+          // The view, for tests that click at beat / pitch coordinates (see geometry.ts).
+          data-testid="pianoroll-grid"
+          data-beat-px={view.beatPx}
+          data-key-h={view.keyH}
+          data-scroll-beat={view.scrollBeat}
+          data-top-pitch={view.topPitch}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

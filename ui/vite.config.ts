@@ -13,5 +13,6 @@ export default defineConfig({
       "/ws": { target: studio.replace(/^http/, "ws"), ws: true },
     },
   },
-  test: { environment: "node" },
+  // Unit tests only: e2e/ is Playwright's (pnpm e2e).
+  test: { environment: "node", include: ["src/**/*.test.{ts,tsx}"] },
 });

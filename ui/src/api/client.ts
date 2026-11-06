@@ -99,6 +99,9 @@ export const api = {
   files: {
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
     recent: () => fetch("/api/files/recent").then((r) => json<FileEntry[]>(r)),
+    /** Takes a project off the recent list (the file stays), or clears the list without a path. */
+    forgetRecent: (path?: string) =>
+      post("/api/files/recent/forget", path ? { path } : {}).then((r) => json<FileEntry[]>(r)),
     autosaves: () => fetch("/api/files/autosaves").then((r) => json<FileEntry[]>(r)),
     /** The open project's backups (versions its saves replaced), newest first. */
     backups: () => fetch("/api/files/backups").then((r) => json<FileEntry[]>(r)),

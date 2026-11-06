@@ -711,3 +711,26 @@ async fn templates_list_save_and_start_a_project() {
     assert_eq!(p["tracks"][0]["instrument"]["kind"], "synth.poly");
     assert!(logged_events(&dir).contains(&"template_new".to_string()));
 }
+
+#[tokio::test]
+async fn recent_projects_can_be_forgotten() {
+    let (app, _) = studio("forget-recent");
+    for name in ["one", "two"] {
+        call(
+            &app,
+            "POST",
+            "/api/files/save-as",
+            Some(json!({ "path": name })),
+        )
+        .await;
+    }
+    let (_, r) = call(&app, "GET", "/api/files/recent", None).await;
+    assert_eq!(r.as_array().unwrap().len(), 2, "{r}");
+    let forget = json!({ "path": "one.nervess" });
+    let (s, r) = call(&app, "POST", "/api/files/recent/forget", Some(forget)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r.as_array().unwrap().len(), 1, "{r}");
+    assert!(r[0]["path"].as_str().unwrap().ends_with("two.nervess"));
+    let (_, r) = call(&app, "POST", "/api/files/recent/forget", Some(json!({}))).await;
+    assert_eq!(r, json!([]));
+}

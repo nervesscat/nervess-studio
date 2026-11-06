@@ -8,7 +8,8 @@ import { isSampleDrag, placeSample, readSamplePayload } from "../Browser/samples
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
-import { drawLanes, drawRuler, LOOP_STRIP, type ClipDraw, type OverviewBar } from "./draw";
+import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
+import { takeEntries, takeMenu } from "./takes";
 import {
   beatToX,
   clipsInRect,
@@ -30,7 +31,7 @@ import {
 import { pastePlan, pasteTarget } from "./clipboard";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
-import { openContextMenu } from "../../overlays/ContextMenu";
+import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
@@ -506,9 +507,13 @@ export function Playlist() {
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
       };
-      return openContextMenu(e.clientX, e.clientY, clipMenu(hit.clip, targets, currentBeat(), bar, deps));
+      const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
+      return openContextMenu(e.clientX, e.clientY, takeBadge(hit.clip) ? [...takeEntries(hit.clip), SEPARATOR, ...menu] : menu);
     }
-    void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
+    const remove = () => void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
+    // A clip with takes (a loop recording) gets a menu: pick the take that plays, or delete one.
+    if (takeBadge(hit.clip)) return openContextMenu(e.clientX, e.clientY, takeMenu(hit.clip, ids.length, remove));
+    remove();
   };
 
   // ---- Ruler gestures: click seeks, the top strip draws / moves / resizes the loop region ----

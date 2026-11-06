@@ -47,6 +47,12 @@ impl FakeMidi {
         });
     }
 
+    /// Unplugs port `id`: it is no longer listed, and its open connections stop delivering.
+    pub fn unplug(&self, id: &str) {
+        self.ports.lock().unwrap().retain(|p| p.id != id);
+        self.open.lock().unwrap().retain(|(port, _, _)| port != id);
+    }
+
     /// Sends raw bytes from port `id`, as a controller would. Returns whether it was open.
     pub fn send(&self, id: &str, bytes: &[u8]) -> bool {
         let mut open = self.open.lock().unwrap();

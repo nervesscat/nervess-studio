@@ -2486,6 +2486,7 @@ dependencies = [
  "studio-core",
  "studio-device",
  "studio-engine",
+ "studio-export",
  "studio-files",
  "studio-fx",
  "studio-host",

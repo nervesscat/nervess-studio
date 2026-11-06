@@ -248,9 +248,14 @@ pub fn set_plugins(plugins: Vec<PluginDesc>) {
 }
 
 /// Scans the search paths again (loading only files that changed), updates the cache and the
-/// registry, and returns the plugins found.
+/// registry, and returns the plugins found (none when plugins are switched off, see
+/// [`NO_PLUGINS_ENV`]).
 pub fn rescan() -> Vec<PluginDesc> {
-    let plugins = scan::load_or_scan();
+    let plugins = if std::env::var_os(NO_PLUGINS_ENV).is_some() {
+        Vec::new()
+    } else {
+        scan::load_or_scan()
+    };
     set_plugins(plugins.clone());
     plugins
 }

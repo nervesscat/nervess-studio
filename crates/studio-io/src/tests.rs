@@ -663,3 +663,57 @@ fn pre_roll_plays_bars_before_the_point_and_keeps_only_what_follows_it() {
     assert_eq!(s.play_from, None);
     r.live.stop_recording().unwrap();
 }
+
+#[test]
+fn an_input_route_filters_remaps_and_transposes_what_plays() {
+    use crate::input_route::{InputRoute, MessageKind};
+    let mut r = rig();
+    r.live.connect_midi("Keystation").unwrap();
+    r.arm(r.keys, true);
+    let k = r.keys;
+    r.live
+        .set_input_route(
+            "Keystation",
+            InputRoute {
+                channels: vec![2],
+                block: vec![MessageKind::Cc],
+                transpose: -12,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    r.midi.send("Keystation", &[0x90, 60, 100]); // channel 1: filtered out
+    r.midi.send("Keystation", &[0x91, 72, 100]); // channel 2: plays an octave down
+    r.midi.send("Keystation", &[0xb1, 64, 127]); // a CC: blocked, so no pedal
+    r.midi.send("Keystation", &[0x81, 72, 0]);
+    assert_eq!(
+        *r.played.lock().unwrap(),
+        vec![(k, 60, true), (k, 60, false)]
+    );
+    let st = r.live.status();
+    let port = st
+        .midi_inputs
+        .iter()
+        .find(|p| p.id == "Keystation")
+        .unwrap();
+    assert_eq!(port.route.transpose, -12);
+    // The monitor still shows everything that arrived.
+    assert_eq!(r.live.midi_monitor(0).messages.len(), 4);
+    // Bad settings are refused; the plain route takes the filter away.
+    assert!(r
+        .live
+        .set_input_route(
+            "Keystation",
+            InputRoute {
+                channel: Some(0),
+                ..Default::default()
+            }
+        )
+        .is_err());
+    r.live
+        .set_input_route("Keystation", InputRoute::default())
+        .unwrap();
+    r.played.lock().unwrap().clear();
+    r.midi.send("Keystation", &[0x90, 64, 100]);
+    assert_eq!(*r.played.lock().unwrap(), vec![(k, 64, true)]);
+}

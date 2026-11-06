@@ -55,7 +55,7 @@ import type {
   MappingTarget,
   MidiInEvent,
   RecordSettings,
-  RecordStopResult, MidiOutputs } from "./types";
+  RecordStopResult, MidiOutputs, InputRoute } from "./types";
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
@@ -274,6 +274,8 @@ export const api = {
     /** Sends MIDI clock to an output port, or stops (`null`). */
     setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
+    /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */
+    setInputRoute: (id: string, route: Partial<InputRoute>) => post("/api/io/midi/route", { id, route }).then((r) => json<IoStatus>(r)),
     disconnectMidi: (id: string) => post("/api/io/midi/disconnect", { id }).then((r) => json<IoStatus>(r)),
     rescanMidi: () => post("/api/io/midi/rescan").then((r) => json<IoStatus>(r)),
     setAudioInput: (choice: AudioInputRequest) => post("/api/io/audio-input", choice).then((r) => json<IoStatus>(r)),

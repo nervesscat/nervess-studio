@@ -720,10 +720,28 @@ export interface BounceResult {
 // ---- Live input and recording (studio-io) ----
 // Mirrors studio_io::IoStatus (crates/studio-io): `GET /api/io` and the WS `io` message.
 
+/** Kinds of message an input route can drop. */
+export type MidiMessageKind = "notes" | "cc" | "pitch_bend" | "pressure" | "program" | "system";
+
+/** An input's filter, remap, transpose and MIDI thru (studio_io::input_route::InputRoute). */
+export interface InputRoute {
+  /** Channels (1-16) let in; empty lets every channel in. */
+  channels: number[];
+  block: MidiMessageKind[];
+  /** Moves every channel message to this channel (1-16); null keeps it. */
+  channel: number | null;
+  /** Semitones added to notes, -48..48. */
+  transpose: number;
+  /** Output port the input is echoed to; null for no thru. */
+  thru: string | null;
+}
+
 export interface MidiPort {
   id: string;
   name: string;
   connected: boolean;
+  /** What it lets through (studio_io::input_route::InputRoute); the default passes everything. */
+  route?: InputRoute;
 }
 
 export interface AudioInputDevice {

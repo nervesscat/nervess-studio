@@ -487,9 +487,18 @@ export interface PresetInfo {
   params: [string, number][] | Record<string, number>;
 }
 
-/** `DeviceInfo` with the presets the server may list alongside it. */
+/** Where a hosted plugin comes from (`PluginDesc` in studio-host). */
+export interface PluginSource {
+  format: "clap" | "vst3" | "lv2";
+  vendor: string;
+  version: string;
+}
+
+/** `DeviceInfo` with the presets the server may list alongside it, and for hosted plugins
+ * (kinds `clap:`, `vst3:`, `lv2:`) their format and vendor. */
 export interface DeviceInfoWithPresets extends DeviceInfo {
   presets?: PresetInfo[];
+  plugin?: PluginSource;
 }
 
 /** Transport state as the studio reports it (WS `transport`, POST /api/transport). */

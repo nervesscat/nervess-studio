@@ -79,7 +79,7 @@ async fn get_devices() -> Json<Value> {
 }
 
 /// Every device type with its presets (`presets: [{name, tags, params: {id: value}}]`, empty
-/// when it ships none). Built-in devices are instantiated once to read them; hosted plugins'
+/// when it ships none; hosted plugins add `plugin: {format, vendor, version}`). Built-in devices are instantiated once to read them; hosted plugins'
 /// come from their scan.
 fn devices_json() -> &'static Value {
     static DEVICES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
@@ -99,6 +99,13 @@ fn devices_json() -> &'static Value {
                 .unwrap_or(&[]);
                 let mut v = serde_json::to_value(info).unwrap_or(Value::Null);
                 v["presets"] = presets.iter().map(preset_json).collect();
+                if let Some(p) = studio_host::plugin(info.kind) {
+                    v["plugin"] = json!({
+                        "format": p.format,
+                        "vendor": p.vendor,
+                        "version": p.version,
+                    });
+                }
                 v
             })
             .collect();

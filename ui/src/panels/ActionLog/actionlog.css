@@ -1,0 +1,21 @@
+.alog-title { display: flex; align-items: center; justify-content: space-between; }
+.alog-count { font: 10px var(--mono); color: var(--muted); letter-spacing: 0; }
+.alog-filters { display: flex; gap: 4px; padding: 4px 6px 2px; }
+.alog-filters .w-select { flex: 0 1 auto; max-width: 50%; }
+.alog-search { flex: 1; min-width: 0; height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: 11px var(--font); user-select: text; }
+.alog-search:focus { outline: none; border-color: var(--accent-2); }
+.alog-kinds { display: flex; gap: 2px; padding: 2px 6px 4px; border-bottom: 1px solid var(--line); }
+.alog-kind { height: 16px; padding: 0 5px; font-size: 9.5px; line-height: 14px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; }
+.alog-kind.is-on { color: var(--text); background: var(--panel-2); border-color: var(--muted); }
+.alog-list { flex: 1; overflow-y: auto; min-height: 0; padding: 2px 0; }
+.alog-row { display: grid; grid-template-columns: auto auto 1fr; gap: 6px; align-items: baseline; padding: 2px 6px; font-size: 11px; line-height: 15px; cursor: pointer; border-left: 2px solid transparent; }
+.alog-row:hover { background: var(--panel-2); }
+.alog-row.is-agent { border-left-color: var(--accent-2); }
+.alog-row.is-event .alog-line { color: var(--muted); font-style: italic; }
+.alog-row.is-undo .alog-line, .alog-row.is-redo .alog-line { color: var(--accent); }
+.alog-row.is-rejected .alog-line { color: var(--danger); }
+.alog-time { font: 9.5px var(--mono); color: var(--muted); }
+.alog-actor { font-size: 9.5px; padding: 0 4px; border-radius: 6px; background: var(--panel-2); color: var(--muted); max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alog-actor.is-agent { background: color-mix(in srgb, var(--accent-2) 25%, transparent); color: var(--text); }
+.alog-line { min-width: 0; overflow-wrap: anywhere; }
+.alog-repeat { margin-left: 5px; font: 9.5px var(--mono); color: var(--muted); }

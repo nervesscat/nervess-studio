@@ -9,6 +9,7 @@ pub mod clips;
 pub mod comping;
 pub mod consolidate;
 pub mod controllers;
+pub mod copy;
 pub mod describe;
 pub mod devices;
 pub mod edit_ops;
@@ -107,6 +108,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(sidechain::tools());
     v.extend(render::tools());
     v.extend(files::tools());
+    v.extend(copy::tools());
     v.extend(recovery::tools());
     v.extend(versions::tools());
     v.extend(interchange::tools());

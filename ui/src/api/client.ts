@@ -145,6 +145,10 @@ export const api = {
     /** Saves to the project's file; fails (409) while it has none: use `saveAs`. */
     save: () => post("/api/files/save").then((r) => json<FileStatus>(r)),
     saveAs: (path: string) => post("/api/files/save-as", { path }).then((r) => json<FileStatus>(r)),
+    /** Writes the project to another file and stays on the open one. */
+    saveCopy: (path: string) => post("/api/files/save-copy", { path }).then((r) => json<{ path: string }>(r)),
+    /** Opens the project's file again, dropping the unsaved changes (autosaved first). */
+    revert: () => post("/api/files/revert").then((r) => json<FileStatus>(r)),
     /** Autosaves newer than their file, and whether the last session crashed. */
     unsaved: () => fetch("/api/files/unsaved").then((r) => json<UnsavedWork>(r)),
     /** Opens an autosave as unsaved changes to the file it came from. */

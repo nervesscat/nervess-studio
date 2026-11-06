@@ -2553,6 +2553,9 @@ fn controller_lanes_round_trip_as_json() {
     )
     .unwrap();
     assert!(clip.controllers.is_empty());
+}
+
+#[test]
 fn project_info_sets_given_fields_and_undoes() {
     let mut s = Session::new(Project::default());
     let h = Actor::human();

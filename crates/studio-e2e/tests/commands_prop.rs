@@ -1014,12 +1014,6 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 n if s.flag => p.meter_changes[s.index % n].beat,
                 _ => b0,
             },
-        84 => SetProjectInfo {
-            artist: s.flag.then(|| s.text.clone()),
-            genre: None,
-            key: Some("F minor".into()),
-            notes: Some(s.text.clone()),
-            tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
         },
         80 => SetTrackTrim {
             track,
@@ -1041,6 +1035,13 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 3 => PanLaw::Minus6,
                 _ => PanLaw::Balance,
             },
+        },
+        84 => SetProjectInfo {
+            artist: s.flag.then(|| s.text.clone()),
+            genre: None,
+            key: Some("F minor".into()),
+            notes: Some(s.text.clone()),
+            tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
         },
         _ => unreachable!(),
     }

@@ -5,6 +5,7 @@
 
 pub mod sysex;
 
+use crate::arp::{self, Arp};
 use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
@@ -144,6 +145,11 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
         wheels::BEND_RANGE,
         wheels::WHEEL_VIB,
+        arp::MODE,
+        arp::RANGE,
+        arp::RATE,
+        arp::GATE,
+        arp::HOLD,
     ),
 };
 
@@ -457,6 +463,7 @@ pub struct Dx {
     rng: u32,
     gain: f32,
     wheels: Wheels,
+    arp: Arp,
     /// 0 Poly, 1 Mono (every key retriggers), 2 Legato (overlapping keys glide, no retrigger).
     voice_mode: u8,
     /// Portamento in DX units (0..99); see `portamento_secs`.
@@ -510,6 +517,7 @@ impl Dx {
             rng: 0x2F6B_1D3A,
             gain: 1.0,
             wheels: Wheels::new(sample_rate / CONTROL as f32),
+            arp: Arp::new(),
             voice_mode: 0,
             portamento: 0.0,
             last_pitch: None,
@@ -860,20 +868,38 @@ impl Instrument for Dx {
                 }
             }
             _ => {
-                self.wheels.set_param(id, value);
+                if !self.wheels.set_param(id, value) {
+                    let was = self.arp.enabled();
+                    if self.arp.set_param(id, value) && !was && self.arp.enabled() {
+                        // Notes played straight on the voices give way to the arpeggio.
+                        self.nkeys = 0;
+                        self.release_voices();
+                    }
+                }
             }
         }
     }
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
-        self.key_on(pitch, velocity);
+        self.arp.key_on(pitch, velocity);
+        if !self.arp.enabled() {
+            self.key_on(pitch, velocity);
+        }
     }
 
     fn note_off(&mut self, pitch: u8) {
-        self.key_off(pitch);
+        self.arp.key_off(pitch);
+        if !self.arp.enabled() {
+            self.key_off(pitch);
+        }
+    }
+
+    fn set_tempo(&mut self, bpm: f32) {
+        self.arp.set_tempo(bpm);
     }
 
     fn all_notes_off(&mut self) {
+        self.arp.clear();
         self.nkeys = 0;
         self.release_voices();
     }
@@ -894,6 +920,13 @@ impl Instrument for Dx {
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CONTROL);
+            let step = self.arp.step(len, self.sr);
+            if let Some(pitch) = step.off {
+                self.key_off(pitch);
+            }
+            if let Some((pitch, velocity)) = step.on {
+                self.key_on(pitch, velocity);
+            }
             let (lfo, fade) = self.lfo_tick(len);
             let pitch_mod = lfo * fade * self.pmd * PMS[self.pms] + self.wheels.tick();
             let am = (0.5 + 0.5 * lfo) * fade * self.amd;
@@ -2488,5 +2521,40 @@ mod tests {
         // A fixed 100 Hz carrier: zero crossings stay at 2 per cycle whatever the glide.
         let crossings = a.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
         assert!((9..=11).contains(&crossings), "{crossings}");
+    }
+
+    #[test]
+    fn the_arpeggiator_plays_held_keys_one_at_a_time_and_stops_on_release() {
+        let mut s = Dx::new(48_000.0);
+        s.set_param("arp", 1.0);
+        s.set_param("op1_r4", 99.0);
+        s.set_tempo(120.0);
+        for p in [60, 64, 67] {
+            s.note_on(p, 1.0);
+        }
+        // 1/16 at 120 bpm = 6000 samples a step.
+        let mut heard = Vec::new();
+        for _ in 0..4 {
+            // Gate 0.5: the step's note is held through its first half.
+            let out = render_dx(&mut s, 2_400);
+            assert!(out.iter().all(|x| x.is_finite() && x.abs() < 1.0));
+            assert!(out.iter().any(|x| x.abs() > 0.001));
+            let held: Vec<u8> = s
+                .voices
+                .iter()
+                .filter(|v| v.held)
+                .map(|v| v.pitch)
+                .collect();
+            assert!(held.len() <= 1, "{held:?}");
+            heard.extend(held);
+            render_dx(&mut s, 3_600);
+        }
+        assert_eq!(heard, [60, 64, 67, 60]);
+        for p in [60, 64, 67] {
+            s.note_off(p);
+        }
+        render_dx(&mut s, 24_000);
+        let tail = render_dx(&mut s, 4_800);
+        assert!(tail.iter().all(|x| x.abs() < 1e-3), "rings after release");
     }
 }

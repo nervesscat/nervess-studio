@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (150)
+## Parameters (155)
 
 ### Op 1
 
@@ -220,6 +220,16 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `bend_range` | Bend Range | 0 – 24 | 2 | semitones |
 | `wheel_vib` | Wheel Vibrato | 0 – 2 | 0.5 | semitones |
+
+### Arp
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `arp` | Arp | 0 Off · 1 Up · 2 Down · 3 Up & Down · 4 Random | Off | choice |
+| `arp_range` | Range | 0 1 · 1 2 · 2 3 · 3 4 | 1 | choice |
+| `arp_rate` | Rate | 0 1/4 · 1 1/8 · 2 1/8T · 3 1/16 · 4 1/16T · 5 1/32 | 1/16 | choice |
+| `arp_gate` | Gate | 5–100 % | 50 % | % (0..1) |
+| `arp_hold` | Hold | off / on | off | on/off |
 
 ## Presets (17)
 

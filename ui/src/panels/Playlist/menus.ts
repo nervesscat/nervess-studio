@@ -15,6 +15,8 @@ export interface TrackMenuDeps {
   confirm: (message: string) => boolean;
   /** Logs a solo, as the S button does. */
   noteSolo: () => void;
+  /** Colours every track by its type, in one undo step. */
+  colorAll?: () => void;
 }
 
 export function trackMenu(track: Track, index: number, count: number, d: TrackMenuDeps): MenuEntry[] {
@@ -33,6 +35,8 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
       },
     },
     { label: "Record arm", checked: track.armed, run: () => d.run({ type: "set_track_armed", track: id, armed: !track.armed }) },
+    SEPARATOR,
+    d.colorAll && { label: "Colour all tracks by type", run: d.colorAll },
     SEPARATOR,
     { label: "Move up", disabled: index <= 0, run: () => d.run({ type: "move_track", track: id, index: index - 1 }) },
     { label: "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },

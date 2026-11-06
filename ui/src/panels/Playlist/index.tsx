@@ -809,6 +809,7 @@ export function Playlist() {
     { keys: "Ctrl+G", label: "Group the selected track (or the selected clips' tracks)", group: "Tracks", run: () => void groupSelected() },
     { keys: "Ctrl+Shift+G", label: "Ungroup: dissolve a group, or take a track out of one", group: "Tracks", run: ungroupSelected },
     { keys: "Alt+G", label: "Fold / unfold the selected group", group: "Tracks", run: foldSelected },
+    { keys: "Ctrl+Alt+D", label: "Duplicate the selected track (devices, clips and mixer)", group: "Tracks", run: () => void duplicateTrack() },
     { keys: "M", label: "Mute selected track", group: "Playlist", run: () => toggleTrack("mute") },
     { keys: "S", label: "Solo selected track", group: "Playlist", run: () => toggleTrack("solo") },
     {
@@ -836,6 +837,12 @@ export function Playlist() {
     });
     const id = created[0]?.[0];
     if (id !== undefined) select({ selectedTrack: id });
+  };
+  /** Copies the selected track below itself (devices, clips, mixer) and selects the copy. */
+  const duplicateTrack = async () => {
+    if (selectedTrack === null) return;
+    const id = (await run({ type: "duplicate_track", track: selectedTrack, name: null }))[0]?.[0];
+    if (id !== undefined) select({ selectedTrack: id, selectedClips: [], selectedClip: null });
   };
   const removeTrack = () => {
     const t = tracks.find((x) => x.id === selectedTrack);
@@ -909,6 +916,9 @@ export function Playlist() {
               + Group
             </button>
             <span className="tabbar-fill" />
+            <button className="icon-btn" title="Duplicate the selected track (Ctrl+Alt+D)" disabled={selectedTrack === null} onClick={() => void duplicateTrack()}>
+              ⧉
+            </button>
             <button className="icon-btn" title="Remove the selected track" disabled={selectedTrack === null} onClick={removeTrack}>
               ✕
             </button>

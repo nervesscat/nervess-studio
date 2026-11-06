@@ -33,6 +33,7 @@ pub mod sections;
 pub mod semantic;
 pub mod sysex;
 pub mod taste;
+pub mod taste_apply;
 pub mod taste_brief;
 pub mod tempo;
 pub mod tempo_map;

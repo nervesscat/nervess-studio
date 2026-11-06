@@ -60,7 +60,8 @@ playhead, loop and meters behave the same, nothing is heard.
 | `GET /api/transport` | `{playing, position_beats}` |
 | `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
 | `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
-| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`; `device` is null on the silent clock |
+| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled, block_frames}`; `device` is null on the silent clock; `block_frames` is the frames per callback (the buffer size), 0 before the first |
+| `GET /api/status/disk` | `{path, free_bytes, total_bytes}`: room on the drive holding the projects folder (the status bar); the byte counts are null where the platform does not say |
 | `POST /api/audio {action: "reopen", silent?}` | closes the output and opens it again (the default device as it is now, or the silent clock with `silent: true`), keeping position and playback; answers as `GET` |
 
 When a playing device stops calling back (unplugged, taken by another program) the studio
@@ -88,6 +89,9 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `GET /api/files/recent`, `GET /api/files/autosaves` | `[{path, name, at}]`, newest first |
 | `POST /api/files/recent/forget {path?}` | the recent list after taking `path` off it (the file stays), or after clearing it without `path` |
 | `GET /api/files/backups` | the open project's backups, `[{path, name, at}]` newest first: each save keeps the version it replaces in `Backup/` next to the file (the last 10); open one with `POST /api/files/open` |
+| `GET /api/files/versions` | the open project's previous versions with what each holds, `[{path, at, summary}]` newest first (`summary`: `{name, tempo_bpm, time_signature, tracks, clips, length_beats, duration_secs, thumbnail}`, null when unreadable) |
+| `POST /api/files/versions/restore {path}` | opens that previous version as unsaved changes to the open file (unsaved changes are autosaved first); the file status; 404 for anything but a version of the open file |
+| `GET /api/start` | the start page: `{recent: [{path, name, at, summary}]}` (`summary` as for versions; null for an unreadable file) |
 | `POST /api/files/new {name?}` | the file status; unsaved changes are autosaved first |
 | `POST /api/files/open {path}` | the file status |
 | `POST /api/files/recover` | opens the newer autosave, keeping the file it belongs to, unsaved |
@@ -96,7 +100,7 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `POST /api/files/unsaved/open {autosave}` | opens that autosave as unsaved changes to its `source` file; the file status |
 | `POST /api/files/unsaved/discard {autosave?}` | deletes that autosave (all of them without `autosave`); the unsaved list |
 | `POST /api/files/unsaved/dismiss` | forgets the crash, keeping the autosaves; the unsaved list |
-| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); a POST changes any of them and keeps them for later sessions |
+| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs, backups_keep}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); each save keeps `backups_keep` previous versions (0-100, 0: none); a POST changes any of them and keeps them for later sessions |
 | `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
 
 ## Import and export

@@ -10,7 +10,7 @@
 //! not the studio. Such a file is *blocked*: kept in the cache as crashed and never loaded in
 //! the studio's process until it changes or is unblocked. The user can block files too.
 
-use crate::{clap, vst3, Format, PluginDesc};
+use crate::{clap, lv2, vst3, Format, PluginDesc};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -56,6 +56,7 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
     out.extend(env_paths(match format {
         Format::Clap => "CLAP_PATH",
         Format::Vst3 => "VST3_PATH",
+        Format::Lv2 => "LV2_PATH",
     }));
     let home = home();
     #[cfg(target_os = "linux")]
@@ -63,6 +64,16 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
         let (user, system): (&str, &[&str]) = match format {
             Format::Clap => (".clap", &["/usr/lib/clap", "/usr/local/lib/clap"]),
             Format::Vst3 => (".vst3", &["/usr/lib/vst3", "/usr/local/lib/vst3"]),
+            Format::Lv2 => (
+                ".lv2",
+                &[
+                    "/usr/lib/lv2",
+                    "/usr/local/lib/lv2",
+                    "/usr/lib/x86_64-linux-gnu/lv2",
+                    "/usr/lib/aarch64-linux-gnu/lv2",
+                    "/usr/lib64/lv2",
+                ],
+            ),
         };
         out.extend(home.map(|h| h.join(user)));
         out.extend(system.iter().map(PathBuf::from));
@@ -72,6 +83,7 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
         let dir = match format {
             Format::Clap => "Library/Audio/Plug-Ins/CLAP",
             Format::Vst3 => "Library/Audio/Plug-Ins/VST3",
+            Format::Lv2 => "Library/Audio/Plug-Ins/LV2",
         };
         out.extend(home.map(|h| h.join(dir)));
         out.push(Path::new("/").join(dir));
@@ -82,6 +94,7 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
         let dir = match format {
             Format::Clap => "CLAP",
             Format::Vst3 => "VST3",
+            Format::Lv2 => "LV2",
         };
         for var in ["LOCALAPPDATA", "COMMONPROGRAMFILES"] {
             if let Some(base) = std::env::var_os(var) {
@@ -396,6 +409,7 @@ pub fn describe(format: Format, path: &Path) -> Result<Vec<PluginDesc>, String> 
     match format {
         Format::Clap => clap::describe(path),
         Format::Vst3 => vst3::describe(path),
+        Format::Lv2 => lv2::describe(path),
     }
 }
 
@@ -460,6 +474,7 @@ mod tests {
             description: String::new(),
             path: path.to_path_buf(),
             params: vec![],
+            presets: vec![],
         }
     }
 

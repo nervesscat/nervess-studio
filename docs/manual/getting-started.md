@@ -35,6 +35,7 @@ Pass flags after `--`, e.g. `cargo run -p studio-server -- --project song.nerves
 | `--project <file>` | none (empty "Untitled" project) | Open this project file at start; it is added to recent projects. |
 | `--ui <dir>` | see below | Directory of the built UI. |
 | `--stdio` | off | Serve MCP on stdin/stdout instead of HTTP (see [Agents](mcp.md)). |
+| `--no-audio` | off | Play on a silent clock instead of the audio device (also `NERVESS_STUDIO_NO_AUDIO=1`). |
 
 Unknown arguments are reported and ignored.
 

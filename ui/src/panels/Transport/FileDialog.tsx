@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { useStudio } from "../../store";
+import { DemoList } from "./DemoList";
 import { replaces } from "./saveTarget";
+import { Icon } from "../../components/Icon";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -86,16 +88,17 @@ export function FileDialog() {
       >
         <div className="help-head">
           {dialog === "open" ? "Open project" : "Save project as"}
-          <button className="icon-btn" onClick={close}>
-            ×
+          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
+            <Icon name="close" size={12} />
           </button>
         </div>
         <div className="fd-body">
           {dialog === "open" && list("Recent", recent)}
           {dialog === "open" && list("Autosaves", autosaves)}
           {dialog === "open" && recent.length === 0 && autosaves.length === 0 && (
-            <div className="muted">No recent projects yet. Type a path below.</div>
+            <div className="muted">No recent projects yet. Open a demo song, or type a path below.</div>
           )}
+          {dialog === "open" && <DemoList onOpened={close} />}
           <label className="fd-path-row">
             <span>{dialog === "open" ? "Path" : "Name or path"}</span>
             <input

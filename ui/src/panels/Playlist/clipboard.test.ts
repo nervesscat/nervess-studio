@@ -55,6 +55,24 @@ describe("paste plan", () => {
     // A clip that failed to be made gets nothing.
     expect(p.second([undefined, 101])).toHaveLength(1);
   });
+  it("carries an audio clip's fade curves, reverse and gain envelope", () => {
+    const props = {
+      fade_in_curve: "s_curve" as const,
+      fade_out_curve: "linear" as const,
+      reversed: true,
+      reverse_anchor: 3,
+      normalize: true,
+      normalize_peak_db: -1,
+      remove_dc: false,
+      gain_envelope: [{ seconds: 0.5, db: -6 }],
+    };
+    const shaped: Clip = { ...audio, content: { ...(audio.content as Extract<Clip["content"], { type: "audio" }>), props } };
+    const p = pastePlan([shaped], 16, [], tracks, null);
+    expect(p.second([101]).slice(1)).toEqual([
+      { type: "set_audio_clip_props", clip: 101, ...props, gain_envelope: undefined },
+      { type: "set_clip_gain_envelope", clip: 101, points: [{ seconds: 0.5, db: -6 }] },
+    ]);
+  });
   it("pastes onto another track, and as copied when the clip changed since", () => {
     const edited: Clip = { ...midi, content: { type: "midi", notes: [] } };
     expect(pastePlan([midi], 0, [edited], tracks, null).first[0]).toMatchObject({ type: "add_midi_clip", track: 1 });

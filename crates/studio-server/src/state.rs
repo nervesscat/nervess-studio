@@ -21,6 +21,9 @@ pub struct Studio {
     pub saved_revision: u64,
     /// The session revision last autosaved.
     pub autosaved_revision: u64,
+    /// Where this project autosaves while it has no file: chosen once, free of other autosaves
+    /// (see [`Studio::autosave_target`]).
+    pub untitled_autosave: Option<PathBuf>,
 }
 
 impl Studio {
@@ -33,6 +36,28 @@ impl Studio {
             path: None,
             saved_revision: 0,
             autosaved_revision: 0,
+            untitled_autosave: None,
+        }
+    }
+
+    /// Where the project autosaves: next to its file's name in `<data>/autosave`, or, while it
+    /// has none, a name of its own that no other untitled project's autosave has.
+    pub fn autosave_target(&mut self) -> PathBuf {
+        match &self.path {
+            Some(p) => studio_files::project::autosave_path(
+                &self.data_dir,
+                Some(p),
+                self.session.project(),
+            ),
+            None => self
+                .untitled_autosave
+                .get_or_insert_with(|| {
+                    studio_files::project::free_autosave_path(
+                        &self.data_dir,
+                        self.session.project(),
+                    )
+                })
+                .clone(),
         }
     }
 
@@ -48,6 +73,7 @@ impl Studio {
         self.path = path;
         self.saved_revision = self.session.revision();
         self.autosaved_revision = self.saved_revision;
+        self.untitled_autosave = None;
         let detail = json!({ "project": self.session.project(), "path": self.path });
         self.session
             .note_event(actor, source, "project_loaded", detail);
@@ -153,9 +179,14 @@ impl AppState {
     pub fn changed(&self) {
         let rev = {
             let s = self.studio.lock().unwrap();
-            let mut a = self.audio.lock().unwrap();
-            a.set_sample_dir(Some(s.sample_dir()));
-            a.set_project(s.session.project());
+            {
+                let mut a = self.audio.lock().unwrap();
+                a.set_sample_dir(Some(s.sample_dir()));
+                a.set_project(s.session.project());
+            }
+            // Never with the audio lock held: live input takes its own lock, then the audio
+            // lock (its clock and its notes), so holding both the other way round deadlocks the
+            // studio the moment an edit lands while the input loop reads the clock.
             self.io.set_project(s.session.project());
             s.session.revision()
         };

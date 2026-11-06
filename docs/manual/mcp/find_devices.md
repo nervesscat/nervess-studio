@@ -115,6 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       ],
       "name": "Prophet",
       "presets": 12,
-… (81 more lines)
+… (93 more lines)
 ```
 

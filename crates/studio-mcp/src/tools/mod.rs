@@ -11,6 +11,7 @@ pub mod hints;
 pub mod inbox;
 pub mod live;
 pub mod log;
+pub mod master_chain;
 pub mod mixer;
 pub mod music;
 pub mod music_gen;
@@ -52,6 +53,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(analysis::tools());
+    v.extend(master_chain::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
     v.extend(log::tools());

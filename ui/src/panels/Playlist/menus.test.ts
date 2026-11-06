@@ -49,7 +49,7 @@ describe("trackMenu", () => {
 });
 
 describe("clipMenu", () => {
-  const deps = () => ({ run: vi.fn<(...c: Command[]) => void>(), open: vi.fn(), ask: vi.fn(() => "New"), split: vi.fn() });
+  const deps = () => ({ run: vi.fn<(...c: Command[]) => void>(), open: vi.fn(), ask: vi.fn(() => "New"), split: vi.fn(), copy: vi.fn(), cut: vi.fn() });
 
   it("duplicates and deletes every target in one batch", () => {
     const d = deps();
@@ -75,5 +75,14 @@ describe("clipMenu", () => {
     expect(item(menu, "Split").disabled).toBe(false);
     item(menu, "Open in piano roll").run!();
     expect(d.open).toHaveBeenCalledWith(1);
+  });
+  it("cuts and copies through the playlist's clipboard", () => {
+    const d = deps();
+    const a = clip(1, 0, 4);
+    const menu = clipMenu(a, [a], 2, 4, d);
+    item(menu, "Cut").run!();
+    item(menu, "Copy").run!();
+    expect(d.cut).toHaveBeenCalledTimes(1);
+    expect(d.copy).toHaveBeenCalledTimes(1);
   });
 });

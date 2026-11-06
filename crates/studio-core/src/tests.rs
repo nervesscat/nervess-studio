@@ -404,13 +404,19 @@ fn non_finite_values_and_overflowing_spans_are_rejected() {
         Command::DuplicateClip {
             clip,
             start: Some(f64::NAN),
+            track: None,
         },
         Command::DuplicateClip {
             clip,
             start: Some(-4.0),
+            track: None,
         },
         // Ends past the largest finite beat.
-        Command::DuplicateClip { clip, start: None },
+        Command::DuplicateClip {
+            clip,
+            start: None,
+            track: None,
+        },
         Command::ResizeClip {
             clip,
             length: f64::MAX,
@@ -1412,4 +1418,218 @@ fn joining_clips_merges_their_notes_into_the_first() {
             }
         )
         .is_err());
+}
+
+#[test]
+fn freezing_a_track_sets_its_audio_and_undoes() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let freeze = |source: &str| Command::FreezeTrack {
+        track: t,
+        source: source.into(),
+    };
+    assert!(s.execute(&me, Source::Ui, freeze(" ")).is_err());
+    assert!(s
+        .execute(&me, Source::Ui, Command::UnfreezeTrack { track: 9999 })
+        .is_err());
+    s.execute(&me, Source::Ui, freeze("freeze/a.wav")).unwrap();
+    assert_eq!(
+        s.project().track(t).unwrap().frozen.as_deref(),
+        Some("freeze/a.wav")
+    );
+    s.execute(&me, Source::Ui, Command::UnfreezeTrack { track: t })
+        .unwrap();
+    assert!(s.project().track(t).unwrap().frozen.is_none());
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().track(t).unwrap().frozen.is_some());
+    // Unfrozen tracks save without the field.
+    let json = serde_json::to_string(&session().project()).unwrap();
+    assert!(!json.contains("frozen"));
+}
+
+#[test]
+fn duplicate_clip_onto_another_track_is_one_undo_step() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let audio = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Vox".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let clip = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: a,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let before = s.project().clone();
+
+    // A MIDI clip does not go onto an audio track, and nothing changes.
+    let bad = Command::DuplicateClip {
+        clip,
+        start: Some(8.0),
+        track: Some(audio),
+    };
+    assert!(s.execute(&me, Source::Ui, bad).is_err());
+    assert_eq!(s.project().clips, before.clips);
+
+    let copy = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateClip {
+                clip,
+                start: Some(8.0),
+                track: Some(b),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let c = s.project().clip(copy).unwrap();
+    assert_eq!((c.track, c.start, c.length), (b, 8.0, 4.0));
+    assert_eq!(s.project().clip(clip).unwrap().track, a);
+
+    // One undo takes the copy away entirely.
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().clips, before.clips);
+
+    // Without a track the copy stays on the clip's own track.
+    let same = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateClip {
+                clip,
+                start: None,
+                track: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert_eq!(s.project().clip(same).unwrap().track, a);
+    // And JSON without `track` still parses.
+    let cmd: Command =
+        serde_json::from_str(r#"{"type":"duplicate_clip","clip":1,"start":null}"#).unwrap();
+    assert!(matches!(cmd, Command::DuplicateClip { track: None, .. }));
+}
+
+#[test]
+fn effects_move_between_chains_and_undo_restores() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let run = |s: &mut Session, c: Command| s.execute(&me, Source::Ui, c);
+    let add = |s: &mut Session, track| {
+        run(
+            s,
+            Command::AddEffect {
+                track,
+                kind: "fx.compressor".into(),
+                name: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    };
+    let comp = add(&mut s, Some(a));
+    let other = add(&mut s, Some(b));
+    run(
+        &mut s,
+        Command::SetParam {
+            device: comp,
+            param: "threshold".into(),
+            value: -20.0,
+        },
+    )
+    .unwrap();
+    run(
+        &mut s,
+        Command::SetBypass {
+            device: comp,
+            bypass: true,
+        },
+    )
+    .unwrap();
+    run(
+        &mut s,
+        Command::SetSidechain {
+            device: comp,
+            source: Some(b),
+        },
+    )
+    .unwrap();
+    let before = s.project().clone();
+    let chain = |s: &Session, t: Id| -> Vec<Id> {
+        s.project()
+            .track(t)
+            .unwrap()
+            .bus
+            .effects
+            .iter()
+            .map(|d| d.id)
+            .collect()
+    };
+    let mv = |track, index| Command::MoveEffectToTrack {
+        device: comp,
+        track,
+        index,
+    };
+    // To the front of b's chain: same id, params and bypass; a key from b itself is let go.
+    run(&mut s, mv(Some(b), 0)).unwrap();
+    assert_eq!(chain(&s, a), Vec::<Id>::new());
+    assert_eq!(chain(&s, b), vec![comp, other]);
+    let d = s.project().device(comp).unwrap();
+    assert_eq!(d.params.get("threshold"), Some(&-20.0));
+    assert!(d.bypass);
+    assert_eq!(d.sidechain, None);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+    // An index past the end clamps; the master is `None`.
+    run(&mut s, mv(None, 99)).unwrap();
+    assert_eq!(s.project().master.effects.last().unwrap().id, comp);
+    assert_eq!(s.project().device(comp).unwrap().sidechain, Some(b));
+    // Unknown device or track, and instruments, are refused.
+    assert!(run(&mut s, mv(Some(9999), 0)).is_err());
+    let missing = Command::MoveEffectToTrack {
+        device: 9999,
+        track: Some(a),
+        index: 0,
+    };
+    assert!(run(&mut s, missing).is_err());
+    let inst = run(
+        &mut s,
+        Command::SetInstrument {
+            track: a,
+            kind: "synth.basic".into(),
+            name: None,
+        },
+    )
+    .unwrap()
+    .created[0];
+    let on_inst = Command::MoveEffectToTrack {
+        device: inst,
+        track: Some(b),
+        index: 0,
+    };
+    assert!(run(&mut s, on_inst).is_err());
 }

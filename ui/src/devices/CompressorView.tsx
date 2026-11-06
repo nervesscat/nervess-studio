@@ -1,6 +1,7 @@
 import type { ParamInfo } from "../api/types";
 import { clamp, formatValue } from "../components";
 import { compressorOut, gainReduction, linePath } from "./curves";
+import { GrMeter } from "./GrMeter";
 import { compLayout } from "./layouts";
 import type { DeviceViewProps } from "./types";
 import { useParamDrag } from "./useParamDrag";
@@ -17,7 +18,7 @@ const py = (db: number) => S - px(db);
  * for ratio (Shift fine), wheel for knee. Beside it, how far the curve pulls a signal down
  * at -6, -12 and -18 dBFS, and the makeup that follows.
  */
-export function CompressorView({ info, value, setMany }: DeviceViewProps) {
+export function CompressorView({ device, info, value, setMany }: DeviceViewProps) {
   const c = compLayout(info.params)!;
   const d = useParamDrag(value, setMany);
   const v = d.shown;
@@ -91,6 +92,7 @@ export function CompressorView({ info, value, setMany }: DeviceViewProps) {
       </svg>
       <div className="dv-gr" aria-label="Gain reduction by input level">
         <div className="dv-gr-title">GR</div>
+        <GrMeter device={device.id} />
         {GR_LEVELS.map((lvl) => {
           const gr = gainReduction(lvl, t, r, k);
           return (

@@ -68,6 +68,9 @@ test("device rack by mouse: add, knob drag, preset, bypass, reorder, remove", as
   // Move right puts the delay after the drive; dragging the drive's head past it again swaps back.
   await delayCard.getByTitle("Move right").click();
   p = await expectProject(request, (p) => p.tracks[0].bus.effects[1].id === delay.id, "delay after drive");
+  // The rack redraws after the studio answers: wait for its order before reading positions.
+  const nameOf = (i: number) => cards.nth(i).locator(".rack-card-name");
+  await expect(nameOf(2)).toHaveText(/delay/i);
   const head = (await cards.nth(2).locator(".rack-card-name").boundingBox())!;
   const target = (await cards.nth(1).boundingBox())!;
   await page.mouse.move(head.x + 5, head.y + 5);
@@ -75,6 +78,7 @@ test("device rack by mouse: add, knob drag, preset, bypass, reorder, remove", as
   for (let i = 1; i <= 6; i++) await page.mouse.move(target.x + 10 + (head.x - target.x) * (1 - i / 6), target.y + 40);
   await page.mouse.up();
   p = await expectProject(request, (p) => p.tracks[0].bus.effects[0].id === delay.id, "delay dragged before drive");
+  await expect(nameOf(2)).toHaveText(/drive/i);
 
   // Remove the drive.
   await cards.nth(2).getByTitle("Remove effect").click();

@@ -405,15 +405,14 @@ export function Playlist() {
         return t && t.kind !== "group" ? t.id : c.track;
       };
       if (p.copy) {
+        // One command per copy, onto its target track: the whole copy-drag is one undo step.
         const ids = firstIds(
-          await run(...sel.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + p.dBeats }))),
-        );
-        // Duplicates land on the source track; a second step moves them across.
-        if (p.dRows !== 0 && ids.length === sel.length) {
           await run(
-            ...sel.map((c, i): Command => ({ type: "move_clip", clip: ids[i], start: c.start + p.dBeats, track: target(c) })),
-          );
-        }
+            ...sel.map(
+              (c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + p.dBeats, track: p.dRows !== 0 ? target(c) : null }),
+            ),
+          ),
+        );
         if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
       } else {
         void run(
@@ -467,7 +466,7 @@ export function Playlist() {
       const deps = {
         run: (...c: Command[]) => void run(...c),
         open: useStudio.getState().openClip,
-        ask: prompt,
+        ask: (label: string, value: string) => window.prompt(label, value),
         split: () => void split(targets),
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),

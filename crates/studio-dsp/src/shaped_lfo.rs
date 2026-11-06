@@ -56,6 +56,13 @@ impl ShapedLfo {
         self.cycle = 0;
     }
 
+    /// Jumps to `cycles` whole and fractional cycles from the start: the phase, and the random
+    /// steps of that cycle, are those an LFO started at 0 would have reached there.
+    pub fn set_position(&mut self, cycles: f64) {
+        self.phase = cycles.rem_euclid(1.0);
+        self.cycle = cycles.floor() as i64 as u32;
+    }
+
     pub fn phase(&self) -> f32 {
         self.phase as f32
     }

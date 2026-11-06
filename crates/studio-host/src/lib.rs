@@ -11,6 +11,8 @@
 //! restarts after a latency change, parameter edits made in a plugin's own editor, and state.
 
 pub mod clap;
+#[cfg(feature = "editor")]
+pub mod editor;
 pub mod live;
 pub mod scan;
 pub mod scanner;

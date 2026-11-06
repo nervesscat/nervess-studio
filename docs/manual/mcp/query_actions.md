@@ -177,13 +177,13 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "op4_release": 0.30000001192092896,
         "op4_sustain": 0.0,
         "op4_vel": 0.30000001192092896,
+        "portamento": 0.0,
         "rate_scale": 0.30000001192092896,
         "spread": 0.699999988079071,
         "transpose": 0.0,
         "unison": 1.0,
         "vib_depth": 0.0,
         "vib_rate": 5.5,
-        "wheel_vib": 0.5
-… (34 more lines)
+… (36 more lines)
 ```
 

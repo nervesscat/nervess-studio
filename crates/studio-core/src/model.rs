@@ -1,5 +1,8 @@
 //! The project document: everything that is saved, edited by commands and rendered by the engine.
 
+pub use crate::live::{
+    AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -27,6 +30,11 @@ pub struct Project {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tempo_changes: Vec<TempoChange>,
     pub next_id: Id,
+    /// Controller mappings made by MIDI learn.
+    #[serde(default)]
+    pub midi_mappings: Vec<MidiMapping>,
+    #[serde(default)]
+    pub metronome: Metronome,
 }
 
 impl Default for Project {
@@ -42,6 +50,8 @@ impl Default for Project {
             markers: Vec::new(),
             tempo_changes: Vec::new(),
             next_id: 1,
+            midi_mappings: Vec::new(),
+            metronome: Metronome::default(),
         }
     }
 }
@@ -222,6 +232,11 @@ pub struct Track {
     /// The group track this one sits in: its sound goes through that group's bus. Groups nest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Id>,
+    /// Set while the track is frozen: it plays this pre-rendered audio (its instrument, clips
+    /// and effects, before the fader) from the start of the arrangement instead of running its
+    /// devices. Path like an audio clip's source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen: Option<String>,
     /// Sends to return tracks, at most one per return. Return tracks do not send.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<Send>,
@@ -283,6 +298,11 @@ pub struct Clip {
     pub start: Beats,
     pub length: Beats,
     pub content: ClipContent,
+    /// The passes of a loop recording; `content` is the working copy of `active_take`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<Take>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_take: Option<Id>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

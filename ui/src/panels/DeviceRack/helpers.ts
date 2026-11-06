@@ -173,3 +173,28 @@ export function abCopyAToB(ab: AbState, device: Device, info: DeviceInfo): { ab:
   const a = ab.active === "a" ? live : (ab.a ?? live);
   return { ab: { ...ab, a, b: { ...a } }, command: ab.active === "b" ? setParamsCommand(device, info, a) : null };
 }
+
+/** Whether the device's value for `p` differs from its `DeviceInfo` default. */
+export const isChanged = (device: Device, p: ParamInfo): boolean => !same(paramValue(device, p), p.default);
+
+/** The defaults of `params` (to move just those back with one `SetParams`). */
+export const defaultsOf = (params: readonly ParamInfo[]): Record<string, number> => Object.fromEntries(params.map((p) => [p.id, p.default]));
+
+/**
+ * Groups narrowed to the params matching `query`: every whitespace-separated term must
+ * appear (case-insensitively) in the param's name, id or group. Empty groups are dropped;
+ * a blank query keeps everything.
+ */
+export function filterGroups(groups: readonly ParamGroup[], query: string): ParamGroup[] {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [...groups];
+  return groups
+    .map((g) => ({
+      name: g.name,
+      params: g.params.filter((p) => {
+        const hay = `${p.name} ${p.id} ${g.name}`.toLowerCase();
+        return terms.every((t) => hay.includes(t));
+      }),
+    }))
+    .filter((g) => g.params.length > 0);
+}

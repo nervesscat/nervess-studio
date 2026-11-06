@@ -6,8 +6,11 @@ Every argument shape below is taken from the tools' input schemas
 (`crates/studio-mcp/src/tools/*.rs`); the full schemas are in the generated reference,
 [`../manual/mcp/README.md`](../manual/mcp/README.md).
 
-Ids in the replies shown here are examples: use the ones your calls return. Every editing call
-returns the project's new `revision`.
+The ids shown (clip 494 is the lead's clip, 224 the hand-written drum pattern) are the ones
+these calls get in a fresh, empty project; in yours, use the ids your calls return. Every
+editing call returns the project's new `revision`. Every call on this page and in
+[render-and-measure.md](render-and-measure.md) is run in order by a test
+(`crates/studio-e2e/tests/docs_examples.rs`), so they stay valid.
 
 ## 1. Look before you edit
 
@@ -162,17 +165,17 @@ If notes run past a clip's end, the reply carries a `warning`.
 Read notes back as the same text, and change them in place:
 
 ```json
-{ "name": "get_notes", "arguments": { "clip": 14 } }
-{ "name": "transform_notes", "arguments": { "clip": 14, "pitch_min": "C5", "velocity_scale": 0.85 } }
-{ "name": "humanize", "arguments": { "clip": 14, "timing": 0.01, "velocity": 0.06, "seed": 7 } }
-{ "name": "quantize", "arguments": { "clip": 9, "grid": "1/16", "swing": 0.2 } }
-{ "name": "fit_to_scale", "arguments": { "clip": 14, "key": "A minor" } }
+{ "name": "get_notes", "arguments": { "clip": 494 } }
+{ "name": "transform_notes", "arguments": { "clip": 494, "pitch_min": "C5", "velocity_scale": 0.85 } }
+{ "name": "humanize", "arguments": { "clip": 494, "timing": 0.01, "velocity": 0.06, "seed": 7 } }
+{ "name": "quantize", "arguments": { "clip": 224, "grid": "1/16", "swing": 0.2 } }
+{ "name": "fit_to_scale", "arguments": { "clip": 494, "key": "A minor" } }
 ```
 
 `transform_notes` also transposes (`transpose` semitones, `octave`), shifts, sets or scales
 lengths, makes notes `legato`, or `reverse`s them, for all notes or those matching `pitch`,
 `pitch_min`/`pitch_max` and `from`/`to`. `transpose_in_key` moves by scale degrees
-(`{"clip": 14, "key": "A minor", "steps": 2}` is a diatonic third up). `list_clips`
+(`{"clip": 494, "key": "A minor", "steps": 2}` is a diatonic third up). `list_clips`
 (`{"track": "Lead", "notes": true}`) lists clips with their notes as text.
 
 ## 8. Effects
@@ -206,6 +209,26 @@ strings: a choice label, `"on"`/`"off"`, a percentage of the range (`"25%"`), or
 a unit (`"-6dB"`, `"2.5kHz"`, `"120ms"`, `"0.5s"`, `"+7st"`). Out-of-range values are rejected
 with the range. `apply_preset` resets every parameter to its default before applying the preset.
 `edit_device` bypasses, moves (`position`) or removes (`remove: true`) a device.
+
+### In words
+
+When you know the sound you want but not the knob, say it. `apply_adjective` moves each
+device along its own musical mapping: a synth's filter and envelopes, an FM synth's
+modulators, a reverb's mix and decay, an EQ's bands. On a track it moves every enabled device
+of the chain, as one undo step:
+
+```json
+{ "name": "apply_adjective", "arguments": { "device": "Bass", "adjective": "warmer" } }
+{ "name": "apply_adjective", "arguments": { "track": "Pad", "adjective": "a bit darker and much wider" } }
+{ "name": "apply_adjective", "arguments": { "track": "Lead", "adjective": "more space", "dry_run": true } }
+{ "name": "list_adjectives", "arguments": { "device": "Pad/BBD Chorus" } }
+```
+
+The words are brighter, darker, warmer, punchier, wider, more_space, dirtier and softer, with
+synonyms ("airy", "fatter", "roomier", "gritty", "gentler") and degrees ("a bit" is half a
+step, "much" two, "less" the other way). `amount` scales the whole phrase. The reply lists
+each parameter's old and new value; `at_limit` means another step would change nothing, and
+when nothing on the track responds to the word, the `hint` names an effect to add.
 
 ## 9. Mix
 

@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (49)
+## Parameters (51)
 
 ### Op 1
 
@@ -89,6 +89,13 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `detune` | Detune | 0 – 50 | 12 | cents |
 | `spread` | Spread | 0–100 % | 70 % | % (0..1) |
 
+### Voice
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `voice_mode` | Mode | 0 Poly · 1 Mono · 2 Legato | Poly | choice |
+| `portamento` | Portamento | 0 – 2 | 0 | s |
+
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
@@ -110,7 +117,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `arp_gate` | Gate | 5–100 % | 50 % | % (0..1) |
 | `arp_hold` | Hold | off / on | off | on/off |
 
-## Presets (14)
+## Presets (17)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -130,3 +137,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Breathy Flute | flute, woodwind, soft, lead | algorithm 7: 4>3 + 2 + 1, op1_level 100 %, op1_attack 0.06 s, op1_sustain 90 %, op1_release 0.15 s, op2_ratio 2, op2_level 55 %, op2_attack 0.08 s, op2_sustain 80 %, op2_release 0.15 s, op3_level 60 %, op3_attack 0.03 s, op3_decay 0.2 s, op3_sustain 40 %, op3_release 0.1 s, op4_level 55 %, op4_sustain 60 %, feedback 95 %, vib_depth 12 %, vib_rate 5 Hz |
 | Super FM Pad | pad, wide, 80s, detuned, lush | algorithm 5: 4>3 + 2>1, op1_level 100 %, op1_attack 0.6 s, op1_decay 2 s, op1_sustain 85 %, op1_release 1.5 s, op1_vel 20 %, op2_level 74 %, op2_attack 0.4 s, op2_decay 2.5 s, op2_sustain 70 %, op2_release 1.5 s, op3_level 90 %, op3_attack 0.6 s, op3_decay 2 s, op3_sustain 85 %, op3_release 1.5 s, op3_vel 20 %, op4_level 70 %, op4_attack 0.3 s, op4_sustain 80 %, op4_release 1.5 s, feedback 75 %, unison 4, detune 28 cents, spread 90 %, vib_depth 4 %, gain -1 dB |
 | Unison Lead | lead, wide, 80s, detuned, bright | algorithm 1: 4>3>2>1, op1_level 100 %, op1_attack 0.008 s, op1_sustain 90 %, op1_release 0.25 s, op2_level 78 %, op2_sustain 75 %, op3_ratio 2, op3_level 55 %, op3_sustain 70 %, op4_level 60 %, op4_sustain 80 %, feedback 65 %, unison 3, detune 14 cents, spread 50 %, vib_depth 15 %, vib_rate 5.5 Hz, gain -3 dB |
+| Kalimba | pluck, bell, soft, clean | gain 3 dB, algorithm 5: 4>3 + 2>1, op1_level 100 %, op1_decay 0.9 s, op1_sustain 0 %, op1_release 0.6 s, op1_vel 50 %, op2_ratio 6, op2_level 45 %, op2_decay 0.12 s, op2_sustain 0 %, op2_vel 80 %, op3_ratio 3, op3_level 35 %, op3_decay 0.4 s, op3_sustain 0 %, op3_release 0.3 s, op4_ratio 1, op4_level 30 %, op4_decay 0.2 s, op4_sustain 0 %, rate_scale 60 % |
+| Mega Drive Lead | lead, chiptune, bright, mono | gain -4.5 dB, algorithm 5: 4>3 + 2>1, op1_level 100 %, op1_attack 0.005 s, op1_sustain 85 %, op1_release 0.15 s, op2_ratio 2, op2_level 70 %, op2_decay 0.6 s, op2_sustain 55 %, op3_ratio 1, op3_level 60 %, op3_sustain 85 %, op3_release 0.15 s, op4_ratio 3, op4_level 55 %, op4_sustain 60 %, feedback 50 %, vib_depth 12 %, vib_rate 6 Hz |
+| Dark Pad | pad, dark, warm, ambient | gain 5 dB, algorithm 5: 4>3 + 2>1, op1_level 100 %, op1_attack 1.2 s, op1_decay 3 s, op1_sustain 90 %, op1_release 2.5 s, op1_vel 10 %, op2_ratio 1, op2_level 40 %, op2_attack 1.5 s, op2_sustain 60 %, op2_release 2.5 s, op3_ratio 0.5, op3_level 80 %, op3_detune 7 cents, op3_attack 1.5 s, op3_sustain 90 %, op3_release 2.5 s, op4_ratio 2, op4_level 30 %, op4_attack 2 s, op4_sustain 50 %, op4_release 2.5 s, unison 2, detune 10 cents, vib_depth 5 %, vib_rate 4.5 Hz |

@@ -68,6 +68,14 @@ pub fn all() -> Vec<Prompt> {
             ],
             render: sound_design,
         },
+        Prompt {
+            name: "answer_inbox",
+            description: "Work through the requests the human left in the agent inbox: do each one in undoable steps, check it, and reply with inbox_done.",
+            arguments: &[
+                PromptArg { name: "limit", description: "How many requests to handle at most, oldest first; all open ones if absent", required: false },
+            ],
+            render: answer_inbox,
+        },
     ]
 }
 
@@ -216,6 +224,32 @@ fn sound_design(args: &Value) -> Result<String, String> {
     ))
 }
 
+fn answer_inbox(args: &Value) -> Result<String, String> {
+    let scope = match arg(args, "limit") {
+        None => "every open request".to_string(),
+        Some(n) => {
+            let n: u32 = n
+                .parse()
+                .ok()
+                .filter(|n| *n >= 1)
+                .ok_or_else(|| format!("`limit` is a whole number from 1, got {n:?}"))?;
+            format!(
+                "the oldest {n} open request{}",
+                if n == 1 { "" } else { "s" }
+            )
+        }
+    };
+    Ok(format!(
+        "Answer the human's agent inbox in nervess-studio: {scope}.
+
+1. inbox lists the open requests, oldest first: {{id, text, track?}}. describe_project for the project they are about; read_actions for what the human did just before posting.
+2. For each request, in order: work out what it asks (a request about one track carries its id in `track`), do it in few undoable steps with the high-level tools or a batched execute, and when it changes the sound check it with render_and_analyze (or render_track for one track), snapshot_render before and compare_renders after.
+3. Then inbox_done with the request's id and a reply of one or two sentences: what you changed, with numbers where they help (\"Bass cutoff 2.4 kHz -> 900 Hz, its 1-4 kHz band 6 dB down\"). If you cannot do it, or it is ambiguous, say why and what you need in the reply instead of guessing; leave it open only if you have not looked at it.
+4. Never mark a request done that you did not do, and never undo the human's own edits to make room for it.
+5. Finish with a list: each request, what you did, your reply."
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::testing::Studio;
@@ -276,6 +310,32 @@ mod tests {
                 "{name} without its argument: {err}"
             );
         }
+    }
+
+    #[test]
+    fn answer_inbox_renders_and_checks_limit() {
+        let mut s = Studio::new();
+        let all = s.rpc(
+            "prompts/get",
+            json!({ "name": "answer_inbox", "arguments": {} }),
+        );
+        let text = all["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap();
+        assert!(
+            text.contains("every open request") && text.contains("inbox_done"),
+            "{text}"
+        );
+        let one = s.rpc(
+            "prompts/get",
+            json!({ "name": "answer_inbox", "arguments": { "limit": "1" } }),
+        );
+        assert!(one.to_string().contains("oldest 1 open request."), "{one}");
+        let bad = s.rpc(
+            "prompts/get",
+            json!({ "name": "answer_inbox", "arguments": { "limit": "0" } }),
+        );
+        assert!(bad["error"].is_object(), "{bad}");
     }
 
     #[test]

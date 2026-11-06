@@ -20,7 +20,9 @@ pub use master_analysis::{Analyzer, MasterAnalysis};
 pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};
-pub use realtime::{BlockInfo, Controller, LiveHook, Monitor, Processor, TransportState};
+pub use realtime::{
+    BlockInfo, Controller, LiveHook, Monitor, MonitorControls, Processor, TransportState, DIM_DB,
+};
 pub use renderer::{tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK};
 pub use samples::SampleCache;
 use studio_core::Project;
@@ -117,6 +119,23 @@ pub fn render_with(
     from_beats: f64,
     seconds: Option<f64>,
 ) -> Stereo {
+    render_with_progress(syncer, project, from_beats, seconds, |_| true)
+        .expect("a render that is never cancelled finishes")
+}
+
+/// How often (in rendered seconds) [`render_with_progress`] reports.
+pub const PROGRESS_EVERY_SECONDS: f64 = 0.5;
+
+/// [`render_with`] for long bounces and exports: calls `progress` with the fraction done (0.0
+/// to 1.0) every [`PROGRESS_EVERY_SECONDS`] of rendered audio and once at the end. Returns
+/// `None` as soon as `progress` returns `false` (the render was cancelled).
+pub fn render_with_progress(
+    syncer: &mut Syncer,
+    project: &Project,
+    from_beats: f64,
+    seconds: Option<f64>,
+    mut progress: impl FnMut(f32) -> bool,
+) -> Option<Stereo> {
     let sample_rate = syncer.sample_rate() as u32;
     let from_beats = if from_beats.is_finite() {
         from_beats.max(0.0)
@@ -142,7 +161,15 @@ pub fn render_with(
         right: vec![0.0; total],
     };
     let (mut pos, mut beats) = (0, from_beats);
+    let every = ((PROGRESS_EVERY_SECONDS * sample_rate as f64) as usize).max(1);
+    let mut next_report = every;
     while pos < total {
+        if pos >= next_report {
+            next_report += every;
+            if !progress(pos as f32 / total as f32) {
+                return None;
+            }
+        }
         let (n, bpf) = tempo_span(project, beats, BLOCK.min(total - pos), sample_rate as f64);
         let (l, rr) = (&mut out.left[pos..pos + n], &mut out.right[pos..pos + n]);
         r.render_block(beats, l, rr);
@@ -153,7 +180,7 @@ pub fn render_with(
         pos += n;
         beats += n as f64 * bpf;
     }
-    out
+    progress(1.0).then_some(out)
 }
 
 /// Silences a block holding a NaN or an infinity; returns whether it did.
@@ -167,9 +194,57 @@ fn mute_if_non_finite(left: &mut [f32], right: &mut [f32]) -> bool {
     true
 }
 
+/// Renders what freezing `track` stores: its instrument, clips and effects from beat 0 to the
+/// end of the arrangement plus a two-second tail, before its fader and pan and without the
+/// master chain, at the syncer's sample rate (its sample cache resolves audio clips). Write it to
+/// a WAV and send [`studio_core::Command::FreezeTrack`] with its path. `None` if there is no such
+/// track.
+pub fn render_freeze(
+    syncer: &mut Syncer,
+    project: &Project,
+    track: studio_core::Id,
+) -> Option<Stereo> {
+    project.track(track)?;
+    let mut solo = project.clone();
+    for t in &mut solo.tracks {
+        t.solo = false;
+        t.mute = t.id != track;
+        if t.id == track {
+            t.frozen = None;
+            t.bus.volume_db = 0.0;
+            t.bus.pan = 0.0;
+        }
+    }
+    solo.master.effects.clear();
+    solo.master.volume_db = 0.0;
+    Some(render_with(syncer, &solo, 0.0, None))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_render_reports_progress_and_can_be_cancelled() {
+        let p = Project::default();
+        let mut seen = Vec::new();
+        let out = render_with_progress(&mut Syncer::new(8_000.0), &p, 0.0, Some(2.0), |f| {
+            seen.push(f);
+            true
+        })
+        .unwrap();
+        assert_eq!(out.len(), 16_000);
+        // Every half second, then done.
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert!(seen.windows(2).all(|w| w[0] < w[1]) && seen[0] > 0.2 && seen[3] == 1.0);
+        let mut calls = 0;
+        let cancelled = render_with_progress(&mut Syncer::new(8_000.0), &p, 0.0, Some(2.0), |_| {
+            calls += 1;
+            calls < 2
+        });
+        assert!(cancelled.is_none());
+        assert_eq!(calls, 2);
+    }
 
     #[test]
     fn a_non_finite_block_is_muted() {
@@ -570,5 +645,94 @@ mod tests {
             let ratio = peak(&wet, from, to) / peak(&dry, from, to);
             assert!((ratio - 0.1).abs() < 0.01, "{from}..{to}: {ratio}");
         }
+    }
+
+    #[test]
+    fn a_frozen_track_plays_its_render_instead_of_its_devices() {
+        let dir = std::env::temp_dir().join(format!("studio-freeze-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "Synth".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let c = add(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 2.0,
+                name: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::AddNotes {
+                clip: c,
+                notes: vec![NoteSpec {
+                    pitch: 60,
+                    start: 0.0,
+                    length: 1.0,
+                    velocity: 0.8,
+                }],
+            },
+        );
+        add(
+            &mut s,
+            Command::SetTrackVolume {
+                track: t,
+                volume_db: -6.0,
+            },
+        );
+        let sr = 48_000.0;
+        let live = render(s.project(), 48_000, 0.0, Some(2.0));
+        let mut sy = Syncer::new(sr);
+        sy.samples().set_base_dir(Some(dir.clone()));
+        let frozen = render_freeze(&mut sy, s.project(), t).unwrap();
+        wav::write(&dir.join("frozen.wav"), &frozen).unwrap();
+        add(
+            &mut s,
+            Command::FreezeTrack {
+                track: t,
+                source: "frozen.wav".into(),
+            },
+        );
+        // The frozen track's notes are gone: only the frozen audio can sound.
+        add(&mut s, Command::RemoveClip { clip: c });
+        let played = render_with(&mut sy, s.project(), 0.0, Some(2.0));
+        // Same sound, fader still applied.
+        let diff = live
+            .left
+            .iter()
+            .zip(&played.left)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(analysis::analyze(&live).peak_db > -40.0);
+        assert!(diff < 1e-4, "max difference {diff}");
+        // From the middle, it picks up in the file at the same place.
+        let mid = render_with(&mut sy, s.project(), 1.0, Some(0.5));
+        let live_mid = &live.left[24_000..48_000];
+        let d = live_mid
+            .iter()
+            .zip(&mid.left)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(d < 1e-4, "max difference {d}");
+        std::fs::remove_dir_all(dir).ok();
     }
 }

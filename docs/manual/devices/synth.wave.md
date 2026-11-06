@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (26)
+## Parameters (30)
 
 ### Wave
 
@@ -29,6 +29,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `lfo_rate` | LFO Rate | 0.05 – 12 | 0.5 | Hz |
 | `interpolate` | Interpolate | off / on | off | on/off |
 | `lofi` | Lo-fi 8-bit | off / on | off | on/off |
+| `vel_position` | Vel > Position | -1 – 1 | 0 |  |
 
 ### Osc 2
 
@@ -67,6 +68,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `sustain` | Sustain | 0–100 % | 80 % | % (0..1) |
 | `release` | Release | 0 – 10 | 0.4 | s |
 | `velocity` | Velocity | 0–100 % | 60 % | % (0..1) |
+| `spread` | Stereo Spread | 0–100 % | 0 % | % (0..1) |
+
+### Voice
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `mono` | Mono Legato | off / on | off | on/off |
+| `glide` | Glide | 0 – 2 | 0 | s |
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
@@ -78,10 +87,10 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 
 | Preset | Tags | Sets |
 | --- | --- | --- |
-| Digital Sweep Pad | pad, ppg, 80s, digital, sweep | table Upper Waves, position 10 %, env_position 0.7, mod_attack 2.5 s, mod_decay 3 s, mod_sustain 50 %, osc2_mix 60 %, osc2_detune 9 cents, attack 0.8 s, release 1.5 s, cutoff 6000 Hz |
-| Glass Bells | bell, ppg, 80s, digital, bright | table Metallic, position 60 %, env_position -0.5, mod_decay 1.5 s, mod_sustain 0 %, decay 2.5 s, sustain 0 %, release 1.5 s, osc2_mix 40 %, osc2_semi 12 semitones |
+| Digital Sweep Pad | pad, ppg, 80s, digital, sweep | table Upper Waves, position 10 %, env_position 0.7, mod_attack 2.5 s, mod_decay 3 s, mod_sustain 50 %, osc2_mix 60 %, osc2_detune 9 cents, attack 0.8 s, release 1.5 s, cutoff 6000 Hz, spread 70 % |
+| Glass Bells | bell, ppg, 80s, digital, bright | table Metallic, position 60 %, env_position -0.5, mod_decay 1.5 s, mod_sustain 0 %, decay 2.5 s, sustain 0 %, release 1.5 s, osc2_mix 40 %, osc2_semi 12 semitones, spread 50 % |
 | Vocal Choir | pad, vox, choir, ppg, 80s | table Vocal, position 30 %, lfo_position 25 %, lfo_rate 0.3 Hz, interpolate on, osc2_mix 70 %, osc2_detune 12 cents, attack 0.6 s, release 1.2 s |
-| Stepped Arp Lead | lead, arp, ppg, digital, stepped | table Sync Sweep, position 0 %, env_position 0.9, mod_decay 0.4 s, mod_sustain 0 %, decay 0.4 s, sustain 30 % |
+| Stepped Arp Lead | lead, arp, ppg, digital, stepped | table Sync Sweep, position 0 %, env_position 0.9, mod_decay 0.4 s, mod_sustain 0 %, decay 0.4 s, sustain 30 %, mono on, glide 0.06 s |
 | PWM Strings | strings, pad, ppg, 80s, warm | table PWM, position 30 %, lfo_position 40 %, lfo_rate 0.7 Hz, interpolate on, osc2_mix 60 %, osc2_detune -8 cents, cutoff 4000 Hz, attack 0.4 s, release 0.9 s |
 | Wave Bass | bass, ppg, digital, punchy | table Resonant, position 5 %, env_position 0.4, mod_decay 0.25 s, mod_sustain 0 %, cutoff 1200 Hz, resonance 40 %, env_filter 2.5, decay 0.4 s, sustain 60 %, release 0.1 s, osc2_mix 50 %, osc2_semi -12 semitones |
 | FM Keys | keys, ppg, 80s, digital, bright | table FM Digital, position 50 %, env_position -0.4, mod_decay 0.8 s, mod_sustain 10 %, decay 1.2 s, sustain 20 %, release 0.5 s |
@@ -90,5 +99,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Crunchy Lead | lead, lofi, ppg, gritty | table Upper Waves, position 90 %, lofi on, osc2_mix 50 %, osc2_detune 15 cents, cutoff 5000 Hz, resonance 30 % |
 | SSM Brass | brass, ppg, 80s, analog-filter, punchy | table Upper Waves, position 75 %, filter_mode SSM 24 dB, cutoff 700 Hz, resonance 25 %, env_filter 3, mod_attack 0.06 s, mod_decay 0.6 s, mod_sustain 40 %, osc2_mix 60 %, osc2_detune 6 cents, attack 0.04 s, sustain 85 %, release 0.3 s |
 | Wave 2.3 Bass | bass, ppg, 80s, analog-filter, deep | table PWM, position 20 %, filter_mode SSM 24 dB, cutoff 300 Hz, resonance 55 %, env_filter 3.5, key_follow 30 %, mod_decay 0.3 s, mod_sustain 0 %, osc2_mix 50 %, osc2_semi -12 semitones, decay 0.5 s, sustain 70 %, release 0.08 s |
-| Digital Harp | pluck, harp, ppg, digital, stepped | table FM Digital, position 80 %, env_position -0.8, mod_decay 0.7 s, mod_sustain 0 %, filter_mode SSM 24 dB, cutoff 2500 Hz, env_filter 2, decay 1.8 s, sustain 0 %, release 1 s |
+| Digital Harp | pluck, harp, ppg, digital, stepped | table FM Digital, position 80 %, env_position -0.8, mod_decay 0.7 s, mod_sustain 0 %, filter_mode SSM 24 dB, cutoff 2500 Hz, env_filter 2, vel_position 0.3, spread 40 %, decay 1.8 s, sustain 0 %, release 1 s |
 | Sync Stab | stab, lead, ppg, sync, bright | table Sync Sweep, position 60 %, env_position -0.6, mod_decay 0.2 s, mod_sustain 0 %, filter_mode SSM 24 dB, cutoff 1800 Hz, resonance 45 %, env_filter 2.5, decay 0.3 s, sustain 0 %, release 0.2 s |

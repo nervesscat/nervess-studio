@@ -1,12 +1,13 @@
 import { type KeyboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
-import type { ActionEntry } from "../../api/types";
+import type { ActionEntry, ForgetPreview, ForgetRange } from "../../api/types";
 import { Select } from "../../components";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
 import { agentNames, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
 import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
 import { shownEntries, toJson } from "./search";
+import { FORGET_PRESETS, forgetQuestion, forgetRange, type ForgetPreset } from "./privacy";
 import "./actionlog.css";
 
 const LIMIT = 400;
@@ -62,6 +63,15 @@ function download(name: string, text: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** The "Forget…" bar's state: the chosen span, then the server's preview of it. */
+interface Forgetting {
+  preset: ForgetPreset;
+  range: ForgetRange | null;
+  preview?: ForgetPreview;
+  busy?: boolean;
+  error?: string;
+}
+
 /** The live action log: who did what, newest first, filterable by actor, kind and text. */
 export function ActionLog() {
   const project = useStudio((s) => s.project);
@@ -103,11 +113,20 @@ export function ActionLog() {
   const [cursorSeq, setCursorSeq] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  /** null until the server has said (or when it has no privacy routes). */
+  const [paused, setPaused] = useState<boolean | null>(null);
+  const [forgetting, setForgetting] = useState<Forgetting | null>(null);
+  /** Entries marked with Ctrl/Shift-click (at most two), by seq: [oldest, newest] times of the row. */
+  const [marks, setMarks] = useState<Map<number, [number, number]>>(() => new Map());
   const inflight = useRef(false);
+  const again = useRef(false);
 
   const refresh = useRef(() => {});
   refresh.current = () => {
-    if (inflight.current) return;
+    if (inflight.current) {
+      again.current = true;
+      return;
+    }
     inflight.current = true;
     api
       .actions(LIMIT)
@@ -118,8 +137,17 @@ export function ActionLog() {
       .catch(() => setFailed(true))
       .finally(() => {
         inflight.current = false;
+        if (again.current) {
+          again.current = false;
+          refresh.current();
+        }
       });
   };
+  const loadPrivacy = () =>
+    api.log
+      .privacy()
+      .then((p) => setPaused(!!p.paused))
+      .catch(() => {});
 
   // Every project change is an action: refetch shortly after one, and poll for events.
   const revision = project?.revision;
@@ -128,9 +156,62 @@ export function ActionLog() {
     return () => clearTimeout(t);
   }, [revision]);
   useEffect(() => {
-    const t = setInterval(() => document.visibilityState !== "hidden" && refresh.current(), POLL_MS);
+    void loadPrivacy();
+    const t = setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      refresh.current();
+      // An agent or another window may pause logging too.
+      void loadPrivacy();
+    }, POLL_MS);
     return () => clearInterval(t);
   }, []);
+
+  const togglePaused = () => {
+    if (paused === null) return;
+    api.log
+      .setPaused(!paused)
+      .then((p) => setPaused(!!p.paused))
+      .catch(() => void loadPrivacy())
+      .finally(() => refresh.current());
+  };
+
+  const markedTimes = [...marks.values()].flat();
+  /** Picks a span and asks the server what forgetting it would delete. */
+  const previewForget = (preset: ForgetPreset) => {
+    const range = forgetRange(preset, Date.now(), markedTimes);
+    if (!range) {
+      setForgetting({ preset, range, error: "Ctrl-click one or two entries to mark the span." });
+      return;
+    }
+    setForgetting({ preset, range, busy: true });
+    api.log
+      .forgetPreview(range)
+      .then((preview) => setForgetting((f) => (f && f.range === range ? { preset, range, preview } : f)))
+      .catch((e: Error) => setForgetting((f) => (f && f.range === range ? { preset, range, error: e.message } : f)));
+  };
+  const confirmForget = () => {
+    const f = forgetting;
+    if (!f?.range || !f.preview?.entries || f.busy) return;
+    setForgetting({ ...f, busy: true });
+    api.log
+      .forget(f.range)
+      .then(() => {
+        setForgetting(null);
+        setMarks(new Map());
+      })
+      .catch((e: Error) => setForgetting({ ...f, busy: false, error: e.message }))
+      .finally(() => refresh.current());
+  };
+  const toggleMark = (r: Row) => {
+    const next = new Map(marks);
+    if (next.has(r.entry.seq)) next.delete(r.entry.seq);
+    else {
+      if (next.size >= 2) next.delete(next.keys().next().value!);
+      next.set(r.entry.seq, [r.oldest.at_ms, r.entry.at_ms]);
+    }
+    setMarks(next);
+    if (forgetting?.preset === "marked") setForgetting(null);
+  };
 
   // Typing stays responsive on a long log: the list catches up with the query when React is idle.
   const query = useDeferredValue(text);
@@ -234,8 +315,37 @@ export function ActionLog() {
               {v === "log" ? "Action log" : "Taste"}
             </button>
           ))}
+          {paused && (
+            <span className="alog-paused" title="Nothing is being logged: no edits, plays or feedback">
+              Paused
+            </span>
+          )}
         </span>
         <span className="alog-tools">
+          <button
+            className={`alog-logging${paused ? " is-paused" : paused === false ? " is-on" : ""}`}
+            aria-pressed={paused === false}
+            disabled={paused === null}
+            title={
+              paused === null
+                ? "Logging state unknown"
+                : paused
+                  ? "Logging is paused: click to resume"
+                  : "Logging is on: click to pause (nothing is logged while paused)"
+            }
+            onClick={togglePaused}
+          >
+            Logging {paused === null ? "?" : paused ? "off" : "on"}
+          </button>
+          {view === "log" && (
+            <button
+              className={`alog-btn${forgetting ? " is-active" : ""}`}
+              title="Forget actions: delete a span of the log for good"
+              onClick={() => (forgetting ? setForgetting(null) : previewForget(marks.size ? "marked" : "15m"))}
+            >
+              Forget…
+            </button>
+          )}
           <button className="alog-btn" title="Undo (Ctrl+Z)" disabled={project?.can_undo === false} onClick={() => void undo()}>
             ↶
           </button>
@@ -260,6 +370,22 @@ export function ActionLog() {
         <TasteView />
       ) : (
         <>
+          {forgetting && (
+            <div className="alog-forget" role="alertdialog" aria-label="Forget actions">
+              <div className="alog-forget-row">
+                <Select value={forgetting.preset} title="Which actions to forget" options={FORGET_PRESETS} onChange={previewForget} />
+                <button className="alog-forget-go" disabled={!forgetting.preview?.entries || forgetting.busy} onClick={confirmForget}>
+                  Forget
+                </button>
+                <button className="alog-btn" title="Keep everything" onClick={() => setForgetting(null)}>
+                  Cancel
+                </button>
+              </div>
+              <div className={`alog-forget-q${forgetting.error ? " is-error" : ""}`}>
+                {forgetting.error ?? (forgetting.preview ? forgetQuestion(forgetting.preview) : "Counting…")}
+              </div>
+            </div>
+          )}
           <div className="alog-stats" title={`Over the last ${entries.length} actions`}>
             <span>you {human}</span>
             {agentEdits.map(([n, c]) => (
@@ -335,11 +461,12 @@ export function ActionLog() {
                 key={r.entry.seq}
                 id={`alog-row-${r.entry.seq}`}
                 data-seq={r.entry.seq}
-                className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}`}
-                title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}`}
-                onClick={() => {
+                className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}${marks.has(r.entry.seq) ? " is-marked" : ""}`}
+                title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}\nCtrl/Shift-click: mark as an end of a span to forget`}
+                onClick={(e) => {
                   setCursorSeq(r.entry.seq);
-                  open(r);
+                  if (e.ctrlKey || e.metaKey || e.shiftKey) toggleMark(r);
+                  else open(r);
                 }}
               >
                 <span

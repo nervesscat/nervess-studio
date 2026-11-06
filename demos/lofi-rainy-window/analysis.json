@@ -1,0 +1,95 @@
+{
+ "bar_seconds": 2.93,
+ "master": {
+  "bands": [
+   {
+    "name": "sub",
+    "rel_db": 0.0,
+    "rms_db": -20.9
+   },
+   {
+    "name": "bass",
+    "rel_db": -2.4,
+    "rms_db": -23.3
+   },
+   {
+    "name": "low_mid",
+    "rel_db": -6.0,
+    "rms_db": -26.9
+   },
+   {
+    "name": "mid",
+    "rel_db": -4.3,
+    "rms_db": -25.2
+   },
+   {
+    "name": "high_mid",
+    "rel_db": -24.3,
+    "rms_db": -45.2
+   },
+   {
+    "name": "air",
+    "rel_db": -22.3,
+    "rms_db": -43.2
+   }
+  ],
+  "clipped_samples": 0,
+  "loudness_lufs": -14.4,
+  "peak_db": -1.0,
+  "rms_db": -15.2,
+  "stereo_correlation": 0.9300000071525574
+ },
+ "seconds": 130.8,
+ "sections": [
+  {
+   "loudness_lufs": -21.3,
+   "name": "Intro",
+   "peak_db": -9.1,
+   "rms_db": -25.0,
+   "start": "1.1"
+  },
+  {
+   "loudness_lufs": -15.4,
+   "name": "A",
+   "peak_db": -1.0,
+   "rms_db": -14.8,
+   "start": "5.1"
+  },
+  {
+   "loudness_lufs": -12.5,
+   "name": "B",
+   "peak_db": -1.0,
+   "rms_db": -13.1,
+   "start": "13.1"
+  },
+  {
+   "loudness_lufs": -15.5,
+   "name": "A2",
+   "peak_db": -1.0,
+   "rms_db": -14.9,
+   "start": "21.1"
+  },
+  {
+   "loudness_lufs": -20.7,
+   "name": "Break",
+   "peak_db": -5.5,
+   "rms_db": -23.2,
+   "start": "29.1"
+  },
+  {
+   "loudness_lufs": -12.5,
+   "name": "B2",
+   "peak_db": -1.0,
+   "rms_db": -13.1,
+   "start": "33.1"
+  },
+  {
+   "loudness_lufs": -21.1,
+   "name": "Outro",
+   "peak_db": -8.5,
+   "rms_db": -24.1,
+   "start": "41.1"
+  }
+ ],
+ "tracks": []
+}

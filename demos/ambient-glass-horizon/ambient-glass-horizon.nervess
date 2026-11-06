@@ -1,0 +1,2990 @@
+{
+  "format": "nervess-studio",
+  "project": {
+    "clips": [
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 8,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 9,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 10,
+              "length": 8.0,
+              "pitch": 69,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 11,
+              "length": 8.0,
+              "pitch": 73,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 12,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 13,
+              "length": 8.0,
+              "pitch": 52,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 14,
+              "length": 8.0,
+              "pitch": 68,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 15,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 16,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 17,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 18,
+              "length": 8.0,
+              "pitch": 69,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 19,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 20,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 21,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 22,
+              "length": 8.0,
+              "pitch": 67,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 23,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 24.0,
+              "velocity": 0.75
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 7,
+        "length": 32.0,
+        "name": "Pattern",
+        "start": 0.0,
+        "track": 5
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 25,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 26,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 27,
+              "length": 8.0,
+              "pitch": 69,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 28,
+              "length": 8.0,
+              "pitch": 73,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 29,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 30,
+              "length": 8.0,
+              "pitch": 52,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 31,
+              "length": 8.0,
+              "pitch": 68,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 32,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 33,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 34,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 35,
+              "length": 8.0,
+              "pitch": 69,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 36,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 37,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 38,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 39,
+              "length": 8.0,
+              "pitch": 67,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 40,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 24.0,
+              "velocity": 0.75
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 24,
+        "length": 32.0,
+        "name": "Pattern",
+        "start": 32.0,
+        "track": 5
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 42,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 43,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 44,
+              "length": 8.0,
+              "pitch": 69,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 45,
+              "length": 8.0,
+              "pitch": 73,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 46,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 47,
+              "length": 8.0,
+              "pitch": 52,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 48,
+              "length": 8.0,
+              "pitch": 68,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 49,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 50,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 51,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 52,
+              "length": 8.0,
+              "pitch": 69,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 53,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 54,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 55,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 56,
+              "length": 8.0,
+              "pitch": 67,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 57,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 24.0,
+              "velocity": 0.75
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 41,
+        "length": 32.0,
+        "name": "Pattern",
+        "start": 64.0,
+        "track": 5
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 59,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 60,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 61,
+              "length": 8.0,
+              "pitch": 69,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 62,
+              "length": 8.0,
+              "pitch": 73,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 63,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 64,
+              "length": 8.0,
+              "pitch": 52,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 65,
+              "length": 8.0,
+              "pitch": 68,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 66,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 67,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 68,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 69,
+              "length": 8.0,
+              "pitch": 69,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 70,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 71,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 72,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 73,
+              "length": 8.0,
+              "pitch": 67,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 74,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 24.0,
+              "velocity": 0.75
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 58,
+        "length": 32.0,
+        "name": "Pattern",
+        "start": 96.0,
+        "track": 5
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 76,
+              "length": 16.0,
+              "pitch": 50,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 77,
+              "length": 16.0,
+              "pitch": 57,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 78,
+              "length": 16.0,
+              "pitch": 64,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 79,
+              "length": 16.0,
+              "pitch": 66,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 80,
+              "length": 16.0,
+              "pitch": 73,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 75,
+        "length": 16.0,
+        "name": "Last light",
+        "start": 128.0,
+        "track": 5
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 84,
+              "length": 8.0,
+              "pitch": 57,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 85,
+              "length": 8.0,
+              "pitch": 62,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 86,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 87,
+              "length": 8.0,
+              "pitch": 73,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 88,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 89,
+              "length": 8.0,
+              "pitch": 56,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 90,
+              "length": 8.0,
+              "pitch": 64,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 91,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 92,
+              "length": 8.0,
+              "pitch": 57,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 93,
+              "length": 8.0,
+              "pitch": 62,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 94,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 95,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 96,
+              "length": 8.0,
+              "pitch": 55,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 97,
+              "length": 8.0,
+              "pitch": 62,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 98,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 99,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 24.0,
+              "velocity": 0.75
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 83,
+        "length": 32.0,
+        "name": "Pattern",
+        "start": 64.0,
+        "track": 81
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 101,
+              "length": 8.0,
+              "pitch": 57,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 102,
+              "length": 8.0,
+              "pitch": 62,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 103,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 104,
+              "length": 8.0,
+              "pitch": 73,
+              "start": 0.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 105,
+              "length": 8.0,
+              "pitch": 50,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 106,
+              "length": 8.0,
+              "pitch": 56,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 107,
+              "length": 8.0,
+              "pitch": 64,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 108,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 8.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 109,
+              "length": 8.0,
+              "pitch": 57,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 110,
+              "length": 8.0,
+              "pitch": 62,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 111,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 112,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 16.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 113,
+              "length": 8.0,
+              "pitch": 55,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 114,
+              "length": 8.0,
+              "pitch": 62,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 115,
+              "length": 8.0,
+              "pitch": 66,
+              "start": 24.0,
+              "velocity": 0.75
+            },
+            {
+              "id": 116,
+              "length": 8.0,
+              "pitch": 71,
+              "start": 24.0,
+              "velocity": 0.75
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 100,
+        "length": 32.0,
+        "name": "Pattern",
+        "start": 96.0,
+        "track": 81
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 120,
+              "length": 7.84,
+              "pitch": 38,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 121,
+              "length": 7.84,
+              "pitch": 38,
+              "start": 8.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 122,
+              "length": 7.84,
+              "pitch": 47,
+              "start": 16.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 123,
+              "length": 7.84,
+              "pitch": 43,
+              "start": 24.0,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 119,
+        "length": 32.0,
+        "name": "Pattern",
+        "start": 32.0,
+        "track": 117
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 125,
+              "length": 7.84,
+              "pitch": 38,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 126,
+              "length": 7.84,
+              "pitch": 38,
+              "start": 8.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 127,
+              "length": 7.84,
+              "pitch": 47,
+              "start": 16.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 128,
+              "length": 7.84,
+              "pitch": 43,
+              "start": 24.0,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 124,
+        "length": 32.0,
+        "name": "Pattern",
+        "start": 64.0,
+        "track": 117
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 130,
+              "length": 7.84,
+              "pitch": 38,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 131,
+              "length": 7.84,
+              "pitch": 38,
+              "start": 8.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 132,
+              "length": 7.84,
+              "pitch": 47,
+              "start": 16.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 133,
+              "length": 7.84,
+              "pitch": 43,
+              "start": 24.0,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 129,
+        "length": 32.0,
+        "name": "Pattern",
+        "start": 96.0,
+        "track": 117
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 137,
+              "length": 2.0,
+              "pitch": 78,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 138,
+              "length": 1.0,
+              "pitch": 81,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 139,
+              "length": 3.0,
+              "pitch": 76,
+              "start": 3.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 140,
+              "length": 2.0,
+              "pitch": 80,
+              "start": 8.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 141,
+              "length": 1.0,
+              "pitch": 78,
+              "start": 10.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 142,
+              "length": 3.0,
+              "pitch": 73,
+              "start": 11.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 143,
+              "length": 2.0,
+              "pitch": 74,
+              "start": 16.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 144,
+              "length": 1.0,
+              "pitch": 76,
+              "start": 18.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 145,
+              "length": 4.0,
+              "pitch": 78,
+              "start": 19.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 146,
+              "length": 2.0,
+              "pitch": 71,
+              "start": 24.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 147,
+              "length": 2.0,
+              "pitch": 73,
+              "start": 26.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 148,
+              "length": 4.0,
+              "pitch": 69,
+              "start": 28.0,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 136,
+        "length": 32.0,
+        "name": "Bells",
+        "start": 32.0,
+        "track": 134
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 162,
+              "length": 2.0,
+              "pitch": 90,
+              "start": 0.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 163,
+              "length": 1.0,
+              "pitch": 93,
+              "start": 2.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 164,
+              "length": 3.0,
+              "pitch": 88,
+              "start": 3.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 165,
+              "length": 2.0,
+              "pitch": 92,
+              "start": 8.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 166,
+              "length": 1.0,
+              "pitch": 90,
+              "start": 10.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 167,
+              "length": 3.0,
+              "pitch": 85,
+              "start": 11.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 168,
+              "length": 2.0,
+              "pitch": 86,
+              "start": 16.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 169,
+              "length": 1.0,
+              "pitch": 88,
+              "start": 18.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 170,
+              "length": 4.0,
+              "pitch": 90,
+              "start": 19.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 171,
+              "length": 2.0,
+              "pitch": 83,
+              "start": 24.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 172,
+              "length": 2.0,
+              "pitch": 85,
+              "start": 26.0,
+              "velocity": 0.64000004529953
+            },
+            {
+              "id": 173,
+              "length": 4.0,
+              "pitch": 81,
+              "start": 28.0,
+              "velocity": 0.64000004529953
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 149,
+        "length": 32.0,
+        "name": "Bells bloom",
+        "start": 64.0,
+        "track": 134
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 187,
+              "length": 2.0,
+              "pitch": 78,
+              "start": 0.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 188,
+              "length": 1.0,
+              "pitch": 81,
+              "start": 2.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 189,
+              "length": 3.0,
+              "pitch": 76,
+              "start": 3.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 190,
+              "length": 2.0,
+              "pitch": 80,
+              "start": 8.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 191,
+              "length": 1.0,
+              "pitch": 78,
+              "start": 10.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 192,
+              "length": 3.0,
+              "pitch": 73,
+              "start": 11.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 193,
+              "length": 2.0,
+              "pitch": 74,
+              "start": 16.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 194,
+              "length": 1.0,
+              "pitch": 76,
+              "start": 18.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 195,
+              "length": 4.0,
+              "pitch": 78,
+              "start": 19.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 196,
+              "length": 2.0,
+              "pitch": 71,
+              "start": 24.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 197,
+              "length": 2.0,
+              "pitch": 73,
+              "start": 26.0,
+              "velocity": 0.48000001907348633
+            },
+            {
+              "id": 198,
+              "length": 4.0,
+              "pitch": 69,
+              "start": 28.0,
+              "velocity": 0.48000001907348633
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 174,
+        "length": 32.0,
+        "name": "Bells dusk",
+        "start": 96.0,
+        "track": 134
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 202,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 203,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 204,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 205,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 206,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 207,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 201,
+        "length": 4.0,
+        "name": "Pulse",
+        "start": 32.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 209,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 210,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 211,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 212,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 213,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 214,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 208,
+        "length": 4.0,
+        "name": "Pulse",
+        "start": 36.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 216,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 217,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 218,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 219,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 220,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 221,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 215,
+        "length": 4.0,
+        "name": "Pulse",
+        "start": 40.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 223,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 224,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 225,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 226,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 227,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 228,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 222,
+        "length": 4.0,
+        "name": "Pulse",
+        "start": 44.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 230,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 231,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 232,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 233,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 234,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 235,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 229,
+        "length": 4.0,
+        "name": "Pulse",
+        "start": 48.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 237,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 238,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 239,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 240,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 241,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 242,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 236,
+        "length": 4.0,
+        "name": "Pulse",
+        "start": 52.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 244,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 245,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 246,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 247,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 248,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 249,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 243,
+        "length": 4.0,
+        "name": "Pulse",
+        "start": 56.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 251,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 252,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 253,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 254,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 255,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 256,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 250,
+        "length": 4.0,
+        "name": "Pulse",
+        "start": 60.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 258,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 259,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 260,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 261,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 262,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 263,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 264,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 265,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 266,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 257,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 64.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 268,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 269,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 270,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 271,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 272,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 273,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 274,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 275,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 276,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 267,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 68.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 278,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 279,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 280,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 281,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 282,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 283,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 284,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 285,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 286,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 277,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 72.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 288,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 289,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 290,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 291,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 292,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 293,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 294,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 295,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 296,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 287,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 76.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 298,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 299,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 300,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 301,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 302,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 303,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 304,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 305,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 306,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 297,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 80.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 308,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 309,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 310,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 311,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 312,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 313,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 314,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 315,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 316,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 307,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 84.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 318,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 319,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 320,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 321,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 322,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 323,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 324,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 325,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 326,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 317,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 88.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 328,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 329,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 330,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 331,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 332,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 333,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 334,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 335,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 336,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 327,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 92.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 338,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 339,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 340,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 341,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 342,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 343,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 344,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 345,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 346,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 337,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 96.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 348,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 349,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 350,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 351,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 352,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 353,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 354,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 355,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 356,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 347,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 100.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 358,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 359,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 360,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 361,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 362,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 363,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 364,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 365,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 366,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 357,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 104.0,
+        "track": 199
+      },
+      {
+        "content": {
+          "notes": [
+            {
+              "id": 368,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 0.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 369,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 0.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 370,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 371,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 1.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 372,
+              "length": 0.25,
+              "pitch": 36,
+              "start": 2.0,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 373,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 2.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 374,
+              "length": 0.25,
+              "pitch": 37,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 375,
+              "length": 0.25,
+              "pitch": 42,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            },
+            {
+              "id": 376,
+              "length": 0.25,
+              "pitch": 46,
+              "start": 3.5,
+              "velocity": 0.800000011920929
+            }
+          ],
+          "type": "midi"
+        },
+        "id": 367,
+        "length": 4.0,
+        "name": "Pattern",
+        "start": 108.0,
+        "track": 199
+      }
+    ],
+    "loop_region": null,
+    "markers": [
+      {
+        "beat": 0.0,
+        "color": "",
+        "id": 1,
+        "name": "Dawn"
+      },
+      {
+        "beat": 32.0,
+        "color": "",
+        "id": 2,
+        "name": "Drift"
+      },
+      {
+        "beat": 64.0,
+        "color": "",
+        "id": 3,
+        "name": "Bloom"
+      },
+      {
+        "beat": 112.0,
+        "color": "",
+        "id": 4,
+        "name": "Dusk"
+      }
+    ],
+    "master": {
+      "effects": [
+        {
+          "bypass": false,
+          "data": {},
+          "id": 383,
+          "kind": "fx.tape",
+          "name": "Tape",
+          "params": {
+            "bias": 0.699999988079071,
+            "bump": 0.20000000298023224,
+            "drive": 2.0,
+            "flutter": 0.019999999552965164,
+            "hf_loss": 0.10000000149011612,
+            "hiss": -90.0,
+            "mix": 1.0,
+            "output": 0.0,
+            "saturation": 0.4000000059604645,
+            "speed": 2.0,
+            "wow": 0.0
+          }
+        },
+        {
+          "bypass": false,
+          "data": {},
+          "id": 384,
+          "kind": "fx.limiter",
+          "name": "Limiter",
+          "params": {
+            "ceiling": -1.0,
+            "input": 3.0,
+            "link": 1.0,
+            "lookahead": 2.5,
+            "mode": 0.0,
+            "release": 120.0
+          }
+        }
+      ],
+      "pan": 0.0,
+      "volume_db": 0.0
+    },
+    "name": "Glass Horizon",
+    "next_id": 385,
+    "tempo_bpm": 70.0,
+    "time_signature": [
+      4,
+      4
+    ],
+    "tracks": [
+      {
+        "armed": false,
+        "bus": {
+          "effects": [
+            {
+              "bypass": false,
+              "data": {},
+              "id": 377,
+              "kind": "fx.ensemble",
+              "name": "String Ensemble",
+              "params": {}
+            },
+            {
+              "bypass": false,
+              "data": {},
+              "id": 378,
+              "kind": "fx.delay",
+              "name": "Delay",
+              "params": {
+                "division": 1.0,
+                "drive": 0.0,
+                "duck": 0.0,
+                "feedback": 0.9800000190734863,
+                "high_cut": 4000.0,
+                "low_cut": 80.0,
+                "mix": 0.25,
+                "mod_depth": 0.30000001192092896,
+                "mod_rate": 0.5,
+                "mode": 0.0,
+                "offset": 0.0,
+                "sync": 1.0,
+                "time": 375.0,
+                "width": 1.0
+              }
+            }
+          ],
+          "pan": 0.0,
+          "volume_db": -6.0
+        },
+        "color": "#e0a030",
+        "id": 5,
+        "instrument": {
+          "bypass": false,
+          "data": {},
+          "id": 6,
+          "kind": "synth.wave",
+          "name": "Wave",
+          "params": {
+            "attack": 0.800000011920929,
+            "cutoff": 6000.0,
+            "decay": 0.5,
+            "env_filter": 0.0,
+            "env_position": 0.699999988079071,
+            "gain": -10.0,
+            "interpolate": 0.0,
+            "key_follow": 0.5,
+            "lfo_position": 0.0,
+            "lfo_rate": 0.5,
+            "lofi": 0.0,
+            "mod_attack": 2.5,
+            "mod_decay": 3.0,
+            "mod_release": 0.5,
+            "mod_sustain": 0.5,
+            "osc2_detune": 9.0,
+            "osc2_mix": 0.6000000238418579,
+            "osc2_offset": 0.0,
+            "osc2_semi": 0.0,
+            "position": 0.10000000149011612,
+            "release": 1.5,
+            "resonance": 0.20000000298023224,
+            "sustain": 0.800000011920929,
+            "table": 0.0,
+            "velocity": 0.6000000238418579
+          }
+        },
+        "kind": "instrument",
+        "mute": false,
+        "name": "Pad",
+        "solo": false
+      },
+      {
+        "armed": false,
+        "bus": {
+          "effects": [
+            {
+              "bypass": false,
+              "data": {},
+              "id": 379,
+              "kind": "fx.eq",
+              "name": "Parametric EQ",
+              "params": {
+                "lc_freq": 200.0,
+                "lc_on": 1.0
+              }
+            }
+          ],
+          "pan": 0.0,
+          "volume_db": -8.0
+        },
+        "color": "#d0563b",
+        "id": 81,
+        "instrument": {
+          "bypass": false,
+          "data": {},
+          "id": 82,
+          "kind": "synth.strings",
+          "name": "Strings",
+          "params": {
+            "attack": 2.5,
+            "bass": 0.0,
+            "brightness": 0.5,
+            "ens_depth": 0.8999999761581421,
+            "ens_mode": 1.0,
+            "ens_speed": 0.30000001192092896,
+            "formant": 0.30000001192092896,
+            "gain": 0.0,
+            "release": 3.0,
+            "vel_sens": 0.0,
+            "viola": 0.5,
+            "violin": 0.800000011920929,
+            "width": 0.800000011920929
+          }
+        },
+        "kind": "instrument",
+        "mute": false,
+        "name": "Strings",
+        "solo": false
+      },
+      {
+        "armed": false,
+        "bus": {
+          "effects": [],
+          "pan": 0.0,
+          "volume_db": -6.0
+        },
+        "color": "#4ea1d3",
+        "id": 117,
+        "instrument": {
+          "bypass": false,
+          "data": {},
+          "id": 118,
+          "kind": "synth.mono",
+          "name": "Mono",
+          "params": {
+            "a_attack": 0.003000000026077032,
+            "a_decay": 0.15000000596046448,
+            "a_sustain": 1.0,
+            "contour": 0.20000000298023224,
+            "cutoff": 220.0,
+            "decay_sw": 1.0,
+            "drive": 0.0,
+            "emphasis": 0.0,
+            "f_attack": 0.004999999888241291,
+            "f_decay": 0.5,
+            "f_sustain": 0.30000001192092896,
+            "filter_mod": 0.0,
+            "gain": 0.0,
+            "glide": 0.0,
+            "kbd_track": 2.0,
+            "legato": 1.0,
+            "mod_amount": 0.0,
+            "mod_mix": 0.0,
+            "noise_level": 0.0,
+            "noise_type": 0.0,
+            "osc1_level": 1.0,
+            "osc1_range": 1.0,
+            "osc1_wave": 0.0,
+            "osc2_freq": 0.0,
+            "osc2_level": 0.3499999940395355,
+            "osc2_range": 2.0,
+            "osc2_wave": 3.0,
+            "osc3_freq": 0.0,
+            "osc3_kbd": 1.0,
+            "osc3_level": 0.0,
+            "osc3_range": 3.0,
+            "osc3_wave": 3.0,
+            "osc_mod": 0.0,
+            "priority": 0.0,
+            "vel_sens": 0.0
+          }
+        },
+        "kind": "instrument",
+        "mute": false,
+        "name": "Bass",
+        "solo": false
+      },
+      {
+        "armed": false,
+        "bus": {
+          "effects": [
+            {
+              "bypass": false,
+              "data": {},
+              "id": 380,
+              "kind": "fx.delay",
+              "name": "Delay",
+              "params": {
+                "division": 1.0,
+                "drive": 0.0,
+                "duck": 0.0,
+                "feedback": 0.9800000190734863,
+                "high_cut": 4000.0,
+                "low_cut": 80.0,
+                "mix": 0.4000000059604645,
+                "mod_depth": 0.30000001192092896,
+                "mod_rate": 0.5,
+                "mode": 0.0,
+                "offset": 0.0,
+                "sync": 1.0,
+                "time": 375.0,
+                "width": 1.0
+              }
+            }
+          ],
+          "pan": 0.15000000596046448,
+          "volume_db": 2.0
+        },
+        "color": "#7bc47f",
+        "id": 134,
+        "instrument": {
+          "bypass": false,
+          "data": {},
+          "id": 135,
+          "kind": "synth.prophet",
+          "name": "Prophet",
+          "params": {
+            "a_freq": 0.0,
+            "a_level": 1.0,
+            "a_pulse": 1.0,
+            "a_pw": 0.5,
+            "a_saw": 0.0,
+            "a_sync": 0.0,
+            "amp_attack": 0.0010000000474974513,
+            "amp_decay": 2.5,
+            "amp_release": 1.5,
+            "amp_sustain": 0.0,
+            "b_fine": 0.0,
+            "b_freq": 19.0,
+            "b_kbd": 1.0,
+            "b_level": 0.0,
+            "b_lofreq": 0.0,
+            "b_pulse": 0.0,
+            "b_pw": 0.5,
+            "b_saw": 0.0,
+            "b_tri": 1.0,
+            "cutoff": 5000.0,
+            "env_amt": 0.10000000149011612,
+            "f_attack": 0.004999999888241291,
+            "f_decay": 0.5,
+            "f_release": 0.4000000059604645,
+            "f_sustain": 0.4000000059604645,
+            "gain": 0.0,
+            "glide": 0.0,
+            "kbd": 1.0,
+            "lfo_rate": 5.0,
+            "lfo_wave": 0.0,
+            "noise": 0.0,
+            "pm_fenv": 0.0,
+            "pm_filter": 0.0,
+            "pm_freq_a": 1.0,
+            "pm_oscb": 0.6000000238418579,
+            "pm_pw_a": 0.0,
+            "resonance": 0.10000000149011612,
+            "unison": 0.0,
+            "unison_detune": 0.30000001192092896,
+            "vel_sens": 0.4000000059604645,
+            "vintage": 0.30000001192092896,
+            "wm_amount": 0.0,
+            "wm_filter": 0.0,
+            "wm_freq_a": 1.0,
+            "wm_freq_b": 1.0,
+            "wm_mix": 0.0,
+            "wm_pw": 0.0
+          }
+        },
+        "kind": "instrument",
+        "mute": false,
+        "name": "Bells",
+        "solo": false
+      },
+      {
+        "armed": false,
+        "bus": {
+          "effects": [
+            {
+              "bypass": false,
+              "data": {},
+              "id": 381,
+              "kind": "fx.filter",
+              "name": "Filter",
+              "params": {}
+            },
+            {
+              "bypass": false,
+              "data": {},
+              "id": 382,
+              "kind": "fx.delay",
+              "name": "Delay",
+              "params": {
+                "division": 7.0,
+                "drive": 0.0,
+                "duck": 0.0,
+                "feedback": 0.44999998807907104,
+                "high_cut": 8000.0,
+                "low_cut": 80.0,
+                "mix": 0.30000001192092896,
+                "mod_depth": 0.0,
+                "mod_rate": 0.5,
+                "mode": 1.0,
+                "offset": 0.0,
+                "sync": 1.0,
+                "time": 375.0,
+                "width": 1.0
+              }
+            }
+          ],
+          "pan": -0.10000000149011612,
+          "volume_db": -6.0
+        },
+        "color": "#b07cd8",
+        "id": 199,
+        "instrument": {
+          "bypass": false,
+          "data": {},
+          "id": 200,
+          "kind": "synth.drums",
+          "name": "Drum Machine",
+          "params": {
+            "clap_decay": 1.0,
+            "clap_level": 1.0,
+            "clap_tune": 0.0,
+            "closed_hat_decay": 1.0,
+            "closed_hat_level": 0.0,
+            "closed_hat_tune": 0.0,
+            "cowbell_decay": 1.0,
+            "cowbell_level": 0.0,
+            "cowbell_tune": 0.0,
+            "crash_decay": 1.0,
+            "crash_level": 0.0,
+            "crash_tune": 0.0,
+            "drive": 0.0,
+            "gain": -6.0,
+            "high_tom_decay": 1.0,
+            "high_tom_level": 0.0,
+            "high_tom_tune": 0.0,
+            "kick_attack": 0.5,
+            "kick_decay": 1.0,
+            "kick_level": -4.0,
+            "kick_tune": 0.0,
+            "low_tom_decay": 1.0,
+            "low_tom_level": 0.0,
+            "low_tom_tune": 0.0,
+            "mid_tom_decay": 1.0,
+            "mid_tom_level": 0.0,
+            "mid_tom_tune": 0.0,
+            "model": 1.0,
+            "open_hat_decay": 0.800000011920929,
+            "open_hat_level": 0.0,
+            "open_hat_tune": 0.0,
+            "rim_decay": 1.0,
+            "rim_level": 0.0,
+            "rim_tune": 0.0,
+            "snare_decay": 1.0,
+            "snare_level": 0.0,
+            "snare_snappy": 0.6000000238418579,
+            "snare_tune": 0.0,
+            "velocity": 0.800000011920929
+          }
+        },
+        "kind": "instrument",
+        "mute": false,
+        "name": "Drums",
+        "solo": false
+      }
+    ]
+  },
+  "version": 1
+}

@@ -1,0 +1,139 @@
+{
+ "bar_seconds": 2.4,
+ "master": {
+  "bands": [
+   {
+    "name": "sub",
+    "rel_db": -0.5,
+    "rms_db": -24.8
+   },
+   {
+    "name": "bass",
+    "rel_db": -0.3,
+    "rms_db": -24.6
+   },
+   {
+    "name": "low_mid",
+    "rel_db": -3.8,
+    "rms_db": -28.1
+   },
+   {
+    "name": "mid",
+    "rel_db": 0.0,
+    "rms_db": -24.3
+   },
+   {
+    "name": "high_mid",
+    "rel_db": -5.3,
+    "rms_db": -29.6
+   },
+   {
+    "name": "air",
+    "rel_db": -13.4,
+    "rms_db": -37.7
+   }
+  ],
+  "clipped_samples": 0,
+  "loudness_lufs": -14.4,
+  "peak_db": -1.0,
+  "rms_db": -16.5,
+  "stereo_correlation": 0.7799999713897705
+ },
+ "seconds": 126.8,
+ "sections": [
+  {
+   "loudness_lufs": -18.7,
+   "name": "Intro",
+   "peak_db": -4.4,
+   "rms_db": -21.4,
+   "start": "1.1"
+  },
+  {
+   "loudness_lufs": -14.8,
+   "name": "Verse",
+   "peak_db": -1.0,
+   "rms_db": -15.8,
+   "start": "9.1"
+  },
+  {
+   "loudness_lufs": -12.3,
+   "name": "Chorus",
+   "peak_db": -1.0,
+   "rms_db": -14.5,
+   "start": "25.1"
+  },
+  {
+   "loudness_lufs": -14.5,
+   "name": "Break",
+   "peak_db": -2.9,
+   "rms_db": -17.8,
+   "start": "33.1"
+  },
+  {
+   "loudness_lufs": -12.4,
+   "name": "Chorus 2",
+   "peak_db": -1.0,
+   "rms_db": -14.7,
+   "start": "41.1"
+  },
+  {
+   "loudness_lufs": -19.8,
+   "name": "Outro",
+   "peak_db": -9.1,
+   "rms_db": -23.0,
+   "start": "49.1"
+  }
+ ],
+ "tracks": [
+  {
+   "dominant": [
+    "mid",
+    "low_mid",
+    "bass"
+   ],
+   "id": 7,
+   "name": "Pad",
+   "peak_db": -8.5,
+   "rms_db": -22.4
+  },
+  {
+   "dominant": [
+    "mid"
+   ],
+   "id": 169,
+   "name": "Arp",
+   "peak_db": -6.5,
+   "rms_db": -26.5
+  },
+  {
+   "dominant": [
+    "bass",
+    "sub"
+   ],
+   "id": 886,
+   "name": "Bass",
+   "peak_db": -4.9,
+   "rms_db": -23.4
+  },
+  {
+   "dominant": [
+    "sub",
+    "bass"
+   ],
+   "id": 1152,
+   "name": "Drums",
+   "peak_db": -1.5,
+   "rms_db": -21.4
+  },
+  {
+   "dominant": [
+    "mid",
+    "high_mid"
+   ],
+   "id": 1646,
+   "name": "Lead",
+   "peak_db": -7.8,
+   "rms_db": -24.0
+  }
+ ]
+}

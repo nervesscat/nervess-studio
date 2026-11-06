@@ -25,6 +25,8 @@ import {
   type View,
 } from "./geometry";
 import { canSplit, splitPlan } from "./edit";
+import { clipMenu } from "./menus";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
@@ -455,7 +457,14 @@ export function Playlist() {
     const hit = hitClip(clips, rowOf, x, y, view);
     if (!hit) return;
     // Right-click deletes (FL habit); on a selected clip it deletes the whole selection.
+    // Shift+right-click opens the clip menu for the same clips.
     const ids = selected.has(hit.clip.id) ? selectedClips : [hit.clip.id];
+    if (e.shiftKey) {
+      if (!selected.has(hit.clip.id)) select({ selectedClips: ids, selectedClip: hit.clip.id, selectedTrack: hit.clip.track });
+      const targets = clips.filter((c) => ids.includes(c.id));
+      const deps = { run: (...c: Command[]) => void run(...c), open: useStudio.getState().openClip, ask: prompt, split: () => void split(targets) };
+      return openContextMenu(e.clientX, e.clientY, clipMenu(hit.clip, targets, currentBeat(), bar, deps));
+    }
     void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
   };
 
@@ -699,9 +708,9 @@ export function Playlist() {
     if (!sel.length || (dir < 0 && Math.min(...sel.map((c) => c.start)) - step < -1e-9)) return;
     void run(...sel.map((c): Command => ({ type: "move_clip", clip: c.id, start: c.start + dir * step, track: null })));
   };
-  const split = async () => {
+  const split = async (list = selectedList()) => {
     const at = snapTo(currentBeat(), snapStep(snap, sig, view.pxPerBeat), "round");
-    const sel = selectedList().filter((c) => canSplit(c, at));
+    const sel = list.filter((c) => canSplit(c, at));
     if (!sel.length) {
       useStudio.getState().setError("Put the playhead inside a selected clip to split it");
       return;
@@ -911,7 +920,7 @@ export function Playlist() {
         <span className="tabbar-fill" />
         <span className="pl-hint">
           {selectedClips.length > 0 ? `${selectedClips.length} selected · ` : ""}
-          dbl-click lane: new clip · ctrl-drag: copy · right-click: delete
+          dbl-click lane: new clip · ctrl-drag: copy · right-click: delete · shift+right-click: menu
         </span>
       </div>
       <div className="pl-body" ref={bodyRef} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>

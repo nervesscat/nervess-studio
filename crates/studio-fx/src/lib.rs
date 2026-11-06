@@ -24,6 +24,7 @@ pub mod glue;
 pub mod hall;
 pub mod limiter;
 pub mod lofi;
+pub mod ms_eq;
 pub mod multiband;
 pub mod opto;
 pub mod phaser;
@@ -33,6 +34,7 @@ pub mod rotary;
 pub mod shimmer;
 pub mod spring;
 pub mod tape;
+pub mod tape_echo;
 pub mod transient;
 pub mod tremolo;
 pub mod utility;
@@ -63,6 +65,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&vintage_eq::INFO, |sr| {
         Box::new(vintage_eq::VintageEq::new(sr))
     }),
+    (&ms_eq::INFO, |sr| Box::new(ms_eq::MsEq::new(sr))),
     (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
     (&clipper::INFO, |sr| Box::new(clipper::Clipper::new(sr))),
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
@@ -75,6 +78,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
+    (&tape_echo::INFO, |sr| {
+        Box::new(tape_echo::TapeEcho::new(sr))
+    }),
     (&exciter::INFO, |sr| Box::new(exciter::Exciter::new(sr))),
     (&amp::INFO, |sr| Box::new(amp::Amp::new(sr))),
     (&multiband::INFO, |sr| {

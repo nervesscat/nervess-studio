@@ -73,8 +73,14 @@ Resources (`resources/read`):
 | --- | --- |
 | `studio://project` | The whole project as JSON, with its `revision` (same as `get_project`) |
 | `studio://devices` | Every instrument and effect with its parameters (same as `list_devices`) |
+| `studio://project/summary` | The project as readable markdown (same as `describe_project`) |
+| `studio://taste` | The human's taste profile as markdown (same as `taste_profile`) |
+| `studio://actions/recent` | The human's last 50 actions, oldest first (same as `read_actions` with `actor: "human"`) |
+| `studio://guide/notation`, `studio://guide/theory` | Note text and step grids; every scale, chord, progression, rhythm and drum genre |
 
-Prompts: `prompts/list` returns none yet.
+Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_check`
+(target_lufs, fix), `continue_track` (section), `remix_this` (style, keep, tempo) and
+`sound_design` (sound, track).
 
 ## The tools at a glance
 

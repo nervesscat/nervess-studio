@@ -13,6 +13,8 @@ import { PianoRoll } from "./panels/PianoRoll";
 import { Mixer } from "./panels/Mixer";
 import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
+import { UndoHistory } from "./overlays/UndoHistory";
+import { ContextMenuHost } from "./overlays/ContextMenu";
 
 /** The studio window: transport on top, browser left, arrangement centre, editors below, log right. */
 export function App() {
@@ -64,6 +66,8 @@ export function App() {
         editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack /> }}
         log={<ActionLog />}
       />
+      <UndoHistory />
+      <ContextMenuHost />
       {error && (
         <div className="toast-error" onClick={() => setError(null)}>
           {error}

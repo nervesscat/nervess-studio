@@ -8,10 +8,10 @@ pub mod chorus;
 pub mod compressor;
 pub mod delay;
 pub mod ensemble;
+pub mod eq;
 pub mod flanger;
 pub mod gate;
 pub mod phaser;
-pub mod eq;
 pub mod vintage_eq;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.

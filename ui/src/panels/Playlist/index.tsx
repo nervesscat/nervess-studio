@@ -35,6 +35,8 @@ import {
 import { pastePlan, pasteTarget } from "./clipboard";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
+import type { RunAudioTool } from "./audioToolMenu";
+import { runAudioTool } from "../../lib/audioTools";
 import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
 import { fadeCommand, type FadeEdge } from "../AudioClip/geometry";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
@@ -609,6 +611,7 @@ export function Playlist() {
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
         remove: (ids: Id[]) => removeClips(ids),
+        audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
       };
       const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
       return openContextMenu(

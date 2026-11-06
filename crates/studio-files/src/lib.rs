@@ -6,6 +6,7 @@
 
 pub mod atomic;
 pub mod bounce;
+pub mod bounce_in_place;
 pub mod browse;
 pub mod dawproject;
 pub mod midi;

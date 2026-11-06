@@ -26,6 +26,30 @@ pub enum Command {
         region: Option<(Beats, Beats)>,
     },
 
+    // Arrangement markers (locators; each starts a section that runs to the next)
+    /// Adds a marker; without a name it is called "Marker <n>".
+    AddMarker {
+        beat: Beats,
+        name: Option<String>,
+        color: Option<String>,
+    },
+    MoveMarker {
+        marker: Id,
+        beat: Beats,
+    },
+    RenameMarker {
+        marker: Id,
+        name: String,
+    },
+    /// An empty colour goes back to the theme's.
+    SetMarkerColor {
+        marker: Id,
+        color: String,
+    },
+    RemoveMarker {
+        marker: Id,
+    },
+
     // Tracks
     AddTrack {
         name: String,
@@ -205,6 +229,8 @@ pub enum CommandError {
     NoNote(Id),
     #[error("no device {0}")]
     NoDevice(Id),
+    #[error("no marker {0}")]
+    NoMarker(Id),
     #[error("invalid: {0}")]
     Invalid(String),
 }
@@ -243,6 +269,36 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 }
             }
             p.loop_region = *region;
+        }
+
+        AddMarker { beat, name, color } => {
+            check_beat(*beat)?;
+            let id = p.alloc_id();
+            let name = name
+                .clone()
+                .unwrap_or_else(|| format!("Marker {}", p.markers.len() + 1));
+            p.markers.push(Marker {
+                id,
+                beat: *beat,
+                name,
+                color: color.clone().unwrap_or_default(),
+            });
+            sort_markers(p);
+            out.created.push(id);
+        }
+        MoveMarker { marker, beat } => {
+            check_beat(*beat)?;
+            marker_mut(p, *marker)?.beat = *beat;
+            sort_markers(p);
+        }
+        RenameMarker { marker, name } => marker_mut(p, *marker)?.name = name.clone(),
+        SetMarkerColor { marker, color } => marker_mut(p, *marker)?.color = color.clone(),
+        RemoveMarker { marker } => {
+            let before = p.markers.len();
+            p.markers.retain(|m| m.id != *marker);
+            if p.markers.len() == before {
+                return Err(CommandError::NoMarker(*marker));
+            }
         }
 
         AddTrack {
@@ -581,6 +637,26 @@ fn midi_notes(p: &mut Project, clip: Id) -> Result<&mut Vec<Note>, CommandError>
     match &mut clip_mut(p, clip)?.content {
         ClipContent::Midi { notes } => Ok(notes),
         ClipContent::Audio { .. } => Err(CommandError::Invalid("not a MIDI clip".into())),
+    }
+}
+
+fn marker_mut(p: &mut Project, id: Id) -> Result<&mut Marker, CommandError> {
+    p.markers
+        .iter_mut()
+        .find(|m| m.id == id)
+        .ok_or(CommandError::NoMarker(id))
+}
+
+/// Markers stay in time order; equal beats keep their order (stable sort).
+fn sort_markers(p: &mut Project) {
+    p.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+}
+
+fn check_beat(beat: Beats) -> Result<(), CommandError> {
+    if beat.is_finite() && beat >= 0.0 {
+        Ok(())
+    } else {
+        Err(CommandError::Invalid("beat must be >= 0".into()))
     }
 }
 

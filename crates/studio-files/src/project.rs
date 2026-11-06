@@ -87,7 +87,14 @@ pub fn with_extension(path: &Path) -> PathBuf {
     }
 }
 
-/// A file name made from a project name: letters, digits, `-`, `_` and spaces kept.
+/// Names Windows reserves for devices, with or without an extension.
+const RESERVED: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// A file name made from a project name: letters, digits, `-`, `_` and spaces kept, and valid
+/// on every platform (no Windows device names).
 pub fn file_stem(name: &str) -> String {
     let s: String = name
         .chars()
@@ -101,9 +108,14 @@ pub fn file_stem(name: &str) -> String {
         .collect();
     let s = s.trim();
     if s.is_empty() {
-        "Untitled".into()
+        return "Untitled".into();
+    }
+    let s: String = s.chars().take(80).collect();
+    let s = s.trim_end().to_string();
+    if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(&s)) {
+        format!("{s}_")
     } else {
-        s.chars().take(80).collect()
+        s
     }
 }
 
@@ -280,10 +292,20 @@ mod tests {
         let dir = tmp_dir("autosave");
         let p = sample();
         let a = autosave(&dir, None, &p).unwrap();
-        assert_eq!(a, dir.join("autosave/Song.nervess"));
+        assert_eq!(a, dir.join("autosave").join("Song.nervess"));
         let b = autosave(&dir, Some(Path::new("/x/My Mix.nervess")), &p).unwrap();
-        assert_eq!(b, dir.join("autosave/My Mix.nervess"));
+        assert_eq!(b, dir.join("autosave").join("My Mix.nervess"));
         assert_eq!(autosaves(&dir).len(), 2);
         assert_eq!(open(&b).unwrap(), p);
+    }
+
+    #[test]
+    fn file_stems_are_valid_everywhere() {
+        assert_eq!(file_stem("My Song: v2/final?"), "My Song_ v2_final_");
+        assert_eq!(file_stem("  "), "Untitled");
+        assert_eq!(file_stem("con"), "con_");
+        assert_eq!(file_stem("COM1"), "COM1_");
+        assert_eq!(file_stem("Console"), "Console");
+        assert_eq!(file_stem(&"a".repeat(100)).len(), 80);
     }
 }

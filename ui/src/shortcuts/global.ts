@@ -1,46 +1,38 @@
+import type { Command } from "../api/types";
 import { focusArea } from "../layout/focus";
-import { useStudio } from "../store";
+import { layoutPatch, type LayoutPreset } from "../layout/presets";
+import { beatsPerBar } from "../lib/time";
+import { newProject, openImport } from "../panels/Transport/actions";
+import { currentBeat, useStudio } from "../store";
+import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
 import type { Shortcut } from "./registry";
 
 const st = () => useStudio.getState();
+const run = (cmd: Command) => void st().run(cmd);
 
-/** The studio-wide keys (FL / Ableton habits). Panels add their own under their scope. */
+/**
+ * The studio-wide keys (FL / Ableton habits). Panels add their own under their scope, and a
+ * panel's key wins while it has focus (Ctrl+L in the playlist loops the selected clips).
+ */
 export function globalShortcuts(): Shortcut[] {
   return [
+    // Transport
     { keys: "Space", label: "Play / stop", group: "Transport", run: () => void st().togglePlay() },
     { keys: "Home", label: "Go to start", group: "Transport", run: () => void st().seek(0) },
+    { keys: "End", label: "Go to the song end", group: "Transport", run: () => void st().seek(songEnd()) },
+    { keys: "Ctrl+ArrowLeft", label: "Playhead back one bar", group: "Transport", repeat: true, run: () => stepPlayhead(-1) },
+    { keys: "Ctrl+ArrowRight", label: "Playhead forward one bar", group: "Transport", repeat: true, run: () => stepPlayhead(1) },
     { keys: "Ctrl+L", label: "Loop on / off", group: "Transport", run: () => void st().toggleLoop() },
     { keys: "Ctrl+R", label: "Record arm", group: "Transport", run: () => st().toggleRecord() },
+    { keys: "Ctrl+M", label: "Metronome on / off", group: "Transport", run: () => st().setUi({ metronome: !st().ui.metronome }) },
+    { keys: "Ctrl+ArrowUp", label: "Tempo +1 BPM", group: "Transport", repeat: true, run: () => tempoBy(1) },
+    { keys: "Ctrl+ArrowDown", label: "Tempo −1 BPM", group: "Transport", repeat: true, run: () => tempoBy(-1) },
+    { keys: "Ctrl+Shift+ArrowUp", label: "Tempo +0.1 BPM", group: "Transport", repeat: true, run: () => tempoBy(0.1) },
+    { keys: "Ctrl+Shift+ArrowDown", label: "Tempo −0.1 BPM", group: "Transport", repeat: true, run: () => tempoBy(-0.1) },
+
+    // Edit
     { keys: "Ctrl+Z", label: "Undo", group: "Edit", repeat: true, run: () => void st().undo() },
     { keys: ["Ctrl+Shift+Z", "Ctrl+Y"], label: "Redo", group: "Edit", repeat: true, run: () => void st().redo() },
-    { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true, run: () => void st().saveProject() },
-    { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true, run: () => st().setDialog("saveAs") },
-    { keys: "Ctrl+Shift+E", label: "Export audio (WAV)…", group: "File", run: () => st().setDialog("export") },
-    { keys: "Ctrl+O", label: "Open project…", group: "File", inInputs: true, run: () => st().setDialog("open") },
-    { keys: "F5", label: "Focus playlist", group: "View", run: () => focusArea("playlist") },
-    { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },
-    { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", run: () => showTab("pianoroll") },
-    { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", run: () => showTab("mixer") },
-    {
-      keys: "Ctrl+F",
-      label: "Search devices and presets",
-      group: "View",
-      inInputs: true,
-      run: () => {
-        st().setUi({ browserOpen: true });
-        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".br-search input")?.select());
-      },
-    },
-    { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },
-    { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },
-    {
-      keys: ["Ctrl+K", "Ctrl+Shift+P"],
-      label: "Command palette",
-      group: "View",
-      inInputs: true,
-      run: () => st().setDialog(st().dialog === "palette" ? null : "palette"),
-    },
-    { keys: ["F1", "?"], label: "Shortcut sheet", group: "View", run: () => st().setUi({ helpOpen: !st().ui.helpOpen }) },
     {
       keys: "Escape",
       label: "Close sheet / clear selection",
@@ -51,6 +43,48 @@ export function globalShortcuts(): Shortcut[] {
         else st().select({ selectedClips: [], selectedClip: null });
       },
     },
+
+    // File
+    // Browsers keep Ctrl+N for a new window; Ctrl+Alt+N always reaches the studio.
+    { keys: ["Ctrl+N", "Ctrl+Alt+N"], label: "New project", group: "File", run: () => void newProject() },
+    { keys: "Ctrl+O", label: "Open project…", group: "File", inInputs: true, run: () => st().setDialog("open") },
+    { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true, run: () => void st().saveProject() },
+    { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true, run: () => st().setDialog("saveAs") },
+    { keys: "Ctrl+I", label: "Import MIDI or audio…", group: "File", run: openImport },
+    { keys: "Ctrl+Shift+E", label: "Export audio (WAV)…", group: "File", run: () => st().setDialog("export") },
+
+    // View (FL's F-keys)
+    { keys: "F5", label: "Focus playlist", group: "View", run: () => focusArea("playlist") },
+    { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },
+    { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", run: () => showTab("pianoroll") },
+    { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },
+    { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", run: () => showTab("mixer") },
+    { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },
+    {
+      keys: "Ctrl+F",
+      label: "Search devices and presets",
+      group: "View",
+      inInputs: true,
+      run: () => {
+        st().setUi({ browserOpen: true });
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".br-search input")?.select());
+      },
+    },
+    {
+      keys: ["Ctrl+K", "Ctrl+Shift+P"],
+      label: "Command palette",
+      group: "View",
+      inInputs: true,
+      run: () => st().setDialog(st().dialog === "palette" ? null : "palette"),
+    },
+    { keys: ["F1", "?"], label: "Keyboard map", group: "View", run: () => st().setUi({ helpOpen: !st().ui.helpOpen }) },
+
+    // Layout
+    { keys: "Ctrl+Alt+1", label: "Layout: arrange", group: "Layout", run: () => applyLayout("arrange") },
+    { keys: "Ctrl+Alt+2", label: "Layout: edit", group: "Layout", run: () => applyLayout("edit") },
+    { keys: "Ctrl+Alt+3", label: "Layout: mix", group: "Layout", run: () => applyLayout("mix") },
+    { keys: "Ctrl+Shift+F", label: "Hide / show side panes", group: "Layout", run: () => applyLayout("focus") },
+    { keys: "Ctrl+Alt+0", label: "Reset layout", group: "Layout", run: () => applyLayout("reset") },
   ];
 }
 
@@ -58,4 +92,34 @@ export function globalShortcuts(): Shortcut[] {
 function showTab(tab: "pianoroll" | "mixer" | "rack") {
   st().toggleBottom(tab);
   if (st().ui.bottomOpen) requestAnimationFrame(() => focusArea(tab));
+}
+
+function applyLayout(preset: LayoutPreset) {
+  st().setUi(layoutPatch(preset, st().ui, window.innerHeight));
+  if (preset === "edit" || preset === "mix") requestAnimationFrame(() => focusArea(st().ui.bottomTab));
+}
+
+function songEnd(): number {
+  const p = st().project;
+  return p ? songEndBeat(p.clips, p.loop_region) : 0;
+}
+
+function stepPlayhead(dir: -1 | 1) {
+  const p = st().project;
+  const bar = p ? beatsPerBar(p.time_signature) : 4;
+  void st().seek(stepBar(currentBeat(), bar, dir));
+}
+
+/** The tempo last sent, so held keys keep counting before the project comes back. */
+let pendingTempo: { bpm: number; at: number } | null = null;
+
+function tempoBy(delta: number) {
+  const p = st().project;
+  if (!p) return;
+  const now = performance.now();
+  const from = pendingTempo && now - pendingTempo.at < 600 ? pendingTempo.bpm : p.tempo_bpm;
+  const bpm = nudgeTempo(from, delta);
+  if (bpm === from) return;
+  pendingTempo = { bpm, at: now };
+  run({ type: "set_tempo", bpm });
 }

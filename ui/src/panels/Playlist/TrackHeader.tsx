@@ -45,6 +45,8 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
     <div
       className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}`}
       style={{ height }}
+      data-testid="track-header"
+      data-track-id={track.id}
       onPointerDown={(e) => {
         select({ selectedTrack: track.id });
         const t = e.target as HTMLElement;
@@ -130,6 +132,7 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
         default={0}
         unit="db"
         size={compact ? 18 : 24}
+        ariaLabel={`${track.name} volume`}
         title={`Volume ${track.bus.volume_db.toFixed(1)} dB`}
         bipolar={false}
         onCommit={(volume_db) => void run({ type: "set_track_volume", track: track.id, volume_db })}
@@ -137,6 +140,7 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
       {!compact && (
         <PanKnob
           value={track.bus.pan}
+          ariaLabel={`${track.name} pan`}
           size={20}
           onCommit={(pan) => void run({ type: "set_track_pan", track: track.id, pan })}
         />

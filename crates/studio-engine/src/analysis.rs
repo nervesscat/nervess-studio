@@ -1,8 +1,10 @@
 //! Measurements of rendered audio, so agents (who cannot listen) can judge what they made:
-//! levels, clipping, silence, and how the loudness moves over time.
+//! levels, clipping, silence, how the loudness moves over time, integrated loudness and the
+//! balance across frequency bands.
 
 use crate::Stereo;
 use serde::Serialize;
+use studio_dsp::biquad::{Biquad, Shape};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Analysis {
@@ -15,6 +17,8 @@ pub struct Analysis {
     pub rms_envelope_db: Vec<f32>,
     /// Correlation of left and right (1 mono, 0 wide, negative phasey).
     pub stereo_correlation: f32,
+    /// Integrated loudness (BS.1770, gated), `None` when everything is below the -70 LUFS gate.
+    pub loudness_lufs: Option<f32>,
 }
 
 pub fn to_db(x: f32) -> f32 {
@@ -41,16 +45,7 @@ pub fn analyze(a: &Stereo) -> Analysis {
         ll += (l * l) as f64;
         rr += (r * r) as f64;
     }
-    let win = (a.sample_rate as usize / 10).max(1);
-    let rms_envelope_db = a
-        .left
-        .chunks(win)
-        .zip(a.right.chunks(win))
-        .map(|(l, r)| {
-            let s: f32 = l.iter().zip(r).map(|(x, y)| (x * x + y * y) * 0.5).sum();
-            (to_db((s / l.len() as f32).sqrt()) * 10.0).round() / 10.0
-        })
-        .collect();
+    let rms_envelope_db = rms_envelope(a, a.sample_rate as usize / 10);
     let corr = if ll > 0.0 && rr > 0.0 {
         (lr / (ll * rr).sqrt()) as f32
     } else {
@@ -63,5 +58,208 @@ pub fn analyze(a: &Stereo) -> Analysis {
         clipped_samples: clipped,
         rms_envelope_db,
         stereo_correlation: corr,
+        loudness_lufs: loudness_lufs(a),
+    }
+}
+
+/// RMS in dB per window of `frames`, rounded to 0.1 dB.
+pub fn rms_envelope(a: &Stereo, frames: usize) -> Vec<f32> {
+    let win = frames.max(1);
+    a.left
+        .chunks(win)
+        .zip(a.right.chunks(win))
+        .map(|(l, r)| {
+            let s: f32 = l.iter().zip(r).map(|(x, y)| (x * x + y * y) * 0.5).sum();
+            round1(to_db((s / l.len() as f32).sqrt()))
+        })
+        .collect()
+}
+
+/// `x` rounded to one decimal, the precision levels are reported in.
+pub fn round1(x: f32) -> f32 {
+    (x * 10.0).round() / 10.0
+}
+
+/// The frequency bands [`spectrum_bands`] measures: name, low and high edge in Hz.
+pub const BANDS: [(&str, f32, f32); 6] = [
+    ("sub", 20.0, 60.0),
+    ("bass", 60.0, 250.0),
+    ("low_mid", 250.0, 500.0),
+    ("mid", 500.0, 2_000.0),
+    ("high_mid", 2_000.0, 6_000.0),
+    ("air", 6_000.0, 20_000.0),
+];
+
+/// Energy in one frequency band.
+#[derive(Debug, Clone, Serialize)]
+pub struct Band {
+    pub name: &'static str,
+    pub lo_hz: f32,
+    pub hi_hz: f32,
+    /// RMS of the band-limited signal, in dB full scale.
+    pub rms_db: f32,
+    /// Relative to the loudest band (0 is the loudest, -12 is 12 dB below it).
+    pub rel_db: f32,
+}
+
+/// Measures [`BANDS`]: each band is the signal through a 4th-order Butterworth high pass at the
+/// low edge and a 4th-order low pass at the high edge (24 dB/octave), both channels averaged.
+pub fn spectrum_bands(a: &Stereo) -> Vec<Band> {
+    let sr = a.sample_rate as f32;
+    let q = std::f32::consts::FRAC_1_SQRT_2;
+    let n = a.len().max(1) as f64;
+    let power: Vec<f64> = BANDS
+        .iter()
+        .map(|&(_, lo, hi)| {
+            let mut sum = 0f64;
+            for ch in [&a.left, &a.right] {
+                let mut f = [
+                    Biquad::with(Shape::HighPass, lo, q, 0.0, sr),
+                    Biquad::with(Shape::HighPass, lo, q, 0.0, sr),
+                    Biquad::with(Shape::LowPass, hi, q, 0.0, sr),
+                    Biquad::with(Shape::LowPass, hi, q, 0.0, sr),
+                ];
+                for &x in ch.iter() {
+                    let y = f.iter_mut().fold(x, |y, b| b.process(y));
+                    sum += (y * y) as f64;
+                }
+            }
+            sum / (2.0 * n)
+        })
+        .collect();
+    let loudest = power.iter().cloned().fold(0f64, f64::max);
+    BANDS
+        .iter()
+        .zip(&power)
+        .map(|(&(name, lo_hz, hi_hz), &p)| {
+            let rms_db = round1(to_db(p.sqrt() as f32));
+            Band {
+                name,
+                lo_hz,
+                hi_hz,
+                rms_db,
+                rel_db: round1(rms_db - round1(to_db(loudest.sqrt() as f32))).min(0.0),
+            }
+        })
+        .collect()
+}
+
+/// The names of the bands within `within_db` of the loudest, loudest first: where a sound sits.
+/// Empty for silence.
+pub fn dominant_bands(bands: &[Band], within_db: f32) -> Vec<&'static str> {
+    let mut b: Vec<&Band> = bands
+        .iter()
+        .filter(|b| b.rel_db >= -within_db && b.rms_db > -100.0)
+        .collect();
+    b.sort_by(|x, y| y.rms_db.total_cmp(&x.rms_db));
+    b.into_iter().map(|b| b.name).collect()
+}
+
+/// Integrated loudness in LUFS after ITU-R BS.1770-4: K-weighting (a +4 dB shelf above ~1.7 kHz
+/// and a 38 Hz high pass), mean square over 400 ms blocks with 75% overlap, an absolute gate at
+/// -70 LUFS and a relative gate 10 LU below the ungated mean. A buffer shorter than one block is
+/// measured as a single block. `None` when nothing passes the gates (silence).
+pub fn loudness_lufs(a: &Stereo) -> Option<f32> {
+    if a.is_empty() {
+        return None;
+    }
+    let sr = a.sample_rate as f32;
+    let weighted: Vec<Vec<f32>> = [&a.left, &a.right]
+        .iter()
+        .map(|ch| {
+            let mut shelf = Biquad::with(Shape::HighShelf, 1681.974, 0.707_175, 3.999_844, sr);
+            let mut hp = Biquad::with(Shape::HighPass, 38.135_47, 0.500_327, 0.0, sr);
+            ch.iter().map(|&x| hp.process(shelf.process(x))).collect()
+        })
+        .collect();
+    let block = ((a.sample_rate as usize * 4) / 10).min(a.len());
+    let step = (block / 4).max(1);
+    let mut z = Vec::new();
+    let mut start = 0;
+    while start + block <= a.len() {
+        let ms: f64 = weighted
+            .iter()
+            .map(|w| {
+                w[start..start + block]
+                    .iter()
+                    .map(|&x| (x * x) as f64)
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+            / block as f64;
+        z.push(ms);
+        start += step;
+    }
+    let lufs = |ms: f64| -0.691 + 10.0 * ms.log10();
+    let gated_mean = |thresh: f64| {
+        let pass: Vec<f64> = z.iter().copied().filter(|&m| lufs(m) > thresh).collect();
+        (!pass.is_empty()).then(|| pass.iter().sum::<f64>() / pass.len() as f64)
+    };
+    let relative = lufs(gated_mean(-70.0)?) - 10.0;
+    gated_mean(relative.max(-70.0)).map(|m| round1(lufs(m) as f32))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sine(freq: f32, amp: f32, seconds: f32) -> Stereo {
+        let sr = 48_000;
+        let n = (seconds * sr as f32) as usize;
+        let s: Vec<f32> = (0..n)
+            .map(|i| amp * (std::f32::consts::TAU * freq * i as f32 / sr as f32).sin())
+            .collect();
+        Stereo {
+            sample_rate: sr,
+            left: s.clone(),
+            right: s,
+        }
+    }
+
+    fn loudest(a: &Stereo) -> &'static str {
+        dominant_bands(&spectrum_bands(a), 0.0)[0]
+    }
+
+    #[test]
+    fn sines_land_in_their_band() {
+        assert_eq!(loudest(&sine(40.0, 0.5, 1.0)), "sub");
+        assert_eq!(loudest(&sine(100.0, 0.5, 0.5)), "bass");
+        assert_eq!(loudest(&sine(1_000.0, 0.5, 0.5)), "mid");
+        assert_eq!(loudest(&sine(3_000.0, 0.5, 0.5)), "high_mid");
+        assert_eq!(loudest(&sine(10_000.0, 0.5, 0.5)), "air");
+        let bands = spectrum_bands(&sine(1_000.0, 0.5, 0.5));
+        let mid = bands.iter().find(|b| b.name == "mid").unwrap();
+        // A sine of amplitude 0.5 has an RMS of -9 dB; the band edges an octave away take ~1 dB.
+        assert!((mid.rms_db + 10.0).abs() < 0.5, "{}", mid.rms_db);
+        assert_eq!(mid.rel_db, 0.0);
+        let air = bands.iter().find(|b| b.name == "air").unwrap();
+        assert!(air.rel_db < -30.0, "{}", air.rel_db);
+    }
+
+    #[test]
+    fn loudness_of_a_reference_sine_and_silence() {
+        // A full-scale 1 kHz sine in both channels: -3 dB RMS per channel, +3 dB for two
+        // channels, +0.7 dB of K-weighting at 1 kHz, -0.691: about 0 LUFS.
+        let l = loudness_lufs(&sine(997.0, 1.0, 1.0)).unwrap();
+        assert!((l - 0.0).abs() < 0.5, "{l}");
+        let quieter = loudness_lufs(&sine(997.0, 0.1, 1.0)).unwrap();
+        assert!((l - quieter - 20.0).abs() < 0.2, "{l} {quieter}");
+        assert_eq!(loudness_lufs(&sine(997.0, 0.0, 0.5)), None);
+        // Gating: a second of silence after half a second of sine would pull a plain mean down
+        // by ~4.8 dB; only the blocks straddling the edge count.
+        let mut padded = sine(997.0, 0.1, 0.5);
+        padded.left.extend(vec![0.0; 48_000]);
+        padded.right.extend(vec![0.0; 48_000]);
+        let p = loudness_lufs(&padded).unwrap();
+        assert!(p < quieter && p > quieter - 2.5, "{p} {quieter}");
+    }
+
+    #[test]
+    fn envelope_windows() {
+        let a = sine(440.0, 0.5, 1.0);
+        assert_eq!(rms_envelope(&a, 4_800).len(), 10);
+        let one = rms_envelope(&a, 48_000);
+        assert_eq!(one.len(), 1);
+        assert!((one[0] + 9.0).abs() < 0.2);
     }
 }

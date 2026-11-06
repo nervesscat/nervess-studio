@@ -239,3 +239,125 @@ fn device_data_sets_removes_and_undoes() {
     let d: Device = serde_json::from_str(json).unwrap();
     assert!(d.data.is_empty());
 }
+
+#[test]
+fn markers_stay_sorted_make_sections_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let add = |s: &mut Session, beat: f64, name: Option<&str>| {
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddMarker {
+                beat,
+                name: name.map(Into::into),
+                color: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    };
+    let drop = add(&mut s, 32.0, Some("Drop"));
+    let intro = add(&mut s, 0.0, Some("Intro"));
+    let third = add(&mut s, 16.0, None);
+    let p = s.project();
+    let names: Vec<&str> = p.markers.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["Intro", "Marker 3", "Drop"]);
+    assert_eq!(p.section(intro), Some((0.0, Some(16.0))));
+    assert_eq!(p.section(drop), Some((32.0, None)));
+
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::MoveMarker {
+            marker: third,
+            beat: 48.0,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RenameMarker {
+            marker: third,
+            name: "Outro".into(),
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    assert_eq!(p.markers.last().unwrap().name, "Outro");
+    assert_eq!(p.section(intro), Some((0.0, Some(32.0))));
+
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::MoveMarker {
+                marker: third,
+                beat: -1.0
+            }
+        )
+        .is_err());
+    assert!(s
+        .execute(&me, Source::Ui, Command::RemoveMarker { marker: 999 })
+        .is_err());
+    s.execute(&me, Source::Ui, Command::RemoveMarker { marker: drop })
+        .unwrap();
+    assert_eq!(s.project().markers.len(), 2);
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().marker(drop).is_some());
+
+    // Projects saved before markers existed still load.
+    let mut v = serde_json::to_value(Project::default()).unwrap();
+    v.as_object_mut().unwrap().remove("markers");
+    let old: Project = serde_json::from_value(v).unwrap();
+    assert!(old.markers.is_empty());
+}
+
+#[test]
+fn a_project_round_trips_through_json_exactly() {
+    // These parse one bit off without serde_json's `float_roundtrip`.
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let clip = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 15.000002711898919,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddNotes {
+            clip,
+            notes: vec![NoteSpec {
+                pitch: 24,
+                start: 11.310521520410061,
+                length: 0.25,
+                velocity: 0.0,
+            }],
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddMarker {
+            beat: 1.1436919425698523e250,
+            name: None,
+            color: None,
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    let back: Project = serde_json::from_str(&serde_json::to_string(p).unwrap()).unwrap();
+    assert_eq!(&back, p);
+}

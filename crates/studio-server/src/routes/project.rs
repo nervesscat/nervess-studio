@@ -130,11 +130,12 @@ struct RenderBody {
 async fn post_render(State(st): State<AppState>, Json(body): Json<RenderBody>) -> Json<Value> {
     let project = st.studio.lock().unwrap().session.project().clone();
     let analysis = tokio::task::spawn_blocking(move || {
+        // As MCP's render_and_analyze: at most ten minutes.
         let audio = studio_engine::render(
             &project,
             48_000,
             body.from_beats.unwrap_or(0.0),
-            body.seconds,
+            body.seconds.map(|s| s.clamp(0.1, 600.0)),
         );
         studio_engine::analysis::analyze(&audio)
     })

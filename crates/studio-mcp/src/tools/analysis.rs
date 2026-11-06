@@ -1,8 +1,314 @@
-//! Listening without ears: per-track renders, spectrum bands, key and tempo hints, comparing
-//! two renders.
+//! Listening without ears: per-track levels, the balance across frequency bands, and the
+//! loudness of each section.
+//!
+//! Every measurement renders a clone of the project; per-track renders mute the other tracks on
+//! that clone (solo semantics) and never touch the session.
 
-use crate::Tool;
+use super::render::{bar_frames, range, SAMPLE_RATE};
+use crate::notation::{beats_per_bar, format_position};
+use crate::{resolve, Ctx, Tool};
+use serde_json::{json, Value};
+use studio_core::{Id, Project, Source};
+use studio_engine::analysis::{
+    analyze, dominant_bands, loudness_lufs, spectrum_bands, to_db, Band,
+};
+use studio_engine::Stereo;
+
+/// Bands within this many dB of a track's loudest band are its dominant ones.
+const DOMINANT_WITHIN_DB: f32 = 6.0;
+/// Bars per section when the project has no markers.
+const SECTION_BARS: usize = 8;
+
+fn range_props() -> Value {
+    json!({
+        "from_beats": { "type": "number", "description": "Where to start, default 0" },
+        "seconds": { "type": "number", "description": "How long; default to the end plus a 2 s tail" }
+    })
+}
 
 pub fn tools() -> Vec<Tool> {
-    Vec::new()
+    vec![
+        Tool {
+            name: "analyze_mix",
+            description: "Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its chain and the master chain (solo), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers. Nothing in the project changes.",
+            input_schema: || {
+                let mut props = range_props();
+                props["tracks"] = json!({ "type": "boolean", "description": "Measure each track alone (one render per track), default true" });
+                json!({ "type": "object", "properties": props })
+            },
+            call: analyze_mix,
+        },
+        Tool {
+            name: "spectrum",
+            description: "Energy in six frequency bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k) of the master, or of one `track` (id or name) rendered alone. Each band has rms_db and rel_db (relative to the loudest band); `dominant` lists the bands within 6 dB of the loudest.",
+            input_schema: || {
+                let mut props = range_props();
+                props["track"] = json!({ "description": "Track id or name; omit for the master" });
+                json!({ "type": "object", "properties": props })
+            },
+            call: spectrum,
+        },
+    ]
+}
+
+/// A clone of `p` in which only `track` is audible (unmuted even if it was muted).
+fn solo(p: &Project, track: Id) -> Project {
+    let mut p = p.clone();
+    for t in &mut p.tracks {
+        t.solo = false;
+        t.mute = t.id != track;
+    }
+    p
+}
+
+/// A level in dB as JSON, rounded to 0.1 (via f64, so it prints as `-12.3`, not `-12.300000190734863`).
+fn db(x: f32) -> f64 {
+    (x as f64 * 10.0).round() / 10.0
+}
+
+fn lufs(x: Option<f32>) -> Option<f64> {
+    x.map(db)
+}
+
+fn bands_json(bands: &[Band]) -> Value {
+    Value::Array(
+        bands
+            .iter()
+            .map(|b| json!({ "name": b.name, "rms_db": db(b.rms_db), "rel_db": db(b.rel_db) }))
+            .collect(),
+    )
+}
+
+fn slice(a: &Stereo, from: usize, to: usize) -> Stereo {
+    let to = to.min(a.len());
+    let from = from.min(to);
+    Stereo {
+        sample_rate: a.sample_rate,
+        left: a.left[from..to].to_vec(),
+        right: a.right[from..to].to_vec(),
+    }
+}
+
+fn peak_rms(a: &Stereo) -> (f64, f64) {
+    let mut peak = 0f32;
+    let mut sum = 0f64;
+    for (&l, &r) in a.left.iter().zip(&a.right) {
+        peak = peak.max(l.abs()).max(r.abs());
+        sum += (l * l + r * r) as f64 * 0.5;
+    }
+    let rms = (sum / a.len().max(1) as f64).sqrt() as f32;
+    (db(to_db(peak)), db(to_db(rms)))
+}
+
+/// Sections of the rendered range: from each marker to the next (with a leading "start" section
+/// when the first marker is not at the top), or every [`SECTION_BARS`] bars.
+fn sections(p: &Project, audio: &Stereo, from: f64) -> Vec<Value> {
+    let bpb = beats_per_bar(p.time_signature);
+    let end = from + audio.seconds() * p.tempo_bpm / 60.0;
+    let mut starts: Vec<(String, f64)> = if p.markers.is_empty() {
+        let len = bpb * SECTION_BARS as f64;
+        (0..)
+            .map(|i| i as f64 * len)
+            .take_while(|&b| b < end)
+            .map(|b| {
+                let bar = (b / bpb).round() as usize + 1;
+                (format!("bars {}-{}", bar, bar + SECTION_BARS - 1), b)
+            })
+            .collect()
+    } else {
+        let mut m: Vec<(String, f64)> =
+            p.markers.iter().map(|m| (m.name.clone(), m.beat)).collect();
+        m.sort_by(|a, b| a.1.total_cmp(&b.1));
+        if m[0].1 > 0.0 {
+            m.insert(0, ("start".into(), 0.0));
+        }
+        m
+    };
+    starts.push((String::new(), f64::INFINITY));
+    let frame = |beat: f64| {
+        ((beat - from).max(0.0) * 60.0 / p.tempo_bpm * audio.sample_rate as f64).round() as usize
+    };
+    starts
+        .windows(2)
+        .filter(|w| w[1].1 > from && w[0].1 < end)
+        .filter_map(|w| {
+            let part = slice(audio, frame(w[0].1), frame(w[1].1.min(end)));
+            if part.is_empty() {
+                return None;
+            }
+            let (peak_db, rms_db) = peak_rms(&part);
+            Some(json!({
+                "name": w[0].0,
+                "start": format_position(w[0].1, bpb),
+                "peak_db": peak_db,
+                "rms_db": rms_db,
+                "loudness_lufs": lufs(loudness_lufs(&part)),
+            }))
+        })
+        .collect()
+}
+
+fn analyze_mix(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let (from, seconds) = range(args)?;
+    let per_track = crate::args::bool_or(args, "tracks", true)?;
+    let p = ctx.session.project();
+    let audio = studio_engine::render(p, SAMPLE_RATE, from, seconds);
+    let seconds = audio.seconds();
+    let a = analyze(&audio);
+    let master = json!({
+        "peak_db": db(a.peak_db),
+        "rms_db": db(a.rms_db),
+        "loudness_lufs": lufs(a.loudness_lufs),
+        "clipped_samples": a.clipped_samples,
+        "stereo_correlation": (a.stereo_correlation * 100.0).round() / 100.0,
+        "bands": bands_json(&spectrum_bands(&audio)),
+    });
+    let tracks: Vec<Value> = if per_track {
+        p.tracks
+            .iter()
+            .map(|t| {
+                let alone = studio_engine::render(&solo(p, t.id), SAMPLE_RATE, from, Some(seconds));
+                let (peak_db, rms_db) = peak_rms(&alone);
+                let mut v = json!({
+                    "id": t.id,
+                    "name": t.name,
+                    "peak_db": peak_db,
+                    "rms_db": rms_db,
+                    "dominant": dominant_bands(&spectrum_bands(&alone), DOMINANT_WITHIN_DB),
+                });
+                if t.mute {
+                    v["muted"] = json!(true);
+                }
+                v
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let out = json!({
+        "seconds": (seconds * 10.0).round() / 10.0,
+        "master": master,
+        "tracks": tracks,
+        "sections": sections(p, &audio, from),
+        "bar_seconds": (bar_frames(p) as f64 / SAMPLE_RATE as f64 * 100.0).round() / 100.0,
+    });
+    let actor = ctx.actor.clone();
+    ctx.session.note_event(
+        &actor,
+        Source::Mcp,
+        "render",
+        json!({ "from_beats": from, "seconds": seconds, "tool": "analyze_mix" }),
+    );
+    Ok(out)
+}
+
+fn spectrum(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let (from, seconds) = range(args)?;
+    let p = ctx.session.project();
+    let (target, audio) = match args.get("track") {
+        None | Some(Value::Null) => (
+            "master".to_string(),
+            studio_engine::render(p, SAMPLE_RATE, from, seconds),
+        ),
+        Some(v) => {
+            let id = resolve::track(p, v)?;
+            let name = p.track(id).map(|t| t.name.clone()).unwrap_or_default();
+            (
+                name,
+                studio_engine::render(&solo(p, id), SAMPLE_RATE, from, seconds),
+            )
+        }
+    };
+    let bands = spectrum_bands(&audio);
+    let out = json!({
+        "target": target,
+        "seconds": (audio.seconds() * 10.0).round() / 10.0,
+        "bands": bands_json(&bands),
+        "dominant": dominant_bands(&bands, DOMINANT_WITHIN_DB),
+    });
+    let actor = ctx.actor.clone();
+    ctx.session.note_event(
+        &actor,
+        Source::Mcp,
+        "render",
+        json!({ "from_beats": from, "seconds": audio.seconds(), "tool": "spectrum", "target": target }),
+    );
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::Studio;
+    use serde_json::{json, Value};
+
+    fn studio() -> Studio {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Bass", "instrument": "basic", "notes": "C1:4 C1:4" }),
+        );
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "basic", "notes": "C6:1*8" }),
+        );
+        s
+    }
+
+    fn band<'a>(bands: &'a Value, name: &str) -> &'a Value {
+        bands
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["name"] == name)
+            .unwrap()
+    }
+
+    #[test]
+    fn analyze_mix_reports_master_tracks_and_sections() {
+        let mut s = studio();
+        let before = s.project().clone();
+        let v = s.ok("analyze_mix", json!({ "seconds": 4.0 }));
+        assert_eq!(s.project(), &before, "measuring changes nothing");
+        assert!(v["master"]["peak_db"].as_f64().unwrap() > -40.0);
+        assert!(v["master"]["loudness_lufs"].as_f64().is_some());
+        assert_eq!(v["master"]["bands"].as_array().unwrap().len(), 6);
+        let tracks = v["tracks"].as_array().unwrap();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0]["name"], "Bass");
+        let low = tracks[0]["dominant"][0].as_str().unwrap();
+        assert!(["sub", "bass"].contains(&low), "{low}");
+        let high = tracks[1]["dominant"][0].as_str().unwrap();
+        assert!(["high_mid", "air", "mid"].contains(&high), "{high}");
+        // No markers: one 8-bar section for 4 seconds.
+        assert_eq!(v["sections"].as_array().unwrap().len(), 1);
+        assert_eq!(v["sections"][0]["name"], "bars 1-8");
+
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "add_marker", "beat": 4.0, "name": "Drop" }] }),
+        );
+        let v = s.ok("analyze_mix", json!({ "seconds": 4.0, "tracks": false }));
+        let sections = v["sections"].as_array().unwrap();
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[0]["name"], "start");
+        assert_eq!(sections[1]["name"], "Drop");
+        assert_eq!(sections[1]["start"], "2.1");
+        assert!(v["tracks"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn spectrum_of_master_and_one_track() {
+        let mut s = studio();
+        let bass = s.ok("spectrum", json!({ "track": "bass", "seconds": 2.0 }));
+        assert_eq!(bass["target"], "Bass");
+        let lead = s.ok("spectrum", json!({ "track": "Lead", "seconds": 2.0 }));
+        let master = s.ok("spectrum", json!({ "seconds": 2.0 }));
+        assert_eq!(master["target"], "master");
+        let db = |v: &Value, b: &str| band(&v["bands"], b)["rms_db"].as_f64().unwrap();
+        assert!(db(&bass, "bass") > db(&lead, "bass") + 20.0);
+        assert!(db(&lead, "mid") > db(&bass, "mid") + 10.0);
+        assert_eq!(lead["dominant"][0], "mid");
+        assert!(db(&master, "bass") >= db(&bass, "bass") - 1.0);
+        assert!(s.call("spectrum", json!({ "track": "Nope" })).is_err());
+    }
 }

@@ -19,3 +19,12 @@
 .alog-actor.is-agent { background: color-mix(in srgb, var(--accent-2) 25%, transparent); color: var(--text); }
 .alog-line { min-width: 0; overflow-wrap: anywhere; }
 .alog-repeat { margin-left: 5px; font: 9.5px var(--mono); color: var(--muted); }
+.alog-tools { display: inline-flex; align-items: center; gap: 2px; letter-spacing: 0; }
+.alog-btn { height: 16px; min-width: 18px; padding: 0 3px; font-size: 11px; line-height: 14px; color: var(--muted); background: none; border: 1px solid transparent; }
+.alog-btn:hover:not(:disabled) { color: var(--text); border-color: var(--line); }
+.alog-btn:disabled { opacity: .35; }
+.alog-stats { display: flex; flex-wrap: wrap; gap: 3px 8px; padding: 3px 6px; font: 9.5px var(--mono); color: var(--muted); border-bottom: 1px solid var(--line); }
+.alog-stats .is-agent { color: var(--accent-2); }
+.alog-stats .is-undone { color: var(--danger); }
+.alog-row.is-session { margin-top: 4px; border-top: 1px dashed var(--line); padding-top: 4px; }
+.alog-row.is-session .alog-line { color: var(--text); font-style: normal; font-weight: 600; }

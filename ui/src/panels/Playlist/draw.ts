@@ -1,8 +1,9 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
-import type { Clip, Id, Track } from "../../api/types";
+import type { Clip, Id, Marker, Track } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
 import { beatToX, clipRect, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
+import { flagWidth, MARKER_STRIP } from "./markers";
 
 export interface Palette {
   bg: string;
@@ -16,6 +17,7 @@ export interface Palette {
   accent: string;
   sel: string;
   loop: string;
+  marker: string;
 }
 
 let cached: Palette | null = null;
@@ -36,6 +38,7 @@ export function palette(): Palette {
     accent: v("--accent", "#e0a030"),
     sel: v("--accent-2", "#4ea1d3"),
     loop: "rgba(78, 161, 211, 0.10)",
+    marker: v("--marker", "#c9c36a"),
   };
   return cached;
 }
@@ -62,6 +65,8 @@ export interface LanesScene {
   marquee: Rect | null;
   /** Row a drop would land in (drag-and-drop highlight). */
   dropRow?: number | null;
+  /** Arrangement markers, drawn as faint lines through the lanes. */
+  markers?: readonly Marker[];
 }
 
 export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
@@ -104,6 +109,16 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
     ctx.fillStyle = isBar ? p.lineStrong : p.line;
     ctx.globalAlpha = isBar ? 1 : 0.55;
     ctx.fillRect(x - 0.5, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
+  }
+  ctx.globalAlpha = 1;
+
+  // Marker lines
+  for (const m of s.markers ?? []) {
+    const x = Math.round(beatToX(m.beat, v));
+    if (x < -1 || x > w) continue;
+    ctx.fillStyle = m.color || p.marker;
+    ctx.globalAlpha = 0.45;
+    ctx.fillRect(x, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
   }
   ctx.globalAlpha = 1;
 
@@ -197,6 +212,11 @@ export interface RulerScene {
   loop: [number, number] | null;
   /** Beat under the pointer, drawn as a faint line. */
   hover?: number | null;
+  /** Markers in time order (with a drag applied), and the one being dragged or hovered. */
+  markers?: readonly Marker[];
+  activeMarker?: Id | null;
+  /** The section under the playhead, tinted in the marker strip. */
+  section?: [number, number] | null;
 }
 
 /** Height of the loop strip at the top of the ruler. */
@@ -220,6 +240,8 @@ export function drawRuler(ctx: CanvasRenderingContext2D, s: RulerScene) {
     ctx.fillRect(x1 - 2, 0, 2, h);
   }
 
+  // Bar numbers and ticks live between the loop strip and the marker strip.
+  const markersTop = h - MARKER_STRIP;
   const bar = beatsPerBar(s.sig);
   const every = labelEvery(v.pxPerBeat, bar);
   const step = gridStep(v.pxPerBeat, bar, 6);
@@ -233,19 +255,58 @@ export function drawRuler(ctx: CanvasRenderingContext2D, s: RulerScene) {
     const isBar = Math.abs(barNo - Math.round(barNo)) < 1e-6;
     const labelled = isBar && Math.round(barNo) % every === 0;
     ctx.fillStyle = labelled ? p.muted : p.line;
-    const tick = labelled ? h - LOOP_STRIP : isBar ? 8 : 4;
-    ctx.fillRect(x - 0.5, h - tick, 1, tick);
+    const tick = labelled ? markersTop - LOOP_STRIP : isBar ? 8 : 4;
+    ctx.fillRect(x - 0.5, markersTop - tick, 1, tick);
     if (labelled) {
       ctx.fillStyle = p.text;
       ctx.fillText(String(Math.round(barNo) + 1), x + 3, LOOP_STRIP + 2);
     }
   }
+  drawMarkerStrip(ctx, s, markersTop, p);
   ctx.fillStyle = p.line;
   ctx.fillRect(0, h - 1, w, 1);
   if (s.hover != null) {
     ctx.fillStyle = "rgba(255,255,255,.35)";
-    ctx.fillRect(Math.round(beatToX(s.hover, v)), LOOP_STRIP, 1, h - LOOP_STRIP);
+    ctx.fillRect(Math.round(beatToX(s.hover, v)), LOOP_STRIP, 1, markersTop - LOOP_STRIP);
   }
+}
+
+/** The marker strip: sections as alternating bands, each marker a coloured flag with its name. */
+function drawMarkerStrip(ctx: CanvasRenderingContext2D, s: RulerScene, top: number, p: Palette) {
+  const { width: w, view: v } = s;
+  const markers = s.markers ?? [];
+  ctx.fillStyle = p.bg;
+  ctx.fillRect(0, top, w, MARKER_STRIP);
+  ctx.fillStyle = p.line;
+  ctx.fillRect(0, top, w, 1);
+  if (s.section) {
+    const x0 = beatToX(s.section[0], v);
+    const x1 = beatToX(s.section[1], v);
+    ctx.fillStyle = "rgba(255,255,255,.05)";
+    ctx.fillRect(x0, top + 1, x1 - x0, MARKER_STRIP - 1);
+  }
+  ctx.font = "600 10px 'JetBrains Mono', ui-monospace, monospace";
+  ctx.textBaseline = "middle";
+  markers.forEach((m, i) => {
+    const x = Math.round(beatToX(m.beat, v));
+    const fw = flagWidth(markers, i, v);
+    if (x + fw < 0 || x > w) return;
+    const color = m.color || p.marker;
+    const active = m.id === s.activeMarker;
+    ctx.fillStyle = color;
+    ctx.globalAlpha = active ? 0.45 : 0.22;
+    ctx.fillRect(x, top + 1, fw, MARKER_STRIP - 1);
+    ctx.globalAlpha = 1;
+    ctx.fillRect(x, top + 1, active ? 2 : 1, MARKER_STRIP - 1);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + 3, top, Math.max(0, fw - 4), MARKER_STRIP);
+    ctx.clip();
+    ctx.fillStyle = active ? "#fff" : p.text;
+    ctx.fillText(m.name, x + 4, top + MARKER_STRIP / 2 + 0.5);
+    ctx.restore();
+  });
+  ctx.textBaseline = "top";
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

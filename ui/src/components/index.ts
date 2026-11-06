@@ -11,3 +11,5 @@ export { onFrame } from "./ticker";
 export * from "./scale";
 export { noteEvent, noteEventThrottled } from "./taste";
 export { DevicePicker, filterDevices, type DevicePickerProps } from "./DevicePicker";
+export { Slider, type SliderProps } from "./Slider";
+export { Segmented, type SegmentedProps } from "./Segmented";

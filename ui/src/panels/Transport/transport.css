@@ -26,6 +26,7 @@
 
 /* File menu */
 .fm-btn { height: 22px; }
+.fm-section { display: contents; }
 .fm-menu { position: fixed; z-index: 60; min-width: 220px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 4px 0; box-shadow: 0 8px 28px rgba(0,0,0,.5); display: flex; flex-direction: column; }
 .fm-item { display: flex; justify-content: space-between; align-items: center; gap: 16px; border: 0; border-radius: 0; background: transparent; text-align: left; height: 24px; padding: 0 12px; }
 .fm-item:hover { background: var(--accent-2); color: #fff; }

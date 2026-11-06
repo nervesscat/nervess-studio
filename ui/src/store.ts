@@ -121,6 +121,18 @@ export interface StudioState {
   saveProject: () => Promise<void>;
 }
 
+/**
+ * Devices added without a name get their display name ("Poly", not "synth.poly"): the model
+ * falls back to the kind, which is what the playlist, mixer and rack would show.
+ */
+export function withDeviceNames(commands: Command[], devices: readonly { kind: string; name: string }[]): Command[] {
+  return commands.map((c) =>
+    (c.type === "set_instrument" || c.type === "add_effect") && c.name == null && typeof c.kind === "string"
+      ? { ...c, name: devices.find((d) => d.kind === c.kind)?.name ?? null }
+      : c,
+  );
+}
+
 export const useStudio = create<StudioState>((set, get) => {
   const fail = (e: unknown) => set({ error: e instanceof Error ? e.message : String(e) });
   const transportCall = async (action: "play" | "stop" | "seek" | "toggle", beats?: number) => {
@@ -168,7 +180,7 @@ export const useStudio = create<StudioState>((set, get) => {
     run: async (...commands) => {
       if (commands.length === 0) return [];
       try {
-        const r = await api.execute(commands);
+        const r = await api.execute(withDeviceNames(commands, get().devices));
         set({ error: null });
         return r.outcomes.map((o) => o.created);
       } catch (e) {

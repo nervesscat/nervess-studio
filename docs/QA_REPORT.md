@@ -39,6 +39,7 @@ is what keeps every command covered by the undo and round-trip properties.
 | Offline renders from far before the start, or of absurd lengths, crashed the studio | server suite | #87 |
 | `analyze_mix` far into the song aborted the studio | server suite (every-tool pass) | #101 |
 | A panicking MCP tool took the whole studio down instead of answering an error | server suite | #94 |
+| MCP over stdio dropped lines that are not JSON without the `-32700` parse error JSON-RPC asks for | server suite (stdio) | #197 |
 | `POST /api/render` was the only render not logged as a taste event | server suite | #183 (open when written) |
 
 The device suite found no device bugs. Notes from it: without the renderer's `FlushDenormals`
@@ -67,11 +68,6 @@ Suggested fix: clone the project under the lock and render in `spawn_blocking`, 
 succeeds and the project holds a device nothing can render; studio-core does not know the
 registries. The MCP tools check kinds; the HTTP route does not.
 Suggested fix: validate kinds in the server before `execute`, or give `Session` a kind check.
-
-### MCP over stdio skips lines that are not JSON
-
-`crates/studio-server/src/stdio.rs` drops a line it cannot parse without answering, where JSON-RPC
-expects a `-32700` parse error. Repro: pipe `not json\n` into `nervess-studio --stdio`: no reply.
 
 ### Floats in `/api/project` and `actions.jsonl` differ in the last digits
 

@@ -38,6 +38,7 @@ pub mod tremolo;
 pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
+pub mod vocoder;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
@@ -88,6 +89,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(channel_strip::ChannelStrip::new(sr))
     }),
     (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
+    (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

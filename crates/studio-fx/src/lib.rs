@@ -5,12 +5,12 @@ use studio_device::{DeviceInfo, Effect};
 
 pub mod bitcrush;
 pub mod chorus;
+pub mod compressor;
 pub mod delay;
 pub mod ensemble;
 pub mod flanger;
-pub mod phaser;
-pub mod compressor;
 pub mod gate;
+pub mod phaser;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[

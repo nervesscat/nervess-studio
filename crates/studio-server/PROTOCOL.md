@@ -60,7 +60,7 @@ playhead, loop and meters behave the same, nothing is heard.
 | `GET /api/transport` | `{playing, position_beats}` |
 | `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
 | `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
-| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled, block_frames}`; `device` is null on the silent clock; `block_frames` is the frames per callback (the buffer size), 0 before the first |
+| `GET /api/audio` | `{device, sample_rate, channels, fallback, realtime, cpu_load, xruns, stalled, block_frames}`; `device` is null on the silent clock; `realtime` is how the audio thread is scheduled, `{realtime, policy, priority, via, error?}` (`via`: `already` when the sound server made it realtime, `direct`, `rtkit`, `off`, `none`), null on the silent clock; `block_frames` is the frames per callback (the buffer size), 0 before the first |
 | `GET /api/status/disk` | `{path, free_bytes, total_bytes}`: room on the drive holding the projects folder (the status bar); the byte counts are null where the platform does not say |
 | `POST /api/audio {action: "reopen", silent?}` | closes the output and opens it again (the default device as it is now, or the silent clock with `silent: true`), keeping position and playback; answers as `GET` |
 

@@ -9,6 +9,7 @@ pub mod mcp;
 pub mod midi;
 pub mod peaks;
 pub mod presets;
+pub mod plugins;
 pub mod project;
 pub mod samples;
 pub mod semantic;
@@ -38,6 +39,7 @@ pub fn app(state: AppState) -> Router {
         .merge(taste::router())
         .merge(semantic::router())
         .merge(inbox::router())
+        .merge(plugins::router())
         .merge(ws::router())
         .merge(mcp::router())
         .fallback(ui::serve)

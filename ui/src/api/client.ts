@@ -1,5 +1,6 @@
 import type {
   ActionEntry,
+  AudioInfo,
   Command,
   DeviceInfoWithPresets,
   MeterFrame,
@@ -56,6 +57,10 @@ export const api = {
       json<Partial<TransportState> | null>(r),
     ),
   /** Logs a non-edit that says something about taste (audition, solo, preset browse...). */
+  /** Plays (`on`) or releases a note on a track's instrument now: piano keys, note previews. */
+  audition: (track: number, pitch: number, on: boolean, velocity = 0.8) =>
+    post("/api/audition", { track, pitch, on, velocity }).then((r) => json<{ ok: boolean }>(r)),
+  audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),

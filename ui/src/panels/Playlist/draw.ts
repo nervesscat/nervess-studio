@@ -299,6 +299,21 @@ function drawClip(
     }
   }
   ctx.restore();
+  // Takes badge (a loop recording's passes): "2/3", right of the title strip
+  const label = takeBadge(d.clip);
+  if (label && r.w > 40 && head >= 9) {
+    ctx.save();
+    ctx.font = "600 9px 'JetBrains Mono', ui-monospace, monospace";
+    const bw = ctx.measureText(label).width + 6;
+    const bx = r.x + r.w - bw - 2;
+    ctx.fillStyle = "rgba(0,0,0,.55)";
+    roundRect(ctx, bx, r.y + 1.5, bw, head - 3, 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, bx + 3, r.y + head / 2 + 0.5);
+    ctx.restore();
+  }
   // Outline
   ctx.strokeStyle = selected ? "#fff" : shade(color, -0.25);
   ctx.lineWidth = 1;
@@ -355,6 +370,14 @@ function drawWaveform(
     ctx.rect(x0 + c.x, y0, step, Math.max(step, y1 - y0));
   }
   ctx.fill();
+}
+
+/** "2/3" for a clip playing its second of three takes; null with fewer than two. */
+export function takeBadge(clip: Pick<Clip, "takes" | "active_take">): string | null {
+  const takes = clip.takes ?? [];
+  if (takes.length < 2) return null;
+  const at = takes.findIndex((t) => t.id === clip.active_take);
+  return `${at < 0 ? "?" : at + 1}/${takes.length}`;
 }
 
 export interface RulerScene {

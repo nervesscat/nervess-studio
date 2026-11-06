@@ -89,6 +89,14 @@ fn main() {
             par.as_secs_f64() * 1e6 / (seconds * SAMPLE_RATE as f64 / studio_engine::BLOCK as f64)
         );
     }
+    let idle = best(runs, || {
+        let mut r = renderer_with_threads(&project, threads);
+        time_idle(&mut r, &project, 12.0, seconds)
+    });
+    println!(
+        "| Stopped, tails gone (an idle studio), {threads} threads | {:.2} % CPU |",
+        pct(idle, seconds)
+    );
     println!();
 
     let song = arrangement_project();

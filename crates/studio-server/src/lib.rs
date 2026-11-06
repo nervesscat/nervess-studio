@@ -7,12 +7,15 @@
 //! and message is listed in `PROTOCOL.md` next to this crate.
 
 pub mod config;
+pub mod io;
 pub mod plugins;
 pub mod routes;
 pub mod state;
 pub mod stdio;
 pub mod transport;
 
+#[cfg(test)]
+mod io_tests;
 #[cfg(test)]
 mod tests;
 
@@ -308,7 +311,10 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let state = AppState::new(studio, audio, ui_dir.clone());
     let addr = listener.local_addr()?;
     plugins::spawn(&state);
-    let mut background = vec![tokio::spawn(transport::run(state.clone()))];
+    let mut background = vec![
+        tokio::spawn(transport::run(state.clone())),
+        tokio::spawn(io::run(state.clone())),
+    ];
     if opts.autosave_secs > 0 {
         background.push(tokio::spawn(routes::files::autosave_loop(
             state.clone(),

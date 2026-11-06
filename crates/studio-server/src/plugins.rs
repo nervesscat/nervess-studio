@@ -27,6 +27,7 @@ pub fn spawn(state: &AppState) -> std::thread::JoinHandle<()> {
     live::start_main_thread();
     let studio = Arc::downgrade(&state.studio);
     let audio = Arc::downgrade(&state.audio);
+    let io = Arc::downgrade(&state.io);
     let changes = state.changes.clone();
     let live_tx = state.live.clone();
     let ui_dir = state.ui_dir.clone();
@@ -36,12 +37,15 @@ pub fn spawn(state: &AppState) -> std::thread::JoinHandle<()> {
             let mut states_at = Instant::now();
             loop {
                 std::thread::sleep(TICK);
-                let (Some(studio), Some(audio)) = (studio.upgrade(), audio.upgrade()) else {
+                let (Some(studio), Some(audio), Some(io)) =
+                    (studio.upgrade(), audio.upgrade(), io.upgrade())
+                else {
                     return;
                 };
                 let st = AppState {
                     studio,
                     audio,
+                    io,
                     changes: changes.clone(),
                     live: live_tx.clone(),
                     ui_dir: ui_dir.clone(),

@@ -19,11 +19,13 @@ action, human or agent, is logged, so agents can learn the human's taste.
   (Juno-style), Prophet (Prophet-5-style), Strings (string machine), Organ (tonewheel with rotary),
   Wave (PPG-style wavetable), Chip 2A03 (NES), Game Boy, SID 6581 (C64), a synthesised 808/909
   drum machine, a WAV multisample sampler, and a basic subtractive reference synth.
-- 28 built-in effects: spring, plate, 80s digital hall and shimmer reverbs; delay; BBD chorus,
-  string ensemble, flanger, phaser, vibrato and a Leslie-style rotary speaker; compressor
-  (VCA/FET), multiband compressor, limiter, gate, transient shaper, de-esser; parametric and
-  Pultec-style EQ, a console channel strip, multimode filter; drive, guitar/bass amp with cabinet,
-  exciter, tape, lo-fi, bitcrush and a utility.
+- 39 built-in effects. Space: spring, plate, 80s digital hall and shimmer reverbs; clean and
+  ping-pong delay, Space Echo-style tape echo. Modulation: BBD chorus, string ensemble, flanger,
+  phaser, vibrato, tremolo/autopan, ring modulator, Leslie-style rotary speaker. Dynamics:
+  compressor (VCA/FET), opto leveler, glue bus compressor, multiband, limiter, mastering limiter,
+  clipper, gate, ducker, transient shaper, de-esser. Tone: parametric, Pultec-style, dynamic and
+  mid/side EQ, console channel strip, multimode filter, exciter, vocoder. Colour: drive,
+  guitar/bass amp with cabinet, tape, lo-fi, bitcrush; and a utility.
 - Presets for nearly every device, tagged for search.
 - CLAP and VST3 plugin hosting: scan, load, process, parameters, saved plugin state.
 

@@ -25,7 +25,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 ## Built-in effects (retro first)
 - [x] Bitcrush (reference)
 - [x] BBD chorus / ensemble, flanger, phaser
-- [ ] Tape echo (Space Echo style) and clean delay (clean/ping-pong delay landed: `fx.delay`)
+- [x] Tape echo (Space Echo style) and clean delay
 - [x] Spring reverb, plate reverb, 80s digital hall
 - [x] Compressor (VCA / FET), limiter, gate
 - [x] EQ (parametric, vintage shelving), filter

@@ -4,7 +4,7 @@ use crate::plan::{reply, Plan};
 use crate::tools::tracks::push_strip;
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::Command;
+use studio_core::{Command, TrackKind};
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -16,7 +16,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "mix",
-            description: "Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo}; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first.",
+            description: "Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind \"return\"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first.",
             input_schema: || json!({ "type": "object", "properties": {
                 "tracks": { "type": "array", "items": { "type": "object", "properties": {
                     "track": { "type": ["integer", "string"] },
@@ -24,6 +24,11 @@ pub fn tools() -> Vec<Tool> {
                     "pan": { "type": "number" },
                     "mute": { "type": "boolean" },
                     "solo": { "type": "boolean" },
+                    "sends": { "type": "array", "items": { "type": "object", "properties": {
+                        "to": { "type": ["integer", "string"], "description": "Return track id or name" },
+                        "level_db": { "type": ["number", "null"], "description": "Send level; null removes the send" },
+                        "pre_fader": { "type": "boolean", "description": "Tap before the fader and pan; default false" },
+                    }, "required": ["to"] } },
                 }, "required": ["track"] } },
                 "master_volume_db": { "type": "number" },
                 "unsolo_all": { "type": "boolean" },
@@ -56,6 +61,13 @@ fn get_mix(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
                 "solo": t.solo,
                 "audible": !t.mute && (!any_solo || t.solo),
                 "effects": chain(&t.bus.effects),
+                "return": t.kind == TrackKind::Return,
+                "sends": t.sends.iter().map(|x| json!({
+                    "to": x.target,
+                    "to_name": p.track(x.target).map(|r| r.name.as_str()),
+                    "level_db": x.level_db,
+                    "pre_fader": x.pre_fader,
+                })).collect::<Vec<_>>(),
             })
         })
         .collect();
@@ -89,6 +101,7 @@ fn mix(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             let track = resolve::track_arg(plan.project(), item, "track")
                 .map_err(|e| format!("tracks[{i}]: {e}"))?;
             push_strip(&mut plan, track, item).map_err(|e| format!("tracks[{i}]: {e}"))?;
+            push_sends(&mut plan, track, item).map_err(|e| format!("tracks[{i}]: {e}"))?;
         }
     }
     if let Some(v) = args::opt_f64(a, "master_volume_db")? {
@@ -109,6 +122,43 @@ fn mix(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     plan.commit(ctx)?;
     let out = get_mix(ctx, &Value::Null)?;
     Ok(reply(ctx, json!({ "changes": changes, "mix": out })))
+}
+
+/// The `sends` of one `mix` entry: set_send per return, or remove_send for a null level.
+fn push_sends(plan: &mut Plan, track: studio_core::Id, item: &Value) -> Result<(), String> {
+    let Some(list) = item.get("sends").filter(|v| !v.is_null()) else {
+        return Ok(());
+    };
+    let list = list
+        .as_array()
+        .ok_or("`sends` is a list of {to, level_db, pre_fader}")?;
+    for (j, send) in list.iter().enumerate() {
+        let target = resolve::track_arg(plan.project(), send, "to")
+            .map_err(|e| format!("sends[{j}]: {e}"))?;
+        match send.get("level_db") {
+            Some(Value::Null) => {
+                plan.push(Command::RemoveSend { track, target })?;
+            }
+            level => {
+                let level_db = match level {
+                    Some(v) => v.as_f64().ok_or_else(|| {
+                        format!("sends[{j}]: `level_db` must be a number or null")
+                    })?,
+                    None => 0.0,
+                };
+                let level_db = args::in_range("level_db", level_db, -144.0, 24.0)
+                    .map_err(|e| format!("sends[{j}]: {e}"))?;
+                let pre_fader = args::bool_or(send, "pre_fader", false)?;
+                plan.push(Command::SetSend {
+                    track,
+                    target,
+                    level_db: level_db as f32,
+                    pre_fader,
+                })?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -162,5 +212,36 @@ mod tests {
             .call("mix", json!({}))
             .unwrap_err()
             .contains("nothing to change"));
+    }
+    #[test]
+    fn mix_sets_and_removes_sends_to_a_return() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Pad", "instrument": "basic" }),
+        );
+        s.ok("create_track", json!({ "name": "Hall", "kind": "return" }));
+        let v = s.ok(
+            "mix",
+            json!({ "tracks": [{ "track": "Pad", "sends": [{ "to": "Hall", "level_db": -8 }] }] }),
+        );
+        let pad = &v["mix"]["tracks"][0];
+        assert_eq!(pad["sends"][0]["to_name"], "Hall");
+        assert_eq!(pad["sends"][0]["level_db"], -8.0);
+        assert_eq!(v["mix"]["tracks"][1]["return"], true);
+        assert!(s
+            .call(
+                "mix",
+                json!({ "tracks": [{ "track": "Hall", "sends": [{ "to": "Pad" }] }] })
+            )
+            .is_err());
+        let v = s.ok(
+            "mix",
+            json!({ "tracks": [{ "track": "Pad", "sends": [{ "to": "Hall", "level_db": null }] }] }),
+        );
+        assert!(v["mix"]["tracks"][0]["sends"]
+            .as_array()
+            .unwrap()
+            .is_empty());
     }
 }

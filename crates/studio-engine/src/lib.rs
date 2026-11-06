@@ -177,4 +177,57 @@ mod tests {
         let tail = &audio.left[2 * 48_000..];
         assert!(tail.iter().all(|x| x.abs() < 1e-3));
     }
+    #[test]
+    fn long_renders_keep_playing_to_the_end() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        add(&mut s, Command::SetTempo { bpm: 150.0 });
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        // 70 one-bar clips of quarter notes: 112 s at 150 bpm.
+        for bar in 0..70 {
+            let c = add(
+                &mut s,
+                Command::AddMidiClip {
+                    track: t,
+                    start: bar as f64 * 4.0,
+                    length: 4.0,
+                    name: None,
+                },
+            )[0];
+            let notes = (0..4)
+                .map(|i| NoteSpec {
+                    pitch: 60,
+                    start: i as f64,
+                    length: 1.0,
+                    velocity: 0.8,
+                })
+                .collect();
+            add(&mut s, Command::AddNotes { clip: c, notes });
+        }
+        let audio = render(s.project(), 48_000, 0.0, None);
+        let quiet: Vec<usize> = audio.left[..112 * 48_000]
+            .chunks(48_000)
+            .enumerate()
+            .filter(|(_, c)| c.iter().map(|x| x.abs()).fold(0.0, f32::max) < 1e-3)
+            .map(|(i, _)| i)
+            .collect();
+        assert!(quiet.is_empty(), "silent seconds: {quiet:?}");
+    }
 }

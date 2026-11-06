@@ -551,7 +551,13 @@ fn schedule_notes(
     frames: usize,
     beats_per_frame: f64,
 ) {
-    let end = start + frames as f64 * beats_per_frame;
+    // Blocks own [start, end) shifted half a frame early, so a note exactly on a block boundary
+    // lands in exactly one block even when the caller's `start` carries rounding error (an
+    // offline render computes each block's start afresh, which can come out a hair after the
+    // previous block's end: notes on that boundary were dropped).
+    let half = 0.5 * beats_per_frame;
+    let (start, end) = (start - half, start + frames as f64 * beats_per_frame - half);
+    let frame_of = |beat: f64| (((beat - start) / beats_per_frame) as usize).min(frames - 1);
     for clip in project.clips.iter().filter(|c| c.track == track) {
         let ClipContent::Midi { notes } = &clip.content else {
             continue;
@@ -568,9 +574,8 @@ fn schedule_notes(
                 continue;
             }
             let off = clip.start + (n.start + n.length).min(clip.length);
-            let at = ((on - start) / beats_per_frame) as usize;
             events.push(Event {
-                at: at.min(frames - 1),
+                at: frame_of(on),
                 on: true,
                 pitch: n.pitch,
                 velocity: n.velocity,
@@ -580,9 +585,8 @@ fn schedule_notes(
     }
     sounding.retain(|&(pitch, off)| {
         if off < end && events.len() < MAX_EVENTS {
-            let at = ((off - start).max(0.0) / beats_per_frame) as usize;
             events.push(Event {
-                at: at.min(frames - 1),
+                at: frame_of(off.max(start)),
                 on: false,
                 pitch,
                 velocity: 0.0,

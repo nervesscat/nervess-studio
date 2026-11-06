@@ -33,7 +33,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "analyze_mix",
-            description: "Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), true_peak_dbtp (BS.1770-4, 4x oversampled: keep it under -1 for streaming), short_term_max_lufs (the loudest 3 s), lra (loudness range in LU after EBU Tech 3342, null under 3 s), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its own chain and fader, before the master effects and fader (what it sends into the master bus, so a master limiter does not hide a hot track), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers (the render tail joins the last section). Nothing in the project changes.",
+            description: "Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), true_peak_dbtp (BS.1770-4, 4x oversampled: keep it under -1 for streaming), short_term_max_lufs (the loudest 3 s), lra (loudness range in LU after EBU Tech 3342, null under 3 s), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its own chain and fader, before the master effects and fader (what it sends into the master bus, so a master limiter does not hide a hot track; a return track is measured with the tracks that send to it feeding it, i.e. its wet signal), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers (the render tail joins the last section). Nothing in the project changes.",
             input_schema: || {
                 let mut props = range_props();
                 props["tracks"] = json!({ "type": "boolean", "description": "Measure each track alone (one render per track), default true" });
@@ -65,9 +65,25 @@ pub(crate) fn solo(p: &Project, track: Id) -> Project {
 }
 
 /// [`solo`] with the master effects and fader left out: the track as it reaches the master bus,
-/// so a master limiter does not hide how hot it is.
+/// so a master limiter does not hide how hot it is. A return track is soloed instead of muting
+/// the rest, so the tracks sending to it keep feeding it and its wet signal is what is measured
+/// (muting them would silence it).
 fn pre_master(p: &Project, track: Id) -> Project {
-    let mut p = solo(p, track);
+    let is_return = p
+        .track(track)
+        .is_some_and(|t| t.kind == studio_core::TrackKind::Return);
+    let mut p = if is_return {
+        let mut p = p.clone();
+        for t in &mut p.tracks {
+            t.solo = t.id == track;
+            if t.id == track {
+                t.mute = false;
+            }
+        }
+        p
+    } else {
+        solo(p, track)
+    };
     p.master.effects.clear();
     p.master.volume_db = 0.0;
     p
@@ -409,5 +425,33 @@ mod tests {
         assert_eq!(lead["dominant"][0], "mid");
         assert!(db(&master, "bass") >= db(&bass, "bass") - 1.0);
         assert!(s.call("spectrum", json!({ "track": "Nope" })).is_err());
+    }
+    #[test]
+    fn a_return_is_measured_with_its_senders_feeding_it() {
+        let mut s = studio();
+        s.ok("create_track", json!({ "name": "Verb", "kind": "return" }));
+        let p = s.project().clone();
+        let id = |n: &str| p.tracks.iter().find(|t| t.name == n).unwrap().id;
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "set_send", "track": id("Lead"), "target": id("Verb"),
+                                   "level_db": -6.0, "pre_fader": false }] }),
+        );
+        let v = s.ok("analyze_mix", json!({ "seconds": 2.0 }));
+        let verb = v["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "Verb")
+            .unwrap();
+        let lead = v["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "Lead")
+            .unwrap();
+        // No effects on the return: it is the lead 6 dB down.
+        let diff = lead["peak_db"].as_f64().unwrap() - verb["peak_db"].as_f64().unwrap();
+        assert!((diff - 6.0).abs() < 0.5, "{v}");
     }
 }

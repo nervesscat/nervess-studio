@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Clip, Command, Id } from "../../api/types";
 import { onFrame } from "../../components";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
-import { importMidiFiles, isFileDrag } from "../../lib/files";
+import { importFiles, isFileDrag } from "../../lib/files";
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -511,13 +511,8 @@ export function Playlist() {
     return row >= 0 && row < tracks.length ? row : tracks.length;
   };
   const onDragOver = (e: React.DragEvent) => {
-    if (isFileDrag(e.dataTransfer)) {
-      // MIDI files from the desktop: imported at the bar under the pointer.
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-      return;
-    }
-    if (!isDeviceDrag(e.dataTransfer)) return;
+    // Files from the desktop (MIDI, WAV) or a device from the browser.
+    if (!isFileDrag(e.dataTransfer) && !isDeviceDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     const row = dropRowAt(e.clientY);
@@ -531,8 +526,14 @@ export function Playlist() {
       e.preventDefault();
       setPreview(null);
       const left = wrapRef.current?.getBoundingClientRect().left ?? 0;
-      const at = Math.max(0, snapTo(xToBeat(e.clientX - left, view), bar, "floor"));
-      void importMidiFiles([...e.dataTransfer.files], at);
+      const beat = Math.max(0, xToBeat(e.clientX - left, view));
+      const step = stepFor(e.altKey);
+      void importFiles([...e.dataTransfer.files], {
+        // MIDI files land on the bar; samples on the snap grid of the lane they are dropped on.
+        midiAt: snapTo(beat, bar, "floor"),
+        audioAt: step > 0 ? snapTo(beat, step, "floor") : beat,
+        track: tracks[dropRowAt(e.clientY)] ?? null,
+      });
       return;
     }
     const payload = readDevicePayload(e.dataTransfer);

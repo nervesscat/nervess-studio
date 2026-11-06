@@ -11,6 +11,7 @@ mod call;
 mod devices;
 mod diff;
 mod flac;
+mod log;
 mod play;
 mod qc;
 mod render;
@@ -37,7 +38,7 @@ struct Cli {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum OutFormat {
+pub(crate) enum OutFormat {
     Json,
     #[value(alias = "markdown")]
     Md,
@@ -212,6 +213,9 @@ enum Cmd {
         #[arg(default_value = ".")]
         dir: PathBuf,
     },
+    /// Read an action log: entries, sessions, the taste profile.
+    #[command(subcommand)]
+    Log(log::LogCmd),
     /// Check project files: devices, parameters, ids and references. Exits 1 on errors.
     Validate {
         #[arg(required = true)]
@@ -350,7 +354,7 @@ fn main() {
     }
 }
 
-fn print_json(v: &serde_json::Value) {
+pub(crate) fn print_json(v: &serde_json::Value) {
     println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
 }
 
@@ -438,6 +442,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             }
         }
         Cmd::Run(a) => return cmd_run(a),
+        Cmd::Log(c) => log::run(c)?,
         Cmd::Play {
             project,
             from,

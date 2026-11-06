@@ -81,7 +81,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | -10 | dB |
 
-## Presets (14)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -101,3 +101,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Wave 2.3 Bass | bass, ppg, 80s, analog-filter, deep | table PWM, position 20 %, filter_mode SSM 24 dB, cutoff 300 Hz, resonance 55 %, env_filter 3.5, key_follow 30 %, mod_decay 0.3 s, mod_sustain 0 %, osc2_mix 50 %, osc2_semi -12 semitones, decay 0.5 s, sustain 70 %, release 0.08 s |
 | Digital Harp | pluck, harp, ppg, digital, stepped | table FM Digital, position 80 %, env_position -0.8, mod_decay 0.7 s, mod_sustain 0 %, filter_mode SSM 24 dB, cutoff 2500 Hz, env_filter 2, vel_position 0.3, spread 40 %, decay 1.8 s, sustain 0 %, release 1 s |
 | Sync Stab | stab, lead, ppg, sync, bright | table Sync Sweep, position 60 %, env_position -0.6, mod_decay 0.2 s, mod_sustain 0 %, filter_mode SSM 24 dB, cutoff 1800 Hz, resonance 45 %, env_filter 2.5, decay 0.3 s, sustain 0 %, release 0.2 s |
+| Dark Drone Pad | pad, dark, ambient | table Resonant, position 30 %, lfo_position 30 %, lfo_rate 0.1 Hz, interpolate on, osc2_mix 60 %, osc2_semi -12 semitones, osc2_detune 5 cents, cutoff 1500 Hz, resonance 30 %, attack 1.5 s, release 2.5 s, gain -3 dB |
+| Vocal Lead | lead, vocal, 80s | table Vocal, position 60 %, lfo_position 15 %, lfo_rate 5 Hz, interpolate on, osc2_mix 30 %, osc2_detune 6 cents, attack 0.02 s, release 0.25 s, gain -10 dB |
+| Lo-fi PWM Lead | lead, lofi, chiptune | table PWM, position 50 %, lofi on, lfo_position 20 %, lfo_rate 6 Hz, release 0.1 s, gain -15 dB |
+| Drifting Organ Pad | pad, organ, soft, ambient | table Organ, position 40 %, interpolate on, lfo_position 60 %, lfo_rate 0.15 Hz, osc2_mix 50 %, osc2_semi 12 semitones, osc2_offset 0.25, cutoff 3500 Hz, attack 0.5 s, release 1.2 s, gain -10 dB |

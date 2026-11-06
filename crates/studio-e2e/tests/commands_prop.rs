@@ -609,11 +609,23 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
         },
         42 => SetAudioClip {
-            clip,
-            offset_seconds: opt(s.some[0], b0),
-            gain_db: opt(s.some[1], s.level),
-            fade_in_beats: opt(s.some[2], b1),
-            fade_out_beats: opt(s.some[3], if s.flag { b0 } else { b1 }),
+            // An audio clip: on a MIDI clip it only ever fails.
+            clip: resolve(
+                &match s.picks[0] {
+                    Pick::Bogus(id) if !s.flag => Pick::Existing(id as usize),
+                    ref other => other.clone(),
+                },
+                &p.clips
+                    .iter()
+                    .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+                    .map(|c| c.id)
+                    .collect::<Vec<_>>(),
+            ),
+            // Hostile values a quarter of the time, plain ones otherwise so it also succeeds.
+            offset_seconds: opt(s.some[0], if s.index % 4 == 0 { b0 } else { 0.25 }),
+            gain_db: opt(s.some[1], if s.index % 4 == 0 { s.level } else { -3.0 }),
+            fade_in_beats: opt(s.some[2], if s.index % 4 == 0 { b1 } else { 0.5 }),
+            fade_out_beats: opt(s.some[3], if s.index % 4 == 0 { b0 } else { 0.5 }),
         },
         43 => AddTempoChange {
             beat: b0,

@@ -68,6 +68,19 @@ pub fn class_name(pc: u8) -> &'static str {
     NAMES[(pc % 12) as usize]
 }
 
+const FLAT_NAMES: [&str; 12] = [
+    "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B",
+];
+
+/// Name of a pitch class with flats (`flats`) or sharps.
+pub fn spell(pc: u8, flats: bool) -> &'static str {
+    if flats {
+        FLAT_NAMES[(pc % 12) as usize]
+    } else {
+        NAMES[(pc % 12) as usize]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -120,7 +120,7 @@ pub fn push_strip(plan: &mut Plan, track: Id, a: &Value) -> Result<(), String> {
 pub type Loaded = Option<(Id, &'static str, &'static str)>;
 
 /// Puts an instrument (and optionally a preset) on a track.
-fn push_instrument(
+pub fn push_instrument(
     plan: &mut Plan,
     track: Id,
     query: &str,

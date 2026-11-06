@@ -140,6 +140,14 @@ pub enum Command {
         value: String,
     },
 
+    /// Keys an effect from another track's signal (after that track's effects, before its
+    /// fader), e.g. a bass compressor ducking under the kick. `source: None` goes back to the
+    /// effect's own input. Effects that do not listen to a key ignore it.
+    SetSidechain {
+        device: Id,
+        source: Option<Id>,
+    },
+
     // Clips
     AddMidiClip {
         track: Id,
@@ -264,7 +272,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         SetLoopRegion { region } => {
             if let Some((a, b)) = region {
-                if b <= a || *a < 0.0 {
+                if !(a.is_finite() && b.is_finite() && *a >= 0.0 && b > a) {
                     return Err(CommandError::Invalid("loop end must be after start".into()));
                 }
             }
@@ -330,6 +338,13 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let i = track_index(p, *track)?;
             p.tracks.remove(i);
             p.clips.retain(|c| c.track != *track);
+            // Effects keyed from the removed track go back to their own input.
+            let chains = p.tracks.iter_mut().map(|t| &mut t.bus.effects);
+            for d in chains.chain([&mut p.master.effects]).flatten() {
+                if d.sidechain == Some(*track) {
+                    d.sidechain = None;
+                }
+            }
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
         SetTrackColor { track, color } => track_mut(p, *track)?.color = color.clone(),
@@ -340,13 +355,20 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             p.tracks.insert(at, t);
         }
         SetTrackVolume { track, volume_db } => {
+            check_finite(*volume_db)?;
             track_mut(p, *track)?.bus.volume_db = volume_db.clamp(-144.0, 24.0)
         }
-        SetTrackPan { track, pan } => track_mut(p, *track)?.bus.pan = pan.clamp(-1.0, 1.0),
+        SetTrackPan { track, pan } => {
+            check_finite(*pan)?;
+            track_mut(p, *track)?.bus.pan = pan.clamp(-1.0, 1.0)
+        }
         SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
         SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
-        SetMasterVolume { volume_db } => p.master.volume_db = volume_db.clamp(-144.0, 24.0),
+        SetMasterVolume { volume_db } => {
+            check_finite(*volume_db)?;
+            p.master.volume_db = volume_db.clamp(-144.0, 24.0)
+        }
 
         SetInstrument { track, kind, name } => {
             let t = track_mut(p, *track)?;
@@ -437,6 +459,37 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
         }
 
+        SetSidechain { device, source } => {
+            // Which chain the effect sits in: `Some(track)`, or `None` for the master.
+            let owner = p
+                .tracks
+                .iter()
+                .find(|t| t.bus.effects.iter().any(|d| d.id == *device))
+                .map(|t| Some(t.id))
+                .or_else(|| {
+                    p.master
+                        .effects
+                        .iter()
+                        .any(|d| d.id == *device)
+                        .then_some(None)
+                });
+            let Some(owner) = owner else {
+                return Err(match p.device(*device) {
+                    Some(_) => CommandError::Invalid("only effects take a sidechain".into()),
+                    None => CommandError::NoDevice(*device),
+                });
+            };
+            if let Some(src) = source {
+                track_index(p, *src)?;
+                if owner == Some(*src) {
+                    return Err(CommandError::Invalid(
+                        "a sidechain comes from another track".into(),
+                    ));
+                }
+            }
+            device_mut(p, *device)?.sidechain = *source;
+        }
+
         AddMidiClip {
             track,
             start,
@@ -491,7 +544,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             out.created.push(id);
         }
         MoveClip { clip, start, track } => {
-            check_span(*start, 1.0)?;
+            check_span(*start, clip_mut(p, *clip)?.length)?;
             if let Some(t) = track {
                 let kind = track_mut(p, *t)?.kind;
                 let c = clip_mut(p, *clip)?;
@@ -507,16 +560,19 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             clip_mut(p, *clip)?.start = *start;
         }
         ResizeClip { clip, length } => {
-            check_span(0.0, *length)?;
-            clip_mut(p, *clip)?.length = *length;
+            let c = clip_mut(p, *clip)?;
+            check_span(c.start, *length)?;
+            c.length = *length;
         }
         RenameClip { clip, name } => clip_mut(p, *clip)?.name = name.clone(),
         DuplicateClip { clip, start } => {
             let src = clip_mut(p, *clip)?.clone();
+            let at = start.unwrap_or(src.start + src.length);
+            check_span(at, src.length)?;
             let id = p.alloc_id();
             let mut copy = src.clone();
             copy.id = id;
-            copy.start = start.unwrap_or(src.start + src.length);
+            copy.start = at;
             if let ClipContent::Midi { notes } = &mut copy.content {
                 for n in notes.iter_mut() {
                     n.id = p.alloc_id();
@@ -601,6 +657,7 @@ fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
         params: BTreeMap::new(),
         data: BTreeMap::new(),
         bypass: false,
+        sidechain: None,
     }
 }
 
@@ -669,7 +726,7 @@ fn check_finite(v: f32) -> Result<(), CommandError> {
 }
 
 fn check_span(start: Beats, length: Beats) -> Result<(), CommandError> {
-    if start.is_finite() && length.is_finite() && start >= 0.0 && length > 0.0 {
+    if start.is_finite() && (start + length).is_finite() && start >= 0.0 && length > 0.0 {
         Ok(())
     } else {
         Err(CommandError::Invalid(

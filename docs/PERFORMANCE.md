@@ -7,7 +7,9 @@ tracked here. Numbers come from `crates/studio-bench`:
   instrument tracks cycling through every built-in synth, every built-in effect — one per track
   bus, the rest on the master — and dense notes: sixteenths plus a 3-note chord on every beat,
   8 bars, rendered for 20 s so the release tails count) and prints its real-time factor, then the cost of each device on its own. It prints
-  Markdown; paste it below when it changes.
+  Markdown; paste it below when it changes. It also renders an **arrangement project** (16
+  tracks of the cheapest synth, 2048 one-bar clips, 57k notes) to show the renderer's own
+  cost on a long song.
 - `cargo bench -p studio-bench` runs the same work under criterion (`--bench devices`,
   `--bench renderer`).
 - `cargo test -p studio-bench` includes the **real-time-safety test**: a counting global
@@ -40,52 +42,62 @@ Machine: cloud runner, Intel Xeon @ 2.10 GHz, 4 cores (one used). A Surface Book
 
 | Metric | Value |
 | --- | --- |
-| Wall time | 2.937 s |
-| Real-time factor | 6.8x |
-| CPU (one core) | 14.7 % |
-| Per block (256 frames, 5.33 ms budget) | 783.2 µs |
-| Output peak | 0.880 |
+| Wall time | 2.836 s |
+| Real-time factor | 7.1x |
+| CPU (one core) | 14.2 % |
+| Per block (256 frames, 5.33 ms budget) | 756.3 µs |
+| Output peak | 0.876 |
+
+## Arrangement project
+
+16 tracks of `synth.gameboy`, 2048 clips, 57344 notes, 20 s from bar 65.
+
+| Metric | Value |
+| --- | --- |
+| Real-time factor | 39.7x |
+| CPU (one core) | 2.5 % |
+| Per block | 134.5 µs |
 
 ## Instruments (one instance, dense pattern)
 
 | Device | CPU (one core) | Real-time factor |
 | --- | ---: | ---: |
-| `synth.fm4` | 1.55 % | 65x |
-| `synth.prophet` | 1.13 % | 88x |
-| `synth.poly` | 1.00 % | 100x |
-| `synth.strings` | 0.90 % | 112x |
-| `synth.organ` | 0.81 % | 123x |
-| `synth.mono` | 0.57 % | 174x |
-| `synth.wave` | 0.57 % | 177x |
+| `synth.fm4` | 1.56 % | 64x |
+| `synth.prophet` | 1.22 % | 82x |
+| `synth.poly` | 1.16 % | 86x |
+| `synth.strings` | 0.96 % | 104x |
+| `synth.organ` | 0.87 % | 115x |
+| `synth.mono` | 0.77 % | 130x |
+| `synth.wave` | 0.72 % | 139x |
+| `synth.sid` | 0.54 % | 186x |
 | `synth.drums` | 0.47 % | 212x |
-| `synth.sid` | 0.45 % | 220x |
-| `synth.basic` | 0.18 % | 552x |
-| `synth.chip` | 0.18 % | 561x |
-| `synth.gameboy` | 0.11 % | 870x |
+| `synth.chip` | 0.24 % | 421x |
+| `synth.basic` | 0.23 % | 431x |
+| `synth.gameboy` | 0.15 % | 679x |
 
 ## Effects (one instance, stereo saw + noise bursts)
 
 | Device | CPU (one core) | Real-time factor |
 | --- | ---: | ---: |
-| `fx.drive` | 0.95 % | 105x |
-| `fx.tape` | 0.81 % | 124x |
-| `fx.lofi` | 0.50 % | 199x |
-| `fx.ensemble` | 0.36 % | 279x |
-| `fx.multiband` | 0.35 % | 283x |
-| `fx.delay` | 0.23 % | 433x |
-| `fx.vintage_eq` | 0.22 % | 451x |
-| `fx.transient` | 0.19 % | 515x |
-| `fx.flanger` | 0.18 % | 562x |
-| `fx.compressor` | 0.13 % | 746x |
-| `fx.chorus` | 0.13 % | 781x |
-| `fx.deesser` | 0.12 % | 812x |
-| `fx.phaser` | 0.12 % | 863x |
-| `fx.limiter` | 0.09 % | 1071x |
-| `fx.gate` | 0.06 % | 1782x |
-| `fx.filter` | 0.05 % | 2058x |
-| `fx.eq` | 0.03 % | 3819x |
-| `fx.utility` | 0.01 % | 7024x |
-| `fx.bitcrush` | 0.01 % | 11697x |
+| `fx.tape` | 1.06 % | 94x |
+| `fx.drive` | 0.71 % | 140x |
+| `fx.lofi` | 0.53 % | 188x |
+| `fx.multiband` | 0.43 % | 231x |
+| `fx.ensemble` | 0.39 % | 255x |
+| `fx.delay` | 0.24 % | 415x |
+| `fx.flanger` | 0.21 % | 472x |
+| `fx.vintage_eq` | 0.20 % | 506x |
+| `fx.chorus` | 0.17 % | 603x |
+| `fx.transient` | 0.16 % | 632x |
+| `fx.compressor` | 0.15 % | 651x |
+| `fx.deesser` | 0.13 % | 747x |
+| `fx.phaser` | 0.13 % | 766x |
+| `fx.limiter` | 0.08 % | 1282x |
+| `fx.gate` | 0.06 % | 1599x |
+| `fx.filter` | 0.05 % | 2126x |
+| `fx.eq` | 0.03 % | 3384x |
+| `fx.utility` | 0.01 % | 7477x |
+| `fx.bitcrush` | 0.01 % | 9437x |
 
 ## History
 
@@ -93,3 +105,4 @@ Machine: cloud runner, Intel Xeon @ 2.10 GHz, 4 cores (one used). A Surface Book
 | --- | ---: |
 | Baseline (bench crate added) | 4.5x |
 | Flush denormals on the audio thread | 6.8x |
+| Sorted note index per track (arrangement: 155 -> 135 µs per block) | 7.1x |

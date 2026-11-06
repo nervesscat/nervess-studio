@@ -116,6 +116,76 @@ pub fn stress_project() -> Project {
     s.project().clone()
 }
 
+/// Bars in the arrangement project.
+pub const ARRANGEMENT_BARS: usize = 128;
+
+/// A long song: 16 tracks of `synth.gameboy` (the cheapest synth, so the renderer's own work
+/// shows), each with one 1-bar clip per bar of dense notes, 128 bars: 2048 clips, 57k notes.
+pub fn arrangement_project() -> Project {
+    let mut s = Session::new(Project::default());
+    for t in 0..TRACKS {
+        let track = run(
+            &mut s,
+            Command::AddTrack {
+                name: format!("{t}"),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track,
+                kind: "synth.gameboy".into(),
+                name: None,
+            },
+        );
+        for bar in 0..ARRANGEMENT_BARS {
+            let clip = run(
+                &mut s,
+                Command::AddMidiClip {
+                    track,
+                    start: bar as f64 * 4.0,
+                    length: 4.0,
+                    name: None,
+                },
+            )[0];
+            run(
+                &mut s,
+                Command::AddNotes {
+                    clip,
+                    notes: dense_notes(t + bar, 4),
+                },
+            );
+        }
+    }
+    s.project().clone()
+}
+
+/// Renders `seconds` of `project` from `from_beats`; as [`time_render`].
+pub fn time_render_from(
+    r: &mut Renderer,
+    project: &Project,
+    from_beats: f64,
+    seconds: f64,
+) -> (Duration, f32) {
+    let total = (seconds * SAMPLE_RATE as f64) as usize;
+    let bpf = project.tempo_bpm / 60.0 / SAMPLE_RATE as f64;
+    let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+    let mut peak = 0f32;
+    let t0 = Instant::now();
+    let mut pos = 0;
+    while pos < total {
+        l.fill(0.0);
+        rr.fill(0.0);
+        r.render_block(from_beats + pos as f64 * bpf, &mut l, &mut rr);
+        peak = l.iter().fold(peak, |m, x| m.max(x.abs()));
+        pos += BLOCK;
+    }
+    (t0.elapsed(), peak)
+}
+
 /// A renderer holding `project`, ready to play.
 pub fn renderer_for(project: &Project) -> Renderer {
     let mut r = Renderer::new(SAMPLE_RATE);
@@ -126,20 +196,7 @@ pub fn renderer_for(project: &Project) -> Renderer {
 /// Renders `seconds` of `project` from beat 0 in [`BLOCK`]-frame blocks; returns the wall time
 /// and the output peak (so the work cannot be optimised away).
 pub fn time_render(r: &mut Renderer, project: &Project, seconds: f64) -> (Duration, f32) {
-    let total = (seconds * SAMPLE_RATE as f64) as usize;
-    let bpf = project.tempo_bpm / 60.0 / SAMPLE_RATE as f64;
-    let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
-    let mut peak = 0f32;
-    let t0 = Instant::now();
-    let mut pos = 0;
-    while pos < total {
-        l.fill(0.0);
-        rr.fill(0.0);
-        r.render_block(pos as f64 * bpf, &mut l, &mut rr);
-        peak = l.iter().fold(peak, |m, x| m.max(x.abs()));
-        pos += BLOCK;
-    }
-    (t0.elapsed(), peak)
+    time_render_from(r, project, 0.0, seconds)
 }
 
 /// Drives one instrument with the dense pattern (note-ons/offs at block boundaries, at 120 bpm),

@@ -74,6 +74,35 @@ fn main() {
     );
     println!("| Output peak | {peak:.3} |\n");
 
+    let song = arrangement_project();
+    let song_notes: usize = song
+        .clips
+        .iter()
+        .map(|c| match &c.content {
+            studio_core::ClipContent::Midi { notes } => notes.len(),
+            _ => 0,
+        })
+        .sum();
+    let from = (ARRANGEMENT_BARS * 2) as f64; // the middle of the song
+    let t = best(runs, || {
+        let mut r = renderer_for(&song);
+        time_render_from(&mut r, &song, from, seconds).0
+    });
+    println!("## Arrangement project\n");
+    println!(
+        "{} tracks of `synth.gameboy`, {} clips, {song_notes} notes, {seconds} s from bar {}.\n",
+        song.tracks.len(),
+        song.clips.len(),
+        ARRANGEMENT_BARS / 2 + 1,
+    );
+    println!("| Metric | Value |\n| --- | --- |");
+    println!("| Real-time factor | {:.1}x |", seconds / t.as_secs_f64());
+    println!("| CPU (one core) | {:.1} % |", pct(t, seconds));
+    println!(
+        "| Per block | {:.1} µs |\n",
+        t.as_secs_f64() * 1e6 / (seconds * SAMPLE_RATE as f64 / studio_engine::BLOCK as f64)
+    );
+
     println!("## Instruments (one instance, dense pattern)\n");
     println!("| Device | CPU (one core) | Real-time factor |\n| --- | ---: | ---: |");
     let mut rows = Vec::new();

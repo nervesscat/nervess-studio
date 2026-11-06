@@ -143,6 +143,24 @@ pub trait Effect: Send {
     fn set_param(&mut self, id: &str, value: f32);
     /// Processes the block in place.
     fn process(&mut self, left: &mut [f32], right: &mut [f32]);
+    /// Whether this effect listens to an external key (sidechain) signal through
+    /// [`Effect::process_sidechain`]: compressors, gates, duckers.
+    fn accepts_sidechain(&self) -> bool {
+        false
+    }
+    /// Processes the block in place, detecting on `key_left`/`key_right` (another track's
+    /// signal, the same length as the block) instead of the input. Called instead of
+    /// [`Effect::process`] when the device has a sidechain source; effects that do not listen to
+    /// a key ignore it. Same rules as `process`: no allocation, locks or blocking.
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        _key_left: &[f32],
+        _key_right: &[f32],
+    ) {
+        self.process(left, right);
+    }
     /// Clears delay lines and other state (on transport stop / seek).
     fn reset(&mut self);
     /// Samples of latency it adds, for delay compensation.

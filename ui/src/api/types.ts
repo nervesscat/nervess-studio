@@ -83,6 +83,8 @@ export interface Device {
   /** String values that are not numbers, e.g. a sampler's "sample" path. */
   data: Record<string, string>;
   bypass: boolean;
+  /** For an effect: the track whose signal keys it (after its effects, before its fader). */
+  sidechain?: Id;
 }
 
 export interface Clip {

@@ -7,3 +7,4 @@ license.workspace = true
 [dependencies]
 studio-device.workspace = true
 studio-dsp.workspace = true
+hound = "3"

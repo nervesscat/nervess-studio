@@ -86,6 +86,8 @@ export function reorderCommands(
     target.kind === "group" &&
     rows[to + 1]?.depth === rows[to].depth + 1;
   let group: Id | null = intoHeader ? target.id : (target.group ?? null);
+  // Return tracks go straight to the master: they move, but never into a group.
+  if (moving.kind === "return") group = null;
   if (
     group != null &&
     (group === moving.id || ancestors(tracks, group).includes(moving.id))

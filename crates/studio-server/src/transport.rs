@@ -455,9 +455,25 @@ pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
     }
 }
 
+/// The engine's CPU meters as the MCP's `get_cpu` reads them.
+pub fn live_cpu(monitor: &Monitor) -> studio_mcp::LiveCpu {
+    let cpu = monitor.meters().cpu();
+    let t = monitor.transport();
+    let list = |m: &std::collections::BTreeMap<studio_core::Id, f32>| {
+        m.iter().map(|(id, x)| (*id, f64::from(*x))).collect()
+    };
+    studio_mcp::LiveCpu {
+        playing: t.playing,
+        engine: f64::from(t.cpu_load),
+        devices: list(&cpu.devices),
+        tracks: list(&cpu.tracks),
+        master: f64::from(cpu.master),
+    }
+}
+
 /// `{type:"meters", tracks:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
-/// (linear peaks and RMS; correlation, balance, width and band levels of the master), and
-/// whether any is lit.
+/// (linear peaks and RMS; correlation, balance, width and band levels of the master), plus
+/// `cpu:{devices,tracks,master}` (see [`cpu_json`]), and whether any is lit.
 pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
     let frame = monitor.meters().frame();
     let lit = |p: &[f32; 2]| p[0].max(p[1]) >= SILENT;
@@ -489,7 +505,32 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
             .collect();
         msg["reduction"] = Value::Object(reduction);
     }
+    if let Some(cpu) = cpu_json(&frame.cpu) {
+        msg["cpu"] = cpu;
+    }
     (msg, any)
+}
+
+/// Below this share of the block budget (0.05%) a device or track is left out of `cpu`.
+const CPU_FLOOR: f32 = 5e-4;
+
+/// `{devices:{id:share}, tracks:{id:share}, master:share}`: what each device and track costs
+/// the audio thread (share of the block's deadline, 4 decimals), the lightest left out; `None`
+/// when nothing costs anything.
+fn cpu_json(cpu: &studio_engine::meters::CpuFrame) -> Option<Value> {
+    let share = |x: f32| json!((f64::from(x) * 1e4).round() / 1e4);
+    let map =
+        |m: &std::collections::BTreeMap<studio_core::Id, f32>| -> serde_json::Map<String, Value> {
+            m.iter()
+                .filter(|(_, x)| **x >= CPU_FLOOR)
+                .map(|(id, x)| (id.to_string(), share(*x)))
+                .collect()
+        };
+    let (devices, tracks) = (map(&cpu.devices), map(&cpu.tracks));
+    if devices.is_empty() && tracks.is_empty() && (cpu.master.is_nan() || cpu.master < CPU_FLOOR) {
+        return None;
+    }
+    Some(json!({ "devices": devices, "tracks": tracks, "master": share(cpu.master.max(0.0)) }))
 }
 
 /// Pushes transport and meter messages to the sockets: the position while playing, the meters
@@ -640,5 +681,20 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(max > 1.0 && max <= 2.0, "{max}");
+    }
+
+    #[test]
+    fn cpu_goes_out_rounded_with_the_lightest_left_out() {
+        use studio_engine::meters::CpuFrame;
+        assert_eq!(cpu_json(&CpuFrame::default()), None);
+        let cpu = CpuFrame {
+            devices: [(11, 0.031_234), (12, 0.000_1)].into(),
+            tracks: [(1, 0.040_06)].into(),
+            master: 0.002,
+        };
+        let v = cpu_json(&cpu).unwrap();
+        assert_eq!(v["devices"], serde_json::json!({ "11": 0.0312 }));
+        assert_eq!(v["tracks"]["1"], serde_json::json!(0.0401));
+        assert_eq!(v["master"], serde_json::json!(0.002));
     }
 }

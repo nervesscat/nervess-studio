@@ -607,6 +607,12 @@ impl Processor {
             done += n;
         }
         out[frames * channels..].fill(0.0);
+        // Once per callback: the renderer smooths these over its blocks.
+        self.shared.meters.publish_cpu(
+            self.renderer.device_cpu(),
+            self.renderer.track_cpu(),
+            self.renderer.master_cpu(),
+        );
 
         let budget = frames as f32 / sr as f32;
         if budget > 0.0 {

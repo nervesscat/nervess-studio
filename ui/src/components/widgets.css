@@ -101,3 +101,6 @@
 .w-learn.is-learning { outline: 1px dashed var(--accent-2); outline-offset: 1px; border-radius: 2px; animation: w-learn-pulse 1s infinite; }
 @keyframes w-learn-pulse { 50% { outline-color: transparent; } }
 .w-learn-dot { position: absolute; top: -1px; right: -1px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 0 1px var(--panel); pointer-events: none; }
+.w-cpu { font: 9px/12px var(--mono); font-variant-numeric: tabular-nums; color: var(--dim); white-space: nowrap; }
+.w-cpu[data-band="warn"] { color: var(--warn); }
+.w-cpu[data-band="hot"] { color: var(--danger); }

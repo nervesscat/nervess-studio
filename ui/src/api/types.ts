@@ -500,6 +500,21 @@ export interface MeterFrame {
   loudness?: LoudnessReadout | null;
   /** Gain reduction (dB, > 0) by device id, while effects turn their signal down. */
   reduction?: Record<string, number>;
+  /** What the devices and tracks cost the audio thread. */
+  cpu?: CpuFrame;
+}
+
+/**
+ * Render time as a share of the block's real-time budget (0.031 = 3.1% of the deadline),
+ * smoothed over about half a second. Entries below 0.05% are left out.
+ */
+export interface CpuFrame {
+  /** By device id: an instrument (with its note handling) or one effect. */
+  devices: Record<string, number>;
+  /** By track id: everything the track rendered (instrument, clips, effects). */
+  tracks: Record<string, number>;
+  /** The master chain's effects. */
+  master: number;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */

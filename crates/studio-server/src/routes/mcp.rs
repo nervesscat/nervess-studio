@@ -149,6 +149,11 @@ impl studio_mcp::Host for Host<'_> {
         Ok(crate::transport::live_meters(&monitor))
     }
 
+    fn cpu(&mut self) -> Result<studio_mcp::LiveCpu, String> {
+        let monitor = self.st.audio.lock().unwrap().monitor();
+        Ok(crate::transport::live_cpu(&monitor))
+    }
+
     fn audition(
         &mut self,
         track: studio_core::Id,

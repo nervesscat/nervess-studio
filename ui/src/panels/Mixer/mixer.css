@@ -68,6 +68,9 @@
 .mx-scale-tick span { position: absolute; left: 4px; top: -5px; font: 7.5px/9px var(--mono); color: var(--muted); white-space: nowrap; }
 .mx-readouts { display: flex; justify-content: center; gap: 2px; }
 .mx-readouts .mx-peak { align-self: auto; }
+.mx-cpu { min-width: 0; align-self: center; text-align: right; }
+.mx-cpu:empty { display: none; }
+.mx-strip.is-narrow .mx-cpu { display: none; }
 .mx-clip { height: 14px; padding: 0 3px; font: 600 8.5px/12px var(--mono); color: var(--dim); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
 .mx-clip.is-hot { color: #fff; background: var(--danger); border-color: var(--danger); }
 .mx-insert-tools { display: flex; gap: 2px; align-items: center; }

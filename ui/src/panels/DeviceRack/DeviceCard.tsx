@@ -2,7 +2,7 @@ import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
-import { DevicePicker, Learnable, LearnDevice, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
+import { CpuShare, DevicePicker, Learnable, LearnDevice, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
 import { useStudio } from "../../store";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
@@ -141,6 +141,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
         <span className="rack-card-name">{device.name}</span>
         {info && info.name !== device.name && <span className="rack-card-kind">{info.name}</span>}
         <span className="rack-spacer" />
+        <CpuShare scope={{ device: device.id }} className="rack-cpu" />
         {role === "instrument" && onSwap && (
           <DevicePicker devices={devices} role="instrument" label="⇄" title="Replace the instrument" current={device.kind} className="rack-swap" onPick={(k) => k !== device.kind && onSwap(k)} />
         )}

@@ -6,9 +6,14 @@
 //! (leaked once per kind: the device traits hand out `&'static` infos and the set of plugins is
 //! only known at run time). [`create_instrument`] / [`create_effect`] load and activate one; the
 //! per-format work lives in [`clap`] and [`vst3`]. Files are described in a scanner subprocess
-//! ([`scanner`]); one that crashes it is blocked ([`blocked`], [`unblock_file`]).
+//! ([`scanner`]); one that crashes it is blocked ([`blocked`], [`unblock_file`]). Running
+//! instances register with [`live`], the control side's view of them: main-thread callbacks,
+//! restarts after a latency change, parameter edits made in a plugin's own editor, and state.
 
 pub mod clap;
+#[cfg(feature = "editor")]
+pub mod editor;
+pub mod live;
 pub mod scan;
 pub mod scanner;
 pub mod state;
@@ -245,9 +250,14 @@ pub fn set_plugins(plugins: Vec<PluginDesc>) {
 }
 
 /// Scans the search paths again (loading only files that changed), updates the cache and the
-/// registry, and returns the plugins found.
+/// registry, and returns the plugins found (none when plugins are switched off, see
+/// [`NO_PLUGINS_ENV`]).
 pub fn rescan() -> Vec<PluginDesc> {
-    let plugins = scan::load_or_scan();
+    let plugins = if std::env::var_os(NO_PLUGINS_ENV).is_some() {
+        Vec::new()
+    } else {
+        scan::load_or_scan()
+    };
     set_plugins(plugins.clone());
     plugins
 }
@@ -309,21 +319,40 @@ fn role_name(r: DeviceRole) -> &'static str {
 }
 
 /// Loads and activates a hosted instrument. Allocates and may block (it loads a library): call it
-/// off the audio thread, as the engine's `sync` does.
+/// off the audio thread, as the engine's `sync` does. Drop it off the audio thread too.
 pub fn create_instrument(kind: &str, sample_rate: f32) -> Result<Box<dyn Instrument>, String> {
+    create_instrument_tagged(kind, sample_rate, 0)
+}
+
+/// As [`create_instrument`], registering the instance with the control side ([`live`]) under
+/// `tag`, the project's device id, so its edits and state can be told apart.
+pub fn create_instrument_tagged(
+    kind: &str,
+    sample_rate: f32,
+    tag: u64,
+) -> Result<Box<dyn Instrument>, String> {
     create(kind, DeviceRole::Instrument, |desc, info| {
         match desc.format {
-            Format::Clap => clap::instrument(desc, info, sample_rate),
-            Format::Vst3 => vst3::instrument(desc, info, sample_rate),
+            Format::Clap => clap::instrument(desc, info, sample_rate, tag),
+            Format::Vst3 => vst3::instrument(desc, info, sample_rate, tag),
         }
     })
 }
 
 /// Loads and activates a hosted effect (see [`create_instrument`]).
 pub fn create_effect(kind: &str, sample_rate: f32) -> Result<Box<dyn Effect>, String> {
+    create_effect_tagged(kind, sample_rate, 0)
+}
+
+/// As [`create_effect`], under a tag (see [`create_instrument_tagged`]).
+pub fn create_effect_tagged(
+    kind: &str,
+    sample_rate: f32,
+    tag: u64,
+) -> Result<Box<dyn Effect>, String> {
     create(kind, DeviceRole::Effect, |desc, info| match desc.format {
-        Format::Clap => clap::effect(desc, info, sample_rate),
-        Format::Vst3 => vst3::effect(desc, info, sample_rate),
+        Format::Clap => clap::effect(desc, info, sample_rate, tag),
+        Format::Vst3 => vst3::effect(desc, info, sample_rate, tag),
     })
 }
 

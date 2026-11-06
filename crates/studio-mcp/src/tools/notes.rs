@@ -12,10 +12,12 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "get_notes",
-            description: "A clip's notes (clip by id or name) as compact text (the same syntax add_clip takes, starts relative to the clip), with the clip's length; `ids: true` also lists each note with its id, name and velocity.",
+            description: "A clip's notes (clip by id or name) as compact text (the same syntax add_clip takes, starts relative to the clip), with the clip's length; `ids: true` also lists each note with its id, name and velocity. `grid: true` also gives them as step-grid rows, the form add_notes/set_notes take as `grid`: {\"kick\": \"x...|x...\", \"C4\": \"x-..\"} (drum names on drum tracks, note names otherwise; `|` every bar; x/X/o or 1-9 for velocity, - holds), with `step` (default 1/16) and `off_grid`, how many notes start between steps (shown on the nearest).",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
                 "ids": { "type": "boolean" },
+                "grid": { "type": "boolean", "description": "Also answer the notes as step-grid rows" },
+                "step": { "type": ["number", "string"], "description": "Grid step: beats or a note value (1/16, 1/8t); default 1/16" },
             }, "required": ["clip"] }),
             call: get_notes,
         },
@@ -44,7 +46,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "transform_notes",
-            description: "Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip).",
+            description: "Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip). `all_named: true` edits every clip with that name (a pattern and its copies) in the same step.",
             input_schema: || {
                 let mut s = filter_schema();
                 let p = s["properties"].as_object_mut().unwrap();
@@ -61,6 +63,7 @@ pub fn tools() -> Vec<Tool> {
                 p.insert("length".into(), json!({ "type": ["number", "string"], "description": concat!("Set length; ", notation::lengths_doc!()) }));
                 p.insert("legato".into(), json!({ "type": "boolean" }));
                 p.insert("reverse".into(), json!({ "type": "boolean" }));
+                p.insert("all_named".into(), json!({ "type": "boolean", "description": "Every clip with this name: the copies `repeat` and `duplicate_clip` make share it" }));
                 s
             },
             call: transform_notes,
@@ -131,6 +134,23 @@ fn get_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         "count": notes.len(),
         "text": format_notes(&specs(notes)),
     });
+    if args::bool_or(a, "grid", false)? {
+        let bpb = beats_per_bar(p.time_signature);
+        let step = notation::length_arg(a, "step", bpb)?.unwrap_or(0.25);
+        if !(1.0 / 64.0..=4.0).contains(&step) {
+            return Err(format!("`step` must be 1/64 to 4 beats, got {step}"));
+        }
+        if c.length / step > 4096.0 {
+            return Err("that grid would be over 4096 steps; use a coarser `step`".into());
+        }
+        let drums = p.track(c.track).is_some_and(super::describe::is_drums);
+        let (rows, off) = notation::format_grid(&specs(notes), c.length, step, bpb, drums);
+        let grid: serde_json::Map<String, Value> =
+            rows.into_iter().map(|(k, r)| (k, json!(r))).collect();
+        out["grid"] = Value::Object(grid);
+        out["step"] = json!(step);
+        out["off_grid"] = json!(off);
+    }
     if args::bool_or(a, "ids", false)? {
         let mut list: Vec<&Note> = notes.iter().collect();
         list.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
@@ -249,9 +269,7 @@ fn remove_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 fn transform_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let p = ctx.session.project();
     let bpb = beats_per_bar(p.time_signature);
-    let clip = resolve::clip_arg(p, a, "clip")?;
-    let clip_len = p.clip(clip).unwrap().length;
-    let notes = midi_notes(p, clip)?;
+    let clips = resolve::clips_arg(p, a, "clip")?;
     let f = Filter::from_args(a)?;
     let semis =
         args::opt_i64(a, "transpose")?.unwrap_or(0) + 12 * args::opt_i64(a, "octave")?.unwrap_or(0);
@@ -268,77 +286,88 @@ fn transform_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let legato = args::bool_or(a, "legato", false)?;
     let reverse = args::bool_or(a, "reverse", false)?;
 
-    let selected: Vec<bool> = notes.iter().map(|n| f.matches(n)).collect();
-    let mut starts: Vec<f64> = notes
-        .iter()
-        .zip(&selected)
-        .filter(|(_, s)| **s)
-        .map(|(n, _)| n.start)
-        .collect();
-    starts.sort_by(f64::total_cmp);
-    starts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-
-    let mut out: Vec<NoteSpec> = Vec::with_capacity(notes.len());
+    let mut edits = Vec::with_capacity(clips.len());
     let mut changed = 0;
-    for (n, sel) in notes.iter().zip(&selected) {
-        let mut s = NoteSpec {
-            pitch: n.pitch,
-            start: n.start,
-            length: n.length,
-            velocity: n.velocity,
-        };
-        if *sel {
-            changed += 1;
-            let pitch = s.pitch as i64 + semis;
-            if !(0..=127).contains(&pitch) {
-                return Err(format!(
-                    "transposing {} by {semis} leaves the MIDI range",
-                    pitch::name(n.pitch)
-                ));
-            }
-            s.pitch = pitch as u8;
-            if legato {
-                if let Some(next) = starts.iter().find(|t| **t > n.start + 1e-9) {
-                    s.length = next - n.start;
-                } else {
-                    s.length = (clip_len - n.start).max(s.length.min(clip_len));
+    for &clip in &clips {
+        let clip_len = p.clip(clip).unwrap().length;
+        let notes = midi_notes(p, clip)?;
+
+        let selected: Vec<bool> = notes.iter().map(|n| f.matches(n)).collect();
+        let mut starts: Vec<f64> = notes
+            .iter()
+            .zip(&selected)
+            .filter(|(_, s)| **s)
+            .map(|(n, _)| n.start)
+            .collect();
+        starts.sort_by(f64::total_cmp);
+        starts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+
+        let mut out: Vec<NoteSpec> = Vec::with_capacity(notes.len());
+        for (n, sel) in notes.iter().zip(&selected) {
+            let mut s = NoteSpec {
+                pitch: n.pitch,
+                start: n.start,
+                length: n.length,
+                velocity: n.velocity,
+            };
+            if *sel {
+                changed += 1;
+                let pitch = s.pitch as i64 + semis;
+                if !(0..=127).contains(&pitch) {
+                    return Err(format!(
+                        "transposing {} by {semis} leaves the MIDI range",
+                        pitch::name(n.pitch)
+                    ));
+                }
+                s.pitch = pitch as u8;
+                if legato {
+                    if let Some(next) = starts.iter().find(|t| **t > n.start + 1e-9) {
+                        s.length = next - n.start;
+                    } else {
+                        s.length = (clip_len - n.start).max(s.length.min(clip_len));
+                    }
+                }
+                if let Some(l) = length {
+                    s.length = l;
+                }
+                if let Some(k) = lscale {
+                    s.length *= k;
+                }
+                if reverse {
+                    s.start = (clip_len - (s.start + s.length)).max(0.0);
+                }
+                s.start += shift;
+                if s.start < 0.0 {
+                    return Err(format!(
+                        "shifting by {shift} moves a note before the clip start"
+                    ));
+                }
+                if let Some(v) = velocity {
+                    s.velocity = v as f32;
+                }
+                if let Some(k) = vscale {
+                    s.velocity = (s.velocity * k as f32).clamp(0.0, 1.0);
                 }
             }
-            if let Some(l) = length {
-                s.length = l;
-            }
-            if let Some(k) = lscale {
-                s.length *= k;
-            }
-            if reverse {
-                s.start = (clip_len - (s.start + s.length)).max(0.0);
-            }
-            s.start += shift;
-            if s.start < 0.0 {
-                return Err(format!(
-                    "shifting by {shift} moves a note before the clip start"
-                ));
-            }
-            if let Some(v) = velocity {
-                s.velocity = v as f32;
-            }
-            if let Some(k) = vscale {
-                s.velocity = (s.velocity * k as f32).clamp(0.0, 1.0);
-            }
+            out.push(s);
         }
-        out.push(s);
+        edits.push((clip, out));
     }
     if changed == 0 {
         return Err("no notes match the filter".into());
     }
     let mut plan = Plan::new(ctx);
-    plan.push(Command::SetNotes { clip, notes: out })?;
+    for (clip, notes) in edits {
+        plan.push(Command::SetNotes { clip, notes })?;
+    }
     plan.commit(ctx)?;
+    let clip = clips[0];
     let text = format_notes(&specs(midi_notes(ctx.session.project(), clip)?));
-    Ok(reply(
-        ctx,
-        json!({ "clip": clip, "changed": changed, "text": text }),
-    ))
+    let mut v = json!({ "clip": clip, "changed": changed, "text": text });
+    if clips.len() > 1 {
+        v["clips"] = json!(clips);
+    }
+    Ok(reply(ctx, v))
 }
 
 #[cfg(test)]
@@ -352,6 +381,88 @@ mod tests {
             json!({ "name": "Lead", "instrument": "basic", "notes": notes }),
         );
         v["clip"]["clip"].as_u64().unwrap()
+    }
+
+    #[test]
+    fn grids_read_back_and_write_again() {
+        let mut s = Studio::new();
+        let rows = json!({
+            "kick": "x...X...x..o....|x.......x.......",
+            "hat": "..x...x...3...x-|..x...x...x...x.",
+        });
+        let v = s.ok(
+            "create_track",
+            json!({ "name": "Drums", "instrument": "drums", "grid": rows }),
+        );
+        let drums = v["clip"]["clip"].as_u64().unwrap();
+        let g = s.ok("get_notes", json!({ "clip": drums, "grid": true }));
+        assert_eq!(g["grid"], rows, "{g}");
+        assert_eq!(
+            (g["step"].clone(), g["off_grid"].clone()),
+            (json!(0.25), json!(0))
+        );
+        // The rows written back are the same notes.
+        let before = s.ok("get_notes", json!({ "clip": drums }))["text"].clone();
+        s.ok("set_notes", json!({ "clip": drums, "grid": g["grid"] }));
+        assert_eq!(s.ok("get_notes", json!({ "clip": drums }))["text"], before);
+
+        // A melodic track names rows by note; eighth steps; an off-grid note is counted.
+        let lead = clip(&mut s, "C4:0.5 E4:1 0.75=G4:0.25");
+        let g = s.ok(
+            "get_notes",
+            json!({ "clip": lead, "grid": true, "step": "1/8" }),
+        );
+        assert_eq!(g["grid"]["C4"], "x.......", "{g}");
+        assert_eq!(g["grid"]["E4"], ".x-.....", "{g}");
+        assert_eq!(g["off_grid"], 1, "{g}");
+        assert!(s
+            .call(
+                "get_notes",
+                json!({ "clip": lead, "grid": true, "step": 0 })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn all_named_edits_a_pattern_and_its_copies_in_one_step() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "basic", "notes": "C4 E4", "clip_name": "Riff" }),
+        );
+        s.ok("duplicate_clip", json!({ "clip": "Riff", "times": 2 }));
+        let e = s
+            .call("transform_notes", json!({ "clip": "Riff", "transpose": 2 }))
+            .unwrap_err();
+        assert!(
+            e.contains("3 clips are named") && e.contains("all_named"),
+            "{e}"
+        );
+        let v = s.ok(
+            "transform_notes",
+            json!({ "clip": "riff", "all_named": true, "transpose": 2 }),
+        );
+        assert_eq!(v["changed"], 6);
+        let ids: Vec<u64> = v["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_u64().unwrap())
+            .collect();
+        assert_eq!(ids.len(), 3);
+        for c in &ids {
+            assert_eq!(s.ok("get_notes", json!({ "clip": c }))["text"], "D4 F#4");
+        }
+        let v = s.ok(
+            "humanize",
+            json!({ "clip": "Riff", "all_named": true, "seed": 1 }),
+        );
+        assert_eq!(v["clips"].as_array().unwrap().len(), 3);
+        s.ok("undo", json!({}));
+        s.ok("undo", json!({}));
+        for c in &ids {
+            assert_eq!(s.ok("get_notes", json!({ "clip": c }))["text"], "C4 E4");
+        }
     }
 
     #[test]

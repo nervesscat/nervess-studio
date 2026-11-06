@@ -151,6 +151,7 @@ pub fn add_to_plan(plan: &mut Plan, track: Id, a: &Value) -> Result<Value, Strin
         ids.push(plan.create(Command::DuplicateClip {
             clip,
             start: Some(start + i as f64 * length),
+            track: None,
         })?);
     }
     out["clip"] = json!(clip);
@@ -224,6 +225,7 @@ fn duplicate_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         ids.push(plan.create(Command::DuplicateClip {
             clip,
             start: Some(first + i as f64 * length),
+            track: None,
         })?);
     }
     plan.commit(ctx)?;

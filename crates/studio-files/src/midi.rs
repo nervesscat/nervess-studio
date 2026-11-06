@@ -56,20 +56,27 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
     };
     let smf = Smf::parse(bytes).map_err(|e| invalid(e.to_string()))?;
 
-    let mut tempo_us: Option<u32> = None;
+    // Every tempo event as (tick, microseconds per beat), in time order.
+    let mut tempos: Vec<(u64, u32)> = Vec::new();
     let mut time_sig: Option<(u8, u8)> = None;
-    for ev in smf.tracks.iter().flatten() {
-        match ev.kind {
-            TrackEventKind::Meta(MetaMessage::Tempo(t)) if tempo_us.is_none() => {
-                tempo_us = Some(t.as_int())
+    for track in &smf.tracks {
+        let mut tick: u64 = 0;
+        for ev in track {
+            tick += ev.delta.as_int() as u64;
+            match ev.kind {
+                TrackEventKind::Meta(MetaMessage::Tempo(t)) => tempos.push((tick, t.as_int())),
+                TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _))
+                    if time_sig.is_none() =>
+                {
+                    time_sig = Some((n, 1u8.checked_shl(d as u32).unwrap_or(4)))
+                }
+                _ => {}
             }
-            TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _)) if time_sig.is_none() => {
-                time_sig = Some((n, 1u8.checked_shl(d as u32).unwrap_or(4)))
-            }
-            _ => {}
         }
     }
-    let file_bpm = tempo_us.map(|us| 60_000_000.0 / us.max(1) as f64);
+    tempos.sort_by_key(|(tick, _)| *tick);
+    let bpm_of = |us: u32| 60_000_000.0 / us.max(1) as f64;
+    let file_bpm = tempos.first().map(|(_, us)| bpm_of(*us));
     let ticks_per_beat = match smf.header.timing {
         Timing::Metrical(ppq) => ppq.as_int().max(1) as f64,
         Timing::Timecode(fps, sub) => {
@@ -186,10 +193,24 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         .unwrap_or(opts.at == 0.0 && project.clips.is_empty());
     let mut tempo_bpm = None;
     if set_tempo {
+        let round = |bpm: f64| (bpm * 1000.0).round() / 1000.0;
         if let Some(bpm) = file_bpm.filter(|b| (20.0..=999.0).contains(b)) {
-            let bpm = (bpm * 1000.0).round() / 1000.0;
+            let bpm = round(bpm);
             run(&mut scratch, Command::SetTempo { bpm })?;
             tempo_bpm = Some(bpm);
+        }
+        // Later tempo events become the project's tempo changes (beats are ticks over PPQ, so
+        // only for metrical files; a timecode file's beats already assume one tempo).
+        if let (Timing::Metrical(_), Some(mut last)) = (smf.header.timing, tempo_bpm) {
+            for &(tick, us) in tempos.iter().skip(1) {
+                let bpm = round(bpm_of(us));
+                let beat = opts.at + tick as f64 / ticks_per_beat;
+                if tick == 0 || bpm == last || !(20.0..=999.0).contains(&bpm) {
+                    continue;
+                }
+                run(&mut scratch, Command::AddTempoChange { beat, bpm })?;
+                last = bpm;
+            }
         }
         if let Some((numerator, denominator)) = time_sig.filter(|(n, d)| *n > 0 && *d > 0) {
             run(
@@ -301,15 +322,29 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
     let to_tick = |b: Beats| (b.max(0.0) * ppq).round() as u64;
     let mut out_tracks: Vec<Vec<TrackEvent>> = Vec::new();
 
-    let us = (60_000_000.0 / project.tempo_bpm.max(1.0)).round() as u32;
     let (num, den) = project.time_signature;
     let den_pow = (den.max(1) as f32).log2().round() as u8;
-    out_tracks.push(vec![
+    let tempo = |bpm: f64| {
+        let us = (60_000_000.0 / bpm.max(1.0)).round() as u32;
+        MetaMessage::Tempo(u24::new(us.min(0xFF_FFFF)))
+    };
+    let mut conductor = vec![
         meta(MetaMessage::TrackName(project.name.as_bytes())),
-        meta(MetaMessage::Tempo(u24::new(us.min(0xFF_FFFF)))),
+        meta(tempo(project.tempo_bpm)),
         meta(MetaMessage::TimeSignature(num, den_pow, 24, 8)),
-        meta(MetaMessage::EndOfTrack),
-    ]);
+    ];
+    // The tempo map: one tempo event at each change.
+    let mut tick = 0u64;
+    for c in &project.tempo_changes {
+        let at = to_tick(c.beat).max(tick);
+        conductor.push(TrackEvent {
+            delta: u28::new((at - tick).min(0x0FFF_FFFF) as u32),
+            kind: TrackEventKind::Meta(tempo(c.bpm)),
+        });
+        tick = at;
+    }
+    conductor.push(meta(MetaMessage::EndOfTrack));
+    out_tracks.push(conductor);
 
     let mut channel = 0u8;
     for track in &project.tracks {
@@ -444,6 +479,40 @@ mod tests {
         ];
         apply(&mut p, &Command::AddNotes { clip, notes }).unwrap();
         p
+    }
+
+    #[test]
+    fn the_tempo_map_goes_out_and_comes_back() {
+        let mut song = song();
+        for (beat, bpm) in [(8.0, 120.0), (16.5, 90.5)] {
+            apply(&mut song, &Command::AddTempoChange { beat, bpm }).unwrap();
+        }
+        let bytes = export(&song, None);
+        let smf = Smf::parse(&bytes).unwrap();
+        let tempos = smf.tracks[0]
+            .iter()
+            .filter(|e| matches!(e.kind, TrackEventKind::Meta(MetaMessage::Tempo(_))))
+            .count();
+        assert_eq!(tempos, 3, "the start and both changes");
+
+        let imp = import(&Project::default(), &bytes, &ImportOptions::default()).unwrap();
+        let mut p = Project::default();
+        for c in &imp.commands {
+            apply(&mut p, c).unwrap();
+        }
+        assert_eq!(p.tempo_bpm, 100.0);
+        let got: Vec<(f64, f64)> = p.tempo_changes.iter().map(|c| (c.beat, c.bpm)).collect();
+        assert_eq!(got, vec![(8.0, 120.0), (16.5, 90.5)]);
+        // Into a project that keeps its own tempo, the file's map is left out too.
+        let opts = ImportOptions {
+            set_tempo: Some(false),
+            ..Default::default()
+        };
+        let imp = import(&Project::default(), &bytes, &opts).unwrap();
+        assert!(!imp
+            .commands
+            .iter()
+            .any(|c| matches!(c, Command::AddTempoChange { .. })));
     }
 
     #[test]

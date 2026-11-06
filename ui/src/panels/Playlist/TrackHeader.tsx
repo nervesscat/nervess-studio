@@ -3,6 +3,9 @@ import type { Track } from "../../api/types";
 import { meters } from "../../api/client";
 import { Knob, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
+import { colorByType } from "./colors";
+import { openContextMenu } from "../../overlays/ContextMenu";
+import { trackMenu } from "./menus";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -57,6 +60,32 @@ export function TrackHeader({
     }, 350);
   };
 
+  const openDevice = (device: number) => {
+    select({ selectedTrack: track.id, selectedDevice: device });
+    useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
+  };
+  const onMenu = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("input")) return;
+    e.preventDefault();
+    const count = useStudio.getState().project?.tracks.length ?? index + 1;
+    openContextMenu(
+      e.clientX,
+      e.clientY,
+      trackMenu(track, index, count, {
+        run: (...c) => void run(...c),
+        rename: () => setEditing(track.name),
+        openDevice,
+        // Bound to window: a bare `confirm` called as `d.confirm(…)` throws "Illegal invocation".
+        confirm: (message) => window.confirm(message),
+        noteSolo: () => useStudio.getState().note("solo_listen", { track: track.id }),
+        colorAll: () => {
+          const cmds = colorByType(useStudio.getState().project?.tracks ?? []);
+          if (cmds.length) void run(...cmds);
+        },
+      }),
+    );
+  };
+
   const rename = () => {
     const name = editing?.trim();
     setEditing(null);
@@ -70,6 +99,7 @@ export function TrackHeader({
       data-depth={depth}
       data-testid="track-header"
       data-track-id={track.id}
+      onContextMenu={onMenu}
       onPointerDown={(e) => {
         select({ selectedTrack: track.id });
         const t = e.target as HTMLElement;
@@ -123,11 +153,7 @@ export function TrackHeader({
             <span
               className={`pl-track-dev${track.instrument ? " has-device" : ""}`}
               title={track.instrument ? `${track.instrument.kind}: click to open in the device rack` : ""}
-              onClick={() => {
-                if (!track.instrument) return;
-                select({ selectedTrack: track.id, selectedDevice: track.instrument.id });
-                useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
-              }}
+              onClick={() => track.instrument && openDevice(track.instrument.id)}
             >
               {isGroup
                 ? `Group · ${childCount} ${childCount === 1 ? "track" : "tracks"}${collapsed ? " (folded)" : ""}`

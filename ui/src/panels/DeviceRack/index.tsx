@@ -3,6 +3,7 @@ import type { DeviceInfo, Id } from "../../api/types";
 import { DevicePicker, noteEvent } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
+import { ChainMacros } from "./ChainMacros";
 import { DeviceCard } from "./DeviceCard";
 import { chainOf, ownerOf } from "./helpers";
 import { bypassCommand, moveCommand, neighbour, presetStep, selectedIn } from "./keys";
@@ -119,6 +120,7 @@ export function DeviceRack() {
           <option value="master">Master</option>
         </select>
         {chain && <span className="rack-chip" style={{ background: chain.color }} />}
+        {chain && (master || selectedTrack !== null) && <ChainMacros track={chain.track} />}
       </div>
       {!chain ? (
         <div className="muted">Select a track (or Master) to see its devices.</div>

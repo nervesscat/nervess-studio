@@ -3,11 +3,13 @@
 //! volume shift) and the noise channel (15-bit or buzzy 7-bit LFSR), with the 11-bit frequency
 //! registers, hard left/center/right panning and the console's DC-blocking output. Arpeggio
 //! (chord shapes or the held keys, direction, octave range, Hz or 60 Hz frames), portamento that
-//! slides the frequency register, and mono/legato last-note priority work like a sound driver's.
+//! slides the frequency register, mono/legato last-note priority and duty sequences (stepping the
+//! pulse duty every few frames) work like a sound driver's.
 
 use crate::chipseq::{
-    Arp, ArpState, Glide, HeldNotes, VoiceMode, P_ARP_DIR, P_ARP_FRAMES, P_ARP_MODE, P_ARP_OCTAVES,
-    P_ARP_RETRIG, P_ARP_SYNC, P_GLIDE, P_GLIDE_MODE, VOICE_MODES,
+    Arp, ArpState, DutySeq, Glide, HeldNotes, VoiceMode, P_ARP_DIR, P_ARP_FRAMES, P_ARP_MODE,
+    P_ARP_OCTAVES, P_ARP_RETRIG, P_ARP_SYNC, P_DUTY_FRAMES, P_DUTY_SEQ, P_GLIDE, P_GLIDE_MODE,
+    VOICE_MODES,
 };
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::{ChipNoise, LfsrKind, OnePole, StepOsc, TAU};
@@ -35,6 +37,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::choice("pan", "Pan", &["Left", "Center", "Right"], 1).group("Channel"),
         ParamInfo::choice("voices", "Voices", VOICE_MODES, 0).group("Channel"),
         ParamInfo::choice("duty", "Duty", &["12.5%", "25%", "50%", "75%"], 2).group("Pulse"),
+        P_DUTY_SEQ,
+        P_DUTY_FRAMES,
         ParamInfo::new("sweep_pace", "Sweep Pace", 0.0, 7.0, 0.0, Unit::Generic).group("Pulse"),
         ParamInfo::choice("sweep_dir", "Sweep", &["Up", "Down"], 1).group("Pulse"),
         ParamInfo::new("sweep_shift", "Sweep Shift", 1.0, 7.0, 3.0, Unit::Generic).group("Pulse"),
@@ -174,6 +178,8 @@ struct Voice {
     noise: ChipNoise,
     t: f32,
     arp: ArpState,
+    /// The duty pattern the pulse plays now.
+    duty_now: usize,
 }
 
 impl Voice {
@@ -190,6 +196,7 @@ pub struct Gameboy {
     pan: usize,
     mode_voices: VoiceMode,
     duty: usize,
+    duty_seq: DutySeq,
     sweep: (u32, bool, u32),
     wave: usize,
     wave_shift: u32,
@@ -234,6 +241,7 @@ impl Gameboy {
                     noise: ChipNoise::new(LfsrKind::Gb15),
                     t: 0.0,
                     arp: ArpState::new(i as u32),
+                    duty_now: 2,
                 };
                 v.pulse.set_pattern(&DUTY[2]);
                 v.wave.set_pattern(&waves[0]);
@@ -249,6 +257,7 @@ impl Gameboy {
             pan: 1,
             mode_voices: VoiceMode::Poly,
             duty: 2,
+            duty_seq: DutySeq::default(),
             sweep: (0, true, 3),
             wave: 0,
             wave_shift: 0,
@@ -281,6 +290,11 @@ impl Gameboy {
     }
 
     fn tick(&self, v: &mut Voice, n: usize) {
+        let duty = self.duty_seq.duty_at(self.duty, v.t);
+        if duty != v.duty_now {
+            v.duty_now = duty;
+            v.pulse.set_pattern(&DUTY[duty]);
+        }
         let dt = n as f32 / self.sr;
         v.t += dt;
         // Volume envelope: one step every pace/64 s.
@@ -359,9 +373,11 @@ impl Instrument for Gameboy {
             "duty" => {
                 self.duty = i.min(3);
                 for v in &mut self.voices {
+                    v.duty_now = self.duty;
                     v.pulse.set_pattern(&DUTY[self.duty]);
                 }
             }
+            id if self.duty_seq.set_param(id, value) => {}
             "sweep_pace" => self.sweep.0 = i.min(7) as u32,
             "sweep_dir" => self.sweep.1 = i == 1,
             "sweep_shift" => self.sweep.2 = i.clamp(1, 7) as u32,
@@ -694,6 +710,28 @@ static PRESETS: &[Preset] = &[
             ("release", 0.08),
         ],
     },
+    Preset {
+        name: "Wave Bell",
+        tags: &["bell", "keys", "chiptune"],
+        params: &[
+            ("mode", 1.0),
+            ("wave", 8.0),
+            ("vib_depth", 0.05),
+            ("release", 0.4),
+            ("gain", -6.0),
+        ],
+    },
+    Preset {
+        name: "Growl Bass",
+        tags: &["bass", "mono", "aggressive", "chiptune"],
+        params: &[
+            ("mode", 1.0),
+            ("wave", 9.0),
+            ("voices", 1.0),
+            ("release", 0.03),
+            ("gain", -1.5),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -870,6 +908,22 @@ mod tests {
                 assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
             }
         }
-        assert!((8..=16).contains(&PRESETS.len()));
+        assert!((8..=32).contains(&PRESETS.len()));
+    }
+
+    #[test]
+    fn a_looping_duty_sequence_wobbles_the_pulse() {
+        let mut s = Gameboy::new(48_000.0);
+        s.set_param("duty_seq", 4.0); // Wobble 25/50
+        s.set_param("duty_frames", 1.0);
+        s.note_on(60, 1.0);
+        let mut seen = [false; 4];
+        for _ in 0..30 {
+            let (mut l, mut r) = ([0.0; 320], [0.0; 320]);
+            s.render(&mut l, &mut r);
+            assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() < 2.0));
+            seen[s.voices.iter().find(|v| v.pitch == 60).unwrap().duty_now] = true;
+        }
+        assert_eq!(seen, [false, true, true, false]);
     }
 }

@@ -28,7 +28,7 @@ pub struct ImportOptions {
     pub instrument: Option<String>,
     /// Instrument for General MIDI drum-channel tracks (default `synth.drums` if registered).
     pub drum_instrument: Option<String>,
-    /// Take the file's tempo and time signature (default: when importing at beat 0 into a
+    /// Take the file's tempo, time signature and markers (default: when importing at beat 0 into a
     /// project without clips).
     pub set_tempo: Option<bool>,
 }
@@ -43,6 +43,8 @@ pub struct Import {
     pub controller_events: usize,
     pub tempo_bpm: Option<f64>,
     pub length_beats: Beats,
+    /// Marker meta events brought in as markers (with the tempo, into an empty project).
+    pub markers: usize,
 }
 
 /// A part of the file that becomes one track: one MIDI track's notes on one channel.
@@ -66,6 +68,8 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
     let mut tempos: Vec<(u64, u32)> = Vec::new();
     // Every time signature as (tick, numerator, denominator), in time order.
     let mut meters: Vec<(u64, u8, u8)> = Vec::new();
+    // Every marker (and cue point) as (tick, text), in time order.
+    let mut markers: Vec<(u64, String)> = Vec::new();
     for track in &smf.tracks {
         let mut tick: u64 = 0;
         for ev in track {
@@ -77,12 +81,20 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                         meters.push((tick, n, den));
                     }
                 }
+                TrackEventKind::Meta(MetaMessage::Marker(t) | MetaMessage::CuePoint(t)) => {
+                    let t = String::from_utf8_lossy(t).trim().to_string();
+                    if !t.is_empty() {
+                        markers.push((tick, t));
+                    }
+                }
                 _ => {}
             }
         }
     }
     tempos.sort_by_key(|(tick, _)| *tick);
     meters.sort_by_key(|(tick, ..)| *tick);
+    markers.sort();
+    markers.dedup();
     let bpm_of = |us: u32| 60_000_000.0 / us.max(1) as f64;
     let file_bpm = tempos.first().map(|(_, us)| bpm_of(*us));
     let ticks_per_beat = match smf.header.timing {
@@ -216,6 +228,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         .set_tempo
         .unwrap_or(opts.at == 0.0 && project.clips.is_empty());
     let mut tempo_bpm = None;
+    let mut markers_added = 0;
     if set_tempo {
         let round = |bpm: f64| (bpm * 1000.0).round() / 1000.0;
         if let Some(bpm) = file_bpm.filter(|b| (20.0..=999.0).contains(b)) {
@@ -261,6 +274,18 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 continue;
             }
             meter = Some((numerator, denominator));
+        }
+        // Markers become the project's markers (a MIDI file of a whole song has its sections).
+        for (tick, name) in &markers {
+            run(
+                &mut scratch,
+                Command::AddMarker {
+                    beat: opts.at + *tick as f64 / ticks_per_beat,
+                    name: Some(name.clone()),
+                    color: None,
+                },
+            )?;
+            markers_added += 1;
         }
     }
 
@@ -346,6 +371,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         controller_events: controller_total,
         tempo_bpm,
         length_beats,
+        markers: markers_added,
     })
 }
 
@@ -480,7 +506,7 @@ pub fn import_file(project: &Project, path: &Path, opts: &ImportOptions) -> Resu
 }
 
 /// Writes the project's MIDI clips as a standard MIDI file (format 1, [`PPQ`] ticks per beat):
-/// a conductor track with tempo and time signature, then one track per instrument track with
+/// a conductor track with tempo, time signature and markers, then one track per instrument track with
 /// notes (only `tracks`, when given). Notes past a clip's end are cut to it.
 pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
     let ppq = PPQ as f64;
@@ -510,6 +536,12 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
                 MetaMessage::TimeSignature(c.numerator, pow, 24, 8),
             )
         }))
+        .chain(
+            project
+                .markers
+                .iter()
+                .map(|m| (to_tick(m.beat), MetaMessage::Marker(m.name.as_bytes()))),
+        )
         .collect();
     changes.sort_by_key(|(t, _)| *t);
     let mut tick = 0u64;

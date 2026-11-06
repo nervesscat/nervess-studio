@@ -18,6 +18,7 @@ pub mod music;
 pub mod peaks;
 pub mod plugins;
 pub mod presets;
+
 pub mod project;
 pub mod recovery;
 pub mod samples;
@@ -25,6 +26,7 @@ pub mod semantic;
 pub mod start;
 pub mod status;
 pub mod taste;
+pub mod track_presets;
 pub mod transport;
 pub mod ui;
 pub mod versions;
@@ -58,6 +60,7 @@ pub fn app(state: AppState) -> Router {
         .merge(audio_tools::router())
         .merge(samples::router())
         .merge(presets::router())
+        .merge(track_presets::router())
         .merge(peaks::router())
         .merge(taste::router())
         .merge(semantic::router())

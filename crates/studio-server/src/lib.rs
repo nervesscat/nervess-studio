@@ -9,8 +9,8 @@
 pub mod autosave;
 pub mod config;
 pub mod io;
-pub mod plugins;
 pub mod logging;
+pub mod plugins;
 pub mod routes;
 pub mod security;
 pub mod state;

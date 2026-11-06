@@ -4,3 +4,6 @@
 .ws-btn:last-child { border-right: 0; }
 .ws-btn:hover { color: var(--text); background: var(--hover); }
 .ws-btn.is-on { background: var(--accent-dim); color: var(--text-bright); }
+/* Under 1500 px the switcher takes the room of the F1 / Ctrl+K hints (the menu bar and the
+   keyboard map have both). */
+@media (max-width: 1500px) { .status-bar .status-hint, .status-bar .status-hint + .status-dim { display: none; } }

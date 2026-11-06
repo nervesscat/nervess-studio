@@ -304,3 +304,22 @@ fn mcp_serves_over_stdio() {
         .success()
         .stdout(predicate::str::contains("\"id\":1").and(predicate::str::contains("\"tools\"")));
 }
+
+#[test]
+fn a_closed_pipe_ends_quietly() {
+    // `nervess devices --params | head -c 1`: the reader goes away after one byte.
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_nervess"))
+        .args(["devices", "--params"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    let mut first = [0u8; 1];
+    std::io::Read::read_exact(&mut stdout, &mut first).unwrap();
+    drop(stdout);
+    let out = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{:?} {stderr}", out.status);
+    assert!(!stderr.contains("panicked"), "{stderr}");
+}

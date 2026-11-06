@@ -189,6 +189,12 @@ pub trait Effect: Send {
     fn presets(&self) -> &'static [Preset] {
         &[]
     }
+    /// How far it is turning the signal down right now, in dB (0 = not at all): what a
+    /// dynamics processor's gain-reduction meter shows. Read on the audio thread after each
+    /// block, so it must not allocate or lock.
+    fn gain_reduction_db(&self) -> f32 {
+        0.0
+    }
     /// As [`Instrument::set_data`].
     fn set_data(&mut self, _key: &str, _value: &str) {}
     /// As [`Instrument::take_data`].

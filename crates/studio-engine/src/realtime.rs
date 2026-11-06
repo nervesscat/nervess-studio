@@ -440,6 +440,9 @@ impl Processor {
                 self.renderer.panic();
                 self.shared.non_finite.fetch_add(1, Relaxed);
             }
+            self.shared
+                .meters
+                .publish_reductions(self.renderer.reductions());
             self.shared.meters.publish(
                 self.renderer.track_levels(),
                 self.renderer.master_level(),

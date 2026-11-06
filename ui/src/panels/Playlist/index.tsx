@@ -9,7 +9,9 @@ import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapI
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
 import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
-import { takeEntries, takeMenu } from "./takes";
+import { takeEntries, takeMenu, type LanesToggle } from "./takes";
+import { laneTakes } from "./comp";
+import { lanesHeight, TakeLaneNames, TakeLanes } from "./TakeLanes";
 import {
   beatToX,
   clipsInRect,
@@ -20,6 +22,8 @@ import {
   trimStart,
   yToGain,
   clipRect,
+  gapsAbove,
+  rowTop,
   songEnd,
   TRACK_H,
   xToBeat,
@@ -101,7 +105,7 @@ export function Playlist() {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
 
-  const [view, setView] = useState<View>(loadView);
+  const [baseView, setView] = useState<View>(loadView);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [preview, setPreviewState] = useState<Preview>(null);
   const [follow, setFollow] = useState(true);
@@ -123,20 +127,20 @@ export function Playlist() {
     previewRef.current = p;
     setPreviewState(p);
   };
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  // Clips whose take lanes are open (this browser, this session: nothing in the project).
+  const [laneClips, setLaneClips] = useState<Id[]>([]);
 
   // Zoom and lane height persist per browser.
   useEffect(() => {
     const t = setTimeout(() => {
       try {
-        globalThis.localStorage?.setItem(VIEW_KEY, JSON.stringify({ pxPerBeat: view.pxPerBeat, trackH: view.trackH }));
+        globalThis.localStorage?.setItem(VIEW_KEY, JSON.stringify({ pxPerBeat: baseView.pxPerBeat, trackH: baseView.trackH }));
       } catch {
         /* ignore */
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [view.pxPerBeat, view.trackH]);
+  }, [baseView.pxPerBeat, baseView.trackH]);
 
   const allTracks = useMemo(() => project?.tracks ?? [], [project?.tracks]);
   const collapsedGroups = useStudio((s) => s.ui.collapsedGroups);
@@ -160,6 +164,35 @@ export function Playlist() {
   const rowById = useMemo(() => new Map(tracks.map((t, i) => [t.id, i])), [tracks]);
   const rowOf = useCallback((id: Id) => rowById.get(id) ?? -1, [rowById]);
   const selected = useMemo(() => new Set(selectedClips), [selectedClips]);
+  // Open take lanes, by row: the row leaves room for them under itself.
+  const lanesByRow = useMemo(() => {
+    const open = new Set(laneClips);
+    const out = new Map<number, Clip[]>();
+    for (const c of clips) {
+      const row = rowOf(c.track);
+      if (row < 0 || !open.has(c.id) || laneTakes(c).length === 0) continue;
+      out.set(row, [...(out.get(row) ?? []), c]);
+    }
+    return out;
+  }, [laneClips, clips, rowOf]);
+  const gaps = useMemo(
+    () => (lanesByRow.size ? tracks.map((_, row) => lanesHeight(lanesByRow.get(row) ?? [])) : undefined),
+    [lanesByRow, tracks],
+  );
+  const view = useMemo<View>(() => (gaps ? { ...baseView, gaps } : baseView), [baseView, gaps]);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const toggleLanes = (clip: Clip): LanesToggle => ({
+    shown: laneClips.includes(clip.id),
+    toggle: () => setLaneClips((ids) => (ids.includes(clip.id) ? ids.filter((id) => id !== clip.id) : [...ids, clip.id])),
+  });
+  /** Sends a swipe's comp; an audio clip is cut into pieces, whose lanes then stay open. */
+  const sendComp = async (clip: Clip, cmd: Command) => {
+    const created = await run(cmd);
+    if (clip.content.type !== "audio") return;
+    const pieces = created[0] ?? [];
+    if (pieces.length) setLaneClips((ids) => [...ids.filter((id) => id !== clip.id), ...pieces]);
+  };
   // Clips inside each shown group, drawn small on the group's lane: one thin lane per track.
   const overview = useMemo(() => {
     const out: OverviewBar[] = [];
@@ -182,7 +215,7 @@ export function Playlist() {
   // Scroll limits
   const contentW = (songEnd(clips, loop) + TAIL_BARS * bar) * view.pxPerBeat;
   const maxX = Math.max(0, contentW - size.w);
-  const maxY = Math.max(0, tracks.length * view.trackH + 48 - size.h);
+  const maxY = Math.max(0, tracks.length * view.trackH + gapsAbove(tracks.length, view) + 48 - size.h);
   const clampView = useCallback(
     (v: View): View => ({
       ...v,
@@ -550,11 +583,15 @@ export function Playlist() {
         cut: () => cutSelected(targets),
       };
       const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
-      return openContextMenu(e.clientX, e.clientY, takeBadge(hit.clip) ? [...takeEntries(hit.clip), SEPARATOR, ...menu] : menu);
+      return openContextMenu(
+        e.clientX,
+        e.clientY,
+        takeBadge(hit.clip) ? [...takeEntries(hit.clip, toggleLanes(hit.clip)), SEPARATOR, ...menu] : menu,
+      );
     }
     const remove = () => void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
     // A clip with takes (a loop recording) gets a menu: pick the take that plays, or delete one.
-    if (takeBadge(hit.clip)) return openContextMenu(e.clientX, e.clientY, takeMenu(hit.clip, ids.length, remove));
+    if (takeBadge(hit.clip)) return openContextMenu(e.clientX, e.clientY, takeMenu(hit.clip, ids.length, remove, toggleLanes(hit.clip)));
     remove();
   };
 
@@ -861,7 +898,7 @@ export function Playlist() {
     const i = tracks.findIndex((t) => t.id === selectedTrack);
     const next = tracks[Math.max(0, Math.min(tracks.length - 1, i < 0 ? 0 : i + dir))];
     select({ selectedTrack: next.id });
-    const top = rowOf(next.id) * view.trackH;
+    const top = rowTop(rowOf(next.id), view) + view.scrollY;
     if (top < view.scrollY || top + view.trackH > view.scrollY + size.h) {
       setView((v) => clampView({ ...v, scrollY: top - size.h / 2 }));
     }
@@ -1079,7 +1116,7 @@ export function Playlist() {
           </div>
           <div className="pl-header-list">
             <div style={{ transform: `translateY(${-view.scrollY}px)` }}>
-              {rows.map(({ track: t, depth, children }, i) => (
+              {rows.map(({ track: t, depth, children }, i) => [
                 <TrackHeader
                   key={t.id}
                   track={t}
@@ -1096,8 +1133,18 @@ export function Playlist() {
                     (preview?.kind === "reorder" && preview.to === i && preview.track !== t.id) ||
                     (preview?.kind === "drop" && preview.row === i)
                   }
-                />
-              ))}
+                />,
+                lanesByRow.has(i) && (
+                  <TakeLaneNames
+                    key={`lanes-${t.id}`}
+                    clips={lanesByRow.get(i)!}
+                    onClose={() => {
+                      const shut = new Set(lanesByRow.get(i)!.map((c) => c.id));
+                      setLaneClips((ids) => ids.filter((id) => !shut.has(id)));
+                    }}
+                  />
+                ),
+              ])}
               {preview?.kind === "drop" && preview.row === tracks.length && (
                 <div className="pl-drop-new" style={{ height: view.trackH }}>
                   Drop: new track
@@ -1149,6 +1196,23 @@ export function Playlist() {
               onDoubleClick={onLanesDouble}
               onContextMenu={onLanesContext}
             />
+            {[...lanesByRow].map(([row, list]) => {
+              const top = rowTop(row, view) + view.trackH;
+              const h = lanesHeight(list);
+              if (top > size.h || top + h < 0) return null;
+              return (
+                <TakeLanes
+                  key={tracks[row].id}
+                  clips={list}
+                  top={top}
+                  width={size.w}
+                  view={view}
+                  color={tracks[row].color}
+                  stepFor={stepFor}
+                  onComp={(c, cmd) => void sendComp(c, cmd)}
+                />
+              );
+            })}
           </div>
           <SongOverview
             width={size.w}

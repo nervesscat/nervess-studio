@@ -89,7 +89,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Drawbar Partials | organ, keys, classic | shape Organ, brightness 0, hi_decay 0 %, vel_bright 0 %, velocity 0 %, attack 0.003 s, sustain 100 %, release 0.08 s |
 | Digital Piano | keys, piano, k5, 80s, percussive | shape Saw, stretch 40 %, hi_decay 80 %, brightness 0.1, atk_shape Square, atk_amount 50 %, morph_time 0.08 s, vel_bright 80 %, attack 0.002 s, decay 2.5 s, sustain 0 %, release 0.4 s |
 | Wah Formant | lead, vocal, sweep, funky | shape Saw, brightness 0.2, formant 100 %, formant_hz 900 Hz, formant_width 0.5, lfo_formant 60 %, lfo_rate 2 Hz, hi_decay 0 %, sustain 90 %, release 0.2 s |
-| Square Pluck | pluck, bass, digital, percussive | shape Square, hi_decay 100 %, brightness 0.2, vel_bright 60 %, attack 0.001 s, decay 0.5 s, sustain 0 %, release 0.15 s, spread 0 % |
+| Square Pluck | pluck, bass, digital, percussive | shape Square, hi_decay 100 %, brightness 0.2, vel_bright 60 %, attack 0.001 s, decay 0.5 s, sustain 0 %, release 0.15 s, spread 0 %, gain -2 dB |
 | Tubular Chime | bell, chime, metallic, ambient | shape Glass, partials 20, hi_decay 40 %, brightness -0.1, attack 0.001 s, decay 5 s, sustain 0 %, release 3 s, spread 80 % |
 | Even Flute | flute, soft, pure, airy | shape Triangle, odd_even -0.4, brightness -0.2, partials 12, hi_decay 0 %, attack 0.08 s, sustain 85 %, release 0.3 s, lfo_formant 5 %, lfo_rate 5 Hz |
 | Brass Morph | brass, lead, 80s, bright | shape Saw, brightness -0.6, atk_shape Triangle, atk_amount 80 %, morph_time 0.25 s, formant 40 %, formant_hz 1400 Hz, hi_decay 0 %, vel_bright 70 %, attack 0.06 s, sustain 80 %, release 0.25 s |

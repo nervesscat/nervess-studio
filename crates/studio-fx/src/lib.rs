@@ -24,6 +24,7 @@ pub mod limiter;
 pub mod lofi;
 pub mod multiband;
 pub mod phaser;
+pub mod pitch;
 pub mod plate;
 pub mod rotary;
 pub mod shimmer;
@@ -45,6 +46,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
+    (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),
     (&rotary::INFO, |sr| Box::new(rotary::Rotary::new(sr))),
     (&compressor::INFO, |sr| {
         Box::new(compressor::Compressor::new(sr))

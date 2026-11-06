@@ -242,10 +242,45 @@ export interface AudioInfo {
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
 export type StereoLevel = [number, number];
 
+/** Centre frequencies (Hz) of `MasterAnalysis.bands`: ISO third octaves, as `BAND_HZ` in
+ * studio-engine's `master_analysis.rs`. */
+export const SPECTRUM_BANDS_HZ: readonly number[] = [
+  20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
+  3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000,
+];
+
+/** The master's stereo picture and spectrum (studio-engine `MasterAnalysis`). */
+export interface MasterAnalysis {
+  /** Correlation of left and right over ~300 ms: +1 mono, 0 unrelated, -1 out of phase; 0 when silent. */
+  correlation: number;
+  /** -1 all left, 0 centred, +1 all right. */
+  balance: number;
+  /** Side energy over total: 0 mono, 0.5 wide, 1 out of phase. */
+  width: number;
+  /** Linear level per band of `SPECTRUM_BANDS_HZ` (a full-scale sine at the centre reads 1.0). */
+  bands: number[];
+}
+
+/** Loudness of the master (BS.1770). Not sent yet: absent until the engine measures it. */
+export interface LoudnessReadout {
+  /** LUFS over 400 ms; null below the gate / when silent. */
+  momentary: number | null;
+  /** LUFS over 3 s. */
+  short_term: number | null;
+  /** Gated LUFS since the meter was reset. */
+  integrated: number | null;
+  /** Oversampled peak, dBTP. */
+  true_peak: number | null;
+}
+
 export interface MeterFrame {
   /** Keyed by track id (as a string, JSON object keys). */
   tracks: Record<string, StereoLevel>;
   master: StereoLevel;
+  /** Master RMS per channel, linear. */
+  master_rms?: StereoLevel;
+  master_analysis?: MasterAnalysis;
+  loudness?: LoudnessReadout | null;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */

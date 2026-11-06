@@ -6,6 +6,7 @@
 
 pub mod analysis;
 pub mod loudness;
+pub mod master_analysis;
 pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;
@@ -15,6 +16,7 @@ pub mod renderer;
 pub mod samples;
 pub mod wav;
 
+pub use master_analysis::{Analyzer, MasterAnalysis};
 pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};

@@ -13,6 +13,7 @@
 //! [`Processor::process`] is what an audio callback calls; the cpal output in `output.rs`
 //! (feature `realtime`) is one such callback. Tests drive the processor directly.
 
+use crate::master_analysis::Analyzer;
 use crate::meters::Meters;
 use crate::renderer::{tempo_span, Garbage, Prepared, Renderer, Syncer, BLOCK};
 use serde::Serialize;
@@ -185,6 +186,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         play_start: 0.0,
         cpu_load: 0.0,
         fall: Meters::fall(BLOCK, sample_rate),
+        analyzer: Analyzer::new(sample_rate),
         left: vec![0.0; BLOCK],
         right: vec![0.0; BLOCK],
         cue_left: vec![0.0; BLOCK],
@@ -342,6 +344,7 @@ pub struct Processor {
     play_start: Beats,
     cpu_load: f32,
     fall: f32,
+    analyzer: Analyzer,
     left: Vec<f32>,
     right: Vec<f32>,
     cue_left: Vec<f32>,
@@ -446,6 +449,8 @@ impl Processor {
                     Meters::fall(n, sr as f32)
                 },
             );
+            let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
+            self.shared.meters.publish_analysis(&analysis);
             let dst = &mut out[done * channels..(done + n) * channels];
             for (i, frame) in dst.chunks_exact_mut(channels).enumerate() {
                 let (a, b) = (
@@ -546,6 +551,7 @@ impl Processor {
                 }
                 Msg::Panic => {
                     self.renderer.panic();
+                    self.analyzer.reset();
                     self.shared.meters.clear();
                 }
                 Msg::NoteOn {
@@ -641,6 +647,8 @@ mod tests {
         assert!((tr.position_beats - 0.49).abs() < 0.01, "{tr:?}");
         let frame = c.monitor().meters().frame();
         assert!(frame.tracks[&t][0] > 0.01 && frame.master[0] > 0.01);
+        assert!(frame.master_rms[0] > 0.0 && frame.master_analysis.correlation > 0.5);
+        assert!(frame.master_analysis.bands.iter().any(|&b| b > 0.01));
         c.stop();
         pump(&mut p, 1.0);
         let at = c.transport();

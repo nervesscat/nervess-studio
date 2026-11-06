@@ -116,6 +116,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   {
     "category": "Analog",
     "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
-… (150 more lines)
+… (158 more lines)
 ```
 

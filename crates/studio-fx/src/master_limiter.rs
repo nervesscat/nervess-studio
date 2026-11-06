@@ -94,6 +94,32 @@ static PRESETS: &[Preset] = &[
             ("adaptive", 0.9),
         ],
     },
+    Preset {
+        name: "Warm Vintage Master",
+        tags: &["master", "warm", "vintage"],
+        params: &[
+            ("input", 3.0),
+            ("ceiling", -1.5),
+            ("lookahead", 6.0),
+            ("release", 250.0),
+            ("program", 2500.0),
+            ("adaptive", 0.7),
+            ("output", -0.5),
+        ],
+    },
+    Preset {
+        name: "Punchy Drum Master",
+        tags: &["master", "drums", "loud"],
+        params: &[
+            ("input", 7.0),
+            ("ceiling", -1.0),
+            ("lookahead", 1.0),
+            ("release", 120.0),
+            ("program", 800.0),
+            ("adaptive", 0.3),
+            ("link", 0.8),
+        ],
+    },
 ];
 
 /// The BS.1770-4 Annex 2 4x interpolator: 48 taps as four 12-tap phases.

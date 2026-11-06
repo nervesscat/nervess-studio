@@ -13,7 +13,7 @@ studio-fx.workspace = true
 studio-log.workspace = true
 studio-mcp.workspace = true
 studio-files.workspace = true
-studio-host.workspace = true
+studio-host = { workspace = true, features = ["editor"] }
 studio-semantic.workspace = true
 studio-io.workspace = true
 serde.workspace = true

@@ -1,6 +1,6 @@
 // Pure note functions for the piano roll's function menu and chord stamp.
 
-import type { Clip, Id, Note, Project } from "../../api/types";
+import type { Clip, Id, Note, NoteSpec, Project } from "../../api/types";
 import { inScale, MAX_PITCH, MIN_PITCH } from "./geometry";
 import { arpeggiate, invert, SCALE_CHORDS, scaleChord, strum } from "./harmony";
 
@@ -116,11 +116,68 @@ export const FUNCTIONS = [
   "Strum",
   "Invert up",
   "Invert down",
+  "Glue",
+  "Chop",
 ] as const;
 export type NoteFunction = (typeof FUNCTIONS)[number];
+/** Functions that change how many notes there are: they remove and add as well as update. */
+export type NoteReshape = "Glue" | "Chop";
+export const isReshape = (fn: NoteFunction): fn is NoteReshape => fn === "Glue" || fn === "Chop";
+
+/** A reshape's result: notes to update (same ids), ids to remove, notes to add. */
+export interface NoteEdit {
+  update: Note[];
+  remove: Id[];
+  add: NoteSpec[];
+}
+
+/**
+ * Same-pitch notes that touch or overlap become one note from the first start to the last end,
+ * keeping the first note's velocity.
+ */
+export function glue(notes: readonly Note[]): NoteEdit {
+  const out: NoteEdit = { update: [], remove: [], add: [] };
+  const sorted = [...notes].sort((a, b) => a.pitch - b.pitch || a.start - b.start || a.id - b.id);
+  let head: Note | null = null;
+  let end = 0;
+  const flush = () => {
+    if (head && Math.abs(end - (head.start + head.length)) > 1e-9) out.update.push({ ...head, length: tidy(end - head.start) });
+  };
+  for (const n of sorted) {
+    if (head && n.pitch === head.pitch && n.start <= end + 1e-9) {
+      end = Math.max(end, n.start + n.length);
+      out.remove.push(n.id);
+      continue;
+    }
+    flush();
+    head = n;
+    end = n.start + n.length;
+  }
+  flush();
+  return out;
+}
+
+/** Each note cut into pieces `grid` long from its start (the last piece keeps the remainder). */
+export function chop(notes: readonly Note[], grid: number): NoteEdit {
+  const out: NoteEdit = { update: [], remove: [], add: [] };
+  if (!(grid > 0)) return out;
+  for (const n of notes) {
+    const end = n.start + n.length;
+    if (n.length <= grid + 1e-6) continue;
+    out.update.push({ ...n, length: grid });
+    for (let s = n.start + grid; s < end - 1e-6; s += grid) {
+      out.add.push({ pitch: n.pitch, start: tidy(s), length: tidy(Math.min(grid, end - s)), velocity: n.velocity });
+    }
+  }
+  return out;
+}
+
+/** Applies Glue or Chop; Chop cuts at the grid (a sixteenth with snap off). */
+export const reshape = (fn: NoteReshape, notes: readonly Note[], grid: number): NoteEdit =>
+  fn === "Glue" ? glue(notes) : chop(notes, grid || 0.25);
 
 /** Applies a function-menu entry; `grid` sets the humanise amount. */
-export function applyFunction(fn: NoteFunction, notes: readonly Note[], o: { root: number; scale: string; grid: number }): Note[] {
+export function applyFunction(fn: Exclude<NoteFunction, NoteReshape>, notes: readonly Note[], o: { root: number; scale: string; grid: number }): Note[] {
   switch (fn) {
     case "Legato":
       return legato(notes);

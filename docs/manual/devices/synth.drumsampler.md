@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.drumsampler` · category Drums
 
-16-pad drum sampler on GM drum notes 36..51 (pad n = note 35+n: kick 36, rim 37, snare 38, clap 39, toms 41/43/45/47/48/50, hats 42/44/46, crash 49, ride 51). Each pad: factory Sound, Tune, Decay, Pan, Level, Choke group (pads in a group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV path or factory:<name> replaces pad n's sound. Retro: SP-1200, MPC60 or 8-bit character.
+16-pad drum sampler on GM drum notes 36..51 (pad n = note 35+n: kick 36, rim 37, snare 38, clap 39, toms 41/43/45/47/48/50, hats 42/44/46, crash 49, ride 51). Each pad: factory Sound, Tune, Decay, Pan, Level, Choke group (pads in a group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV path or factory:<name> replaces pad n's sound; `kit` = a folder of WAVs fills the pads by leading number (01..16) or name (kick, snare, clap, hat, open hat, tom, crash, ride, ...). Retro: SP-1200, MPC60 or 8-bit character.
 
 ## Using it
 

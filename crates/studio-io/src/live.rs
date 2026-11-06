@@ -773,6 +773,14 @@ impl Inner {
     }
 
     fn control(&mut self, channel: u8, cc: u8, value: u8) {
+        // Channel mode messages (120..127) are not controls: never learnt or mapped. All Sound
+        // Off, All Notes Off and the mode changes (which imply it) release every live note.
+        if cc >= 120 {
+            if cc == 120 || cc >= 123 {
+                self.release_all();
+            }
+            return;
+        }
         let last = self.last_cc.insert((channel, cc), value);
         if let Some(target) = self.learn.take() {
             let _ = self.tx.send(LiveEvent::Learned {

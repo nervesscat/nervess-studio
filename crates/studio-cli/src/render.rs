@@ -175,19 +175,7 @@ pub fn render(
             None => Format::Wav,
         },
     };
-    let bits = opts
-        .bits
-        .clone()
-        .unwrap_or_else(|| if format == Format::Flac { "24" } else { "32f" }.into());
-    let depth = match bits.as_str() {
-        "16" => BitDepth::Int16,
-        "24" => BitDepth::Int24,
-        "32f" | "32" | "float" => BitDepth::Float32,
-        other => bail!("unknown bit depth {other:?} (16, 24 or 32f)"),
-    };
-    if format == Format::Flac && depth == BitDepth::Float32 {
-        bail!("FLAC is 16 or 24 bit");
-    }
+    let depth = parse_depth(format, opts.bits.as_deref())?;
     let from = opts.from_beats.max(0.0);
     let seconds = match opts.to_beats {
         Some(to) if to > from => project.beats_to_seconds(to - from),
@@ -313,6 +301,38 @@ fn stem_tracks(project: &Project, wanted: &[String]) -> Result<Vec<Id>> {
                 .with_context(|| format!("no track {w:?}"))
         })
         .collect()
+}
+
+/// The bit depth for `format` from "16", "24" or "32f" (default 32f for WAV, 24 for FLAC).
+fn parse_depth(format: Format, bits: Option<&str>) -> Result<BitDepth> {
+    let bits = bits.unwrap_or(if format == Format::Flac { "24" } else { "32f" });
+    let depth = match bits {
+        "16" => BitDepth::Int16,
+        "24" => BitDepth::Int24,
+        "32f" | "32" | "float" => BitDepth::Float32,
+        other => bail!("unknown bit depth {other:?} (16, 24 or 32f)"),
+    };
+    if format == Format::Flac && depth == BitDepth::Float32 {
+        bail!("FLAC is 16 or 24 bit");
+    }
+    Ok(depth)
+}
+
+/// Writes audio to WAV or FLAC with a gain and optional peak normalisation, and measures it.
+pub fn write_audio(
+    path: &Path,
+    audio: Stereo,
+    gain: f32,
+    format: Format,
+    bits: Option<&str>,
+    normalize_db: Option<f32>,
+) -> Result<Rendered> {
+    let depth = parse_depth(format, bits)?;
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    write_file(path, audio, gain, None, &name, format, depth, normalize_db)
 }
 
 #[allow(clippy::too_many_arguments)]

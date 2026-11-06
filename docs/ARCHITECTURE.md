@@ -28,6 +28,7 @@
 | `studio-log` | The action log: JSONL, one entry per action with actor and source. |
 | `studio-mcp` | MCP over JSON-RPC: `handle(ctx, msg)`, tools per area under `tools/`. |
 | `studio-server` | The `nervess-studio` binary: HTTP API, WebSocket updates, MCP over HTTP and stdio. |
+| `studio-cli` | The `nervess` binary: render, `run` commands and `call` MCP tools on project files, analyse, convert, image, validate, diff, replay and read the action log, `mcp` over stdio. Edits go through `Session` like everywhere else. |
 | `studio-bench` | Stress project, budget report, criterion benches and a real-time-safety test (see `PERFORMANCE.md`). |
 | `studio-e2e` | Cross-cutting tests across crates, e.g. a server smoke test. |
 | `ui/` | React + TypeScript + Vite. Talks to the server only through `/api` and `/ws`. |
@@ -78,7 +79,9 @@
 - Studio: `cargo run -p studio-server` (port 7340, data in `~/.local/share/nervess-studio`).
 - UI: `cd ui && pnpm dev` (proxies `/api`, `/ws`, `/mcp` to the studio).
 - MCP for an agent: HTTP at `http://127.0.0.1:7340/mcp`, or stdio:
-  `nervess-studio --stdio`.
+  `nervess-studio --stdio` (or `nervess mcp`).
+- Without the studio: `nervess render song.nervess`, `nervess call song.nervess <tool> '<args>'`
+  and the other `nervess` commands work on project files directly.
 - Desktop app (`src-tauri/`, not in the root workspace): a Tauri window that runs the studio
   server in-process and loads the UI from it, with native menus and `.nervess` file
   associations. Building and packaging for Linux and Windows: `docs/BUILDING.md`.

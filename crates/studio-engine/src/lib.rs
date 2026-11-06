@@ -11,6 +11,7 @@ pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;
 pub mod pdc;
+mod pool;
 pub mod realtime;
 pub mod renderer;
 pub mod samples;
@@ -23,7 +24,9 @@ pub use output::{AudioEngine, EngineError, OutputInfo};
 pub use realtime::{
     BlockInfo, Controller, LiveHook, Monitor, MonitorControls, Processor, TransportState, DIM_DB,
 };
-pub use renderer::{tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK};
+pub use renderer::{
+    default_threads, tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK,
+};
 pub use samples::SampleCache;
 use studio_core::Project;
 use studio_device::DeviceInfo;
@@ -119,6 +122,23 @@ pub fn render_with(
     from_beats: f64,
     seconds: Option<f64>,
 ) -> Stereo {
+    render_with_progress(syncer, project, from_beats, seconds, |_| true)
+        .expect("a render that is never cancelled finishes")
+}
+
+/// How often (in rendered seconds) [`render_with_progress`] reports.
+pub const PROGRESS_EVERY_SECONDS: f64 = 0.5;
+
+/// [`render_with`] for long bounces and exports: calls `progress` with the fraction done (0.0
+/// to 1.0) every [`PROGRESS_EVERY_SECONDS`] of rendered audio and once at the end. Returns
+/// `None` as soon as `progress` returns `false` (the render was cancelled).
+pub fn render_with_progress(
+    syncer: &mut Syncer,
+    project: &Project,
+    from_beats: f64,
+    seconds: Option<f64>,
+    mut progress: impl FnMut(f32) -> bool,
+) -> Option<Stereo> {
     let sample_rate = syncer.sample_rate() as u32;
     let from_beats = if from_beats.is_finite() {
         from_beats.max(0.0)
@@ -138,13 +158,22 @@ pub fn render_with(
     let total = (seconds * sample_rate as f64).round() as usize;
     let mut r = Renderer::new(syncer.sample_rate());
     drop(r.apply(syncer.prepare(project)));
+    r.set_threads(default_threads());
     let mut out = Stereo {
         sample_rate,
         left: vec![0.0; total],
         right: vec![0.0; total],
     };
     let (mut pos, mut beats) = (0, from_beats);
+    let every = ((PROGRESS_EVERY_SECONDS * sample_rate as f64) as usize).max(1);
+    let mut next_report = every;
     while pos < total {
+        if pos >= next_report {
+            next_report += every;
+            if !progress(pos as f32 / total as f32) {
+                return None;
+            }
+        }
         let (n, bpf) = tempo_span(project, beats, BLOCK.min(total - pos), sample_rate as f64);
         let (l, rr) = (&mut out.left[pos..pos + n], &mut out.right[pos..pos + n]);
         r.render_block(beats, l, rr);
@@ -155,7 +184,7 @@ pub fn render_with(
         pos += n;
         beats += n as f64 * bpf;
     }
-    out
+    progress(1.0).then_some(out)
 }
 
 /// Silences a block holding a NaN or an infinity; returns whether it did.
@@ -198,6 +227,28 @@ pub fn render_freeze(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_render_reports_progress_and_can_be_cancelled() {
+        let p = Project::default();
+        let mut seen = Vec::new();
+        let out = render_with_progress(&mut Syncer::new(8_000.0), &p, 0.0, Some(2.0), |f| {
+            seen.push(f);
+            true
+        })
+        .unwrap();
+        assert_eq!(out.len(), 16_000);
+        // Every half second, then done.
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert!(seen.windows(2).all(|w| w[0] < w[1]) && seen[0] > 0.2 && seen[3] == 1.0);
+        let mut calls = 0;
+        let cancelled = render_with_progress(&mut Syncer::new(8_000.0), &p, 0.0, Some(2.0), |_| {
+            calls += 1;
+            calls < 2
+        });
+        assert!(cancelled.is_none());
+        assert_eq!(calls, 2);
+    }
 
     #[test]
     fn a_non_finite_block_is_muted() {

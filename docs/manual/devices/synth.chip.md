@@ -92,17 +92,17 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | --- | --- | --- |
 | Overworld Lead | lead, nes, 8bit, square | duty 50%, decay 0.5 s, sustain 60 %, release 0.12 s, vib_depth 0.25 semitones, vib_delay 0.25 s |
 | Thin Lead | lead, nes, 8bit, bright, thin | duty 12.5%, decay 0.8 s, sustain 50 %, vib_depth 0.3 semitones, vib_rate 5.5 Hz |
-| Echo Pluck | pluck, nes, 8bit, arp | duty 25%, decay 0.25 s, sustain 0 % |
+| Echo Pluck | pluck, nes, 8bit, arp | duty 25%, decay 0.25 s, sustain 0 %, gain -5.5 dB |
 | Triangle Bass | bass, nes, 8bit, triangle | channel Triangle, decay 0.1 s, sustain 100 %, release 0.03 s |
-| Pulse Bass | bass, nes, 8bit, punchy | duty 25%, decay 0.3 s, sustain 35 %, release 0.05 s, voices Mono |
+| Pulse Bass | bass, nes, 8bit, punchy | duty 25%, decay 0.3 s, sustain 35 %, release 0.05 s, voices Mono, gain -2 dB |
 | Major Arp | arp, chord, nes, 8bit | duty 25%, arp Major, arp_rate 30 Hz, sustain 60 % |
 | Minor Arp | arp, chord, nes, 8bit, dark | duty 50%, arp Minor, arp_rate 30 Hz, sustain 60 % |
 | Octave Bounce | arp, lead, nes, 8bit | duty 12.5%, arp Octave, arp_rate 15 Hz, sustain 70 % |
 | Dual Pulse Chorus | lead, pad, wide, nes, 8bit | channel Dual Pulse, duty 25%, detune 12 cents, attack 0.02 s, sustain 80 %, release 0.3 s, vib_depth 0.15 semitones |
 | Pulse Organ | keys, organ, nes, 8bit | channel Pulse + Triangle, duty 50%, sustain 90 %, release 0.08 s |
-| Triangle Kick | kick, drum, nes, 8bit | channel Triangle, sweep -480, decay 0.12 s, sustain 0 %, release 0.03 s |
-| Noise Snare | snare, drum, nes, 8bit | channel Noise, decay 0.18 s, sustain 0 %, release 0.05 s |
-| Noise Hat | hat, drum, nes, 8bit, bright | channel Noise, decay 0.05 s, sustain 0 %, release 0.02 s |
-| Metal Clank | perc, fx, metallic, nes, 8bit | channel Noise, noise_mode Short (metallic), decay 0.3 s, sustain 0 % |
-| Laser Zap | fx, zap, nes, 8bit | duty 12.5%, sweep -240, decay 0.35 s, sustain 0 % |
+| Triangle Kick | kick, drum, nes, 8bit | channel Triangle, sweep -480, decay 0.12 s, sustain 0 %, release 0.03 s, gain -1.5 dB |
+| Noise Snare | snare, drum, nes, 8bit | channel Noise, decay 0.18 s, sustain 0 %, release 0.05 s, gain -1 dB |
+| Noise Hat | hat, drum, nes, 8bit, bright | channel Noise, decay 0.05 s, sustain 0 %, release 0.02 s, gain -1 dB |
+| Metal Clank | perc, fx, metallic, nes, 8bit | channel Noise, noise_mode Short (metallic), decay 0.3 s, sustain 0 %, gain -1 dB |
+| Laser Zap | fx, zap, nes, 8bit | duty 12.5%, sweep -240, decay 0.35 s, sustain 0 %, gain -5.5 dB |
 | Power-Up | fx, rise, nes, 8bit | duty 25%, sweep 60, arp Octave, arp_rate 30 Hz, decay 0.6 s, sustain 0 % |

@@ -377,7 +377,7 @@ impl Synth {
     }
 }
 
-component_and_processor!(Synth, 0, 0);
+component_and_processor!(Synth, 0, 16);
 
 #[derive(Default)]
 struct SynthController {

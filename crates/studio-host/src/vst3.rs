@@ -228,6 +228,7 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 300], vec![0.0; 300]);
         synth.render(&mut l, &mut r);
         assert!(l.iter().all(|s| *s == 0.0), "silent without notes");
+        assert_eq!(synth.latency(), 16, "instruments report their latency too");
 
         synth.note_on(60, 0.8);
         synth.render(&mut l, &mut r);

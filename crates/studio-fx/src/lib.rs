@@ -20,6 +20,8 @@ pub mod limiter;
 pub mod lofi;
 pub mod multiband;
 pub mod phaser;
+pub mod plate;
+pub mod spring;
 pub mod tape;
 pub mod transient;
 pub mod utility;
@@ -56,6 +58,8 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(multiband::Multiband::new(sr))
     }),
     (&hall::INFO, |sr| Box::new(hall::Hall::new(sr))),
+    (&spring::INFO, |sr| Box::new(spring::SpringReverb::new(sr))),
+    (&plate::INFO, |sr| Box::new(plate::PlateReverb::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

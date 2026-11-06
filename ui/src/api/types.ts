@@ -539,6 +539,8 @@ export interface MidiImportOptions {
 export interface MidiImportResult {
   tracks: number;
   notes: number;
+  /** Controller messages (CC, pitch bend, channel aftertouch) brought in as clip lanes. */
+  controller_events?: number;
   tempo_bpm?: number;
   length_beats?: number;
 }

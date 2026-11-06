@@ -1,6 +1,7 @@
 //! MCP resources: read-only views an agent can pull into its context (`resources/list`,
 //! `resources/read`). Add one by listing it in [`all`].
 
+use crate::theory::{chord, lines, progression, rhythm, scale};
 use crate::Ctx;
 use serde_json::json;
 
@@ -37,5 +38,124 @@ pub fn all() -> Vec<Resource> {
                     .map_err(|e| e.to_string())
             },
         },
+        Resource {
+            uri: "studio://project/summary",
+            name: "project summary",
+            description: "The project as readable markdown: tracks, sounds, mix, which bars play, chords per bar (same as describe_project).",
+            mime_type: "text/markdown",
+            read: |ctx| Ok(crate::tools::describe::describe(ctx.session.project(), false, None)),
+        },
+        Resource {
+            uri: "studio://guide/notation",
+            name: "note text and step grids",
+            description: "The compact note text (\"C4:1/8 E4 G4 | [C4 E4 G4]:2\") and step grid (\"x...x...\") syntax that add_notes, set_notes and the writers accept.",
+            mime_type: "text/markdown",
+            read: |_| Ok(NOTATION.to_string()),
+        },
+        Resource {
+            uri: "studio://guide/theory",
+            name: "theory reference",
+            description: "Every scale, chord symbol, named progression, chord rhythm, bass style, arpeggio mode and drum genre the music tools know.",
+            mime_type: "text/markdown",
+            read: |_| Ok(theory_reference()),
+        },
     ]
+}
+
+const NOTATION: &str = "# Note text
+
+Tokens separated by spaces or commas; `|` reads as a bar line (ignored, for readability).
+
+- `C4`, `F#3`, `Bb2`, a MIDI number `60`, or a drum name (`kick`, `snare`, `clap`, `hat`, `open_hat`, `tom`...): one note at the cursor; the cursor then advances by the length.
+- `:len` sets the length (and the step): beats (`0.5`) or a note value (`1/8`, dotted `1/8.`, triplet `1/8t`). Lengths are sticky: later tokens reuse it. Starts at 1 beat.
+- `@vel`: velocity 0..1 (`@0.6`) or MIDI 1..127 (`@100`); not sticky, default 0.8.
+- `*n`: repeat the token n times (`C2:1/8*8`).
+- `[C4 E4 G4]` or `C4+E4+G4`: a chord, all notes at the cursor.
+- `r` or `_`: a rest. `-` or `~`: a tie, extends the previous note or chord.
+- `beats=` prefix: place the token at that beat of the clip (`2.5=C4:0.5`) instead of the cursor.
+
+Example, one bar of 4/4: `C4:1/8 E4 G4 C5 [C4 E4 G4]:1/2`.
+
+# Step grids
+
+One character per step (default a 16th): `x` hit, `X` accent, `o` ghost, `1`-`9` velocity in ninths, `.` rest, `-` or `_` tie (holds the previous hit). Spaces and `|` are ignored. Several drums at once: `{\"kick\": \"x...x...x...x...\", \"hat\": \"..x...x...x...x.\"}`.
+
+# Positions and lengths
+
+Positions are beats from the song start (0 = bar 1 beat 1) or `\"bar.beat\"` strings, 1-based (`\"5.1\"` is bar 5). Lengths are beats or `\"2 bars\"`.
+";
+
+fn theory_reference() -> String {
+    let mut out = String::from("# Scales\n");
+    for s in scale::SCALES {
+        let alias = if s.aliases.is_empty() {
+            String::new()
+        } else {
+            format!(" (also {})", s.aliases.join(", "))
+        };
+        out.push_str(&format!("- {}{alias}: {:?}\n", s.name, s.intervals));
+    }
+    out.push_str("\nKeys are a tonic and a scale: \"A minor\", \"F# dorian\", \"Bb\" (major).\n\n# Chord symbols\nRoot (C, F#, Bb) plus a suffix, optional `/bass`: ");
+    let suffixes: Vec<String> = chord::QUALITIES
+        .iter()
+        .map(|(s, _)| {
+            if s.is_empty() {
+                "(major)".to_string()
+            } else {
+                s.to_string()
+            }
+        })
+        .collect();
+    out.push_str(&suffixes.join(" "));
+    out.push_str("\n\n# Progressions\nRoman numerals in the key (I ii iii IV V vi vii°, lower case minor, b/# for borrowed roots, 7 maj7 suffixes), scale degrees, or chord symbols; `:len` after a chord sets its length (`I:2bars`). Named:\n");
+    for (name, prog, about) in progression::NAMED {
+        out.push_str(&format!("- {name}: {prog} ({about})\n"));
+    }
+    out.push_str("\n# Chord rhythms (write_chords `rhythm`)\n");
+    for (name, about) in lines::CHORD_RHYTHMS {
+        out.push_str(&format!("- {name}: {about}\n"));
+    }
+    out.push_str("\n# Bass styles (write_bassline `style`)\n");
+    for (name, about) in lines::BASS_STYLES {
+        out.push_str(&format!("- {name}: {about}\n"));
+    }
+    out.push_str(&format!(
+        "\n# Arpeggio modes (write_arpeggio `mode`)\n{}\n\n# Drum genres (write_drums `genre`)\n",
+        lines::ARP_MODES.join(", ")
+    ));
+    for d in rhythm::DRUMS {
+        out.push_str(&format!(
+            "- {} (~{} BPM, swing {}): {}\n",
+            d.genre,
+            d.bpm,
+            d.swing,
+            d.rows
+                .iter()
+                .map(|(n, _)| *n)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::Studio;
+    use serde_json::json;
+
+    #[test]
+    fn every_resource_reads() {
+        let mut s = Studio::new();
+        let list = s.rpc("resources/list", json!({}));
+        for r in list["result"]["resources"].as_array().unwrap() {
+            let uri = r["uri"].as_str().unwrap();
+            let read = s.rpc("resources/read", json!({ "uri": uri }));
+            let text = read["result"]["contents"][0]["text"].as_str().unwrap_or("");
+            assert!(!text.is_empty(), "{uri}: {read}");
+        }
+        let theory = s.rpc("resources/read", json!({ "uri": "studio://guide/theory" }));
+        let text = theory["result"]["contents"][0]["text"].as_str().unwrap();
+        assert!(text.contains("dorian") && text.contains("house"), "{text}");
+    }
 }

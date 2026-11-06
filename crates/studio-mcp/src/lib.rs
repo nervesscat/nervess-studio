@@ -79,6 +79,12 @@ pub fn handle(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match tools::all().into_iter().find(|t| t.name == name) {
                 Some(t) => Ok(match (t.call)(ctx, &args) {
+                    // A text answer (describe_project) reads as is; its structured form is
+                    // `{"text": ...}`, since structured content must be an object.
+                    Ok(Value::String(s)) => json!({
+                        "content": [{ "type": "text", "text": s }],
+                        "structuredContent": { "text": s },
+                    }),
                     Ok(v) => json!({
                         "content": [{ "type": "text", "text": text_of(&v) }],
                         "structuredContent": v,

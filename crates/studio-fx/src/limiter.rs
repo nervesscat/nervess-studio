@@ -505,7 +505,10 @@ mod tests {
         // Sample peaks of 0.85 sit under the 0.89 ceiling: the sample detector lets it through,
         // though the wave between the samples reaches 1.2.
         let sample_mode = peak_after(0.0);
-        assert!((sample_mode - 1.2 * 0.7071).abs() < 0.01, "{sample_mode}");
+        assert!(
+            (sample_mode - 1.2 * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.01,
+            "{sample_mode}"
+        );
         // True peak mode turns it down until the real peak (sample peak x 1.414) is at the ceiling.
         let true_peak = peak_after(1.0) * std::f32::consts::SQRT_2;
         assert!(

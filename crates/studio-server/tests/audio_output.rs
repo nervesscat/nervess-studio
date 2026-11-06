@@ -29,6 +29,53 @@ async fn lists_devices_and_reopens_on_a_chosen_output() {
     assert!(devices["devices"].is_array(), "{devices}");
     assert_eq!(devices["device"], Value::Null);
     assert_eq!(devices["buffer_size"], 512, "from the options");
+    assert_eq!(devices["host"], Value::Null);
+    assert!(devices["hosts"].is_array() && devices["details"].is_array(), "{devices}");
+    let a: Value = c
+        .post(format!("{}/api/audio", r.url()))
+        .json(&json!({ "action": "reopen", "host": "JACK", "sample_rate": 96000 }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(a["host"], Value::Null, "still the silent clock: {a}");
+    let devices: Value = get("/api/audio/devices")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(devices["host"], "jack");
+    assert_eq!(devices["sample_rate"], 96000);
+    let bad = c
+        .post(format!("{}/api/audio", r.url()))
+        .json(&json!({ "action": "reopen", "sample_rate": 5 }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400);
+    let listed: Value = get("/api/audio/devices?host=alsa")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["host"], "jack", "listing another API does not switch to it");
+    c.post(format!("{}/api/audio", r.url()))
+        .json(&json!({ "action": "reopen", "host": "", "sample_rate": 0 }))
+        .send()
+        .await
+        .unwrap();
+    let devices: Value = get("/api/audio/devices")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(devices["host"], Value::Null);
+    assert_eq!(devices["sample_rate"], Value::Null);
 
     let reopen = |body: Value| c.post(format!("{}/api/audio", r.url())).json(&body).send();
     let a: Value =
@@ -73,16 +120,20 @@ async fn lists_devices_and_reopens_on_a_chosen_output() {
         .await
         .unwrap();
     assert_eq!(devices["device"], Value::Null);
-    reopen(json!({ "action": "reopen", "device": "Desk", "buffer_size": 64, "remember": true }))
+    reopen(json!({ "action": "reopen", "device": "Desk", "buffer_size": 64, "host": "jack",
+        "sample_rate": 48000, "remember": true }))
         .await
         .unwrap();
     let saved = std::fs::read_to_string(data.join("config.toml")).unwrap();
     assert!(
-        saved.contains("device = \"Desk\"") && saved.contains("buffer_size = 64"),
+        saved.contains("device = \"Desk\"")
+            && saved.contains("buffer_size = 64")
+            && saved.contains("host = \"jack\"")
+            && saved.contains("sample_rate = 48000"),
         "{saved}"
     );
     r.shutdown().await.unwrap();
     let log = std::fs::read_to_string(data.join("actions.jsonl")).unwrap();
-    assert!(log.contains("audio_output"));
+    assert!(log.contains("audio_output") && log.contains("audio_backend"));
     let _ = std::fs::remove_dir_all(&data);
 }

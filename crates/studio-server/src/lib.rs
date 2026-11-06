@@ -45,6 +45,10 @@ pub struct Options {
     pub audio: transport::AudioMode,
     /// The address to listen on (`--bind`); 127.0.0.1 by default.
     pub bind: IpAddr,
+    /// The audio API by name (`--audio-host`: alsa, jack, ...); `None` is the platform's default.
+    pub audio_host: Option<String>,
+    /// The sample rate in Hz (`--sample-rate`); `None` is the device's default.
+    pub sample_rate: Option<u32>,
     /// The output device by name (`--audio-device`); `None` is the system's default.
     pub audio_device: Option<String>,
     /// A fixed audio buffer size in frames (`--buffer-size`); `None` is the device's default.
@@ -82,6 +86,8 @@ impl Default for Options {
                 transport::AudioMode::Auto
             },
             bind: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            audio_host: None,
+            sample_rate: None,
             audio_device: None,
             buffer_size: None,
             plugin_paths: Vec::new(),
@@ -154,6 +160,12 @@ impl Options {
         }
         if c.audio.enabled == Some(false) {
             self.audio = transport::AudioMode::Silent;
+        }
+        if c.audio.host.is_some() {
+            self.audio_host = c.audio.host.clone();
+        }
+        if c.audio.sample_rate.is_some() {
+            self.sample_rate = c.audio.sample_rate;
         }
         if c.audio.device.is_some() {
             self.audio_device = c.audio.device.clone();
@@ -246,6 +258,14 @@ impl Options {
                     }
                 }
                 "--audio-device" => a.audio_device = value(&mut bad),
+                "--audio-host" => a.audio_host = value(&mut bad).filter(|h| !h.is_empty()),
+                "--sample-rate" => match parsed::<u32>(&arg, value(&mut bad), &mut bad) {
+                    Some(r) if !config::RATE_RANGE.contains(&r) => {
+                        bad.push(format!("--sample-rate {r} is outside 8000-384000 Hz"))
+                    }
+                    Some(r) => a.sample_rate = Some(r),
+                    None => {}
+                },
                 "--buffer-size" => match parsed::<u32>(&arg, value(&mut bad), &mut bad) {
                     Some(0) => bad.push("--buffer-size must be at least 1".into()),
                     Some(n) => a.buffer_size = Some(n),
@@ -436,6 +456,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     );
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
+    transport::set_backend(opts.audio_host.clone(), opts.sample_rate);
     let studio = open_studio(opts)?;
     autosave::begin_session(&opts.data);
     studio_files::recovery::set_default_settings(

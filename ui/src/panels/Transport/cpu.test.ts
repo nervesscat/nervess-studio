@@ -27,6 +27,7 @@ describe("transport CPU gauge", () => {
   it("describes the device, the silent clock and dropouts", () => {
     expect(describeAudio(info, 0.3)).toContain("Built-in, 48.0 kHz, 2 ch");
     expect(describeAudio(info, 0.3)).toContain("1 dropout since");
+    expect(describeAudio({ ...info, host: "jack" }, 0.3)).toContain("Built-in via JACK, 48.0 kHz");
     const silent = describeAudio({ ...info, device: null, fallback: "no device", xruns: 0, stalled: true }, 0);
     expect(silent).toContain("Silent clock (no audio device: no device)");
     expect(silent).toContain("0 dropouts");

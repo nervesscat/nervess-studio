@@ -54,10 +54,55 @@ pub fn output_choice() -> (Option<String>, Option<u32>) {
     OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The audio API (`alsa`, `jack`, ...) and sample rate the next device open asks for
+/// (`--audio-host`, `--sample-rate`, `[audio]` in the config file); `None`: the defaults.
+static BACKEND: std::sync::RwLock<(Option<String>, Option<u32>)> =
+    std::sync::RwLock::new((None, None));
+
+/// Sets the audio API (by name; `None` is the platform's default) and the sample rate (`None`
+/// is the device's default) that opening the output asks for from now on.
+pub fn set_backend(host: Option<String>, sample_rate: Option<u32>) {
+    *BACKEND.write().unwrap_or_else(|e| e.into_inner()) = (host, sample_rate);
+}
+
+/// The audio API and sample rate asked for (`None`: the defaults).
+pub fn backend_choice() -> (Option<String>, Option<u32>) {
+    BACKEND.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The audio APIs this build has, `{id, available, default}` (none without audio output).
+pub fn output_hosts() -> Vec<Value> {
+    #[cfg(feature = "audio")]
+    return studio_engine::output::hosts()
+        .into_iter()
+        .map(|h| serde_json::to_value(h).unwrap_or(Value::Null))
+        .collect();
+    #[cfg(not(feature = "audio"))]
+    Vec::new()
+}
+
+/// The output devices on `host` (`None`: the one asked for) with the rates and buffer range
+/// each offers, `{name, default, sample_rates, default_sample_rate, buffer_range}`.
+pub fn output_devices_detail(host: Option<&str>) -> Vec<Value> {
+    #[cfg(feature = "audio")]
+    {
+        let asked = backend_choice().0;
+        return studio_engine::output::output_devices_detail(host.or(asked.as_deref()))
+            .into_iter()
+            .map(|d| serde_json::to_value(d).unwrap_or(Value::Null))
+            .collect();
+    }
+    #[cfg(not(feature = "audio"))]
+    {
+        let _ = host;
+        Vec::new()
+    }
+}
+
 /// The names of the output devices there are now (none when built without audio output).
 pub fn output_devices() -> Vec<String> {
     #[cfg(feature = "audio")]
-    return studio_engine::output::output_device_names();
+    return studio_engine::output::output_device_names_on(backend_choice().0.as_deref());
     #[cfg(not(feature = "audio"))]
     Vec::new()
 }
@@ -65,6 +110,8 @@ pub fn output_devices() -> Vec<String> {
 /// What the studio plays on: `GET /api/audio`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioInfo {
+    /// The audio API it plays through (`alsa`, `jack`, ...), or `None` on the silent clock.
+    pub host: Option<String>,
     /// The device name, or `None` on the silent clock.
     pub device: Option<String>,
     pub sample_rate: u32,
@@ -182,10 +229,12 @@ impl Audio {
     #[cfg(feature = "audio")]
     fn device() -> Result<Self, String> {
         let (device, buffer_frames) = OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let (host, sample_rate) = backend_choice();
         let config = studio_engine::output::OutputConfig {
+            host,
             device,
             buffer_frames,
-            ..Default::default()
+            sample_rate,
         };
         let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
         let i = engine.info().clone();
@@ -194,6 +243,7 @@ impl Audio {
             Output::Device(engine),
             monitor,
             AudioInfo {
+                host: Some(i.host),
                 device: Some(i.device),
                 sample_rate: i.sample_rate,
                 channels: i.channels,
@@ -214,6 +264,7 @@ impl Audio {
             Output::Clock(clock),
             monitor,
             AudioInfo {
+                host: None,
                 device: None,
                 sample_rate: CLOCK_RATE,
                 channels: 2,

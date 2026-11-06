@@ -24,7 +24,7 @@ export function formatCpu(load: number): string {
 export function describeAudio(a: AudioInfo | null, load: number): string {
   if (!a) return "Audio engine: not reachable";
   const out = a.device
-    ? `${a.device}, ${(a.sample_rate / 1000).toFixed(1)} kHz, ${a.channels} ch`
+    ? `${a.device}${a.host ? ` via ${a.host.toUpperCase()}` : ""}, ${(a.sample_rate / 1000).toFixed(1)} kHz, ${a.channels} ch`
     : `Silent clock (no audio device${a.fallback ? `: ${a.fallback}` : ""})`;
   const lines = [
     `DSP load ${formatCpu(load)} of the audio deadline`,

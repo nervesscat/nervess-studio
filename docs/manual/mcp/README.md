@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (121)
+## Tools (122)
 
 ### Project, commands, undo
 
@@ -200,6 +200,7 @@ Sent with `initialize`; what an agent reads first:
 | [`snapshot_render`](snapshot_render.md) | Render the project (or a range) and save its measurements under `label` (letters, digits, - and _; up to 64 characters; an existing label is overwritten) in <data dir>/analysis/<label>.json, for compare_renders. |
 | [`compare_renders`](compare_renders.md) | A/B two renders: snapshot `a` (a label saved by snapshot_render) against snapshot `b`, or against the current project when `b` is omitted (rendered over a's range). |
 | [`tempo_hint`](tempo_hint.md) | Estimate the tempo (BPM) of audio, from the audio itself: a WAV `path` (absolute or under the data directory), an audio `clip` (id or name) in the project, or a `track` (id or name) rendered alone (its effects and fader included). |
+| [`check_master`](check_master.md) | Is the mix ready to ship? Renders the master (or one `track` alone, through the master chain) and checks it against a delivery `target`: "streaming" (default) / "spotify" / "youtube" -14 LUFS and -1 dBTP, "apple_music" -16 / -1, "podcast" -16 / -1, "club" -8 / -0.3, "broadcast_ebu" -23 / -1; `lufs` and `true_peak` override either number. |
 | [`inbox`](inbox.md) | Requests the human posted to agents from the UI, oldest first: {id, text, track?, by, at_ms, handled?}. |
 | [`inbox_done`](inbox_done.md) | Mark an inbox request handled, with a short reply the human sees next to it (what you did, or why you could not). |
 

@@ -15,9 +15,10 @@ export function sigBeat([, den]: TimeSig): number {
   return 4 / den;
 }
 
-export type SnapId = "none" | "bar" | "beat" | "1/2" | "1/3" | "1/4" | "1/6" | "1/8" | "1/16";
+export type SnapId = "auto" | "none" | "bar" | "beat" | "1/2" | "1/3" | "1/4" | "1/6" | "1/8" | "1/16";
 
 export const SNAP_OPTIONS: { id: SnapId; label: string }[] = [
+  { id: "auto", label: "Auto (zoom)" },
   { id: "none", label: "None" },
   { id: "bar", label: "Bar" },
   { id: "beat", label: "Beat" },
@@ -29,9 +30,19 @@ export const SNAP_OPTIONS: { id: SnapId; label: string }[] = [
   { id: "1/16", label: "1/16 beat" },
 ];
 
-/** The snap grid in beats (0 = no snap). Fractions are of a time-signature beat. */
-export function snapStep(snap: SnapId, sig: TimeSig = [4, 4]): number {
+/**
+ * The snap grid in beats (0 = no snap). Fractions are of a time-signature beat. "auto" follows
+ * the zoom (`pxPerBeat`): the finest of 1/16 beat … 16 bars at least `minPx` wide.
+ */
+export function snapStep(snap: SnapId, sig: TimeSig = [4, 4], pxPerBeat?: number, minPx = 12): number {
   switch (snap) {
+    case "auto": {
+      const unit = sigBeat(sig);
+      if (!pxPerBeat) return unit;
+      const bar = beatsPerBar(sig);
+      const steps = [unit / 16, unit / 8, unit / 4, unit / 2, unit, bar, bar * 2, bar * 4, bar * 8, bar * 16];
+      return steps.find((s) => s * pxPerBeat >= minPx) ?? steps[steps.length - 1];
+    }
     case "none":
       return 0;
     case "bar":

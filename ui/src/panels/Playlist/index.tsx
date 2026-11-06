@@ -118,7 +118,7 @@ export function Playlist() {
   const selected = useMemo(() => new Set(selectedClips), [selectedClips]);
   const anySolo = tracks.some((t) => t.solo);
 
-  const stepFor = (alt: boolean) => (alt ? 0 : snapStep(snap, sig));
+  const stepFor = (alt: boolean) => (alt ? 0 : snapStep(snap, sig, view.pxPerBeat));
 
   // Scroll limits
   const contentW = (songEnd(clips, loop) + TAIL_BARS * bar) * view.pxPerBeat;
@@ -563,20 +563,20 @@ export function Playlist() {
     const src = clips.filter((c) => clipboard.includes(c.id));
     if (!src.length) return;
     const first = Math.min(...src.map((c) => c.start));
-    const at = snapTo(currentBeat(), snapStep(snap, sig) || 1, "floor");
+    const at = snapTo(currentBeat(), snapStep(snap, sig, view.pxPerBeat) || 1, "floor");
     const ids = firstIds(
       await run(...src.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: at + c.start - first }))),
     );
     if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
   };
   const nudge = (dir: 1 | -1) => {
-    const step = snapStep(snap, sig) || 0.25;
+    const step = snapStep(snap, sig, view.pxPerBeat) || 0.25;
     const sel = selectedList();
     if (!sel.length || (dir < 0 && Math.min(...sel.map((c) => c.start)) - step < -1e-9)) return;
     void run(...sel.map((c): Command => ({ type: "move_clip", clip: c.id, start: c.start + dir * step, track: null })));
   };
   const split = async () => {
-    const at = snapTo(currentBeat(), snapStep(snap, sig), "round");
+    const at = snapTo(currentBeat(), snapStep(snap, sig, view.pxPerBeat), "round");
     const sel = selectedList().filter((c) => canSplit(c, at));
     if (!sel.length) {
       useStudio.getState().setError("Put the playhead inside a selected clip to split it");

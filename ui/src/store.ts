@@ -31,7 +31,7 @@ export const DEFAULT_UI: UiState = {
   browserWidth: 230,
   logWidth: 260,
   bottomHeight: 300,
-  snap: "beat",
+  snap: "auto",
   metronome: false,
   helpOpen: false,
 };
@@ -81,7 +81,7 @@ export interface StudioState {
   lastLoop: [Beats, Beats] | null;
   ui: UiState;
   /** The modal file dialog, if one is open. */
-  dialog: "open" | "saveAs" | "export" | null;
+  dialog: "open" | "saveAs" | "export" | "palette" | null;
 
   setProject: (p: Project) => void;
   setDevices: (d: DeviceInfoWithPresets[]) => void;

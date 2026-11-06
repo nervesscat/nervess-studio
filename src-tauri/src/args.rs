@@ -4,6 +4,33 @@
 
 use std::path::{Path, PathBuf};
 
+/// `nervess-studio-desktop --help`.
+pub const USAGE: &str = "\
+nervess-studio-desktop: the nervess studio app
+
+Usage: nervess-studio-desktop [project.nervess]
+
+  project.nervess   open this project (in the running window, if the app is already open)
+  -h, --help        this help
+  -V, --version     the version
+
+For the studio without a window (a server, or MCP for an agent), run nervess-studio.
+";
+
+/// What the command line asks for before any window: help or the version, printed and done.
+pub fn info_flag(args: &[String]) -> Option<String> {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        Some(USAGE.to_string())
+    } else if args.iter().any(|a| a == "-V" || a == "--version") {
+        Some(format!(
+            "nervess-studio-desktop {}\n",
+            env!("CARGO_PKG_VERSION")
+        ))
+    } else {
+        None
+    }
+}
+
 /// The project file named on the command line: the first argument that is not a flag, resolved
 /// against `cwd` when relative. `file://` URLs (some launchers pass those) become paths.
 pub fn project_arg(args: impl IntoIterator<Item = String>, cwd: &Path) -> Option<PathBuf> {
@@ -27,6 +54,15 @@ mod tests {
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn help_and_version_answer_before_any_window() {
+        assert!(info_flag(&args(&["--help"])).unwrap().contains("Usage"));
+        assert!(info_flag(&args(&["song.nervess", "-V"]))
+            .unwrap()
+            .starts_with("nervess-studio-desktop "));
+        assert_eq!(info_flag(&args(&["song.nervess"])), None);
     }
 
     #[cfg(unix)]

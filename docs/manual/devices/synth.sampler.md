@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.sampler` · category Sampler
 
-WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] [tune=st] [gain=dB] [pan=-1..1] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. Overlaps: zones that cover the same key and velocity layer, take turns (round robin) or alternate at random. Pitch Env: a decaying pitch offset per note (drum drops, zaps); Vel > Start: soft notes start later in the sample, skipping the attack.
+WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] [tune=st] [gain=dB] [pan=-1..1] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character. Overlaps: zones that cover the same key and velocity layer, take turns (round robin) or alternate at random. Pitch Env: a decaying pitch offset per note (drum drops, zaps); Vel > Start: soft notes start later in the sample, skipping the attack.
 
 ## Using it
 
@@ -88,7 +88,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| `retro` | Retro | 0 Off · 1 SP-1200 · 2 MPC60 · 3 8-bit | Off | choice |
+| `retro` | Retro | 0 Off · 1 SP-1200 · 2 MPC60 · 3 8-bit · 4 S950 · 5 Mirage | Off | choice |
 
 ### Zones
 
@@ -103,7 +103,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `pitch_env` | Pitch Env | -48 – 48 | 0 | semitones |
 | `pitch_decay` | Pitch Decay | 0.001 – 5 | 0.1 | s |
 
-## Presets (26)
+## Presets (28)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -135,3 +135,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | MPC60 Strings | retro, mpc60, strings, boom-bap, warm | builtin Strings, retro MPC60, loop_mode From file, attack 0.2 s, release 0.8 s, filter Low-pass, cutoff 6000 Hz |
 | Zap Drop | fx, zap, laser, pitch, drop | builtin Sub, loop_mode From file, pitch_env 36 semitones, pitch_decay 0.06 s, decay 0.3 s, sustain 0 %, release 0.05 s |
 | 8-bit Choir | retro, 8-bit, choir, 80s, lofi | builtin Vox, retro 8-bit, loop_mode From file, attack 0.15 s, release 0.8 s |
+| S950 Strings | retro, s950, strings, house, smooth | builtin Strings, retro S950, loop_mode From file, attack 0.25 s, release 1 s |
+| Mirage Keys | retro, mirage, keys, 80s, grainy | builtin Piano, retro Mirage, decay 2.5 s, sustain 20 %, release 0.4 s |

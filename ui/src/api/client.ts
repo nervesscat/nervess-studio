@@ -20,7 +20,9 @@ import type {
   PresetInfo,
   Project,
   RunningPlugin,
+  AutosaveSettings,
   FileEntry,
+  UnsavedWork,
   InboxRequest,
   ForgetPreview,
   ForgetRange,
@@ -39,6 +41,13 @@ import type {
   ServerMessage,
   TransportAction,
   TransportState,
+  AudioInputRequest,
+  IoStatus,
+  LiveNote,
+  MappingTarget,
+  MidiInEvent,
+  RecordSettings,
+  RecordStopResult,
 } from "./types";
 
 async function json<T>(res: Response): Promise<T> {
@@ -115,6 +124,18 @@ export const api = {
     /** Saves to the project's file; fails (409) while it has none: use `saveAs`. */
     save: () => post("/api/files/save").then((r) => json<FileStatus>(r)),
     saveAs: (path: string) => post("/api/files/save-as", { path }).then((r) => json<FileStatus>(r)),
+    /** Autosaves newer than their file, and whether the last session crashed. */
+    unsaved: () => fetch("/api/files/unsaved").then((r) => json<UnsavedWork>(r)),
+    /** Opens an autosave as unsaved changes to the file it came from. */
+    recoverUnsaved: (autosave: string) => post("/api/files/unsaved/open", { autosave }).then((r) => json<FileStatus>(r)),
+    /** Deletes one autosave, or all of them without an argument. */
+    discardUnsaved: (autosave?: string) =>
+      post("/api/files/unsaved/discard", autosave ? { autosave } : {}).then((r) => json<UnsavedWork>(r)),
+    /** Forgets the crash; the autosaves stay (File > Unsaved work). */
+    dismissCrash: () => post("/api/files/unsaved/dismiss").then((r) => json<UnsavedWork>(r)),
+    autosaveSettings: () => fetch("/api/files/autosave-settings").then((r) => json<AutosaveSettings>(r)),
+    setAutosaveSettings: (s: Partial<AutosaveSettings>) =>
+      post("/api/files/autosave-settings", s).then((r) => json<AutosaveSettings>(r)),
   },
   /** Adds a MIDI file's tracks and clips (one undo step). */
   importMidi: (file: Blob, opts: MidiImportOptions = {}) => {
@@ -216,6 +237,25 @@ export const api = {
     /** Deletes the range's entries from the log, rotated files included. Cannot be undone. */
     forget: (range: ForgetRange) => post("/api/log/forget", { ...range, confirm: true }).then((r) => json<ForgetResult>(r)),
   },
+  /** Live input and recording (studio-io). An older studio has no `/api/io` (404). */
+  io: {
+    status: () => fetch("/api/io").then((r) => json<IoStatus>(r)),
+    connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
+    disconnectMidi: (id: string) => post("/api/io/midi/disconnect", { id }).then((r) => json<IoStatus>(r)),
+    rescanMidi: () => post("/api/io/midi/rescan").then((r) => json<IoStatus>(r)),
+    setAudioInput: (choice: AudioInputRequest) => post("/api/io/audio-input", choice).then((r) => json<IoStatus>(r)),
+    setMonitoring: (on: boolean) => post("/api/io/monitoring", { on }).then((r) => json<IoStatus>(r)),
+    settings: (patch: Partial<RecordSettings>) => post("/api/io/settings", patch).then((r) => json<IoStatus>(r)),
+    /** Records on every armed track (after the count-in, if on); starts the transport. */
+    record: () => post("/api/io/record").then((r) => json<IoStatus>(r)),
+    /** Stops and lands the recording as one undo step. */
+    stop: () => post("/api/io/record/stop").then((r) => json<RecordStopResult>(r)),
+    /** A live note (fast path, replies `{}`). */
+    note: (note: LiveNote) => post("/api/io/note", note).then((r) => json<unknown>(r)),
+    /** Maps the next CC moved on a controller to `target` (an `add_midi_mapping` command). */
+    learn: (target: MappingTarget) => post("/api/io/learn", { target }).then((r) => json<IoStatus>(r)),
+    cancelLearn: () => post("/api/io/learn/cancel").then((r) => json<IoStatus>(r)),
+  },
 };
 
 /** A list reply, whether it came bare or wrapped as `{ <field>: [...] }`. */
@@ -248,11 +288,50 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
   };
 }
 
+/** The last controller message (WS `midi_in`), for activity lights read from animation frames. */
+export const midiIn: { latest: MidiInEvent | null; at: number } = { latest: null, at: 0 };
+
 export interface StudioHandlers {
   project: (p: Project) => void;
   transport?: (t: TransportState) => void;
   meters?: (m: MeterFrame) => void;
+  io?: (s: IoStatus) => void;
+  midiIn?: (e: MidiInEvent) => void;
   connection?: (connected: boolean) => void;
+}
+
+/** Hands one socket message to its handler (and the meter / MIDI activity buffers). */
+export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
+  switch (msg.type) {
+    case "project":
+      handlers.project(msg.project);
+      break;
+    case "transport": {
+      const t: TransportState = { playing: msg.playing, position_beats: msg.position_beats };
+      if (typeof msg.counting_in === "boolean") t.counting_in = msg.counting_in;
+      handlers.transport?.(t);
+      break;
+    }
+    case "meters": {
+      const frame = meterFrameOf(msg);
+      meters.latest = frame;
+      meters.at = performance.now();
+      handlers.meters?.(frame);
+      break;
+    }
+    case "io": {
+      const { type, ...status } = msg;
+      handlers.io?.(status);
+      break;
+    }
+    case "midi_in": {
+      const e: MidiInEvent = { kind: msg.kind, channel: msg.channel, number: msg.number, value: msg.value };
+      midiIn.latest = e;
+      midiIn.at = performance.now();
+      handlers.midiIn?.(e);
+      break;
+    }
+  }
 }
 
 /** Live updates from the studio over /ws, reconnecting on loss. Returns an unsubscribe. */
@@ -271,21 +350,7 @@ export function subscribe(handlers: StudioHandlers): () => void {
       } catch {
         return;
       }
-      switch (msg.type) {
-        case "project":
-          handlers.project(msg.project);
-          break;
-        case "transport":
-          handlers.transport?.({ playing: msg.playing, position_beats: msg.position_beats });
-          break;
-        case "meters": {
-          const frame = meterFrameOf(msg);
-          meters.latest = frame;
-          meters.at = performance.now();
-          handlers.meters?.(frame);
-          break;
-        }
-      }
+      dispatchMessage(msg, handlers);
     };
     ws.onclose = () => {
       handlers.connection?.(false);

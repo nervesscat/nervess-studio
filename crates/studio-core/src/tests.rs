@@ -313,3 +313,51 @@ fn markers_stay_sorted_make_sections_and_undo() {
     let old: Project = serde_json::from_value(v).unwrap();
     assert!(old.markers.is_empty());
 }
+
+#[test]
+fn a_project_round_trips_through_json_exactly() {
+    // These parse one bit off without serde_json's `float_roundtrip`.
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let clip = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 15.000002711898919,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddNotes {
+            clip,
+            notes: vec![NoteSpec {
+                pitch: 24,
+                start: 11.310521520410061,
+                length: 0.25,
+                velocity: 0.0,
+            }],
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddMarker {
+            beat: 1.1436919425698523e250,
+            name: None,
+            color: None,
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    let back: Project = serde_json::from_str(&serde_json::to_string(p).unwrap()).unwrap();
+    assert_eq!(&back, p);
+}

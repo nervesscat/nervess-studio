@@ -792,7 +792,7 @@ static PRESETS: &[Preset] = &[
             ("amp_release", 0.15),
             ("vel_sens", 0.5),
             ("vel_filter", 0.6),
-            ("gain", 4.0),
+            ("gain", 3.8),
         ],
     },
     Preset {

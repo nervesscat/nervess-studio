@@ -80,6 +80,9 @@ impl Io {
             recordings_dir: data_dir.join("recordings"),
             hardware,
         });
+        for e in live.load_controller_scripts(&data_dir.join("controllers")) {
+            eprintln!("controller script: {e}");
+        }
         let io = Self {
             live,
             events: Mutex::new(Some(events)),
@@ -164,6 +167,10 @@ pub fn handle(st: &AppState, e: LiveEvent) -> bool {
                 "channel": channel, "number": number, "value": value,
             }));
             false
+        }
+        LiveEvent::Transport(action) => {
+            crate::surface::transport(st, action);
+            true
         }
         LiveEvent::Status => true,
     }

@@ -244,6 +244,9 @@ fn effect_render(
     if let Some(p) = preset {
         apply(&mut |id, v| d.set_param(id, v), p);
     }
+    // As the engine does after loading a device: smoothed parameters start at their values
+    // instead of gliding there from the defaults.
+    d.reset();
     let (mut l, mut r) = input.clone();
     for (bl, br) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
         d.process(bl, br);

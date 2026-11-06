@@ -14,8 +14,11 @@ pub mod routes;
 pub mod security;
 pub mod state;
 pub mod stdio;
+pub mod surface;
 pub mod transport;
 
+#[cfg(test)]
+mod controllers_tests;
 #[cfg(test)]
 mod io_tests;
 #[cfg(test)]

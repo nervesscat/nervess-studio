@@ -27,8 +27,8 @@ test("save as asks before replacing another project's file", async ({ studio: pa
   expect(asked).toBe(0);
 
   // Project 2 (new, empty but for a track): Save as the same name, decline.
-  await page.getByRole("button", { name: "File", exact: true }).click();
-  await page.locator(".fm-item", { hasText: "New project" }).click();
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+  await page.locator(".cm-label", { hasText: /^New project$/ }).click();
   await expectProject(request, (p) => p.tracks.length === 0 && p.file?.path === null, "new project");
   await addTrackFromUi(page, request);
   page.removeAllListeners("dialog");

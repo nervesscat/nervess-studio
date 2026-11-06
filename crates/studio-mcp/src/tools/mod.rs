@@ -13,6 +13,7 @@ pub mod music;
 pub mod notes;
 pub mod project;
 pub mod render;
+pub mod sections;
 pub mod sysex;
 pub mod taste;
 pub mod tracks;
@@ -26,6 +27,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(describe::tools());
     v.extend(tracks::tools());
     v.extend(clips::tools());
+    v.extend(sections::tools());
     v.extend(notes::tools());
     v.extend(music::tools());
     v.extend(arrange::tools());

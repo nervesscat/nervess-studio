@@ -18,9 +18,8 @@ const INSTRUMENT_LUFS: (f32, f32) = (-30.0, -11.0);
 const EFFECT_LUFS: (f32, f32) = (-30.0, -9.0);
 /// Peak above which a sample counts as clipping (before any master limiter).
 const CLIP: f32 = 1.0;
-/// Largest mean offset allowed over the render. Pulse waves off 50% duty and some FM feedback
-/// settings carry DC until the instruments AC-couple their outputs.
-const MAX_DC: f32 = 0.15;
+/// Largest mean offset allowed over the render: instruments AC-couple their outputs.
+const MAX_DC: f32 = 0.03;
 /// Fewest presets a device ships. The factory banks aim for 16+ per instrument and 8+ per
 /// effect; a newly added device may land with a smaller bank, but never a token one.
 const MIN_INSTRUMENT_PRESETS: usize = 8;
@@ -254,6 +253,9 @@ fn effect_render(
 struct Row {
     device: String,
     preset: String,
+    /// Presets made to be keyed by another track (tagged "sidechain"): fed no key, a ducking
+    /// preset may sit well under its neighbours, so only clean output is checked.
+    keyed: bool,
     m: Measure,
 }
 
@@ -271,7 +273,7 @@ fn check(rows: &[Row], window: (f32, f32), exempt: &[&str], problems: &mut Vec<S
         if m.dc.abs() > MAX_DC {
             problems.push(format!("{label}: DC offset {:.3}", m.dc));
         }
-        if exempt.contains(&row.device.as_str()) {
+        if row.keyed || exempt.contains(&row.device.as_str()) {
             continue;
         }
         if !(m.lufs > window.0 && m.lufs < window.1) {
@@ -303,6 +305,7 @@ fn every_instrument_preset_is_audible_clean_and_levelled() {
             rows.push(Row {
                 device: info.kind.to_string(),
                 preset: p.map_or("(defaults)".into(), |p| p.name.to_string()),
+                keyed: p.is_some_and(|p| p.tags.contains(&"sidechain")),
                 m: measure(&l, &r),
             });
         }
@@ -324,6 +327,7 @@ fn every_effect_preset_is_clean_and_levelled() {
             rows.push(Row {
                 device: info.kind.to_string(),
                 preset: p.map_or("(defaults)".into(), |p| p.name.to_string()),
+                keyed: p.is_some_and(|p| p.tags.contains(&"sidechain")),
                 m: measure(&l, &r),
             });
         }

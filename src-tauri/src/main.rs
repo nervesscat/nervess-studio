@@ -14,6 +14,8 @@ mod args;
 mod audio;
 mod close;
 mod menu;
+#[cfg(target_os = "linux")]
+mod mpris;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -116,6 +118,8 @@ async fn boot(app: AppHandle, project: Option<PathBuf>) {
         api::open_project(&app, path);
     }
     audio::check(&app, &state);
+    #[cfg(target_os = "linux")]
+    mpris::start(&app);
 }
 
 /// Starts the studio in-process on a free port. A project that fails to open is reported and

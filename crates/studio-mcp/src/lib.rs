@@ -45,7 +45,33 @@ pub struct Tool {
 }
 
 /// Handles one JSON-RPC message. Returns `None` for notifications.
+///
+/// A tool that panics answers an internal error (-32603) instead of unwinding into the
+/// transport: the server calls this while it holds the studio lock, and a panic there would
+/// poison it and take every later request down with it. Edits stay atomic either way (a batch
+/// only replaces the project once every command applied).
 pub fn handle(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
+    guarded(msg, || dispatch(ctx, msg))
+}
+
+/// Runs `f`, turning a panic into a JSON-RPC internal error for `msg`'s id.
+fn guarded(msg: &Value, f: impl FnOnce() -> Option<Value>) -> Option<Value> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|panic| {
+        let id = msg.get("id").cloned()?;
+        let what = panic
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "unknown".into());
+        let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
+        Some(json!({ "jsonrpc": "2.0", "id": id, "error": {
+            "code": -32603,
+            "message": format!("internal error in {method}: {what}"),
+        } }))
+    })
+}
+
+fn dispatch(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
     let id = msg.get("id").cloned();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(Value::Null);
@@ -163,5 +189,25 @@ fn text_of(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         _ => serde_json::to_string_pretty(v).unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_answers_an_internal_error() {
+        let msg = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call" });
+        let reply = guarded(&msg, || panic!("boom")).unwrap();
+        assert_eq!(reply["id"], 7);
+        assert_eq!(reply["error"]["code"], -32603);
+        assert!(reply["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("tools/call: boom"));
+        let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+        assert_eq!(guarded(&note, || panic!("{}", 1)), None);
+        assert_eq!(guarded(&msg, || Some(json!(1))), Some(json!(1)));
     }
 }

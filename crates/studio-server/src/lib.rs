@@ -76,6 +76,8 @@ pub struct Options {
     pub log_level: String,
     /// Where the rotating log files go (`--log-dir`); `None` is `logs` in the data dir.
     pub log_dir: Option<PathBuf>,
+    /// Daily log files kept (`--log-keep-days`).
+    pub log_keep_days: usize,
     /// The config file [`Options::load`] read, when there was one.
     pub config_file: Option<PathBuf>,
 }
@@ -107,6 +109,7 @@ impl Default for Options {
             max_body_mb: 64,
             log_level: "info".into(),
             log_dir: None,
+            log_keep_days: logging::KEEP_FILES,
             config_file: None,
         }
     }
@@ -206,6 +209,9 @@ impl Options {
         if c.log.dir.is_some() {
             self.log_dir = c.log.dir.clone();
         }
+        if let Some(k) = c.log.keep_days {
+            self.log_keep_days = k;
+        }
     }
 
     /// `--port <n>`, `--bind <ip>`, `--data <dir>`, `--project <file>`, `--ui <dir>`,
@@ -301,6 +307,11 @@ impl Options {
                     }
                 }
                 "--log-dir" => a.log_dir = value(&mut bad).map(PathBuf::from),
+                "--log-keep-days" => {
+                    if let Some(k) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.log_keep_days = k;
+                    }
+                }
                 "--token" => a.auth_token = value(&mut bad).filter(|t| !t.is_empty()),
                 "--token-file" => {
                     if let Some(f) = value(&mut bad) {

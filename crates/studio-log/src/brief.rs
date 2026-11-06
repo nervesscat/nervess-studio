@@ -247,7 +247,14 @@ pub fn brief(p: &TasteProfile, c: &Corrections) -> Brief {
             facts.push(word_fact(
                 &format!("preset:{}/{}", d.kind, pr.name),
                 "keeps",
-                format!("kept {}, dropped {}", pr.kept, pr.removed),
+                if pr.replaced > 0 {
+                    format!(
+                        "kept {}, dropped {}, swapped for another {}×",
+                        pr.kept, pr.removed, pr.replaced
+                    )
+                } else {
+                    format!("kept {}, dropped {}", pr.kept, pr.removed)
+                },
                 pr.kept + pr.removed,
             ));
         }
@@ -530,8 +537,8 @@ pub fn explain(p: &TasteProfile, c: &Corrections, key: &str) -> Explanation {
                         }
                     } else if let Some(pr) = d.presets.iter().find(|pr| pr.name == name) {
                         because.push(format!(
-                            "browsed {}, loaded {}, kept {}, dropped {}",
-                            pr.browsed, pr.loaded, pr.kept, pr.removed
+                            "browsed {}, loaded {}, kept {}, dropped {}, swapped for another {}",
+                            pr.browsed, pr.loaded, pr.kept, pr.removed, pr.replaced
                         ));
                     }
                 }

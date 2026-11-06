@@ -41,6 +41,8 @@ export interface PresetTaste {
   loaded: number;
   kept: number;
   removed: number;
+  /** Loaded, then swapped for another preset on the same device. */
+  replaced?: number;
 }
 
 export interface DeviceTaste {

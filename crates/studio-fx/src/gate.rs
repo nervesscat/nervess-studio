@@ -34,6 +34,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         )
         .group("Key"),
         ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Output"),
+        ParamInfo::new("key_listen", "Key Listen", 0.0, 1.0, 0.0, Unit::Toggle).group("Key"),
         ParamInfo::new(
             "lookahead",
             "Lookahead",
@@ -179,6 +180,8 @@ pub struct Gate {
     key_lpf: f32,
     mix: f32,
     lookahead_ms: f32,
+    /// Output the filtered key the detector hears instead of the audio, to tune the filters.
+    listen: bool,
     // Derived.
     lookahead: usize,
     floor: f32,
@@ -211,6 +214,7 @@ impl Gate {
             key_lpf: 20_000.0,
             mix: 1.0,
             lookahead_ms: 0.0,
+            listen: false,
             lookahead: 0,
             floor: 0.0,
             att: 0.0,
@@ -295,6 +299,9 @@ impl Gate {
             }
             *l *= g;
             *r *= g;
+            if self.listen {
+                (*l, *r) = (kl, kr);
+            }
         }
     }
 }
@@ -324,6 +331,10 @@ impl Effect for Gate {
             "key_hpf" => self.key_hpf = value.clamp(20.0, 2000.0),
             "key_lpf" => self.key_lpf = value.clamp(100.0, 20_000.0),
             "mix" => self.mix = value.clamp(0.0, 1.0),
+            "key_listen" => {
+                self.listen = value >= 0.5;
+                return;
+            }
             "lookahead" => {
                 self.lookahead_ms = value.clamp(0.0, MAX_LOOKAHEAD_MS);
                 let before = self.lookahead;
@@ -475,6 +486,24 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 512], vec![0.0; 512]);
         g.process(&mut l, &mut r);
         assert!(peak(&l) == 0.0);
+    }
+
+    #[test]
+    fn key_listen_plays_the_filtered_key() {
+        // A 440 Hz key through a 2 kHz high-pass is mostly gone; without filters it passes.
+        let mut g = Gate::new(SR);
+        g.set_param("key_listen", 1.0);
+        g.set_param("key_hpf", 2000.0);
+        let (mut l, mut r) = (sine(0.5, 9600), sine(0.5, 9600));
+        g.process(&mut l, &mut r);
+        assert!(peak(&l[4800..]) < 0.05, "{}", peak(&l[4800..]));
+        let mut g = Gate::new(SR);
+        g.set_param("key_listen", 1.0);
+        // Even under the threshold, where the gate itself would be shut.
+        g.set_param("threshold", 0.0);
+        let (mut l, mut r) = (sine(0.5, 9600), sine(0.5, 9600));
+        g.process(&mut l, &mut r);
+        assert!((peak(&l[4800..]) - 0.5).abs() < 0.01);
     }
 
     #[test]

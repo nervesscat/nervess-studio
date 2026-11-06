@@ -50,11 +50,7 @@ fn agent_guide_calls_run_as_written() {
         let data_dir =
             std::env::temp_dir().join(format!("studio-e2e-docs-{}-{n}", std::process::id()));
         let mut session = Session::new(Project::default());
-        let mut ctx = Ctx {
-            session: &mut session,
-            actor: Actor::agent("docs"),
-            data_dir: data_dir.clone(),
-        };
+        let mut ctx = Ctx::new(&mut session, Actor::agent("docs"), data_dir.clone());
         let mut id = 0;
         for page in *pages {
             let text = std::fs::read_to_string(repo().join(page)).expect("page");

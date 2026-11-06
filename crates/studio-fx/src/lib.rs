@@ -24,6 +24,7 @@ pub mod expander;
 pub mod filter;
 pub mod flanger;
 pub mod freeze;
+pub mod freq_shift;
 pub mod freqshift;
 pub mod gate;
 pub mod gated_verb;
@@ -68,6 +69,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     }),
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
+    (&freq_shift::INFO, |sr| {
+        Box::new(freq_shift::FreqShift::new(sr))
+    }),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
     (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),
     (&rotary::INFO, |sr| Box::new(rotary::Rotary::new(sr))),

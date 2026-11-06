@@ -302,8 +302,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   const addNotes = async (specs: NoteSpec[]) => {
     if (!specs.length) return;
+    const before = selected;
     const created = await run({ type: "add_notes", clip: clip.id, notes: specs });
-    if (created[0]?.length) setSelected(new Set(created[0]));
+    // The new notes become the selection, unless the selection changed while the reply was on
+    // its way (Ctrl+A right after Ctrl+D): a late reply must not undo what was chosen since.
+    if (created[0]?.length) setSelected((s) => (s === before ? new Set(created[0]) : s));
   };
 
   const updateNotes = (before: Note[], after: Note[]) => {
@@ -720,6 +723,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           data-key-h={view.keyH}
           data-scroll-beat={view.scrollBeat}
           data-top-pitch={view.topPitch}
+          data-note-count={notes.length}
+          data-selected-count={selected.size}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

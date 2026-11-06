@@ -1504,6 +1504,8 @@ export interface BrowserEntry {
   key?: string;
   loop: boolean;
   tags: string[];
+  /** The user's own tags (studio-library `Entry::user_tags`). */
+  user_tags?: string[];
   category: string;
   favourite: boolean;
 }

@@ -403,7 +403,6 @@ export function Playlist() {
     gesture.current = { kind: "seek" };
     const to = step > 0 ? snapTo(beat, step, "floor") : beat;
     void useStudio.getState().seek(to);
-    useStudio.getState().note("seek", { beats: to });
   };
 
   const onRulerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {

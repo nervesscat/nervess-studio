@@ -81,10 +81,13 @@ fn check_contents(i: usize, p: &Project) {
         gain_db,
         fade_in_beats,
         fade_out_beats,
+        props,
     } = &loop_clip.content
     else {
         panic!("{at}: the loop is not audio");
     };
+    // Files from before fade curves, reverse and the like play as they did.
+    assert!(props.is_default(), "{at}");
     assert_eq!(source, "Samples/loop.wav", "{at}");
 
     // Later features: there from the build that had them on, defaults before.

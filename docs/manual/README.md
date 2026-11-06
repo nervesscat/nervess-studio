@@ -17,6 +17,7 @@ agent, is one undoable step and lands in the action log.
 | [Browser](browser.md) | Finding instruments, effects and presets and adding them. |
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
 | [MIDI hardware](midi.md) | Controllers in (routing, monitor), hardware synths out (external instruments), MIDI clock and sync, MIDI files. |
+| [Warping audio](warping.md) | Audio clips that follow the tempo: stretch modes, warp markers, quantize, transpose and formants. |
 | [Recording](recording.md) | What exists today (not live recording) and what to use instead. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |
 | [Command line](cli.md) | `nervess`: new, edit (tools and command scripts), render with a loudness target, analyse, MIDI, validate, diff, replay. |

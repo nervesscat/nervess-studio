@@ -7,6 +7,7 @@ pub mod describe;
 pub mod devices;
 pub mod edit_ops;
 pub mod files;
+pub mod groups;
 pub mod hints;
 pub mod inbox;
 pub mod live;
@@ -37,6 +38,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(project::tools());
     v.extend(describe::tools());
     v.extend(tracks::tools());
+    v.extend(groups::tools());
     v.extend(clips::tools());
     v.extend(sections::tools());
     v.extend(edit_ops::tools());

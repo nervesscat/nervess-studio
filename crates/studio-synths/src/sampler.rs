@@ -285,7 +285,7 @@ enum LoopMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Interp {
+pub(crate) enum Interp {
     Cubic,
     Linear,
     Drop,
@@ -654,7 +654,7 @@ impl Sampler {
     }
 
     #[inline]
-    fn read(buf: &[f32], pos: f64, reverse: bool, interp: Interp) -> f32 {
+    pub(crate) fn read(buf: &[f32], pos: f64, reverse: bool, interp: Interp) -> f32 {
         let n = buf.len() as isize;
         let tap = |i: isize| -> f32 {
             if i < 0 || i >= n {

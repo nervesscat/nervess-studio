@@ -58,6 +58,21 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 {
   "devices": [
     {
+      "category": "Sampler",
+      "description": "Amiga/ProTracker-style 8-bit sampler: data `sample` = a WAV path (else built-in chip loops), played by period with no interpolation on 4 or 8 hard-panned channels, 6-bit volume, A500 and LED filters, tracker arpeggio, portamento, vibrato, volume slide and sample offset.",
+      "kind": "synth.amiga",
+      "matching_presets": [
+        "ST-01 Strings",
+        "Ice Choir",
+        "Demo Scene Pad",
+        "LED Filter Lead"
+      ],
+      "name": "Paula 8-bit Sampler",
+      "presets": 14,
+      "role": "instrument",
+      "score": 8
+    },
+    {
       "category": "FM",
       "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
       "kind": "synth.dx",
@@ -100,21 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       ],
       "name": "Prophet",
       "presets": 12,
-      "role": "instrument",
-      "score": 8
-    },
-    {
-      "category": "Sampler",
-      "description": "WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = \"root lo hi [vel_lo vel_hi] path\", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character.",
-      "kind": "synth.sampler",
-      "matching_presets": [
-        "Soft Pad Loop",
-        "Factory Strings",
-        "Warm Pad",
-        "Choir Aah",
-        "MPC60 Strings"
-      ],
-      "name": "Sampler",
-… (66 more lines)
+… (93 more lines)
 ```
 

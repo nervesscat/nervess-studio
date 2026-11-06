@@ -4,13 +4,13 @@
 
 [MCP reference](README.md)
 
-Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or "master") it moves every enabled device on it. `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. `dry_run: true` only reports. Returns each changed parameter with its old and new value, and what to add when nothing on the track answers to the word.
+Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or "master") it moves every enabled device on it. `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: "a bit warmer and much wider", "less dirty". `dry_run: true` only reports. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `adjective` | string: "brighter", "darker", "warmer", "punchier", "wider", "more_space", "dirtier", "softer" | yes |  |
+| `adjective` | string | yes | brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: "a bit brighter and much wider", "less wide" |
 | `amount` | number ≥ -3 ≤ 3 |  | Step size, default 1 |
 | `device` | integer or string |  | Device id, or a path: "Bass" (its instrument), "Bass/Reverb", "master/Limiter" |
 | `dry_run` | boolean |  |  |
@@ -22,16 +22,7 @@ Change a sound by a word, in one undoable step: brighter, darker, warmer, punchi
 {
   "properties": {
     "adjective": {
-      "enum": [
-        "brighter",
-        "darker",
-        "warmer",
-        "punchier",
-        "wider",
-        "more_space",
-        "dirtier",
-        "softer"
-      ],
+      "description": "brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: \"a bit brighter and much wider\", \"less wide\"",
       "type": "string"
     },
     "amount": {

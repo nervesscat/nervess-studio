@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use studio_core::Command;
 use studio_device::{DeviceInfo, DeviceRole, ParamInfo, Unit};
 use studio_semantic::tables::carriers;
-use studio_semantic::{plan, supported, tables, Adjective, Source};
+use studio_semantic::{plan, plan_many, supported, tables, Adjective, Source};
 
 fn all_infos() -> Vec<&'static DeviceInfo> {
     studio_synths::infos().chain(studio_fx::infos()).collect()
@@ -298,4 +298,76 @@ fn devices_without_a_table_get_the_generic_mapping() {
         .iter()
         .any(|c| c.param == "amp_attack" && c.to > 0.005));
     assert!(supported(&PLUGIN).contains(&Adjective::Punchier));
+}
+
+#[test]
+fn phrases_carry_several_adjectives_and_degrees() {
+    use Adjective::*;
+    assert_eq!(
+        Adjective::parse_phrase("brighter"),
+        Some(vec![(Brighter, 1.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("a bit brighter and much wider"),
+        Some(vec![(Brighter, 0.5), (Wider, 2.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("warmer, punchier"),
+        Some(vec![(Warmer, 1.0), (Punchier, 1.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("less wide"),
+        Some(vec![(Wider, -1.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("less bright"),
+        Some(vec![(Darker, 1.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("much more space"),
+        Some(vec![(MoreSpace, 2.0)])
+    );
+    assert_eq!(
+        Adjective::parse_phrase("dirtier a lot"),
+        Some(vec![(Dirtier, 2.0)])
+    );
+    assert_eq!(Adjective::parse_phrase("brighter and purple"), None);
+    assert_eq!(Adjective::parse_phrase(" , "), None);
+}
+
+#[test]
+fn plan_many_chains_and_merges() {
+    let basic = info("synth.basic");
+    let (plans, changes) = plan_many(
+        basic,
+        &BTreeMap::new(),
+        &[(Adjective::Brighter, 1.0), (Adjective::Brighter, 1.0)],
+    );
+    assert_eq!(plans.len(), 2);
+    let cut = changes.iter().find(|c| c.param == "cutoff").unwrap();
+    assert_eq!(cut.from, 2000.0);
+    assert!(cut.to > 2000.0 * 1.6 * 1.5, "{cut:?}");
+    // Brighter then darker by the same step lands back on the cutoff it started from.
+    let (_, back) = plan_many(
+        basic,
+        &BTreeMap::new(),
+        &[(Adjective::Brighter, 1.0), (Adjective::Brighter, -1.0)],
+    );
+    assert!(back.iter().all(|c| c.param != "cutoff"), "{back:?}");
+}
+
+#[test]
+fn a_plan_says_when_it_reached_the_end_of_its_range() {
+    let basic = info("synth.basic");
+    let mut params = BTreeMap::new();
+    let mut last = plan(basic, &params, Adjective::Brighter, 1.0);
+    assert!(!last.exhausted);
+    for _ in 0..30 {
+        last = plan(basic, &params, Adjective::Brighter, 1.0);
+        if last.exhausted {
+            break;
+        }
+        last.apply_to(&mut params);
+    }
+    assert!(last.exhausted);
 }

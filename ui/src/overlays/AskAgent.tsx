@@ -2,14 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useShortcuts } from "../shortcuts";
 import { useStudio } from "../store";
-import { requestDetail } from "./askAgent";
 import { errorText, toast } from "./toasts";
 import "./overlays.css";
 
 /**
- * "Ask the agent" (Ctrl+Shift+A, or from the palette): a request in words, logged as an
- * `agent_request` event in the action log, where an agent connected over MCP picks it up
- * (`read_actions`). It carries what is selected, so "make this darker" has a "this".
+ * "Ask the agent" (Ctrl+Shift+A, or from the palette): a request in words, posted to the agent
+ * inbox (the Inbox panel above the action log), where an agent connected over MCP picks it up
+ * (`inbox`, `inbox_done`). It carries the selected track, so "make this darker" has a "this".
  */
 export function AskAgent() {
   const [open, setOpen] = useState(false);
@@ -43,8 +42,8 @@ export function AskAgent() {
     if (!t || sending) return;
     setSending(true);
     try {
-      await api.event("agent_request", requestDetail(t, useStudio.getState()));
-      toast("Sent to the agent: it is in the action log", "success");
+      await api.inbox.post(t, useStudio.getState().selectedTrack ?? undefined);
+      toast("Sent to the agent inbox", "success");
       setText("");
       close();
     } catch (e) {
@@ -59,7 +58,7 @@ export function AskAgent() {
       <div className="ask-sheet" role="dialog" aria-label="Ask the agent" onPointerDown={(e) => e.stopPropagation()}>
         <div className="ask-head">
           <span className="ask-title">Ask the agent</span>
-          <span className="muted">Logged for any agent connected over MCP</span>
+          <span className="muted">Goes to the agent inbox; agents answer over MCP</span>
         </div>
         <textarea
           ref={ref}

@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.wave` · category Wavetable
 
-PPG-style wavetable synth: 8 tables of 64 waves, position swept by envelope and LFO, stepped (PPG) or smooth, 8-bit lo-fi read, second oscillator, resonant low-pass, filter/position and amp envelopes.
+PPG-style wavetable synth: 8 tables of 64 waves, position swept by envelope and LFO, stepped (PPG) or smooth, 8-bit lo-fi read, second oscillator, resonant low-pass (12 dB or SSM-style 24 dB ladder), filter/position and amp envelopes.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (25)
+## Parameters (26)
 
 ### Wave
 
@@ -43,6 +43,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
+| `filter_mode` | Filter | 0 12 dB · 1 SSM 24 dB | 12 dB | choice |
 | `cutoff` | Cutoff | 20 – 20000 | 8000 | Hz |
 | `resonance` | Resonance | 0–100 % | 20 % | % (0..1) |
 | `env_filter` | Env > Cutoff | -6 – 6 | 0 |  |
@@ -71,7 +72,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | -10 | dB |
 
-## Presets (10)
+## Presets (14)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -87,3 +88,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Lo-fi Organ | organ, keys, lofi, ppg, 8bit | table Organ, position 70 %, lofi on, sustain 100 %, release 0.1 s |
 | Resonant Sweep | lead, sweep, ppg, digital | table Resonant, position 0 %, lfo_position 80 %, lfo_rate 0.2 Hz, osc2_mix 30 %, osc2_offset 0.2 |
 | Crunchy Lead | lead, lofi, ppg, gritty | table Upper Waves, position 90 %, lofi on, osc2_mix 50 %, osc2_detune 15 cents, cutoff 5000 Hz, resonance 30 % |
+| SSM Brass | brass, ppg, 80s, analog-filter, punchy | table Upper Waves, position 75 %, filter_mode SSM 24 dB, cutoff 700 Hz, resonance 25 %, env_filter 3, mod_attack 0.06 s, mod_decay 0.6 s, mod_sustain 40 %, osc2_mix 60 %, osc2_detune 6 cents, attack 0.04 s, sustain 85 %, release 0.3 s |
+| Wave 2.3 Bass | bass, ppg, 80s, analog-filter, deep | table PWM, position 20 %, filter_mode SSM 24 dB, cutoff 300 Hz, resonance 55 %, env_filter 3.5, key_follow 30 %, mod_decay 0.3 s, mod_sustain 0 %, osc2_mix 50 %, osc2_semi -12 semitones, decay 0.5 s, sustain 70 %, release 0.08 s |
+| Digital Harp | pluck, harp, ppg, digital, stepped | table FM Digital, position 80 %, env_position -0.8, mod_decay 0.7 s, mod_sustain 0 %, filter_mode SSM 24 dB, cutoff 2500 Hz, env_filter 2, decay 1.8 s, sustain 0 %, release 1 s |
+| Sync Stab | stab, lead, ppg, sync, bright | table Sync Sweep, position 60 %, env_position -0.6, mod_decay 0.2 s, mod_sustain 0 %, filter_mode SSM 24 dB, cutoff 1800 Hz, resonance 45 %, env_filter 2.5, decay 0.3 s, sustain 0 %, release 0.2 s |

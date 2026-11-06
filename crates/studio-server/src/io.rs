@@ -48,6 +48,8 @@ impl NoteSink for ServerNotes {
 
 pub struct Io {
     pub live: Live,
+    /// Sends what external instruments play to the MIDI output ports.
+    pub midi_out: studio_io::OutputPump,
     events: Mutex<Option<Receiver<LiveEvent>>>,
 }
 
@@ -55,7 +57,9 @@ impl Io {
     /// Live input on this build's ports (none without the `hardware` feature).
     pub fn new(audio: Arc<Shared<Audio>>, data_dir: &Path) -> Self {
         let (midi, audio_in, hardware) = studio_io::system_ports();
-        Self::with_ports(audio, data_dir, midi, audio_in, hardware)
+        let mut io = Self::with_ports(audio, data_dir, midi, audio_in, hardware);
+        io.midi_out = studio_io::OutputPump::start(studio_io::system_outputs());
+        io
     }
 
     /// Live input on given ports (tests use fakes). Installs the metronome and input monitoring
@@ -80,8 +84,12 @@ impl Io {
             recordings_dir: data_dir.join("recordings"),
             hardware,
         });
+        for e in live.load_controller_scripts(&data_dir.join("controllers")) {
+            eprintln!("controller script: {e}");
+        }
         let io = Self {
             live,
+            midi_out: studio_io::OutputPump::start(Box::new(studio_io::midi_out::NoMidiOut)),
             events: Mutex::new(Some(events)),
         };
         io.install_hook(&audio);
@@ -165,6 +173,10 @@ pub fn handle(st: &AppState, e: LiveEvent) -> bool {
             }));
             false
         }
+        LiveEvent::Transport(action) => {
+            crate::surface::transport(st, action);
+            true
+        }
         LiveEvent::Status => true,
     }
 }
@@ -179,6 +191,7 @@ pub async fn run(st: AppState) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut n = 0u64;
     let mut seen_playing = false;
+    let mut rescan_error: Option<String> = None;
     loop {
         tick.tick().await;
         n += 1;
@@ -197,17 +210,18 @@ pub async fn run(st: AppState) {
             st.broadcast(&st.io.status_msg());
         }
         let recording = st.io.live.is_recording();
-        if recording {
-            if let Err(e) = st.io.live.tick() {
-                eprintln!("recording: {e}");
-            }
+        if let Err(e) = st.io.live.tick() {
+            eprintln!("recording: {e}");
         }
         // Controllers plugged in or out show up within two seconds; one that comes back
         // connects again.
+        // A machine without MIDI says so once, not every two seconds for as long as it runs.
         if n % 200 == 0 && st.io.live.is_hardware() {
-            if let Err(e) = st.io.live.rescan_midi() {
-                eprintln!("midi rescan: {e}");
+            let failed = st.io.live.rescan_midi().err().map(|e| e.to_string());
+            if failed.is_some() && failed != rescan_error {
+                eprintln!("midi rescan: {}", failed.as_deref().unwrap_or_default());
             }
+            rescan_error = failed;
         }
         if n % 10 == 0 && (recording || st.io.live.status().monitoring) {
             st.broadcast(&st.io.status_msg());

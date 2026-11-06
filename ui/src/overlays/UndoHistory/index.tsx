@@ -6,6 +6,7 @@ import { GLOBAL, useShortcuts } from "../../shortcuts";
 import { describe, type Context } from "../../panels/ActionLog/describe";
 import { historyRows, undoStack, type HistoryRow, type Step } from "./history";
 import "./undohistory.css";
+import { Icon } from "../../components/Icon";
 
 /** Enough of the log to cover the session's 500-step history in most sessions. */
 const LIMIT = 2000;
@@ -105,8 +106,8 @@ export function UndoHistory() {
             {stack.position}/{steps}
             {busy ? " · working…" : ""}
           </span>
-          <button className="icon-btn" title="Close (Esc)" onClick={close}>
-            ×
+          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
+            <Icon name="close" size={12} />
           </button>
         </div>
         <div className="uh-list" ref={list}>

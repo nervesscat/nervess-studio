@@ -8,6 +8,7 @@
 
 pub mod autosave;
 pub mod config;
+pub mod console_events;
 pub mod io;
 pub mod logging;
 pub mod plugins;
@@ -15,8 +16,11 @@ pub mod routes;
 pub mod security;
 pub mod state;
 pub mod stdio;
+pub mod surface;
 pub mod transport;
 
+#[cfg(test)]
+mod controllers_tests;
 #[cfg(test)]
 mod io_tests;
 #[cfg(test)]
@@ -448,7 +452,8 @@ pub async fn run(
     running.shutdown().await
 }
 
-/// Ctrl-C, or SIGTERM on Unix.
+/// Ctrl-C, or SIGTERM on Unix; on Windows also Ctrl-Break, closing the console, logoff and
+/// shutdown ([`console_events`]).
 pub async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -463,7 +468,7 @@ pub async fn shutdown_signal() {
         }
     };
     #[cfg(not(unix))]
-    let term = std::future::pending::<()>();
+    let term = console_events::ended();
     tokio::select! {
         _ = ctrl_c => {}
         _ = term => {}

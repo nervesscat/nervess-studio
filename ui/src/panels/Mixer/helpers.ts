@@ -191,3 +191,16 @@ export function insertDropCommands(project: Project, device: Id, track: Id | nul
   if (d.sidechain != null && d.sidechain !== track) out.push({ type: "set_sidechain", device: id, source: d.sidechain });
   return out;
 }
+
+/**
+ * The strip's monitor switch: hidden unless the track is an armed audio track and the studio
+ * has live input; disabled without an audio input; else on or off as the studio monitors.
+ */
+export function monitorState(
+  track: Pick<Track, "kind" | "armed">,
+  io: { audio_input: unknown; monitoring: boolean } | null,
+): "hidden" | "no-input" | "on" | "off" {
+  if (track.kind !== "audio" || !track.armed || !io) return "hidden";
+  if (!io.audio_input) return "no-input";
+  return io.monitoring ? "on" : "off";
+}

@@ -1,5 +1,6 @@
 //! Drum sampler: 16 pads on General MIDI drum notes 36..51, each a one-shot sample with its own
-//! tune, decay, pan, level and choke group, and an SP-1200 / MPC60 / 8-bit retro mode.
+//! tune, decay, pan, level, choke group, low-pass, start and reverse; and an SP-1200 / MPC60 /
+//! 8-bit retro mode.
 //!
 //! Each pad plays the factory drum its `p<n>_sound` param picks, unless the device's data sets
 //! `pad.<n>` (1..16) to a WAV path or `factory:<name>`. Pads in the same choke group (1..8) cut
@@ -8,6 +9,8 @@
 use std::sync::Arc;
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
+
+use studio_dsp::Svf;
 
 use crate::factory::{self, Kind, DRUM_LABELS};
 use crate::retro::{self, Retro};
@@ -39,13 +42,19 @@ macro_rules! params {
                     .group(concat!("Pad ", $n)),
                 ParamInfo::choice(concat!("p", $n, "_choke"), "Choke", CHOKES, $choke)
                     .group(concat!("Pad ", $n)),
+                ParamInfo::new(concat!("p", $n, "_cutoff"), "Cutoff", 20.0, 20_000.0, 20_000.0, Unit::Hz)
+                    .group(concat!("Pad ", $n)),
+                ParamInfo::new(concat!("p", $n, "_start"), "Start", 0.0, 0.9, 0.0, Unit::Normal)
+                    .group(concat!("Pad ", $n)),
+                ParamInfo::new(concat!("p", $n, "_reverse"), "Reverse", 0.0, 1.0, 0.0, Unit::Toggle)
+                    .group(concat!("Pad ", $n)),
             )*
             $($g),*
         ]
     };
 }
 
-const PER_PAD: usize = 6;
+const PER_PAD: usize = 9;
 const GLOBALS: usize = 4;
 
 /// The 16 pads' default sounds follow the General MIDI drum map (kick 36, rim 37, snare 38,
@@ -81,8 +90,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     description: "16-pad drum sampler on GM drum notes 36..51 (pad n = note 35+n: kick 36, rim \
                   37, snare 38, clap 39, toms 41/43/45/47/48/50, hats 42/44/46, crash 49, ride \
                   51). Each pad: factory Sound, Tune, Decay, Pan, Level, Choke group (pads in a \
-                  group cut each other). Data `pad.<n>` = a WAV path or factory:<name> replaces \
-                  pad n's sound. Retro: SP-1200, MPC60 or 8-bit character.",
+                  group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV \
+                  path or factory:<name> replaces pad n's sound. Retro: SP-1200, MPC60 or 8-bit character.",
     params: &PARAMS,
 };
 
@@ -94,6 +103,10 @@ struct Pad {
     pan: (f32, f32),
     level: f32,
     choke: u8,
+    /// Low-pass cutoff in Hz; at the top of its range the filter is off.
+    cutoff: f32,
+    start: f32,
+    reverse: bool,
 }
 
 impl Default for Pad {
@@ -108,11 +121,14 @@ impl Default for Pad {
             ),
             level: 1.0,
             choke: 0,
+            cutoff: 20_000.0,
+            start: 0.0,
+            reverse: false,
         }
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 struct Voice {
     active: bool,
     pad: usize,
@@ -126,6 +142,9 @@ struct Voice {
     fade: f32,
     fade_env: f32,
     age: u64,
+    reverse: bool,
+    filter: bool,
+    svf: [Svf; 2],
 }
 
 pub struct DrumSampler {
@@ -151,7 +170,7 @@ impl DrumSampler {
             pads: [Pad::default(); PADS],
             loaded: Default::default(),
             drums: factory::all(Kind::Drum),
-            voices: [Voice::default(); VOICES],
+            voices: std::array::from_fn(|_| Voice::default()),
             clock: 0,
             tune: 0.0,
             vel_sens: 0.7,
@@ -214,12 +233,16 @@ impl DrumSampler {
             let v = &mut self.voices[vi];
             let (pl, pr) = pad.pan;
             for j in 0..n {
-                let l = Sampler::read(bl, v.pos, false, interp);
-                let r = if stereo {
-                    Sampler::read(br, v.pos, false, interp)
+                let mut l = Sampler::read(bl, v.pos, v.reverse, interp);
+                let mut r = if stereo {
+                    Sampler::read(br, v.pos, v.reverse, interp)
                 } else {
                     l
                 };
+                if v.filter {
+                    l = v.svf[0].process(l).low;
+                    r = v.svf[1].process(r).low;
+                }
                 let mut g = v.gain * v.env;
                 if v.fade > 0.0 {
                     g *= v.fade_env;
@@ -271,6 +294,9 @@ impl Instrument for DrumSampler {
                 }
                 "level" => p.level = db_to_gain(value.clamp(-48.0, 12.0)),
                 "choke" => p.choke = value.round().clamp(0.0, 8.0) as u8,
+                "cutoff" => p.cutoff = value.clamp(20.0, 20_000.0),
+                "start" => p.start = value.clamp(0.0, 0.9),
+                "reverse" => p.reverse = value >= 0.5,
                 _ => {}
             }
             return;
@@ -321,10 +347,23 @@ impl Instrument for DrumSampler {
         let inc = ratio * 2f64.powf((p.tune + self.tune) as f64 / 12.0);
         let vel_gain = 1.0 - self.vel_sens + self.vel_sens * velocity * velocity;
         let k = self.decay_coef(p.decay);
+        let pos = p.start as f64 * buf.len() as f64;
+        let filter = p.cutoff < 19_999.0;
+        let mut svf = [Svf::default(), Svf::default()];
+        if filter {
+            // Velocity opens the filter up to an octave.
+            let cut = p.cutoff * 2f32.powf(velocity - 1.0);
+            for f in &mut svf {
+                f.set(cut, 0.1, self.sr);
+            }
+        }
         self.voices[i] = Voice {
             active: true,
             pad,
-            pos: 0.0,
+            pos,
+            reverse: p.reverse,
+            filter,
+            svf,
             inc,
             gain: vel_gain * p.level * self.gain,
             k,
@@ -571,6 +610,39 @@ mod tests {
         let (up, _) = hit(&[("p3_tune", 12.0)]);
         let ratio = len(&up) as f32 / len(&base) as f32;
         assert!((0.4..0.6).contains(&ratio), "{ratio}");
+    }
+
+    #[test]
+    fn cutoff_darkens_reverse_and_start_change_the_hit() {
+        let hit = |params: &[(&str, f32)]| {
+            let mut s = DrumSampler::new(48_000.0);
+            for (k, v) in params {
+                s.set_param(k, *v);
+            }
+            s.note_on(42, 1.0);
+            render(&mut s, 4_800).0
+        };
+        // High-frequency content: energy of the first difference.
+        let hf = |x: &[f32]| x.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>();
+        let open = hit(&[]);
+        let dark = hit(&[("p7_cutoff", 800.0)]);
+        assert!(hf(&dark) < hf(&open) * 0.1, "{} {}", hf(&dark), hf(&open));
+        // Reversed, a decaying hit swells: the end is louder than the start.
+        let mut s = DrumSampler::new(48_000.0);
+        s.set_param("p3_reverse", 1.0);
+        s.note_on(38, 1.0);
+        let (rev, _) = render(&mut s, 19_200);
+        let last = rev.iter().rposition(|x| x.abs() > 1e-4).unwrap();
+        assert!(peak(&rev[last - 2_400..last]) > peak(&rev[..2_400]) * 2.0);
+        // Starting half-way skips the attack.
+        let mut s = DrumSampler::new(48_000.0);
+        s.set_param("p1_start", 0.5);
+        s.note_on(36, 1.0);
+        let (late, _) = render(&mut s, 4_800);
+        let mut s = DrumSampler::new(48_000.0);
+        s.note_on(36, 1.0);
+        let (full, _) = render(&mut s, 4_800);
+        assert!(peak(&late) < peak(&full) * 0.5);
     }
 
     #[test]

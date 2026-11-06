@@ -35,6 +35,9 @@ pub struct Ctx<'a> {
     /// The studio around the session (transport, the open file), when there is one. `None` in
     /// tests and offline tools: the transport tools then answer an error.
     pub host: Option<&'a mut dyn Host>,
+    /// Where the edits come from in the action log: the MCP, or the UI when the studio runs a
+    /// tool for the human (the audio clip actions).
+    pub source: studio_core::Source,
 }
 
 impl<'a> Ctx<'a> {
@@ -45,6 +48,7 @@ impl<'a> Ctx<'a> {
             actor,
             data_dir,
             host: None,
+            source: studio_core::Source::Mcp,
         }
     }
 }

@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (133)
+## Tools (135)
 
 ### Project, commands, undo
 
@@ -118,6 +118,13 @@ Sent with `initialize`; what an agent reads first:
 | --- | --- |
 | [`find_resonances`](find_resonances.md) | Look for resonances in a track (rendered alone, before the master chain) or the master: the spectrum in 31 ISO third-octave bands (20 Hz-20 kHz, `spectrum_db` relative to the loudest band), and `resonances`, the bands standing `threshold_db` (default 4) or more over the median of their three neighbours each side, worst first, with what they usually sound like (boom, mud, boxy, honk, harsh, sibilant, fizz). |
 | [`tame_resonances`](tame_resonances.md) | Cut the worst resonances find_resonances reports, in ONE undo step: narrow bells (Q 4) on a "Resonance EQ" (fx.eq) at the end of the track's chain (or the master's, ahead of any limiter), each `strength` (default 0.7) of the band's excess, at most 9 dB; up to `max_cuts` (1-4, default 3). |
+
+### Mix doctor
+
+| Tool | What it does |
+| --- | --- |
+| [`analyse_mix_issues`](analyse_mix_issues.md) | The mix doctor's diagnosis: render the mix (and each sounding track alone) offline and list what is wrong, worst first, each with a plain explanation and the concrete fixes fix_mix would apply. |
+| [`fix_mix`](fix_mix.md) | Apply the fixes analyse_mix_issues suggests, as ONE undo step, and explain each change: track faders and pans, the master fader, cuts on a "Mix Fix EQ" (fx.eq) and bass mono/width on a "Mix Fix Utility" (fx.utility) it adds to (or reuses on) each treated track, reverb mix and send levels. |
 
 ### Action log
 

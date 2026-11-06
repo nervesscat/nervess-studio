@@ -15,6 +15,7 @@ pub mod log;
 pub mod master_chain;
 pub mod mastering;
 pub mod mixer;
+pub mod mixfix;
 pub mod music;
 pub mod music_gen;
 pub mod music_groove;
@@ -71,6 +72,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(master_chain::tools());
     v.extend(reference::tools());
     v.extend(resonance::tools());
+    v.extend(mixfix::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
     v.extend(log::tools());

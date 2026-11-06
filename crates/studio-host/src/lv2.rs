@@ -15,7 +15,7 @@ pub mod ttl;
 mod urid;
 mod worker;
 
-use crate::{Format, ParamDesc, PluginDesc};
+use crate::{Format, ParamDesc, PluginDesc, PresetDesc};
 use std::path::{Path, PathBuf};
 use studio_device::{DeviceInfo, DeviceRole, Effect, Instrument, Unit};
 use ttl::{file_iri, iri_path, Graph, Node, RDF_TYPE};
@@ -28,6 +28,7 @@ const FOAF: &str = "http://xmlns.com/foaf/0.1/";
 const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 const UNITS: &str = "http://lv2plug.in/ns/extensions/units#";
 const PORT_PROPS: &str = "http://lv2plug.in/ns/ext/port-props#";
+const PSET: &str = "http://lv2plug.in/ns/ext/presets#";
 const PORT_GROUPS: &str = "http://lv2plug.in/ns/ext/port-groups#";
 
 /// Features a plugin may require: what the host gives, plus properties that ask nothing of it.
@@ -161,6 +162,21 @@ impl PortSpec {
         }
     }
 
+    /// The studio value for a port value (the inverse of [`PortSpec::port_value`]).
+    pub fn studio_value(&self, port: f32) -> f32 {
+        if self.toggled {
+            (port > 0.0) as u8 as f32
+        } else if self.choices.len() >= 2 {
+            self.choices
+                .iter()
+                .enumerate()
+                .min_by(|a, b| (a.1 .0 - port).abs().total_cmp(&(b.1 .0 - port).abs()))
+                .map_or(0.0, |(i, _)| i as f32)
+        } else {
+            port.clamp(self.min, self.max)
+        }
+    }
+
     /// The port value for a studio value: an enumeration's index becomes its scale point.
     pub fn port_value(&self, studio: f32) -> f32 {
         if self.toggled {
@@ -192,6 +208,8 @@ pub(crate) struct PluginSpec {
     pub ports: Vec<PortSpec>,
     /// Required features the host does not have.
     pub missing: Vec<String>,
+    /// The bundle's presets for this plugin, sorted by name.
+    pub presets: Vec<PresetDesc>,
 }
 
 impl PluginSpec {
@@ -242,6 +260,7 @@ impl PluginSpec {
                 .filter(|p| p.is_param())
                 .map(PortSpec::param)
                 .collect(),
+            presets: self.presets.clone(),
         })
     }
 }
@@ -409,6 +428,34 @@ fn vendor(g: &Graph, plugin: &Node) -> String {
     String::new()
 }
 
+/// The `pset:Preset`s that apply to `plugin`, as studio parameter values.
+fn presets(g: &Graph, plugin: &Node, ports: &[PortSpec]) -> Vec<PresetDesc> {
+    let preset_class = Node::Iri(format!("{PSET}Preset"));
+    let mut out: Vec<PresetDesc> = g
+        .subjects(&format!("{LV2}appliesTo"), plugin)
+        .filter(|p| g.has(p, RDF_TYPE, &preset_class))
+        .filter_map(|p| {
+            let name = g.text(p, &format!("{RDFS}label")).or_else(|| {
+                p.iri()
+                    .map(|i| i.rsplit(['/', '#']).next().unwrap_or(i).into())
+            })?;
+            let params: Vec<(String, f32)> = g
+                .objects(p, &format!("{LV2}port"))
+                .filter_map(|port| {
+                    let symbol = g.text(port, &format!("{LV2}symbol"))?;
+                    let value = g.object(port, &format!("{PSET}value"))?.number()? as f32;
+                    let spec = ports.iter().find(|s| s.symbol == symbol && s.is_param())?;
+                    Some((symbol, spec.studio_value(value)))
+                })
+                .collect();
+            (!params.is_empty()).then_some(PresetDesc { name, params })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out.dedup_by(|a, b| a.name == b.name);
+    out
+}
+
 fn spec(g: &Graph, plugin: &Node, bundle: &Path) -> Result<PluginSpec, String> {
     let uri = plugin.iri().ok_or("plugin without a URI")?.to_string();
     let binary = g
@@ -465,6 +512,7 @@ fn spec(g: &Graph, plugin: &Node, bundle: &Path) -> Result<PluginSpec, String> {
         _ => String::new(),
     };
     Ok(PluginSpec {
+        presets: presets(g, plugin, &ports),
         description: g
             .text(plugin, &format!("{RDFS}comment"))
             .unwrap_or_default(),

@@ -414,6 +414,15 @@ fn an_agent_arranges_loops_into_a_song() {
     chords["track"] = json!("Chords");
     chords["instrument"] = json!("synth.poly");
     c.call("write_chords", chords);
+    // Three loops at unity sum past full scale; level them as an agent would.
+    c.call(
+        "mix",
+        json!({ "tracks": [
+            { "track": "Drums", "volume_db": -6.0 },
+            { "track": "Bass", "volume_db": -9.0 },
+            { "track": "Chords", "volume_db": -12.0 },
+        ] }),
+    );
 
     let a = c.call(
         "arrange",

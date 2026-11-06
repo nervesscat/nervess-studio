@@ -63,7 +63,7 @@ set_project_name{name}, set_tempo{bpm}, set_time_signature{numerator,denominator
 add_track{name,kind:\"instrument\"|\"audio\",color?,index?}, remove_track{track}, rename_track{track,name}, set_track_color{track,color}, move_track{track,index}, \
 set_track_volume{track,volume_db}, set_track_pan{track,pan:-1..1}, set_track_mute{track,mute}, set_track_solo{track,solo}, set_track_armed{track,armed}, set_master_volume{volume_db}, \
 set_instrument{track,kind,name?}, add_effect{track:id|null for master,kind,name?,index?}, remove_device{device}, move_effect{device,index}, \
-set_param{device,param,value}, set_params{device,params:{id:value}}, set_bypass{device,bypass}, \
+set_param{device,param,value}, set_params{device,params:{id:value}}, set_bypass{device,bypass}, set_device_data{device,key,value:\"\" removes} (e.g. key \"sample\" = WAV path for synth.sampler), \
 add_midi_clip{track,start,length,name?}, add_audio_clip{track,start,length,source,name?}, move_clip{clip,start,track?}, resize_clip{clip,length}, rename_clip{clip,name}, duplicate_clip{clip,start?}, remove_clip{clip}, \
 add_notes{clip,notes:[{pitch,start,length,velocity?}]}, update_note{clip,note,pitch?,start?,length?,velocity?}, remove_notes{clip,notes:[ids]}, set_notes{clip,notes:[...]}. \
 Note starts are relative to the clip. Device kinds and their params: list_devices.";

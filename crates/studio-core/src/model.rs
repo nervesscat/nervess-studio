@@ -142,13 +142,16 @@ impl Default for Bus {
 
 /// An instrument or effect instance. `kind` names the device type in the device registry
 /// (e.g. `synth.fm4`, `fx.chorus`, later `clap:<id>` / `vst3:<id>`); `params` holds only the
-/// values that differ from the device's defaults.
+/// values that differ from the device's defaults. `data` holds string values a device needs
+/// that are not numbers (a sampler's sample path, a plugin's state blob).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub id: Id,
     pub kind: String,
     pub name: String,
     pub params: BTreeMap<String, f32>,
+    #[serde(default)]
+    pub data: BTreeMap<String, String>,
     pub bypass: bool,
 }
 

@@ -109,6 +109,12 @@ pub enum Command {
         device: Id,
         bypass: bool,
     },
+    /// Sets a device's string value (e.g. a sampler's `sample` path). An empty value removes it.
+    SetDeviceData {
+        device: Id,
+        key: String,
+        value: String,
+    },
 
     // Clips
     AddMidiClip {
@@ -366,6 +372,14 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
         }
         SetBypass { device, bypass } => device_mut(p, *device)?.bypass = *bypass,
+        SetDeviceData { device, key, value } => {
+            let d = device_mut(p, *device)?;
+            if value.is_empty() {
+                d.data.remove(key);
+            } else {
+                d.data.insert(key.clone(), value.clone());
+            }
+        }
 
         AddMidiClip {
             track,
@@ -529,6 +543,7 @@ fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
         kind: kind.to_string(),
         name: name.clone().unwrap_or_else(|| kind.to_string()),
         params: BTreeMap::new(),
+        data: BTreeMap::new(),
         bypass: false,
     }
 }

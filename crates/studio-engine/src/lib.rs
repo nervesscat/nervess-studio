@@ -47,6 +47,7 @@ impl Stereo {
 struct LiveInstrument {
     kind: String,
     params: Vec<(String, f32)>,
+    data: std::collections::BTreeMap<String, String>,
     inner: Box<dyn Instrument>,
 }
 
@@ -111,6 +112,7 @@ impl Renderer {
                 LiveInstrument {
                     kind: d.kind.clone(),
                     params: Vec::new(),
+                    data: Default::default(),
                     inner,
                 },
             );
@@ -122,6 +124,15 @@ impl Renderer {
                 live.inner.set_param(k, v)
             });
             live.params = params;
+        }
+        if live.data != d.data {
+            for k in live.data.keys().filter(|k| !d.data.contains_key(*k)) {
+                live.inner.set_data(k, "");
+            }
+            for (k, v) in d.data.iter().filter(|(k, v)| live.data.get(*k) != Some(*v)) {
+                live.inner.set_data(k, v);
+            }
+            live.data = d.data.clone();
         }
     }
 

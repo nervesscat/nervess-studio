@@ -126,6 +126,9 @@ pub trait Instrument: Send {
     fn presets(&self) -> &'static [Preset] {
         &[]
     }
+    /// Sets a string value from the project's `Device::data` (e.g. `"sample"` = a WAV path).
+    /// Called off the audio thread, so it may allocate and do I/O; an empty value means unset.
+    fn set_data(&mut self, _key: &str, _value: &str) {}
 }
 
 pub trait Effect: Send {

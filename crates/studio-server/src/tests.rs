@@ -340,3 +340,60 @@ async fn mcp_transport_tools_drive_the_studio_transport() {
     assert_eq!(t["playing"], false);
     assert_eq!(logged_events(&dir), ["play", "stop"]);
 }
+
+#[tokio::test]
+async fn pause_resume_and_forget_the_log() {
+    let (app, dir) = studio("privacy");
+    let (_, v) = call(&app, "GET", "/api/log/privacy", None).await;
+    assert_eq!(v["paused"], false);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/log/privacy",
+        Some(json!({ "paused": true })),
+    )
+    .await;
+    assert_eq!((s, v["paused"].clone()), (StatusCode::OK, json!(true)));
+    let tempo = json!({ "commands": [{ "type": "set_tempo", "bpm": 101.0 }] });
+    call(&app, "POST", "/api/commands", Some(tempo)).await;
+    call(
+        &app,
+        "POST",
+        "/api/log/privacy",
+        Some(json!({ "paused": false })),
+    )
+    .await;
+    assert_eq!(logged_events(&dir), ["logging_paused", "logging_resumed"]);
+    let commands = |dir: &std::path::Path| {
+        studio_log::read_all(&dir.join("actions.jsonl"))
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e.action, studio_core::Action::Command { .. }))
+            .count()
+    };
+    assert_eq!(commands(&dir), 0, "nothing logged while paused");
+
+    let (_, v) = call(
+        &app,
+        "POST",
+        "/api/log/forget",
+        Some(json!({ "since_ms": 0 })),
+    )
+    .await;
+    assert_eq!(
+        (v["preview"].clone(), v["entries"].clone()),
+        (json!(true), json!(2))
+    );
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/log/forget",
+        Some(json!({ "since_ms": 5, "until_ms": 1 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let all = json!({ "since_ms": 0, "confirm": true });
+    let (_, v) = call(&app, "POST", "/api/log/forget", Some(all)).await;
+    assert_eq!(v["forgotten"]["entries"], 2);
+    assert_eq!(logged_events(&dir), ["log_forgotten"]);
+}

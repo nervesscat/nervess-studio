@@ -662,6 +662,56 @@ static PRESETS: &[Preset] = &[
             ("gain", -8.0),
         ],
     },
+    Preset {
+        name: "Deep Dub",
+        tags: &["drums", "808", "dark", "warm"],
+        params: &[
+            ("kick_tune", -4.0),
+            ("kick_decay", 2.2),
+            ("snare_tune", -4.0),
+            ("snare_decay", 1.4),
+            ("snare_snappy", 0.3),
+            ("rim_level", 2.0),
+            ("rim_tune", -3.0),
+            ("closed_hat_tune", -5.0),
+            ("closed_hat_decay", 1.3),
+            ("open_hat_tune", -5.0),
+        ],
+    },
+    Preset {
+        name: "Synthpop Kit",
+        tags: &["drums", "808", "80s", "bright"],
+        params: &[
+            ("snare_snappy", 0.9),
+            ("snare_decay", 1.5),
+            ("snare_tune", 1.0),
+            ("clap_level", 1.0),
+            ("low_tom_decay", 1.8),
+            ("mid_tom_decay", 1.8),
+            ("high_tom_decay", 1.8),
+            ("low_tom_tune", 2.0),
+            ("mid_tom_tune", 2.0),
+            ("high_tom_tune", 2.0),
+            ("crash_decay", 1.3),
+        ],
+    },
+    Preset {
+        name: "Toy Box",
+        tags: &["drums", "lofi", "chiptune", "fx"],
+        params: &[
+            ("gain", -2.5),
+            ("kick_tune", 7.0),
+            ("kick_decay", 0.4),
+            ("snare_tune", 7.0),
+            ("snare_decay", 0.4),
+            ("clap_tune", 7.0),
+            ("closed_hat_tune", 9.0),
+            ("closed_hat_decay", 0.4),
+            ("open_hat_tune", 9.0),
+            ("cowbell_tune", 5.0),
+            ("drive", 0.2),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -706,7 +756,7 @@ mod tests {
                 assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
             }
         }
-        assert!((12..=16).contains(&PRESETS.len()));
+        assert!((12..=32).contains(&PRESETS.len()));
     }
 
     /// The open hat's envelope a while after `then` (if any) is struck.

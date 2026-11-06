@@ -39,6 +39,12 @@
 .pl-section.dragging { opacity: .6; cursor: grabbing; z-index: 1; }
 .pl-section.empty { opacity: .45; cursor: default; }
 .pl-section-slot { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-2, var(--accent)); pointer-events: none; }
+/* Tempo lane: tempo and meter changes as flags */
+.pl-tempo { flex: none; position: relative; overflow: hidden; background: var(--bg); border-bottom: 1px solid var(--line); user-select: none; cursor: copy; }
+.pl-tempo-flag { position: absolute; top: 1px; height: 13px; padding: 0 4px 0 5px; font: 600 10px/13px 'JetBrains Mono', ui-monospace, monospace; white-space: nowrap; color: var(--text); border-left: 2px solid var(--accent-2, var(--accent)); background: var(--panel-2); cursor: ew-resize; }
+.pl-tempo-flag.start { border-left-color: var(--muted); cursor: pointer; }
+.pl-tempo-flag.meter { border-left-color: var(--accent); }
+.pl-tempo-flag.dragging { opacity: .7; z-index: 1; }
 .pl-lanes { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pl-lanes canvas { display: block; position: absolute; inset: 0; }
 .pl-playhead { position: absolute; top: 0; bottom: 27px; left: 0; width: 1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 4px rgba(224, 160, 48, .6); }

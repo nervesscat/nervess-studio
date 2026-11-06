@@ -18,6 +18,7 @@ pub mod plugins;
 pub mod project;
 pub mod render;
 pub mod sections;
+pub mod semantic;
 pub mod sysex;
 pub mod taste;
 pub mod tracks;
@@ -37,6 +38,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(music_gen::tools());
     v.extend(arrange::tools());
     v.extend(devices::tools());
+    v.extend(semantic::tools());
     v.extend(sysex::tools());
     v.extend(plugins::tools());
     v.extend(mixer::tools());

@@ -271,7 +271,9 @@ function drawClip(
   ctx.clip();
   if (r.w > 18 && head >= 9) {
     ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,.88)";
-    ctx.fillText(d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern"), r.x + 4, r.y + 2);
+    // A linked clip (one pattern shared by its copies) wears a link mark before its name.
+    const name = d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern");
+    ctx.fillText(d.clip.link !== undefined ? `∞ ${name}` : name, r.x + 4, r.y + 2);
   }
   // Content preview
   const top = r.y + head + 2;

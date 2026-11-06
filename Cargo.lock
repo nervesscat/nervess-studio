@@ -2225,6 +2225,7 @@ dependencies = [
 name = "studio-device"
 version = "0.1.0"
 dependencies = [
+ "rtrb",
  "serde",
 ]
 

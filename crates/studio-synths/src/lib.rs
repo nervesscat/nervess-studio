@@ -18,6 +18,7 @@ pub mod drummachine;
 pub mod drums;
 pub mod drumsampler;
 pub mod dx;
+pub mod external;
 pub mod factory;
 pub mod fm4;
 pub mod gameboy;
@@ -46,6 +47,7 @@ pub mod wheels;
 /// Every built-in instrument: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&basic::INFO, |sr| Box::new(basic::Basic::new(sr))),
+    (&external::INFO, |sr| Box::new(external::External::new(sr))),
     (&monopoly::INFO, |sr| Box::new(monopoly::MonoPoly::new(sr))),
     (&chip::INFO, |sr| Box::new(chip::Chip::new(sr))),
     (&proone::INFO, |sr| Box::new(proone::ProOne::new(sr))),

@@ -466,3 +466,11 @@ async fn the_midi_monitor_lists_incoming_messages_after_a_sequence_number() {
     let (s, _) = call(&app, "GET", "/api/io/midi/monitor?since=x", None).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn io_lists_the_midi_outputs() {
+    let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-outputs");
+    let (s, v) = call(&app, "GET", "/api/io/midi/outputs", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["ports"].is_array() && v["open"].is_array(), "{v}");
+}

@@ -747,6 +747,12 @@ export interface RecordSettings {
   count_in: boolean;
 }
 
+/** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */
+export interface MidiOutputs {
+  ports: { id: string; name: string }[];
+  open: string[];
+}
+
 export interface IoStatus {
   /** Built with real MIDI/audio input support. */
   hardware: boolean;

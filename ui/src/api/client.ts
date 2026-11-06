@@ -54,8 +54,7 @@ import type {
   MappingTarget,
   MidiInEvent,
   RecordSettings,
-  RecordStopResult,
-} from "./types";
+  RecordStopResult, MidiOutputs } from "./types";
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
@@ -259,6 +258,8 @@ export const api = {
   /** Live input and recording (studio-io). An older studio has no `/api/io` (404). */
   io: {
     status: () => fetch("/api/io").then((r) => json<IoStatus>(r)),
+    /** The MIDI outputs an external instrument can play, and those in use. */
+    midiOutputs: () => fetch("/api/io/midi/outputs").then((r) => json<MidiOutputs>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     disconnectMidi: (id: string) => post("/api/io/midi/disconnect", { id }).then((r) => json<IoStatus>(r)),
     rescanMidi: () => post("/api/io/midi/rescan").then((r) => json<IoStatus>(r)),

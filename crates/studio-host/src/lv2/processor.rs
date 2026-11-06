@@ -17,7 +17,7 @@ use std::ffi::{c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use studio_device::{DeviceInfo, Effect, Instrument};
+use studio_device::{DeviceInfo, Effect, Instrument, Preset};
 
 /// Most frames handed to the plugin in one `run`.
 pub(crate) const MAX_FRAMES: usize = 1024;
@@ -787,6 +787,9 @@ impl Instrument for Lv2Instrument {
     fn info(&self) -> &'static DeviceInfo {
         self.0.info
     }
+    fn presets(&self) -> &'static [Preset] {
+        crate::presets(self.0.info.kind)
+    }
     fn set_param(&mut self, id: &str, value: f32) {
         self.0.set_param(id, value);
     }
@@ -830,6 +833,9 @@ pub(crate) struct Lv2Effect(pub Processor);
 impl Effect for Lv2Effect {
     fn info(&self) -> &'static DeviceInfo {
         self.0.info
+    }
+    fn presets(&self) -> &'static [Preset] {
+        crate::presets(self.0.info.kind)
     }
     fn set_param(&mut self, id: &str, value: f32) {
         self.0.set_param(id, value);

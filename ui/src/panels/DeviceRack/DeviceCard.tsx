@@ -126,6 +126,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               className="w-select"
               value={current}
               title="Presets"
+              aria-label={`${device.name} preset`}
               onChange={(e) => applyPreset(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()}
             >

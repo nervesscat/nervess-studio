@@ -4,6 +4,7 @@
 use studio_device::{DeviceInfo, Instrument};
 
 pub mod additive;
+pub mod alphajuno;
 pub mod amiga;
 pub mod arp;
 pub mod basic;
@@ -35,6 +36,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&mono::INFO, |sr| Box::new(mono::Mono::new(sr))),
     (&organ::INFO, |sr| Box::new(organ::Organ::new(sr))),
     (&poly::INFO, |sr| Box::new(poly::Poly::new(sr))),
+    (&alphajuno::INFO, |sr| {
+        Box::new(alphajuno::AlphaJuno::new(sr))
+    }),
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
     (&dx::INFO, |sr| Box::new(dx::Dx::new(sr))),

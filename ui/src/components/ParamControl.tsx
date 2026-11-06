@@ -1,5 +1,6 @@
 import type { ParamInfo } from "../api/types";
 import { Knob } from "./Knob";
+import { LearnParam } from "./Learnable";
 import { Select } from "./Select";
 import { Toggle } from "./Toggle";
 import "./widgets.css";
@@ -18,8 +19,16 @@ export interface ParamControlProps {
   usual?: number;
 }
 
-/** The right widget for a device parameter, from its `ParamInfo` alone. */
-export function ParamControl({ param: p, value, size, disabled, automated, title, onChange, onCommit, usual }: ParamControlProps) {
+/** The right widget for a device parameter, from its `ParamInfo` alone (MIDI-learnable in the rack). */
+export function ParamControl(props: ParamControlProps) {
+  return (
+    <LearnParam param={props.param.id} altClick={props.param.unit !== "toggle" && props.param.unit !== "choice"}>
+      <ParamWidget {...props} />
+    </LearnParam>
+  );
+}
+
+function ParamWidget({ param: p, value, size, disabled, automated, title, onChange, onCommit, usual }: ParamControlProps) {
   if (p.unit === "toggle") {
     return (
       <div className={`w-param w-param-toggle${automated ? " is-automated" : ""}`} title={title ?? p.name}>

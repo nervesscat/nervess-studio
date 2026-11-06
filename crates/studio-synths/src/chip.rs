@@ -7,8 +7,9 @@
 //! update every 64 samples, like a sound driver ticking on frames, only faster.
 
 use crate::chipseq::{
-    Arp, ArpState, Glide, HeldNotes, VoiceMode, FRAME_HZ, P_ARP_DIR, P_ARP_FRAMES, P_ARP_MODE,
-    P_ARP_OCTAVES, P_ARP_RETRIG, P_ARP_SYNC, P_GLIDE, P_GLIDE_MODE, VOICE_MODES,
+    Arp, ArpState, DutySeq, Glide, HeldNotes, VoiceMode, P_ARP_DIR, P_ARP_FRAMES, P_ARP_MODE,
+    P_ARP_OCTAVES, P_ARP_RETRIG, P_ARP_SYNC, P_DUTY_FRAMES, P_DUTY_SEQ, P_GLIDE, P_GLIDE_MODE,
+    VOICE_MODES,
 };
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::{Adsr, ChipNoise, LfsrKind, OnePole, StepOsc, TAU};
@@ -39,16 +40,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::choice("pitch_mode", "Pitch", &["Chip (11-bit)", "Exact"], 0).group("Channel"),
         ParamInfo::choice("voices", "Voices", VOICE_MODES, 0).group("Channel"),
         ParamInfo::choice("duty", "Duty", &["12.5%", "25%", "50%", "75%"], 2).group("Pulse"),
-        ParamInfo::choice("duty_seq", "Duty Sequence", DUTY_SEQ_NAMES, 0).group("Pulse"),
-        ParamInfo::new(
-            "duty_frames",
-            "Duty Frames/Step",
-            1.0,
-            8.0,
-            2.0,
-            Unit::Generic,
-        )
-        .group("Pulse"),
+        P_DUTY_SEQ,
+        P_DUTY_FRAMES,
         ParamInfo::new("detune", "Pulse 2 Detune", 0.0, 50.0, 6.0, Unit::Cents).group("Pulse"),
         ParamInfo::choice("noise_mode", "Noise Mode", &["Long", "Short (metallic)"], 0)
             .group("Noise"),
@@ -96,26 +89,6 @@ const DUTY: [[f32; 8]; 4] = [
     [0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0],
     [1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-];
-/// Duty sequences: duty indices stepped every `duty_frames` 60 Hz frames from the note's start.
-/// One-shot sequences hold their last step; looping ones repeat.
-const DUTY_SEQ_NAMES: &[&str] = &[
-    "Off",
-    "Pluck 12.5-25-50",
-    "Pluck 25-50",
-    "Swell 50-25-12.5",
-    "Wobble 25/50",
-    "Shimmer 12.5/25",
-    "Cycle 12.5-25-50-25",
-];
-const DUTY_SEQS: [(&[usize], bool); 7] = [
-    (&[], false),
-    (&[0, 1, 2], false),
-    (&[1, 2], false),
-    (&[2, 1, 0], false),
-    (&[1, 2], true),
-    (&[0, 1], true),
-    (&[0, 1, 2, 1], true),
 ];
 const ARPS: [&[f32]; 12] = [
     &[0.0],
@@ -201,8 +174,7 @@ pub struct Chip {
     exact_pitch: bool,
     mode: VoiceMode,
     duty: usize,
-    duty_seq: usize,
-    duty_frames: f32,
+    duty_seq: DutySeq,
     detune: f32,
     noise: LfsrKind,
     adsr: [f32; 4],
@@ -256,8 +228,7 @@ impl Chip {
             exact_pitch: false,
             mode: VoiceMode::Poly,
             duty: 2,
-            duty_seq: 0,
-            duty_frames: 2.0,
+            duty_seq: DutySeq::default(),
             detune: 6.0,
             noise: LfsrKind::NesLong,
             adsr: [0.0, 0.4, 0.7, 0.1],
@@ -293,23 +264,9 @@ impl Chip {
         }
     }
 
-    /// The duty a voice plays `t` seconds after its note started.
-    fn duty_at(&self, t: f32) -> usize {
-        let (steps, looped) = DUTY_SEQS[self.duty_seq];
-        if steps.is_empty() {
-            return self.duty;
-        }
-        let k = (t * FRAME_HZ / self.duty_frames) as usize;
-        steps[if looped {
-            k % steps.len()
-        } else {
-            k.min(steps.len() - 1)
-        }]
-    }
-
     /// Updates a voice's oscillators for the next `n` samples (one driver tick).
     fn tick(&self, v: &mut Voice, n: usize) {
-        let duty = self.duty_at(v.t);
+        let duty = self.duty_seq.duty_at(self.duty, v.t);
         if duty != v.duty_now {
             v.duty_now = duty;
             v.pulse[0].set_pattern(&DUTY[duty]);
@@ -394,8 +351,7 @@ impl Instrument for Chip {
                     v.pulse[1].set_pattern(&DUTY[self.duty]);
                 }
             }
-            "duty_seq" => self.duty_seq = i.min(DUTY_SEQS.len() - 1),
-            "duty_frames" => self.duty_frames = value.round().clamp(1.0, 8.0),
+            id if self.duty_seq.set_param(id, value) => {}
             "detune" => self.detune = value,
             "noise_mode" => {
                 self.noise = if i == 1 {

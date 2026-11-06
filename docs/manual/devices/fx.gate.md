@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track's device rack or a mixer insert
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (9)
+## Parameters (11)
 
 ### Gate
 
@@ -28,6 +28,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `hold` | Hold | 0 – 500 | 20 | ms |
 | `release` | Release | 5 – 2000 | 100 | ms |
 | `hysteresis` | Hysteresis | 0 – 12 | 3 | dB |
+| `lookahead` | Lookahead | 0 – 10 | 0 | ms |
 
 ### Key
 
@@ -35,6 +36,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `key_hpf` | Key High-Pass | 20 – 2000 | 20 | Hz |
 | `key_lpf` | Key Low-Pass | 100 – 20000 | 20000 | Hz |
+| `key_listen` | Key Listen | off / on | off | on/off |
 
 ### Output
 
@@ -48,9 +50,9 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 
 | Preset | Tags | Sets |
 | --- | --- | --- |
-| Tight Kick | kick, drums, tight | threshold -30 dB, attack 0.1 ms, hold 40 ms, release 60 ms, key_lpf 300 Hz |
-| Snare Gate | snare, drums, tight | threshold -26 dB, attack 0.1 ms, hold 30 ms, release 90 ms, key_hpf 150 Hz, key_lpf 8000 Hz |
-| Tom Cleanup | toms, drums, cleanup | threshold -32 dB, range -30 dB, hold 80 ms, release 250 ms, key_hpf 60 Hz, key_lpf 2000 Hz |
+| Tight Kick | kick, drums, tight | lookahead 2 ms, threshold -30 dB, attack 0.1 ms, hold 40 ms, release 60 ms, key_lpf 300 Hz |
+| Snare Gate | snare, drums, tight | lookahead 2 ms, threshold -26 dB, attack 0.1 ms, hold 30 ms, release 90 ms, key_hpf 150 Hz, key_lpf 8000 Hz |
+| Tom Cleanup | toms, drums, cleanup | lookahead 2 ms, threshold -32 dB, range -30 dB, hold 80 ms, release 250 ms, key_hpf 60 Hz, key_lpf 2000 Hz |
 | Gentle Noise Floor | vocal, cleanup, subtle, noise | threshold -50 dB, range -15 dB, attack 2 ms, hold 50 ms, release 300 ms, hysteresis 6 dB |
 | Guitar Hum Killer | guitar, noise, cleanup | threshold -45 dB, attack 1 ms, hold 20 ms, release 150 ms, key_hpf 200 Hz |
 | 80s Gated Reverb | 80s, drums, reverb, snare, retro | threshold -24 dB, attack 0.05 ms, hold 220 ms, release 15 ms, hysteresis 0 dB |

@@ -81,7 +81,10 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "Mega Bass",
     "Breathy Flute",
     "Super FM Pad",
-    "Unison Lead"
+    "Unison Lead",
+    "Kalimba",
+    "Mega Drive Lead",
+    "Dark Pad"
   ]
 }
 ```

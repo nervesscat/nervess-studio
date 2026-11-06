@@ -520,6 +520,38 @@ static PRESETS: &[Preset] = &[
             ("ens_depth", 0.4),
         ],
     },
+    Preset {
+        name: "Tape Warble Strings",
+        tags: &["strings", "lofi", "vintage", "warm"],
+        params: &[
+            ("violin", 0.7),
+            ("viola", 0.5),
+            ("brightness", 0.25),
+            ("formant", 0.5),
+            ("attack", 0.2),
+            ("release", 1.0),
+            ("ens_mode", 1.0),
+            ("ens_depth", 1.0),
+            ("ens_speed", 0.85),
+            ("gain", 1.5),
+        ],
+    },
+    Preset {
+        name: "Chamber Section",
+        tags: &["strings", "clean", "subtle"],
+        params: &[
+            ("violin", 0.8),
+            ("viola", 0.8),
+            ("brightness", 0.55),
+            ("formant", 0.7),
+            ("attack", 0.1),
+            ("release", 0.6),
+            ("vel_sens", 0.5),
+            ("ens_mode", 0.0),
+            ("width", 0.2),
+            ("gain", -6.0),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -554,7 +586,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((8..=16).contains(&PRESETS.len()));
+        assert!((8..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Strings::new(48_000.0);
             for &(id, value) in preset.params {

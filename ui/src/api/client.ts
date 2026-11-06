@@ -72,8 +72,8 @@ export const api = {
   adjectives: (device?: Id) =>
     fetch(device === undefined ? "/api/adjectives" : `/api/adjectives?device=${device}`).then((r) => json<AdjectiveInfo[]>(r)),
   /** A device, a track's chain or the master's; `adjective` may be a phrase ("a bit warmer and wider"). */
-  adjective: (target: AdjectiveTarget, adjective: AdjectiveId | string, amount = 1) =>
-    post("/api/adjective", { ...target, adjective, amount }).then((r) => json<AdjectiveResult>(r)),
+  adjective: (target: AdjectiveTarget, adjective: AdjectiveId | string, amount = 1, dryRun = false) =>
+    post("/api/adjective", { ...target, adjective, amount, dry_run: dryRun }).then((r) => json<AdjectiveResult>(r)),
   devices: () => fetch("/api/devices").then((r) => json<DeviceInfoWithPresets[]>(r)),
   actions: (limit = 200) => fetch(`/api/actions?limit=${limit}`).then((r) => json<ActionEntry[]>(r)),
   /** Play, stop, toggle or seek the realtime transport. */

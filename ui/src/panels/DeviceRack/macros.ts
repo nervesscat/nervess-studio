@@ -32,8 +32,10 @@ export function describeChanges(changes: ParamChange[], params: readonly ParamIn
 
 /** The tooltip of a macro button. */
 export function macroTitle(info: AdjectiveInfo | undefined, available: boolean): string {
-  const what = info ? `${info.label}: ${info.description}` : "";
-  const how = available ? "Click: a step · Shift: a nudge · Alt: the other way" : "Nothing on this device answers to it";
+  const left = info?.steps_left;
+  const room = available && left !== undefined ? (left >= 8 ? "" : ` (${left} more step${left === 1 ? "" : "s"})`) : "";
+  const what = info ? `${info.label}: ${info.description}${room}` : "";
+  const how = available ? "Click: a step · Shift: a nudge · Alt: the other way · Drag up/down: choose how much" : "Nothing on this device answers to it";
   return what ? `${what}\n${how}` : how;
 }
 
@@ -43,4 +45,18 @@ export function summarizeResult(r: AdjectiveResult): string {
   const limit = r.devices.some((d) => d.at_limit.length) ? " · at the end of its range" : "";
   const n = r.devices.length;
   return `${describeChanges(r.changes)}${n > 1 ? ` (${n} devices)` : ""}${limit}`;
+}
+
+/** Pixels of vertical drag per step. */
+export const DRAG_PX_PER_STEP = 40;
+
+/** A vertical drag (up is positive) as an amount: quarter steps, -3..3. */
+export function dragAmount(dyUp: number): number {
+  const steps = Math.round((dyUp / DRAG_PX_PER_STEP) * 4) / 4;
+  return Math.max(-3, Math.min(3, steps)) || 0;
+}
+
+/** "+1.25" / "−0.5": a drag's amount as the button shows it. */
+export function formatAmount(a: number): string {
+  return `${a > 0 ? "+" : a < 0 ? "−" : "±"}${Math.abs(a)}`;
 }

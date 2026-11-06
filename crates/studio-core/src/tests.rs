@@ -404,13 +404,19 @@ fn non_finite_values_and_overflowing_spans_are_rejected() {
         Command::DuplicateClip {
             clip,
             start: Some(f64::NAN),
+            track: None,
         },
         Command::DuplicateClip {
             clip,
             start: Some(-4.0),
+            track: None,
         },
         // Ends past the largest finite beat.
-        Command::DuplicateClip { clip, start: None },
+        Command::DuplicateClip {
+            clip,
+            start: None,
+            track: None,
+        },
         Command::ResizeClip {
             clip,
             length: f64::MAX,
@@ -1440,4 +1446,324 @@ fn freezing_a_track_sets_its_audio_and_undoes() {
     // Unfrozen tracks save without the field.
     let json = serde_json::to_string(&session().project()).unwrap();
     assert!(!json.contains("frozen"));
+}
+
+#[test]
+fn duplicate_clip_onto_another_track_is_one_undo_step() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let audio = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Vox".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let clip = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: a,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let before = s.project().clone();
+
+    // A MIDI clip does not go onto an audio track, and nothing changes.
+    let bad = Command::DuplicateClip {
+        clip,
+        start: Some(8.0),
+        track: Some(audio),
+    };
+    assert!(s.execute(&me, Source::Ui, bad).is_err());
+    assert_eq!(s.project().clips, before.clips);
+
+    let copy = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateClip {
+                clip,
+                start: Some(8.0),
+                track: Some(b),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let c = s.project().clip(copy).unwrap();
+    assert_eq!((c.track, c.start, c.length), (b, 8.0, 4.0));
+    assert_eq!(s.project().clip(clip).unwrap().track, a);
+
+    // One undo takes the copy away entirely.
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().clips, before.clips);
+
+    // Without a track the copy stays on the clip's own track.
+    let same = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateClip {
+                clip,
+                start: None,
+                track: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert_eq!(s.project().clip(same).unwrap().track, a);
+    // And JSON without `track` still parses.
+    let cmd: Command =
+        serde_json::from_str(r#"{"type":"duplicate_clip","clip":1,"start":null}"#).unwrap();
+    assert!(matches!(cmd, Command::DuplicateClip { track: None, .. }));
+}
+
+#[test]
+fn effects_move_between_chains_and_undo_restores() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let run = |s: &mut Session, c: Command| s.execute(&me, Source::Ui, c);
+    let add = |s: &mut Session, track| {
+        run(
+            s,
+            Command::AddEffect {
+                track,
+                kind: "fx.compressor".into(),
+                name: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    };
+    let comp = add(&mut s, Some(a));
+    let other = add(&mut s, Some(b));
+    run(
+        &mut s,
+        Command::SetParam {
+            device: comp,
+            param: "threshold".into(),
+            value: -20.0,
+        },
+    )
+    .unwrap();
+    run(
+        &mut s,
+        Command::SetBypass {
+            device: comp,
+            bypass: true,
+        },
+    )
+    .unwrap();
+    run(
+        &mut s,
+        Command::SetSidechain {
+            device: comp,
+            source: Some(b),
+        },
+    )
+    .unwrap();
+    let before = s.project().clone();
+    let chain = |s: &Session, t: Id| -> Vec<Id> {
+        s.project()
+            .track(t)
+            .unwrap()
+            .bus
+            .effects
+            .iter()
+            .map(|d| d.id)
+            .collect()
+    };
+    let mv = |track, index| Command::MoveEffectToTrack {
+        device: comp,
+        track,
+        index,
+    };
+    // To the front of b's chain: same id, params and bypass; a key from b itself is let go.
+    run(&mut s, mv(Some(b), 0)).unwrap();
+    assert_eq!(chain(&s, a), Vec::<Id>::new());
+    assert_eq!(chain(&s, b), vec![comp, other]);
+    let d = s.project().device(comp).unwrap();
+    assert_eq!(d.params.get("threshold"), Some(&-20.0));
+    assert!(d.bypass);
+    assert_eq!(d.sidechain, None);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+    // An index past the end clamps; the master is `None`.
+    run(&mut s, mv(None, 99)).unwrap();
+    assert_eq!(s.project().master.effects.last().unwrap().id, comp);
+    assert_eq!(s.project().device(comp).unwrap().sidechain, Some(b));
+    // Unknown device or track, and instruments, are refused.
+    assert!(run(&mut s, mv(Some(9999), 0)).is_err());
+    let missing = Command::MoveEffectToTrack {
+        device: 9999,
+        track: Some(a),
+        index: 0,
+    };
+    assert!(run(&mut s, missing).is_err());
+    let inst = run(
+        &mut s,
+        Command::SetInstrument {
+            track: a,
+            kind: "synth.basic".into(),
+            name: None,
+        },
+    )
+    .unwrap()
+    .created[0];
+    let on_inst = Command::MoveEffectToTrack {
+        device: inst,
+        track: Some(b),
+        index: 0,
+    };
+    assert!(run(&mut s, on_inst).is_err());
+}
+
+fn transform(
+    s: &mut Session,
+    clip: Id,
+    notes: Vec<Id>,
+    t: NoteTransform,
+) -> Result<(), CommandError> {
+    s.execute(
+        &Actor::human(),
+        Source::Ui,
+        Command::TransformNotes {
+            clip,
+            notes,
+            transform: t,
+        },
+    )
+    .map(|_| ())
+}
+
+fn notes_of(s: &Session, clip: Id) -> Vec<Note> {
+    match &s.project().clip(clip).unwrap().content {
+        ClipContent::Midi { notes } => notes.clone(),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn note_transforms_change_the_notes_and_undo() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    let ids: Vec<Id> = notes_of(&s, c).iter().map(|n| n.id).collect();
+
+    transform(
+        &mut s,
+        c,
+        vec![ids[0]],
+        NoteTransform::Transpose { semitones: 12 },
+    )
+    .unwrap();
+    let pitches: Vec<u8> = notes_of(&s, c).iter().map(|n| n.pitch).collect();
+    assert_eq!(pitches, vec![72, 61, 62, 63], "only the chosen note moves");
+    assert!(transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::Transpose { semitones: 100 }
+    )
+    .is_err());
+
+    transform(&mut s, c, vec![], NoteTransform::Stretch { factor: 0.5 }).unwrap();
+    let starts: Vec<f64> = notes_of(&s, c).iter().map(|n| n.start).collect();
+    assert_eq!(starts, vec![0.0, 1.0, 2.0, 3.0]);
+
+    transform(&mut s, c, vec![], NoteTransform::Reverse).unwrap();
+    let pitches: Vec<u8> = notes_of(&s, c).iter().map(|n| n.pitch).collect();
+    assert_eq!(pitches, vec![63, 62, 61, 72]);
+
+    transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::ScaleVelocity {
+            factor: 2.0,
+            offset: 0.0,
+        },
+    )
+    .unwrap();
+    assert!(notes_of(&s, c).iter().all(|n| n.velocity == 1.0));
+
+    // Four undos take every transform back, one step each.
+    for _ in 0..4 {
+        assert!(s.undo(&me, Source::Ui));
+    }
+    assert_eq!(s.project(), &before);
+    assert!(transform(&mut s, c, vec![9999], NoteTransform::Legato).is_err());
+}
+
+#[test]
+fn quantize_and_legato() {
+    let (mut s, _, c) = arrangement();
+    let notes = vec![
+        NoteSpec {
+            pitch: 60,
+            start: 0.1,
+            length: 0.3,
+            velocity: 0.8,
+        },
+        NoteSpec {
+            pitch: 62,
+            start: 1.4,
+            length: 0.2,
+            velocity: 0.8,
+        },
+    ];
+    s.execute(
+        &Actor::human(),
+        Source::Ui,
+        Command::SetNotes { clip: c, notes },
+    )
+    .unwrap();
+    transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::Quantize {
+            grid: 0.5,
+            strength: 1.0,
+            ends: false,
+        },
+    )
+    .unwrap();
+    let n = notes_of(&s, c);
+    assert_eq!((n[0].start, n[1].start), (0.0, 1.5));
+    assert!((n[0].length - 0.4).abs() < 1e-9, "the end stays put");
+    transform(&mut s, c, vec![], NoteTransform::Legato).unwrap();
+    let n = notes_of(&s, c);
+    assert_eq!(n[0].length, 1.5);
+    assert!(
+        (n[1].length - 0.1).abs() < 1e-9,
+        "the last keeps its length"
+    );
+    assert!(transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::Quantize {
+            grid: 0.0,
+            strength: 1.0,
+            ends: true
+        }
+    )
+    .is_err());
 }

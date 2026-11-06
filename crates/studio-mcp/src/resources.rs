@@ -50,10 +50,16 @@ pub fn all() -> Vec<Resource> {
             name: "taste profile",
             description: "What the human's action log says they like, as markdown: tempos, keys, devices, presets, parameter ranges, what they keep and undo (same as taste_profile).",
             mime_type: "text/markdown",
+            read: |ctx| Ok(studio_log::taste_md::to_markdown(&crate::tools::taste::profile(ctx))),
+        },
+        Resource {
+            uri: "studio://taste/profile",
+            name: "taste profile, as data",
+            description: "The taste profile as JSON (same as taste_profile with format json): devices, settled parameters, presets, tempos, keys, note ranges, mix habits, agent edit acceptance.",
+            mime_type: "application/json",
             read: |ctx| {
-                let profile =
-                    studio_log::taste::TasteProfile::build(&crate::tools::taste::log_entries(ctx));
-                Ok(studio_log::taste_md::to_markdown(&profile))
+                serde_json::to_string_pretty(&crate::tools::taste::profile(ctx))
+                    .map_err(|e| e.to_string())
             },
         },
         Resource {
@@ -68,6 +74,19 @@ pub fn all() -> Vec<Resource> {
                     .collect();
                 let start = human.len().saturating_sub(RECENT_ACTIONS);
                 serde_json::to_string_pretty(&human[start..]).map_err(|e| e.to_string())
+            },
+        },
+        Resource {
+            uri: "studio://inbox",
+            name: "agent inbox",
+            description: "The requests the human posted to agents that are still open, oldest first, as JSON (same as the inbox tool): do them, then mark each with inbox_done.",
+            mime_type: "application/json",
+            read: |ctx| {
+                let open: Vec<_> = studio_log::inbox::read(&crate::tools::taste::log_path(ctx))
+                    .into_iter()
+                    .filter(|r| r.handled.is_none())
+                    .collect();
+                serde_json::to_string_pretty(&open).map_err(|e| e.to_string())
             },
         },
         Resource {
@@ -173,6 +192,33 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn inbox_resource_lists_open_requests() {
+        use studio_core::{Actor, Project, Session, Source};
+        let mut s = Studio::new();
+        let path = s.data_dir.join("actions.jsonl");
+        let log = studio_log::ActionLog::open(&path).unwrap();
+        s.session = Session::new(Project::default()).with_sink(Box::new(log));
+        for text in ["make the bass darker", "add a breakdown"] {
+            studio_log::inbox::post(
+                &mut s.session,
+                &path,
+                &Actor::human(),
+                Source::Ui,
+                text,
+                None,
+            )
+            .unwrap();
+        }
+        s.ok("inbox_done", json!({ "id": 1, "reply": "Darker." }));
+        let read = s.rpc("resources/read", json!({ "uri": "studio://inbox" }));
+        let text = read["result"]["contents"][0]["text"].as_str().unwrap();
+        let open: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(open.as_array().unwrap().len(), 1, "{text}");
+        assert_eq!(open[0]["text"], "add a breakdown");
+        let _ = std::fs::remove_dir_all(&s.data_dir);
+    }
+
+    #[test]
     fn every_resource_reads() {
         let mut s = Studio::new();
         let list = s.rpc("resources/list", json!({}));
@@ -185,5 +231,37 @@ mod tests {
         let theory = s.rpc("resources/read", json!({ "uri": "studio://guide/theory" }));
         let text = theory["result"]["contents"][0]["text"].as_str().unwrap();
         assert!(text.contains("dorian") && text.contains("house"), "{text}");
+    }
+
+    #[test]
+    fn the_taste_resources_read_the_log() {
+        use studio_core::{Actor, Command, Project, Session, Source};
+        let mut s = Studio::new();
+        let log = studio_log::ActionLog::open(s.data_dir.join("actions.jsonl")).unwrap();
+        s.session = Session::new(Project::default()).with_sink(Box::new(log));
+        let h = Actor::human();
+        let track = Command::AddTrack {
+            name: "keys".into(),
+            kind: studio_core::TrackKind::Instrument,
+            color: None,
+            index: None,
+        };
+        s.session.execute(&h, Source::Ui, track).unwrap();
+        s.session
+            .execute(&h, Source::Ui, Command::SetTempo { bpm: 87.0 })
+            .unwrap();
+        let read = |s: &mut Studio, uri: &str| {
+            let r = s.rpc("resources/read", json!({ "uri": uri }));
+            r["result"]["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let md = read(&mut s, "studio://taste");
+        assert!(md.contains("87"), "{md}");
+        let v: serde_json::Value =
+            serde_json::from_str(&read(&mut s, "studio://taste/profile")).unwrap();
+        assert_eq!(v["tempo"]["median"], 87.0, "{v}");
+        let _ = std::fs::remove_dir_all(&s.data_dir);
     }
 }

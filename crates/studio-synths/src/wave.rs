@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::wavetable::WAVES;
-use studio_dsp::{math, Adsr, Ladder, Svf, Wavetable, TAU};
+use studio_dsp::{math, Adsr, Glide, Ladder, Svf, Wavetable, TAU};
 
 const FILTERS: [&str; 2] = ["12 dB", "SSM 24 dB"];
 
@@ -91,6 +91,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         )
         .group("Wave"),
         ParamInfo::new("spread", "Stereo Spread", 0.0, 1.0, 0.0, Unit::Normal).group("Amp"),
+        ParamInfo::new("mono", "Mono Legato", 0.0, 1.0, 0.0, Unit::Toggle).group("Voice"),
+        ParamInfo::new("glide", "Glide", 0.0, 2.0, 0.0, Unit::Seconds).group("Voice"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -10.0, Unit::Db),
     ],
 };
@@ -182,6 +184,8 @@ struct Voice {
     touch: f32,
     /// -1 (left) .. 1 (right), given at note on.
     pan: f32,
+    /// The sounding pitch in semitones, gliding to `pitch` in mono mode.
+    glide: Glide,
     age: u64,
     phase: [f32; 2],
     amp: Adsr,
@@ -213,9 +217,16 @@ pub struct Wave {
     vel_sens: f32,
     vel_position: f32,
     spread: f32,
+    mono: bool,
+    glide_time: f32,
+    /// Held keys in mono mode, oldest first: releasing the top key falls back to the one below.
+    held: [u8; HELD],
+    held_len: usize,
     gain: f32,
     clock: u64,
 }
+
+const HELD: usize = 16;
 
 /// Pan slots handed out to successive notes, so a chord fans out across the field.
 const PAN_SLOTS: [f32; 8] = [-1.0, 1.0, -0.5, 0.5, -0.75, 0.75, -0.25, 0.25];
@@ -228,6 +239,7 @@ impl Wave {
                 vel: 0.0,
                 touch: 0.0,
                 pan: 0.0,
+                glide: Glide::new(60.0),
                 age: 0,
                 phase: [0.0; 2],
                 amp: Adsr::default(),
@@ -259,6 +271,10 @@ impl Wave {
             vel_sens: 0.6,
             vel_position: 0.0,
             spread: 0.0,
+            mono: false,
+            glide_time: 0.0,
+            held: [0; HELD],
+            held_len: 0,
             gain: studio_device::db_to_gain(-10.0),
             clock: 0,
         };
@@ -272,6 +288,13 @@ impl Wave {
         for v in &mut self.voices {
             v.amp.set(a, d, s, r, self.sr);
             v.modenv.set(ma, md, ms, mr, self.sr);
+        }
+    }
+
+    fn release_held(&mut self, pitch: u8) {
+        if let Some(i) = self.held[..self.held_len].iter().position(|&p| p == pitch) {
+            self.held.copy_within(i + 1..self.held_len, i);
+            self.held_len -= 1;
         }
     }
 
@@ -327,6 +350,17 @@ impl Instrument for Wave {
             "velocity" => self.vel_sens = value.clamp(0.0, 1.0),
             "vel_position" => self.vel_position = value,
             "spread" => self.spread = value.clamp(0.0, 1.0),
+            "mono" => {
+                self.mono = value >= 0.5;
+                self.held_len = 0;
+            }
+            "glide" => {
+                self.glide_time = value.max(0.0);
+                let rate = self.sr / CHUNK as f32;
+                for v in &mut self.voices {
+                    v.glide.set_time(self.glide_time, rate);
+                }
+            }
             "gain" => self.gain = studio_device::db_to_gain(value),
             _ => return,
         }
@@ -335,6 +369,37 @@ impl Instrument for Wave {
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
+        if self.mono {
+            self.release_held(pitch);
+            if self.held_len == HELD {
+                self.held.copy_within(1.., 0);
+                self.held_len -= 1;
+            }
+            self.held[self.held_len] = pitch;
+            self.held_len += 1;
+            let v = &mut self.voices[0];
+            let legato = self.held_len > 1 && v.amp.is_active();
+            v.pitch = pitch;
+            v.age = self.clock;
+            if legato {
+                v.glide.set_target(pitch as f32);
+                return;
+            }
+            v.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
+            v.touch = velocity.clamp(0.0, 1.0);
+            v.pan = 0.0;
+            if v.amp.is_active() {
+                v.glide.set_target(pitch as f32);
+            } else {
+                v.glide.jump(pitch as f32);
+                v.phase = [0.0, 0.25];
+                v.filter.reset();
+                v.ladder.reset();
+            }
+            v.amp.gate_on();
+            v.modenv.gate_on();
+            return;
+        }
         let i = self
             .voices
             .iter()
@@ -346,6 +411,7 @@ impl Instrument for Wave {
         v.touch = velocity.clamp(0.0, 1.0);
         v.pan = PAN_SLOTS[(self.clock % PAN_SLOTS.len() as u64) as usize];
         v.age = self.clock;
+        v.glide.jump(pitch as f32);
         if !v.amp.is_active() {
             v.phase = [0.0, 0.25];
             v.filter.reset();
@@ -356,6 +422,26 @@ impl Instrument for Wave {
     }
 
     fn note_off(&mut self, pitch: u8) {
+        if self.mono {
+            let top = self.held_len.checked_sub(1).map(|i| self.held[i]);
+            self.release_held(pitch);
+            if top != Some(pitch) {
+                return;
+            }
+            let v = &mut self.voices[0];
+            match self.held_len.checked_sub(1).map(|i| self.held[i]) {
+                // Back to the key still held, without retriggering.
+                Some(prev) => {
+                    v.pitch = prev;
+                    v.glide.set_target(prev as f32);
+                }
+                None => {
+                    v.amp.gate_off();
+                    v.modenv.gate_off();
+                }
+            }
+            return;
+        }
         for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
             v.amp.gate_off();
             v.modenv.gate_off();
@@ -363,6 +449,7 @@ impl Instrument for Wave {
     }
 
     fn all_notes_off(&mut self) {
+        self.held_len = 0;
         for v in &mut self.voices {
             v.amp.gate_off();
             v.modenv.gate_off();
@@ -388,11 +475,12 @@ impl Instrument for Wave {
                 // Balance, not a pan law: at zero spread both sides stay at unity as before.
                 let pan = v.pan * self.spread;
                 let (gl, gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
-                let hz1 = midi_to_hz(v.pitch as f32);
-                let hz2 = midi_to_hz(v.pitch as f32 + semi2 + detune2 / 100.0);
+                let note = v.glide.next();
+                let hz1 = midi_to_hz(note);
+                let hz2 = midi_to_hz(note + semi2 + detune2 / 100.0);
                 let (inc1, inc2) = (hz1 / sr, hz2 / sr);
                 let (mip1, mip2) = (Wavetable::mip_for(hz1, sr), Wavetable::mip_for(hz2, sr));
-                let follow = 2f32.powf(self.key_follow * (v.pitch as f32 - 60.0) / 12.0);
+                let follow = 2f32.powf(self.key_follow * (note - 60.0) / 12.0);
                 let cutoff = self.cutoff * follow * 2f32.powf(self.env_filter * v.mod_value);
                 let cutoff = cutoff.min(sr * 0.45);
                 if self.ssm {
@@ -491,6 +579,8 @@ static PRESETS: &[Preset] = &[
             ("mod_sustain", 0.0),
             ("decay", 0.4),
             ("sustain", 0.3),
+            ("mono", 1.0),
+            ("glide", 0.06),
         ],
     },
     Preset {
@@ -655,6 +745,72 @@ static PRESETS: &[Preset] = &[
             ("release", 0.2),
         ],
     },
+    Preset {
+        name: "Dark Drone Pad",
+        tags: &["pad", "dark", "ambient"],
+        params: &[
+            ("table", 7.0),
+            ("position", 0.3),
+            ("lfo_position", 0.3),
+            ("lfo_rate", 0.1),
+            ("interpolate", 1.0),
+            ("osc2_mix", 0.6),
+            ("osc2_semi", -12.0),
+            ("osc2_detune", 5.0),
+            ("cutoff", 1_500.0),
+            ("resonance", 0.3),
+            ("attack", 1.5),
+            ("release", 2.5),
+            ("gain", -3.0),
+        ],
+    },
+    Preset {
+        name: "Vocal Lead",
+        tags: &["lead", "vocal", "80s"],
+        params: &[
+            ("table", 2.0),
+            ("position", 0.6),
+            ("lfo_position", 0.15),
+            ("lfo_rate", 5.0),
+            ("interpolate", 1.0),
+            ("osc2_mix", 0.3),
+            ("osc2_detune", 6.0),
+            ("attack", 0.02),
+            ("release", 0.25),
+            ("gain", -10.0),
+        ],
+    },
+    Preset {
+        name: "Lo-fi PWM Lead",
+        tags: &["lead", "lofi", "chiptune"],
+        params: &[
+            ("table", 1.0),
+            ("position", 0.5),
+            ("lofi", 1.0),
+            ("lfo_position", 0.2),
+            ("lfo_rate", 6.0),
+            ("release", 0.1),
+            ("gain", -15.0),
+        ],
+    },
+    Preset {
+        name: "Drifting Organ Pad",
+        tags: &["pad", "organ", "soft", "ambient"],
+        params: &[
+            ("table", 4.0),
+            ("position", 0.4),
+            ("interpolate", 1.0),
+            ("lfo_position", 0.6),
+            ("lfo_rate", 0.15),
+            ("osc2_mix", 0.5),
+            ("osc2_semi", 12.0),
+            ("osc2_offset", 0.25),
+            ("cutoff", 3_500.0),
+            ("attack", 0.5),
+            ("release", 1.2),
+            ("gain", -10.0),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -725,6 +881,31 @@ mod tests {
     }
 
     #[test]
+    fn mono_legato_glides_and_falls_back_to_the_held_key() {
+        let mut s = Wave::new(48_000.0);
+        s.set_param("mono", 1.0);
+        s.set_param("glide", 0.1);
+        s.note_on(60, 1.0);
+        peak(&mut s, 1);
+        s.note_on(72, 1.0);
+        assert_eq!(s.voices.iter().filter(|v| v.amp.is_active()).count(), 1);
+        let mut l = vec![0.0; 480];
+        let mut r = vec![0.0; 480];
+        s.render(&mut l, &mut r);
+        let mid = s.voices[0].glide.value();
+        assert!(mid > 60.0 && mid < 72.0, "gliding, at {mid}");
+        peak(&mut s, 2);
+        assert_eq!(s.voices[0].glide.value(), 72.0);
+        s.note_off(72);
+        assert!(s.voices[0].amp.is_active(), "60 is still held");
+        peak(&mut s, 2);
+        assert_eq!(s.voices[0].glide.value(), 60.0);
+        s.note_off(60);
+        peak(&mut s, 20);
+        assert!(peak(&mut s, 1) < 1e-3);
+    }
+
+    #[test]
     fn presets_use_known_params_in_range() {
         for p in PRESETS {
             for (id, v) in p.params {
@@ -733,6 +914,6 @@ mod tests {
                 assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
             }
         }
-        assert!((8..=16).contains(&PRESETS.len()));
+        assert!((8..=32).contains(&PRESETS.len()));
     }
 }

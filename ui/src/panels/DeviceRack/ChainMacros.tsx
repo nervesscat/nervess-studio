@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AdjectiveResult, AdjectiveTarget, Id } from "../../api/types";
 import { noteEvent } from "../../components";
-import { MACROS, macroAmount, summarizeResult } from "./macros";
+import { MACROS, formatAmount, macroAmount, summarizeResult } from "./macros";
+import { useMacroDrag } from "./useMacroDrag";
 import "./macros.css";
 
 /** Macros for the whole chain in view (a track's or the master's), plus a box to say it in words. */
@@ -17,27 +18,42 @@ export function ChainMacros({ track }: { track: Id | null }) {
     return () => clearTimeout(t);
   }, [status]);
 
-  const apply = (adjective: string, amount: number) =>
+  const apply = (adjective: string, amount: number, dryRun = false) =>
     api
-      .adjective(target, adjective, amount)
+      .adjective(target, adjective, amount, dryRun)
       .then((r: AdjectiveResult) => {
-        setStatus(summarizeResult(r));
-        noteEvent("macro", { ...target, adjective, amount });
+        setStatus(dryRun ? `${formatAmount(amount)} (release to apply): ${summarizeResult(r)}` : summarizeResult(r));
+        if (!dryRun) noteEvent("macro", { ...target, adjective, amount });
       })
       .catch((err: unknown) => setStatus(String(err).replace(/^Error: /, "")));
+  const { drag, handlers } = useMacroDrag(
+    (id, amount) => void apply(id, amount),
+    (id, amount) => void apply(id, amount, true),
+  );
 
   return (
     <div className="rack-chain-macros" role="group" aria-label={track === null ? "Master macros" : "Track macros"}>
-      {MACROS.map((m) => (
-        <button
-          key={m.id}
-          className="rack-macro"
-          title={`${m.short} the whole chain\nClick: a step · Shift: a nudge · Alt: the other way`}
-          onClick={(e) => void apply(m.id, macroAmount(e))}
-        >
-          {m.short}
-        </button>
-      ))}
+      {MACROS.map((m) => {
+        const h = handlers(m.id);
+        const dragging = drag?.id === m.id;
+        return (
+          <button
+            key={m.id}
+            className={dragging ? "rack-macro is-dragging" : "rack-macro"}
+            title={`${m.short} the whole chain\nClick: a step · Shift: a nudge · Alt: the other way · Drag up/down: choose how much`}
+            onPointerDown={h.onPointerDown}
+            onPointerMove={h.onPointerMove}
+            onPointerUp={h.onPointerUp}
+            onPointerCancel={h.onPointerCancel}
+            onClick={(e) => {
+              const amount = macroAmount(e);
+              h.click(() => void apply(m.id, amount));
+            }}
+          >
+            {dragging ? formatAmount(drag.amount) : m.short}
+          </button>
+        );
+      })}
       <input
         className="rack-macro-words"
         placeholder="a bit warmer and wider…"

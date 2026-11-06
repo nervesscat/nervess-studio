@@ -238,6 +238,7 @@ fn list_tracks(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
                 "id": t.id,
                 "name": t.name,
                 "kind": t.kind,
+                "group": t.group,
                 "instrument": t.instrument.as_ref().map(|d| json!({ "id": d.id, "kind": d.kind, "name": d.name })),
                 "effects": t.bus.effects.iter().map(|d| json!({ "id": d.id, "kind": d.kind, "name": d.name, "bypass": d.bypass })).collect::<Vec<_>>(),
                 "volume_db": t.bus.volume_db,

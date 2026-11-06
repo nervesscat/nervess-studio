@@ -68,15 +68,15 @@ Suggested fix: clone the project under the lock and render in `spawn_blocking`, 
 Some `f32` values read `0.800000011920929` in one and `0.8` in the other (f32 widened to f64 on one
 path). Harmless for playback; tests compare at f32 precision. Worth one serialisation path.
 
-### CI on `main` never runs
+### CI on `main` only runs for some merges
 
-Ready PRs are merged by the `automerge` job with `GITHUB_TOKEN`, and pushes made with that token do
-not trigger workflows, so `push: [main]` CI has run once (the first commit). With ~12 agents
-merging against stale bases, `main` broke twice today (#81, #95), and both times it surfaced only
-as red CI on unrelated PRs.
-Repro: `list_workflow_runs` with `event=push, branch=main` shows a single run.
-Suggested fix (needs the owner): merge with a PAT or GitHub App token, or add a `schedule:` trigger
-(e.g. hourly) so `main` is tested on its own.
+The `automerge` job merges with `GITHUB_TOKEN`, and pushes made with that token do not trigger
+workflows, so a merge by automerge gets no `push: [main]` run. Only merges made another way (by
+hand or with another token) run CI on `main`. Until mid-afternoon `main` had one push run, and it
+broke twice (#81, #95); both times it showed up only as red CI on unrelated PRs.
+Repro: `list_workflow_runs` with `event=push, branch=main`; compare it with the merged PRs.
+Suggested fix (needs the owner): merge with a GitHub App token or PAT so every merge is tested on
+`main`, or add a `schedule:` trigger.
 
 ### Two PRs that each pass can still break `main`
 

@@ -207,6 +207,26 @@ a unit (`"-6dB"`, `"2.5kHz"`, `"120ms"`, `"0.5s"`, `"+7st"`). Out-of-range value
 with the range. `apply_preset` resets every parameter to its default before applying the preset.
 `edit_device` bypasses, moves (`position`) or removes (`remove: true`) a device.
 
+### In words
+
+When you know the sound you want but not the knob, say it. `apply_adjective` moves each
+device along its own musical mapping: a synth's filter and envelopes, an FM synth's
+modulators, a reverb's mix and decay, an EQ's bands. On a track it moves every enabled device
+of the chain, as one undo step:
+
+```json
+{ "name": "apply_adjective", "arguments": { "device": "Bass", "adjective": "warmer" } }
+{ "name": "apply_adjective", "arguments": { "track": "Pad", "adjective": "a bit darker and much wider" } }
+{ "name": "apply_adjective", "arguments": { "track": "Lead", "adjective": "more space", "dry_run": true } }
+{ "name": "list_adjectives", "arguments": { "device": "Pad/Plate Reverb" } }
+```
+
+The words are brighter, darker, warmer, punchier, wider, more_space, dirtier and softer, with
+synonyms ("airy", "fatter", "roomier", "gritty", "gentler") and degrees ("a bit" is half a
+step, "much" two, "less" the other way). `amount` scales the whole phrase. The reply lists
+each parameter's old and new value; `at_limit` means another step would change nothing, and
+when nothing on the track responds to the word, the `hint` names an effect to add.
+
 ## 9. Mix
 
 ```json

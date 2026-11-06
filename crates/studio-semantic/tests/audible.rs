@@ -317,3 +317,41 @@ fn punchier_sharpens_and_softer_softens_every_synth_attack() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn warmer_never_brightens_a_synth_or_an_effect() {
+    let mut failures = Vec::new();
+    for info in instruments() {
+        if info.kind == "synth.sampler" {
+            continue;
+        }
+        let base = BTreeMap::new();
+        let p = plan(info, &base, Adjective::Warmer, 1.0);
+        if p.changes.is_empty() {
+            continue;
+        }
+        let b0 = brightness(&render_synth(info.kind, &base, 12_000));
+        let mut after = base.clone();
+        p.apply_to(&mut after);
+        let b1 = brightness(&render_synth(info.kind, &after, 12_000));
+        if b0 > 0.0 && b1 > b0 * 1.02 {
+            failures.push(format!("{}: {b0:.4} -> {b1:.4}", info.kind));
+        }
+    }
+    for info in effects() {
+        let base = BTreeMap::new();
+        let p = plan(info, &base, Adjective::Warmer, 1.0);
+        if p.changes.is_empty() {
+            continue;
+        }
+        let run =
+            |params: &BTreeMap<String, f32>| brightness(&process_fx(info.kind, params)[..9600]);
+        let mut after = base.clone();
+        p.apply_to(&mut after);
+        let (b0, b1) = (run(&base), run(&after));
+        if b0 > 0.0 && b1 > b0 * 1.02 {
+            failures.push(format!("{}: {b0:.4} -> {b1:.4}", info.kind));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

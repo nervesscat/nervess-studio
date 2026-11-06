@@ -45,6 +45,9 @@ dir = "~/logs/nervess"       # default: logs in the data dir
 
 `nervess-studio --print-config` prints the options in effect (defaults, file and flags
 together) in this format, without the token: a good start for your own file.
+`nervess-studio --write-config` writes exactly that to the config file when there is none yet
+(it never overwrites one), so `nervess-studio --write-config --port 9000 --buffer-size 128`
+makes a file that starts the studio that way from then on.
 
 | Key | Flag | Default |
 | --- | --- | --- |

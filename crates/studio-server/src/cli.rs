@@ -33,6 +33,7 @@ OPTIONS:
     --log-level <level>      error, warn, info (default), debug or trace; RUST_LOG overrides
     --log-dir <dir>          Where the daily log files go (default: logs in the data dir)
     --print-config           Print the options in effect as a config file and exit
+    --write-config           Write them to the config file (if there is none yet) and exit
     -h, --help               Print this and exit
     -V, --version            Print the version and exit
 ";
@@ -48,6 +49,7 @@ pub enum Info {
     Help,
     Version,
     PrintConfig,
+    WriteConfig,
 }
 
 /// `--help`, `--version` or `--print-config`, if asked for.
@@ -56,6 +58,7 @@ pub fn info_flag(args: &[String]) -> Option<Info> {
         "-h" | "--help" => Some(Info::Help),
         "-V" | "--version" => Some(Info::Version),
         "--print-config" => Some(Info::PrintConfig),
+        "--write-config" => Some(Info::WriteConfig),
         _ => None,
     })
 }
@@ -66,6 +69,26 @@ fn quote(s: &str) -> String {
 
 fn path(p: &std::path::Path) -> String {
     quote(&p.to_string_lossy())
+}
+
+/// Writes the options in effect to `path` as a config file, unless one is there (never
+/// overwritten). The token is left out; a token file is kept by name.
+pub fn write_config(o: &Options, path: &std::path::Path) -> anyhow::Result<()> {
+    if path.exists() {
+        anyhow::bail!(
+            "{} already exists; edit it, or see the options in effect with --print-config",
+            path.display()
+        );
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let text = format!(
+        "# nervess-studio config (see `nervess-studio --help`); flags override what is here.\n{}",
+        config_toml(o)
+    );
+    std::fs::write(path, text)?;
+    Ok(())
 }
 
 /// The options in effect as a config file the studio reads back; the token is not printed.
@@ -255,5 +278,28 @@ mod tests {
         let o = load(&["song.nervess", "--port", "1"]).unwrap();
         assert_eq!(o.project, Some(PathBuf::from("song.nervess")));
         assert_eq!(o.port, 1);
+    }
+
+    #[test]
+    fn writes_a_config_once() {
+        let dir = std::env::temp_dir().join(format!("studio-writecfg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("sub").join("config.toml");
+        let o = Options {
+            port: 9001,
+            ..Options::default()
+        };
+        write_config(&o, &file).unwrap();
+        let c = Config::load(&file, true).unwrap();
+        assert_eq!(c.port, Some(9001));
+        assert!(write_config(&o, &file)
+            .unwrap_err()
+            .to_string()
+            .contains("already exists"));
+        assert_eq!(
+            info_flag(&args(&["--write-config"])),
+            Some(Info::WriteConfig)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

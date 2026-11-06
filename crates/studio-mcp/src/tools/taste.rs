@@ -8,6 +8,7 @@ use studio_core::Source;
 use studio_log::privacy;
 use studio_log::query::{self, kind_matches, Filter, DEFAULT_SESSION_GAP_MS};
 use studio_log::replay::Replay;
+use studio_log::suggest::{self, Request};
 use studio_log::taste::{agent_edit_fates, Fate, Feedback, TasteProfile};
 use studio_log::{taste_md, Entry};
 
@@ -152,6 +153,21 @@ pub fn tools() -> Vec<Tool> {
                 })
             },
             call: replay_log,
+        },
+        Tool {
+            name: "suggest_from_taste",
+            description: "Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature and key for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "role": { "type": "string", "description": "The part: bass, lead, pad, drums, keys, chords, arp, fx..." },
+                        "kind": { "type": "string", "description": "A device kind to set up, e.g. synth.mono" },
+                        "format": { "type": "string", "enum": ["markdown", "json"], "description": "Default markdown" }
+                    }
+                })
+            },
+            call: suggest_from_taste,
         },
     ]
 }
@@ -409,6 +425,25 @@ fn replay_log(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
+fn suggest_from_taste(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let s = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_owned);
+    let req = Request {
+        role: s("role"),
+        kind: s("kind"),
+    };
+    let profile = TasteProfile::build(&log_entries(ctx));
+    let found = suggest::suggest(&profile, &req);
+    match args
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or("markdown")
+    {
+        "json" => serde_json::to_value(&found).map_err(|e| e.to_string()),
+        "markdown" => Ok(json!(suggest::to_markdown(&found))),
+        other => Err(format!("format: markdown or json, not {other}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,6 +539,23 @@ mod tests {
         assert!(dir.join("taste.md").exists());
         let full = taste_profile(&mut ctx, &json!({ "format": "json" })).unwrap();
         assert_eq!(full["agents"][0]["reverted"], 1);
+
+        let pad = suggest_from_taste(&mut ctx, &json!({ "role": "pad" })).unwrap();
+        let pad = pad.as_str().unwrap();
+        assert!(pad.starts_with("# Suggestions for a pad part"), "{pad}");
+        assert!(
+            !pad.contains("too washy"),
+            "feedback on the reverb is not about pads: {pad}"
+        );
+        let fx = suggest_from_taste(&mut ctx, &json!({ "kind": "fx.reverb", "format": "json" }))
+            .unwrap();
+        assert_eq!(fx["device"]["kind"], "fx.reverb");
+        assert!(fx["avoid"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["what"] == "fx.reverb"));
+        assert!(suggest_from_taste(&mut ctx, &json!({ "format": "xml" })).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 

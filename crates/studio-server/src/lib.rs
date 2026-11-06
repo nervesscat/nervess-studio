@@ -3,7 +3,8 @@
 //! - the MCP server over streamable HTTP at `/mcp`, or over stdio ([`run_stdio`]),
 //! - the built UI at `/` when `ui/dist` exists.
 //!
-//! The `nervess-studio` binary and the desktop shell both start it with [`start`].
+//! The `nervess-studio` binary and the desktop shell both start it with [`start`]. Every route
+//! and message is listed in `PROTOCOL.md` next to this crate.
 
 pub mod routes;
 pub mod state;

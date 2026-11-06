@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-nervess-project">
+    <comment>nervess studio project</comment>
+    <sub-class-of type="application/json"/>
+    <icon name="nervess-studio-desktop"/>
+    <glob pattern="*.nervess"/>
+  </mime-type>
+</mime-info>

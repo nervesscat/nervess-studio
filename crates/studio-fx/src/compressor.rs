@@ -1,7 +1,8 @@
 //! Compressor with two characters: a clean feed-forward VCA (bus glue, leveling) and a FET
 //! mode in the spirit of the 1176 (feedback detection, program-dependent release, stepped
 //! ratios with "all buttons in" at the top, a little output-stage grit, oversampled; VCA mode
-//! has no grit and no latency).
+//! has no grit and no latency). Keyable from another track (sidechain): the key, through the
+//! sidechain high-pass, drives the detector feed-forward in both modes.
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{db_to_lin, lin_to_db, time_coeff, GainComputer};
@@ -306,43 +307,20 @@ impl Compressor {
     }
 }
 
-impl Effect for Compressor {
-    fn info(&self) -> &'static DeviceInfo {
-        &INFO
-    }
-
-    fn set_param(&mut self, id: &str, value: f32) {
-        match id {
-            "mode" => self.fet = value >= 0.5,
-            "threshold" => self.threshold = value.clamp(-60.0, 0.0),
-            "ratio" => self.ratio = value.clamp(1.0, 20.0),
-            "attack" => self.attack = value.clamp(0.05, 100.0),
-            "release" => self.release = value.clamp(5.0, 2000.0),
-            "knee" => self.knee = value.clamp(0.0, 24.0),
-            "makeup" => self.makeup_db = value.clamp(0.0, 24.0),
-            "auto_makeup" => self.auto_makeup = value >= 0.5,
-            "mix" => self.mix = value.clamp(0.0, 1.0),
-            "link" => self.link = value >= 0.5,
-            "sc_hpf" => self.sc_hpf = value.clamp(20.0, 500.0),
-            "oversampling" => {
-                let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
-                self.os.iter_mut().for_each(|o| o.set_factor(f));
-                return;
-            }
-            _ => return,
-        }
-        self.update();
-    }
-
-    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+impl Compressor {
+    /// The compressor, detecting on `key` when given (a sidechain) or on its own signal.
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
         let b = self.ball;
         let (mix, makeup, sat) = (self.mix, self.makeup, self.saturation);
         let lat = self.latency();
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let (dl, dr) = if self.fet {
-                (self.fb[0], self.fb[1])
-            } else {
-                (*l, *r)
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let (dl, dr) = match key {
+                Some((a, b)) => (
+                    a.get(i).copied().unwrap_or(0.0),
+                    b.get(i).copied().unwrap_or(0.0),
+                ),
+                None if self.fet => (self.fb[0], self.fb[1]),
+                None => (*l, *r),
             };
             let kl = self.sc[0].process(dl).high.abs();
             let kr = self.sc[1].process(dr).high.abs();
@@ -372,6 +350,53 @@ impl Effect for Compressor {
             *l = dl + (wl * makeup - dl) * mix;
             *r = dr + (wr * makeup - dr) * mix;
         }
+    }
+}
+
+impl Effect for Compressor {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "mode" => self.fet = value >= 0.5,
+            "threshold" => self.threshold = value.clamp(-60.0, 0.0),
+            "ratio" => self.ratio = value.clamp(1.0, 20.0),
+            "attack" => self.attack = value.clamp(0.05, 100.0),
+            "release" => self.release = value.clamp(5.0, 2000.0),
+            "knee" => self.knee = value.clamp(0.0, 24.0),
+            "makeup" => self.makeup_db = value.clamp(0.0, 24.0),
+            "auto_makeup" => self.auto_makeup = value >= 0.5,
+            "mix" => self.mix = value.clamp(0.0, 1.0),
+            "link" => self.link = value >= 0.5,
+            "sc_hpf" => self.sc_hpf = value.clamp(20.0, 500.0),
+            "oversampling" => {
+                let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
+                self.os.iter_mut().for_each(|o| o.set_factor(f));
+                return;
+            }
+            _ => return,
+        }
+        self.update();
+    }
+
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.run(left, right, None);
+    }
+
+    fn accepts_sidechain(&self) -> bool {
+        true
+    }
+
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.run(left, right, Some((key_left, key_right)));
     }
 
     fn reset(&mut self) {
@@ -453,6 +478,42 @@ mod tests {
         c.process(&mut l, &mut r);
         let lat = c.latency();
         assert!((lat..x.len()).all(|i| (l[i] - x[i - lat]).abs() < 1e-6));
+    }
+
+    #[test]
+    fn external_key_ducks_the_input() {
+        let mut c = Compressor::new(SR);
+        assert!(c.accepts_sidechain());
+        c.set_param("threshold", -30.0);
+        c.set_param("ratio", 10.0);
+        c.set_param("knee", 0.0);
+        c.set_param("attack", 1.0);
+        let n = 9600;
+        let tone = |amp: f32| -> Vec<f32> {
+            (0..n)
+                .map(|i| amp * (studio_dsp::TAU * 220.0 * i as f32 / SR).sin())
+                .collect()
+        };
+        let quiet = 0.02; // -34 dB: under the threshold on its own
+        let pk = |v: &[f32]| v[n / 2..].iter().fold(0f32, |m, x| m.max(x.abs()));
+        for mode in [0.0, 1.0] {
+            c.set_param("mode", mode);
+            let lat = c.latency();
+            // A silent key leaves it alone; a loud kick-like key ducks it hard.
+            let (mut l, mut r) = (tone(quiet), tone(quiet));
+            c.reset();
+            c.process_sidechain(&mut l, &mut r, &vec![0.0; n], &vec![0.0; n]);
+            assert!(
+                (lin_to_db(pk(&l)) - lin_to_db(quiet)).abs() < 1.0,
+                "mode {mode}"
+            );
+            let key = tone(0.8);
+            let (mut l, mut r) = (tone(quiet), tone(quiet));
+            c.reset();
+            c.process_sidechain(&mut l, &mut r, &key, &key);
+            let duck = lin_to_db(pk(&l)) - lin_to_db(quiet);
+            assert!(duck < -15.0, "mode {mode} lat {lat}: {duck}");
+        }
     }
 
     #[test]

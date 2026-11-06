@@ -76,7 +76,13 @@ export function SampleBrowser() {
     const tick = () =>
       browserApi
         .status()
-        .then((s) => live && setStatus((old) => (old && old.revision === s.revision && old.library_done === s.library_done && old.scanning === s.scanning ? old : s)))
+        .then(
+          (s) =>
+            live &&
+            setStatus((old) =>
+              old && old.revision === s.revision && old.library_done === s.library_done && old.scanning === s.scanning && old.analysing_done === s.analysing_done ? old : s,
+            ),
+        )
         .catch(() => {});
     void tick();
     const id = setInterval(tick, 2000);
@@ -512,7 +518,7 @@ export function SampleBrowser() {
         ) : (
           <span>
             {total} {total === 1 ? "file" : "files"}
-            {status?.scanning ? " · scanning…" : ""}
+            {status?.analysing_total ? ` · analysing ${status.analysing_done}/${status.analysing_total}…` : status?.scanning ? " · scanning…" : ""}
           </span>
         )}
       </div>

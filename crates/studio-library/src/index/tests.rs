@@ -281,3 +281,38 @@ fn library_samples_keep_their_manifest_tags() {
     assert!(index.tags().iter().any(|(t, n)| t == "house" && *n == 1));
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[test]
+fn scans_many_files_on_several_threads() {
+    let data = tmp("many-data");
+    let music = tmp("many");
+    for i in 0..40 {
+        let dir = music.join(format!("pack {}", i % 4));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_loop(&dir.join(format!("hit {i:02}.wav")), 90.0 + i as f64);
+    }
+    let index = Index::open(&data);
+    index.add_place(&music, Some("Many")).unwrap();
+    index.scan();
+    let all = index.search(&Query {
+        place: Some("Many".into()),
+        limit: Some(100),
+        ..Default::default()
+    });
+    assert_eq!(all.total, 40);
+    assert!(all
+        .entries
+        .iter()
+        .all(|e| e.sound.is_some() && e.seconds > 0.0));
+    let st = index.status();
+    assert_eq!(
+        (st.analysing_done, st.analysing_total, st.scanning),
+        (0, 0, false)
+    );
+    // Nothing changed: a second scan analyses nothing and keeps the revision.
+    let rev = index.status().revision;
+    index.scan();
+    assert_eq!(index.status().revision, rev);
+    let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_dir_all(&music);
+}

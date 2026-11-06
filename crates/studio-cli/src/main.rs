@@ -20,6 +20,7 @@ mod log;
 mod ls;
 mod play;
 mod qc;
+mod recordings;
 mod render;
 mod replay;
 mod run;
@@ -106,6 +107,19 @@ enum Cmd {
         genre: Option<String>,
         #[arg(long)]
         data: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
+    /// The WAV files in a recordings folder and which of the projects use them (as a clip or a
+    /// take); `--prune` deletes the ones none of the given projects uses.
+    Recordings {
+        /// The recordings folder (the studio's data dir has one: `recordings/`).
+        dir: PathBuf,
+        /// Every project that may use them: a file only these projects ignore is "unused".
+        #[arg(required = true)]
+        projects: Vec<PathBuf>,
+        #[arg(long)]
+        prune: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
@@ -746,6 +760,30 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                     }
                     print!("{s}");
                 }
+            }
+        }
+        Cmd::Recordings {
+            dir,
+            projects,
+            prune,
+            format,
+        } => {
+            let mut used = Vec::new();
+            for path in &projects {
+                let p = open(path)?;
+                let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                used.push((
+                    path.display().to_string(),
+                    recordings::used_sources(&p, &base),
+                ));
+            }
+            let rows = recordings::scan(&dir, &used)?;
+            if prune {
+                recordings::prune(&rows)?;
+            }
+            match format {
+                OutFormat::Json => print_json(&json!({ "files": rows, "pruned": prune })),
+                OutFormat::Md => out(&recordings::markdown(&rows, prune)),
             }
         }
         Cmd::Info { project, format } => {

@@ -15,6 +15,7 @@ mod doctor;
 mod flac;
 mod image;
 mod log;
+mod ls;
 mod play;
 mod qc;
 mod render;
@@ -109,6 +110,19 @@ enum Cmd {
     Info {
         project: PathBuf,
         #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
+    /// List the projects under a folder: tempo, length, tracks and the devices they use.
+    Ls {
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Only projects using this device kind or namespace (fx.hall, fx, clap:).
+        #[arg(long)]
+        uses: Option<String>,
+        /// How many folders down to look.
+        #[arg(long, default_value_t = 4)]
+        depth: usize,
+        #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
     /// List devices (instruments and effects), optionally matching a kind or search words.
@@ -698,6 +712,33 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => print_json(&v),
                 OutFormat::Md => out(&info_markdown(&p)),
+            }
+        }
+        Cmd::Ls {
+            dir,
+            uses,
+            depth,
+            format,
+        } => {
+            let mut rows = Vec::new();
+            let mut skipped = Vec::new();
+            for path in ls::find(&dir, depth) {
+                match open(&path) {
+                    Ok(p) => {
+                        let e = ls::entry(&path, &p);
+                        if uses.as_deref().is_none_or(|u| ls::uses(&e, u)) {
+                            rows.push(e);
+                        }
+                    }
+                    Err(e) => skipped.push((path, e.to_string())),
+                }
+            }
+            match format {
+                OutFormat::Json => print_json(&json!({
+                    "projects": rows,
+                    "unreadable": skipped.iter().map(|(p, e)| json!({"path": p, "error": e})).collect::<Vec<_>>(),
+                })),
+                OutFormat::Md => print!("{}", ls::markdown(&rows, &skipped)),
             }
         }
         Cmd::Devices {

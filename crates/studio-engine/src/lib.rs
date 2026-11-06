@@ -6,6 +6,7 @@
 
 pub mod analysis;
 mod automation;
+pub mod crossfade;
 pub mod loudness;
 pub mod master_analysis;
 pub mod meters;

@@ -49,7 +49,8 @@ pub fn autosave_if_dirty(s: &mut Studio) {
     if !s.dirty() || s.autosaved_revision == s.session.revision() {
         return;
     }
-    match files::autosave(&s.data_dir, s.path.as_deref(), s.session.project()) {
+    let to = s.autosave_target();
+    match files::autosave_at(&to, s.path.as_deref(), s.session.project()) {
         Ok(_) => s.autosaved_revision = s.session.revision(),
         Err(e) => eprintln!("autosave failed: {e}"),
     }
@@ -243,6 +244,10 @@ async fn save_to(st: &AppState, path: PathBuf) -> Response {
     };
     let status = {
         let mut s = st.studio.lock().unwrap();
+        // Saved: the autosave it had while untitled is saved work now.
+        if let Some(auto) = s.untitled_autosave.take() {
+            let _ = studio_files::recovery::discard(&s.data_dir, &auto);
+        }
         s.path = Some(path.clone());
         // Edits made while writing keep the project dirty.
         s.saved_revision = revision;

@@ -4,14 +4,14 @@
 
 [MCP reference](README.md) › Music helpers · `crates/studio-mcp/src/tools/music.rs`
 
-Move every note of a clip that is outside `key`'s scale to the nearest scale note. Undoable.
+Move every note of a clip that is outside `key`'s scale to the nearest scale note. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `all_named` | boolean |  | Every clip with this name (copies share it) |
-| `clip` | integer or string | yes |  |
+| `all_named` | boolean |  | With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step |
+| `clip` | one of several | yes | Clip id or name, or a list of them |
 | `key` | string | yes |  |
 
 <details><summary>Input schema</summary>
@@ -20,14 +20,28 @@ Move every note of a clip that is outside `key`'s scale to the nearest scale not
 {
   "properties": {
     "all_named": {
-      "description": "Every clip with this name (copies share it)",
+      "description": "With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step",
       "type": "boolean"
     },
     "clip": {
-      "type": [
-        "integer",
-        "string"
-      ]
+      "anyOf": [
+        {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        {
+          "items": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "type": "array"
+        }
+      ],
+      "description": "Clip id or name, or a list of them"
     },
     "key": {
       "type": "string"

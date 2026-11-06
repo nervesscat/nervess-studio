@@ -100,6 +100,13 @@ struct TrackState {
     parent: Option<usize>,
     /// Heard at all: not muted (itself or by a group it sits in) and not silenced by a solo.
     audible: bool,
+    /// The fader and pan gains (left, right) last applied. The next block glides on from them
+    /// ([`GAIN_GLIDE_SECONDS`]), so a fader or pan move made while playing does not step.
+    /// `None` until the track first plays: it starts at its fader.
+    gain: Option<(f32, f32)>,
+    /// How much of the track the mix hears, 0..1: fades to 0 over [`MUTE_FADE_SECONDS`] when
+    /// it is muted or a solo elsewhere silences it, and back, so neither clicks.
+    heard: f32,
     /// Feeds its sends: not muted and not silenced by a source solo, with sends to feed.
     sending: bool,
     /// Can change what comes out: audible, sending, a return, or keying a sidechain. A
@@ -195,6 +202,8 @@ impl TrackState {
             audio: Vec::new(),
             parent: None,
             audible: true,
+            gain: None,
+            heard: 1.0,
             sending: false,
             needed: true,
             input: [Vec::new(), Vec::new()],
@@ -341,6 +350,8 @@ fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
             let muted = t.mute || ancestors[i].iter().any(|&a| tracks[a].mute);
             st.parent = ancestors[i].first().copied();
             st.audible = !muted && (!(solo_source || solo_return) || soloed[i]);
+            // Where a new track starts; a track that stays keeps fading from where it was.
+            st.heard = if st.audible { 1.0 } else { 0.0 };
             st.sending = !muted && (!solo_source || soloed[i]) && !st.sends.is_empty();
             if t.kind == TrackKind::Group {
                 st.input = std::array::from_fn(|_| vec![0.0; BLOCK]);
@@ -739,6 +750,13 @@ struct Event {
     velocity: f32,
 }
 
+/// Time constant of the glide from a track's (or the master's) old fader and pan gains to new
+/// ones: a fader move or a pan made while playing ramps over a few milliseconds instead of
+/// stepping between two samples (a click).
+pub const GAIN_GLIDE_SECONDS: f32 = 0.002;
+/// How long a mute, an unmute or a solo takes to fade a track out or in.
+pub const MUTE_FADE_SECONDS: f32 = 0.005;
+
 /// Renders a project snapshot block by block. Lives on the audio thread (or drives an offline
 /// render); updated only through [`Renderer::apply`].
 pub struct Renderer {
@@ -755,6 +773,12 @@ pub struct Renderer {
     returns: Vec<[Vec<f32>; 2]>,
     sidechains: Sidechains,
     master_level: Level,
+    /// The master gain last applied (see [`TrackState::gain`]).
+    master_gain: Option<f32>,
+    /// Per-sample coefficient of the [`GAIN_GLIDE_SECONDS`] glide.
+    glide: f32,
+    /// Per-sample step of the [`MUTE_FADE_SECONDS`] fade.
+    fade_step: f32,
     /// Latency of the slowest track chain in the last block, in frames.
     latency: usize,
     /// The tempo the effects were last told (NaN: tell them on the next block).
@@ -802,6 +826,9 @@ impl Renderer {
             returns: Vec::new(),
             sidechains: Sidechains::default(),
             master_level: Level::default(),
+            master_gain: None,
+            glide: 1.0 - (-1.0 / (GAIN_GLIDE_SECONDS * sample_rate.max(1.0))).exp(),
+            fade_step: 1.0 / (MUTE_FADE_SECONDS * sample_rate.max(1.0)),
             latency: 0,
             effect_tempo: f64::NAN,
             pool: None,
@@ -925,6 +952,8 @@ impl Renderer {
                 }
                 new.level = old.level;
                 new.cost = old.cost;
+                new.gain = old.gain;
+                new.heard = old.heard;
             }
         }
         let garbage = Garbage {
@@ -1255,14 +1284,14 @@ impl Renderer {
                     rr,
                 );
                 store_key(&mut sc.keys, key, rl, rr);
-                if !track.mute && (!solo_return || track.solo) {
+                let on = !track.mute && (!solo_return || track.solo);
+                if on || state.heard > 0.0 {
                     crate::strip::apply_width(track.bus.width, rl, rr);
                     let law = project.pan_law;
                     let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
+                    glide_gains(&mut state.gain, a, b, self.glide, rl, rr);
+                    fade_heard(&mut state.heard, on, self.fade_step, rl, rr);
                     for i in 0..frames {
-                        let (gl, gr) = ramp(a, b, i, frames);
-                        rl[i] *= gl;
-                        rr[i] *= gr;
                         left[i] += rl[i];
                         right[i] += rr[i];
                     }
@@ -1357,23 +1386,36 @@ impl Renderer {
             if sending {
                 add_sends(&state.sends, true, &mut self.returns, tl, tr, frames);
             }
-            if audible || sending {
+            // Still fading out (just muted, or soloed away): the fader and the mix go on until
+            // it is silent.
+            let fading = state.heard > 0.0;
+            if audible || sending || fading {
                 crate::strip::apply_width(track.bus.width, &mut tl[..frames], &mut tr[..frames]);
                 let law = project.pan_law;
                 let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
-                for i in 0..frames {
-                    let (gl, gr) = ramp(a, b, i, frames);
-                    tl[i] *= gl;
-                    tr[i] *= gr;
-                }
+                glide_gains(
+                    &mut state.gain,
+                    a,
+                    b,
+                    self.glide,
+                    &mut tl[..frames],
+                    &mut tr[..frames],
+                );
             }
             if sending {
                 add_sends(&state.sends, false, &mut self.returns, tl, tr, frames);
             }
-            if !audible {
+            if !audible && !fading {
                 state.level = Level::default();
                 continue;
             }
+            fade_heard(
+                &mut state.heard,
+                audible,
+                self.fade_step,
+                &mut tl[..frames],
+                &mut tr[..frames],
+            );
             state.level = Level::measure(&tl[..frames], &tr[..frames]);
             // Into the group it sits in, else the master.
             let [ol, or] = match parent.and_then(|g| self.tracks.get_mut(g)) {
@@ -1406,10 +1448,12 @@ impl Renderer {
             db_to_gain(vol.unwrap_or(project.master.volume_db))
         };
         let (a, b) = (master(start), master(end));
+        let g = self.master_gain.get_or_insert(a);
         for i in 0..frames {
-            let (g, _) = ramp((a, a), (b, b), i, frames);
-            left[i] *= g;
-            right[i] *= g;
+            let (to, _) = ramp((a, a), (b, b), i, frames);
+            *g += self.glide * (to - *g);
+            left[i] *= *g;
+            right[i] *= *g;
         }
         self.master_level = Level::measure(&left[..frames], &right[..frames]);
     }
@@ -1822,6 +1866,49 @@ fn fader_gains(
         )
     };
     (at(start), at(end))
+}
+
+/// Applies fader gains moving from `a` to `b` across the block (automation), gliding from the
+/// gains last applied (`gain`, `None` the first time: it starts at `a`), so a jump between
+/// blocks (a fader or pan edit) ramps instead of stepping.
+fn glide_gains(
+    gain: &mut Option<(f32, f32)>,
+    a: (f32, f32),
+    b: (f32, f32),
+    glide: f32,
+    l: &mut [f32],
+    r: &mut [f32],
+) {
+    let g = gain.get_or_insert(a);
+    let frames = l.len();
+    for i in 0..frames {
+        let (tl, tr) = ramp(a, b, i, frames);
+        g.0 += glide * (tl - g.0);
+        g.1 += glide * (tr - g.1);
+        l[i] *= g.0;
+        r[i] *= g.1;
+    }
+}
+
+/// Fades the block in or out (`on`), linearly by `step` a sample, from where `heard` was.
+fn fade_heard(heard: &mut f32, on: bool, step: f32, l: &mut [f32], r: &mut [f32]) {
+    let target = if on { 1.0 } else { 0.0 };
+    if *heard == target {
+        if !on {
+            l.fill(0.0);
+            r.fill(0.0);
+        }
+        return;
+    }
+    for (x, y) in l.iter_mut().zip(r.iter_mut()) {
+        *heard = if on {
+            (*heard + step).min(1.0)
+        } else {
+            (*heard - step).max(0.0)
+        };
+        *x *= *heard;
+        *y *= *heard;
+    }
 }
 
 /// Gains for frame `i` of `frames`, moving linearly from `a` to `b` across the block.

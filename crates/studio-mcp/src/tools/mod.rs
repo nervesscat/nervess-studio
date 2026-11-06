@@ -49,7 +49,9 @@ pub mod semantic;
 pub mod sidechain;
 pub mod slicing;
 pub mod snapshots;
+pub mod song;
 pub mod stereomap;
+pub mod strip_silence;
 pub mod sysex;
 pub mod taste;
 pub mod tempo;
@@ -72,6 +74,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(groups::tools());
     v.extend(clips::tools());
     v.extend(slicing::tools());
+    v.extend(strip_silence::tools());
     v.extend(consolidate::tools());
     v.extend(audio_clips::tools());
     v.extend(sections::tools());
@@ -84,6 +87,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(music_groove::tools());
     v.extend(music_harmony::tools());
     v.extend(arrange::tools());
+    v.extend(song::tools());
     v.extend(tempo_map::tools());
     v.extend(meter_map::tools());
     v.extend(devices::tools());

@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (155)
+## Tools (159)
 
 ### Project, commands, undo
 
@@ -186,6 +186,10 @@ Sent with `initialize`; what an agent reads first:
 | [`group_tracks`](group_tracks.md) | Put tracks into a new group (folder) track in one undoable step: the group's bus (effects, fader, pan, mute, solo) then mixes them before the master, e.g. |
 | [`set_track_group`](set_track_group.md) | Move `tracks` (ids or names) into the group track `group` (id or name), or out of any group with `group: null` (they then go straight to the master). |
 | [`ungroup`](ungroup.md) | Dissolve a group track in one undoable step: its tracks move to the group's own parent (or the master) and the group track is removed with its effects, unless `keep: true` keeps the empty group. |
+| [`detect_transients`](detect_transients.md) | Find the hits (transients) in an audio clip, as it plays (fades, reverse and gain included). |
+| [`slice_clip`](slice_clip.md) | Cut an audio clip into pieces, in one undoable step: at its transients (default, see detect_transients), or with `grid` (beats, e.g. |
+| [`transients_to_midi`](transients_to_midi.md) | Turn an audio clip's hits into MIDI notes (groove extraction, or a trigger track for drum replacement), one undoable step: a MIDI clip at the same place on `track` (an instrument track, id or name), or on a new instrument track (with `instrument`, default synth.drumkit) when `track` is left out. |
+| [`slice_to_sampler`](slice_to_sampler.md) | Slice an audio clip at its transients (or every `grid` beats) into a sampler: each slice is written to a WAV file and mapped to its own key of a synth.sampler (from C1 = 36 up, one-shot) on a new instrument track, with a MIDI clip at the clip's place that plays the slices back as they were. |
 | [`get_audio_clip`](get_audio_clip.md) | An audio clip's playback settings: source, offset_seconds (where in the file it starts), gain_db, fade_in/fade_out (beats) with their curves, reversed, normalize (+ peak dB), remove_dc and the gain envelope as {at_seconds (into the clip), db}. |
 | [`edit_audio_clip`](edit_audio_clip.md) | Change how an audio clip plays its sample, in one undoable step; anything left out stays. |
 | [`set_clip_gain_envelope`](set_clip_gain_envelope.md) | Draw an audio clip's gain envelope (replaces the old one; `points: []` clears it), one undoable step. |

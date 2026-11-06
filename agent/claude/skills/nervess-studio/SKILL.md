@@ -16,10 +16,11 @@ the human likes: their action log and taste profile. Use both, every time.
 ## The loop
 
 1. **Inspect.** `describe_project` (markdown: tracks, sounds, which bars play, chords per bar).
-   If the human has worked here, `taste_profile` and `read_actions` (what they chose, kept,
-   undid, said), and the `inbox` tool if it is listed (requests they left for agents). Read the
-   resources `studio://guide/notation` and `studio://guide/theory` once if you are unsure of
-   the note text or which scales, progressions and drum genres exist.
+   If the human has worked here, their taste and recent work: the resources `studio://taste`
+   and `studio://actions/recent` (or the tools `taste_profile`, `read_actions`,
+   `recent_feedback`). Check `inbox` for requests they left for agents. Read the resources
+   `studio://guide/notation` and `studio://guide/theory` once if you are unsure of the note
+   text or which scales, progressions and drum genres exist.
 2. **Plan.** Decide key, tempo, progression, sounds and a structure by bar *before* editing.
    Say the plan in a few lines. Prefer what the taste profile shows (their tempos, keys,
    devices, presets, parameter ranges) over your defaults; when you deviate, say why.
@@ -50,10 +51,19 @@ the human likes: their action log and taste profile. Use both, every time.
 - If a tool fails, its error says why ("no track named \"Drums\"; tracks: 1 \"Bass\""): read it
   and retry with the corrected argument.
 
+## The agent inbox
+
+The human posts requests from the UI's Agent inbox panel ("make the bass darker", "add a
+breakdown at bar 33"), sometimes about one track. `inbox` lists the open ones, oldest first.
+Do what a request asks, then `inbox_done {id, reply}` with one or two sentences on what you
+did; the human sees the reply next to the request. If you cannot do it, say why in the reply,
+or leave it open for later. Check the inbox at the start of a session and after each task.
+
 ## Ready-made jobs
 
-`prompts/list` offers whole-job instructions (for example `make_a_track`, `mix_check`,
-`continue_track`); when a request matches one, get it with `prompts/get` and follow it.
+`prompts/list` offers whole-job instructions: `make_a_track`, `mix_check`, `continue_track`,
+`remix_this`, `sound_design`. When a request matches one, get it with `prompts/get` and follow
+it. The plugin's commands wrap them: `/compose`, `/mix-review`, `/remix`, `/sound`, `/inbox`.
 
 ## Quick reference
 

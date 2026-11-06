@@ -6,6 +6,7 @@
 
 pub mod allpass;
 pub mod bbd;
+pub mod biquad;
 pub mod comb;
 pub mod delay;
 pub mod env;
@@ -20,6 +21,7 @@ pub mod step_osc;
 
 pub use allpass::{Allpass, Allpass1};
 pub use bbd::{Bbd, JunoChorus, JunoChorusMode};
+pub use biquad::Biquad;
 pub use comb::Comb;
 pub use delay::DelayLine;
 pub use env::Adsr;

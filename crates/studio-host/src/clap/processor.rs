@@ -232,6 +232,14 @@ impl Control for ClapControl {
         if host.callback.swap(false, Ordering::AcqRel) {
             self.plugin.on_main_thread();
         }
+        if host.tail_changed.swap(false, Ordering::AcqRel) {
+            let tail = match self.plugin.tail() {
+                Some(u32::MAX) => usize::MAX,
+                Some(t) => t as usize,
+                None => 0,
+            };
+            shared.tail.store(tail, Ordering::Relaxed);
+        }
         // Values the plugin changed itself (it loaded a state or a preset of its own) become
         // edits, so the project follows.
         if host.params_rescan.swap(false, Ordering::AcqRel) {

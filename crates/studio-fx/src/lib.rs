@@ -29,6 +29,7 @@ pub mod shimmer;
 pub mod spring;
 pub mod tape;
 pub mod transient;
+pub mod tremolo;
 pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
@@ -60,6 +61,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))
     }),
+    (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
     (&exciter::INFO, |sr| Box::new(exciter::Exciter::new(sr))),

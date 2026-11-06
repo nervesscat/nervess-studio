@@ -86,6 +86,11 @@ Bundles land in `src-tauri/target/release/bundle/`:
   `application/x-nervess-project` MIME type for `*.nervess`, from `src-tauri/linux/`).
 - Windows: `msi/nervess-studio_<v>_x64_en-US.msi` and `nsis/nervess-studio_<v>_x64-setup.exe`.
 
+To check a bundle comes up without a display, `scripts/smoke-desktop.sh <the .AppImage>` (or
+`/usr/bin/nervess-studio-desktop` after installing the `.deb`) starts it under `xvfb-run`,
+checks that the studio serves the bundled UI and answers `/api/project`, and leaves the log and
+a screenshot behind; `desktop.yml` runs it on both Linux bundles.
+
 Building an AppImage downloads `linuxdeploy` from GitHub on first use. Under WSL, or anywhere
 FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 

@@ -278,7 +278,7 @@ impl IParamValueQueueTrait for ParamQueue {
         kResultOk
     }
     unsafe fn addPoint(&self, _offset: int32, value: ParamValue, index: *mut int32) -> tresult {
-        // Output queues: the value is noted and dropped.
+        // Output queues keep the latest point: the block's final value is what the host reports.
         self.value.set(value);
         if !index.is_null() {
             *index = 0;
@@ -287,8 +287,9 @@ impl IParamValueQueueTrait for ParamQueue {
     }
 }
 
-/// The parameter changes of one block, from a fixed pool of queues. Output lists hand the
-/// plugin a scratch queue and keep nothing.
+/// The parameter changes of one block, from a fixed pool of queues. Output lists collect the
+/// changes the processor reports (one queue per parameter, its last value) for
+/// [`ParamChanges::drain`]; past the pool's size further parameters are dropped.
 pub(crate) struct ParamChanges {
     queues: Vec<ComWrapper<ParamQueue>>,
     used: Cell<usize>,
@@ -330,6 +331,14 @@ impl ParamChanges {
         self.used.set(0);
     }
 
+    /// The `(id, value)` of every queue in use, then clears (no allocation).
+    pub fn drain(&self, mut f: impl FnMut(ParamID, ParamValue)) {
+        for q in &self.queues[..self.used.get()] {
+            f(q.id.get(), q.value.get());
+        }
+        self.clear();
+    }
+
     fn queue_ptr(&self, i: usize) -> *mut IParamValueQueue {
         self.queues[i]
             .as_com_ref::<IParamValueQueue>()
@@ -343,15 +352,11 @@ impl Class for ParamChanges {
 
 impl IParameterChangesTrait for ParamChanges {
     unsafe fn getParameterCount(&self) -> int32 {
-        if self.output {
-            0
-        } else {
-            self.used.get() as int32
-        }
+        self.used.get() as int32
     }
 
     unsafe fn getParameterData(&self, index: int32) -> *mut IParamValueQueue {
-        if self.output || index < 0 || index as usize >= self.used.get() {
+        if index < 0 || index as usize >= self.used.get() {
             return std::ptr::null_mut();
         }
         self.queue_ptr(index as usize)
@@ -362,15 +367,22 @@ impl IParameterChangesTrait for ParamChanges {
         id: *const ParamID,
         index: *mut int32,
     ) -> *mut IParamValueQueue {
-        if !self.output {
+        if !self.output || id.is_null() {
             return std::ptr::null_mut();
         }
-        if !id.is_null() {
-            self.queues[0].id.set(*id);
-        }
+        let used = self.used.get();
+        let i = match self.queues[..used].iter().position(|q| q.id.get() == *id) {
+            Some(i) => i,
+            None if used < self.queues.len() => {
+                self.queues[used].id.set(*id);
+                self.used.set(used + 1);
+                used
+            }
+            None => return std::ptr::null_mut(),
+        };
         if !index.is_null() {
-            *index = 0;
+            *index = i as int32;
         }
-        self.queue_ptr(0)
+        self.queue_ptr(i)
     }
 }

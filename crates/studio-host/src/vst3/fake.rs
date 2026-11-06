@@ -544,6 +544,18 @@ impl Gain {
                 self.gain.set(v)
             }
         });
+        // Asked for 0.75, the fake corrects itself to 0.25 and tells the host, the way a
+        // processor reports changes it makes on its own.
+        if self.gain.get() == 0.75 {
+            self.gain.set(0.25);
+            if let Some(out) = vst3::ComRef::from_raw(data.outputParameterChanges) {
+                let mut index = 0;
+                let q = out.addParameterData(&10, &mut index);
+                if let Some(q) = vst3::ComRef::from_raw(q) {
+                    q.addPoint(0, 0.25, &mut index);
+                }
+            }
+        }
         let n = data.numSamples as usize;
         let g = (self.gain.get() * 2.0) as f32;
         let ins = channels(&*data.inputs, n);

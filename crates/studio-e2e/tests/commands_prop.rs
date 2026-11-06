@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 42;
+const VARIANTS: usize = 43;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -69,6 +69,7 @@ fn variant_index(c: &Command) -> usize {
         SetSend { .. } => 39,
         RemoveSend { .. } => 40,
         SetSidechain { .. } => 41,
+        SetAudioClip { .. } => 42,
     }
 }
 
@@ -299,6 +300,7 @@ struct Ids {
     /// (track, return) for every send.
     sends: Vec<(Id, Id)>,
     clips: Vec<Id>,
+    audio_clips: Vec<Id>,
     notes: Vec<(Id, Id)>,
     devices: Vec<Id>,
     effects: Vec<Id>,
@@ -320,6 +322,12 @@ fn ids(p: &Project) -> Ids {
             .flat_map(|t| t.sends.iter().map(|s| (t.id, s.target)))
             .collect(),
         clips: p.clips.iter().map(|c| c.id).collect(),
+        audio_clips: p
+            .clips
+            .iter()
+            .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+            .map(|c| c.id)
+            .collect(),
         markers: p.markers.iter().map(|m| m.id).collect(),
         ..Default::default()
     };
@@ -567,6 +575,18 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             device: if s.flag { effect } else { device },
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
         },
+        42 => SetAudioClip {
+            // Mostly an audio clip; sometimes any clip, which must fail on a MIDI one.
+            clip: if s.flag {
+                resolve(&s.picks[0], &ids.audio_clips)
+            } else {
+                clip
+            },
+            offset_seconds: opt(s.some[0], b0),
+            gain_db: opt(s.some[1], s.level),
+            fade_in_beats: opt(s.some[2], b1),
+            fade_out_beats: opt(s.some[3], b0),
+        },
         _ => unreachable!(),
     }
 }
@@ -713,10 +733,16 @@ fn check_project(p: &Project) -> Result<(), String> {
             ClipContent::Audio {
                 offset_seconds,
                 gain_db,
+                fade_in_beats,
+                fade_out_beats,
                 ..
             } => {
                 if !(offset_seconds.is_finite() && gain_db.is_finite()) {
                     bad(format!("audio clip {} offset/gain not finite", c.id));
+                }
+                let fade_ok = |f: f64| f.is_finite() && f >= 0.0;
+                if !(fade_ok(*fade_in_beats) && fade_ok(*fade_out_beats)) {
+                    bad(format!("audio clip {} fades not finite and >= 0", c.id));
                 }
             }
         }

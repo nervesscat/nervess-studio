@@ -141,6 +141,13 @@ pub trait Instrument: Send {
     fn latency(&self) -> usize {
         0
     }
+    /// The pitch wheel's position, -1..1 (0 = centre). The instrument scales it by its own bend
+    /// range and applies it to sounding and new notes. Called on the audio thread: must not
+    /// allocate, lock or block.
+    fn pitch_bend(&mut self, _bend: f32) {}
+    /// The mod wheel's position, 0..1 (typically vibrato depth). Called on the audio thread:
+    /// must not allocate, lock or block.
+    fn mod_wheel(&mut self, _amount: f32) {}
 }
 
 pub trait Effect: Send {

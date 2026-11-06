@@ -4,6 +4,7 @@
 //! chorus I / II / I+II. Unison stacks up to four detuned voices per note, panned across the
 //! stereo field ahead of the chorus.
 
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
@@ -50,6 +51,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("lfo_delay", "Delay", 0.0, 3.0, 0.0, Unit::Seconds).group("LFO"),
         ParamInfo::choice("chorus", "Chorus", &["Off", "I", "II", "I+II"], 1).group("Chorus"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
+        wheels::WHEEL_VIB,
     ],
 };
 
@@ -158,6 +161,7 @@ pub struct Poly {
     hpf_side: OnePole,
     boost_side: OnePole,
     chorus: JunoChorus,
+    wheels: Wheels,
 }
 
 impl Poly {
@@ -206,6 +210,7 @@ impl Poly {
             hpf_side: OnePole::default(),
             boost_side: OnePole::new(110.0, sample_rate),
             chorus: JunoChorus::new(sample_rate),
+            wheels: Wheels::new(sample_rate / CONTROL as f32),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -299,7 +304,10 @@ impl Instrument for Poly {
                 _ => JunoChorusMode::I,
             }),
             "gain" => self.gain = db_to_gain(value),
-            _ => return,
+            _ => {
+                self.wheels.set_param(id, value);
+                return;
+            }
         }
         if matches!(id, "attack" | "decay" | "sustain" | "release") {
             self.update_envs();
@@ -384,12 +392,23 @@ impl Instrument for Poly {
         }
     }
 
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CONTROL);
             let lfo = self.lfo.next() * self.lfo_fade();
+            let wheel_semis = self.wheels.tick();
+            // The mod wheel also opens the filter, up to half an octave.
+            let wheel_open = self.wheels.wheel() * 0.5;
             self.lfo_time += len as f32 / self.sr;
 
             // Mid (L+R)/2 and side (L-R)/2 of the voice sum: the chorus takes the mid, the
@@ -410,8 +429,9 @@ impl Instrument for Poly {
                 // Control-rate modulation.
                 let lfo_semis = lfo * self.lfo_pitch * self.lfo_pitch * 3.0;
                 let unison_semis = v.uni_pos * self.detune * 0.01;
-                let hz =
-                    midi_to_hz(v.pitch as f32 + self.range + v.drift + unison_semis + lfo_semis);
+                let hz = midi_to_hz(
+                    v.pitch as f32 + self.range + v.drift + unison_semis + lfo_semis + wheel_semis,
+                );
                 v.saw.set_freq(hz, self.sr);
                 v.pulse.set_freq(hz, self.sr);
                 v.sub.set_freq(hz * 0.5, self.sr);
@@ -423,7 +443,8 @@ impl Instrument for Poly {
                 v.pulse.pulse_width = (0.5 - 0.45 * self.pwm * pwm_mod).clamp(0.05, 0.5);
                 let octaves = env_sign * self.env_amt * v.env_value * 7.0
                     + self.vcf_lfo * lfo * 2.5
-                    + self.key_follow * (v.pitch as f32 - 60.0) / 12.0;
+                    + self.key_follow * (v.pitch as f32 - 60.0) / 12.0
+                    + wheel_open;
                 v.filter
                     .set(self.cutoff * octaves.exp2(), self.resonance, self.sr);
                 let amp = (1.0 - self.vel_sens * (1.0 - v.velocity)) * self.level * MIX;
@@ -901,6 +922,14 @@ mod tests {
         let (l, r) = render_secs(&mut s, 48_000);
         assert!(peak(&l[40_000..]) < 1e-3 && peak(&r[40_000..]) < 1e-3);
         assert_eq!(sounding(&s), 0);
+    }
+
+    #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Poly::new(48_000.0);
+        s.set_param("chorus", 0.0);
+        s.set_param("drift", 0.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
     }
 
     #[test]

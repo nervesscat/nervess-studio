@@ -55,9 +55,10 @@ pub fn autosave_if_dirty(s: &mut Studio) {
     }
 }
 
-/// Autosaves every minute while the project has unsaved changes.
-pub async fn autosave_loop(st: AppState) {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+/// Autosaves every `every` (a minute by default, `autosave.interval_secs`) while the project
+/// has unsaved changes.
+pub async fn autosave_loop(st: AppState, every: std::time::Duration) {
+    let mut tick = tokio::time::interval(every);
     tick.tick().await;
     loop {
         tick.tick().await;

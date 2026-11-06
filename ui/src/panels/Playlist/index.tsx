@@ -685,7 +685,10 @@ export function Playlist() {
     const t = tracks.find((x) => x.id === selectedTrack);
     if (!t) return;
     if (field === "mute") void run({ type: "set_track_mute", track: t.id, mute: !t.mute });
-    else void run({ type: "set_track_solo", track: t.id, solo: !t.solo });
+    else {
+      void run({ type: "set_track_solo", track: t.id, solo: !t.solo });
+      if (!t.solo) useStudio.getState().note("solo_listen", { track: t.id });
+    }
   };
 
   const zoomBy = (f: number) => setView((v) => clampView(zoomAt(v, f, size.w / 2)));

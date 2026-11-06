@@ -16,6 +16,7 @@ import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap
 import { AutomationLane } from "./AutomationLane";
 import { transformArgs, type Transform } from "./transforms";
 import { api } from "../../api/client";
+import { chordTrack, chordTrackText } from "./chordTrack";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
 import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
@@ -35,6 +36,8 @@ interface Prefs {
   drums: boolean | null;
   /** Where ghosts come from: "track", "all" or a track id (see ghosts.ts). */
   ghostSource: string;
+  /** Name the chords along the top of the grid. */
+  chords: boolean;
   /** Scroll with the playhead while playing. */
   follow: boolean;
   /** Keep drawn and moved notes on the scale. */
@@ -59,6 +62,7 @@ export function PianoRoll() {
     fold: false,
     drums: null,
     ghostSource: "track",
+    chords: true,
     follow: true,
     lock: false,
     qStrength: 1,
@@ -170,6 +174,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     () => (prefs.ghosts ? ghostsFrom(project, clip, parseGhostSource(prefs.ghostSource, project)) : []),
     [prefs.ghosts, prefs.ghostSource, project, clip],
   );
+  const chordSpans = useMemo(() => (prefs.chords ? chordTrack(notes, clip.length) : null), [prefs.chords, notes, clip.length]);
 
   // ---- Folded rows (fold and drum map): the clip's pitches, plus the ones being drawn or moved ----
   const drumsAuto = isDrumKind(track?.instrument?.kind);
@@ -270,6 +275,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         view,
         notes: shown,
         ghosts,
+        chords: chordSpans,
         selected,
         color,
         clipLength,
@@ -863,6 +869,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         ghostSource={String(parseGhostSource(prefs.ghostSource, project))}
         ghostSources={ghostSources(project, clip)}
         setGhostSource={(ghostSource) => setPrefs({ ghostSource, ghosts: true })}
+        chords={prefs.chords}
+        setChords={(chords) => setPrefs({ chords })}
         follow={prefs.follow}
         setFollow={(follow) => setPrefs({ follow })}
         lock={prefs.lock}
@@ -887,6 +895,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           data-drums={view.drums ? "true" : undefined}
           data-note-count={notes.length}
           data-ghost-count={ghosts.length}
+          data-chords={chordSpans ? chordTrackText(chordSpans) : ""}
           data-selected-count={selected.size}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}

@@ -10,6 +10,7 @@ export const SCOPE_LABELS: Record<string, string> = {
   pianoroll: "Piano roll",
   mixer: "Mixer",
   rack: "Device rack",
+  presets: "Presets",
   browser: "Browser",
   log: "Action log",
   transport: "Transport bar",
@@ -30,6 +31,7 @@ export const GROUP_ORDER = [
   "Piano roll",
   "Mixer",
   "Device rack",
+  "Presets",
   "Browser",
   "Action log",
 ];

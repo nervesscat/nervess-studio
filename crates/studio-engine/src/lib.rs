@@ -5,6 +5,7 @@
 //! audio thread. Offline rendering ([`render`]) and the realtime output drive the same renderer.
 
 pub mod analysis;
+mod automation;
 pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;

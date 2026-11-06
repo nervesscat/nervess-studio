@@ -22,6 +22,9 @@ pub struct Project {
     /// Arrangement markers, sorted by beat. Each one starts a section that runs to the next.
     #[serde(default)]
     pub markers: Vec<Marker>,
+    /// Automation lanes: values that change over the arrangement (at most one lane per target).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub automation: Vec<AutomationLane>,
     pub next_id: Id,
 }
 
@@ -36,6 +39,7 @@ impl Default for Project {
             master: Bus::default(),
             loop_region: None,
             markers: Vec::new(),
+            automation: Vec::new(),
             next_id: 1,
         }
     }
@@ -108,6 +112,15 @@ impl Project {
             self.markers[i].beat,
             self.markers.get(i + 1).map(|m| m.beat),
         ))
+    }
+
+    pub fn automation_lane(&self, id: Id) -> Option<&AutomationLane> {
+        self.automation.iter().find(|l| l.id == id)
+    }
+
+    /// The lane that automates `target`, if there is one.
+    pub fn lane_for(&self, target: &AutomationTarget) -> Option<&AutomationLane> {
+        self.automation.iter().find(|l| &l.target == target)
     }
 
     pub fn beats_to_seconds(&self, beats: Beats) -> f64 {
@@ -244,4 +257,44 @@ pub struct Note {
     pub length: Beats,
     /// 0 to 1.
     pub velocity: f32,
+}
+
+/// A value that changes over the arrangement: breakpoints for one target.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutomationLane {
+    pub id: Id,
+    pub target: AutomationTarget,
+    /// Sorted by beat. Before the first point the lane holds its value, likewise after the last.
+    pub points: Vec<AutomationPoint>,
+    /// A disabled lane keeps its points but the target plays its own (manual) value.
+    pub enabled: bool,
+}
+
+/// What a lane automates.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AutomationTarget {
+    /// In dB, like `Bus::volume_db`.
+    TrackVolume { track: Id },
+    /// -1 (left) to 1 (right).
+    TrackPan { track: Id },
+    /// In dB.
+    MasterVolume,
+    /// In the parameter's own range (its `ParamInfo` min..max).
+    DeviceParam { device: Id, param: String },
+}
+
+/// A breakpoint: the target's value at a beat, in the target's own units.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutomationPoint {
+    pub beat: Beats,
+    pub value: f32,
+    /// Shape of the segment to the next point: 0 is a straight line, towards 1 it starts slow
+    /// and ends fast, towards -1 the other way round.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub curve: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }

@@ -13,6 +13,8 @@ export interface Project {
   loop_region: [Beats, Beats] | null;
   /** Arrangement markers, sorted by beat; each starts a section that runs to the next. */
   markers: Marker[];
+  /** Automation lanes (at most one per target). Left out of the JSON when there are none. */
+  automation?: AutomationLane[];
   next_id: Id;
   revision?: number;
   can_undo?: boolean;
@@ -53,6 +55,31 @@ export interface Marker {
   name: string;
   /** Hex colour; empty means the theme's marker colour. */
   color: string;
+}
+
+/** A value that changes over the arrangement: breakpoints for one target. */
+export interface AutomationLane {
+  id: Id;
+  target: AutomationTarget;
+  /** Sorted by beat; the value holds before the first point and after the last. */
+  points: AutomationPoint[];
+  /** A disabled lane keeps its points; the target plays its own (manual) value. */
+  enabled: boolean;
+}
+
+/** Volumes in dB (-144..24), pan -1..1, device params in their ParamInfo min..max. */
+export type AutomationTarget =
+  | { type: "track_volume"; track: Id }
+  | { type: "track_pan"; track: Id }
+  | { type: "master_volume" }
+  | { type: "device_param"; device: Id; param: string };
+
+export interface AutomationPoint {
+  beat: Beats;
+  /** In the target's own units. */
+  value: number;
+  /** Shape of the segment to the next point: 0 straight (default), >0 slow then fast, <0 the reverse; -1..1. */
+  curve?: number;
 }
 
 /** `return`: an effect bus with no clips or instrument that other tracks send to. */
@@ -140,6 +167,17 @@ export type Command = { type: string; [field: string]: unknown };
 /** Adds a send to a return track, or updates the one there. */
 export type SetSendCommand = { type: "set_send"; track: Id; target: Id; level_db: number; pre_fader: boolean };
 export type RemoveSendCommand = { type: "remove_send"; track: Id; target: Id };
+/** The automation commands (command.rs), typed. Each is a `Command`. */
+export type AutomationCommand =
+  | { type: "add_automation_lane"; target: AutomationTarget; points?: AutomationPoint[] }
+  | { type: "remove_automation_lane"; lane: Id }
+  /** Replaces every point (the studio sorts them by beat). */
+  | { type: "set_automation_points"; lane: Id; points: AutomationPoint[] }
+  /** A point already at that beat stays, before the new one (a step). */
+  | { type: "add_automation_point"; lane: Id; point: AutomationPoint }
+  /** Removes the points with from <= beat <= to. */
+  | { type: "remove_automation_points"; lane: Id; from: Beats; to: Beats }
+  | { type: "set_automation_enabled"; lane: Id; enabled: boolean };
 
 export type Unit =
   | "normal" | "hz" | "db" | "ms" | "seconds" | "semitones" | "cents"

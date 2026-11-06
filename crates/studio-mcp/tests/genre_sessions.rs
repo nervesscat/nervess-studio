@@ -59,8 +59,11 @@ fn check(expect: &Value, reply: &Value, line: usize) -> Result<(), String> {
 }
 
 /// What a song is, in a form a reviewer can read in a diff: tempo, sections, and per track
-/// its kind, devices, fader, clips, notes and a checksum of the notes.
-fn summary(p: &Project) -> String {
+/// its kind, devices, fader, clips, notes and a checksum of the notes. With `measured`, also
+/// what tools set from what they heard (pans from place_in_stereo): those move whenever a
+/// device's sound does, so the kept summary leaves them out and only the log replay, in the
+/// same build, compares them.
+fn summary(p: &Project, measured: bool) -> String {
     let mut out = format!(
         "{} | {} BPM | {}/{}\n",
         p.name, p.tempo_bpm, p.time_signature.0, p.time_signature.1
@@ -97,7 +100,7 @@ fn summary(p: &Project) -> String {
             }
         }
         out.push_str(&format!(
-            "{:?} {:?} inst={} fx=[{}] vol={} pan={} sends={} clips={} notes={} sum={:x}\n",
+            "{:?} {:?} inst={} fx=[{}] vol={}{} sends={} clips={} notes={} sum={:x}\n",
             t.name,
             t.kind,
             t.instrument.as_ref().map_or("-", |d| d.kind.as_str()),
@@ -108,7 +111,11 @@ fn summary(p: &Project) -> String {
                 .collect::<Vec<_>>()
                 .join(","),
             t.bus.volume_db,
-            t.bus.pan,
+            if measured {
+                format!(" pan={}", t.bus.pan)
+            } else {
+                String::new()
+            },
             t.sends.len(),
             clips.len(),
             notes,
@@ -189,7 +196,7 @@ fn run(name: &str) {
         last = r["structuredContent"].clone();
     }
 
-    let got = summary(session.project());
+    let got = summary(session.project(), false);
     // The action log alone rebuilds the same song.
     let mut replay = studio_log::replay::Replay::new();
     for e in studio_log::read_all(&log_path).unwrap() {
@@ -197,8 +204,8 @@ fn run(name: &str) {
     }
     assert_eq!(replay.drift(), 0, "{name}: the log replays without drift");
     assert_eq!(
-        summary(replay.project()),
-        got,
+        summary(replay.project(), true),
+        summary(session.project(), true),
         "{name}: the action log rebuilds the same project"
     );
     let _ = std::fs::remove_dir_all(&data_dir);

@@ -1,7 +1,7 @@
 Open Road | 120 BPM | 4/4
 sections: Intro@0 Verse@16 Chorus@48 Chorus 2@80 Outro@112
 master: fx.ms_eq > fx.multiband > fx.exciter > fx.imager > fx.master_limiter @ 0 dB
-"Drums" Instrument inst=synth.drums fx=[] vol=0 pan=0 sends=0 clips=4 notes=385 sum=7b429d0e71a0533a
-"Bass" Instrument inst=synth.mono fx=[] vol=0 pan=0 sends=0 clips=3 notes=192 sum=d107cc28717c7700
-"Organ" Instrument inst=synth.organ fx=[] vol=0 pan=0 sends=0 clips=5 notes=768 sum=9be53df4ceb52800
-"Solo" Instrument inst=synth.mono fx=[] vol=0 pan=-0.25 sends=0 clips=2 notes=88 sum=d45da7d8c1292c9c
+"Drums" Instrument inst=synth.drums fx=[] vol=0 sends=0 clips=4 notes=385 sum=7b429d0e71a0533a
+"Bass" Instrument inst=synth.mono fx=[] vol=0 sends=0 clips=3 notes=192 sum=d107cc28717c7700
+"Organ" Instrument inst=synth.organ fx=[] vol=0 sends=0 clips=5 notes=768 sum=9be53df4ceb52800
+"Solo" Instrument inst=synth.mono fx=[] vol=0 sends=0 clips=2 notes=88 sum=d45da7d8c1292c9c

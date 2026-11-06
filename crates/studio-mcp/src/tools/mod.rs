@@ -50,6 +50,7 @@ pub mod sysex;
 pub mod taste;
 pub mod tempo;
 pub mod tempo_map;
+pub mod track_presets;
 pub mod tracks;
 pub mod translation;
 pub mod transport;
@@ -85,6 +86,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(sysex::tools());
     v.extend(plugins::tools());
     v.extend(presets::tools());
+    v.extend(track_presets::tools());
     v.extend(mixer::tools());
     v.extend(stereomap::tools());
     v.extend(gainstage::tools());

@@ -5,6 +5,7 @@ use studio_device::{DeviceInfo, Instrument};
 
 pub mod basic;
 pub mod chip;
+pub(crate) mod chipseq;
 pub mod drums;
 pub mod dx;
 pub mod fm4;

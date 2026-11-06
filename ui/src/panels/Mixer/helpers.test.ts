@@ -66,3 +66,16 @@ describe("slot names", () => {
     expect(slotName({ ...dev(""), kind: "clap:x" }, infos)).toBe("clap:x");
   });
 });
+
+describe("sends", () => {
+  it("a knob at the bottom removes the send, anywhere else sets it", async () => {
+    const { sendCommand, splitReturns } = await import("./helpers");
+    expect(sendCommand(1, 9, -60, false)).toEqual({ type: "remove_send", track: 1, target: 9 });
+    expect(sendCommand(1, 9, -12, true)).toEqual({ type: "set_send", track: 1, target: 9, level_db: -12, pre_fader: true });
+    expect(sendCommand(1, 9, 20, false)).toMatchObject({ level_db: 6 });
+    const t = (id: number, kind: string) => ({ id, kind }) as never;
+    const s = splitReturns([t(1, "instrument"), t(2, "return"), t(3, "audio")]);
+    expect(s.tracks.map((x: { id: number }) => x.id)).toEqual([1, 3]);
+    expect(s.returns.map((x: { id: number }) => x.id)).toEqual([2]);
+  });
+});

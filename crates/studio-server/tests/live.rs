@@ -143,6 +143,18 @@ async fn playing_streams_the_playhead_and_real_meters() {
         .await
         .unwrap();
     assert_eq!(s, json!({ "playing": false, "position_beats": 4.0 }));
+    // A new project starts stopped at the top.
+    post(&c, &r, "/api/transport", json!({ "action": "play" })).await;
+    post(&c, &r, "/api/files/new", json!({})).await;
+    let s: Value = c
+        .get(format!("{}/api/transport", r.url()))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(s, json!({ "playing": false, "position_beats": 0.0 }));
     r.shutdown().await.unwrap();
 }
 
@@ -189,5 +201,27 @@ async fn auditioned_notes_light_the_meters_while_stopped() {
     assert_eq!(audio["device"], Value::Null);
     assert_eq!(audio["sample_rate"], 48_000);
     assert!(audio["cpu_load"].is_number());
+    r.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_burst_of_edits_reaches_the_socket_as_its_final_project() {
+    let (r, c) = server("burst").await;
+    let mut ws = socket(&r).await;
+    collect(&mut ws, "project", 100).await;
+    for bpm in 100..140 {
+        let body = json!({ "commands": [{ "type": "set_tempo", "bpm": bpm as f64 }] });
+        let c = c.clone();
+        let url = format!("{}/api/commands", r.url());
+        tokio::spawn(async move { c.post(url).json(&body).send().await.unwrap() });
+    }
+    let got = collect(&mut ws, "project", 800).await;
+    assert!(
+        !got.is_empty() && got.len() < 40,
+        "{} project messages",
+        got.len()
+    );
+    let last = got.last().unwrap();
+    assert_eq!(last["project"]["revision"], 40, "the final state arrives");
     r.shutdown().await.unwrap();
 }

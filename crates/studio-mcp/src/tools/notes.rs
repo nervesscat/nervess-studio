@@ -21,13 +21,13 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "add_notes",
-            description: "Add notes to a MIDI clip, keeping the ones there. `notes` as text (\"C4:1 E4:0.5\") or [{pitch, start, length, velocity}], or `grid` rows; `at` offsets them (beats or \"bar.beat\" inside the clip). The clip grows to whole bars if the notes run past its end (unless `grow: false`).",
+            description: concat!("Add notes to a MIDI clip, keeping the ones there. `notes` as text (\"C4:1 E4:0.5\", the syntax add_clip takes) or [{pitch, start, length, velocity}], or `grid` rows; `at` offsets them (beats or \"bar.beat\" inside the clip). Note ", notation::lengths_doc!(), ". The clip grows to whole bars if the notes run past its end (unless `grow: false`). Replies with `notes` (how many were written) and `count` (the clip's total)."),
             input_schema: || notes_schema(true),
             call: |ctx, a| write(ctx, a, false),
         },
         Tool {
             name: "set_notes",
-            description: "Replace every note of a MIDI clip with `notes` (text or array) or `grid` rows, as one undoable step. The clip grows to whole bars if the notes run past its end (unless `grow: false`).",
+            description: concat!("Replace every note of a MIDI clip with `notes` (text or array, as in add_notes) or `grid` rows, as one undoable step. Note ", notation::lengths_doc!(), ". The clip grows to whole bars if the notes run past its end (unless `grow: false`)."),
             input_schema: || notes_schema(false),
             call: |ctx, a| write(ctx, a, true),
         },
@@ -44,7 +44,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "transform_notes",
-            description: "Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set, beats or a note value), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip).",
+            description: "Change a clip's notes in one undoable step, all of them or those matching the filter (pitch, pitch_min/pitch_max, from/to in beats): transpose (semitones), octave (+/- octaves), shift (beats, later/earlier), velocity (set 0..1), velocity_scale (multiply), length (set: beats or a note value, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25), length_scale (multiply), legato (each note lasts until the next start), reverse (mirror inside the clip).",
             input_schema: || {
                 let mut s = filter_schema();
                 let p = s["properties"].as_object_mut().unwrap();
@@ -58,7 +58,7 @@ pub fn tools() -> Vec<Tool> {
                 ] {
                     p.insert(k.into(), json!({ "type": "number", "description": d }));
                 }
-                p.insert("length".into(), json!({ "type": ["number", "string"], "description": "Set length: beats or a note value like 1/16" }));
+                p.insert("length".into(), json!({ "type": ["number", "string"], "description": concat!("Set length; ", notation::lengths_doc!()) }));
                 p.insert("legato".into(), json!({ "type": "boolean" }));
                 p.insert("reverse".into(), json!({ "type": "boolean" }));
                 s
@@ -71,10 +71,10 @@ pub fn tools() -> Vec<Tool> {
 fn notes_schema(with_at: bool) -> Value {
     let mut s = json!({ "type": "object", "properties": {
         "clip": { "type": ["integer", "string"], "description": "Clip id or name" },
-        "notes": { "type": ["string", "array"], "description": "Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" or [{pitch, start, length, velocity}]" },
+        "notes": { "type": ["string", "array"], "description": concat!("Text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length) or [{pitch, start, length, velocity}]; ", notation::lengths_doc!()) },
         "grid": { "type": ["object", "string"], "description": "Step rows {\"kick\": \"x...x...\"}, or one row string with `pitch`" },
         "pitch": { "type": ["integer", "string"] },
-        "step": { "type": ["number", "string"], "description": "Grid step; default 1/16" },
+        "step": { "type": ["number", "string"], "description": "Grid step: beats or a note value; default 1/16 (0.25 beats)" },
         "grow": { "type": "boolean", "description": "Lengthen the clip to fit the notes; default true" },
     }, "required": ["clip"] });
     if with_at {
@@ -136,7 +136,7 @@ fn get_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         list.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
         out["notes"] = json!(list
             .iter()
-            .map(|n| json!({ "id": n.id, "pitch": n.pitch, "name": pitch::name(n.pitch), "start": n.start, "length": n.length, "velocity": n.velocity }))
+            .map(|n| json!({ "id": n.id, "pitch": n.pitch, "name": pitch::name(n.pitch), "start": n.start, "length": n.length, "velocity": notation::f32_num(n.velocity) }))
             .collect::<Vec<_>>());
     }
     Ok(out)
@@ -162,7 +162,8 @@ fn write(ctx: &mut Ctx, a: &Value, replace: bool) -> Result<Value, String> {
     } else {
         Command::AddNotes { clip, notes }
     })?;
-    let mut out = json!({ "clip": clip, "written": count });
+    // `notes` as in add_clip and the writers; `written` kept for older clients.
+    let mut out = json!({ "clip": clip, "notes": count, "written": count });
     if args::bool_or(a, "grow", true)? {
         if let Some(len) = grow(&mut plan, clip, end)? {
             out["clip_length"] = json!(len);
@@ -364,6 +365,8 @@ mod tests {
         let v = s.ok("add_notes", json!({ "clip": c, "notes": "G4:2", "at": 4 }));
         assert_eq!(v["clip_length"], 8.0);
         assert_eq!(v["count"], 5);
+        assert_eq!(v["notes"], 1, "how many were written, as add_clip says it");
+        assert_eq!(v["written"], 1);
         s.ok(
             "set_notes",
             json!({ "clip": c, "notes": [{ "pitch": "A3", "start": 0, "length": "1/8" }] }),

@@ -18,6 +18,16 @@ pub enum Command {
     SetTempo {
         bpm: f64,
     },
+    /// Sets the tempo from `beat` on (until the next change); replaces a change at that beat.
+    /// The tempo at the start is [`Command::SetTempo`].
+    AddTempoChange {
+        beat: Beats,
+        bpm: f64,
+    },
+    /// Removes the tempo change at `beat`.
+    RemoveTempoChange {
+        beat: Beats,
+    },
     SetTimeSignature {
         numerator: u8,
         denominator: u8,
@@ -71,6 +81,18 @@ pub enum Command {
     MoveTrack {
         track: Id,
         index: usize,
+    },
+    /// Puts a track into a group track (`None`: out of any group). A group cannot go inside
+    /// itself or one of its own tracks.
+    SetTrackGroup {
+        track: Id,
+        group: Option<Id>,
+    },
+    /// Makes a new group track where the first of `tracks` is and puts them all into it (they
+    /// keep their order). Without a name it is called "Group <n>". Creates the group's id.
+    GroupTracks {
+        tracks: Vec<Id>,
+        name: Option<String>,
     },
     SetTrackVolume {
         track: Id,
@@ -282,6 +304,36 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             p.tempo_bpm = *bpm;
         }
+        AddTempoChange { beat, bpm } => {
+            if !(20.0..=999.0).contains(bpm) {
+                return Err(CommandError::Invalid(format!(
+                    "tempo {bpm} outside 20..999"
+                )));
+            }
+            if !(beat.is_finite() && *beat > 0.0) {
+                return Err(CommandError::Invalid(format!(
+                    "tempo change at beat {beat}: must be after 0 (use set_tempo for the start)"
+                )));
+            }
+            p.tempo_changes.retain(|c| c.beat != *beat);
+            let i = p.tempo_changes.partition_point(|c| c.beat < *beat);
+            p.tempo_changes.insert(
+                i,
+                TempoChange {
+                    beat: *beat,
+                    bpm: *bpm,
+                },
+            );
+        }
+        RemoveTempoChange { beat } => {
+            let before = p.tempo_changes.len();
+            p.tempo_changes.retain(|c| (c.beat - beat).abs() > 1e-9);
+            if p.tempo_changes.len() == before {
+                return Err(CommandError::Invalid(format!(
+                    "no tempo change at beat {beat}"
+                )));
+            }
+        }
         SetTimeSignature {
             numerator,
             denominator,
@@ -351,6 +403,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 solo: false,
                 armed: false,
                 sends: Vec::new(),
+                group: None,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -358,7 +411,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         RemoveTrack { track } => {
             let i = track_index(p, *track)?;
-            p.tracks.remove(i);
+            let removed = p.tracks.remove(i);
             p.clips.retain(|c| c.track != *track);
             // Effects keyed from the removed track go back to their own input.
             let chains = p.tracks.iter_mut().map(|t| &mut t.bus.effects);
@@ -369,6 +422,10 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             for t in &mut p.tracks {
                 t.sends.retain(|s| s.target != *track);
+                // The tracks of a removed group move up into its own group.
+                if t.group == Some(*track) {
+                    t.group = removed.group;
+                }
             }
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
@@ -378,6 +435,78 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let t = p.tracks.remove(i);
             let at = (*index).min(p.tracks.len());
             p.tracks.insert(at, t);
+        }
+        SetTrackGroup { track, group } => {
+            track_index(p, *track)?;
+            if let Some(g) = group {
+                check_group(p, *track, *g)?;
+            }
+            track_mut(p, *track)?.group = *group;
+        }
+        GroupTracks { tracks, name } => {
+            if tracks.is_empty() {
+                return Err(CommandError::Invalid("no tracks to group".into()));
+            }
+            for t in tracks {
+                track_index(p, *t)?;
+            }
+            // The listed tracks not inside another listed one go into the group (a listed group
+            // takes its own tracks along). The group sits where the first of them sat, in that
+            // track's own group.
+            let tops: Vec<Id> = tracks
+                .iter()
+                .copied()
+                .filter(|t| p.track(*t).is_some_and(|x| x.kind != TrackKind::Return))
+                .filter(|t| !p.ancestors(*t).iter().any(|a| tracks.contains(a)))
+                .collect();
+            if tops.is_empty() {
+                return Err(CommandError::Invalid(
+                    "return tracks cannot be grouped".into(),
+                ));
+            }
+            let at = tops
+                .iter()
+                .filter_map(|t| p.tracks.iter().position(|x| x.id == *t))
+                .min()
+                .unwrap_or(0);
+            let outer = p.tracks[at].group;
+            let id = p.alloc_id();
+            let n = p
+                .tracks
+                .iter()
+                .filter(|t| t.kind == TrackKind::Group)
+                .count()
+                + 1;
+            let group = Track {
+                id,
+                name: name.clone().unwrap_or_else(|| format!("Group {n}")),
+                kind: TrackKind::Group,
+                color: TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into(),
+                instrument: None,
+                bus: Bus::default(),
+                mute: false,
+                solo: false,
+                armed: false,
+                group: outer,
+                sends: Vec::new(),
+            };
+            for t in &tops {
+                track_mut(p, *t)?.group = Some(id);
+            }
+            // Members follow the group, in their order, so the arrangement reads as a folder.
+            let mut members: Vec<Track> = Vec::new();
+            let mut rest: Vec<Track> = Vec::new();
+            for (i, t) in std::mem::take(&mut p.tracks).into_iter().enumerate() {
+                if i >= at && tops.contains(&t.id) {
+                    members.push(t);
+                } else {
+                    rest.push(t);
+                }
+            }
+            let at = at.min(rest.len());
+            rest.splice(at..at, std::iter::once(group).chain(members));
+            p.tracks = rest;
+            out.created.push(id);
         }
         SetTrackVolume { track, volume_db } => {
             check_finite(*volume_db)?;
@@ -434,7 +563,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let t = track_mut(p, *track)?;
             if t.kind != TrackKind::Instrument {
                 return Err(CommandError::Invalid(
-                    "audio tracks have no instrument".into(),
+                    "only instrument tracks have an instrument".into(),
                 ));
             }
             let id = p.alloc_id();
@@ -781,6 +910,27 @@ fn track_index(p: &Project, id: Id) -> Result<usize, CommandError> {
         .iter()
         .position(|t| t.id == id)
         .ok_or(CommandError::NoTrack(id))
+}
+
+/// Checks that `group` is a group track that `track` can go into (not itself or inside it).
+fn check_group(p: &Project, track: Id, group: Id) -> Result<(), CommandError> {
+    let g = p.track(group).ok_or(CommandError::NoTrack(group))?;
+    if g.kind != TrackKind::Group {
+        return Err(CommandError::Invalid(format!(
+            "track {group} is not a group"
+        )));
+    }
+    if p.track(track).is_some_and(|t| t.kind == TrackKind::Return) {
+        return Err(CommandError::Invalid(
+            "return tracks go straight to the master, not into a group".into(),
+        ));
+    }
+    if group == track || p.ancestors(group).contains(&track) {
+        return Err(CommandError::Invalid(
+            "a group cannot go inside itself".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn track_mut(p: &mut Project, id: Id) -> Result<&mut Track, CommandError> {

@@ -32,7 +32,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "analyze_mix",
-            description: "Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its chain and the master chain (solo), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers. Nothing in the project changes.",
+            description: "Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its chain and the master chain (solo), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers (the render tail joins the last section). Nothing in the project changes.",
             input_schema: || {
                 let mut props = range_props();
                 props["tracks"] = json!({ "type": "boolean", "description": "Measure each track alone (one render per track), default true" });
@@ -103,7 +103,9 @@ pub(crate) fn peak_rms(a: &Stereo) -> (f64, f64) {
 }
 
 /// Sections of the rendered range: from each marker to the next (with a leading "start" section
-/// when the first marker is not at the top), or every [`SECTION_BARS`] bars.
+/// when the first marker is not at the top), or every [`SECTION_BARS`] bars. Without markers the
+/// render tail after the song's last clip joins the last section instead of opening its own
+/// (a 16-bar song is "bars 1-8" and "bars 9-16", not also "bars 17-24").
 fn sections(p: &Project, audio: &Stereo, from: f64) -> Vec<Value> {
     let bpb = beats_per_bar(p.time_signature);
     let end = from + audio.seconds() * p.tempo_bpm / 60.0;
@@ -112,9 +114,16 @@ fn sections(p: &Project, audio: &Stereo, from: f64) -> Vec<Value> {
         // would otherwise list every section before it (billions for `from_beats: 1e12`).
         let len = bpb * SECTION_BARS as f64;
         let first = (from / len).floor();
+        let song_end = p.length_beats();
+        // A range that starts past the song keeps its sections: it has no song to fold into.
+        let stop = if song_end > from {
+            end.min(song_end - 1e-9)
+        } else {
+            end
+        };
         (0..MAX_SECTIONS)
             .map(|i| (first + i as f64) * len)
-            .take_while(|&b| b < end)
+            .take_while(|&b| b < stop)
             .map(|b| {
                 let bar = ((b / bpb).round() as usize).saturating_add(1);
                 let last = bar.saturating_add(SECTION_BARS - 1);
@@ -300,6 +309,24 @@ mod tests {
         assert_eq!(sections[1]["name"], "Drop");
         assert_eq!(sections[1]["start"], "2.1");
         assert!(v["tracks"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_render_tail_joins_the_last_section() {
+        let mut s = Studio::new();
+        // 16 bars; the default render adds a 2 s tail that reaches into bar 17.
+        s.ok(
+            "create_track",
+            json!({ "name": "Pad", "instrument": "basic", "notes": "C4:4*16" }),
+        );
+        let v = s.ok("analyze_mix", json!({ "tracks": false }));
+        let names: Vec<&str> = v["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["bars 1-8", "bars 9-16"], "{v}");
     }
 
     #[test]

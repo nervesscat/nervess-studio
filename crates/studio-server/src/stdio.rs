@@ -1,6 +1,8 @@
 //! MCP over stdin/stdout, one JSON-RPC message per line.
 
+use crate::routes::mcp::transport_action;
 use crate::state::Studio;
+use crate::transport::{Audio, Transport};
 use serde_json::Value;
 use studio_core::Actor;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
@@ -24,23 +26,61 @@ where
 {
     let mut lines = input.lines();
     let mut actor = Actor::agent("mcp");
+    // No audio over stdio: the transport still keeps a playhead, so agents can drive it.
+    let mut transport = Transport::new();
     while let Some(line) = lines.next_line().await? {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        let mut ctx = studio_mcp::Ctx {
-            session: &mut studio.session,
-            actor: actor.clone(),
-            data_dir: studio.data_dir.clone(),
+        // The context borrows the studio and is not Send: drop it before awaiting.
+        let reply = {
+            let mut host = Host {
+                transport: &mut transport,
+                path: &mut studio.path,
+                saved_revision: &mut studio.saved_revision,
+            };
+            let mut ctx =
+                studio_mcp::Ctx::new(&mut studio.session, actor.clone(), studio.data_dir.clone());
+            ctx.host = Some(&mut host);
+            let reply = studio_mcp::handle(&mut ctx, &msg);
+            actor = ctx.actor;
+            reply
         };
-        let reply = studio_mcp::handle(&mut ctx, &msg);
-        actor = ctx.actor;
         if let Some(r) = reply {
             out.write_all(format!("{r}\n").as_bytes()).await?;
             out.flush().await?;
         }
     }
     Ok(studio)
+}
+
+struct Host<'a> {
+    transport: &'a mut Audio,
+    path: &'a mut Option<std::path::PathBuf>,
+    saved_revision: &'a mut u64,
+}
+
+impl studio_mcp::Host for Host<'_> {
+    fn transport(
+        &mut self,
+        project: &studio_core::Project,
+        action: studio_mcp::TransportAction,
+    ) -> Result<studio_mcp::TransportStatus, String> {
+        let s = transport_action(self.transport, project, action)?;
+        Ok(studio_mcp::TransportStatus {
+            playing: s.playing,
+            position_beats: s.position_beats,
+        })
+    }
+
+    fn project_file(&self) -> Option<std::path::PathBuf> {
+        self.path.clone()
+    }
+
+    fn set_project_file(&mut self, path: Option<std::path::PathBuf>, revision: u64) {
+        *self.path = path;
+        *self.saved_revision = revision;
+    }
 }
 
 #[cfg(test)]

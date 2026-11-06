@@ -38,7 +38,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
                   be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in \
                   factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. Overlaps: zones \
                   that cover the same key and velocity layer, take turns (round robin) or \
-                  alternate at random.",
+                  alternate at random. Pitch Env: a decaying pitch offset per note (drum drops, \
+                  zaps); Vel > Start: soft notes start later in the sample, skipping the attack.",
     params: &[
         ParamInfo::new("root", "Root Key", 0.0, 127.0, 60.0, Unit::Generic).group("Sample"),
         ParamInfo::new("tune", "Tune", -24.0, 24.0, 0.0, Unit::Semitones).group("Sample"),
@@ -88,6 +89,11 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::choice("retro", "Retro", retro::LABELS, 0).group("Character"),
         ParamInfo::choice("layers", "Overlaps", &["Layer", "Round robin", "Random"], 0)
             .group("Zones"),
+        ParamInfo::new("pitch_env", "Pitch Env", -48.0, 48.0, 0.0, Unit::Semitones)
+            .group("Pitch Env"),
+        ParamInfo::new("pitch_decay", "Pitch Decay", 0.001, 5.0, 0.1, Unit::Seconds)
+            .group("Pitch Env"),
+        ParamInfo::new("vel_start", "Vel > Start", 0.0, 1.0, 0.0, Unit::Normal).group("Sample"),
     ],
 };
 
@@ -317,6 +323,8 @@ struct Voice {
     pitch: Glide,
     amp: Adsr,
     fenv: Adsr,
+    /// The pitch envelope's level, 1 at note on, decaying to 0.
+    penv: f32,
     svf: [Svf; 2],
     tick: usize,
 }
@@ -338,6 +346,7 @@ impl Voice {
             fenv: Adsr::default(),
             svf: [Svf::default(), Svf::default()],
             tick: 0,
+            penv: 0.0,
         }
     }
 }
@@ -388,6 +397,9 @@ pub struct Sampler {
     rng: u32,
     /// The zone last picked from overlaps, so random never repeats it.
     last_pick: usize,
+    pitch_env: f32,
+    pitch_decay: f32,
+    vel_start: f32,
 }
 
 /// The most frames rendered at once through the retro stage.
@@ -448,6 +460,9 @@ impl Sampler {
             rr: 0,
             rng: 0x6d2b_79f5,
             last_pick: usize::MAX,
+            pitch_env: 0.0,
+            pitch_decay: 0.1,
+            vel_start: 0.0,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -645,7 +660,9 @@ impl Sampler {
     fn start_voice(&mut self, i: usize, note: u8, zone: usize, velocity: f32) {
         self.clock += 1;
         let len = self.zones[zone].buf.len() as f64;
-        let pos = self.start as f64 * (len - 1.0).max(0.0);
+        // Up to a quarter of the sample later for the softest notes.
+        let at = (self.start + self.vel_start * (1.0 - velocity) * 0.25).min(0.99);
+        let pos = at as f64 * (len - 1.0).max(0.0);
         let v = &mut self.voices[i];
         let from = if v.active {
             v.pitch.value()
@@ -665,6 +682,7 @@ impl Sampler {
         v.svf[1].reset();
         v.amp.gate_on();
         v.fenv.gate_on();
+        v.penv = 1.0;
         if self.mode == VoiceMode::Poly {
             v.pitch.jump(note as f32);
         } else {
@@ -741,6 +759,7 @@ impl Sampler {
         };
         let gain = self.gain;
         let (pl, pr) = self.pan;
+        let penv_k = (-(CONTROL as f32) / (self.pitch_decay * self.sr)).exp();
         for vi in 0..VOICES {
             if !self.voices[vi].active {
                 continue;
@@ -767,7 +786,10 @@ impl Sampler {
             for j in 0..n {
                 if v.tick == 0 {
                     let note = v.pitch.next();
-                    let semis = if self.keytrack { note - root } else { 0.0 } + self.tune;
+                    let semis = if self.keytrack { note - root } else { 0.0 }
+                        + self.tune
+                        + self.pitch_env * v.penv;
+                    v.penv *= penv_k;
                     v.inc = ratio * 2f64.powf(semis as f64 / 12.0);
                     if filter > 0 {
                         let env = v.fenv.next();
@@ -920,6 +942,9 @@ impl Instrument for Sampler {
                     }
                 }
             }
+            "pitch_env" => self.pitch_env = value.clamp(-48.0, 48.0),
+            "pitch_decay" => self.pitch_decay = value.clamp(0.001, 5.0),
+            "vel_start" => self.vel_start = value.clamp(0.0, 1.0),
             "layers" => self.layers = value.round().clamp(0.0, 2.0) as u8,
             "retro" => {
                 let mode = retro::Mode::from_param(value);
@@ -1376,6 +1401,19 @@ static PRESETS: &[Preset] = &[
         ],
     },
     Preset {
+        name: "Zap Drop",
+        tags: &["fx", "zap", "laser", "pitch", "drop"],
+        params: &[
+            ("builtin", 8.0),
+            ("loop_mode", 3.0),
+            ("pitch_env", 36.0),
+            ("pitch_decay", 0.06),
+            ("decay", 0.3),
+            ("sustain", 0.0),
+            ("release", 0.05),
+        ],
+    },
+    Preset {
         name: "8-bit Choir",
         tags: &["retro", "8-bit", "choir", "80s", "lofi"],
         params: &[
@@ -1725,5 +1763,28 @@ mod tests {
         for z in ["zone.a", "zone.b", "zone.c"] {
             assert!(rnd.iter().any(|p| p == z), "{z} never picked");
         }
+    }
+
+    #[test]
+    fn pitch_env_drops_to_the_note_and_velocity_moves_the_start() {
+        let mut s = Sampler::new(48_000.0);
+        s.set_param("loop_mode", 3.0);
+        s.set_param("pitch_env", 12.0);
+        s.set_param("pitch_decay", 0.02);
+        s.note_on(60, 1.0);
+        let (l, _) = render(&mut s, 24_000);
+        let early = hz(&l[0..1_200], 48_000.0);
+        let late = hz(&l[12_000..], 48_000.0);
+        assert!(early > 330.0, "{early}");
+        assert!((late - 261.6).abs() < 5.0, "{late}");
+
+        let start_of = |vel: f32| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("vel_start", 1.0);
+            s.note_on(60, vel);
+            s.voices.iter().find(|v| v.active).unwrap().pos
+        };
+        assert_eq!(start_of(1.0), 0.0);
+        assert!(start_of(0.2) > 1_000.0);
     }
 }

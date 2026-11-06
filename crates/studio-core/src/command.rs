@@ -95,6 +95,17 @@ pub enum Command {
     SetMasterVolume {
         volume_db: f32,
     },
+    /// Adds a send from a track to a return track, or updates the one there.
+    SetSend {
+        track: Id,
+        target: Id,
+        level_db: f32,
+        pre_fader: bool,
+    },
+    RemoveSend {
+        track: Id,
+        target: Id,
+    },
 
     // Devices (instruments and effects)
     /// Puts an instrument on an instrument track, replacing the one there.
@@ -329,6 +340,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 mute: false,
                 solo: false,
                 armed: false,
+                sends: Vec::new(),
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -344,6 +356,9 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 if d.sidechain == Some(*track) {
                     d.sidechain = None;
                 }
+            }
+            for t in &mut p.tracks {
+                t.sends.retain(|s| s.target != *track);
             }
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
@@ -368,6 +383,41 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetMasterVolume { volume_db } => {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)
+        }
+        SetSend {
+            track,
+            target,
+            level_db,
+            pre_fader,
+        } => {
+            check_finite(*level_db)?;
+            if track_mut(p, *target)?.kind != TrackKind::Return {
+                return Err(CommandError::Invalid("sends go to return tracks".into()));
+            }
+            let t = track_mut(p, *track)?;
+            // Returns do not send, so routing can never loop.
+            if t.kind == TrackKind::Return {
+                return Err(CommandError::Invalid("return tracks do not send".into()));
+            }
+            let send = Send {
+                target: *target,
+                level_db: level_db.clamp(-144.0, 24.0),
+                pre_fader: *pre_fader,
+            };
+            match t.sends.iter_mut().find(|s| s.target == *target) {
+                Some(s) => *s = send,
+                None => t.sends.push(send),
+            }
+        }
+        RemoveSend { track, target } => {
+            let t = track_mut(p, *track)?;
+            let before = t.sends.len();
+            t.sends.retain(|s| s.target != *target);
+            if t.sends.len() == before {
+                return Err(CommandError::Invalid(format!(
+                    "track {track} has no send to {target}"
+                )));
+            }
         }
 
         SetInstrument { track, kind, name } => {

@@ -44,7 +44,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | [Expander](fx.expander.md) | `fx.expander` | Dynamics | 12 | 8 | Downward expander for gentle noise and bleed control, or upward compressor that lifts quiet detail; soft knee, range, lookahead and keyable sidechain. |
 | [Gate](fx.gate.md) | `fx.gate` | Dynamics | 9 | 10 | Noise gate with hold, hysteresis and key filters, for tight drums and clean takes. |
 | [Glue Compressor](fx.glue.md) | `fx.glue` | Dynamics | 8 | 9 | SSL G-bus style stereo bus compressor: stepped ratio, attack and release with program-dependent Auto, sidechain high-pass, parallel mix and subtle VCA colour. |
-| [Limiter](fx.limiter.md) | `fx.limiter` | Dynamics | 6 | 10 | Transparent lookahead brickwall limiter for the master, with a soft clip mode for loud, dense mixes. |
+| [Limiter](fx.limiter.md) | `fx.limiter` | Dynamics | 7 | 10 | Transparent lookahead brickwall limiter for the master, with a soft clip mode for loud, dense mixes. |
 | [Multiband Compressor](fx.multiband.md) | `fx.multiband` | Dynamics | 19 | 10 | Three-band compressor with phase-aligned crossovers: tighten lows, smooth mids, control highs separately. |
 | [Opto Compressor](fx.opto.md) | `fx.opto` | Dynamics | 6 | 8 | LA-2A-style optical leveler: smooth program-dependent two-stage release, gentle rising ratio, Limit mode, HF emphasis and a tube output stage. |
 | [Transient Shaper](fx.transient.md) | `fx.transient` | Dynamics | 5 | 7 | Boost or soften attacks and lengthen or tighten sustain, whatever the level: punchy drums, dry rooms. |

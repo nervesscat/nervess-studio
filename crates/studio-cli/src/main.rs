@@ -288,10 +288,21 @@ enum Cmd {
 
 #[derive(Args)]
 struct RenderArgs {
-    project: PathBuf,
-    /// Output file (default: next to the project, `<project>.wav`).
-    #[arg(short, long)]
+    /// One or more project files.
+    #[arg(required = true)]
+    projects: Vec<PathBuf>,
+    /// Output file (default: next to the project, `<project>.wav`). One project only.
+    #[arg(short, long, conflicts_with = "out_dir")]
     out: Option<PathBuf>,
+    /// Write `<project>.<ext>` for each project into this folder.
+    #[arg(long)]
+    out_dir: Option<PathBuf>,
+    /// Render again whenever a project file changes (one JSON line per render; Ctrl-C stops).
+    #[arg(long)]
+    watch: bool,
+    /// With --watch: stop after this many renders (for scripts and tests).
+    #[arg(long, hide = true, requires = "watch")]
+    watch_count: Option<usize>,
     /// wav or flac (default: from the output's extension).
     #[arg(long)]
     format: Option<String>,
@@ -451,42 +462,7 @@ fn expand_audio(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
 
 fn dispatch(cmd: Cmd) -> Result<i32> {
     match cmd {
-        Cmd::Render(a) => {
-            let project = open(&a.project)?;
-            let out = a
-                .out
-                .clone()
-                .unwrap_or_else(|| a.project.with_extension("wav"));
-            let (from, to) = match render::range_of(&project, a.section.as_deref(), a.loop_region)?
-            {
-                Some((f, t)) => (f, Some(t)),
-                None => (a.from, a.to),
-            };
-            let opts = render::RenderOptions {
-                format: a.format.as_deref().map(render::Format::parse).transpose()?,
-                bits: a.bits,
-                sample_rate: a.rate,
-                from_beats: from,
-                to_beats: to,
-                tail_seconds: a.tail,
-                mix: !a.no_mix,
-                stems: a.stems,
-                tracks: a.tracks,
-                master_fx_on_stems: !a.stems_dry_master,
-                normalize_db: a.normalize,
-                lufs: a.lufs,
-                ceiling_db: a.ceiling,
-                fixed_gain_db: None,
-            };
-            let base = base_dir(&a.project);
-            if a.split_sections {
-                let sections = render::render_sections(&project, base.as_deref(), &out, &opts)?;
-                print_json(&json!({ "sections": sections }));
-            } else {
-                let report = render::render(&project, base.as_deref(), &out, &opts)?;
-                print_json(&serde_json::to_value(&report)?);
-            }
-        }
+        Cmd::Render(a) => return cmd_render(&a),
         Cmd::Run(a) => return cmd_run(a),
         Cmd::Log(c) => log::run(c)?,
         Cmd::Play {
@@ -914,6 +890,101 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
         }
     }
     Ok(0)
+}
+
+/// Where a project renders to: `-o`, or `<out-dir>/<stem>.<ext>`, or next to the project.
+fn render_target(a: &RenderArgs, project: &Path) -> Result<PathBuf> {
+    if let Some(o) = &a.out {
+        if a.projects.len() > 1 {
+            bail!("-o names one file: use --out-dir for several projects");
+        }
+        return Ok(o.clone());
+    }
+    let ext = a.format.as_deref().unwrap_or("wav").to_ascii_lowercase();
+    Ok(match &a.out_dir {
+        Some(dir) => {
+            let stem = project
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "render".into());
+            dir.join(format!("{stem}.{ext}"))
+        }
+        None => project.with_extension(ext),
+    })
+}
+
+fn render_project(a: &RenderArgs, path: &Path) -> Result<serde_json::Value> {
+    let project = open(path)?;
+    let out = render_target(a, path)?;
+    let (from, to) = match render::range_of(&project, a.section.as_deref(), a.loop_region)? {
+        Some((f, t)) => (f, Some(t)),
+        None => (a.from, a.to),
+    };
+    let opts = render::RenderOptions {
+        format: a.format.as_deref().map(render::Format::parse).transpose()?,
+        bits: a.bits.clone(),
+        sample_rate: a.rate,
+        from_beats: from,
+        to_beats: to,
+        tail_seconds: a.tail,
+        mix: !a.no_mix,
+        stems: a.stems,
+        tracks: a.tracks.clone(),
+        master_fx_on_stems: !a.stems_dry_master,
+        normalize_db: a.normalize,
+        lufs: a.lufs,
+        ceiling_db: a.ceiling,
+        fixed_gain_db: None,
+    };
+    let base = base_dir(path);
+    Ok(if a.split_sections {
+        let sections = render::render_sections(&project, base.as_deref(), &out, &opts)?;
+        json!({ "project": path, "sections": sections })
+    } else {
+        let mut v = serde_json::to_value(render::render(&project, base.as_deref(), &out, &opts)?)?;
+        if a.projects.len() > 1 || a.watch {
+            v["project"] = json!(path);
+        }
+        v
+    })
+}
+
+fn cmd_render(a: &RenderArgs) -> Result<i32> {
+    if !a.watch {
+        let mut all = Vec::new();
+        for p in &a.projects {
+            all.push(render_project(a, p)?);
+        }
+        if all.len() == 1 {
+            print_json(&all.pop().unwrap());
+        } else {
+            print_json(&serde_json::Value::Array(all));
+        }
+        return Ok(0);
+    }
+    // Watch: render each project now, then again whenever its file changes.
+    let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut seen: Vec<Option<std::time::SystemTime>> = vec![None; a.projects.len()];
+    let mut renders = 0;
+    eprintln!("watching {} project(s); Ctrl-C stops", a.projects.len());
+    loop {
+        for (i, p) in a.projects.iter().enumerate() {
+            let now = mtime(p);
+            if now.is_none() || now == seen[i] {
+                continue;
+            }
+            seen[i] = now;
+            match render_project(a, p) {
+                Ok(v) => println!("{}", serde_json::to_string(&v).unwrap_or_default()),
+                Err(e) => eprintln!("nervess: {}: {e:#}", p.display()),
+            }
+            renders += 1;
+            if a.watch_count.is_some_and(|n| renders >= n) {
+                return Ok(0);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
 }
 
 fn cmd_run(a: RunArgs) -> Result<i32> {

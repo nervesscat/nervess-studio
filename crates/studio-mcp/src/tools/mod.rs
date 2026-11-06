@@ -37,6 +37,7 @@ pub mod plugins;
 pub mod presets;
 pub mod project;
 pub mod project_info;
+pub mod record_settings;
 pub mod recording;
 pub mod recovery;
 pub mod reference;
@@ -113,6 +114,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(audio::tools());
     v.extend(recording::tools());
     v.extend(comping::tools());
+    v.extend(record_settings::tools());
     v.extend(analysis::tools());
     v.extend(snapshots::tools());
     v.extend(translation::tools());

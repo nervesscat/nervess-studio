@@ -748,6 +748,12 @@ export interface RecordSettings {
   punch: [Beats, Beats] | null;
   /** Count in (the project's `metronome.count_in_bars`) before recording. */
   count_in: boolean;
+  /** When the audio input is heard (`studio_io::MonitorMode`). */
+  monitor: MonitorMode;
+  /** Latency compensation: recorded audio lands this many ms earlier (0..1000). */
+  audio_offset_ms: number;
+  /** The same for live MIDI notes. */
+  midi_offset_ms: number;
 }
 
 /** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */
@@ -755,6 +761,9 @@ export interface MidiOutputs {
   ports: { id: string; name: string }[];
   open: string[];
 }
+
+/** Off; Auto = while an audio track is armed, except during plain playback; On = always. */
+export type MonitorMode = "off" | "auto" | "on";
 
 export interface IoStatus {
   /** Built with real MIDI/audio input support. */

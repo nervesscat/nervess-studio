@@ -209,10 +209,8 @@ pub async fn run(st: AppState) {
             st.broadcast(&st.io.status_msg());
         }
         let recording = st.io.live.is_recording();
-        if recording {
-            if let Err(e) = st.io.live.tick() {
-                eprintln!("recording: {e}");
-            }
+        if let Err(e) = st.io.live.tick() {
+            eprintln!("recording: {e}");
         }
         // Controllers plugged in or out show up within two seconds; one that comes back
         // connects again.

@@ -140,6 +140,14 @@ pub enum Command {
         value: String,
     },
 
+    /// Keys an effect from another track's signal (after that track's effects, before its
+    /// fader), e.g. a bass compressor ducking under the kick. `source: None` goes back to the
+    /// effect's own input. Effects that do not listen to a key ignore it.
+    SetSidechain {
+        device: Id,
+        source: Option<Id>,
+    },
+
     // Clips
     AddMidiClip {
         track: Id,
@@ -330,6 +338,13 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let i = track_index(p, *track)?;
             p.tracks.remove(i);
             p.clips.retain(|c| c.track != *track);
+            // Effects keyed from the removed track go back to their own input.
+            let chains = p.tracks.iter_mut().map(|t| &mut t.bus.effects);
+            for d in chains.chain([&mut p.master.effects]).flatten() {
+                if d.sidechain == Some(*track) {
+                    d.sidechain = None;
+                }
+            }
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
         SetTrackColor { track, color } => track_mut(p, *track)?.color = color.clone(),
@@ -442,6 +457,37 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             } else {
                 d.data.insert(key.clone(), value.clone());
             }
+        }
+
+        SetSidechain { device, source } => {
+            // Which chain the effect sits in: `Some(track)`, or `None` for the master.
+            let owner = p
+                .tracks
+                .iter()
+                .find(|t| t.bus.effects.iter().any(|d| d.id == *device))
+                .map(|t| Some(t.id))
+                .or_else(|| {
+                    p.master
+                        .effects
+                        .iter()
+                        .any(|d| d.id == *device)
+                        .then_some(None)
+                });
+            let Some(owner) = owner else {
+                return Err(match p.device(*device) {
+                    Some(_) => CommandError::Invalid("only effects take a sidechain".into()),
+                    None => CommandError::NoDevice(*device),
+                });
+            };
+            if let Some(src) = source {
+                track_index(p, *src)?;
+                if owner == Some(*src) {
+                    return Err(CommandError::Invalid(
+                        "a sidechain comes from another track".into(),
+                    ));
+                }
+            }
+            device_mut(p, *device)?.sidechain = *source;
         }
 
         AddMidiClip {
@@ -611,6 +657,7 @@ fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
         params: BTreeMap::new(),
         data: BTreeMap::new(),
         bypass: false,
+        sidechain: None,
     }
 }
 

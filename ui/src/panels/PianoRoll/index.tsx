@@ -10,8 +10,14 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { drumName, isDrumKind } from "./drummap";
+import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
 import { AutomationLane } from "./AutomationLane";
+import { transformArgs, type Transform } from "./transforms";
+import { api } from "../../api/client";
 import "./pianoroll.css";
+import { AudioClipEditor } from "../AudioClip";
+import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
 
 /** Editor settings that outlive switching clips. */
 interface Prefs {
@@ -22,6 +28,10 @@ interface Prefs {
   /** Chord the draw tool stamps ("Note" = single notes). */
   chord: string;
   ghosts: boolean;
+  /** Show only the rows of the pitches the clip uses. */
+  fold: boolean;
+  /** Drum map mode (GM names, kit rows, hits); null follows the track's instrument. */
+  drums: boolean | null;
   /** Scroll with the playhead while playing. */
   follow: boolean;
   /** Keep drawn and moved notes on the scale. */
@@ -43,23 +53,25 @@ export function PianoRoll() {
     scale: "Chromatic",
     chord: "Note",
     ghosts: true,
+    fold: false,
+    drums: null,
     follow: true,
     lock: false,
     qStrength: 1,
     qSwing: 0,
   });
 
-  if (!project) return <Hint text="Connecting to the studio…" />;
+  if (!project) return <Hint loading title="Connecting to the studio…" />;
   const clip = project.clips.find((c) => c.id === selectedClip);
-  if (!clip) return <Hint text="Select a MIDI clip (double-click one in the playlist) to edit its notes." />;
-  if (clip.content.type !== "midi") return <Hint text="That is an audio clip: select a MIDI clip to edit notes." />;
+  if (!clip) return <Hint glyph="♪" title="No clip open" hint="Double-click a clip in the playlist to edit its notes or audio here." />;
+  if (clip.content.type !== "midi") return <AudioClipEditor key={clip.id} clip={clip} />;
   return <Editor key={clip.id} clip={clip} prefs={prefs} setPrefs={(p) => setPrefs((x) => ({ ...x, ...p }))} />;
 }
 
-function Hint({ text }: { text: string }) {
+function Hint(props: EmptyStateProps) {
   return (
     <div className="panel pianoroll">
-      <div className="pr-empty">{text}</div>
+      <EmptyState {...props} />
     </div>
   );
 }
@@ -152,6 +164,31 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const clipLength = lengthPreview ?? clip.length;
   const ghosts = useMemo(() => (prefs.ghosts ? ghostNotes(project, clip) : []), [prefs.ghosts, project, clip]);
 
+  // ---- Folded rows (fold and drum map): the clip's pitches, plus the ones being drawn or moved ----
+  const drumsAuto = isDrumKind(track?.instrument?.kind);
+  const drums = prefs.drums ?? drumsAuto;
+  const lastRows = useRef<RowMap | null>(null);
+  const rows = useMemo(() => {
+    if (!prefs.fold && !drums) return (lastRows.current = null);
+    const pitches = [...notes.map((n) => n.pitch), ...shown.map((n) => n.pitch)];
+    const next = drums ? drumRows(pitches) : foldRows(pitches);
+    return (lastRows.current = sameRows(lastRows.current, next) ? lastRows.current : next);
+  }, [prefs.fold, drums, notes, shown]);
+  // Fold on: the top row at the top. Rows changing: the row at the top stays there. Off: back to pitches.
+  useLayoutEffect(() => {
+    setView((v) => {
+      if (v.rows === rows && !!v.drums === drums) return v;
+      const frac = v.topPitch - Math.floor(v.topPitch);
+      let topPitch = v.topPitch;
+      if (rows && v.rows) {
+        const r = rowOf(rows, pitchAtRow(v.rows, Math.floor(v.topPitch)));
+        topPitch = Number.isNaN(r) ? rows.pitches.length - 1 : r + frac;
+      } else if (rows) topPitch = rows.pitches.length - 1;
+      else if (v.rows) topPitch = pitchAtRow(v.rows, Math.floor(v.topPitch)) + frac;
+      return g.clampView({ ...v, rows, drums, topPitch });
+    });
+  }, [rows, drums]);
+
   // The studio's new notes replace the held preview once they include it (a project for an
   // earlier edit can arrive after the preview of the next); vanished notes leave the selection.
   useEffect(() => {
@@ -193,7 +230,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           const pitches = notes.map((n) => n.pitch);
           const centre = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : 60;
           const beatPx = clamp((width - g.KEYS_W - 16) / Math.max(clip.length, bar), 12, 240);
-          next = { ...next, beatPx, topPitch: centre + rows / 2 };
+          // Folded: from the top row down.
+          next = { ...next, beatPx, topPitch: next.rows ? g.topRow(next) : centre + rows / 2 };
         }
         return g.clampView(next);
       });
@@ -338,12 +376,22 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   /** Arrow keys: semitones, or scale steps when locked (octaves stay octaves). */
   const step = (delta: number) => {
+    if (view.rows) return stepRows(delta);
     if (!locked || Math.abs(delta) === 12) return transpose(delta);
     const sel = selectedNotes();
     const after = transposeInScale(sel, delta, prefs.root, prefs.scale);
     if (!after || !sel.length) return;
     updateNotes(sel, after);
     if (sel.length === 1) audition(after[0].pitch, sel[0].velocity);
+  };
+
+  /** Folded: arrow keys move the selection between shown rows. */
+  const stepRows = (delta: number) => {
+    const sel = selectedNotes();
+    if (!sel.length || !view.rows) return;
+    const after = shiftRows(sel, delta, view.rows);
+    updateNotes(sel, after);
+    if (sel.length === 1 && after[0].pitch !== sel[0].pitch) audition(after[0].pitch, sel[0].velocity);
   };
 
   const transpose = (delta: number) => {
@@ -424,6 +472,16 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
   };
 
+  /** A music tool over the whole clip, in the highlighted key (one undo step in the studio). */
+  const runTransform = async (t: Transform) => {
+    try {
+      await api.music(t.tool, transformArgs(t, clip.id, prefs.root, prefs.scale));
+      useStudio.getState().setError(null);
+    } catch (e) {
+      useStudio.getState().setError(`${t.label}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   // The note menu calls the latest actions, so they see the selection it made.
   const menuActions = useRef<NoteActions>(null!);
   menuActions.current = {
@@ -437,6 +495,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     quantise: doQuantise,
     apply: runFunction,
     velocity: (v) => inspect("velocity", v),
+    transform: (t) => void runTransform(t),
   };
 
   const zoom = (f: number) =>
@@ -560,9 +619,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       return begin(e, { kind, anchor: hit.note, originals: shown.filter((n) => sel.has(n.id)) }, x, y);
     }
     if (prefs.tool === "draw" && !e.shiftKey) {
-      const pitch = onScale(g.clampPitch(g.yToPitch(y, view)));
+      const pitch = view.rows ? g.yToPitch(y, view) : onScale(g.clampPitch(g.yToPitch(y, view)));
       const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), e.altKey ? 0 : grid));
-      const drafts: Note[] = chordPitches(pitch, prefs.chord, { root: prefs.root, scale: prefs.scale }).map((p, i) => ({
+      // Drum hits are single notes; fold keeps chords (their pitches get rows).
+      const pitches = drums ? [pitch] : chordPitches(pitch, prefs.chord, { root: prefs.root, scale: prefs.scale });
+      const drafts: Note[] = pitches.map((p, i) => ({
         id: DRAFT - i,
         pitch: p,
         start,
@@ -634,15 +695,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         const a = d.anchor!;
         const raw = a.start + (x - d.x) / view.beatPx;
         const dt = g.clampShift(d.originals, (gr > 0 ? g.snapRound(raw, gr) : raw) - a.start);
-        const rawDp = g.yToPitch(y, view) - g.yToPitch(d.y, view);
-        // Locked: the dragged note lands on the scale, the others move with it.
-        const dp = g.clampTranspose(d.originals, locked ? onScale(a.pitch + rawDp) - a.pitch : rawDp);
-        if (a.pitch + dp !== d.lastPitch) {
-          d.lastPitch = a.pitch + dp;
+        const copying = d.kind === "copy";
+        const ai = d.originals.indexOf(a);
+        // Folded: the notes step between the shown rows.
+        const moved = view.rows
+          ? shiftRows(d.originals, g.yToRow(y, view) - g.yToRow(d.y, view), view.rows)
+          : (() => {
+              const rawDp = g.yToPitch(y, view) - g.yToPitch(d.y, view);
+              // Locked: the dragged note lands on the scale, the others move with it.
+              const dp = g.clampTranspose(d.originals, locked ? onScale(a.pitch + rawDp) - a.pitch : rawDp);
+              return d.originals.map((n) => ({ ...n, pitch: n.pitch + dp }));
+            })();
+        const landed = moved[ai]?.pitch ?? a.pitch;
+        if (landed !== d.lastPitch) {
+          d.lastPitch = landed;
           audition(d.lastPitch, a.velocity);
         }
-        const copying = d.kind === "copy";
-        show(d.originals.map((n, i) => ({ ...n, id: copying ? DRAFT - i : n.id, start: tidy(n.start + dt), pitch: n.pitch + dp })));
+        show(moved.map((n, i) => ({ ...n, id: copying ? DRAFT - i : n.id, start: tidy(n.start + dt) })));
         return;
       }
       case "resize": {
@@ -778,6 +847,12 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setChord={(chord) => setPrefs({ chord })}
         ghosts={prefs.ghosts}
         setGhosts={(ghosts) => setPrefs({ ghosts })}
+        fold={prefs.fold}
+        setFold={(fold) => setPrefs({ fold })}
+        drums={drums}
+        // Back to following the instrument when the choice matches it.
+        setDrums={(on) => setPrefs({ drums: on === drumsAuto ? null : on })}
+        rowName={drums && hoverPitch !== null ? (drumName(hoverPitch) ?? g.pitchName(hoverPitch)) : null}
         follow={prefs.follow}
         setFollow={(follow) => setPrefs({ follow })}
         lock={prefs.lock}
@@ -797,6 +872,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           data-key-h={view.keyH}
           data-scroll-beat={view.scrollBeat}
           data-top-pitch={view.topPitch}
+          // Folded: the shown pitches from the top row down (data-top-pitch is then a row number).
+          data-rows={view.rows ? [...view.rows.pitches].reverse().join(",") : undefined}
+          data-drums={view.drums ? "true" : undefined}
           data-note-count={notes.length}
           data-selected-count={selected.size}
           onPointerDown={onPointerDown}

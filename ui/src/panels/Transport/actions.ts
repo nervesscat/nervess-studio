@@ -11,7 +11,7 @@ export function newProject() {
   return api.files.new().catch(fail);
 }
 
-/** File → Import: opens the file picker of the File menu (it lives there, always mounted). */
+/** File → Import: opens the transport's hidden file picker (ImportInput, always mounted). */
 export function openImport() {
   document.querySelector<HTMLInputElement>("input.fm-import")?.click();
 }

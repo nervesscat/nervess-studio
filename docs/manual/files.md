@@ -79,8 +79,7 @@ Rendering is offline (faster than real time) and does not need the transport. Wh
 the dialog lists each file with its length, peak and RMS, and how many samples clipped.
 **Export again** re-renders with the same settings. Logged as a `render` event.
 
-Audio clips are silent in renders for now (the sample player is not implemented); instrument
-tracks render fully.
+Audio clips render with their offset, gain and fades, resampled to the render's rate.
 
 ## Audio import
 

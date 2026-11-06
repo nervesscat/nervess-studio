@@ -185,12 +185,14 @@ fn note_event(ctx: &mut Ctx, what: &str, detail: Value) {
 }
 
 /// The file the studio has open (opened from or last saved to), when a host keeps one.
-fn current_file(ctx: &Ctx) -> Option<PathBuf> {
+pub(crate) fn current_file(ctx: &Ctx) -> Option<PathBuf> {
     ctx.host.as_ref().and_then(|h| h.project_file())
 }
 
 /// Replaces the session's project, autosaving the old one first if it has anything in it, and
-/// makes `path` the studio's open file. Returns the autosave's path.
+/// makes `path` the studio's open file. Returns the autosave's path. Every tool that replaces
+/// the project goes through here, so the host stops the transport and the action log gets the
+/// `project_loaded` snapshot it replays from.
 pub(crate) fn load(
     ctx: &mut Ctx,
     project: Project,

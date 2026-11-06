@@ -9,6 +9,7 @@
 //! `role:<role>`, `mix:<what>`, `agent:<name>`, `said:<seq>`.
 
 use crate::privacy;
+use crate::suggest::{Avoid, Confidence, Hint, Pick, Suggestions};
 use crate::taste::{Scope, TasteBuilder, TasteProfile};
 use crate::Entry;
 use serde::{Deserialize, Serialize};
@@ -354,6 +355,88 @@ impl Corrections {
     }
 }
 
+impl Corrections {
+    /// Puts the human's pins into suggestions made from the profile: a pinned tempo, time
+    /// signature, key or scale replaces the learnt one; a pinned parameter of the device asked
+    /// for, its hint; `role:<role>` the first instrument for that part; `mix:level` the level;
+    /// `device:<kind>` `prefer` moves it first and `avoid` takes it out and says why.
+    pub fn apply_to_suggestions(&self, s: &mut Suggestions) {
+        let why = |p: &Pin| match &p.note {
+            Some(n) => format!("pinned by the human: \"{n}\""),
+            None => "pinned by the human".to_owned(),
+        };
+        let hint = |v: f64, evidence: usize| Hint {
+            value: v,
+            min: v,
+            max: v,
+            evidence,
+            confidence: Confidence::High,
+        };
+        let pick = |name: &str, p: &Pin, evidence: usize| Pick {
+            name: name.to_owned(),
+            evidence,
+            confidence: Confidence::High,
+            why: why(p),
+        };
+        for pin in &self.pins {
+            let num = pin.value.as_f64();
+            let word = pin.value.as_str();
+            let (area, rest) = pin.key.split_once(':').unwrap_or((pin.key.as_str(), ""));
+            match (area, num, word) {
+                ("tempo", Some(v), _) => {
+                    let ev = s.project.tempo_bpm.as_ref().map_or(0, |h| h.evidence);
+                    s.project.tempo_bpm = Some(hint(v, ev));
+                }
+                ("time_signature", _, Some(w)) => s.project.time_signature = Some(pick(w, pin, 0)),
+                ("key", _, Some(w)) => s.project.key = Some(pick(w, pin, 0)),
+                ("scale", _, Some(w)) => s.project.scale = Some(pick(w, pin, 0)),
+                ("mix", Some(v), _) if rest == "level" => {
+                    let ev = s.volume_db.as_ref().map_or(0, |h| h.evidence);
+                    s.volume_db = Some(hint(v, ev));
+                }
+                ("param", Some(v), _) => {
+                    let Some((kind, param)) = rest.split_once('/') else {
+                        continue;
+                    };
+                    if let Some(d) = s.device.as_mut().filter(|d| d.kind == kind) {
+                        let ev = d.params.get(param).map_or(0, |h| h.evidence);
+                        d.params.insert(param.to_owned(), hint(v, ev));
+                    }
+                }
+                ("role", _, Some(kind)) => {
+                    let asked = s.request.role.as_deref().map(|r| r.trim().to_lowercase());
+                    if asked.as_deref() == Some(rest) {
+                        s.instruments.retain(|i| i.name != kind);
+                        s.instruments.insert(0, pick(kind, pin, 0));
+                    }
+                }
+                ("device", _, Some("prefer")) => {
+                    if let Some(i) = s.instruments.iter().position(|p| p.name == rest) {
+                        let mut p = s.instruments.remove(i);
+                        p.confidence = Confidence::High;
+                        p.why = why(pin);
+                        s.instruments.insert(0, p);
+                    }
+                }
+                ("device", _, Some("avoid")) => {
+                    s.instruments.retain(|p| p.name != rest);
+                    s.chains.retain(|c| !c.name.split(" > ").any(|k| k == rest));
+                    s.avoid.retain(|a| a.what != rest);
+                    s.avoid.insert(
+                        0,
+                        Avoid {
+                            what: rest.to_owned(),
+                            why: why(pin),
+                            confidence: Confidence::High,
+                        },
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The profile learnt from `entries` in the scope `c` gives for `project` / `genre`, with the
 /// human's forgets applied. Learns the whole log: callers that ask often keep a scoped
 /// [`TasteBuilder`] instead.
@@ -549,6 +632,46 @@ mod tests {
         assert!(c
             .change(&Change::Unset { key: "key".into() }, "Song", 8)
             .is_err());
+    }
+
+    #[test]
+    fn pins_go_into_suggestions() {
+        use crate::suggest::{suggest, Request};
+        let mut p = TasteProfile {
+            tempo: Stats::of(&[100.0, 104.0]),
+            ..Default::default()
+        };
+        p.roles.push(crate::taste::RoleTaste {
+            role: "bass".into(),
+            tracks: 2,
+            instruments: vec![Count {
+                name: "synth.mono".into(),
+                count: 2,
+            }],
+            ..Default::default()
+        });
+        let mut c = Corrections::default();
+        c.pin("tempo", json!(128), None, 1);
+        c.pin("key", json!("F minor"), Some("dark".into()), 1);
+        c.pin("role:bass", json!("synth.fm4"), None, 1);
+        c.pin("device:synth.mono", json!("avoid"), None, 1);
+        let req = Request {
+            role: Some("Bass".into()),
+            kind: None,
+        };
+        let mut s = suggest(&p, &req);
+        assert_eq!(s.instruments[0].name, "synth.mono", "learnt first");
+        c.apply_to_suggestions(&mut s);
+        assert_eq!(s.project.tempo_bpm.as_ref().unwrap().value, 128.0);
+        assert_eq!(s.project.tempo_bpm.as_ref().unwrap().evidence, 2);
+        let key = s.project.key.as_ref().unwrap();
+        assert_eq!(
+            (key.name.as_str(), key.why.as_str()),
+            ("F minor", "pinned by the human: \"dark\"")
+        );
+        assert_eq!(s.instruments[0].name, "synth.fm4");
+        assert!(s.instruments.iter().all(|i| i.name != "synth.mono"));
+        assert_eq!(s.avoid[0].what, "synth.mono");
     }
 
     #[test]

@@ -214,6 +214,8 @@ pub struct Shimmer {
     k: f32,
     scale: Smoother,
     amount: Smoother,
+    /// Scales the tank modulation: 1 normally, glides to 0 when frozen.
+    mod_amount: Smoother,
     input_gain: Smoother,
     predelay: Smoother,
     pre: DelayLine,
@@ -270,6 +272,7 @@ impl Shimmer {
             k,
             scale: Smoother::new(k * size_scale(0.7), 80.0, sr),
             amount: Smoother::new(0.5, 30.0, sr),
+            mod_amount: Smoother::new(1.0, 50.0, sr),
             input_gain: Smoother::new(1.0, 10.0, sr),
             predelay: Smoother::new(0.02 * sr, 80.0, sr),
             pre: DelayLine::with_seconds(MAX_PREDELAY + 0.01, sr),
@@ -290,6 +293,7 @@ impl Shimmer {
         self.scale.target = self.k * size_scale(self.size);
         self.amount.target = if self.freeze { 0.0 } else { self.shimmer };
         self.input_gain.target = if self.freeze { 0.0 } else { 1.0 };
+        self.mod_amount.target = if self.freeze { 0.0 } else { 1.0 };
         self.predelay.target = self.predelay_ms * 0.001 * sr;
         self.in_low_cut.set(self.low_cut, sr);
         for br in &mut self.branches {
@@ -343,6 +347,11 @@ impl Effect for Shimmer {
             let k = self.scale.next();
             let amt = self.amount.next();
             let ig = self.input_gain.next();
+            let excursion = excursion * self.mod_amount.next();
+            // Frozen, once the climb and the modulation have glided out: whole-sample reads and
+            // no saturation, so the loop (lossless allpasses and delays, unit gain) holds the
+            // tail exactly instead of wearing it down a little on every pass.
+            let exact = freeze && amt < 1e-3 && excursion < 0.05;
             // The shifter's crossfade loses a little energy; make up some of it, never
             // reaching unity outside freeze.
             let gs = if freeze {
@@ -365,7 +374,11 @@ impl Effect for Shimmer {
                 // Whole-sample lengths: a fractional read would lowpass the loop every pass.
                 br.ap1.delay = (t[0] * k).round();
                 br.ap2.delay = (t[2] * k).round();
-                let v = br.ap1.process_mod(x + feed, m);
+                let v = if exact {
+                    br.ap1.process(x + feed)
+                } else {
+                    br.ap1.process_mod(x + feed, m)
+                };
                 let v1 = br.d1.read_cubic((t[1] * k).round() - 1.0);
                 br.d1.write(v);
                 let v1 = if freeze {
@@ -379,7 +392,8 @@ impl Effect for Shimmer {
                 let y = y * gs;
                 // The shimmer: a crossfade towards the pitch-shifted signal (no added gain).
                 let shifted = br.shifter.process(y);
-                br.out = soft(y + amt * (shifted - y));
+                let y = y + amt * (shifted - y);
+                br.out = if exact { y } else { soft(y) };
             }
 
             let mut wet = [0.0f32; 2];
@@ -420,6 +434,7 @@ impl Effect for Shimmer {
         }
         self.scale.snap();
         self.amount.snap();
+        self.mod_amount.snap();
         self.input_gain.snap();
         self.predelay.snap();
     }
@@ -533,22 +548,23 @@ mod tests {
     fn freeze_sustains_and_mutes_input() {
         let mut s = Shimmer::new(SR);
         s.set_param("decay", 1.0);
+        s.set_param("modulation", 1.0);
         s.set_param("mix", 1.0);
         s.reset();
         let mut l = noise(9_600);
         let mut r = l.clone();
         s.process(&mut l, &mut r);
         s.set_param("freeze", 1.0);
-        let mut l = noise(4_800);
+        // Keep feeding loud noise: frozen, the input no longer enters. Once the diffusers
+        // have emptied and the climb has stopped the tank holds its level; a frozen tank
+        // beats, so compare 0.4 s averages.
+        let mut l = noise(76_800);
         let mut r = l.clone();
         s.process(&mut l, &mut r);
-        let held = rms(&l[2_400..]);
-        let mut l = noise(28_800);
-        let mut r = l.clone();
-        s.process(&mut l, &mut r);
-        let later = rms(&l[24_000..]);
+        let held = rms(&l[14_400..33_600]);
+        let later = rms(&l[57_600..]);
         assert!(
-            held > 0.01 && later > held * 0.6,
+            held > 0.01 && later > held * 0.84 && later < held * 1.19,
             "held {held} later {later}"
         );
         assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() <= 2.0));

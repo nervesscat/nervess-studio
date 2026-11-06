@@ -20,6 +20,7 @@ pub mod render;
 pub mod sections;
 pub mod sysex;
 pub mod taste;
+pub mod tempo;
 pub mod tracks;
 pub mod transport;
 
@@ -46,6 +47,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(live::tools());
     v.extend(analysis::tools());
     v.extend(hints::tools());
+    v.extend(tempo::tools());
     v.extend(log::tools());
     v.extend(taste::tools());
     v.extend(inbox::tools());

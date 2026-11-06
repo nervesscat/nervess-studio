@@ -2,7 +2,7 @@
 
 use crate::routes::mcp::transport_action;
 use crate::state::Studio;
-use crate::transport::Transport;
+use crate::transport::{Audio, Transport};
 use serde_json::Value;
 use studio_core::Actor;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
@@ -55,7 +55,7 @@ where
 }
 
 struct Host<'a> {
-    transport: &'a mut Transport,
+    transport: &'a mut Audio,
     path: &'a mut Option<std::path::PathBuf>,
     saved_revision: &'a mut u64,
 }

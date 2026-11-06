@@ -1,7 +1,7 @@
 //! MCP over streamable HTTP at `/mcp` (JSON replies, one session id per initialize).
 
 use crate::state::AppState;
-use crate::transport::{transport_msg, Timing, Transport, TransportStatus};
+use crate::transport::{transport_msg, Audio, TransportStatus};
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -68,8 +68,8 @@ async fn post_mcp(
 }
 
 /// The studio as the MCP tools see it: the shared transport (moves are broadcast to every socket
-/// like the UI's) and the open file. Built while the studio lock is held; the transport lock is
-/// only ever taken after it.
+/// like the UI's) and the open file. Built while the studio lock is held; the audio lock is only
+/// ever taken after it, the studio's lock order.
 struct Host<'a> {
     st: &'a AppState,
     path: &'a mut Option<std::path::PathBuf>,
@@ -82,7 +82,7 @@ impl studio_mcp::Host for Host<'_> {
         project: &studio_core::Project,
         action: studio_mcp::TransportAction,
     ) -> Result<studio_mcp::TransportStatus, String> {
-        let s = transport_action(&mut self.st.transport.lock().unwrap(), project, action)?;
+        let s = transport_action(&mut self.st.audio.lock().unwrap(), project, action)?;
         if action != studio_mcp::TransportAction::Status {
             self.st.broadcast(&transport_msg(s));
         }
@@ -104,17 +104,16 @@ impl studio_mcp::Host for Host<'_> {
 
 /// Applies an MCP transport action to the studio's transport.
 pub(crate) fn transport_action(
-    t: &mut Transport,
-    project: &studio_core::Project,
+    a: &mut Audio,
+    _project: &studio_core::Project,
     action: studio_mcp::TransportAction,
 ) -> Result<TransportStatus, String> {
     use studio_mcp::TransportAction::*;
-    let timing = Timing::of(project);
     Ok(match action {
-        Status => t.status(timing),
-        Play => t.play(timing),
-        Stop => t.stop(timing),
-        Seek(b) if b.is_finite() => t.seek(timing, b),
+        Status => a.status(),
+        Play => a.play(),
+        Stop => a.stop(),
+        Seek(b) if b.is_finite() => a.seek(b),
         Seek(_) => return Err("seek needs a finite position".into()),
     })
 }

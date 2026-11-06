@@ -3,7 +3,7 @@ import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id } from "../../api/types";
 import { Fader, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
-import { levelFrom } from "./helpers";
+import { levelFrom, slotName } from "./helpers";
 import { Peak } from "./Peak";
 
 export interface StripProps {
@@ -132,10 +132,10 @@ export function Strip(p: StripProps) {
         {p.instrument && (
           <div
             className={`mx-insert is-instrument${selectedDevice === p.instrument.id ? " is-selected" : ""}`}
-            title={`Instrument: ${p.instrument.name} (click to open in the rack)`}
+            title={`Instrument: ${slotName(p.instrument, devices)} (click to open in the rack)`}
             onClick={() => openDevice(p.instrument!.id)}
           >
-            {p.instrument.name}
+            {slotName(p.instrument, devices)}
           </div>
         )}
         {p.bus.effects.map((d, i) => (
@@ -143,7 +143,7 @@ export function Strip(p: StripProps) {
             key={d.id}
             draggable
             className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
-            title={`${d.name}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder, right-click to remove`}
+            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder, right-click to remove`}
             onClick={() => openDevice(d.id)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -176,7 +176,7 @@ export function Strip(p: StripProps) {
                 void run({ type: "set_bypass", device: d.id, bypass: !d.bypass });
               }}
             />
-            {d.name}
+            {slotName(d, devices)}
           </div>
         ))}
         <AddInsert devices={devices} onPick={(kind) => void run({ type: "add_effect", track: p.track, kind, name: null, index: null })} />

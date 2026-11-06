@@ -77,6 +77,9 @@ suite("action log descriptions", () => {
     ]);
     expect(rows(log, ctx, { ...all, actor: "agent" }).map((x) => x.entry.seq)).toEqual([4]);
     expect(rows(log, ctx, { ...all, text: "300" }).map((x) => x.entry.seq)).toEqual([3]);
+    // Different effects added to one track are different actions, not one repeated.
+    const add = (seq: number, kind: string) => entry(seq, { command: { type: "add_effect", track: 1, kind, name: null, index: null } });
+    expect(rows([add(5, "fx.chorus"), add(6, "fx.delay"), add(7, "fx.delay")], ctx, all).map((x) => x.count)).toEqual([2, 1]);
   });
 
   it("points at what an entry touched", () => {

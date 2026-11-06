@@ -27,6 +27,7 @@ Every device that ships with nervess-studio, generated from its own description 
 
 | Device | Kind | Category | Params | Presets | What it is |
 | --- | --- | --- | ---: | ---: | --- |
+| [Channel Strip](fx.channel_strip.md) | `fx.channel_strip` | Channel | 28 | 9 | Large-format console channel: preamp drive, high/low-pass filters, four-band EQ, compressor, gate/expander and output trim, with a dynamics-before-EQ switch. |
 | [Delay](fx.delay.md) | `fx.delay` | Delay | 14 | 9 | Stereo / ping-pong delay with tempo sync (straight, dotted, triplet), filtered and saturated feedback, wobble and ducking: clean to dub. |
 | [Drive](fx.drive.md) | `fx.drive` | Distortion | 8 | 9 | Overdrive, distortion, fuzz, tube and wavefold saturation with tighten and tone, oversampled to keep aliasing down. |
 | [Compressor](fx.compressor.md) | `fx.compressor` | Dynamics | 12 | 9 | Clean VCA bus compressor or aggressive 1176-style FET with all-buttons smash; parallel mix and sidechain high-pass. |
@@ -44,6 +45,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | [BBD Chorus](fx.chorus.md) | `fx.chorus` | Modulation | 10 | 9 | Juno-style bucket-brigade chorus: modes I, II and I+II, warm, wide and slightly hissy; Free mode for custom rate (free or tempo-synced) and depth. |
 | [Flanger](fx.flanger.md) | `fx.flanger` | Modulation | 11 | 8 | Tape and BBD flanger: swept comb filtering from subtle motion to screaming jet sweeps, positive or negative feedback, through-zero mode, tempo sync. |
 | [Phaser](fx.phaser.md) | `fx.phaser` | Modulation | 11 | 9 | Analog-style phaser with 4, 8 or 12 allpass stages: swirling Phase 90 and Small Stone sweeps, deep resonant whooshes, Uni-Vibe throb, tempo sync. |
+| [Rotary](fx.rotary.md) | `fx.rotary` | Modulation | 11 | 10 | Leslie 122/147 rotary speaker: horn and drum with real spin-up and brake ramps between chorale and tremolo, tube preamp drive, mic spread and cabinet tone. Organ, Rhodes, guitar, vocals. |
 | [String Ensemble](fx.ensemble.md) | `fx.ensemble` | Modulation | 8 | 7 | Solina-style three-phase BBD ensemble: slow and fast modulation on three delay lines turns thin strings, organs and pads into a lush, moving section. |
 | [Hall](fx.hall.md) | `fx.hall` | Reverb | 16 | 9 | 80s digital hall (Lexicon 224/480L, REV7 spirit): diffused, chorused tail with bass multiplier and treble damping, early reflections, synced predelay, vintage converter grain and freeze. |
 | [Plate Reverb](fx.plate.md) | `fx.plate` | Reverb | 12 | 9 | EMT 140-style plate: instantly dense, bright and smooth, with predelay (free or tempo-synced), size, damping, diffusion and a gently modulated tank. |

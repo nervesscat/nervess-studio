@@ -86,11 +86,11 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           "human_tweaks": 0,
           "settled": {
             "count": 1,
-            "max": 0.0,
-            "mean": 0.0,
-            "median": 0.0,
-            "min": 0.0,
-            "recent": 0.0,
+            "max": -1.5,
+            "mean": -1.5,
+            "median": -1.5,
+            "min": -1.5,
+            "recent": -1.5,
             "weight": 1.0
           }
         },

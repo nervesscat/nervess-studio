@@ -20,9 +20,18 @@ anyhow.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "io-std", "io-util", "time", "fs", "signal"] }
 axum = { version = "0.8", features = ["ws"] }
 
+[features]
+default = ["audio"]
+# Play on the default audio device (cpal; ALSA headers on Linux). Without it, or without a
+# device, the engine runs on a silent clock.
+audio = ["studio-engine/realtime"]
+
 [[bin]]
 name = "nervess-studio"
 path = "src/main.rs"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+tokio-tungstenite = "0.29"
+futures-util = "0.3"

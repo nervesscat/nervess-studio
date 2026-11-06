@@ -1732,6 +1732,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "futures-util",
+ "reqwest",
  "serde",
  "serde_json",
  "studio-core",
@@ -1744,6 +1746,7 @@ dependencies = [
  "studio-mcp",
  "studio-synths",
  "tokio",
+ "tokio-tungstenite",
  "tower",
 ]
 

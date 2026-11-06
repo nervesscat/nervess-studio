@@ -55,3 +55,14 @@ describe("strip order and peaks", () => {
     expect(peakText(0.5)).toBe("-6.0");
   });
 });
+
+describe("slot names", () => {
+  it("shows the kind's name when a device was left named as its kind", async () => {
+    const { slotName } = await import("./helpers");
+    const infos = [{ kind: "fx.chorus", name: "BBD Chorus" }] as never[];
+    const dev = (name: string) => ({ id: 1, kind: "fx.chorus", name, params: {}, data: {}, bypass: false });
+    expect(slotName(dev("fx.chorus"), infos)).toBe("BBD Chorus");
+    expect(slotName(dev("Wide chorus"), infos)).toBe("Wide chorus");
+    expect(slotName({ ...dev(""), kind: "clap:x" }, infos)).toBe("clap:x");
+  });
+});

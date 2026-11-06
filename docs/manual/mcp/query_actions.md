@@ -137,7 +137,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "params": {
         "algorithm": 0.0,
         "feedback": 0.4000000059604645,
-        "gain": 0.0,
+        "gain": -1.5,
         "op1_attack": 0.0020000000949949026,
         "op1_decay": 1.2000000476837158,
         "op1_detune": 0.0,

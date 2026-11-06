@@ -6,6 +6,7 @@
 
 pub mod analysis;
 mod automation;
+pub mod clip_audio;
 pub mod crossfade;
 pub mod loudness;
 pub mod master_analysis;
@@ -18,6 +19,7 @@ pub mod realtime;
 pub mod renderer;
 pub mod samples;
 pub mod strip;
+pub mod transients;
 pub mod wav;
 
 pub use master_analysis::{Analyzer, MasterAnalysis};
@@ -340,6 +342,52 @@ mod tests {
         // 120 bpm: the note ends at 0.5 s, release 0.3 s. The last second is silent.
         let tail = &audio.left[2 * 48_000..];
         assert!(tail.iter().all(|x| x.abs() < 1e-3));
+    }
+    #[test]
+    fn a_drum_machine_plays_its_pattern_with_no_clips() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "Beat".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let d = add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.drummachine".into(),
+                name: None,
+            },
+        )[0];
+        // A kick on every beat; at 120 bpm a step is 6000 frames, a beat 24000.
+        add(
+            &mut s,
+            Command::SetDeviceData {
+                device: d,
+                key: "pattern.A".into(),
+                value: "1:x...x...x...x...".into(),
+            },
+        );
+        let audio = render(s.project(), 48_000, 0.0, Some(2.0));
+        let onsets: Vec<usize> = (1..audio.left.len())
+            .filter(|&i| audio.left[i - 1] == 0.0 && audio.left[i].abs() > 1e-4)
+            .collect();
+        let starts: Vec<usize> = (0..4).map(|b| b * 24_000).collect();
+        for b in &starts {
+            let hit = &audio.left[*b..*b + 2_400];
+            assert!(hit.iter().any(|x| x.abs() > 0.05), "a kick at {b}");
+        }
+        // Silent just before each beat after the first: the kick of the beat before has died.
+        assert!(audio.left[24_000 - 10..24_000]
+            .iter()
+            .all(|x| x.abs() < 0.05));
+        assert!(onsets.iter().all(|i| *i < 4 * 24_000), "{onsets:?}");
     }
     #[test]
     fn long_renders_keep_playing_to_the_end() {

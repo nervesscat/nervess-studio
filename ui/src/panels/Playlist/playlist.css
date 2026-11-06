@@ -31,6 +31,20 @@
 
 .pl-arrange { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
 .pl-ruler { display: block; flex: none; cursor: pointer; }
+/* Arranger lane: the sections as blocks */
+.pl-arranger { flex: none; position: relative; overflow: hidden; background: var(--panel-2); border-bottom: 1px solid var(--line); user-select: none; }
+.pl-arranger-hint { position: absolute; left: 6px; top: 2px; color: var(--muted); font-size: var(--fs-tiny); pointer-events: none; }
+.pl-section { position: absolute; top: 2px; bottom: 2px; padding: 0 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-tiny); line-height: 13px; color: #111; background: var(--accent); border-radius: 2px; cursor: grab; opacity: .85; }
+.pl-section:hover { opacity: 1; }
+.pl-section.dragging { opacity: .6; cursor: grabbing; z-index: 1; }
+.pl-section.empty { opacity: .45; cursor: default; }
+.pl-section-slot { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-2, var(--accent)); pointer-events: none; }
+/* Tempo lane: tempo and meter changes as flags */
+.pl-tempo { flex: none; position: relative; overflow: hidden; background: var(--bg); border-bottom: 1px solid var(--line); user-select: none; cursor: copy; }
+.pl-tempo-flag { position: absolute; top: 1px; height: 13px; padding: 0 4px 0 5px; font: 600 10px/13px 'JetBrains Mono', ui-monospace, monospace; white-space: nowrap; color: var(--text); border-left: 2px solid var(--accent-2, var(--accent)); background: var(--panel-2); cursor: ew-resize; }
+.pl-tempo-flag.start { border-left-color: var(--muted); cursor: pointer; }
+.pl-tempo-flag.meter { border-left-color: var(--accent); }
+.pl-tempo-flag.dragging { opacity: .7; z-index: 1; }
 .pl-lanes { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pl-lanes canvas { display: block; position: absolute; inset: 0; }
 .pl-playhead { position: absolute; top: 0; bottom: 27px; left: 0; width: 1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 4px rgba(224, 160, 48, .6); }
@@ -52,3 +66,20 @@
 .pl-track.is-group.is-selected { background: var(--panel-3); }
 .pl-fold { width: 14px; height: 16px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 11px; line-height: 1; flex: none; cursor: pointer; }
 .pl-fold:hover { color: var(--text-bright); }
+
+/* Take lanes (swipe comping), under a track row */
+.pl-takes { position: absolute; left: 0; z-index: 1; display: flex; flex-direction: column; padding-top: 1px; border-bottom: 1px solid var(--line-2); background: rgba(0, 0, 0, .18); overflow: hidden; }
+.pl-take-lane { position: relative; flex: none; border-bottom: 1px solid var(--line); cursor: crosshair; }
+.pl-take-span { position: absolute; top: 1px; bottom: 1px; background: color-mix(in srgb, var(--take-color) 10%, transparent); box-shadow: inset 1px 0 0 color-mix(in srgb, var(--take-color) 45%, transparent), inset -1px 0 0 color-mix(in srgb, var(--take-color) 45%, transparent); overflow: hidden; }
+.pl-take-note { position: absolute; height: 2px; margin-top: 1px; background: color-mix(in srgb, var(--take-color) 55%, var(--muted)); pointer-events: none; }
+.pl-take-audio { position: absolute; inset: 3px 0; background: color-mix(in srgb, var(--take-color) 25%, transparent); pointer-events: none; }
+.pl-take-on { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--take-color) 32%, transparent); box-shadow: inset 0 2px 0 var(--take-color); pointer-events: none; }
+.pl-take-swipe { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); background: rgba(224, 160, 48, .18); pointer-events: none; }
+.pl-take-names { flex: none; display: flex; flex-direction: column; padding-top: 1px; border-bottom: 1px solid var(--line-2); background: var(--bg); }
+.pl-take-name-row { flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--line); padding-left: 24px; }
+.pl-take-name { flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; background: none; text-align: left; font-size: var(--fs-tiny); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.pl-take-name:hover { color: var(--text-bright); }
+.pl-take-name.is-playing { color: var(--accent); }
+.pl-take-name.is-playing::before { content: "▸ "; }
+.pl-take-close { flex: none; height: 100%; padding: 0 5px; border: 0; background: none; font-size: var(--fs-tiny); color: var(--dim); cursor: pointer; }
+.pl-take-close:hover { color: var(--text-bright); }

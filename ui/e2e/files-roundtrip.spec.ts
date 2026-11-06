@@ -63,8 +63,8 @@ test("save, new and open bring back the whole project", async ({ studio: page, r
   const path = p.file!.path!;
 
   // New, then Ctrl+O and the recent entry.
-  await page.getByRole("button", { name: "File", exact: true }).click();
-  await page.locator(".fm-item", { hasText: "New project" }).click();
+  await page.getByRole("menubar").getByRole("menuitem", { name: "File" }).click();
+  await page.locator(".cm-label", { hasText: /^New project$/ }).click();
   await expectProject(request, (p) => p.tracks.length === 0, "new project");
   await page.locator(".panel.pl").focus();
   await page.keyboard.press("Control+o");

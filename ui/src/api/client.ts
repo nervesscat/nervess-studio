@@ -24,6 +24,7 @@ import type {
   FileEntry,
   UnsavedWork,
   InboxRequest,
+  DiskInfo,
   ForgetPreview,
   ForgetRange,
   ForgetResult,
@@ -39,6 +40,8 @@ import type {
   SamplePeaks,
   MidiImportResult,
   ServerMessage,
+  ControllersStatus,
+  ControllerScriptChoice,
   TransportAction,
   TransportState,
   AudioInputRequest,
@@ -103,6 +106,7 @@ export const api = {
     post("/api/wheels", { track, ...wheels }).then((r) => json<{ ok: boolean }>(r)),
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
+  disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
@@ -253,6 +257,14 @@ export const api = {
     /** Maps the next CC moved on a controller to `target` (an `add_midi_mapping` command). */
     learn: (target: MappingTarget) => post("/api/io/learn", { target }).then((r) => json<IoStatus>(r)),
     cancelLearn: () => post("/api/io/learn/cancel").then((r) => json<IoStatus>(r)),
+    /** Controller scripts, the shared focus, and each connected controller with what it controls. */
+    controllers: () => fetch("/api/io/controllers").then((r) => json<ControllersStatus>(r)),
+    /** Picks a port's script: an id, null for none (plain MIDI), or "auto" to detect it by name. */
+    assignController: (port: string, script: ControllerScriptChoice) =>
+      post("/api/io/controllers/assign", { port, script }).then((r) => json<ControllersStatus>(r)),
+    /** Points the controllers' knobs at a device (the UI's selection); a track alone, its first device. */
+    focus: (track: Id | null, device: Id | null) =>
+      post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
   },
 };
 
@@ -286,8 +298,18 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
   };
 }
 
-/** The last controller message (WS `midi_in`), for activity lights read from animation frames. */
-export const midiIn: { latest: MidiInEvent | null; at: number } = { latest: null, at: 0 };
+/** How many recent controller messages `midiIn.recent` keeps. */
+export const MIDI_IN_RECENT = 64;
+
+/**
+ * The last controller message (WS `midi_in`), for activity lights read from animation frames,
+ * and the most recent ones (newest last, with `performance.now()` arrival) for the test view.
+ */
+export const midiIn: { latest: MidiInEvent | null; at: number; recent: (MidiInEvent & { at: number })[] } = {
+  latest: null,
+  at: 0,
+  recent: [],
+};
 
 export interface StudioHandlers {
   project: (p: Project) => void;
@@ -324,8 +346,11 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
     }
     case "midi_in": {
       const e: MidiInEvent = { kind: msg.kind, channel: msg.channel, number: msg.number, value: msg.value };
+      if (typeof msg.port === "string") e.port = msg.port;
       midiIn.latest = e;
       midiIn.at = performance.now();
+      midiIn.recent.push({ ...e, at: midiIn.at });
+      if (midiIn.recent.length > MIDI_IN_RECENT) midiIn.recent.splice(0, midiIn.recent.length - MIDI_IN_RECENT);
       handlers.midiIn?.(e);
       break;
     }

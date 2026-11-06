@@ -1,3 +1,4 @@
+import { noteStatus } from "./auth";
 import type {
   SandboxChoice,
   Vst3Presets,
@@ -81,6 +82,7 @@ import { wakeFrames } from "../components/ticker";
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
+  noteStatus(res.status);
   const text = await res.text();
   let body: unknown = null;
   try {

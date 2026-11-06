@@ -8,6 +8,7 @@ import { installShortcuts, listShortcuts, registerShortcuts } from "./shortcuts"
 import { installDesktopMenu } from "./desktop";
 import { installFileDrop } from "./lib/fileDrop";
 import { TransportBar } from "./panels/Transport";
+import { TokenPrompt } from "./overlays/TokenPrompt";
 import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
 import { PianoRoll } from "./panels/PianoRoll";
@@ -97,6 +98,7 @@ export function App() {
       <ConnectAgent />
       <Welcome />
       <Preferences />
+      <TokenPrompt />
     </>
   );
 }

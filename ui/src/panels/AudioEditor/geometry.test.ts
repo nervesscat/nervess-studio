@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, Warp } from "../../api/types";
 import { PLAIN_WARP } from "../../lib/warp";
-import { beatOf, clipTimeMap, columns, fitView, gridBeats, hitMarker, isAudio, xOf, zoomAt, type View } from "./geometry";
+import { beatOf, clipTimeMap, columns, fitLength, fitView, gridBeats, hitMarker, isAudio, scaledBpm, xOf, zoomAt, type View } from "./geometry";
 
 const view: View = { beatPx: 100, scrollBeat: 0, width: 400, height: 100 };
 
@@ -66,5 +66,21 @@ describe("audio editor geometry", () => {
 
   it("lays the grid on the arrangement's beats", () => {
     expect(gridBeats({ ...view, scrollBeat: -0.5 }, 4.25, 1)).toEqual([-0.25, 0.75, 1.75, 2.75]);
+  });
+
+  it("halves and doubles the original tempo within range", () => {
+    expect(scaledBpm(87, 2)).toBe(174);
+    expect(scaledBpm(87, 0.5)).toBe(43.5);
+    expect(scaledBpm(600, 2)).toBe(999);
+  });
+
+  it("fits a warped clip to where its sample ends", () => {
+    // 7.5 s at 96 bpm is 12 beats.
+    const w = clip({ enabled: true, original_bpm: 96 });
+    if (!isAudio(w)) throw new Error();
+    expect(fitLength(w, 120, 7.5)).toBe(12);
+    const late = clip({ enabled: true, original_bpm: 96 }, 9);
+    if (!isAudio(late)) throw new Error();
+    expect(fitLength(late, 120, 7.5)).toBeNull();
   });
 });

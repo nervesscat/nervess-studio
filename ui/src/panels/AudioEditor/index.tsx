@@ -15,7 +15,7 @@ import { peaksFor, peaksVersion, subscribePeaks } from "../../lib/peaks";
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, type SnapId } from "../../lib/time";
 import { segmentBpms, snapClipBeat, warpOf, WARP_MODES, withMarkerBeat } from "../../lib/warp";
 import { currentBeat, useStudio } from "../../store";
-import { beatOf, clipTimeMap, columns, fitView, gridBeats, hitMarker, isAudio, MARKER_H, RULER_H, xOf, zoomAt, type View } from "./geometry";
+import { beatOf, clipTimeMap, columns, fitLength, fitView, gridBeats, hitMarker, isAudio, MARKER_H, RULER_H, scaledBpm, xOf, zoomAt, type View } from "./geometry";
 import "./audioeditor.css";
 
 const MODE_LABELS = ["Tonal", "Beats", "Repitch"];
@@ -207,6 +207,12 @@ function Editor({ clip }: { clip: Clip & { content: Extract<Clip["content"], { t
   const setWarp = (fields: Record<string, unknown>) => void run({ type: "set_audio_warp", clip: clip.id, ...fields });
   const setPitch = (fields: Record<string, unknown>) => void run({ type: "set_audio_pitch", clip: clip.id, ...fields });
   const remove = (id: Id) => void run({ type: "remove_warp_marker", clip: clip.id, marker: id });
+  const peaksNow = peaksFor(clip.content.source, 100, PEAK_LEVELS);
+  const sampleSeconds = peaksNow && peaksNow !== "failed" ? peaksNow.seconds : null;
+  const fit = () => {
+    const length = sampleSeconds === null ? null : fitLength(clip, bpm, sampleSeconds);
+    if (length !== null) void run({ type: "resize_clip", clip: clip.id, length });
+  };
   const clearMarkers = () => void run(...markers.map((m) => ({ type: "remove_warp_marker", clip: clip.id, marker: m.id })));
 
   // ---- Pointer ----
@@ -312,6 +318,15 @@ function Editor({ clip }: { clip: Clip & { content: Extract<Clip["content"], { t
             onCommit={(v) => setWarp({ original_bpm: v })}
           />
         </label>
+        <button type="button" className="ae-btn" onClick={() => setWarp({ original_bpm: scaledBpm(warp.original_bpm ?? bpm, 0.5) })} title="Halve the original tempo (it was detected at double time)">
+          ÷2
+        </button>
+        <button type="button" className="ae-btn" onClick={() => setWarp({ original_bpm: scaledBpm(warp.original_bpm ?? bpm, 2) })} title="Double the original tempo (it was detected at half time)">
+          ×2
+        </button>
+        <button type="button" className="ae-btn" disabled={!warp.enabled || sampleSeconds === null} onClick={fit} title="Resize the clip to end where its sample ends">
+          Fit
+        </button>
         <span className="ae-sep" />
         <label className="ae-field" title="Transpose in semitones, independent of speed">
           Pitch

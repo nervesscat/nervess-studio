@@ -117,3 +117,17 @@ export function gridBeats(v: View, clipStart: number, step: number): number[] {
   for (let b = first; b <= last + 1e-9 && out.length < 4000; b += step) out.push(b - clipStart);
   return out;
 }
+
+/** The original tempo times `factor` (×2 / ÷2 for a detection that found half or double time), kept in 20..999. */
+export function scaledBpm(bpm: number, factor: number): number {
+  return Math.min(999, Math.max(20, Math.round(bpm * factor * 1000) / 1000));
+}
+
+/**
+ * The length (beats) at which a warped clip ends where its sample does (`sampleSeconds` long),
+ * to a thousandth of a beat; null when its sample ends before the clip starts.
+ */
+export function fitLength(clip: AudioClip, bpm: number, sampleSeconds: number): number | null {
+  const end = clipTimeMap(clip, bpm).beatAt(sampleSeconds);
+  return Number.isFinite(end) && end > 1e-3 ? Math.round(end * 1000) / 1000 : null;
+}

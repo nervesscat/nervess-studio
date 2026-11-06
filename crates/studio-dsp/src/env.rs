@@ -71,6 +71,14 @@ impl Adsr {
         self.stage != Stage::Idle
     }
 
+    /// Silences the envelope at once, for a voice that starts afresh (a stolen voice after its
+    /// [`StealFade`]): the next attack starts from zero.
+    pub fn reset(&mut self) {
+        self.stage = Stage::Idle;
+        self.value = 0.0;
+        self.out = 0.0;
+    }
+
     #[inline]
     pub fn next(&mut self) -> f32 {
         match self.stage {
@@ -103,6 +111,68 @@ impl Adsr {
     }
 }
 
+/// How long a stolen voice takes to fade out, seconds.
+pub const STEAL_FADE: f32 = 0.003;
+
+/// The fade-out of a stolen voice. A synth that runs out of voices moves the voice it steals
+/// to a spare slot, where it fades out over [`STEAL_FADE`] along a smoothstep (no corner at
+/// either end), while the new note starts afresh from zero in the slot it left: a crossfade,
+/// where hijacking the voice would step its pitch, phase and level.
+#[derive(Debug, Clone, Copy)]
+pub struct StealFade {
+    /// 1 → 0 along the fade; 1 when not fading.
+    t: f32,
+    step: f32,
+}
+
+impl Default for StealFade {
+    fn default() -> Self {
+        Self { t: 1.0, step: 0.0 }
+    }
+}
+
+impl StealFade {
+    /// Starts fading out.
+    pub fn start(&mut self, sample_rate: f32) {
+        self.t = 1.0;
+        self.step = 1.0 / (STEAL_FADE * sample_rate);
+    }
+
+    /// Back to full level, not fading: for the voice that takes the new note.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn is_fading(&self) -> bool {
+        self.step > 0.0
+    }
+
+    /// The fade has reached silence: the voice can stop.
+    pub fn is_done(&self) -> bool {
+        self.step > 0.0 && self.t <= 0.0
+    }
+
+    /// How far along the fade is, 0 (not fading) to 1 (silent): the spare slot to reuse is the
+    /// one furthest along.
+    pub fn progress(&self) -> f32 {
+        if self.step > 0.0 {
+            1.0 - self.t
+        } else {
+            0.0
+        }
+    }
+
+    /// The gain for the next sample.
+    #[inline]
+    pub fn next(&mut self) -> f32 {
+        if self.step == 0.0 {
+            return 1.0;
+        }
+        self.t = (self.t - self.step).max(0.0);
+        self.t * self.t * (3.0 - 2.0 * self.t)
+    }
+}
+
 /// One-pole coefficient reaching -80 dB in `seconds`.
 fn coef(seconds: f32, sample_rate: f32) -> f32 {
     (-9.21 / (seconds.max(0.001) * sample_rate)).exp()
@@ -130,6 +200,34 @@ mod tests {
         assert!(on[479] > 0.8, "reaches the peak: {}", on[479]);
         assert_eq!(off[479], 0.0);
         assert!(!e.is_active());
+    }
+
+    #[test]
+    fn a_steal_fade_ramps_to_silence_in_three_ms() {
+        let sr = 48_000.0;
+        let mut f = StealFade::default();
+        assert_eq!(f.next(), 1.0);
+        f.start(sr);
+        let g: Vec<f32> = (0..200).map(|_| f.next()).collect();
+        assert!(g.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] < 0.02));
+        assert_eq!(g[150], 0.0);
+        assert!(f.is_done());
+        f.clear();
+        assert!(!f.is_fading() && f.next() == 1.0);
+    }
+
+    #[test]
+    fn reset_starts_the_next_attack_from_zero() {
+        let mut e = Adsr::default();
+        e.set(0.01, 0.1, 0.5, 0.5, 48_000.0);
+        e.gate_on();
+        for _ in 0..4_800 {
+            e.next();
+        }
+        e.reset();
+        assert!(!e.is_active());
+        e.gate_on();
+        assert!(e.next() < 0.01);
     }
 
     #[test]

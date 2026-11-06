@@ -8,6 +8,7 @@ pub mod devices;
 pub mod edit_ops;
 pub mod files;
 pub mod groups;
+pub mod gainstage;
 pub mod hints;
 pub mod inbox;
 pub mod live;
@@ -58,6 +59,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(plugins::tools());
     v.extend(presets::tools());
     v.extend(mixer::tools());
+    v.extend(gainstage::tools());
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(transport::tools());

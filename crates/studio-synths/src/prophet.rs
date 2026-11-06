@@ -9,7 +9,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Glide, OtaLowpass, Vco};
+use studio_dsp::{Adsr, DcBlocker, Glide, OtaLowpass, Vco};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.prophet",
@@ -127,6 +127,8 @@ struct Voice {
 
 pub struct Prophet {
     sr: f32,
+    /// Output coupling: pulse waves off 50% duty carry an offset.
+    dc: DcBlocker,
     voices: Vec<Voice>,
     clock: u64,
     rng: u32,
@@ -201,6 +203,7 @@ impl Prophet {
             .collect();
         let mut s = Self {
             sr: sample_rate,
+            dc: DcBlocker::new(5.0, sample_rate),
             voices,
             clock: 0,
             rng: 0x51A3_C0DE,
@@ -641,7 +644,7 @@ impl Prophet {
                 let vel = 1.0 - self.vel_sens * (1.0 - v.velocity);
                 sum += v.filter.process(mix) * v.aenv.next() * vel;
             }
-            let y = sum * out;
+            let y = self.dc.process(sum) * out;
             *l += y;
             *r += y;
         }

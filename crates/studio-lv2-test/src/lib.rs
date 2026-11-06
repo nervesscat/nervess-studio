@@ -3,7 +3,8 @@
 //!
 //! - **Test LV2 Gain** (`urn:nervess:test:lv2:gain`, effect): `gain` (0..2) and an enumerated
 //!   `polarity` (0 Normal, 10 Inverted); its latency output reports 32 samples (it does not
-//!   actually delay: that is only for checking the host reads the port).
+//!   actually delay: that is only for checking the host reads the port). With `duck` on, a
+//!   stereo sidechain input turns it down by the key's level (`1 - |key|`).
 //! - **Test LV2 Sine** (`urn:nervess:test:lv2:sine`, instrument): an 8-voice sine per MIDI
 //!   note at `level`. A note's pitch is worked out on the host's worker (`worker:schedule`):
 //!   the voice starts when the response arrives, so a note sounds only after the host ran the
@@ -113,7 +114,7 @@ struct Voice {
 struct Plugin {
     sine: bool,
     sample_rate: f64,
-    ports: [*mut f32; 8],
+    ports: [*mut f32; 10],
     midi_event: u32,
     atom_int: u32,
     transpose_key: u32,
@@ -192,7 +193,7 @@ unsafe extern "C" fn instantiate(
     Box::into_raw(Box::new(Plugin {
         sine,
         sample_rate: rate,
-        ports: [std::ptr::null_mut(); 8],
+        ports: [std::ptr::null_mut(); 10],
         midi_event,
         atom_int,
         transpose_key,
@@ -232,11 +233,14 @@ unsafe extern "C" fn run(h: LV2_Handle, n: u32) {
     } else {
         let gain = *p.ports[4];
         let sign = if *p.ports[5] >= 5.0 { -1.0 } else { 1.0 };
+        let duck = *p.ports[9] > 0.5;
         for c in 0..2 {
             let i = std::slice::from_raw_parts(p.ports[c], n);
+            let sc = std::slice::from_raw_parts(p.ports[c + 7], n);
             let o = std::slice::from_raw_parts_mut(p.ports[c + 2], n);
-            for (o, i) in o.iter_mut().zip(i) {
-                *o = i * gain * sign;
+            for ((o, i), k) in o.iter_mut().zip(i).zip(sc) {
+                let d = if duck { 1.0 - k.abs().min(1.0) } else { 1.0 };
+                *o = i * gain * sign * d;
             }
         }
         *p.ports[6] = 32.0;

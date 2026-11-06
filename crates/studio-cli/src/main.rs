@@ -266,6 +266,9 @@ enum Cmd {
     Tools {
         /// Only tools whose name or description contains this.
         query: Option<String>,
+        /// Only the names, one per line.
+        #[arg(long)]
+        names: bool,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -859,7 +862,20 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             };
             print_json(&json!({ "saved": saved, "changed": changed, "result": result }));
         }
-        Cmd::Tools { query, format } => match format {
+        Cmd::Tools {
+            query,
+            names,
+            format,
+        } => match format {
+            _ if names => {
+                for t in call::tools_json(query.as_deref())
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    println!("{}", t["name"].as_str().unwrap_or(""));
+                }
+            }
             OutFormat::Json => print_json(&call::tools_json(query.as_deref())),
             OutFormat::Md => print!("{}", call::tools_markdown(query.as_deref())),
         },

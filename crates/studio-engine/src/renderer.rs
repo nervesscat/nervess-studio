@@ -25,6 +25,14 @@ pub const BLOCK: usize = 256;
 const MAX_EVENTS: usize = 1024;
 /// Notes one track can hold at once; further note-ons are dropped until some end.
 const MAX_SOUNDING: usize = 512;
+/// Seconds of silence, with nothing to play, after which a track sleeps: its devices are
+/// skipped until a note, a live note or a project update. Longer than any gap between the
+/// echoes of a built-in delay (at most 6 s), so tails are never cut.
+const SLEEP_AFTER_SECONDS: f32 = 10.0;
+/// What counts as silence: -200 dBFS, far below any converter's noise floor. Not exact zero,
+/// because a decaying feedback path can settle into a limit cycle at the smallest normal floats
+/// and never reach it.
+const SILENCE: f32 = 1e-10;
 
 /// Loads a hosted plugin for a `clap:` / `vst3:` kind. A failure is reported once (the host
 /// remembers it and does not retry until a rescan) and leaves the slot silent.
@@ -99,8 +107,13 @@ struct TrackState {
     /// tracks render in parallel: the most expensive go first, so no thread is left with a
     /// heavy track at the end of the block.
     cost: f32,
-    /// This track's own output for the block, before fader and pan, so tracks can render in
-    /// parallel and be mixed afterwards.
+    /// Whether the track may sleep (see [`SLEEP_AFTER_SECONDS`]): only built-in devices, whose
+    /// silence in means silence out, and no audio clips.
+    can_sleep: bool,
+    /// Frames its output has been silent (see [`SILENCE`]) with no notes to play or sounding.
+    quiet_frames: u32,
+    /// This track's own output for the block (instrument, clips, chain, compensation), before
+    /// fader and pan, so leaf tracks can render in parallel and be mixed afterwards.
     buf: [Vec<f32>; 2],
     events: Vec<Event>,
     lane: Lane,
@@ -179,6 +192,8 @@ impl TrackState {
             input: [Vec::new(), Vec::new()],
             frozen: None,
             cost: 0.0,
+            can_sleep: false,
+            quiet_frames: 0,
             buf: std::array::from_fn(|_| vec![0.0; BLOCK]),
             events: Vec::with_capacity(MAX_EVENTS),
             lane: Lane {
@@ -189,6 +204,11 @@ impl TrackState {
         }
     }
 
+    /// Silent long enough that its devices can be skipped while it has nothing to play.
+    fn asleep(&self, sleep_after: u32) -> bool {
+        self.can_sleep && self.quiet_frames >= sleep_after
+    }
+
     /// One state per track of `project`, with its note index.
     fn for_project(project: &Project) -> Vec<Self> {
         let mut tracks: Vec<Self> = project
@@ -197,6 +217,12 @@ impl TrackState {
             .map(|t| {
                 let mut s = Self::new(t.id);
                 s.lane.effects.reserve_exact(t.bus.effects.len());
+                // Hosted plugins may make sound on their own (an internal sequencer, a drone).
+                s.can_sleep = t.kind == TrackKind::Instrument
+                    && t.instrument
+                        .iter()
+                        .chain(&t.bus.effects)
+                        .all(|d| !studio_host::is_hosted_kind(&d.kind));
                 s
             })
             .collect();
@@ -207,8 +233,12 @@ impl TrackState {
             .map(|(i, t)| (t.id, i))
             .collect();
         for (i, clip) in project.clips.iter().enumerate() {
-            let (Some(&t), ClipContent::Midi { notes }) = (slot.get(&clip.track), &clip.content)
-            else {
+            let Some(&t) = slot.get(&clip.track) else {
+                continue;
+            };
+            let ClipContent::Midi { notes } = &clip.content else {
+                // Audio plays without note events: never put such a track to sleep.
+                tracks[t].can_sleep = false;
                 continue;
             };
             let mut order: Vec<u32> = (0..notes.len() as u32).collect();
@@ -891,6 +921,9 @@ impl Renderer {
 
     /// Plays a note on a track's instrument now (live input, auditioning). The caller ends it.
     pub fn note_on(&mut self, track: Id, pitch: u8, velocity: f32) {
+        if let Some(t) = self.tracks.iter_mut().find(|t| t.id == track) {
+            t.quiet_frames = 0;
+        }
         if let Some(i) = self.track_instrument(track) {
             i.note_on(pitch, velocity);
         }
@@ -1057,7 +1090,17 @@ impl Renderer {
         } else {
             0
         };
-        let parallel = self.pool.is_some() && n > 1 && n <= MAX_TASKS;
+        let sleep_after = (SLEEP_AFTER_SECONDS * self.sample_rate) as u32;
+        let awake = self.jobs[..n]
+            .iter()
+            .filter(|&&i| {
+                self.tracks
+                    .get(i as usize)
+                    .is_some_and(|t| !t.asleep(sleep_after))
+            })
+            .count();
+        // A block where at most one track has work does not wake the workers.
+        let parallel = self.pool.is_some() && awake > 1 && n <= MAX_TASKS;
         if parallel {
             let tracks = &self.tracks;
             self.jobs[..n].sort_unstable_by(|&a, &b| {
@@ -1069,6 +1112,7 @@ impl Renderer {
             tracks: self.tracks.as_mut_ptr(),
             order: &self.jobs[..n],
             timed: parallel,
+            sleep_after,
             start,
             frames,
             beats_per_frame,
@@ -1269,6 +1313,7 @@ struct TrackJob<'a> {
     order: &'a [u32],
     /// Measure each track's cost (only worth it when there is an order to choose).
     timed: bool,
+    sleep_after: u32,
     start: Option<f64>,
     frames: usize,
     beats_per_frame: f64,
@@ -1296,6 +1341,7 @@ impl Tasks for TrackJob<'_> {
             self.frames,
             self.beats_per_frame,
             self.sample_rate,
+            self.sleep_after,
         );
         if let Some(t0) = t0 {
             let ns = t0.elapsed().as_nanos() as f32;
@@ -1325,18 +1371,28 @@ fn render_track(
     frames: usize,
     beats_per_frame: f64,
     sample_rate: f64,
+    sleep_after: u32,
 ) {
+    let asleep = state.asleep(sleep_after);
     let [mut tl, mut tr] = std::mem::take(&mut state.buf);
     tl[..frames].fill(0.0);
     tr[..frames].fill(0.0);
+    let mut events = std::mem::take(&mut state.events);
+    events.clear();
+    if let (Some(start), Some(_)) = (start, state.lane.instrument) {
+        schedule_notes(project, state, &mut events, start, frames, beats_per_frame);
+    }
+    let nothing_to_play = events.is_empty() && state.sounding.is_empty();
+    if asleep && nothing_to_play {
+        // Its devices were silent and still would be: silence is the output.
+        state.quiet_frames = state.quiet_frames.saturating_add(frames as u32);
+        state.events = events;
+        state.buf = [tl, tr];
+        return;
+    }
     if let Some(inst) = state.lane.instrument {
         // SAFETY: see `Lane`.
         let inst = unsafe { &mut *inst.as_ptr() };
-        let mut events = std::mem::take(&mut state.events);
-        events.clear();
-        if let Some(start) = start {
-            schedule_notes(project, state, &mut events, start, frames, beats_per_frame);
-        }
         // Rendered in sub-blocks between events, so timing is sample-exact.
         let mut pos = 0;
         for e in events.iter() {
@@ -1363,6 +1419,16 @@ fn render_track(
         // SAFETY: see `Lane`.
         let fx = unsafe { &mut *fx.as_ptr() };
         fx.process(&mut tl[..frames], &mut tr[..frames]);
+    }
+    if state.can_sleep {
+        let silent = nothing_to_play
+            && tl[..frames].iter().all(|&x| x.abs() <= SILENCE)
+            && tr[..frames].iter().all(|&x| x.abs() <= SILENCE);
+        state.quiet_frames = if silent {
+            state.quiet_frames.saturating_add(frames as u32)
+        } else {
+            0
+        };
     }
     state.buf = [tl, tr];
 }
@@ -1803,6 +1869,151 @@ mod tests {
         r.release_notes();
         block(&mut r, 15.0);
         assert_eq!(r.tracks[0].sounding.len(), 1);
+    }
+
+    /// Renders `seconds` of `s`'s project from beat 0; returns the left channel and the
+    /// renderer.
+    fn render_seconds(s: &Session, seconds: f64) -> (Vec<f32>, Renderer) {
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let bpf = s.project().tempo_bpm / 60.0 / 48_000.0;
+        let mut out = Vec::new();
+        let blocks = (seconds * 48_000.0 / BLOCK as f64) as usize;
+        for b in 0..blocks {
+            let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+            r.render_block((b * BLOCK) as f64 * bpf, &mut l, &mut rr);
+            out.extend_from_slice(&l);
+        }
+        (out, r)
+    }
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn a_silent_track_sleeps_and_wakes_for_its_next_note() {
+        let mut s = Session::new(Project::default());
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let c = run(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 64.0,
+                name: None,
+            },
+        )[0];
+        // A note at 0 s and one at 25 s (120 bpm), silence in between.
+        let notes = [0.0, 50.0]
+            .map(|start| NoteSpec {
+                pitch: 57,
+                start,
+                length: 1.0,
+                velocity: 1.0,
+            })
+            .to_vec();
+        run(&mut s, Command::AddNotes { clip: c, notes });
+        let (out, r) = render_seconds(&s, 24.0);
+        let sleep_after = (SLEEP_AFTER_SECONDS * 48_000.0) as u32;
+        assert!(
+            r.tracks[0].asleep(sleep_after),
+            "asleep after 23 s of silence"
+        );
+        assert!(peak(&out[..24_000]) > 0.05);
+        assert_eq!(peak(&out[48_000..]), 0.0);
+
+        let (out, r) = render_seconds(&s, 26.5);
+        let second = peak(&out[25 * 48_000..]);
+        assert!(
+            (second - peak(&out[..24_000])).abs() < 0.01,
+            "same note: {second}"
+        );
+        assert!(!r.tracks[0].asleep(sleep_after));
+        // A live note wakes it too.
+        let (_, mut r) = render_seconds(&s, 24.0);
+        r.note_on(t, 60, 1.0);
+        assert!(!r.tracks[0].asleep(sleep_after));
+        assert!(block(&mut r, 48.5) > 0.01);
+    }
+
+    #[test]
+    fn long_delay_echoes_are_not_cut_by_sleeping() {
+        let mut s = Session::new(Project::default());
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let fx = run(
+            &mut s,
+            Command::AddEffect {
+                track: Some(t),
+                kind: "fx.delay".into(),
+                index: None,
+                name: None,
+            },
+        )[0];
+        for (param, value) in [("sync", 0.0), ("time", 4_000.0), ("feedback", 0.7)] {
+            run(
+                &mut s,
+                Command::SetParam {
+                    device: fx,
+                    param: param.into(),
+                    value,
+                },
+            );
+        }
+        let c = run(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 1.0,
+                name: None,
+            },
+        )[0];
+        let notes = vec![NoteSpec {
+            pitch: 57,
+            start: 0.0,
+            length: 0.25,
+            velocity: 1.0,
+        }];
+        run(&mut s, Command::AddNotes { clip: c, notes });
+        let (out, _) = render_seconds(&s, 13.0);
+        // Echoes at 4, 8 and 12 s, with about 3.5 s of silence before each.
+        for k in [4, 8, 12] {
+            let echo = peak(&out[k * 48_000..k * 48_000 + 24_000]);
+            assert!(echo > 1e-3, "echo at {k} s: {echo}");
+        }
     }
 
     #[test]

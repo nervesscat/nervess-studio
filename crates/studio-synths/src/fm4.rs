@@ -120,7 +120,7 @@ const ALGOS: [Algo; 8] = [
 const VOICES: usize = 12;
 const CONTROL: usize = 16;
 /// One carrier at full level peaks at this.
-const OUT: f32 = 0.3;
+const OUT: f32 = 0.24;
 
 #[derive(Debug, Clone, Copy)]
 struct OpParams {
@@ -432,6 +432,7 @@ static PRESETS: &[Preset] = &[
             ("op4_decay", 0.2),
             ("op4_sustain", 0.0),
             ("feedback", 0.4),
+            ("gain", -1.5),
         ],
     },
     Preset {
@@ -560,6 +561,7 @@ static PRESETS: &[Preset] = &[
             ("op4_decay", 0.2),
             ("op4_sustain", 0.0),
             ("feedback", 0.6),
+            ("gain", -1.5),
         ],
     },
     Preset {
@@ -605,6 +607,7 @@ static PRESETS: &[Preset] = &[
             ("feedback", 0.6),
             ("vib_depth", 0.25),
             ("vib_rate", 5.5),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -658,6 +661,7 @@ static PRESETS: &[Preset] = &[
             ("op4_sustain", 0.3),
             ("feedback", 0.55),
             ("rate_scale", 0.0),
+            ("gain", -1.5),
         ],
     },
     Preset {
@@ -732,7 +736,7 @@ mod tests {
             s.render(&mut l, &mut r);
             let p = peak(&l);
             assert!(l.iter().all(|x| x.is_finite()), "{}", preset.name);
-            assert!(p > 0.01 && p < 2.5, "{}: peak {p}", preset.name);
+            assert!(p > 0.01 && p < 1.0, "{}: peak {p}", preset.name);
         }
     }
 

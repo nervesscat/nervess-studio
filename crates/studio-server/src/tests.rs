@@ -3,7 +3,7 @@
 
 use crate::routes;
 use crate::state::{AppState, Studio};
-use crate::transport::Transport;
+use crate::transport::{Audio, AudioMode};
 use axum::body::{to_bytes, Body};
 use axum::http::{header, Request, StatusCode};
 use axum::Router;
@@ -18,7 +18,11 @@ fn studio(tag: &str) -> (Router, PathBuf) {
     let _ = std::fs::remove_dir_all(&dir);
     let log = ActionLog::open(dir.join("actions.jsonl")).unwrap();
     let session = Session::new(Project::default()).with_sink(Box::new(log));
-    let state = AppState::new(Studio::new(session, dir.clone()), Transport::new(), None);
+    let state = AppState::new(
+        Studio::new(session, dir.clone()),
+        Audio::open(AudioMode::Silent),
+        None,
+    );
     (routes::app(state), dir)
 }
 
@@ -308,4 +312,12 @@ async fn sample_peaks() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn a_render_is_logged() {
+    let (app, dir) = studio("render-event");
+    let (s, _) = call(&app, "POST", "/api/render", Some(json!({ "seconds": 0.2 }))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(logged_events(&dir), ["render"]);
 }

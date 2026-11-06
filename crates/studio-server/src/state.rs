@@ -1,6 +1,6 @@
 //! The studio's shared state: the open session plus what every route and socket reaches.
 
-use crate::transport::Transport;
+use crate::transport::Audio;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -76,7 +76,8 @@ impl Studio {
 #[derive(Clone)]
 pub struct AppState {
     pub studio: Arc<Mutex<Studio>>,
-    pub transport: Arc<Mutex<Transport>>,
+    /// The transport and the realtime engine it drives. Lock order: `studio` before `audio`.
+    pub audio: Arc<Mutex<Audio>>,
     /// Project changes: the new revision. Each socket then sends the whole project.
     pub changes: broadcast::Sender<u64>,
     /// Live messages for every socket, already serialised: transport position, meters.
@@ -86,19 +87,25 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(studio: Studio, transport: Transport, ui_dir: Option<PathBuf>) -> Self {
+    pub fn new(studio: Studio, mut audio: Audio, ui_dir: Option<PathBuf>) -> Self {
+        audio.set_project(studio.session.project());
         Self {
             studio: Arc::new(Mutex::new(studio)),
-            transport: Arc::new(Mutex::new(transport)),
+            audio: Arc::new(Mutex::new(audio)),
             changes: broadcast::channel(64).0,
             live: broadcast::channel(256).0,
             ui_dir,
         }
     }
 
-    /// Call after anything that changed the project: every socket gets the new project.
+    /// Call after anything that changed the project: the engine plays the new project and
+    /// every socket gets it.
     pub fn changed(&self) {
-        let rev = self.studio.lock().unwrap().session.revision();
+        let rev = {
+            let s = self.studio.lock().unwrap();
+            self.audio.lock().unwrap().set_project(s.session.project());
+            s.session.revision()
+        };
         let _ = self.changes.send(rev);
     }
 

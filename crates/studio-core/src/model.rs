@@ -133,6 +133,9 @@ pub enum TrackKind {
     Instrument,
     /// Plays audio clips.
     Audio,
+    /// A return bus: no clips or instrument; it plays what other tracks send it, through its own
+    /// effect chain and fader, into the master.
+    Return,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -147,6 +150,19 @@ pub struct Track {
     pub mute: bool,
     pub solo: bool,
     pub armed: bool,
+    /// Sends to return tracks, at most one per return. Return tracks do not send.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sends: Vec<Send>,
+}
+
+/// A send from a track to a return track.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Send {
+    /// The return track it feeds.
+    pub target: Id,
+    pub level_db: f32,
+    /// Taps the signal after the effects but before the track's fader and pan; otherwise after.
+    pub pre_fader: bool,
 }
 
 /// A mixer channel strip: gain, pan and an effect chain.
@@ -209,6 +225,12 @@ pub enum ClipContent {
         /// Where in the sample playback starts, in seconds.
         offset_seconds: f64,
         gain_db: f32,
+        /// Linear fade-in from the clip's start, in beats (0 = none).
+        #[serde(default)]
+        fade_in_beats: Beats,
+        /// Linear fade-out to the clip's end, in beats (0 = none).
+        #[serde(default)]
+        fade_out_beats: Beats,
     },
 }
 

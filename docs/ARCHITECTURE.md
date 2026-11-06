@@ -8,7 +8,7 @@
                            │        ▼                                            │
                            │  Renderer (studio-engine) ─► offline WAV / analysis │
                            │    devices: studio-synths, studio-fx (studio-device)│
-                           │    realtime output (cpal), plugin hosts (planned)   │
+                           │    plugin hosts (studio-host), realtime (cpal)      │
                            └─────────────────────────────────────────────────────┘
 ```
 
@@ -22,9 +22,13 @@
 | `studio-synths` | Built-in instruments + `REGISTRY`. |
 | `studio-fx` | Built-in effects + `REGISTRY`. |
 | `studio-engine` | `Renderer` (device instances, block rendering with sample-accurate notes, mixer, peaks) and `Syncer` (diffs the project off the audio thread into a `Prepared` update the renderer applies without allocating), offline `render`, `analysis`, `wav`. |
+| `studio-host` | Plugin hosting: CLAP and VST3 scan (with a cache), load, activate, notes, parameters, saved plugin state. Hosted devices register as `clap:<id>` / `vst3:<id>`. |
+| `studio-files` | Project documents (save/open with a format version, autosave, recent projects), MIDI import/export, WAV bounce, sample import. |
 | `studio-log` | The action log: JSONL, one entry per action with actor and source. |
 | `studio-mcp` | MCP over JSON-RPC: `handle(ctx, msg)`, tools per area under `tools/`. |
 | `studio-server` | The `nervess-studio` binary: HTTP API, WebSocket updates, MCP over HTTP and stdio. |
+| `studio-bench` | Stress project, budget report, criterion benches and a real-time-safety test (see `PERFORMANCE.md`). |
+| `studio-e2e` | Cross-cutting tests across crates, e.g. a server smoke test. |
 | `ui/` | React + TypeScript + Vite. Talks to the server only through `/api` and `/ws`. |
 
 ## Flows
@@ -43,3 +47,5 @@
 - UI: `cd ui && pnpm dev` (proxies `/api`, `/ws`, `/mcp` to the studio).
 - MCP for an agent: HTTP at `http://127.0.0.1:7340/mcp`, or stdio:
   `nervess-studio --stdio`.
+
+More depth, and how to add a synth, effect, MCP tool, command or panel: [`developer/`](developer/README.md).

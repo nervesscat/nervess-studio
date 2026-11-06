@@ -55,7 +55,8 @@ export interface Marker {
   color: string;
 }
 
-export type TrackKind = "instrument" | "audio";
+/** `return`: an effect bus with no clips or instrument that other tracks send to. */
+export type TrackKind = "instrument" | "audio" | "return";
 
 export interface Track {
   id: Id;
@@ -67,6 +68,17 @@ export interface Track {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** Sends to return tracks; absent when there are none. Return tracks do not send. */
+  sends?: Send[];
+}
+
+/** A send from a track to a return track. */
+export interface Send {
+  /** The return track it feeds. */
+  target: Id;
+  level_db: number;
+  /** Taps after the effects, before the fader and pan; otherwise after them. */
+  pre_fader: boolean;
 }
 
 export interface Bus {
@@ -98,7 +110,14 @@ export interface Clip {
 
 export type ClipContent =
   | { type: "midi"; notes: Note[] }
-  | { type: "audio"; source: string; offset_seconds: number; gain_db: number };
+  | {
+      type: "audio";
+      source: string;
+      offset_seconds: number;
+      gain_db: number;
+      fade_in_beats: number;
+      fade_out_beats: number;
+    };
 
 export interface Note {
   id: Id;
@@ -117,6 +136,10 @@ export interface NoteSpec {
 
 /** A command as the studio takes it: `type` plus its fields (see command.rs). */
 export type Command = { type: string; [field: string]: unknown };
+
+/** Adds a send to a return track, or updates the one there. */
+export type SetSendCommand = { type: "set_send"; track: Id; target: Id; level_db: number; pre_fader: boolean };
+export type RemoveSendCommand = { type: "remove_send"; track: Id; target: Id };
 
 export type Unit =
   | "normal" | "hz" | "db" | "ms" | "seconds" | "semitones" | "cents"
@@ -177,7 +200,20 @@ export interface TransportState {
   position_beats: Beats;
 }
 
-export type TransportAction = "play" | "stop" | "seek" | "toggle";
+/** `panic` silences every note and effect tail at once. */
+export type TransportAction = "play" | "stop" | "seek" | "toggle" | "panic";
+
+/** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
+export interface AudioInfo {
+  device: string | null;
+  sample_rate: number;
+  channels: number;
+  /** Why there is no device, when there is none. */
+  fallback: string | null;
+  /** Render time over the time the audio covers (1.0 = the deadline). */
+  cpu_load: number;
+  xruns: number;
+}
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
 export type StereoLevel = [number, number];

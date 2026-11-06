@@ -40,5 +40,6 @@ describe("taste panel model", () => {
     expect(scopeQuery({ kind: "genre", genre: "techno" })).toBe("genre=techno");
     expect(genres({ pins: [], forgotten: [], genres: { a: "techno", b: "ambient", c: "techno", d: "" } })).toEqual(["ambient", "techno"]);
     expect(genres(undefined)).toEqual([]);
+    expect(genres({ pins: [], forgotten: [], genres: { a: "techno" } }, { a: "techno", b: "house" })).toEqual(["house", "techno"]);
   });
 });

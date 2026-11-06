@@ -60,7 +60,7 @@ export function Taste() {
     return () => clearTimeout(t);
   }, [revision, scope]);
 
-  const tagged = data?.corrections.genres[projectName] ?? "";
+  const tagged = (data?.genres ?? data?.corrections.genres)?.[projectName] ?? "";
   useEffect(() => setGenreText(tagged), [tagged]);
 
   const why = (key: string) => {
@@ -105,7 +105,7 @@ export function Taste() {
     }
   };
 
-  const allGenres = genres(data?.corrections);
+  const allGenres = genres(data?.corrections, data?.genres);
   const scopeValue = scope.kind === "all" ? "all" : scope.kind === "project" ? "project" : `genre:${scope.genre}`;
   const groups = grouped(data?.brief.facts ?? []);
   const forgotten = data?.corrections.forgotten ?? [];

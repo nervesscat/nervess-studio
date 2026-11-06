@@ -41,6 +41,8 @@ export interface TasteBrief {
   brief: Brief;
   corrections: Corrections;
   scope: Scope;
+  /** Every project's genre: the human's tags over the ones read from the log (templates). */
+  genres?: Record<string, string>;
 }
 
 export interface Explanation {
@@ -172,6 +174,6 @@ export const pinnable = (key: string) => !key.startsWith("said:") && !key.starts
 export const CONF_LABEL: Record<Confidence, string> = { low: "low", medium: "med", high: "high" };
 
 /** Genres in use, sorted, each once. */
-export function genres(c: Corrections | undefined): string[] {
-  return [...new Set(Object.values(c?.genres ?? {}))].filter((g) => g !== "").sort();
+export function genres(c: Corrections | undefined, all?: Record<string, string>): string[] {
+  return [...new Set(Object.values(all ?? c?.genres ?? {}))].filter((g) => g !== "").sort();
 }

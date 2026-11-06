@@ -45,6 +45,10 @@ async fn post_correct(State(st): State<AppState>, Json(change): Json<Change>) ->
     // Read under the studio's lock, so two corrections at once do not lose one another.
     let mut s = st.studio.lock().unwrap();
     let mut c = Corrections::load(&path);
+    if matches!(change, Change::TagGenre { .. }) {
+        // Untagging a project the log says is of a genre is kept as "no genre".
+        c.infer_genres(&studio_log::read_all_rotated(&path).unwrap_or_default());
+    }
     let open = s.session.project().name.clone();
     let detail = match c.change(&change, &open, now_ms()) {
         Ok(d) => d,
@@ -69,7 +73,8 @@ async fn get_explain(State(st): State<AppState>, Query(q): Query<ExplainQuery>) 
     let path = log_path(&st);
     let out = tokio::task::spawn_blocking(move || {
         let entries = studio_log::read_all_rotated(&path).unwrap_or_default();
-        let c = Corrections::load(&path);
+        let mut c = Corrections::load(&path);
+        c.infer_genres(&entries);
         let scope = c.scope(q.project.as_deref(), q.genre.as_deref());
         let p = super::taste::with_learnt(&path, &scope, &entries, |b| b.profile());
         brief::explain(&p, &c, q.key.trim())
@@ -202,6 +207,13 @@ mod tests {
         assert_eq!(t["corrections"]["pins"][0]["key"], "tempo");
         let (_, ex) = call("GET", "/api/taste/export", None).await;
         assert_eq!(ex["corrections"]["pins"][0]["note"], "club tempo");
+
+        // A project started from a genre template is of that genre, untagged.
+        let ev = json!({ "what": "template_new", "detail": { "template": "Dub Starter", "genre": "Dub" } });
+        call("POST", "/api/event", Some(ev)).await;
+        let (_, t) = call("GET", "/api/taste", None).await;
+        let open = t["genres"].as_object().unwrap();
+        assert!(open.values().any(|g| g == "dub"), "{t}");
 
         let (_, preview) = call("POST", "/api/taste/delete", Some(json!({}))).await;
         assert_eq!(preview["preview"], true);

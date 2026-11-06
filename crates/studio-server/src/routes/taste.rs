@@ -64,7 +64,8 @@ async fn get_taste(State(st): State<AppState>, Query(q): Query<TasteQuery>) -> J
     let limit = q.edits.unwrap_or(100).min(1_000);
     let out = tokio::task::spawn_blocking(move || {
         let entries = studio_log::read_all_rotated(&path).unwrap_or_default();
-        let c = Corrections::load(&path);
+        let mut c = Corrections::load(&path);
+        c.infer_genres(&entries);
         let scope = c.scope(q.project.as_deref(), q.genre.as_deref());
         let (learnt, fates) = with_learnt(&path, &scope, &entries, |b| (b.profile(), b.fates()));
         let brief = brief::brief(&learnt, &c);
@@ -72,6 +73,7 @@ async fn get_taste(State(st): State<AppState>, Query(q): Query<TasteQuery>) -> J
         c.apply(&mut profile);
         let start = fates.len().saturating_sub(limit);
         json!({ "profile": profile, "brief": brief, "corrections": c, "scope": scope,
+                "genres": c.all_genres(),
                 "edits": &fates[start..] })
     })
     .await

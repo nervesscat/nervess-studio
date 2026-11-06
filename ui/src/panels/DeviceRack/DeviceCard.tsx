@@ -11,6 +11,7 @@ import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
 import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { Icon } from "../../components/Icon";
 
 export interface DeviceCardProps {
   device: Device;
@@ -159,7 +160,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         {presets.length > 0 && (
           <span className="rack-presets">
             <button className="rack-btn" title="Previous preset" onClick={() => applyPreset(stepPreset(presets, current, -1)?.name ?? "", "preset_browse")}>
-              ‹
+              <Icon name="chevronLeft" size={12} />
             </button>
             <select
               className="w-select"
@@ -177,14 +178,14 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
               ))}
             </select>
             <button className="rack-btn" title="Next preset" onClick={() => applyPreset(stepPreset(presets, current, 1)?.name ?? "", "preset_browse")}>
-              ›
+              <Icon name="chevronRight" size={12} />
             </button>
           </span>
         )}
         {info && (
           <>
             <button className="rack-btn" title="Randomise (keeps output levels)" onClick={() => moveTo(randomValues(info, device))}>
-              ⚄
+              <Icon name="dice" size={12} />
             </button>
             <button
               className="rack-btn"
@@ -194,7 +195,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
                 setCopiedTick((n) => n + 1);
               }}
             >
-              ⧉
+              <Icon name="copy" size={12} />
             </button>
             <button
               className="rack-btn"
@@ -202,7 +203,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
               disabled={copied?.kind !== device.kind}
               onClick={() => copied && moveTo(copied.params)}
             >
-              ⎘
+              <Icon name="paste" size={12} />
             </button>
           </>
         )}
@@ -227,10 +228,10 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         {isEffect && (
           <>
             <button className="rack-btn" title="Move left" disabled={index === 0} onClick={() => void run({ type: "move_effect", device: device.id, index: index - 1 })}>
-              ◂
+              <Icon name="arrowLeft" size={12} />
             </button>
             <button className="rack-btn" title="Move right" disabled={index >= count - 1} onClick={() => void run({ type: "move_effect", device: device.id, index: index + 1 })}>
-              ▸
+              <Icon name="arrowRight" size={12} />
             </button>
           </>
         )}
@@ -254,14 +255,14 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
             aria-label="Open the plugin's editor"
             onClick={() => void openEditor()}
           >
-            ⧉
+            <Icon name="window" size={12} />
           </button>
         )}
         <button className="rack-btn" title="Reset all to defaults" disabled={!info || !info.params.some((p) => isChanged(device, p))} onClick={() => info && moveTo(presetValues(info, null))}>
-          ↺
+          <Icon name="reset" size={12} />
         </button>
         <button className="rack-btn rack-remove" title={isEffect ? "Remove effect" : "Remove instrument"} onClick={() => void run({ type: "remove_device", device: device.id })}>
-          ✕
+          <Icon name="close" size={12} />
         </button>
       </div>
       {!folded && info && <MacroStrip device={device} info={info} />}

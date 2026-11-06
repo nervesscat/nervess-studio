@@ -64,3 +64,13 @@ cargo run --manifest-path docs/tools/docgen/Cargo.toml
 
 The generator is being added in a parallel change; once it lands, CI checks that the generated
 pages are up to date, so commit them with the change that caused them.
+
+## Checking the Windows build
+
+From Linux, the workspace can be type-checked for Windows without a Windows machine (no C cross
+compiler is needed):
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+cargo check --workspace --all-targets --target x86_64-pc-windows-gnu
+```

@@ -35,6 +35,8 @@ fn binary(path: &Path) -> PathBuf {
     if !path.is_dir() {
         return path.to_path_buf();
     }
+    // Windows bundles name the binary after the bundle itself (`x.vst3/Contents/x86_64-win/x.vst3`).
+    #[cfg(not(windows))]
     let stem = path.file_stem().unwrap_or_default();
     let contents = path.join("Contents");
     #[cfg(target_os = "linux")]

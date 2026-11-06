@@ -9,6 +9,7 @@ pub mod copy;
 pub mod dawproject;
 pub mod demos;
 pub mod errors;
+pub mod export;
 pub mod files;
 pub mod history;
 pub mod inbox;
@@ -63,6 +64,7 @@ pub fn app(state: AppState) -> Router {
         .merge(music::router())
         .merge(bounce::router())
         .merge(audio_tools::router())
+        .merge(export::router())
         .merge(samples::router())
         .merge(browser::router())
         .merge(presets::router())

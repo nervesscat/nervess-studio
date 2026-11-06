@@ -1019,7 +1019,7 @@ static PRESETS: &[Preset] = &[
             ("fx", 2.0),
             ("fx_speed", 0.5),
             ("fx_intensity", 0.7),
-            ("gain", -5.0),
+            ("gain", -2.0),
         ],
     },
     Preset {
@@ -1122,6 +1122,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.6),
             ("vel_filter", 0.4),
             ("fx", 0.0),
+            ("gain", 1.5),
         ],
     },
 ];

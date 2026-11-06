@@ -16,6 +16,7 @@ use clap_sys::ext::params::{
     clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE,
     CLAP_PARAM_IS_ENUM, CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_STEPPED,
 };
+use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
 use clap_sys::ext::thread_check::{clap_host_thread_check, CLAP_EXT_THREAD_CHECK};
 use clap_sys::factory::plugin_factory::{clap_plugin_factory, CLAP_PLUGIN_FACTORY_ID};
 use clap_sys::host::clap_host;
@@ -24,6 +25,7 @@ use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::{
     clap_process, clap_process_status, CLAP_PROCESS_CONTINUE, CLAP_PROCESS_ERROR,
 };
+use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::CLAP_VERSION;
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr::{self, null};
@@ -369,9 +371,29 @@ unsafe extern "C" fn get_extension(p: *const clap_plugin, id: *const c_char) -> 
         (&PARAMS as *const clap_plugin_params).cast()
     } else if id == CLAP_EXT_AUDIO_PORTS {
         (&AUDIO_PORTS as *const clap_plugin_audio_ports).cast()
+    } else if id == CLAP_EXT_STATE {
+        (&STATE as *const clap_plugin_state).cast()
     } else if id == CLAP_EXT_LATENCY && !fake(p).synth {
         (&LATENCY as *const clap_plugin_latency).cast()
     } else {
         null()
     }
 }
+
+/// The state is the level as 8 little-endian bytes.
+unsafe extern "C" fn state_save(p: *const clap_plugin, s: *const clap_ostream) -> bool {
+    let b = fake(p).level.to_le_bytes();
+    (*s).write.unwrap()(s, b.as_ptr().cast(), 8) == 8
+}
+unsafe extern "C" fn state_load(p: *const clap_plugin, s: *const clap_istream) -> bool {
+    let mut b = [0u8; 8];
+    if (*s).read.unwrap()(s, b.as_mut_ptr().cast(), 8) != 8 {
+        return false;
+    }
+    fake(p).level = f64::from_le_bytes(b);
+    true
+}
+static STATE: clap_plugin_state = clap_plugin_state {
+    save: Some(state_save),
+    load: Some(state_load),
+};

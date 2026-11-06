@@ -6,6 +6,7 @@
 //! sized for [`MAX_FRAMES`]; longer blocks are processed in pieces.
 
 use super::plugin::{Plugin, Port};
+use crate::state::{decode, encode, STATE_KEY};
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{
     clap_event_header, clap_event_midi, clap_event_note, clap_event_param_value,
@@ -184,6 +185,8 @@ pub(crate) struct Processor {
     midi: bool,
     steady_time: i64,
     latency: usize,
+    /// The state last loaded from or handed to the project, to report only changes.
+    state: Option<Vec<u8>>,
 }
 
 // SAFETY: see `Plugin`; the raw pointers point into buffers this struct owns.
@@ -242,7 +245,29 @@ impl Processor {
             midi,
             steady_time: 0,
             latency,
+            state: None,
         })
+    }
+
+    fn set_data(&mut self, key: &str, value: &str) {
+        if key != STATE_KEY || value.is_empty() {
+            return;
+        }
+        match decode(value) {
+            Some(bytes) if self.plugin.load_state(&bytes) => self.state = Some(bytes),
+            _ => eprintln!("{}: could not restore the plugin state", self.info.name),
+        }
+    }
+
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        match self.plugin.save_state() {
+            Some(now) if self.state.as_ref() != Some(&now) => {
+                let text = encode(&now);
+                self.state = Some(now);
+                vec![(STATE_KEY.to_string(), text)]
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn set_param(&mut self, id: &str, value: f32) {
@@ -404,6 +429,12 @@ impl Instrument for ClapInstrument {
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.0.run(left, right, true);
     }
+    fn set_data(&mut self, key: &str, value: &str) {
+        self.0.set_data(key, value);
+    }
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        self.0.take_data()
+    }
 }
 
 pub(crate) struct ClapEffect(pub Processor);
@@ -430,5 +461,11 @@ impl Effect for ClapEffect {
         if bpm > 0.0 {
             self.0.transport.tempo = bpm as f64;
         }
+    }
+    fn set_data(&mut self, key: &str, value: &str) {
+        self.0.set_data(key, value);
+    }
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        self.0.take_data()
     }
 }

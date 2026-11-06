@@ -227,7 +227,16 @@ macro_rules! component_and_processor {
                 self.core.active.set(state != 0);
                 kResultOk
             }
-            unsafe fn setState(&self, _: *mut IBStream) -> tresult {
+            unsafe fn setState(&self, s: *mut IBStream) -> tresult {
+                let mut b = [0u8; 8];
+                let mut n = 0;
+                ComRef::from_raw(s)
+                    .unwrap()
+                    .read(b.as_mut_ptr().cast(), 8, &mut n);
+                if n != 8 {
+                    return kResultFalse;
+                }
+                self.set_state_value(f64::from_le_bytes(b));
                 kResultOk
             }
             unsafe fn getState(&self, s: *mut IBStream) -> tresult {
@@ -351,6 +360,9 @@ impl Synth {
     }
     fn state_value(&self) -> f64 {
         self.level.get()
+    }
+    fn set_state_value(&self, v: f64) {
+        self.level.set(v)
     }
     unsafe fn run(&self, data: &ProcessData) {
         self.core.take_input(data, |id, v| match id {
@@ -519,6 +531,9 @@ impl Gain {
     }
     fn state_value(&self) -> f64 {
         self.gain.get()
+    }
+    fn set_state_value(&self, v: f64) {
+        self.gain.set(v)
     }
     unsafe fn read_state(&self, _: *mut IBStream) -> tresult {
         kResultOk

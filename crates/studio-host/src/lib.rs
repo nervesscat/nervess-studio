@@ -9,6 +9,7 @@
 
 pub mod clap;
 pub mod scan;
+pub mod state;
 pub mod vst3;
 
 use serde::{Deserialize, Serialize};

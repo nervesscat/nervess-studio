@@ -324,6 +324,48 @@ impl Plugin {
         Ok(())
     }
 
+    /// The component's state, and a separate controller's own state when it gives one.
+    /// Main thread.
+    pub fn save_state(&self) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+        let read = |get: &dyn Fn(*mut IBStream) -> i32| -> Option<Vec<u8>> {
+            let stream = MemStream::new(Vec::new());
+            let s = stream
+                .as_com_ref::<IBStream>()
+                .map_or(ptr::null_mut(), |r| r.as_ptr());
+            (get(s) == kResultOk).then(|| stream.data.borrow().clone())
+        };
+        let component = read(&|s| unsafe { self.component.getState(s) })?;
+        let controller = match (&self.controller, self.separate) {
+            (Some(c), true) => read(&|s| unsafe { c.getState(s) }).filter(|b| !b.is_empty()),
+            _ => None,
+        };
+        Some((component, controller))
+    }
+
+    /// Restores states from [`Plugin::save_state`]; the controller follows the component.
+    /// Main thread.
+    pub fn load_state(&self, component: &[u8], controller: Option<&[u8]>) -> bool {
+        let stream = MemStream::new(component.to_vec());
+        let s = stream
+            .as_com_ref::<IBStream>()
+            .map_or(ptr::null_mut(), |r| r.as_ptr());
+        if unsafe { self.component.setState(s) } != kResultOk {
+            return false;
+        }
+        if let (Some(c), true) = (&self.controller, self.separate) {
+            stream.rewind();
+            unsafe { c.setComponentState(s) };
+            if let Some(bytes) = controller {
+                let cs = MemStream::new(bytes.to_vec());
+                let p = cs
+                    .as_com_ref::<IBStream>()
+                    .map_or(ptr::null_mut(), |r| r.as_ptr());
+                unsafe { c.setState(p) };
+            }
+        }
+        true
+    }
+
     pub fn latency(&self) -> u32 {
         unsafe { self.processor.getLatencySamples() }
     }

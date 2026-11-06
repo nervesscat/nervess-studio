@@ -129,6 +129,13 @@ pub trait Instrument: Send {
     /// Sets a string value from the project's `Device::data` (e.g. `"sample"` = a WAV path).
     /// Called off the audio thread, so it may allocate and do I/O; an empty value means unset.
     fn set_data(&mut self, _key: &str, _value: &str) {}
+    /// Data the device itself produced and wants kept in `Device::data`, e.g. a hosted plugin's
+    /// state after the user tweaked it in its own editor. Only keys whose value changed since
+    /// the project last set or read them. Called off the audio thread (before saving); may
+    /// allocate.
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 pub trait Effect: Send {
@@ -148,6 +155,12 @@ pub trait Effect: Send {
     fn set_tempo(&mut self, _bpm: f32) {}
     fn presets(&self) -> &'static [Preset] {
         &[]
+    }
+    /// As [`Instrument::set_data`].
+    fn set_data(&mut self, _key: &str, _value: &str) {}
+    /// As [`Instrument::take_data`].
+    fn take_data(&mut self) -> Vec<(String, String)> {
+        Vec::new()
     }
 }
 

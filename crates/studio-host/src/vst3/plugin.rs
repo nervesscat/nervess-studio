@@ -1,0 +1,366 @@
+//! One VST3 plugin instance: component, audio processor and edit controller (one object or two,
+//! connected), created and initialised from a factory, and torn down in the right order.
+
+use super::host::{w_text, Handler, HostApp, MemStream};
+use super::library::Factory;
+use crate::ParamDesc;
+use std::ffi::c_void;
+use std::mem::MaybeUninit;
+use std::ptr;
+use studio_device::Unit;
+use vst3::Steinberg::Vst::{
+    BusDirections_, BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler,
+    IComponentTrait, IConnectionPoint, IConnectionPointTrait, IEditController,
+    IEditControllerTrait, MediaTypes_, ParameterInfo, ParameterInfo_::ParameterFlags_, SpeakerArr,
+    SpeakerArrangement, String128,
+};
+use vst3::Steinberg::{kResultOk, FUnknown, IBStream, IPluginBaseTrait, IPluginFactoryTrait, TUID};
+use vst3::{ComPtr, ComWrapper, Interface};
+
+/// List parameters with more entries than this are shown as plain knobs.
+const MAX_CHOICES: i32 = 64;
+
+/// A class id as 32 hex digits, in the byte order the factory reports it.
+pub(crate) fn cid_hex(cid: &TUID) -> String {
+    cid.iter().map(|b| format!("{:02X}", *b as u8)).collect()
+}
+
+pub(crate) fn parse_cid(hex: &str) -> Option<TUID> {
+    if hex.len() != 32 || !hex.is_ascii() {
+        return None;
+    }
+    let mut out: TUID = [0; 16];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()? as _;
+    }
+    Some(out)
+}
+
+/// How a parameter's studio value maps to the plugin's normalised one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Scale {
+    /// The value is the normalised value.
+    Normal,
+    /// The value is a list index; normalised = index / steps.
+    Steps(i32),
+}
+
+/// An audio bus: channel count and whether it is a main bus.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Bus {
+    pub channels: u32,
+    pub main: bool,
+}
+
+pub(crate) struct Plugin {
+    pub component: ComPtr<IComponent>,
+    pub processor: ComPtr<IAudioProcessor>,
+    pub controller: Option<ComPtr<IEditController>>,
+    /// The controller is a second object (initialised and terminated on its own).
+    separate: bool,
+    connected: Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)>,
+    _host: ComWrapper<HostApp>,
+    _handler: ComWrapper<Handler>,
+    active: bool,
+    processing: bool,
+}
+
+// SAFETY: VST3 objects are driven from one thread at a time by the device that owns them,
+// keeping the main-thread / audio-thread split (`setProcessing` and `process` on the audio side).
+unsafe impl Send for Plugin {}
+
+fn create<I: Interface>(factory: Factory, cid: &TUID) -> Option<ComPtr<I>> {
+    let mut obj: *mut c_void = ptr::null_mut();
+    let iid = I::IID;
+    let r = unsafe {
+        factory
+            .0
+            .createInstance(cid.as_ptr(), iid.as_ptr() as *const _, &mut obj)
+    };
+    if r != kResultOk {
+        return None;
+    }
+    // SAFETY: createInstance returned an owned reference of the requested interface.
+    unsafe { ComPtr::from_raw(obj as *mut I) }
+}
+
+impl Plugin {
+    /// Creates and initialises the component `cid` and its controller.
+    pub fn create(factory: Factory, cid: &TUID) -> Result<Plugin, String> {
+        let host = ComWrapper::new(HostApp);
+        let host_unknown = host
+            .as_com_ref::<FUnknown>()
+            .map_or(ptr::null_mut(), |r| r.as_ptr());
+        let component: ComPtr<IComponent> =
+            create(factory, cid).ok_or("the factory could not create the component")?;
+        if unsafe { component.initialize(host_unknown) } != kResultOk {
+            return Err("the component failed to initialise".into());
+        }
+        let Some(processor) = component.cast::<IAudioProcessor>() else {
+            unsafe { component.terminate() };
+            return Err("the component is not an audio processor".into());
+        };
+        let handler = ComWrapper::new(Handler::default());
+        let mut plugin = Plugin {
+            component,
+            processor,
+            controller: None,
+            separate: false,
+            connected: None,
+            _host: host,
+            _handler: handler,
+            active: false,
+            processing: false,
+        };
+        // The controller: the component itself, or a second class to create.
+        if let Some(c) = plugin.component.cast::<IEditController>() {
+            plugin.controller = Some(c);
+        } else {
+            let mut ccid: TUID = [0; 16];
+            if unsafe { plugin.component.getControllerClassId(&mut ccid) } == kResultOk {
+                if let Some(c) = create::<IEditController>(factory, &ccid) {
+                    if unsafe { c.initialize(host_unknown) } == kResultOk {
+                        plugin.controller = Some(c);
+                        plugin.separate = true;
+                    }
+                }
+            }
+        }
+        if let Some(c) = &plugin.controller {
+            let handler = plugin
+                ._handler
+                .as_com_ref::<IComponentHandler>()
+                .map_or(ptr::null_mut(), |r| r.as_ptr());
+            unsafe { c.setComponentHandler(handler) };
+            if plugin.separate {
+                if let (Some(a), Some(b)) = (
+                    plugin.component.cast::<IConnectionPoint>(),
+                    c.cast::<IConnectionPoint>(),
+                ) {
+                    unsafe {
+                        a.connect(b.as_ptr());
+                        b.connect(a.as_ptr());
+                    }
+                    plugin.connected = Some((a, b));
+                }
+            }
+        }
+        plugin.sync_controller();
+        Ok(plugin)
+    }
+
+    /// Hands the component's state to a separate controller so their parameters agree.
+    pub fn sync_controller(&self) {
+        let (Some(c), true) = (&self.controller, self.separate) else {
+            return;
+        };
+        let stream = MemStream::new(Vec::new());
+        let s = stream
+            .as_com_ref::<IBStream>()
+            .map_or(ptr::null_mut(), |r| r.as_ptr());
+        unsafe {
+            if self.component.getState(s) == kResultOk {
+                stream.rewind();
+                c.setComponentState(s);
+            }
+        }
+    }
+
+    /// The parameters as the studio shows them: hidden, read-only and program-change ones left
+    /// out. Values are normalised 0..1, or list indices for short lists.
+    pub fn params(&self) -> Vec<(ParamDesc, Scale)> {
+        let Some(c) = &self.controller else {
+            return Vec::new();
+        };
+        let n = unsafe { c.getParameterCount() };
+        let mut out = Vec::with_capacity(n.max(0) as usize);
+        let skip = ParameterFlags_::kIsHidden
+            | ParameterFlags_::kIsReadOnly
+            | ParameterFlags_::kIsProgramChange;
+        for i in 0..n {
+            let mut info = MaybeUninit::<ParameterInfo>::zeroed();
+            if unsafe { c.getParameterInfo(i, info.as_mut_ptr()) } != kResultOk {
+                continue;
+            }
+            let info = unsafe { info.assume_init() };
+            if info.flags & skip as i32 != 0 {
+                continue;
+            }
+            let steps = info.stepCount;
+            let list = info.flags & ParameterFlags_::kIsList as i32 != 0;
+            let bypass = info.flags & ParameterFlags_::kIsBypass as i32 != 0;
+            let mut desc = ParamDesc {
+                id: info.id.to_string(),
+                name: w_text(&info.title),
+                min: 0.0,
+                max: 1.0,
+                default: info.defaultNormalizedValue as f32,
+                unit: Unit::Normal,
+                choices: Vec::new(),
+                group: String::new(),
+            };
+            let mut scale = Scale::Normal;
+            if steps == 1 || bypass {
+                desc.unit = Unit::Toggle;
+            } else if list && steps > 1 && steps <= MAX_CHOICES {
+                desc.unit = Unit::Choice;
+                desc.max = steps as f32;
+                desc.default = (info.defaultNormalizedValue * steps as f64).round() as f32;
+                desc.choices = (0..=steps)
+                    .map(|k| {
+                        let mut s: String128 = [0; 128];
+                        let v = k as f64 / steps as f64;
+                        let ok = unsafe { c.getParamStringByValue(info.id, v, &mut s) };
+                        let t = w_text(&s);
+                        if ok == kResultOk && !t.is_empty() {
+                            t
+                        } else {
+                            k.to_string()
+                        }
+                    })
+                    .collect();
+                scale = Scale::Steps(steps);
+            }
+            out.push((desc, scale));
+        }
+        out
+    }
+
+    /// Audio buses on one side, as the plugin reports them.
+    pub fn buses(&self, input: bool) -> Vec<Bus> {
+        let dir = if input {
+            BusDirections_::kInput
+        } else {
+            BusDirections_::kOutput
+        } as i32;
+        let audio = MediaTypes_::kAudio as i32;
+        let n = unsafe { self.component.getBusCount(audio, dir) };
+        (0..n)
+            .map(|i| {
+                let mut info = MaybeUninit::<BusInfo>::zeroed();
+                let ok = unsafe { self.component.getBusInfo(audio, dir, i, info.as_mut_ptr()) };
+                let info = unsafe { info.assume_init() };
+                let mut arr: SpeakerArrangement = 0;
+                let channels =
+                    if unsafe { self.processor.getBusArrangement(dir, i, &mut arr) } == kResultOk {
+                        arr.count_ones()
+                    } else if ok == kResultOk {
+                        info.channelCount.max(0) as u32
+                    } else {
+                        0
+                    };
+                Bus {
+                    channels,
+                    main: ok == kResultOk && info.busType == 0,
+                }
+            })
+            .collect()
+    }
+
+    /// Asks for stereo main buses (other buses keep their arrangement), activates the main
+    /// buses and the first event input, sets up processing and activates the component.
+    pub fn activate(&mut self, sample_rate: f64, max_frames: i32) -> Result<(), String> {
+        use vst3::Steinberg::Vst::{ProcessModes_, ProcessSetup, SymbolicSampleSizes_};
+        let arrangement = |input: bool| -> Vec<SpeakerArrangement> {
+            let dir = if input {
+                BusDirections_::kInput
+            } else {
+                BusDirections_::kOutput
+            } as i32;
+            self.buses(input)
+                .iter()
+                .enumerate()
+                .map(|(i, b)| {
+                    if b.main {
+                        SpeakerArr::kStereo
+                    } else {
+                        let mut a: SpeakerArrangement = 0;
+                        unsafe { self.processor.getBusArrangement(dir, i as i32, &mut a) };
+                        a
+                    }
+                })
+                .collect()
+        };
+        let (mut ins, mut outs) = (arrangement(true), arrangement(false));
+        unsafe {
+            // A plugin that refuses keeps its own arrangement; `buses` reads whatever it chose.
+            self.processor.setBusArrangements(
+                ins.as_mut_ptr(),
+                ins.len() as i32,
+                outs.as_mut_ptr(),
+                outs.len() as i32,
+            );
+        }
+        let audio = MediaTypes_::kAudio as i32;
+        let event = MediaTypes_::kEvent as i32;
+        let (input, output) = (
+            BusDirections_::kInput as i32,
+            BusDirections_::kOutput as i32,
+        );
+        for (dir, buses) in [(input, self.buses(true)), (output, self.buses(false))] {
+            for (i, b) in buses.iter().enumerate() {
+                unsafe {
+                    self.component
+                        .activateBus(audio, dir, i as i32, b.main as u8)
+                };
+            }
+        }
+        if unsafe { self.component.getBusCount(event, input) } > 0 {
+            unsafe { self.component.activateBus(event, input, 0, 1) };
+        }
+        let mut setup = ProcessSetup {
+            processMode: ProcessModes_::kRealtime as i32,
+            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
+            maxSamplesPerBlock: max_frames,
+            sampleRate: sample_rate,
+        };
+        if unsafe { self.processor.setupProcessing(&mut setup) } != kResultOk {
+            return Err("setupProcessing failed".into());
+        }
+        if unsafe { self.component.setActive(1) } != kResultOk {
+            return Err("the component failed to activate".into());
+        }
+        self.active = true;
+        Ok(())
+    }
+
+    pub fn latency(&self) -> u32 {
+        unsafe { self.processor.getLatencySamples() }
+    }
+
+    pub fn is_processing(&self) -> bool {
+        self.processing
+    }
+
+    /// Starts processing (audio thread, before the first `process`).
+    pub fn start_processing(&mut self) -> bool {
+        let r = unsafe { self.processor.setProcessing(1) };
+        // kNotImplemented is allowed: the plugin does not need the call.
+        self.processing = r == kResultOk || r == vst3::Steinberg::kNotImplemented;
+        self.processing
+    }
+}
+
+impl Drop for Plugin {
+    fn drop(&mut self) {
+        unsafe {
+            if self.processing {
+                self.processor.setProcessing(0);
+            }
+            if self.active {
+                self.component.setActive(0);
+            }
+            if let Some((a, b)) = self.connected.take() {
+                a.disconnect(b.as_ptr());
+                b.disconnect(a.as_ptr());
+            }
+            if let Some(c) = &self.controller {
+                c.setComponentHandler(ptr::null_mut());
+                if self.separate {
+                    c.terminate();
+                }
+            }
+            self.component.terminate();
+        }
+    }
+}

@@ -194,12 +194,14 @@ impl Corrections {
         for e in entries {
             if let studio_core::Action::Event { what, detail } = &e.action {
                 match what.as_str() {
+                    // The UI logs the same start again without a genre: that changes nothing.
                     "template_new" => {
-                        current = detail
-                            .get("genre")
-                            .and_then(Value::as_str)
-                            .map(|g| g.trim().to_lowercase())
-                            .filter(|g| !g.is_empty());
+                        if let Some(g) = detail.get("genre") {
+                            current = g
+                                .as_str()
+                                .map(|g| g.trim().to_lowercase())
+                                .filter(|g| !g.is_empty());
+                        }
                     }
                     "project_loaded" | "project_open" | "project_new" => current = None,
                     _ => {}
@@ -633,6 +635,12 @@ mod tests {
                 "House Starter",
                 "template_new",
                 json!({ "template": "House", "genre": "House" }),
+            ),
+            ev(
+                2,
+                "House Starter",
+                "template_new",
+                json!({ "template": "House" }),
             ),
             ev(2, "My Track", "project_saved", json!({})),
             ev(3, "Other", "project_open", json!({})),

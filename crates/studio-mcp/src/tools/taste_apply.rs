@@ -7,7 +7,7 @@
 //! and clamped to the device's own parameter ranges.
 
 use crate::{catalog, Ctx};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use studio_device::{DeviceRole, Unit};
 use studio_log::corrections::Corrections;
@@ -140,20 +140,6 @@ impl Taste {
             pan,
         }
     }
-}
-
-/// `params` merged under what the agent passed: the agent's own values win.
-pub fn merge_params(taste: BTreeMap<String, f32>, given: Option<&Value>) -> Option<Value> {
-    if taste.is_empty() {
-        return given.cloned();
-    }
-    let mut m: Map<String, Value> = taste.into_iter().map(|(k, v)| (k, json!(v))).collect();
-    if let Some(Value::Object(g)) = given {
-        for (k, v) in g {
-            m.insert(k.clone(), v.clone());
-        }
-    }
-    Some(Value::Object(m))
 }
 
 #[cfg(test)]
@@ -347,22 +333,13 @@ mod tests {
             .device(out["device"].as_u64().unwrap())
             .unwrap();
         assert!((dev.params[d0.id] - dwant).abs() < 1e-4);
-        let given = json!({ "track": t, "effect": "delay", "apply_taste": true, "params": { d0.id: d0.min } });
+        // Named as the device shows it, the agent's value still wins.
+        let given = json!({ "track": t, "effect": "delay", "apply_taste": true, "params": { d0.name: d0.min } });
         let out = call(&mut ctx, "add_effect", given);
         assert!(
             out.get("taste_applied").is_none(),
             "the agent set the only learnt param"
         );
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn given_params_win_over_taste() {
-        let mut taste = BTreeMap::new();
-        taste.insert("mix".to_string(), 0.3f32);
-        taste.insert("time".to_string(), 0.5f32);
-        let m = merge_params(taste, Some(&json!({ "mix": 0.9 }))).unwrap();
-        assert_eq!(m, json!({ "mix": 0.9, "time": 0.5 }));
-        assert_eq!(merge_params(BTreeMap::new(), None), None);
     }
 }

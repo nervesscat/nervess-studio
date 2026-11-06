@@ -100,7 +100,7 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `POST /api/files/unsaved/open {autosave}` | opens that autosave as unsaved changes to its `source` file; the file status |
 | `POST /api/files/unsaved/discard {autosave?}` | deletes that autosave (all of them without `autosave`); the unsaved list |
 | `POST /api/files/unsaved/dismiss` | forgets the crash, keeping the autosaves; the unsaved list |
-| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); a POST changes any of them and keeps them for later sessions |
+| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs, backups_keep}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); each save keeps `backups_keep` previous versions (0-100, 0: none); a POST changes any of them and keeps them for later sessions |
 | `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
 
 ## Import and export

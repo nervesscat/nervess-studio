@@ -122,6 +122,7 @@ export function Mixer() {
                   solo={t.solo}
                   armed={t.armed}
                   isReturn={t.kind === "return"}
+                  monitorTrack={t}
                   sends={t.sends}
                   returns={t.kind === "return" ? undefined : returnList}
                   firstReturn={t.kind === "return" && i === split.tracks.length}

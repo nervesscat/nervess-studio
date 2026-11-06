@@ -20,6 +20,7 @@ mod log;
 mod ls;
 mod play;
 mod qc;
+mod recordings;
 mod render;
 mod replay;
 mod run;
@@ -109,6 +110,19 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
+    /// The WAV files in a recordings folder and which of the projects use them (as a clip or a
+    /// take); `--prune` deletes the ones none of the given projects uses.
+    Recordings {
+        /// The recordings folder (the studio's data dir has one: `recordings/`).
+        dir: PathBuf,
+        /// Every project that may use them: a file only these projects ignore is "unused".
+        #[arg(required = true)]
+        projects: Vec<PathBuf>,
+        #[arg(long)]
+        prune: bool,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
     /// Summarise a project: tempo, length, tracks with their devices and clips.
     Info {
         project: PathBuf,
@@ -148,6 +162,9 @@ enum Cmd {
         query: Option<String>,
         #[arg(long)]
         role: Option<String>,
+        /// Only presets with this tag, e.g. bass, pad, 80s (repeatable: all must match).
+        #[arg(long = "tag")]
+        tags: Vec<String>,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -745,6 +762,30 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 }
             }
         }
+        Cmd::Recordings {
+            dir,
+            projects,
+            prune,
+            format,
+        } => {
+            let mut used = Vec::new();
+            for path in &projects {
+                let p = open(path)?;
+                let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                used.push((
+                    path.display().to_string(),
+                    recordings::used_sources(&p, &base),
+                ));
+            }
+            let rows = recordings::scan(&dir, &used)?;
+            if prune {
+                recordings::prune(&rows)?;
+            }
+            match format {
+                OutFormat::Json => print_json(&json!({ "files": rows, "pruned": prune })),
+                OutFormat::Md => out(&recordings::markdown(&rows, prune)),
+            }
+        }
         Cmd::Info { project, format } => {
             let p = open(&project)?;
             let v = info_json(&p);
@@ -802,12 +843,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
         Cmd::Presets {
             query,
             role,
+            tags,
             format,
         } => {
             let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
             match format {
-                OutFormat::Json => print_json(&devices::presets_json(&infos)),
-                OutFormat::Md => out(&devices::presets_markdown(&infos)),
+                OutFormat::Json => print_json(&devices::presets_json(&infos, &tags)),
+                OutFormat::Md => out(&devices::presets_markdown(&infos, &tags)),
             }
         }
         Cmd::Analyze {

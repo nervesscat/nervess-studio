@@ -539,3 +539,82 @@ fn the_midi_monitor_shows_every_input_including_what_live_input_ignores() {
     assert_eq!(more.len(), 1);
     assert_eq!(more[0].port, "Knobs");
 }
+
+#[test]
+fn monitoring_auto_follows_the_armed_audio_tracks_and_the_transport() {
+    let mut r = rig();
+    r.live
+        .set_audio_input(Some(AudioInputChoice {
+            device: "Mic".into(),
+            first_channel: 0,
+            stereo: true,
+        }))
+        .unwrap();
+    let _hook = r.live.audio_hook(48_000.0);
+    let mode = |r: &Rig, monitor| {
+        r.live.set_settings(RecordSettings {
+            monitor,
+            ..r.live.settings()
+        });
+        r.live.tick().unwrap();
+        r.live.status().monitoring
+    };
+    assert!(!mode(&r, MonitorMode::Off));
+    assert!(mode(&r, MonitorMode::On));
+    // Auto: nothing armed, nothing heard; armed and stopped, heard.
+    assert!(!mode(&r, MonitorMode::Auto));
+    r.arm(r.vox, true);
+    r.live.tick().unwrap();
+    assert!(r.live.status().monitoring);
+    // Playing back without recording: the track's audio is heard, not the input.
+    r.clock.playing.store(true, Relaxed);
+    r.live.tick().unwrap();
+    assert!(!r.live.status().monitoring);
+    // Recording: the input again.
+    r.run(Command::SetMetronome {
+        metronome: studio_core::Metronome {
+            count_in_bars: 0,
+            ..Default::default()
+        },
+    });
+    r.live.start_recording().unwrap();
+    assert!(r.live.status().monitoring);
+    r.live.stop_recording().unwrap();
+    r.live.tick().unwrap();
+    assert!(!r.live.status().monitoring);
+    // The old switch still works and sets the mode.
+    r.live.set_monitoring(true);
+    assert_eq!(r.live.settings().monitor, MonitorMode::On);
+    assert!(r.live.status().monitoring);
+    // An instrument track armed alone does not open the input in Auto.
+    r.arm(r.vox, false);
+    r.arm(r.keys, true);
+    r.clock.playing.store(false, Relaxed);
+    assert!(!mode(&r, MonitorMode::Auto));
+}
+
+#[test]
+fn midi_latency_compensation_lands_notes_earlier() {
+    let mut r = rig();
+    r.arm(r.keys, true);
+    r.live.set_settings(RecordSettings {
+        count_in: false,
+        midi_offset_ms: 250.0, // half a beat at 120 bpm
+        ..RecordSettings::default()
+    });
+    r.clock.at(0.0);
+    r.clock.playing.store(true, Relaxed);
+    r.live.start_recording().unwrap();
+    r.clock.at(2.5);
+    r.live.note(60, 0.9, true, None);
+    r.clock.at(3.5);
+    r.live.note(60, 0.0, false, None);
+    r.clock.at(4.0);
+    let rec = r.live.stop_recording().unwrap();
+    let Command::RecordMidi { takes, .. } = &rec.commands[0] else {
+        panic!("{:?}", rec.commands)
+    };
+    let n = &takes[0][0];
+    assert!((n.start - 2.0).abs() < 1e-9, "{}", n.start);
+    assert!((n.length - 1.0).abs() < 1e-9, "{}", n.length);
+}

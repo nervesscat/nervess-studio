@@ -101,3 +101,7 @@
 .w-learn.is-learning { outline: 1px dashed var(--accent-2); outline-offset: 1px; border-radius: 2px; animation: w-learn-pulse 1s infinite; }
 @keyframes w-learn-pulse { 50% { outline-color: transparent; } }
 .w-learn-dot { position: absolute; top: -1px; right: -1px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 0 1px var(--panel); pointer-events: none; }
+
+/* Icons (components/Icon.tsx) sit on the text baseline's centre inside any button. */
+.icon { display: inline-block; flex: none; vertical-align: middle; }
+button > .icon { pointer-events: none; }

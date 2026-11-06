@@ -84,6 +84,8 @@ export const api = {
   /** Runs commands as one undo step. */
   execute: (commands: Command[]) =>
     post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
+  /** Runs one of the studio's music tools (the MCP's) on the project as the human: one undo step. */
+  music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
   adjectives: (device?: Id) =>

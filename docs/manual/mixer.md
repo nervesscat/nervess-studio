@@ -22,6 +22,7 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | Add an effect (menu) | Appends an effect to this chain. |
 | Pan | Double-click centres. Not on the master. |
 | **M** / **S** / **●** | Mute, solo, record arm (not on the master). Ctrl-click (or Alt-click) **M** mutes every other track and unmutes this one; Ctrl-click **S** solos only this track, or clears all solos if it already was the only one. |
+| **IN** | On an armed audio track: input monitoring, hear the selected audio input through it (the studio's one monitoring switch; disabled until an audio input is chosen in the Input tab). |
 | Peak readout | Highest peak since reset, in dB; click to reset. |
 | Fader + meter | Volume on a console curve, down to −inf. Double-click: 0 dB; double-click the readout to type (`-6`, `-inf`); Shift-drag for fine moves. |
 

@@ -550,7 +550,12 @@ static PRESETS: &[Preset] = &[
     Preset {
         name: "Echo Pluck",
         tags: &["pluck", "nes", "8bit", "arp"],
-        params: &[("duty", 1.0), ("decay", 0.25), ("sustain", 0.0)],
+        params: &[
+            ("duty", 1.0),
+            ("decay", 0.25),
+            ("sustain", 0.0),
+            ("gain", -5.5),
+        ],
     },
     Preset {
         name: "Triangle Bass",
@@ -571,6 +576,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.35),
             ("release", 0.05),
             ("voices", 1.0),
+            ("gain", -2.0),
         ],
     },
     Preset {
@@ -635,6 +641,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.12),
             ("sustain", 0.0),
             ("release", 0.03),
+            ("gain", -1.5),
         ],
     },
     Preset {
@@ -645,6 +652,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.18),
             ("sustain", 0.0),
             ("release", 0.05),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -655,6 +663,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.05),
             ("sustain", 0.0),
             ("release", 0.02),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -665,6 +674,7 @@ static PRESETS: &[Preset] = &[
             ("noise_mode", 1.0),
             ("decay", 0.3),
             ("sustain", 0.0),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -675,6 +685,7 @@ static PRESETS: &[Preset] = &[
             ("sweep", -240.0),
             ("decay", 0.35),
             ("sustain", 0.0),
+            ("gain", -5.5),
         ],
     },
     Preset {

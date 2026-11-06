@@ -20,6 +20,8 @@ pub struct Studio {
 pub struct FakeHost {
     pub status: Option<crate::TransportStatus>,
     pub file: Option<(Option<PathBuf>, u64)>,
+    /// How many times the project was replaced (open, new).
+    pub loads: usize,
     /// Every audition asked for: (track, pitches, velocity, seconds).
     pub auditions: Vec<(u64, Vec<u8>, f32, f64)>,
 }
@@ -51,6 +53,10 @@ impl crate::Host for FakeHost {
 
     fn set_project_file(&mut self, path: Option<PathBuf>, revision: u64) {
         self.file = Some((path, revision));
+    }
+
+    fn project_loaded(&mut self) {
+        self.loads += 1;
     }
 
     /// Every track of the project at -6 dB peak, plus one the project does not have.

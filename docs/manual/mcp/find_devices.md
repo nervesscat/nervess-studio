@@ -88,33 +88,33 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "score": 8
     },
     {
-      "category": "FM",
-      "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-      "kind": "synth.dx",
+      "category": "Analog",
+      "description": "Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR.",
+      "kind": "synth.basic",
       "matching_presets": [
-        "String Section",
-        "Choir Pad",
-        "Glass Bell Pad"
+        "Warm Saw Pad",
+        "Dark Saw Bass",
+        "Muted Keys",
+        "Bright Strings",
+        "Soft Sine Pad",
+        "Square Bass"
       ],
-      "name": "DX",
-      "presets": 13,
+      "name": "Basic",
+      "presets": 16,
       "role": "instrument",
       "score": 8
     },
     {
       "category": "Analog",
-      "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
-      "kind": "synth.poly",
+      "description": "CS-80-style 8-voice poly with two full layers per voice: VCO (saw, square with PWM, sine, noise), resonant high-pass into low-pass, IL/AL filter envelope and ADSR per layer; sub-osc LFO, sweeping ring modulator, touch brilliance. Brass, pads, bells, expressive leads.",
+      "kind": "synth.cs80",
       "matching_presets": [
-        "Lush Strings",
-        "Juno Bass",
-        "Warm Keys",
-        "Sweep Pad",
-        "Choir Pad",
-        "Fat Unison Pad",
-        "Huge Unison Brass"
+        "Brass Swell",
+        "Velvet Strings",
+        "Sine Pad",
+        "Touch Keys",
+        "Breath Choir"
       ],
-      "name": "Poly",
-… (122 more lines)
+… (136 more lines)
 ```
 

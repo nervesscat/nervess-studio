@@ -11,8 +11,8 @@ use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::{
-    Adsr, Glide, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass, PolyBlepOsc,
-    Waveform,
+    Adsr, DcBlocker, Glide, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass,
+    PolyBlepOsc, Waveform,
 };
 
 pub static INFO: DeviceInfo = DeviceInfo {
@@ -43,6 +43,15 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::choice("env_pol", "Env Polarity", &["+", "-"], 0).group("VCF"),
         ParamInfo::new("vcf_lfo", "LFO", 0.0, 1.0, 0.0, Unit::Normal).group("VCF"),
         ParamInfo::new("key_follow", "Kybd", 0.0, 1.0, 0.5, Unit::Normal).group("VCF"),
+        ParamInfo::new(
+            "vel_filter",
+            "Velocity > Filter",
+            0.0,
+            1.0,
+            0.0,
+            Unit::Normal,
+        )
+        .group("VCF"),
         ParamInfo::choice("vca_mode", "VCA Mode", &["Env", "Gate"], 0).group("VCA"),
         ParamInfo::new("level", "Level", 0.0, 1.0, 0.8, Unit::Normal).group("VCA"),
         ParamInfo::new("vel_sens", "Velocity", 0.0, 1.0, 0.3, Unit::Normal).group("VCA"),
@@ -73,6 +82,8 @@ const CONTROL: usize = 16;
 const MIX: f32 = 0.35;
 /// Most voices one note can stack in unison.
 const MAX_UNISON: usize = 4;
+/// How far the filter closes for the softest note at full `vel_filter`.
+const VEL_FILTER_OCT: f32 = 3.0;
 /// Keys the Mono and Legato modes remember, for returning to an earlier held key.
 const MAX_KEYS: usize = 16;
 
@@ -162,6 +173,8 @@ pub struct Poly {
     vca_gate: bool,
     level: f32,
     vel_sens: f32,
+    /// Softer notes close the filter by up to `VEL_FILTER_OCT` octaves; full velocity is as set.
+    vel_filter: f32,
     adsr: [f32; 4],
     lfo_delay: f32,
     gain: f32,
@@ -175,6 +188,9 @@ pub struct Poly {
     /// The same filters for the side (L-R) signal of panned unison voices.
     hpf_side: OnePole,
     boost_side: OnePole,
+    /// The output coupling: pulse waves off 50% duty carry an offset.
+    dc: DcBlocker,
+    dc_side: DcBlocker,
     chorus: JunoChorus,
     wheels: Wheels,
     arp: Arp,
@@ -223,6 +239,7 @@ impl Poly {
             vca_gate: false,
             level: 0.8,
             vel_sens: 0.3,
+            vel_filter: 0.0,
             adsr: [0.005, 0.5, 0.7, 0.3],
             lfo_delay: 0.0,
             gain: 1.0,
@@ -233,6 +250,8 @@ impl Poly {
             boost: OnePole::new(110.0, sample_rate),
             hpf_side: OnePole::default(),
             boost_side: OnePole::new(110.0, sample_rate),
+            dc: DcBlocker::new(5.0, sample_rate),
+            dc_side: DcBlocker::new(5.0, sample_rate),
             chorus: JunoChorus::new(sample_rate),
             wheels: Wheels::new(sample_rate / CONTROL as f32),
             arp: Arp::new(),
@@ -473,6 +492,7 @@ impl Instrument for Poly {
             "vca_mode" => self.vca_gate = value >= 0.5,
             "level" => self.level = value,
             "vel_sens" => self.vel_sens = value,
+            "vel_filter" => self.vel_filter = value,
             "attack" => self.adsr[0] = value,
             "decay" => self.adsr[1] = value,
             "sustain" => self.adsr[2] = value,
@@ -602,6 +622,7 @@ impl Instrument for Poly {
                 let octaves = env_sign * self.env_amt * v.env_value * 7.0
                     + self.vcf_lfo * lfo * 2.5
                     + self.key_follow * (pitch - 60.0) / 12.0
+                    - self.vel_filter * VEL_FILTER_OCT * (1.0 - v.velocity)
                     + wheel_open;
                 v.filter
                     .set(self.cutoff * octaves.exp2(), self.resonance, self.sr);
@@ -659,6 +680,7 @@ impl Instrument for Poly {
                     1 => (x, sd),
                     _ => (self.hpf.highpass(x), self.hpf_side.highpass(sd)),
                 };
+                let (x, sd) = (self.dc.process(x), self.dc_side.process(sd));
                 let (l, r) = self.chorus.process(x);
                 let sd = sd * side_gain;
                 left[start + i] += (l + sd) * self.gain;
@@ -722,6 +744,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.5),
             ("chorus", 0.0),
             ("level", 0.38),
+            ("gain", 1.0),
         ],
     },
     Preset {
@@ -761,6 +784,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.0),
             ("release", 0.4),
             ("chorus", 1.0),
+            ("gain", 1.0),
         ],
     },
     Preset {
@@ -818,6 +842,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.8),
             ("release", 2.0),
             ("chorus", 2.0),
+            ("gain", 2.0),
         ],
     },
     Preset {
@@ -854,6 +879,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.0),
             ("chorus", 3.0),
             ("level", 0.7),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -870,6 +896,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.0),
             ("release", 0.2),
             ("chorus", 2.0),
+            ("gain", 7.0),
         ],
     },
     Preset {
@@ -906,6 +933,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.6),
             ("chorus", 0.0),
             ("level", 0.65),
+            ("gain", 1.0),
         ],
     },
     Preset {
@@ -974,6 +1002,39 @@ static PRESETS: &[Preset] = &[
             ("release", 0.5),
             ("chorus", 2.0),
             ("level", 0.6),
+        ],
+    },
+    Preset {
+        name: "Saw Arp Pluck",
+        tags: &["pluck", "arp", "80s", "bright"],
+        params: &[
+            ("cutoff", 600.0),
+            ("resonance", 0.35),
+            ("env_amt", 0.55),
+            ("attack", 0.001),
+            ("decay", 0.5),
+            ("sustain", 0.0),
+            ("release", 0.15),
+            ("chorus", 1.0),
+            ("gain", 4.5),
+        ],
+    },
+    Preset {
+        name: "Soft Square Keys",
+        tags: &["keys", "soft", "80s"],
+        params: &[
+            ("saw", 0.0),
+            ("pulse", 1.0),
+            ("pwm", 0.0),
+            ("cutoff", 1_200.0),
+            ("env_amt", 0.35),
+            ("key_follow", 0.6),
+            ("attack", 0.002),
+            ("decay", 1.2),
+            ("sustain", 0.25),
+            ("release", 0.5),
+            ("chorus", 1.0),
+            ("gain", -0.5),
         ],
     },
 ];
@@ -1092,7 +1153,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((10..=16).contains(&PRESETS.len()));
+        assert!((10..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Poly::new(48_000.0);
             for &(id, value) in preset.params {
@@ -1207,5 +1268,27 @@ mod tests {
             s.voices.iter().find(|v| v.held).unwrap().glide.value(),
             72.0
         );
+    }
+
+    #[test]
+    fn velocity_to_filter_darkens_soft_notes() {
+        // High-frequency content: the energy of the first difference of the output.
+        let bright = |vel_filter: f32, velocity: f32| {
+            let mut s = Poly::new(48_000.0);
+            s.set_param("vel_filter", vel_filter);
+            s.set_param("vel_sens", 0.0);
+            s.set_param("chorus", 0.0);
+            s.note_on(48, velocity);
+            let (l, _) = render_secs(&mut s, 12_000);
+            let diff: f32 = l.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+            let level: f32 = l.iter().map(|x| x * x).sum();
+            assert!(l.iter().all(|x| x.is_finite() && x.abs() < 1.0));
+            diff / level
+        };
+        // Off by default: velocity leaves the tone alone.
+        assert!((bright(0.0, 0.2) / bright(0.0, 1.0) - 1.0).abs() < 0.05);
+        // On: full velocity is as set, soft notes are darker.
+        assert!((bright(1.0, 1.0) / bright(0.0, 1.0) - 1.0).abs() < 0.05);
+        assert!(bright(1.0, 0.2) < 0.5 * bright(1.0, 1.0));
     }
 }

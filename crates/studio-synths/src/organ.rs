@@ -525,7 +525,12 @@ static PRESETS: &[Preset] = &[
         "Rock Drive",
         &["organ", "rock", "70s", "driven", "gritty"],
         [8.0, 8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-        [("drive", 0.65), ("rotary", 2.0), ("click", 0.6)]
+        [
+            ("drive", 0.65),
+            ("rotary", 2.0),
+            ("click", 0.6),
+            ("gain", -2.0)
+        ]
     ),
     preset!(
         "Whiter Shade",
@@ -601,7 +606,12 @@ static PRESETS: &[Preset] = &[
         "Screaming Lead",
         &["organ", "lead", "rock", "driven", "bright"],
         [8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 8.0, 8.0, 8.0],
-        [("drive", 0.75), ("rotary", 2.0), ("click", 0.5)]
+        [
+            ("drive", 0.75),
+            ("rotary", 2.0),
+            ("click", 0.5),
+            ("gain", -2.0)
+        ]
     ),
     preset!(
         "Gospel Split",
@@ -633,6 +643,56 @@ static PRESETS: &[Preset] = &[
             ("split_key", 53.0),
             ("pedal_16", 8.0),
             ("pedal_8", 3.0)
+        ]
+    ),
+    preset!(
+        "Cathedral Swell",
+        &["organ", "ambient", "soft"],
+        [8.0, 6.0, 8.0, 8.0, 6.0, 8.0, 0.0, 0.0, 4.0],
+        [
+            ("vib_on", 0.0),
+            ("rotary", 1.0),
+            ("click", 0.0),
+            ("drive", 0.0),
+            ("gain", -3.5),
+        ]
+    ),
+    preset!(
+        "Clicky Comp",
+        &["organ", "perc", "keys", "bright"],
+        [0.0, 0.0, 8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 0.0],
+        [
+            ("perc", 1.0),
+            ("perc_harm", 1.0),
+            ("perc_decay", 0.0),
+            ("click", 0.8),
+            ("rotary", 0.0),
+            ("gain", -2.5),
+        ]
+    ),
+    preset!(
+        "Bright Combo",
+        &["organ", "bright", "vintage"],
+        [0.0, 0.0, 8.0, 8.0, 8.0, 8.0, 0.0, 0.0, 8.0],
+        [
+            ("vib_on", 1.0),
+            ("vib_mode", 2.0),
+            ("rotary", 0.0),
+            ("drive", 0.2),
+            ("gain", -5.5),
+        ]
+    ),
+    preset!(
+        "Soft Chorale",
+        &["organ", "soft", "warm"],
+        [4.0, 4.0, 6.0, 4.0, 0.0, 2.0, 0.0, 0.0, 0.0],
+        [
+            ("vib_on", 1.0),
+            ("vib_mode", 3.0),
+            ("rotary", 1.0),
+            ("click", 0.1),
+            ("drive", 0.0),
+            ("gain", 5.0),
         ]
     ),
 ];
@@ -685,7 +745,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((12..=16).contains(&PRESETS.len()));
+        assert!((12..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Organ::new(48_000.0);
             for &(id, value) in preset.params {

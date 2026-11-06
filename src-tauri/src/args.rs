@@ -53,4 +53,36 @@ mod tests {
             Some(PathBuf::from("/tmp/my song.nervess"))
         );
     }
+
+    // Explorer passes the full path of a double-clicked project; a terminal may pass a relative
+    // one or a drive-relative URL.
+    #[cfg(windows)]
+    #[test]
+    fn finds_the_project_on_windows() {
+        let cwd = Path::new(r"C:\Users\me\Music");
+        assert_eq!(
+            project_arg(args(&[r"C:\Users\me\My Song.nervess"]), cwd),
+            Some(PathBuf::from(r"C:\Users\me\My Song.nervess"))
+        );
+        assert_eq!(
+            project_arg(args(&["--x", "song.nervess"]), cwd),
+            Some(PathBuf::from(r"C:\Users\me\Music\song.nervess"))
+        );
+        assert_eq!(
+            project_arg(args(&[r"\\nas\share\a.nervess"]), cwd),
+            Some(PathBuf::from(r"\\nas\share\a.nervess"))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn file_urls_become_paths_on_windows() {
+        assert_eq!(
+            project_arg(
+                args(&["file:///C:/Music/my%20song.nervess"]),
+                Path::new(r"D:\")
+            ),
+            Some(PathBuf::from(r"C:\Music\my song.nervess"))
+        );
+    }
 }

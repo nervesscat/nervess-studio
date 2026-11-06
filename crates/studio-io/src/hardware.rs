@@ -1,0 +1,242 @@
+//! Real ports (feature `hardware`): MIDI inputs through midir, audio inputs through cpal.
+
+use crate::audio::{AudioCallback, AudioInputInfo, AudioInputs, AudioStream};
+use crate::midi::{MidiCallback, MidiConnection, MidiInputs, MidiPortInfo};
+use crate::IoError;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SampleFormat, SizedSample};
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+
+fn dev(e: impl std::fmt::Display) -> IoError {
+    IoError::Device(e.to_string())
+}
+
+/// Gives repeated names a " #2", " #3" so every port has its own id.
+fn unique(names: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(names.len());
+    for n in names {
+        let mut id = n.clone();
+        let mut k = 2;
+        while out.contains(&id) {
+            id = format!("{n} #{k}");
+            k += 1;
+        }
+        out.push(id);
+    }
+    out
+}
+
+/// MIDI inputs through midir (ALSA, CoreMIDI, WinMM).
+pub struct MidirInputs;
+
+const CLIENT: &str = "nervess-studio";
+
+fn midir_ports() -> Result<(midir::MidiInput, Vec<(String, midir::MidiInputPort)>), IoError> {
+    let input = midir::MidiInput::new(CLIENT).map_err(dev)?;
+    let ports = input.ports();
+    let names = ports
+        .iter()
+        .map(|p| input.port_name(p).unwrap_or_else(|_| "MIDI input".into()))
+        .collect();
+    let ids = unique(names);
+    Ok((input, ids.into_iter().zip(ports).collect()))
+}
+
+struct MidirConnection(#[allow(dead_code)] midir::MidiInputConnection<()>);
+
+impl MidiConnection for MidirConnection {}
+
+impl MidiInputs for MidirInputs {
+    fn ports(&mut self) -> Result<Vec<MidiPortInfo>, IoError> {
+        let (_, ports) = midir_ports()?;
+        Ok(ports
+            .into_iter()
+            .filter(|(id, _)| !id.starts_with(CLIENT))
+            .map(|(id, _)| MidiPortInfo {
+                name: id.clone(),
+                id,
+            })
+            .collect())
+    }
+
+    fn connect(
+        &mut self,
+        port: &str,
+        mut on_message: MidiCallback,
+    ) -> Result<Box<dyn MidiConnection>, IoError> {
+        let (mut input, ports) = midir_ports()?;
+        // Clock and active sensing would wake us thousands of times a minute for nothing.
+        input.ignore(midir::Ignore::TimeAndActiveSense);
+        let (_, p) = ports
+            .into_iter()
+            .find(|(id, _)| id == port)
+            .ok_or_else(|| IoError::NoSuchPort(port.into()))?;
+        let conn = input
+            .connect(
+                &p,
+                "nervess-studio-in",
+                move |micros, bytes, _| on_message(micros, bytes),
+                (),
+            )
+            .map_err(dev)?;
+        Ok(Box::new(MidirConnection(conn)))
+    }
+}
+
+/// Audio inputs through cpal's default host. Each stream lives on its own thread (cpal
+/// streams cannot move between threads everywhere), so the handle is `Send`.
+pub struct CpalInputs;
+
+fn input_devices() -> Result<Vec<(String, cpal::Device)>, IoError> {
+    let host = cpal::default_host();
+    let devices: Vec<cpal::Device> = host.input_devices().map_err(dev)?.collect();
+    let names = devices
+        .iter()
+        .map(|d| {
+            d.description()
+                .map(|d| d.name().to_string())
+                .unwrap_or_else(|_| "Audio input".into())
+        })
+        .collect();
+    Ok(unique(names).into_iter().zip(devices).collect())
+}
+
+impl AudioInputs for CpalInputs {
+    fn devices(&mut self) -> Result<Vec<AudioInputInfo>, IoError> {
+        Ok(input_devices()?
+            .into_iter()
+            .filter_map(|(id, d)| {
+                let c = d.default_input_config().ok()?;
+                Some(AudioInputInfo {
+                    name: id.clone(),
+                    id,
+                    channels: c.channels(),
+                    sample_rate: c.sample_rate(),
+                })
+            })
+            .collect())
+    }
+
+    fn open(
+        &mut self,
+        device: &str,
+        on_samples: AudioCallback,
+    ) -> Result<Box<dyn AudioStream>, IoError> {
+        let device = device.to_string();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (stop_tx, stop_rx) = mpsc::channel::<()>();
+        let thread = std::thread::Builder::new()
+            .name("studio-audio-in".into())
+            .spawn(move || match open_input(&device, on_samples) {
+                Ok((stream, rate, channels)) => {
+                    let _ = ready_tx.send(Ok((rate, channels)));
+                    let _ = stop_rx.recv();
+                    drop(stream);
+                }
+                Err(e) => {
+                    let _ = ready_tx.send(Err(e));
+                }
+            })
+            .map_err(dev)?;
+        let (rate, channels) = ready_rx
+            .recv()
+            .map_err(|_| IoError::Device("audio input thread exited".into()))??;
+        Ok(Box::new(CpalStream {
+            rate,
+            channels,
+            stop: Some(stop_tx),
+            thread: Some(thread),
+        }))
+    }
+}
+
+struct CpalStream {
+    rate: u32,
+    channels: u16,
+    stop: Option<mpsc::Sender<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl AudioStream for CpalStream {
+    fn sample_rate(&self) -> u32 {
+        self.rate
+    }
+
+    fn channels(&self) -> u16 {
+        self.channels
+    }
+}
+
+impl Drop for CpalStream {
+    fn drop(&mut self) {
+        drop(self.stop.take());
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn open_input(device: &str, cb: AudioCallback) -> Result<(cpal::Stream, u32, u16), IoError> {
+    let (_, d) = input_devices()?
+        .into_iter()
+        .find(|(id, _)| id == device)
+        .ok_or_else(|| IoError::NoSuchPort(device.into()))?;
+    let supported = d.default_input_config().map_err(dev)?;
+    let format = supported.sample_format();
+    let config = supported.config();
+    let (rate, channels) = (config.sample_rate, config.channels);
+    let stream = match format {
+        SampleFormat::F32 => build::<f32>(&d, config, cb),
+        SampleFormat::F64 => build::<f64>(&d, config, cb),
+        SampleFormat::I16 => build::<i16>(&d, config, cb),
+        SampleFormat::I32 => build::<i32>(&d, config, cb),
+        SampleFormat::U16 => build::<u16>(&d, config, cb),
+        other => {
+            return Err(IoError::Device(format!(
+                "unsupported sample format {other}"
+            )))
+        }
+    }?;
+    stream.play().map_err(dev)?;
+    Ok((stream, rate, channels))
+}
+
+fn build<T>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    mut cb: AudioCallback,
+) -> Result<cpal::Stream, IoError>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let channels = config.channels as usize;
+    // Converted into a buffer sized here: no allocation in the callback.
+    let mut scratch = vec![0f32; 8192 * channels.max(1)];
+    device
+        .build_input_stream::<T, _, _>(
+            config,
+            move |data: &[T], _| {
+                for chunk in data.chunks(scratch.len()) {
+                    let buf = &mut scratch[..chunk.len()];
+                    for (o, s) in buf.iter_mut().zip(chunk) {
+                        *o = s.to_sample::<f32>();
+                    }
+                    cb(buf, channels);
+                }
+            },
+            |e: cpal::Error| eprintln!("audio input: {e}"),
+            None,
+        )
+        .map_err(dev)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn repeated_names_get_their_own_ids() {
+        let ids = super::unique(vec!["Keys".into(), "Pads".into(), "Keys".into()]);
+        assert_eq!(ids, vec!["Keys", "Pads", "Keys #2"]);
+    }
+}

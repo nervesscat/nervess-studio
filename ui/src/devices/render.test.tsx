@@ -119,5 +119,8 @@ describe("dynamics meter", () => {
     expect(viewFor(gate)?.name).toBe("dynamics");
     expect(viewFor(COMP)?.name).toBe("compressor");
     expect(render(limiter)).toContain("dv-gr-live");
+    const opto = fx("fx.opto", [p("peak_reduction", "Peak Reduction", "Leveler", { max: 100, unit: "generic" })]);
+    expect(viewFor(opto)?.name).toBe("dynamics");
+    expect(viewFor(fx("fx.utility", [p("reduction", "Noise Reduction", "", { unit: "generic" })]))).toBeNull();
   });
 });

@@ -14,7 +14,9 @@ Every macro is **one undoable step** and is logged in the action log like any ot
 ## In the device rack
 
 - **On a device card**: the strip under the header. Click for one step, Shift-click for a
-  nudge (half a step), Alt-click to go the other way. A word that nothing on the device
+  nudge (half a step), Alt-click to go the other way, drag up or down to choose how much,
+  Ctrl-click (Cmd-click) across the button to set where along the word the device should sit
+  (left edge 0%, right edge 100%; the thin bar shows where it is now). A word that nothing on the device
   responds to is greyed out (a mono synth has no "Wider"). The status line says what moved:
   `Brighter: Cutoff 2.00 kHz → 3.20 kHz, Resonance 20% → 25%`.
 - **On the whole chain**: the macros in the rack's title act on every enabled device of the
@@ -35,7 +37,9 @@ Every macro is **one undoable step** and is logged in the action log like any ot
 Join several with *and* or commas. Synonyms work too: *airy* / *crisp* (brighter),
 *dull* / *muffled* (darker), *fatter* / *fuller* (warmer), *snappy* / *tight* (punchier),
 *roomier* / *wetter* (more space), *gritty* / *crunchy* (dirtier),
-*gentle* / *smooth* / *mellow* (softer).
+*gentle* / *smooth* / *mellow* (softer). Some words go the other way of one that has no
+opposite of its own: *drier* / *closer* (less space), *narrower* / *mono* (less wide),
+*cleaner* (less dirty), *thinner* / *leaner* (less warm).
 
 ## Limits
 

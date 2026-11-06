@@ -35,7 +35,8 @@ struct AdjectivesQuery {
 }
 
 /// `[{id, label, description, available?, steps_left?}]`: with `?device=`, whether the word
-/// would move anything on that device and how many more steps it has (up to 8).
+/// would move anything on that device, how many more steps it has (up to 8) and its `position`
+/// along the word's axis (0..1).
 async fn get_adjectives(State(st): State<AppState>, Query(q): Query<AdjectivesQuery>) -> Response {
     let s = st.studio.lock().unwrap();
     let target = match q.device {
@@ -61,6 +62,9 @@ async fn get_adjectives(State(st): State<AppState>, Query(q): Query<AdjectivesQu
                 let left = studio_semantic::steps_left(info, params, a, 8);
                 v["available"] = json!(left > 0);
                 v["steps_left"] = json!(left);
+                if let Some(pos) = studio_semantic::position(info, params, a) {
+                    v["position"] = json!((pos * 100.0).round() / 100.0);
+                }
             }
             v
         })
@@ -82,6 +86,8 @@ struct AdjectiveBody {
     amount: f32,
     #[serde(default)]
     dry_run: bool,
+    /// Instead of a step: move to this position (0..1) along one adjective's axis.
+    to: Option<f32>,
 }
 
 fn one() -> f32 {
@@ -106,6 +112,18 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
         .iter()
         .map(|&(a, k)| (a, (k * b.amount).clamp(-3.0, 3.0)))
         .collect();
+    let to = match b.to {
+        None => None,
+        Some(t) if steps.len() == 1 && (0.0..=1.0).contains(&t) => {
+            Some(if steps[0].1 < 0.0 { 1.0 - t } else { t })
+        }
+        Some(_) => {
+            return error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "`to` is 0..1 and takes one adjective",
+            )
+        }
+    };
     let res = {
         let mut s = st.studio.lock().unwrap();
         let p = s.session.project();
@@ -138,7 +156,13 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
             let Some(info) = studio_engine::device_info(&d.kind) else {
                 continue;
             };
-            let (plans, changes) = studio_semantic::plan_many(info, &d.params, &steps);
+            let (plans, changes) = match to {
+                Some(t) => (
+                    Vec::new(),
+                    studio_semantic::plan_to(info, &d.params, steps[0].0, t),
+                ),
+                None => studio_semantic::plan_many(info, &d.params, &steps),
+            };
             if changes.is_empty() {
                 continue;
             }
@@ -257,6 +281,8 @@ mod tests {
         assert_eq!(wider["available"], false, "a mono basic synth has no width");
         let bright = list.iter().find(|a| a["id"] == "brighter").unwrap();
         assert!(bright["steps_left"].as_u64().unwrap() > 1);
+        let pos = bright["position"].as_f64().unwrap();
+        assert!(pos > 0.0 && pos < 1.0, "{bright}");
 
         let (s, v) = call(
             "POST",
@@ -278,6 +304,23 @@ mod tests {
         call("POST", "/api/undo".into(), None).await;
         let (_, p) = call("GET", "/api/project".into(), None).await;
         assert!(!p.to_string().contains("cutoff"), "one undo restores it");
+
+        // To a position on the axis.
+        let (s, v) = call(
+            "POST",
+            "/api/adjective".into(),
+            Some(json!({ "device": dev, "adjective": "brighter", "to": 1.0, "dry_run": true })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let cut = v["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["param"] == "cutoff")
+            .unwrap()
+            .clone();
+        assert!(cut["to"].as_f64().unwrap() > 15_000.0, "{v}");
 
         // The whole track, with a phrase, is one undo step too.
         let (s, v) = call(

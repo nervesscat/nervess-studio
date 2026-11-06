@@ -8,6 +8,7 @@
 
 mod analyse;
 mod call;
+mod compare;
 mod convert;
 mod devices;
 mod diff;
@@ -215,6 +216,14 @@ enum Cmd {
         #[arg(long, default_value_t = 180.0)]
         max: f64,
         #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
+    /// Compare two WAV/FLAC files or projects: loudness, peaks, range, width and tonal balance,
+    /// B against A (a change, or a mix against a reference).
+    Compare {
+        a: PathBuf,
+        b: PathBuf,
+        #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
     /// Draw a waveform (or --spectrogram) of a WAV, FLAC or project as a PNG.
@@ -935,6 +944,26 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 OutFormat::Json if rows.len() == 1 => print_json(&serde_json::to_value(&rows[0])?),
                 OutFormat::Json => print_json(&serde_json::to_value(&rows)?),
                 OutFormat::Md => print!("{}", tempo::markdown(&rows)),
+            }
+        }
+        Cmd::Compare { a, b, format } => {
+            let load = |f: &PathBuf| -> Result<analyse::Report> {
+                let audio = if is_project(f) {
+                    let p = open(f)?;
+                    if p.length_beats() <= 0.0 {
+                        bail!("{}: the project has no clips", f.display());
+                    }
+                    let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
+                    render::render_audio(&p, base_dir(f).as_deref(), 48_000, 0.0, seconds)
+                } else {
+                    analyse::read_audio(f)?
+                };
+                analyse::analyse(&f.display().to_string(), &audio)
+            };
+            let v = compare::compare(&load(&a)?, &load(&b)?);
+            match format {
+                OutFormat::Json => print_json(&v),
+                OutFormat::Md => print!("{}", compare::markdown(&v)),
             }
         }
         Cmd::Image {

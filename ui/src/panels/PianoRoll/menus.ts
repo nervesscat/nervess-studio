@@ -21,6 +21,8 @@ export interface NoteActions {
   velocity: (v: number) => void;
   /** Runs a music tool on the whole clip (the Transform submenu). */
   transform?: (t: Transform) => void;
+  /** Mutes the selection (unmutes it when it is all muted). */
+  mute: () => void;
 }
 
 export const VELOCITIES = [0.25, 0.5, 0.75, 1] as const;
@@ -42,6 +44,7 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
       label: "Velocity",
       items: VELOCITIES.map((v) => ({ label: `${Math.round(v * 100)}%`, run: () => act().velocity(v) })),
     },
+    !none && { label: "Mute / Unmute", keys: "Shift+M", run: () => act().mute() },
     { label: none ? "Quantise all" : "Quantise", keys: "Q", run: () => act().quantise(false) },
     { label: "Quantise…", keys: "Alt+Q", run: () => act().dialog("quantize") },
     { label: "Humanise…", keys: "Alt+H", run: () => act().dialog("humanize") },

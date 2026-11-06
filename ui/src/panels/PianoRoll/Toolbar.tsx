@@ -3,8 +3,9 @@ import type { Note } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
 import { CHORD_NAMES, FUNCTIONS, type NoteFunction } from "./tools";
+import { TOOLS, type Tool } from "./toolset";
 
-export type Tool = "draw" | "select";
+export type { Tool } from "./toolset";
 
 export interface ToolbarProps {
   clipName: string;
@@ -89,7 +90,7 @@ function SubBar(p: ToolbarProps) {
   const off = !n;
   return (
     <div className="pr-toolbar pr-subbar">
-      <label className="pr-field" title="What the draw tool stamps">
+      <label className="pr-field" title="What the draw and paint tools stamp">
         Chord
         <Select value={p.chord} options={CHORD_NAMES.map((c) => ({ value: c, label: c }))} onChange={p.setChord} />
       </label>
@@ -168,12 +169,20 @@ function MainBar(p: ToolbarProps) {
       </span>
       <span className="pr-sep" />
       <div className="pr-tools" role="radiogroup" aria-label="Tool">
-        <button className={`pr-tool${p.tool === "draw" ? " is-on" : ""}`} title="Draw (B): click to add, drag to set length" onClick={() => p.setTool("draw")}>
-          ✎
-        </button>
-        <button className={`pr-tool${p.tool === "select" ? " is-on" : ""}`} title="Select (V): click or drag a marquee" onClick={() => p.setTool("select")}>
-          ⬚
-        </button>
+        {TOOLS.map((t) => (
+          <button
+            key={t.tool}
+            className={`pr-tool${p.tool === t.tool ? " is-on" : ""}`}
+            role="radio"
+            aria-checked={p.tool === t.tool}
+            aria-label={t.title.split(" (")[0]}
+            data-tool={t.tool}
+            title={t.title}
+            onClick={() => p.setTool(t.tool)}
+          >
+            {t.icon}
+          </button>
+        ))}
       </div>
       <label className="pr-field" title="Snap (hold Alt while dragging to bypass)">
         Snap

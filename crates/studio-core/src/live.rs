@@ -264,6 +264,7 @@ pub(crate) fn record_midi(
                 start: offset + n.start,
                 length: n.length,
                 velocity: n.velocity,
+                muted: false,
             });
         }
         notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));

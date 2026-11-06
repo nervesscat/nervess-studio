@@ -219,6 +219,8 @@ export function describeCommand(c: Command, ctx: Context): string {
     }
     case "remove_notes":
       return `Removed ${plural(((f.notes ?? []) as unknown[]).length, "note")} from ${clip()}`;
+    case "set_notes_muted":
+      return `${f.muted ? "Muted" : "Unmuted"} ${plural(((f.notes ?? []) as unknown[]).length, "note")} in ${clip()}`;
     case "set_notes":
       return `Replaced the notes of ${clip()} (${plural(((f.notes ?? []) as unknown[]).length, "note")})`;
     case "record_midi": {

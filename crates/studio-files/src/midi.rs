@@ -571,7 +571,7 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
                     events.push((to_tick(clip.start + beat), 1, m));
                 }
             }
-            for n in notes.iter().filter(|n| n.start < clip.length) {
+            for n in notes.iter().filter(|n| !n.muted && n.start < clip.length) {
                 let on = to_tick(clip.start + n.start);
                 let off = to_tick(clip.start + (n.start + n.length).min(clip.length)).max(on + 1);
                 let vel = (n.velocity.clamp(0.0, 1.0) * 127.0).round().max(1.0) as u8;
@@ -819,6 +819,28 @@ mod tests {
         assert!((notes[1].velocity - 0.5).abs() < 0.01);
         // Bars of 3 beats; the notes end at 5, so two bars.
         assert_eq!(p.clips[0].length, 6.0);
+    }
+
+    #[test]
+    fn muted_notes_are_left_out_of_the_export() {
+        let mut p = song();
+        let ClipContent::Midi { notes } = &p.clips[0].content else {
+            panic!("not a MIDI clip");
+        };
+        let (clip, muted) = (p.clips[0].id, notes[1].id);
+        let cmd = Command::SetNotesMuted {
+            clip,
+            notes: vec![muted],
+            muted: true,
+        };
+        apply(&mut p, &cmd).unwrap();
+        let imp = import(
+            &Project::default(),
+            &export(&p, None),
+            &ImportOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(imp.notes, 2, "the muted E4 is not in the file");
     }
 
     #[test]

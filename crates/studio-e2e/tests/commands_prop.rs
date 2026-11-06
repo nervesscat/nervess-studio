@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 89;
+const VARIANTS: usize = 90;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -116,6 +116,7 @@ fn variant_index(c: &Command) -> usize {
         ClearRange { .. } => 86,
         RemoveRange { .. } => 87,
         CopyRange { .. } => 88,
+        SetNotesMuted { .. } => 89,
     }
 }
 
@@ -1091,6 +1092,15 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 s.text.clone()
             },
             to: s.text.clone(),
+        },
+        89 => SetNotesMuted {
+            clip: note_clip,
+            notes: if s.some[0] {
+                vec![note]
+            } else {
+                vec![note, u64::MAX]
+            },
+            muted: s.flag,
         },
         _ => unreachable!(),
     }

@@ -1712,6 +1712,42 @@ fn note_transforms_change_the_notes_and_undo() {
 }
 
 #[test]
+fn notes_mute_and_unmute_in_one_undo_step() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    let ids: Vec<Id> = notes_of(&s, c).iter().map(|n| n.id).collect();
+    let mute = |notes: Vec<Id>, muted: bool| Command::SetNotesMuted {
+        clip: c,
+        notes,
+        muted,
+    };
+    s.execute(&me, Source::Ui, mute(vec![ids[0], ids[2]], true))
+        .unwrap();
+    let muted: Vec<bool> = notes_of(&s, c).iter().map(|n| n.muted).collect();
+    assert_eq!(muted, vec![true, false, true, false]);
+    // A muted note round-trips through JSON; an unmuted one leaves the field out.
+    let json = serde_json::to_value(notes_of(&s, c)).unwrap();
+    assert_eq!(json[0]["muted"], true);
+    assert!(json[1].get("muted").is_none());
+    let back: Vec<Note> = serde_json::from_value(json).unwrap();
+    assert_eq!(back, notes_of(&s, c));
+
+    // An unknown note fails the whole command and changes nothing.
+    assert!(s
+        .execute(&me, Source::Ui, mute(vec![ids[1], 9999], true))
+        .is_err());
+    assert!(!notes_of(&s, c)[1].muted);
+    s.execute(&me, Source::Ui, mute(vec![ids[0]], false))
+        .unwrap();
+    assert!(!notes_of(&s, c)[0].muted && notes_of(&s, c)[2].muted);
+
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
 fn quantize_and_legato() {
     let (mut s, _, c) = arrangement();
     let notes = vec![

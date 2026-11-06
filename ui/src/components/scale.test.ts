@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  dbToFader, faderToDb, formatDb, formatPan, formatValue, fromNorm, isLogParam, meterNorm, snapStep, toNorm,
+  dbToFader, faderToDb, parseDb, formatDb, formatPan, formatValue, fromNorm, isLogParam, meterNorm, snapStep, toNorm,
 } from "./scale";
 
 const cutoff = { min: 20, max: 20000, default: 1000, unit: "hz" as const };
@@ -82,5 +82,14 @@ describe("helpers", () => {
     expect(snapStep(0.30000000000000004, 0.1)).toBe(0.3);
     expect(snapStep(121.4, 0.5)).toBe(121.5);
     expect(snapStep(7, 2, 1)).toBe(7);
+  });
+});
+
+describe("typed dB", () => {
+  it("reads numbers, units and -inf", () => {
+    expect(parseDb("-6")).toBe(-6);
+    expect(parseDb(" +3 dB")).toBe(3);
+    expect(parseDb("-inf")).toBe(-144);
+    expect(parseDb("loud")).toBeNull();
   });
 });

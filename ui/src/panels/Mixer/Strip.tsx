@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id } from "../../api/types";
 import { Fader, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
 import { levelFrom } from "./helpers";
+import { Peak } from "./Peak";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -18,30 +19,80 @@ export interface StripProps {
   /** Dimmed: muted, or silenced by another track's solo. */
   silent?: boolean;
   selected: boolean;
+  narrow: boolean;
   faderHeight: number;
+  peakReset: number;
   onMute?: (exclusive: boolean) => void;
   onSolo?: (exclusive: boolean) => void;
+  /** Strip drag-and-drop: `after` = dropped on the right half. */
+  onDropStrip?: (dragged: Id, after: boolean) => void;
 }
 
-/** One channel strip: name, inserts, pan, mute/solo/arm, fader and meter. */
+const STRIP_TYPE = "application/x-nervess-strip";
+const INSERT_TYPE = "application/x-nervess-insert";
+
+/** One channel strip: name, inserts, pan, mute/solo/arm, peak, fader and meter. */
 export function Strip(p: StripProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
+  const setUi = useStudio((s) => s.setUi);
   const devices = useStudio((s) => s.devices);
   const selectedDevice = useStudio((s) => s.selectedDevice);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [drop, setDrop] = useState<"before" | "after" | null>(null);
+  const colorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const isMaster = p.track === null;
   const key = p.track ?? "master";
 
   const pick = (device?: Id) =>
     select(isMaster ? { selectedDevice: device ?? null } : { selectedTrack: p.track, ...(device !== undefined ? { selectedDevice: device } : {}) });
+  /** Opens a device in the rack. */
+  const openDevice = (device: Id) => {
+    pick(device);
+    setUi({ bottomOpen: true, bottomTab: "rack" });
+  };
+
+  const pickColor = (color: string) => {
+    clearTimeout(colorTimer.current);
+    colorTimer.current = setTimeout(() => {
+      if (p.track !== null && color !== p.color) void run({ type: "set_track_color", track: p.track, color });
+    }, 250);
+  };
+
+  const moveInsert = (dragged: Id, index: number) => {
+    const from = p.bus.effects.findIndex((d) => d.id === dragged);
+    if (from < 0) return;
+    const to = from < index ? index - 1 : index;
+    if (to !== from) void run({ type: "move_effect", device: dragged, index: to });
+  };
 
   return (
     <div
-      className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}`}
+      className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}${p.narrow ? " is-narrow" : ""}${drop ? ` drop-${drop}` : ""}`}
       onPointerDown={() => !isMaster && !p.selected && pick()}
+      onDragOver={(e) => {
+        if (isMaster || !e.dataTransfer.types.includes(STRIP_TYPE)) return;
+        e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect();
+        setDrop(e.clientX > r.left + r.width / 2 ? "after" : "before");
+      }}
+      onDragLeave={() => setDrop(null)}
+      onDrop={(e) => {
+        const side = drop;
+        setDrop(null);
+        const dragged = Number(e.dataTransfer.getData(STRIP_TYPE));
+        if (!side || !dragged) return;
+        e.preventDefault();
+        p.onDropStrip?.(dragged, side === "after");
+      }}
     >
-      <div className="mx-color" style={{ background: p.color }} />
+      {isMaster ? (
+        <div className="mx-color" style={{ background: p.color }} />
+      ) : (
+        <label className="mx-color is-pick" style={{ background: p.color }} title="Track colour">
+          <input type="color" key={p.color} defaultValue={/^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#4ea1d3"} onChange={(e) => pickColor(e.target.value)} />
+        </label>
+      )}
       {renaming !== null ? (
         <input
           className="mx-rename"
@@ -60,7 +111,17 @@ export function Strip(p: StripProps) {
           }}
         />
       ) : (
-        <div className="mx-name" title={isMaster ? "Master" : `${p.name} (double-click to rename)`} onDoubleClick={() => !isMaster && setRenaming(p.name)}>
+        <div
+          className="mx-name"
+          draggable={!isMaster}
+          onDragStart={(e) => {
+            if (p.track === null) return;
+            e.dataTransfer.setData(STRIP_TYPE, String(p.track));
+            e.dataTransfer.effectAllowed = "move";
+          }}
+          title={isMaster ? "Master" : `${p.name}: drag to reorder, double-click to rename`}
+          onDoubleClick={() => !isMaster && setRenaming(p.name)}
+        >
           {p.name}
         </div>
       )}
@@ -69,18 +130,41 @@ export function Strip(p: StripProps) {
         {p.instrument && (
           <div
             className={`mx-insert is-instrument${selectedDevice === p.instrument.id ? " is-selected" : ""}`}
-            title={`Instrument: ${p.instrument.name}`}
-            onClick={() => pick(p.instrument!.id)}
+            title={`Instrument: ${p.instrument.name} (click to open in the rack)`}
+            onClick={() => openDevice(p.instrument!.id)}
           >
             {p.instrument.name}
           </div>
         )}
-        {p.bus.effects.map((d) => (
+        {p.bus.effects.map((d, i) => (
           <div
             key={d.id}
+            draggable
             className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
-            title={`${d.name}${d.bypass ? " (bypassed)" : ""}: click to open in the rack`}
-            onClick={() => pick(d.id)}
+            title={`${d.name}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder, right-click to remove`}
+            onClick={() => openDevice(d.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              void run({ type: "remove_device", device: d.id });
+            }}
+            onDragStart={(e) => {
+              e.stopPropagation();
+              e.dataTransfer.setData(INSERT_TYPE, String(d.id));
+              e.dataTransfer.effectAllowed = "move";
+            }}
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes(INSERT_TYPE)) return;
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onDrop={(e) => {
+              const dragged = Number(e.dataTransfer.getData(INSERT_TYPE));
+              if (!dragged) return;
+              e.preventDefault();
+              e.stopPropagation();
+              const r = e.currentTarget.getBoundingClientRect();
+              moveInsert(dragged, e.clientY > r.top + r.height / 2 ? i + 1 : i);
+            }}
           >
             <span
               className="mx-dot"
@@ -120,6 +204,7 @@ export function Strip(p: StripProps) {
         )}
       </div>
 
+      <Peak meterKey={key} resetToken={p.peakReset} />
       <div className="mx-fader">
         <Fader
           value={p.bus.volume_db}
@@ -129,7 +214,7 @@ export function Strip(p: StripProps) {
             void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db })
           }
         />
-        <Meter height={p.faderHeight} width={10} getLevel={() => levelFrom(meters.latest, meters.at, performance.now(), key)} />
+        <Meter height={p.faderHeight} width={isMaster ? 14 : 10} getLevel={() => levelFrom(meters.latest, meters.at, performance.now(), key)} />
       </div>
     </div>
   );

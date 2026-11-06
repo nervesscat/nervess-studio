@@ -298,7 +298,7 @@ mod tests {
         let files = bounce(&two_tracks(), &dir.join("song"), &opts).unwrap();
         assert_eq!(files.len(), 3);
         assert_eq!(files[0].path, dir.join("song.wav"));
-        assert_eq!(files[1].path, dir.join("song stems/01 T48.wav"));
+        assert_eq!(files[1].path, dir.join("song stems").join("01 T48.wav"));
         for f in &files {
             let r = hound::WavReader::open(&f.path).unwrap();
             assert_eq!(r.spec().bits_per_sample, 16);

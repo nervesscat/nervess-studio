@@ -28,8 +28,11 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ),
         ParamInfo::new("rate1", "Rate", 0.02, 10.0, 0.3, Unit::Hz).group("Sweep 1"),
         ParamInfo::choice("shape1", "Shape", SHAPES, 0).group("Sweep 1"),
+        ParamInfo::choice("division1", "Division", DIVISIONS, 2).group("Sweep 1"),
         ParamInfo::new("rate2", "Rate", 0.02, 10.0, 0.45, Unit::Hz).group("Sweep 2"),
         ParamInfo::choice("shape2", "Shape", SHAPES, 0).group("Sweep 2"),
+        ParamInfo::choice("division2", "Division", DIVISIONS, 3).group("Sweep 2"),
+        ParamInfo::new("sync", "Sync", 0.0, 1.0, 0.0, Unit::Toggle),
         ParamInfo::new("manual_a", "Manual", 100.0, 3_000.0, 500.0, Unit::Hz).group("Phaser A"),
         ParamInfo::new("depth_a", "Depth", 0.0, 1.0, 0.7, Unit::Normal).group("Phaser A"),
         ParamInfo::new("feedback_a", "Feedback", 0.0, 0.9, 0.4, Unit::Normal).group("Phaser A"),
@@ -41,6 +44,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
 };
 
 const SHAPES: &[&str] = &["Sine", "Square"];
+const DIVISIONS: &[&str] = &["4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/8", "1/16"];
+/// Beats per sweep cycle for each division.
+const DIVISION_BEATS: [f32; 7] = [16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25];
 
 static PRESETS: &[Preset] = &[
     Preset {
@@ -113,6 +119,18 @@ static PRESETS: &[Preset] = &[
         ],
     },
     Preset {
+        name: "Synced Bar and Half",
+        tags: &["sync", "tempo", "rhythmic", "stereo"],
+        params: &[
+            ("sync", 1.0),
+            ("b_source", 0.0),
+            ("division1", 2.0),
+            ("division2", 3.0),
+            ("feedback_a", 0.5),
+            ("feedback_b", 0.5),
+        ],
+    },
+    Preset {
         name: "Resonant Series Jet",
         tags: &["series", "resonant", "jet", "extreme"],
         params: &[
@@ -143,6 +161,8 @@ fn soft_limit(x: f32) -> f32 {
 struct Sweep {
     lfo: Lfo,
     square: bool,
+    rate: f32,
+    division: usize,
 }
 
 impl Sweep {
@@ -150,6 +170,8 @@ impl Sweep {
         Self {
             lfo: Lfo::new(LfoShape::Sine),
             square: false,
+            rate: 0.3,
+            division: 2,
         }
     }
 
@@ -215,6 +237,8 @@ pub struct BiPhase {
     routing: usize,
     b_source: usize,
     mix: f32,
+    sync: bool,
+    bpm: f32,
     sweep: [Sweep; 2],
     a: Phaser,
     b: Phaser,
@@ -228,14 +252,28 @@ impl BiPhase {
             routing: 0,
             b_source: 2,
             mix: 0.5,
+            sync: false,
+            bpm: 120.0,
             sweep: [Sweep::new(), Sweep::new()],
             a: Phaser::new(),
             b: Phaser::new(),
             countdown: 0,
         };
-        p.sweep[0].lfo.set_rate(0.3, sample_rate);
-        p.sweep[1].lfo.set_rate(0.45, sample_rate);
+        p.sweep[1].rate = 0.45;
+        p.sweep[1].division = 3;
+        p.update_rates();
         p
+    }
+
+    fn update_rates(&mut self) {
+        for s in &mut self.sweep {
+            let hz = if self.sync {
+                self.bpm / 60.0 / DIVISION_BEATS[s.division]
+            } else {
+                s.rate
+            };
+            s.lfo.set_rate(hz, self.sr);
+        }
     }
 
     /// Phaser B's sweep value, from its source.
@@ -264,9 +302,15 @@ impl Effect for BiPhase {
         match id {
             "routing" => self.routing = value.round().clamp(0.0, 2.0) as usize,
             "b_source" => self.b_source = value.round().clamp(0.0, 2.0) as usize,
-            "rate1" => self.sweep[0].lfo.set_rate(value.clamp(0.02, 10.0), self.sr),
+            "rate1" => self.sweep[0].rate = value.clamp(0.02, 10.0),
             "shape1" => self.sweep[0].square = value >= 0.5,
-            "rate2" => self.sweep[1].lfo.set_rate(value.clamp(0.02, 10.0), self.sr),
+            "rate2" => self.sweep[1].rate = value.clamp(0.02, 10.0),
+            "division1" | "division2" => {
+                let k = usize::from(id == "division2");
+                self.sweep[k].division =
+                    value.round().clamp(0.0, (DIVISIONS.len() - 1) as f32) as usize;
+            }
+            "sync" => self.sync = value >= 0.5,
             "shape2" => self.sweep[1].square = value >= 0.5,
             "manual_a" => self.a.manual = value.clamp(100.0, 3_000.0),
             "depth_a" => self.a.depth = value.clamp(0.0, 1.0),
@@ -275,7 +319,24 @@ impl Effect for BiPhase {
             "depth_b" => self.b.depth = value.clamp(0.0, 1.0),
             "feedback_b" => self.b.feedback = value.clamp(0.0, 0.9),
             "mix" => self.mix = value.clamp(0.0, 1.0),
-            _ => {}
+            _ => return,
+        }
+        self.update_rates();
+    }
+
+    fn set_tempo(&mut self, bpm: f32) {
+        self.bpm = bpm.clamp(20.0, 999.0);
+        self.update_rates();
+    }
+
+    /// Synced, both sweeps are locked to the song: each cycle starts on its division from the
+    /// top, wherever playback starts or loops.
+    fn set_position(&mut self, beats: f64) {
+        if self.sync {
+            for s in &mut self.sweep {
+                let cycles = beats / DIVISION_BEATS[s.division] as f64;
+                s.lfo.set_phase(cycles.rem_euclid(1.0) as f32);
+            }
         }
     }
 
@@ -343,6 +404,24 @@ mod tests {
                 (s as f32 / u32::MAX as f32 - 0.5) * 0.6
             })
             .collect()
+    }
+
+    #[test]
+    fn synced_sweeps_follow_the_tempo_and_the_song_position() {
+        let mut p = BiPhase::new(SR);
+        p.set_param("sync", 1.0);
+        p.set_param("division1", 4.0); // a quarter note
+        p.set_param("division2", 2.0); // a bar
+        p.set_tempo(120.0);
+        p.reset();
+        let (mut l, mut r) = (vec![0.0; 6_000], vec![0.0; 6_000]);
+        p.process(&mut l, &mut r);
+        // An eighth of a second: a quarter of a beat cycle, a sixteenth of a bar cycle.
+        assert!((p.sweep[0].lfo.phase() - 0.25).abs() < 1e-3);
+        assert!((p.sweep[1].lfo.phase() - 0.0625).abs() < 1e-3);
+        p.set_position(6.5);
+        assert!((p.sweep[0].lfo.phase() - 0.5).abs() < 1e-6);
+        assert!((p.sweep[1].lfo.phase() - 0.625).abs() < 1e-6);
     }
 
     #[test]

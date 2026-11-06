@@ -43,6 +43,7 @@ pub mod semantic;
 pub mod slicing;
 pub mod snapshots;
 pub mod sidechain;
+pub mod snapshots;
 pub mod sysex;
 pub mod taste;
 pub mod tempo;

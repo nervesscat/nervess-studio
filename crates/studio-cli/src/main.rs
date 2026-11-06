@@ -286,6 +286,10 @@ struct RenderArgs {
     /// Render the loop region.
     #[arg(long = "loop", conflicts_with_all = ["from", "to"])]
     loop_region: bool,
+    /// One file per marker section: `<out> NN <section>.<ext>` (with --lufs, all at the whole
+    /// song's gain).
+    #[arg(long, conflicts_with_all = ["from", "to", "section", "loop_region"])]
+    split_sections: bool,
 }
 
 #[derive(Args)]
@@ -422,9 +426,16 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 normalize_db: a.normalize,
                 lufs: a.lufs,
                 ceiling_db: a.ceiling,
+                fixed_gain_db: None,
             };
-            let report = render::render(&project, base_dir(&a.project).as_deref(), &out, &opts)?;
-            print_json(&serde_json::to_value(&report)?);
+            let base = base_dir(&a.project);
+            if a.split_sections {
+                let sections = render::render_sections(&project, base.as_deref(), &out, &opts)?;
+                print_json(&json!({ "sections": sections }));
+            } else {
+                let report = render::render(&project, base.as_deref(), &out, &opts)?;
+                print_json(&serde_json::to_value(&report)?);
+            }
         }
         Cmd::Run(a) => return cmd_run(a),
         Cmd::Play {

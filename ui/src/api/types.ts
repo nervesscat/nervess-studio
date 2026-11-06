@@ -680,7 +680,7 @@ export interface MasterAnalysis {
   bands: number[];
 }
 
-/** Loudness of the master (BS.1770). Not sent yet: absent until the engine measures it. */
+/** Loudness of the master (BS.1770), measured live by the engine (studio-engine `live_loudness`); absent while nothing has played. */
 export interface LoudnessReadout {
   /** LUFS over 400 ms; null below the gate / when silent. */
   momentary: number | null;
@@ -690,6 +690,8 @@ export interface LoudnessReadout {
   integrated: number | null;
   /** Oversampled peak, dBTP. */
   true_peak: number | null;
+  /** Loudness range since the reset, LU. */
+  range?: number | null;
 }
 
 export interface MeterFrame {

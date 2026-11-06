@@ -76,6 +76,7 @@ struct Shared {
     /// The [`MonitorControls`] in effect, as bits (mono, dim, cut).
     monitoring: AtomicU32,
     meters: Meters,
+    loudness: crate::live_loudness::LiveLoudness,
 }
 
 /// Dim lowers the speakers by this much.
@@ -150,6 +151,11 @@ impl Monitor {
 
     pub fn meters(&self) -> &Meters {
         &self.0.meters
+    }
+
+    /// The master's live loudness (LUFS, true peak, range) and its reset.
+    pub fn loudness(&self) -> &crate::live_loudness::LiveLoudness {
+        &self.0.loudness
     }
 
     /// Frames per callback the output last asked for: its buffer size, 0 before it ran.
@@ -270,6 +276,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         block_frames: AtomicU32::new(0),
         monitoring: AtomicU32::new(0),
         meters: Meters::default(),
+        loudness: Default::default(),
     });
     let mut controller = Controller {
         sample_rate,
@@ -303,6 +310,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         cpu_load: 0.0,
         fall: Meters::fall(BLOCK, sample_rate),
         analyzer: Analyzer::new(sample_rate),
+        loudness: crate::loudness::LoudnessMeter::new(sample_rate as u32),
         left: vec![0.0; BLOCK],
         right: vec![0.0; BLOCK],
         cue_left: vec![0.0; BLOCK],
@@ -481,6 +489,8 @@ pub struct Processor {
     cpu_load: f32,
     fall: f32,
     analyzer: Analyzer,
+    /// The master's BS.1770 meter; read through `Shared::loudness`.
+    loudness: crate::loudness::LoudnessMeter,
     left: Vec<f32>,
     right: Vec<f32>,
     cue_left: Vec<f32>,
@@ -596,6 +606,8 @@ impl Processor {
             );
             let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
             self.shared.meters.publish_analysis(&analysis);
+            let (l, r) = (&self.left[..n], &self.right[..n]);
+            self.shared.loudness.process(&mut self.loudness, l, r);
             let dst = &mut out[done * channels..(done + n) * channels];
             let (to_gain, to_mono) = self.monitoring.targets();
             for (i, frame) in dst.chunks_exact_mut(channels).enumerate() {
@@ -718,6 +730,7 @@ impl Processor {
                     self.renderer.panic();
                     self.analyzer.reset();
                     self.shared.meters.clear();
+                    self.shared.loudness.silence();
                 }
                 Msg::NoteOn {
                     track,

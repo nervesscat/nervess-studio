@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { meters } from "../../api/client";
+import { api, meters } from "../../api/client";
 import { SPECTRUM_BANDS_HZ } from "../../api/types";
 import { onFrame } from "../../components";
 import {
@@ -309,7 +309,16 @@ export function Meters() {
         </div>
         <div className="mt-col mt-main-col">
           <div className="mt-section">
-            <div className="mt-label">Loudness</div>
+            <div className="mt-label">
+              Loudness{" "}
+              <button
+                className="mt-loud-reset"
+                title="Start the integrated loudness, range and true peak afresh"
+                onClick={() => void api.resetLoudness().catch(() => undefined)}
+              >
+                reset
+              </button>
+            </div>
             <div className="mt-loud">
               {LOUDNESS_SLOTS.map((s) => (
                 <div key={s.key} className="mt-loud-cell" title={s.title}>

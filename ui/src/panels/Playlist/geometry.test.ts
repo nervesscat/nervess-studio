@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip } from "../../api/types";
-import { beatToX, clipsInRect, gridStep, hitClip, loopFrom, moveDelta, resizeLength, xToBeat, zoomAt, type View } from "./geometry";
+import { beatToX, clipRect, clipsInRect, gainY, gridStep, hitClip, loopFrom, moveDelta, resizeLength, trimStart, xToBeat, yToGain, zoomAt, type View } from "./geometry";
 
 const v: View = { pxPerBeat: 20, scrollX: 40, scrollY: 0, trackH: 50 };
 const clip = (id: number, track: number, start: number, length: number): Clip => ({
@@ -50,5 +50,31 @@ describe("playlist geometry", () => {
   it("builds loop regions in either direction", () => {
     expect(loopFrom(9.5, 2.2, 1)).toEqual([2, 10]);
     expect(loopFrom(3, 3, 1)).toBeNull();
+  });
+});
+
+describe("clip start trim and gain line", () => {
+  const v = { pxPerBeat: 20, scrollX: 0, scrollY: 0, trackH: 54 };
+  const audio = {
+    id: 1,
+    track: 1,
+    name: "a",
+    start: 4,
+    length: 8,
+    content: { type: "audio" as const, source: "a.wav", offset_seconds: 0, gain_db: 0 },
+  };
+  it("finds the start edge and the gain line", () => {
+    const r = clipRect(audio, 0, v);
+    expect(hitClip([audio], () => 0, r.x + 2, r.y + 20, v)?.zone).toBe("start");
+    expect(hitClip([audio], () => 0, r.x + 60, gainY(r, 0) + 1, v)?.zone).toBe("gain");
+    expect(hitClip([audio], () => 0, r.x + 60, r.y + r.h - 3, v)?.zone).toBe("body");
+  });
+  it("maps the gain line both ways and keeps trims inside the clip", () => {
+    const r = clipRect(audio, 0, v);
+    expect(yToGain(r, gainY(r, -6))).toBeCloseTo(-6, 1);
+    expect(yToGain(r, -1000)).toBe(12);
+    expect(trimStart(4, 8, 2.3, 1)).toBe(6);
+    expect(trimStart(4, 8, 20, 1)).toBe(11);
+    expect(trimStart(4, 8, -10, 1)).toBe(0);
   });
 });

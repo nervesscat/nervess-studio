@@ -652,3 +652,161 @@ fn tracks_without_sends_serialise_as_before() {
     let back: Project = serde_json::from_value(v).unwrap();
     assert!(back.track(t).unwrap().sends.is_empty());
 }
+
+#[test]
+fn trimming_a_clip_start_keeps_the_end_and_the_notes_in_place() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 4.0,
+                length: 8.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let notes = (0..4)
+        .map(|i| NoteSpec {
+            pitch: 60 + i,
+            start: i as f64 * 2.0,
+            length: 1.0,
+            velocity: 0.8,
+        })
+        .collect();
+    s.execute(&me, Source::Ui, Command::AddNotes { clip: c, notes })
+        .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::TrimClipStart {
+            clip: c,
+            start: 7.0,
+        },
+    )
+    .unwrap();
+    let clip = s.project().clip(c).unwrap();
+    assert_eq!((clip.start, clip.length), (7.0, 5.0));
+    let ClipContent::Midi { notes } = &clip.content else {
+        panic!()
+    };
+    // Notes at song beats 8 and 10 stay there (clip beats 1 and 3); 4 and 6 are gone.
+    assert_eq!(
+        notes.iter().map(|n| (n.pitch, n.start)).collect::<Vec<_>>(),
+        vec![(62, 1.0), (63, 3.0)]
+    );
+    // Extending back to the left keeps them in place too.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::TrimClipStart {
+            clip: c,
+            start: 5.0,
+        },
+    )
+    .unwrap();
+    let ClipContent::Midi { notes } = &s.project().clip(c).unwrap().content else {
+        panic!()
+    };
+    assert_eq!(notes[0].start, 3.0);
+    assert!(
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::TrimClipStart {
+                clip: c,
+                start: 12.0
+            }
+        )
+        .is_err(),
+        "past the end"
+    );
+}
+
+#[test]
+fn audio_clips_trim_into_their_sample_and_take_a_gain() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAudioClip {
+                track: t,
+                start: 8.0,
+                length: 8.0,
+                source: "loop.wav".into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    // 120 bpm: 2 beats = 1 s into the sample.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::TrimClipStart {
+            clip: c,
+            start: 10.0,
+        },
+    )
+    .unwrap();
+    let audio = |s: &Session| match s.project().clip(c).unwrap().content {
+        ClipContent::Audio {
+            offset_seconds,
+            gain_db,
+            ..
+        } => (offset_seconds, gain_db),
+        _ => panic!(),
+    };
+    assert_eq!(audio(&s), (1.0, 0.0));
+    // Back past the sample's start: stops at it.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::TrimClipStart {
+            clip: c,
+            start: 0.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.project().clip(c).unwrap().start, 8.0);
+    assert_eq!(audio(&s).0, 0.0);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetClipGain {
+            clip: c,
+            gain_db: -40.0,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetClipGain {
+            clip: c,
+            gain_db: 30.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(audio(&s).1, 12.0);
+}

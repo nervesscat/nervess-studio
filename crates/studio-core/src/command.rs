@@ -182,6 +182,18 @@ pub enum Command {
         clip: Id,
         length: Beats,
     },
+    /// Moves a clip's start, keeping its end where it is: MIDI notes keep their place in the
+    /// song (those now before the start go), audio keeps playing the same sound at the same
+    /// time (its offset in the sample moves with the start; never before the sample begins).
+    TrimClipStart {
+        clip: Id,
+        start: Beats,
+    },
+    /// An audio clip's level, in dB (-60..12).
+    SetClipGain {
+        clip: Id,
+        gain_db: f32,
+    },
     RenameClip {
         clip: Id,
         name: String,
@@ -613,6 +625,40 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let c = clip_mut(p, *clip)?;
             check_span(c.start, *length)?;
             c.length = *length;
+        }
+        TrimClipStart { clip, start } => {
+            let bps = p.tempo_bpm / 60.0;
+            let c = clip_mut(p, *clip)?;
+            let end = c.start + c.length;
+            let mut start = *start;
+            if let ClipContent::Audio { offset_seconds, .. } = &c.content {
+                // Not before the first sample of the file.
+                start = start.max(c.start - offset_seconds * bps);
+            }
+            check_span(start, end - start)?;
+            let d = start - c.start;
+            match &mut c.content {
+                ClipContent::Midi { notes } => {
+                    notes.retain(|n| n.start >= d - 1e-9);
+                    for n in notes.iter_mut() {
+                        n.start = (n.start - d).max(0.0);
+                    }
+                }
+                ClipContent::Audio { offset_seconds, .. } => {
+                    *offset_seconds = (*offset_seconds + d / bps).max(0.0);
+                }
+            }
+            c.start = start;
+            c.length = end - start;
+        }
+        SetClipGain { clip, gain_db } => {
+            check_finite(*gain_db)?;
+            match &mut clip_mut(p, *clip)?.content {
+                ClipContent::Audio { gain_db: g, .. } => *g = gain_db.clamp(-60.0, 12.0),
+                ClipContent::Midi { .. } => {
+                    return Err(CommandError::Invalid("only audio clips have a gain".into()))
+                }
+            }
         }
         RenameClip { clip, name } => clip_mut(p, *clip)?.name = name.clone(),
         DuplicateClip { clip, start } => {

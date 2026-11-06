@@ -2,7 +2,7 @@
 
 import type { Clip, Id, Marker, Note, Track } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
-import { beatToX, clipRect, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
+import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { flagWidth, MARKER_STRIP } from "./markers";
 import { peaksFor } from "../../lib/peaks";
 import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx, waveColumns } from "./waveform";
@@ -52,6 +52,10 @@ export interface ClipDraw {
   length: number;
   row: number;
   ghost?: boolean;
+  /** While trimming the start: how far the start moved (notes stay put in the song). */
+  shift?: number;
+  /** While dragging an audio clip's gain line: the gain shown. */
+  gain?: number;
 }
 
 export interface LanesScene {
@@ -135,6 +139,7 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
     const r = clipRect({ start: d.start, length: d.length }, d.row, v);
     if (r.x > w || r.x + r.w < 0 || r.y > h || r.y + r.h < 0) continue;
     drawClip(ctx, d, r, t, s.selected.has(d.clip.id), p, s);
+    if (d.clip.content.type === "audio" && !d.ghost) drawGainLine(ctx, r, d.gain ?? d.clip.content.gain_db, d.gain !== undefined, p);
   }
 
   // Marquee
@@ -146,6 +151,27 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
     ctx.lineWidth = 1;
     ctx.strokeRect(Math.min(m.x, m.x + m.w) + 0.5, Math.min(m.y, m.y + m.h) + 0.5, Math.abs(m.w), Math.abs(m.h));
   }
+}
+
+/** An audio clip's gain as a thin line across its body (dragged: brighter, with the dB). */
+function drawGainLine(ctx: CanvasRenderingContext2D, r: Rect, gainDb: number, active: boolean, p: Palette) {
+  if (r.h < 30 || r.w < 8) return;
+  const y = Math.round(gainY(r, gainDb)) + 0.5;
+  ctx.save();
+  ctx.strokeStyle = active ? p.text : "rgba(255,255,255,.45)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(r.x + 2, y);
+  ctx.lineTo(r.x + r.w - 2, y);
+  ctx.stroke();
+  if (active || gainDb !== 0) {
+    const label = `${gainDb > 0 ? "+" : ""}${gainDb.toFixed(1)} dB`;
+    ctx.font = "600 9px Inter, system-ui, sans-serif";
+    ctx.textBaseline = "bottom";
+    ctx.fillStyle = active ? p.text : "rgba(255,255,255,.7)";
+    if (r.w > 50) ctx.fillText(label, r.x + r.w - ctx.measureText(label).width - 4, y - 1);
+  }
+  ctx.restore();
 }
 
 function drawClip(
@@ -192,16 +218,20 @@ function drawClip(
       const right = Math.min(r.x + r.w, ctx.canvas.width);
       ctx.fillStyle = shade(color, 0.45);
       for (const n of notes) {
-        if (n.start >= d.length) continue;
-        const nx = r.x + n.start * ppb;
+        const ns = n.start - (d.shift ?? 0);
+        if (ns >= d.length || ns < 0) continue;
+        const nx = r.x + ns * ppb;
         if (nx > right) continue;
-        const nw = Math.max(1, Math.min(n.length, d.length - n.start) * ppb - 0.5);
+        const nw = Math.max(1, Math.min(n.length, d.length - ns) * ppb - 0.5);
         if (nx + nw < left) continue;
         const ny = top + (1 - (n.pitch - lo + 0.5) / span) * ch - nh / 2;
         ctx.fillRect(nx, ny, nw, nh);
       }
     } else {
-      drawWaveform(ctx, d.clip.content, r, top, ch, color, s);
+      // A trim or gain drag in progress shows the sound where it will be.
+      const a = d.clip.content;
+      const offset = Math.max(0, a.offset_seconds + ((d.shift ?? 0) * 60) / (s.bpm || 120));
+      drawWaveform(ctx, { ...a, offset_seconds: offset, gain_db: d.gain ?? a.gain_db }, r, top, ch, color, s);
     }
   }
   ctx.restore();

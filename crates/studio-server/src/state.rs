@@ -153,9 +153,14 @@ impl AppState {
     pub fn changed(&self) {
         let rev = {
             let s = self.studio.lock().unwrap();
-            let mut a = self.audio.lock().unwrap();
-            a.set_sample_dir(Some(s.sample_dir()));
-            a.set_project(s.session.project());
+            {
+                let mut a = self.audio.lock().unwrap();
+                a.set_sample_dir(Some(s.sample_dir()));
+                a.set_project(s.session.project());
+            }
+            // Never with the audio lock held: live input takes its own lock, then the audio
+            // lock (its clock and its notes), so holding both the other way round deadlocks the
+            // studio the moment an edit lands while the input loop reads the clock.
             self.io.set_project(s.session.project());
             s.session.revision()
         };

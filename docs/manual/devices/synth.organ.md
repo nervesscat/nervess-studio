@@ -76,7 +76,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | 0 | dB |
 
-## Presets (14)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -86,13 +86,17 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Full Gospel | organ, gospel, full, bright | db_16 8, db_5_1_3 8, db_8 8, db_4 8, db_2_2_3 8, db_2 8, db_1_3_5 8, db_1_1_3 8, db_1 8, vib_on on, vib_mode C3, rotary Fast, drive 30 % |
 | Green Onions | organ, soul, 60s, warm | db_16 8, db_5_1_3 8, db_8 6, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, vib_on on, vib_mode C3, rotary Slow |
 | Ballad | organ, ballad, soft, warm | db_16 8, db_5_1_3 3, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, vib_on on, vib_mode C3, rotary Slow, click 20 %, drive 0 % |
-| Rock Drive | organ, rock, 70s, driven, gritty | db_16 8, db_5_1_3 8, db_8 8, db_4 8, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, drive 65 %, rotary Fast, click 60 % |
+| Rock Drive | organ, rock, 70s, driven, gritty | db_16 8, db_5_1_3 8, db_8 8, db_4 8, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, drive 65 %, rotary Fast, click 60 %, gain -2 dB |
 | Whiter Shade | organ, 60s, ballad, chorale | db_16 6, db_5_1_3 8, db_8 8, db_4 6, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, vib_on on, vib_mode C3, rotary Slow, click 25 % |
 | Soft Jazz | organ, jazz, soft, mellow | db_16 0, db_5_1_3 0, db_8 8, db_4 4, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 2nd, perc_vol Soft, perc_decay Slow, click 20 %, rotary Slow, drive 0 % |
 | Theatre | organ, theatre, vintage, vibrato | db_16 8, db_5_1_3 7, db_8 8, db_4 6, db_2_2_3 5, db_2 6, db_1_3_5 4, db_1_1_3 4, db_1 6, vib_on on, vib_mode V3, rotary Off, click 10 % |
 | Reggae Bubble | organ, reggae, skank, percussive | db_16 0, db_5_1_3 0, db_8 8, db_4 8, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 2nd, click 70 %, rotary Slow |
 | Flutes | organ, flute, pure, soft | db_16 0, db_5_1_3 0, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, vib_on on, vib_mode V2, rotary Slow, click 15 %, drive 0 % |
 | Blues Shuffle | organ, blues, gritty, percussive | db_16 8, db_5_1_3 8, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 8, perc on, perc_harm 3rd, drive 35 %, rotary Slow |
-| Screaming Lead | organ, lead, rock, driven, bright | db_16 8, db_5_1_3 8, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 8, db_1_1_3 8, db_1 8, drive 75 %, rotary Fast, click 50 % |
+| Screaming Lead | organ, lead, rock, driven, bright | db_16 8, db_5_1_3 8, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 8, db_1_1_3 8, db_1 8, drive 75 %, rotary Fast, click 50 %, gain -2 dB |
 | Gospel Split | organ, gospel, split, bass, full | db_16 8, db_5_1_3 8, db_8 8, db_4 8, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 3rd, vib_on on, rotary Slow, drive 25 %, pedal on, split_key 48, pedal_16 8, pedal_8 5 |
 | Organ Trio Bass | organ, jazz, split, bass, 60s | db_16 8, db_5_1_3 8, db_8 8, db_4 0, db_2_2_3 0, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 3rd, perc_decay Fast, click 50 %, rotary Slow, pedal on, split_key 53, pedal_16 8, pedal_8 3 |
+| Cathedral Swell | organ, ambient, soft | db_16 8, db_5_1_3 6, db_8 8, db_4 8, db_2_2_3 6, db_2 8, db_1_3_5 0, db_1_1_3 0, db_1 4, vib_on off, rotary Slow, click 0 %, drive 0 %, gain -3.5 dB |
+| Clicky Comp | organ, perc, keys, bright | db_16 0, db_5_1_3 0, db_8 8, db_4 8, db_2_2_3 8, db_2 0, db_1_3_5 0, db_1_1_3 0, db_1 0, perc on, perc_harm 3rd, perc_decay Fast, click 80 %, rotary Off, gain -2.5 dB |
+| Bright Combo | organ, bright, vintage | db_16 0, db_5_1_3 0, db_8 8, db_4 8, db_2_2_3 8, db_2 8, db_1_3_5 0, db_1_1_3 0, db_1 8, vib_on on, vib_mode V3, rotary Off, drive 20 %, gain -5.5 dB |
+| Soft Chorale | organ, soft, warm | db_16 4, db_5_1_3 4, db_8 6, db_4 4, db_2_2_3 0, db_2 2, db_1_3_5 0, db_1_1_3 0, db_1 0, vib_on on, vib_mode C1, rotary Slow, click 10 %, drive 0 %, gain 5 dB |

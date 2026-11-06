@@ -49,9 +49,9 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | --- | --- | --- |
 | Drum Bus Clip | drums, bus, punch, loud | input 6 dB, ceiling -1 dB, shape Soft, softness 40 % |
 | Master Loudness | master, mastering, loud, transparent | input 4 dB, ceiling -0.3 dB, shape Sine, softness 60 % |
-| 808 Clip | 808, bass, hip hop, trap, aggressive | input 12 dB, ceiling -1 dB, shape Hard, softness 0 % |
+| 808 Clip | 808, bass, hip hop, trap, aggressive | input 12 dB, ceiling -1 dB, shape Hard, softness 0 %, output -4 dB |
 | Gentle Analog | warm, analog, subtle, bus, master | input 3 dB, ceiling -1 dB, shape Analog, softness 70 % |
 | Snare Crack | snare, drums, crack, punch | input 9 dB, ceiling -3 dB, shape Hard, softness 15 % |
 | Transparent Peak Catch | master, transparent, subtle, peak | input 1.5 dB, ceiling -0.5 dB, shape Soft, softness 20 % |
 | Parallel Smash | drums, parallel, aggressive, crunch | input 18 dB, ceiling -6 dB, shape Tanh, softness 80 %, mix 40 % |
-| Lo-fi Crunch | lofi, crunch, aliasing, drums | input 15 dB, ceiling -3 dB, shape Hard, softness 0 %, oversampling 1x |
+| Lo-fi Crunch | lofi, crunch, aliasing, drums | input 15 dB, ceiling -3 dB, shape Hard, softness 0 %, oversampling 1x, output -6 dB |

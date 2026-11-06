@@ -166,6 +166,14 @@ impl DeEsser {
 }
 
 impl Effect for DeEsser {
+    fn gain_reduction_db(&self) -> f32 {
+        if self.red.is_finite() {
+            self.red.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }

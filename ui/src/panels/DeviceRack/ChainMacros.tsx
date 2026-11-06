@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AdjectiveResult, AdjectiveTarget, Id } from "../../api/types";
 import { noteEvent } from "../../components";
+import { useStudio } from "../../store";
 import { MACROS, formatAmount, macroAmount, summarizeResult } from "./macros";
 import { useMacroDrag } from "./useMacroDrag";
 import "./macros.css";
@@ -10,7 +11,9 @@ import "./macros.css";
 export function ChainMacros({ track }: { track: Id | null }) {
   const [status, setStatus] = useState("");
   const [words, setWords] = useState("");
-  const target: AdjectiveTarget = track === null ? { master: true } : { track };
+  // A group's macros reach the tracks inside it as well as its own bus.
+  const isGroup = useStudio((s) => (track === null ? false : s.project?.tracks.find((t) => t.id === track)?.kind === "group"));
+  const target: AdjectiveTarget = track === null ? { master: true } : isGroup ? { track, children: true } : { track };
 
   useEffect(() => {
     if (!status) return;

@@ -28,13 +28,38 @@ studio-host = { path = "crates/studio-host" }
 studio-semantic = { path = "crates/studio-semantic" }
 studio-io = { path = "crates/studio-io" }
 
-# Light debug builds: this project is built on a slow laptop.
+# Dev builds (`make dev`, `cargo run`, `cargo test`) must still play audio in real time, so they
+# are optimised: no debug info (fast, small builds on a slow laptop), opt-level 1 for everything.
 [profile.dev]
+opt-level = 1
 debug = 0
 
-# DSP is unusably slow unoptimised, even in tests.
+# Dependencies (`"*"` matches only non-workspace packages): built once, so optimise them fully.
 [profile.dev.package."*"]
 opt-level = 2
 
-[profile.test]
-opt-level = 1
+# Workspace members do not match `"*"` above, so the crates on the audio path are named here:
+# unoptimised DSP drops out with a few voices and effects. Release builds (`PROFILE=--release`)
+# are faster still.
+[profile.dev.package.studio-dsp]
+opt-level = 3
+
+[profile.dev.package.studio-synths]
+opt-level = 3
+
+[profile.dev.package.studio-fx]
+opt-level = 3
+
+[profile.dev.package.studio-engine]
+opt-level = 3
+
+[profile.dev.package.studio-device]
+opt-level = 2
+
+[profile.dev.package.studio-host]
+opt-level = 2
+
+[profile.dev.package.studio-io]
+opt-level = 2
+
+# `test` inherits all of the above from `dev`.

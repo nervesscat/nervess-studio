@@ -7,7 +7,21 @@ use studio_device::{DeviceInfo, DeviceRole, ParamInfo, Unit};
 fn has(p: &ParamInfo, words: &[&str]) -> bool {
     let id = p.id.to_ascii_lowercase();
     let name = p.name.to_ascii_lowercase();
-    words.iter().any(|w| id.contains(w) || name.contains(w))
+    // Plugins name params in words ("High Cut", "Reverb Mix"): match those as ids too.
+    let snake = name.replace([' ', '-', '/'], "_");
+    words
+        .iter()
+        .any(|w| id.contains(w) || name.contains(w) || snake.contains(w))
+}
+
+/// A 0..1 control: `Normal`, or a hosted plugin's unitless 0..1 parameter.
+fn normalized(p: &ParamInfo) -> bool {
+    p.unit == Unit::Normal || (p.unit == Unit::Generic && p.min >= 0.0 && p.max <= 1.0 + 1e-6)
+}
+
+/// A frequency: in Hz, or a unitless parameter with an audio-frequency range.
+fn freq_like(p: &ParamInfo) -> bool {
+    p.unit == Unit::Hz || (p.unit == Unit::Generic && p.min >= 10.0 && p.max >= 1000.0)
 }
 
 fn in_group(p: &ParamInfo, words: &[&str]) -> bool {
@@ -24,7 +38,7 @@ fn is_control(p: &ParamInfo) -> bool {
 }
 
 fn is_tone_freq(p: &ParamInfo) -> bool {
-    p.unit == Unit::Hz
+    freq_like(p)
         && !is_control(p)
         && has(
             p,
@@ -73,6 +87,14 @@ fn is_amp_attack(p: &ParamInfo) -> bool {
         && !has(p, &["f_attack", "filter", "mod_"])
 }
 
+/// A plugin's 0..1 amp envelope stage ("Attack", "Amp Release").
+fn is_norm_env(p: &ParamInfo, stage: &str) -> bool {
+    normalized(p)
+        && has(p, &[stage])
+        && !in_group(p, &["filter", "mod", "pitch"])
+        && !has(p, &["filter", "mod", "pitch", "f_", "flt"])
+}
+
 fn is_release(p: &ParamInfo) -> bool {
     p.unit == Unit::Seconds
         && has(p, &["release"])
@@ -80,9 +102,20 @@ fn is_release(p: &ParamInfo) -> bool {
         && !has(p, &["f_release", "filter", "mod_"])
 }
 
+const SPACE_WORDS: &[&str] = &[
+    "reverb", "verb", "delay", "echo", "room", "hall", "plate", "space",
+];
+
 fn is_spatial_category(info: &DeviceInfo) -> bool {
     let c = info.category.to_ascii_lowercase();
-    c.contains("reverb") || c.contains("delay") || c.contains("echo") || c.contains("space")
+    let n = info.name.to_ascii_lowercase();
+    SPACE_WORDS.iter().any(|w| c.contains(w) || n.contains(w))
+}
+
+/// A reverb or delay control: on a spatial device, or named or grouped as one (a synth
+/// plugin's "Reverb Mix").
+fn is_spatial(info: &DeviceInfo, p: &ParamInfo) -> bool {
+    is_spatial_category(info) || in_group(p, SPACE_WORDS) || has(p, SPACE_WORDS)
 }
 
 /// Generic moves of `adjective` for `info`, and the sign to apply `amount` with.
@@ -92,7 +125,6 @@ pub fn moves(info: &'static DeviceInfo, adjective: Adjective) -> (Vec<Move>, f32
         a => (a, 1.0),
     };
     let mut out = Vec::new();
-    let spatial = is_spatial_category(info);
     let instrument = info.role == DeviceRole::Instrument;
     for p in info.params {
         if matches!(p.unit, Unit::Choice | Unit::Toggle) {
@@ -100,13 +132,19 @@ pub fn moves(info: &'static DeviceInfo, adjective: Adjective) -> (Vec<Move>, f32
         }
         let span = p.max - p.min;
         let id = p.id;
+        let spatial = is_spatial(info, p);
+        let norm = normalized(p);
         match adj {
             Adjective::Brighter => {
                 if is_tone_freq(p) {
                     out.push(mul(id, 1.5, 200.0, 18_000.0));
                 } else if is_high_gain(p) {
                     out.push(add(id, 2.0, -12.0, 9.0));
-                } else if p.unit == Unit::Normal && has(p, &["bright", "treble", "presence", "air"])
+                } else if norm
+                    && has(
+                        p,
+                        &["bright", "treble", "presence", "air", "cutoff", "tone"],
+                    )
                 {
                     out.push(add(id, 0.15 * span, p.min, p.max));
                 }
@@ -118,13 +156,15 @@ pub fn moves(info: &'static DeviceInfo, adjective: Adjective) -> (Vec<Move>, f32
                     out.push(add(id, 1.5, -12.0, 6.0));
                 } else if is_high_gain(p) {
                     out.push(add(id, -0.5, -6.0, 12.0));
-                } else if p.unit == Unit::Normal && (is_drive(p) || has(p, &["warm", "color"])) {
+                } else if norm && (is_drive(p) || has(p, &["warm", "color"])) {
                     out.push(add(id, 0.1 * span, p.min, p.min + 0.6 * span));
                 }
             }
             Adjective::Punchier => {
                 if instrument && is_amp_attack(p) {
                     out.push(mul(id, 0.5, 0.001, 10.0));
+                } else if instrument && is_norm_env(p, "attack") {
+                    out.push(add(id, -0.1 * span, p.min, p.max));
                 } else if has(p, &["punch", "transient", "snap"]) && p.unit != Unit::Hz {
                     out.push(add(id, 0.15 * span, p.min, p.max));
                 }
@@ -132,6 +172,8 @@ pub fn moves(info: &'static DeviceInfo, adjective: Adjective) -> (Vec<Move>, f32
             Adjective::Softer => {
                 if instrument && is_amp_attack(p) {
                     out.push(mul(id, 2.5, 0.01, 1.0));
+                } else if instrument && is_norm_env(p, "attack") {
+                    out.push(add(id, 0.1 * span, p.min, p.min + 0.6 * span));
                 } else if is_drive(p) && p.unit != Unit::Hz {
                     out.push(add(id, -0.1 * span, p.min, p.max));
                 } else if is_tone_freq(p) {
@@ -154,28 +196,30 @@ pub fn moves(info: &'static DeviceInfo, adjective: Adjective) -> (Vec<Move>, f32
                 }
             }
             Adjective::MoreSpace => {
-                if spatial && p.unit == Unit::Normal && has(p, &["mix", "wet", "send"]) {
+                if spatial && norm && has(p, &["mix", "wet", "send", "amount", "level"]) {
                     out.push(add(id, 0.08, 0.0, 0.6));
                 } else if spatial && p.unit == Unit::Seconds && has(p, &["decay", "time"]) {
                     out.push(mul(id, 1.3, 0.3, 10.0));
-                } else if spatial && p.unit == Unit::Normal && has(p, &["size", "room"]) {
+                } else if spatial && norm && has(p, &["size", "room"]) {
                     out.push(add(id, 0.1, 0.0, 1.0));
-                } else if spatial && p.unit == Unit::Normal && has(p, &["feedback"]) {
+                } else if spatial && norm && has(p, &["feedback", "decay", "time"]) {
                     out.push(add(id, 0.08, 0.0, 0.8));
                 } else if instrument && is_release(p) {
                     out.push(mul(id, 1.4, 0.1, 5.0));
+                } else if instrument && !spatial && is_norm_env(p, "release") {
+                    out.push(add(id, 0.1 * span, p.min, p.min + 0.8 * span));
                 }
             }
             Adjective::Dirtier => {
                 if is_drive(p) && p.unit == Unit::Db {
                     out.push(add(id, 6.0, p.min, p.max));
                 } else if is_drive(p) || has(p, &["noise", "crackle", "grit", "fuzz"]) {
-                    if p.unit == Unit::Normal {
+                    if norm {
                         out.push(add(id, 0.2 * span, p.min, p.max));
                     }
                 } else if has(p, &["bits"]) && p.unit == Unit::Generic {
                     out.push(steps(id, -2.0, p.min.max(2.0), p.max));
-                } else if p.unit == Unit::Normal && has(p, &["resonance", "emphasis"]) {
+                } else if norm && has(p, &["resonance", "emphasis"]) {
                     out.push(add(id, 0.1, 0.0, 0.85));
                 }
             }

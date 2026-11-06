@@ -127,6 +127,15 @@ export function compLayout(params: readonly ParamInfo[]): CompLayout | null {
   };
 }
 
+/**
+ * A Threshold or Ceiling in dB, or an optical leveler's Peak Reduction, on a device that draws
+ * no transfer curve: a dynamics meter.
+ */
+export function isDynamics(params: readonly ParamInfo[]): boolean {
+  if (compLayout(params) !== null) return false;
+  return params.some((p) => (p.unit === "db" && /^(threshold|ceiling)$/i.test(p.name)) || /^peak\s*reduction$/i.test(p.name));
+}
+
 export interface FilterLayout {
   cutoff: ParamInfo;
   resonance?: ParamInfo;

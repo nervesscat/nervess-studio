@@ -18,6 +18,7 @@ agent, is one undoable step and lands in the action log.
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
 | [Recording](recording.md) | What exists today (not live recording) and what to use instead. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |
+| [Command line](cli.md) | `nervess`: new, edit (tools and command scripts), render with a loudness target, analyse, MIDI, validate, diff, replay. |
 | [Keyboard shortcuts](shortcuts.md) | Every binding, by context. |
 | [Agents (MCP)](mcp.md) | Connecting Claude Code, Claude Desktop or another MCP client. |
 

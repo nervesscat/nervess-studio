@@ -210,4 +210,13 @@ async fn a_script_saved_over_http_is_used_kept_and_readable() {
     let (s, _) = call(&app, "GET", "/api/io/controllers/scripts/no.such", None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     assert_eq!(st.io.controllers_msg()["type"], "controllers");
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/controllers/velocity",
+        Some(json!({ "port": NANO, "curve": { "fixed": 100 } })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["controllers"][0]["velocity"], json!({ "fixed": 100 }));
 }

@@ -153,6 +153,8 @@ pub struct ControllerStatus {
     pub script: Option<String>,
     /// Whether the script was chosen by hand rather than detected.
     pub assigned: bool,
+    /// How its keys and pads respond.
+    pub velocity: controllers::VelocityCurve,
     pub view: Option<SurfaceView>,
 }
 
@@ -235,6 +237,8 @@ struct Inner {
     huis: HashMap<String, HuiSurface>,
     /// Scripts chosen by hand, by port id (`None`: no script, plain MIDI).
     assigned: HashMap<String, Option<String>>,
+    /// Velocity curves chosen by hand, by port id (else the script's).
+    velocity: HashMap<String, controllers::VelocityCurve>,
     surface_focus: controllers::Focus,
     step: Option<Stepper>,
     /// Outputs back to the connected controllers, by input port id, with what they show.
@@ -306,6 +310,7 @@ impl Live {
             mcus: HashMap::new(),
             huis: HashMap::new(),
             assigned: HashMap::new(),
+            velocity: HashMap::new(),
             surface_focus: controllers::Focus::default(),
             step: None,
             outputs: Box::new(NoMidiOut),
@@ -693,6 +698,16 @@ impl Live {
         Ok(())
     }
 
+    /// Chooses how a port's keys and pads respond: `Some` that curve, `None` the script's.
+    pub fn set_velocity_curve(&self, port: &str, curve: Option<controllers::VelocityCurve>) {
+        let mut i = self.lock();
+        match curve {
+            Some(c) => i.velocity.insert(port.into(), c),
+            None => i.velocity.remove(port),
+        };
+        let _ = i.tx.send(LiveEvent::Status);
+    }
+
     /// Points the controllers' knobs at a device (the UI's selection) or a track's first one.
     pub fn set_focus(&self, track: Option<Id>, device: Option<Id>) {
         let mut i = self.lock();
@@ -722,6 +737,7 @@ impl Live {
                     port: p.id.clone(),
                     script: s.map(|s| s.profile.id.clone()).or(mcu),
                     assigned: i.assigned.contains_key(&p.id),
+                    velocity: i.velocity_curve(&p.id),
                     view: s.map(|s| s.view(&i.surface_focus, &i.project, &lookup)),
                 }
             })
@@ -1184,6 +1200,16 @@ impl Inner {
         |k| (self.devices)(k)
     }
 
+    /// The velocity curve of a port: chosen by hand, else its script's.
+    fn velocity_curve(&self, port: &str) -> controllers::VelocityCurve {
+        self.velocity.get(port).copied().unwrap_or_else(|| {
+            self.surfaces
+                .get(port)
+                .map(|s| s.profile.velocity)
+                .unwrap_or_default()
+        })
+    }
+
     /// Gives a newly connected port its controller script.
     fn attach_surface(&mut self, port: &MidiPortInfo) {
         if let Some((_, fb)) = self.feedback.get_mut(&port.id) {
@@ -1383,6 +1409,18 @@ impl Inner {
     }
 
     fn on_midi(&mut self, port: &str, msg: MidiMessage) {
+        let msg = match msg {
+            MidiMessage::NoteOn {
+                channel,
+                pitch,
+                velocity,
+            } => MidiMessage::NoteOn {
+                channel,
+                pitch,
+                velocity: self.velocity_curve(port).apply(velocity),
+            },
+            other => other,
+        };
         let _ = self.tx.send(LiveEvent::Midi {
             port: port.into(),
             message: msg,

@@ -49,6 +49,7 @@ pub mod semantic;
 pub mod sidechain;
 pub mod slicing;
 pub mod snapshots;
+pub mod song;
 pub mod stereomap;
 pub mod sysex;
 pub mod taste;
@@ -84,6 +85,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(music_groove::tools());
     v.extend(music_harmony::tools());
     v.extend(arrange::tools());
+    v.extend(song::tools());
     v.extend(tempo_map::tools());
     v.extend(meter_map::tools());
     v.extend(devices::tools());

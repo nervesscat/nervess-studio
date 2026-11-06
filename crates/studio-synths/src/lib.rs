@@ -8,6 +8,7 @@ pub mod additive;
 pub mod alphajuno;
 pub mod amiga;
 pub mod arp;
+pub mod automap;
 pub mod basic;
 pub mod chip;
 pub(crate) mod chipseq;

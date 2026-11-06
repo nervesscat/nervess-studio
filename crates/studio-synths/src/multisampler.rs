@@ -13,6 +13,8 @@
 //! - `region.<name>` = one zone as inline SFZ opcodes, e.g.
 //!   `"sample=/kits/kick.wav key=36 loop_mode=one_shot"`; `sample` may be `factory:<name>`
 //!   or a generator (`*sine`, `*saw`, `*square`, `*triangle`, `*noise`, `*silence`);
+//! - `folder` = a directory of WAVs mapped by their names: note, velocity layer, round-robin
+//!   take and release samples ([`crate::automap`]);
 //! - `sf2` = the path of a SoundFont 2 file and `sf2_preset` = which preset (empty: the first;
 //!   an index, `bank:program` or a name), read by [`crate::sf2`].
 //!
@@ -47,6 +49,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     category: "Sampler",
     description: "Zone-based sampler for multisampled libraries. Data `sfz` = an .sfz file \
                   path; `sf2` = a SoundFont (.sf2) path with `sf2_preset` = index, bank:program or name; \
+                  `folder` = a directory of WAVs auto-mapped by name (note, \
+                  pp..ff or v1.. velocity layers, rr1.. round robins, rel release samples); \
                   `region.<name>` = one zone as SFZ opcodes (\"sample=<path|factory:name|\
                   *sine> lokey= hikey= pitch_keycenter= lovel= hivel= ...\"). Per zone: key/\
                   velocity ranges, round robin (seq_length/seq_position), random layers \
@@ -1181,7 +1185,7 @@ impl Instrument for Multisampler {
             }
             return;
         }
-        if key != "sfz" && !key.starts_with("region.") {
+        if key != "sfz" && key != "folder" && !key.starts_with("region.") {
             return;
         }
         self.kill_all();
@@ -1201,6 +1205,8 @@ impl Multisampler {
     fn load_data(&mut self, key: &str, value: &str) {
         let regions = if key == "sfz" {
             sfz::load(Path::new(value)).map(|p| p.regions)
+        } else if key == "folder" {
+            crate::automap::map_folder(Path::new(value))
         } else {
             let dir = std::env::current_dir().unwrap_or_default();
             sfz::parse_region(value, &dir).map(|r| vec![r])
@@ -1622,6 +1628,32 @@ mod tests {
         render_paced(&mut s, 9_600);
         assert!(s.voices.iter().all(|v| !v.active));
         std::fs::remove_file(p).ok();
+    }
+
+    #[test]
+    fn maps_a_folder_by_file_names() {
+        let dir = std::env::temp_dir().join(format!("msamp-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, hz) in [
+            ("Keys_C4_p.wav", 261.6),
+            ("Keys_C4_f.wav", 523.3),
+            ("Keys_C5_p.wav", 523.3),
+        ] {
+            crate::stream::tests::write_sine(&dir.join(name), 9_600, hz, 48_000);
+        }
+        let mut s = Multisampler::new(SR);
+        s.set_data("folder", dir.to_str().unwrap());
+        assert_eq!(s.zone_count(), 3);
+        s.note_on(60, 0.2);
+        let soft = crossings(&render(&mut s, 4_800).0[480..]) as f32 / 0.09;
+        s.all_notes_off();
+        s.note_on(60, 1.0);
+        let loud = crossings(&render(&mut s, 4_800).0[480..]) as f32 / 0.09;
+        assert!(
+            (soft - 261.6).abs() < 15.0 && (loud - 523.3).abs() < 15.0,
+            "{soft} {loud}"
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

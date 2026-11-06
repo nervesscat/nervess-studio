@@ -17,10 +17,10 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "load_multisample",
-            description: "Load a sampled-instrument library into a synth.multisampler: an .sfz file (its regions become zones; sample paths resolve against its folder) or a SoundFont .sf2 (one preset: `preset` = index, \"bank:program\" or name; default the first). Checked by parsing it first; replaces the previously loaded library (inline zones from set_zone stay). One undoable step; returns the zone count, key range and (for SFZ) the opcodes it ignored.",
+            description: "Load a sampled-instrument library into a synth.multisampler: an .sfz file (its regions become zones; sample paths resolve against its folder), a folder of WAVs auto-mapped by file name (note like C4, velocity layer pp..ff or v1.., round robin rr1.., `rel` release samples) or a SoundFont .sf2 (one preset: `preset` = index, \"bank:program\" or name; default the first). Checked by parsing it first; replaces the previously loaded library (inline zones from set_zone stay). One undoable step; returns the zone count, key range and (for SFZ) the opcodes it ignored.",
             input_schema: || json!({ "type": "object", "properties": {
                 "device": { "type": ["integer", "string"], "description": "Device id, or a track name for its instrument" },
-                "path": { "type": "string", "description": ".sfz or .sf2 path (absolute, or relative to the data directory); \"\" unloads" },
+                "path": { "type": "string", "description": ".sfz or .sf2 path or a folder of WAVs (absolute, or relative to the data directory); \"\" unloads" },
                 "preset": { "type": ["integer", "string"], "description": "SoundFont preset: index, \"bank:program\" or name" },
             }, "required": ["device", "path"] }),
             call: load_multisample,
@@ -144,7 +144,7 @@ fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         .map(|_| ())
     };
     if raw.trim().is_empty() {
-        for k in ["sfz", "sf2", "sf2_preset"] {
+        for k in ["sfz", "sf2", "sf2_preset", "folder"] {
             set(&mut plan, k, "")?;
         }
         plan.commit(ctx)?;
@@ -157,6 +157,28 @@ fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     let out = match ext.as_str() {
+        _ if path.is_dir() => {
+            let regions = studio_synths::automap::map_folder(&path)?;
+            for k in ["sfz", "sf2", "sf2_preset"] {
+                set(&mut plan, k, "")?;
+            }
+            set(&mut plan, "folder", &shown)?;
+            let layers = regions
+                .iter()
+                .map(|r| (r.lovel, r.hivel))
+                .collect::<std::collections::BTreeSet<_>>()
+                .len();
+            json!({
+                "device": device,
+                "format": "folder",
+                "path": shown,
+                "zones": regions.len(),
+                "keys": key_span(&regions),
+                "velocity_layers": layers,
+                "round_robin": regions.iter().any(|r| r.seq_length > 1),
+                "release_samples": regions.iter().filter(|r| r.trigger == sfz::Trigger::Release).count(),
+            })
+        }
         "sfz" => {
             let parsed = sfz::load(&path)?;
             if parsed.regions.is_empty() {
@@ -171,6 +193,7 @@ fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 .collect();
             set(&mut plan, "sf2", "")?;
             set(&mut plan, "sf2_preset", "")?;
+            set(&mut plan, "folder", "")?;
             set(&mut plan, "sfz", &shown)?;
             json!({
                 "device": device,
@@ -186,6 +209,7 @@ fn load_multisample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             let loaded = sf2::load(&path, &preset)?;
             let regions: Vec<sfz::Region> = loaded.zones.iter().map(|(r, _)| r.clone()).collect();
             set(&mut plan, "sfz", "")?;
+            set(&mut plan, "folder", "")?;
             set(&mut plan, "sf2", &shown)?;
             set(&mut plan, "sf2_preset", &preset)?;
             json!({
@@ -322,6 +346,12 @@ fn list_zones(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let data = data_of(ctx, device);
     let mut zones = Vec::new();
     let mut errors = Vec::new();
+    if let Some(path) = data.get("folder").filter(|p| !p.is_empty()) {
+        match studio_synths::automap::map_folder(Path::new(path)) {
+            Ok(r) => zones.extend(r.iter().map(|r| region_json(r, "folder"))),
+            Err(e) => errors.push(format!("folder: {e}")),
+        }
+    }
     if let Some(path) = data.get("sfz").filter(|p| !p.is_empty()) {
         match sfz::load(Path::new(path)) {
             Ok(p) => zones.extend(p.regions.iter().map(|r| region_json(r, "sfz"))),

@@ -10,6 +10,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+#[cfg(target_os = "linux")]
+mod appid;
 mod args;
 mod audio;
 mod close;
@@ -52,6 +54,8 @@ fn main() {
     logfile::tee_stderr();
     #[cfg(target_os = "linux")]
     gpu::apply();
+    #[cfg(target_os = "linux")]
+    appid::set();
     tauri::Builder::default()
         // First, so a second launch hands over its arguments before it builds anything.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {

@@ -126,8 +126,9 @@ fn make_a_track(args: &Value) -> Result<String, String> {
    - Drums: {drums}, a 4-bar loop with a fill on its last bar.
    - Chords: progression_info to choose a progression, then write_chords with a rhythm that suits the genre.
    - Bass: write_bassline over the same progression, a style that locks with the kick.
-   - Lead / hook: write_arpeggio, or a melody with add_notes in compact note text, kept in key (fit_to_scale if unsure).
-   Write each part as a loop of 1 to 4 bars first, then lay out the {bars} bars with arrange: sections such as intro, build, main, ending, where not every part plays every section. humanize what should not sound robotic.
+   - Lead / hook: write_melody over the same progression (try a few seeds and contours; keep the best), write_arpeggio, or your own line with add_notes in compact note text, kept in key (fit_to_scale if unsure). Develop it with melodic_transform (sequence, vary, invert_diatonic) and thicken it with harmonize.
+   - Percussion on top: write_euclid layers (tresillo, cinquillo, E(5,16)...) where the genre wants syncopation.
+   Write each part as a loop of 1 to 4 bars first, then lay out the {bars} bars with arrange: sections such as intro, build, main, ending, where not every part plays every section. apply_groove (an mpc_ swing, or from_clip the drums) so the parts share a feel; humanize what should not sound robotic.
 4. Mix: set volumes and pans with mix (drums and bass centred, chords and lead spread), an effect or two where they help (reverb or delay on the lead, a limiter on the master).
 5. Check without ears: render_and_analyze (peak below -1 dBFS, no clipped samples, loudness about -14 LUFS), analyze_mix (every track audible, no band dominating), describe_project (the arrangement reads as intended). Fix and re-check until it is right.
 6. Report the key, tempo, progression, sounds, structure by bar, and the final loudness and peak. Everything you did is undoable."
@@ -201,7 +202,7 @@ fn remix_this(args: &Value) -> Result<String, String> {
 1. Inspect: describe_project with detail \"full\" (parts, key, progression, arrangement) and get_notes on the parts that carry {keep}. taste_profile and read_actions for what the human likes.
 2. Plan in a few lines: what survives ({keep}), what changes (tempo {tempo}, groove, sounds, structure), and the new structure by bar. Say it before editing.
 3. Do not overwrite the original: mute its tracks with mix and build the remix on new tracks (create_track with names like \"Remix Drums\"), so the human can compare and undo. Set the tempo with execute (set_tempo) together with any marker changes in one call.
-4. Rebuild: {drums}; carry {keep} over with get_notes then add_notes on the new tracks, transformed to the new groove (transform_notes, quantize, transpose_in_key); new chords and bass only if the style needs them (write_chords, write_bassline over the same progression).
+4. Rebuild: {drums}; carry {keep} over with get_notes then add_notes on the new tracks, transformed to the new groove (transform_notes, apply_groove, transpose_in_key, melodic_transform); name_chords tells you the original's harmony; new chords and bass only if the style needs them (write_chords, write_bassline over the same progression).
 5. Check without ears: render_and_analyze and analyze_mix; snapshot_render before the mix pass and compare_renders after. Peak below -1 dBFS, no clipping, every new track audible.
 6. Report what you kept, what you changed and why, the structure by bar, and how to go back (unmute the original tracks, or undo)."
     ))
@@ -378,6 +379,12 @@ mod tests {
             "render_and_analyze",
             "find_devices",
             "mix",
+            "write_melody",
+            "write_euclid",
+            "melodic_transform",
+            "harmonize",
+            "apply_groove",
+            "name_chords",
         ] {
             assert!(tools.iter().any(|t| t == word), "{word} is not a tool");
         }

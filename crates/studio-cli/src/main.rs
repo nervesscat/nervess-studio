@@ -1159,7 +1159,10 @@ fn cmd_render(a: &RenderArgs) -> Result<i32> {
             }
             seen[i] = now;
             match render_project(a, p) {
-                Ok(v) => println!("{}", serde_json::to_string(&v).unwrap_or_default()),
+                Ok(v) => out(&format!(
+                    "{}\n",
+                    serde_json::to_string(&v).unwrap_or_default()
+                )),
                 Err(e) => eprintln!("nervess: {}: {e:#}", p.display()),
             }
             renders += 1;

@@ -70,6 +70,7 @@ mod tests {
     #[test]
     fn a_copy_leaves_the_open_file_and_revert_drops_the_changes() {
         let mut s = Studio::new();
+        s.host = Some(crate::testing::FakeHost::default());
         s.ok("new_project", json!({ "name": "Original" }));
         let saved = s.ok("save_project", json!({}));
         s.ok(

@@ -27,7 +27,7 @@ import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
 
 const RULER_H = 28;
-const HEADER_W = 214;
+const HEADER_W = 248;
 /** Room after the last clip, in bars. */
 const TAIL_BARS = 32;
 

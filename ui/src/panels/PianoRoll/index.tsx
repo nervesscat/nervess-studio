@@ -23,6 +23,10 @@ interface Prefs {
   follow: boolean;
   /** Keep drawn and moved notes on the scale. */
   lock: boolean;
+  /** Quantise strength, 0..1 (1 = plain quantise). */
+  qStrength: number;
+  /** Quantise swing, 0..0.75 of a grid step on the off-beats. */
+  qSwing: number;
 }
 
 /** The piano roll for the selected MIDI clip. */
@@ -38,6 +42,8 @@ export function PianoRoll() {
     ghosts: true,
     follow: true,
     lock: false,
+    qStrength: 1,
+    qSwing: 0,
   });
 
   if (!project) return <Hint text="Connecting to the studio…" />;
@@ -325,7 +331,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   const doQuantise = (ends: boolean) => {
     const targets = selected.size ? selectedNotes() : shown;
-    const q = g.quantise(targets, grid || 0.25, ends);
+    const q = g.quantise(targets, grid || 0.25, ends, { strength: prefs.qStrength, swing: prefs.qSwing });
     if (q.length) updateNotes(targets.filter((n) => q.some((x) => x.id === n.id)), q);
   };
 
@@ -663,6 +669,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         bar={bar}
         onLength={(length) => void run({ type: "resize_clip", clip: clip.id, length })}
         onQuantise={() => doQuantise(false)}
+        qStrength={prefs.qStrength}
+        setQStrength={(qStrength) => setPrefs({ qStrength })}
+        qSwing={prefs.qSwing}
+        setQSwing={(qSwing) => setPrefs({ qSwing })}
         selectedCount={selected.size}
         noteCount={notes.length}
         onZoom={zoom}

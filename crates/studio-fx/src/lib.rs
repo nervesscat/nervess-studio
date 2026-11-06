@@ -34,6 +34,7 @@ pub mod rotary;
 pub mod shimmer;
 pub mod spring;
 pub mod tape;
+pub mod tape_echo;
 pub mod transient;
 pub mod tremolo;
 pub mod utility;
@@ -77,6 +78,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
+    (&tape_echo::INFO, |sr| {
+        Box::new(tape_echo::TapeEcho::new(sr))
+    }),
     (&exciter::INFO, |sr| Box::new(exciter::Exciter::new(sr))),
     (&amp::INFO, |sr| Box::new(amp::Amp::new(sr))),
     (&multiband::INFO, |sr| {

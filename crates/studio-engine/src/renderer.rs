@@ -2701,10 +2701,6 @@ mod tests {
         assert_eq!(clicks, vec![N], "both clicks land together, N frames late");
     }
 
-    fn peak(x: &[f32]) -> f32 {
-        x.iter().fold(0f32, |m, v| m.max(v.abs()))
-    }
-
     fn lane(s: &mut Session, target: studio_core::AutomationTarget, points: &[(f64, f32)]) -> Id {
         let points = points
             .iter()

@@ -157,6 +157,7 @@ export function buildMenus(
         sc("Layout: edit", { label: "Workspace: Edit" }),
         sc("Layout: mix", { label: "Workspace: Mix" }),
         sc("Layout: sound design", { label: "Workspace: Sound design" }),
+        sc("Swap the side panes (browser ⇄ log)", { label: "Swap side panes" }),
         sc("Reset layout", { label: "Reset layout" }),
         SEPARATOR,
         sc("Zoom in"),

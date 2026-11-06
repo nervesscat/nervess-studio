@@ -23,9 +23,18 @@ export interface Palette {
 }
 
 let cached: Palette | null = null;
+/** The theme `cached` was read under. */
+let cachedTheme: string | undefined;
 /** Theme colours from the CSS tokens (read once). */
+/** Forget the colours read from the theme (after a theme change). */
+export function resetPalette() {
+  cached = null;
+}
+
 export function palette(): Palette {
-  if (cached) return cached;
+  const theme = document.documentElement.dataset.theme;
+  if (cached && cachedTheme === theme) return cached;
+  cachedTheme = theme;
   const s = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
   cached = {
@@ -39,7 +48,7 @@ export function palette(): Palette {
     muted: v("--muted", "#8a919c"),
     accent: v("--accent", "#e0a030"),
     sel: v("--accent-2", "#4ea1d3"),
-    loop: "rgba(78, 161, 211, 0.10)",
+    loop: v("--loop-tint", "rgba(78, 161, 211, 0.10)"),
     marker: v("--marker", "#c9c36a"),
   };
   return cached;
@@ -52,6 +61,16 @@ export interface ClipDraw {
   length: number;
   row: number;
   ghost?: boolean;
+}
+
+/** A clip inside a group, as drawn on the group's lane: one thin lane per track that has clips. */
+export interface OverviewBar {
+  row: number;
+  start: number;
+  length: number;
+  color: string;
+  lane: number;
+  lanes: number;
 }
 
 export interface LanesScene {
@@ -71,6 +90,8 @@ export interface LanesScene {
   dropRow?: number | null;
   /** Arrangement markers, drawn as faint lines through the lanes. */
   markers?: readonly Marker[];
+  /** The clips inside each group, drawn small on the group's own lane. */
+  overview?: readonly OverviewBar[];
 }
 
 export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
@@ -93,6 +114,35 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
     ctx.fillRect(0, y + v.trackH - 1, w, 1);
   });
   const lanesBottom = rowTop(s.tracks.length, v);
+
+  // Group lanes: a tinted band, and the clips inside drawn as thin bars.
+  s.tracks.forEach((t, row) => {
+    if (t.kind !== "group") return;
+    const y = rowTop(row, v);
+    if (y > h || y + v.trackH < 0) return;
+    ctx.fillStyle = t.color;
+    ctx.globalAlpha = 0.06;
+    ctx.fillRect(0, y, w, v.trackH - 1);
+    ctx.globalAlpha = 1;
+  });
+  if (s.overview?.length) {
+    for (const o of s.overview) {
+      const y = rowTop(o.row, v);
+      if (y > h || y + v.trackH < 0) continue;
+      const x0 = beatToX(o.start, v);
+      const x1 = beatToX(o.start + o.length, v);
+      if (x1 < 0 || x0 > w) continue;
+      const laneH = (v.trackH - 9) / Math.max(1, o.lanes);
+      const by = y + 4 + o.lane * laneH;
+      const bh = Math.max(1, laneH - 1);
+      ctx.fillStyle = o.color;
+      ctx.globalAlpha = 0.5;
+      ctx.fillRect(x0 + 0.5, by, Math.max(1, x1 - x0 - 1), bh);
+      ctx.globalAlpha = 0.95;
+      ctx.fillRect(x0 + 0.5, by, Math.max(1, x1 - x0 - 1), Math.min(2, bh));
+    }
+    ctx.globalAlpha = 1;
+  }
 
   // Loop region tint
   if (s.loop) {

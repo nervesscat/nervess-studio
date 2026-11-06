@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ActionEntry } from "../../api/types";
 import { Select } from "../../components";
 import { useStudio } from "../../store";
+import { TasteView } from "./TasteView";
 import { agentNames, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
+import { moveCursor, relTime, undoIndex, undosBefore } from "./nav";
+import { shownEntries, toJson } from "./search";
 import "./actionlog.css";
 
 const LIMIT = 400;
@@ -12,19 +15,46 @@ const POLL_MS = 4000;
 const KINDS: { kind: Kind; label: string; title: string }[] = [
   { kind: "edit", label: "Edits", title: "Commands that changed the project" },
   { kind: "history", label: "Undo", title: "Undo and redo" },
-  { kind: "event", label: "Events", title: "Play, audition, preset browsing… (taste signals)" },
+  {
+    kind: "event",
+    label: "Events",
+    title: "Play, audition, preset browsing… (taste signals)",
+  },
   { kind: "rejected", label: "Rejected", title: "Commands the studio refused" },
 ];
 
+type View = "log" | "taste";
+const REL_KEY = "nervess.alog.relative";
+function savedRelative(): boolean {
+  try {
+    return localStorage.getItem(REL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+const VIEW_KEY = "nervess.alog.view";
+function savedView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "taste" ? "taste" : "log";
+  } catch {
+    return "log";
+  }
+}
+
 const time = (ms: number) => {
   const d = new Date(ms);
-  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  const t = d.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
   return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
 };
 
 /** Saves text as a file through a temporary link. */
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/x-ndjson" }));
+function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -44,6 +74,35 @@ export function ActionLog() {
   const [actor, setActor] = useState("all");
   const [kinds, setKinds] = useState<Set<Kind>>(() => new Set(["edit", "history", "event", "rejected"]));
   const [text, setText] = useState("");
+  const [view, setViewState] = useState<View>(savedView);
+  const setView = (v: View) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // storage unavailable: the choice lasts until reload
+    }
+  };
+  const [relative, setRelativeState] = useState(savedRelative);
+  const setRelative = (on: boolean) => {
+    setRelativeState(on);
+    try {
+      localStorage.setItem(REL_KEY, on ? "1" : "0");
+    } catch {
+      // storage unavailable: the choice lasts until reload
+    }
+  };
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!relative) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(t);
+  }, [relative]);
+  // The keyboard cursor, kept on the same entry (by seq) as new entries arrive on top.
+  const [cursorSeq, setCursorSeq] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
   const inflight = useRef(false);
 
   const refresh = useRef(() => {});
@@ -73,8 +132,16 @@ export function ActionLog() {
     return () => clearInterval(t);
   }, []);
 
-  const filter: Filter = { actor, kinds, text };
-  const list = useMemo(() => rows(entries, { project, devices }, filter), [entries, project, devices, actor, kinds, text]);
+  // Typing stays responsive on a long log: the list catches up with the query when React is idle.
+  const query = useDeferredValue(text);
+  const filter: Filter = { actor, kinds, text: query };
+  const list = useMemo(() => rows(entries, { project, devices }, filter), [entries, project, devices, actor, kinds, query]);
+  const exportShown = (lines: boolean) => {
+    const shown = shownEntries(list);
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    if (lines) download(`actions-${stamp}.jsonl`, toJsonl(shown), "application/x-ndjson");
+    else download(`actions-${stamp}.json`, toJson(shown, filter), "application/json");
+  };
   const agents = useMemo(() => agentNames(entries), [entries]);
   const taste = useMemo(() => stats(entries), [entries]);
   const human = taste.edits.human ?? 0;
@@ -93,10 +160,81 @@ export function ActionLog() {
     if (Object.keys(patch).length) select(patch);
   };
 
+  const steps = useMemo(() => undoIndex(entries), [entries]);
+  const cursor = cursorSeq === null ? -1 : list.findIndex((r) => r.entry.seq === cursorSeq);
+  useEffect(() => {
+    if (cursorSeq === null) return;
+    listRef.current?.querySelector(`[data-seq="${cursorSeq}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [cursorSeq]);
+
+  /** Undoes this row's edits and every step applied after them, one undo at a time. */
+  const undoBefore = async (r: Row) => {
+    const n = undosBefore(steps, r.entries);
+    if (!n || busy) return;
+    setBusy(true);
+    try {
+      for (let i = 0; i < n; i++) {
+        if (useStudio.getState().project?.can_undo === false) break;
+        await undo();
+      }
+    } finally {
+      setBusy(false);
+      refresh.current();
+    }
+  };
+
+  const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    const row = cursor >= 0 ? list[cursor] : undefined;
+    if (e.key === "Enter" && row) {
+      e.preventDefault();
+      open(row);
+      return;
+    }
+    if ((e.key === "Backspace" || e.key === "Delete") && e.shiftKey && row) {
+      e.preventDefault();
+      void undoBefore(row);
+      return;
+    }
+    if (e.key === "Escape" && cursorSeq !== null) {
+      e.preventDefault();
+      setCursorSeq(null);
+      return;
+    }
+    const page = Math.max(1, Math.floor((e.currentTarget.clientHeight || 150) / 19));
+    const next = moveCursor(e.key, cursor, list.length, page);
+    if (next === null) return;
+    e.preventDefault();
+    setCursorSeq(list[next].entry.seq);
+  };
+
   return (
     <div className="panel alog">
       <div className="panel-title alog-title">
-        <span>Action log</span>
+        <span className="alog-views" role="tablist" aria-label="Action log view">
+          {(["log", "taste"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={view === v}
+              className={`alog-view${view === v ? " is-on" : ""}`}
+              title={v === "log" ? "Every action, newest first" : "What you keep and undo, the devices you use, your habits"}
+              onClick={() => setView(v)}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                e.preventDefault();
+                const next = v === "log" ? "taste" : "log";
+                setView(next);
+                (e.currentTarget.parentElement?.querySelector(`[data-view="${next}"]`) as HTMLElement | null)?.focus();
+              }}
+              data-view={v}
+              tabIndex={view === v ? 0 : -1}
+            >
+              {v === "log" ? "Action log" : "Taste"}
+            </button>
+          ))}
+        </span>
         <span className="alog-tools">
           <button className="alog-btn" title="Undo (Ctrl+Z)" disabled={project?.can_undo === false} onClick={() => void undo()}>
             ↶
@@ -104,86 +242,143 @@ export function ActionLog() {
           <button className="alog-btn" title="Redo (Ctrl+Shift+Z)" disabled={project?.can_redo === false} onClick={() => void redo()}>
             ↷
           </button>
-          <button
-            className="alog-btn"
-            title="Export the shown entries as JSON lines"
-            disabled={!list.length}
-            onClick={() => download(`actions-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.jsonl`, toJsonl([...list].reverse().map((r) => r.entry)))}
-          >
-            ⇩
-          </button>
-          <span className="alog-count">{list.length}</span>
+          {view === "log" && (
+            <button
+              className="alog-btn"
+              title="Export the shown entries as JSON (Shift-click: JSON lines)"
+              aria-label="Export shown entries"
+              disabled={!list.length}
+              onClick={(e) => exportShown(e.shiftKey)}
+            >
+              ⇩
+            </button>
+          )}
+          {view === "log" && <span className="alog-count">{list.length}</span>}
         </span>
       </div>
-      <div className="alog-stats" title={`Over the last ${entries.length} actions`}>
-        <span>you {human}</span>
-        {agentEdits.map(([n, c]) => (
-          <span key={n} className="is-agent">
-            {n} {c}
-          </span>
-        ))}
-        {taste.undoneAgent > 0 && <span className="is-undone" title="Agent edits you undid right away">undone {taste.undoneAgent}</span>}
-      </div>
-      <div className="alog-filters">
-        <Select
-          value={actor}
-          title="Whose actions"
-          options={[
-            { value: "all", label: "Everyone" },
-            { value: "human", label: "Human" },
-            { value: "agent", label: "All agents" },
-            ...agents.map((a) => ({ value: a, label: a })),
-          ]}
-          onChange={setActor}
-        />
-        <input
-          className="alog-search"
-          placeholder="Filter…"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setText("");
-          }}
-        />
-      </div>
-      <div className="alog-kinds">
-        {KINDS.map((k) => (
-          <button
-            key={k.kind}
-            className={`alog-kind${kinds.has(k.kind) ? " is-on" : ""}`}
-            title={`${k.title} (Alt-click: only these)`}
-            onClick={(e) => {
-              const next = e.altKey ? new Set<Kind>([k.kind]) : new Set(kinds);
-              if (!e.altKey) {
-                if (next.has(k.kind)) next.delete(k.kind);
-                else next.add(k.kind);
-              }
-              setKinds(next);
-            }}
-          >
-            {k.label}
-          </button>
-        ))}
-      </div>
-      <div className="alog-list" role="log" aria-live="polite">
-        {failed && entries.length === 0 && <div className="muted">The action log is not reachable.</div>}
-        {!failed && list.length === 0 && <div className="muted">{entries.length ? "Nothing matches the filter." : "No actions yet."}</div>}
-        {list.map((r) => (
-          <div
-            key={r.entry.seq}
-            className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}`}
-            title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}`}
-            onClick={() => open(r)}
-          >
-            <span className="alog-time">{time(r.entry.at_ms)}</span>
-            <span className={`alog-actor is-${r.entry.actor.kind}`}>{r.entry.actor.kind === "human" ? "you" : r.entry.actor.name}</span>
-            <span className="alog-line">
-              {r.line}
-              {r.count > 1 && <span className="alog-repeat">×{r.count}</span>}
-            </span>
+      {view === "taste" ? (
+        <TasteView />
+      ) : (
+        <>
+          <div className="alog-stats" title={`Over the last ${entries.length} actions`}>
+            <span>you {human}</span>
+            {agentEdits.map(([n, c]) => (
+              <span key={n} className="is-agent">
+                {n} {c}
+              </span>
+            ))}
+            {taste.undoneAgent > 0 && (
+              <span className="is-undone" title="Agent edits you undid right away">
+                undone {taste.undoneAgent}
+              </span>
+            )}
           </div>
-        ))}
-      </div>
+          <div className="alog-filters">
+            <Select
+              value={actor}
+              title="Whose actions"
+              options={[
+                { value: "all", label: "Everyone" },
+                { value: "human", label: "Human" },
+                { value: "agent", label: "All agents" },
+                ...agents.map((a) => ({ value: a, label: a })),
+              ]}
+              onChange={setActor}
+            />
+            <input
+              className="alog-search"
+              type="search"
+              placeholder="Filter… (words, command type)"
+              aria-label="Filter actions by text or command type"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setText("");
+              }}
+            />
+          </div>
+          <div className="alog-kinds">
+            {KINDS.map((k) => (
+              <button
+                key={k.kind}
+                className={`alog-kind${kinds.has(k.kind) ? " is-on" : ""}`}
+                title={`${k.title} (Alt-click: only these)`}
+                onClick={(e) => {
+                  const next = e.altKey ? new Set<Kind>([k.kind]) : new Set(kinds);
+                  if (!e.altKey) {
+                    if (next.has(k.kind)) next.delete(k.kind);
+                    else next.add(k.kind);
+                  }
+                  setKinds(next);
+                }}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
+          <div
+            ref={listRef}
+            className="alog-list"
+            role="log"
+            aria-live="polite"
+            tabIndex={0}
+            aria-label="Actions: arrows move, Enter reveals, Shift+Delete undoes back to before the entry"
+            aria-activedescendant={cursor >= 0 ? `alog-row-${list[cursor].entry.seq}` : undefined}
+            onKeyDown={onListKey}
+          >
+            {failed && entries.length === 0 && <div className="muted">The action log is not reachable.</div>}
+            {!failed && list.length === 0 && <div className="muted">{entries.length ? "Nothing matches the filter." : "No actions yet."}</div>}
+            {list.map((r, i) => {
+              const undoable = r.entries.some((e) => e.action === "command");
+              return (
+              <div
+                key={r.entry.seq}
+                id={`alog-row-${r.entry.seq}`}
+                data-seq={r.entry.seq}
+                className={`alog-row is-${r.entry.action} is-${r.entry.actor.kind}${r.entry.what === "session_start" ? " is-session" : ""}${i === cursor ? " is-cursor" : ""}`}
+                title={`#${r.entry.seq} · ${r.entry.actor.name} via ${r.entry.source}${r.entry.error ? `\n${r.entry.error}` : ""}`}
+                onClick={() => {
+                  setCursorSeq(r.entry.seq);
+                  open(r);
+                }}
+              >
+                <span
+                  className="alog-time"
+                  title={relative ? new Date(r.entry.at_ms).toLocaleString() : "Click: relative times"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRelative(!relative);
+                  }}
+                >
+                  {relative ? relTime(r.entry.at_ms, now) : time(r.entry.at_ms)}
+                </span>
+                <span className={`alog-actor is-${r.entry.actor.kind}`}>{r.entry.actor.kind === "human" ? "you" : r.entry.actor.name}</span>
+                <span className="alog-line">
+                  {r.line}
+                  {r.count > 1 && <span className="alog-repeat">×{r.count}</span>}
+                </span>
+                {undoable && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="alog-btn alog-undo-to"
+                    title="Undo back to before this (Shift+Delete)"
+                    aria-label="Undo back to before this"
+                    disabled={busy || undosBefore(steps, r.entries) === 0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void undoBefore(r);
+                    }}
+                  >
+                    ⤺
+                  </button>
+                )}
+              </div>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }

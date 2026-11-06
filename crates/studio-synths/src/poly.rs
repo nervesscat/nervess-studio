@@ -1,13 +1,18 @@
 //! Juno-style polysynth, after the Roland Juno-60/106: one DCO per voice (saw, PWM pulse,
 //! sub-octave square, noise), the IR3109-style 4-pole low-pass, one ADSR shared by VCF and VCA
 //! (or a plain gate on the VCA), one delayed triangle LFO, a global high-pass and the BBD
-//! chorus I / II / I+II.
+//! chorus I / II / I+II. Unison stacks up to four detuned voices per note, panned across the
+//! stereo field ahead of the chorus. Mono and Legato modes play one note (stacked
+//! in unison) that returns to earlier held keys, with constant-time portamento.
 
+use crate::arp::{self, Arp};
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::{
-    Adsr, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass, PolyBlepOsc, Waveform,
+    Adsr, Glide, JunoChorus, JunoChorusMode, Lfo, LfoShape, OnePole, OtaLowpass, PolyBlepOsc,
+    Waveform,
 };
 
 pub static INFO: DeviceInfo = DeviceInfo {
@@ -16,7 +21,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "Analog",
     description: "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole \
-                  low-pass, one ADSR, delayed LFO and the lush BBD chorus I/II.",
+                  low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush \
+                  BBD chorus I/II.",
     params: &[
         ParamInfo::choice("range", "Range", &["16'", "8'", "4'"], 1).group("DCO"),
         ParamInfo::new("lfo_pitch", "LFO", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
@@ -27,6 +33,9 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("sub", "Sub", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
         ParamInfo::new("noise", "Noise", 0.0, 1.0, 0.0, Unit::Normal).group("DCO"),
         ParamInfo::new("drift", "Drift", 0.0, 1.0, 0.3, Unit::Normal).group("DCO"),
+        ParamInfo::new("unison", "Voices", 1.0, 4.0, 1.0, Unit::Generic).group("Unison"),
+        ParamInfo::new("detune", "Detune", 0.0, 50.0, 10.0, Unit::Cents).group("Unison"),
+        ParamInfo::new("spread", "Spread", 0.0, 1.0, 0.6, Unit::Normal).group("Unison"),
         ParamInfo::choice("hpf", "HPF", &["0 (Boost)", "1 (Flat)", "2", "3"], 1).group("HPF"),
         ParamInfo::new("cutoff", "Freq", 20.0, 20_000.0, 3_000.0, Unit::Hz).group("VCF"),
         ParamInfo::new("resonance", "Res", 0.0, 1.0, 0.1, Unit::Normal).group("VCF"),
@@ -45,6 +54,15 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("lfo_delay", "Delay", 0.0, 3.0, 0.0, Unit::Seconds).group("LFO"),
         ParamInfo::choice("chorus", "Chorus", &["Off", "I", "II", "I+II"], 1).group("Chorus"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
+        wheels::WHEEL_VIB,
+        ParamInfo::choice("voice_mode", "Mode", &["Poly", "Mono", "Legato"], 0).group("Voice"),
+        ParamInfo::new("portamento", "Portamento", 0.0, 2.0, 0.0, Unit::Seconds).group("Voice"),
+        arp::MODE,
+        arp::RANGE,
+        arp::RATE,
+        arp::GATE,
+        arp::HOLD,
     ],
 };
 
@@ -53,6 +71,10 @@ const VOICES: usize = 8;
 const CONTROL: usize = 16;
 /// Scales the DCO mix so one full note peaks around 0.3.
 const MIX: f32 = 0.35;
+/// Most voices one note can stack in unison.
+const MAX_UNISON: usize = 4;
+/// Keys the Mono and Legato modes remember, for returning to an earlier held key.
+const MAX_KEYS: usize = 16;
 
 struct Voice {
     pitch: u8,
@@ -61,6 +83,10 @@ struct Voice {
     held: bool,
     /// Fixed detune in semitones, drawn at note-on.
     drift: f32,
+    /// Place in the note's unison stack, -1..1 (0 for a lone voice): sets detune and pan.
+    uni_pos: f32,
+    /// 1/sqrt(n) for a note of n stacked voices.
+    uni_gain: f32,
     saw: PolyBlepOsc,
     pulse: PolyBlepOsc,
     sub: PolyBlepOsc,
@@ -69,6 +95,8 @@ struct Voice {
     env: Adsr,
     gate: Adsr,
     env_value: f32,
+    /// The pitch it sounds at (semitones), gliding to `pitch` with portamento.
+    glide: Glide,
 }
 
 impl Voice {
@@ -81,6 +109,8 @@ impl Voice {
             age: 0,
             held: false,
             drift: 0.0,
+            uni_pos: 0.0,
+            uni_gain: 1.0,
             saw: PolyBlepOsc::new(Waveform::Saw),
             pulse: PolyBlepOsc::new(Waveform::Square),
             sub,
@@ -89,6 +119,7 @@ impl Voice {
             env: Adsr::default(),
             gate: Adsr::default(),
             env_value: 0.0,
+            glide: Glide::new(60.0),
         }
     }
 
@@ -118,6 +149,10 @@ pub struct Poly {
     sub: f32,
     noise: f32,
     drift: f32,
+    unison: usize,
+    /// Cents of the outermost unison voices from the note.
+    detune: f32,
+    spread: f32,
     cutoff: f32,
     resonance: f32,
     env_amt: f32,
@@ -137,7 +172,20 @@ pub struct Poly {
     hpf_mode: u8,
     hpf: OnePole,
     boost: OnePole,
+    /// The same filters for the side (L-R) signal of panned unison voices.
+    hpf_side: OnePole,
+    boost_side: OnePole,
     chorus: JunoChorus,
+    wheels: Wheels,
+    arp: Arp,
+    /// 0 Poly, 1 Mono (every key retriggers), 2 Legato (overlapping keys glide, no retrigger).
+    voice_mode: u8,
+    portamento: f32,
+    /// The last note played, where portamento glides from.
+    last_pitch: Option<u8>,
+    /// Keys held in Mono/Legato, oldest first, with their velocities: the top one sounds.
+    keys: [(u8, f32); MAX_KEYS],
+    nkeys: usize,
 }
 
 impl Poly {
@@ -163,6 +211,9 @@ impl Poly {
             sub: 0.0,
             noise: 0.0,
             drift: 0.3,
+            unison: 1,
+            detune: 10.0,
+            spread: 0.6,
             cutoff: 3_000.0,
             resonance: 0.1,
             env_amt: 0.3,
@@ -180,7 +231,16 @@ impl Poly {
             hpf_mode: 1,
             hpf: OnePole::default(),
             boost: OnePole::new(110.0, sample_rate),
+            hpf_side: OnePole::default(),
+            boost_side: OnePole::new(110.0, sample_rate),
             chorus: JunoChorus::new(sample_rate),
+            wheels: Wheels::new(sample_rate / CONTROL as f32),
+            arp: Arp::new(),
+            voice_mode: 0,
+            portamento: 0.0,
+            last_pitch: None,
+            keys: [(0, 0.0); MAX_KEYS],
+            nkeys: 0,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -220,6 +280,159 @@ impl Poly {
             ((self.lfo_time / self.lfo_delay) * 2.0 - 1.0).clamp(0.0, 1.0)
         }
     }
+
+    fn voice_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        // Like the Juno-106, the LFO delay restarts when a note is played with no key held.
+        if !self.voices.iter().any(|v| v.held) {
+            self.lfo_time = 0.0;
+        }
+        // A note takes `unison` voices; each is the same note again, else a free voice, else
+        // the oldest (all voices of a note share its age, so the oldest note goes first).
+        let n = self.unison.min(VOICES);
+        let mut taken = [usize::MAX; MAX_UNISON];
+        for k in 0..n {
+            let untaken = |i: &usize| !taken[..k].contains(i);
+            let i = (0..VOICES)
+                .filter(untaken)
+                .find(|&i| self.voices[i].pitch == pitch && self.voice_active(&self.voices[i]))
+                .or_else(|| {
+                    (0..VOICES)
+                        .filter(untaken)
+                        .find(|&i| !self.voice_active(&self.voices[i]))
+                })
+                .or_else(|| {
+                    (0..VOICES)
+                        .filter(untaken)
+                        .min_by_key(|&i| self.voices[i].age)
+                })
+                .unwrap_or(0);
+            taken[k] = i;
+            let was_active = self.voice_active(&self.voices[i]);
+            let drift = self.rand() * self.drift * 0.08;
+            // Stacked voices start at their own phase so they do not lock up on the attack;
+            // a voice still sounding keeps running, so it does not click.
+            let phase = if n > 1 && !was_active {
+                Some(self.rand() * 0.5 + 0.5)
+            } else {
+                None
+            };
+            let from = self.last_pitch.filter(|_| self.portamento > 0.0);
+            let v = &mut self.voices[i];
+            v.pitch = pitch;
+            match from {
+                Some(from) => {
+                    v.glide.jump(from as f32);
+                    v.glide.set_target(pitch as f32);
+                }
+                None => v.glide.jump(pitch as f32),
+            }
+            v.velocity = velocity.clamp(0.0, 1.0);
+            v.age = self.clock;
+            v.held = true;
+            v.drift = drift;
+            v.uni_pos = if n > 1 {
+                2.0 * k as f32 / (n - 1) as f32 - 1.0
+            } else {
+                0.0
+            };
+            v.uni_gain = 1.0 / (n as f32).sqrt();
+            if let Some(phase) = phase {
+                v.saw.reset(phase);
+                v.pulse.reset(phase);
+                v.sub.reset(phase * 0.5);
+            }
+            v.env.gate_on();
+            v.gate.gate_on();
+        }
+        self.last_pitch = Some(pitch);
+    }
+
+    /// Moves the held voices to `pitch` (gliding with portamento), retriggering their
+    /// envelopes in Mono; plays it afresh when nothing is held.
+    fn retune(&mut self, pitch: u8, velocity: f32, retrigger: bool) {
+        if !self.voices.iter().any(|v| v.held) {
+            self.voice_on(pitch, velocity);
+            return;
+        }
+        self.clock += 1;
+        for v in self.voices.iter_mut().filter(|v| v.held) {
+            v.pitch = pitch;
+            v.glide.set_target(pitch as f32);
+            v.age = self.clock;
+            if retrigger {
+                v.velocity = velocity.clamp(0.0, 1.0);
+                v.env.gate_on();
+                v.gate.gate_on();
+            }
+        }
+        self.last_pitch = Some(pitch);
+    }
+
+    /// A key (or an arpeggio step) goes down: Poly plays it on its own voices; Mono and
+    /// Legato move the one sounding note to it.
+    fn key_on(&mut self, pitch: u8, velocity: f32) {
+        if self.voice_mode == 0 {
+            self.voice_on(pitch, velocity);
+            return;
+        }
+        let legato = self.voice_mode == 2 && self.nkeys > 0;
+        self.forget_key(pitch);
+        if self.nkeys == MAX_KEYS {
+            self.keys.copy_within(1.., 0);
+            self.nkeys -= 1;
+        }
+        self.keys[self.nkeys] = (pitch, velocity);
+        self.nkeys += 1;
+        self.retune(pitch, velocity, !legato);
+    }
+
+    /// A key comes up: in Mono and Legato the note returns to the latest key still held.
+    fn key_off(&mut self, pitch: u8) {
+        if self.voice_mode == 0 {
+            self.voice_off(pitch);
+            return;
+        }
+        let was_top = self.nkeys > 0 && self.keys[self.nkeys - 1].0 == pitch;
+        self.forget_key(pitch);
+        if !was_top {
+            return;
+        }
+        match self.nkeys {
+            0 => self.voice_off(pitch),
+            n => {
+                let (p, vel) = self.keys[n - 1];
+                self.retune(p, vel, self.voice_mode == 1);
+            }
+        }
+    }
+
+    fn forget_key(&mut self, pitch: u8) {
+        if let Some(i) = self.keys[..self.nkeys].iter().position(|k| k.0 == pitch) {
+            self.keys.copy_within(i + 1..self.nkeys, i);
+            self.nkeys -= 1;
+        }
+    }
+
+    fn release_voices(&mut self) {
+        for v in &mut self.voices {
+            v.held = false;
+            v.env.gate_off();
+            v.gate.gate_off();
+        }
+    }
+
+    fn voice_off(&mut self, pitch: u8) {
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.pitch == pitch && v.held)
+        {
+            v.held = false;
+            v.env.gate_off();
+            v.gate.gate_off();
+        }
+    }
 }
 
 impl Instrument for Poly {
@@ -242,10 +455,14 @@ impl Instrument for Poly {
             "sub" => self.sub = value,
             "noise" => self.noise = value,
             "drift" => self.drift = value,
+            "unison" => self.unison = value.round().clamp(1.0, MAX_UNISON as f32) as usize,
+            "detune" => self.detune = value,
+            "spread" => self.spread = value,
             "hpf" => {
                 self.hpf_mode = value.round().clamp(0.0, 3.0) as u8;
                 let hz = if self.hpf_mode == 3 { 720.0 } else { 240.0 };
                 self.hpf.set(hz, self.sr);
+                self.hpf_side.set(hz, self.sr);
             }
             "cutoff" => self.cutoff = value,
             "resonance" => self.resonance = value,
@@ -270,7 +487,31 @@ impl Instrument for Poly {
                 _ => JunoChorusMode::I,
             }),
             "gain" => self.gain = db_to_gain(value),
-            _ => return,
+            "voice_mode" => {
+                let mode = value.round().clamp(0.0, 2.0) as u8;
+                if mode != self.voice_mode {
+                    self.voice_mode = mode;
+                    self.nkeys = 0;
+                    self.release_voices();
+                }
+            }
+            "portamento" => {
+                self.portamento = value.max(0.0);
+                let rate = self.sr / CONTROL as f32;
+                for v in &mut self.voices {
+                    v.glide.set_time(self.portamento, rate);
+                }
+            }
+            _ => {
+                if !self.wheels.set_param(id, value) {
+                    let was = self.arp.enabled();
+                    if self.arp.set_param(id, value) && !was && self.arp.enabled() {
+                        // Notes played straight on the voices give way to the arpeggio.
+                        self.release_voices();
+                    }
+                }
+                return;
+            }
         }
         if matches!(id, "attack" | "decay" | "sustain" | "release") {
             self.update_envs();
@@ -278,47 +519,35 @@ impl Instrument for Poly {
     }
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
-        self.clock += 1;
-        // Like the Juno-106, the LFO delay restarts when a note is played with no key held.
-        if !self.voices.iter().any(|v| v.held) {
-            self.lfo_time = 0.0;
+        self.arp.key_on(pitch, velocity);
+        if !self.arp.enabled() {
+            self.key_on(pitch, velocity);
         }
-        // Same note again, else a free voice, else the oldest.
-        let i = self
-            .voices
-            .iter()
-            .position(|v| v.pitch == pitch && self.voice_active(v))
-            .or_else(|| self.voices.iter().position(|v| !self.voice_active(v)))
-            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
-        let drift = self.rand() * self.drift * 0.08;
-        let v = &mut self.voices[i];
-        v.pitch = pitch;
-        v.velocity = velocity.clamp(0.0, 1.0);
-        v.age = self.clock;
-        v.held = true;
-        v.drift = drift;
-        v.env.gate_on();
-        v.gate.gate_on();
     }
 
     fn note_off(&mut self, pitch: u8) {
-        for v in self
-            .voices
-            .iter_mut()
-            .filter(|v| v.pitch == pitch && v.held)
-        {
-            v.held = false;
-            v.env.gate_off();
-            v.gate.gate_off();
+        self.arp.key_off(pitch);
+        if !self.arp.enabled() {
+            self.key_off(pitch);
         }
     }
 
     fn all_notes_off(&mut self) {
-        for v in &mut self.voices {
-            v.held = false;
-            v.env.gate_off();
-            v.gate.gate_off();
-        }
+        self.arp.clear();
+        self.nkeys = 0;
+        self.release_voices();
+    }
+
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
+    fn set_tempo(&mut self, bpm: f32) {
+        self.arp.set_tempo(bpm);
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -326,10 +555,23 @@ impl Instrument for Poly {
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CONTROL);
+            let step = self.arp.step(len, self.sr);
+            if let Some(pitch) = step.off {
+                self.key_off(pitch);
+            }
+            if let Some((pitch, velocity)) = step.on {
+                self.key_on(pitch, velocity);
+            }
             let lfo = self.lfo.next() * self.lfo_fade();
+            let wheel_semis = self.wheels.tick();
+            // The mod wheel also opens the filter, up to half an octave.
+            let wheel_open = self.wheels.wheel() * 0.5;
             self.lfo_time += len as f32 / self.sr;
 
+            // Mid (L+R)/2 and side (L-R)/2 of the voice sum: the chorus takes the mid, the
+            // side carries the pan of stacked unison voices (zero without unison).
             let mut buf = [0.0f32; CONTROL];
+            let mut side = [0.0f32; CONTROL];
             let env_sign = if self.env_neg { -1.0 } else { 1.0 };
             let vca_gate = self.vca_gate;
             for v in self.voices.iter_mut() {
@@ -342,8 +584,12 @@ impl Instrument for Poly {
                     continue;
                 }
                 // Control-rate modulation.
+                let pitch = v.glide.next();
                 let lfo_semis = lfo * self.lfo_pitch * self.lfo_pitch * 3.0;
-                let hz = midi_to_hz(v.pitch as f32 + self.range + v.drift + lfo_semis);
+                let unison_semis = v.uni_pos * self.detune * 0.01;
+                let hz = midi_to_hz(
+                    pitch + self.range + v.drift + unison_semis + lfo_semis + wheel_semis,
+                );
                 v.saw.set_freq(hz, self.sr);
                 v.pulse.set_freq(hz, self.sr);
                 v.sub.set_freq(hz * 0.5, self.sr);
@@ -355,13 +601,27 @@ impl Instrument for Poly {
                 v.pulse.pulse_width = (0.5 - 0.45 * self.pwm * pwm_mod).clamp(0.05, 0.5);
                 let octaves = env_sign * self.env_amt * v.env_value * 7.0
                     + self.vcf_lfo * lfo * 2.5
-                    + self.key_follow * (v.pitch as f32 - 60.0) / 12.0;
+                    + self.key_follow * (pitch - 60.0) / 12.0
+                    + wheel_open;
                 v.filter
                     .set(self.cutoff * octaves.exp2(), self.resonance, self.sr);
                 let amp = (1.0 - self.vel_sens * (1.0 - v.velocity)) * self.level * MIX;
+                // Equal-power pan, unity on both sides at the centre.
+                let (gl, gr) = if v.uni_pos == 0.0 {
+                    (1.0, 1.0)
+                } else {
+                    let theta = (1.0 + v.uni_pos * self.spread) * std::f32::consts::FRAC_PI_4;
+                    let (sin, cos) = theta.sin_cos();
+                    (
+                        cos * std::f32::consts::SQRT_2,
+                        sin * std::f32::consts::SQRT_2,
+                    )
+                };
+                let amp = amp * v.uni_gain;
+                let (mid_amp, side_amp) = (amp * 0.5 * (gl + gr), amp * 0.5 * (gl - gr));
 
                 let mut e = v.env_value;
-                for out in buf.iter_mut().take(len) {
+                for (out, out_side) in buf.iter_mut().zip(side.iter_mut()).take(len) {
                     e = v.env.next();
                     let g = if vca_gate { v.gate.next() } else { e };
                     let saw = v.saw.next();
@@ -377,20 +637,32 @@ impl Instrument for Poly {
                     if self.noise > 0.0 {
                         x += v.white() * self.noise;
                     }
-                    *out += v.filter.process(x) * g * amp;
+                    let y = v.filter.process(x) * g;
+                    *out += y * mid_amp;
+                    *out_side += y * side_amp;
                 }
                 v.env_value = e;
             }
 
-            for (i, &x) in buf.iter().take(len).enumerate() {
-                let x = match self.hpf_mode {
-                    0 => x + 0.7 * self.boost.lowpass(x),
-                    1 => x,
-                    _ => self.hpf.highpass(x),
+            // The chorus mixes its dry signal at 0.6 beside the wet; the side matches its power.
+            let side_gain = if self.chorus.mode() == JunoChorusMode::Off {
+                1.0
+            } else {
+                0.85
+            };
+            for (i, (&x, &sd)) in buf.iter().zip(&side).take(len).enumerate() {
+                let (x, sd) = match self.hpf_mode {
+                    0 => (
+                        x + 0.7 * self.boost.lowpass(x),
+                        sd + 0.7 * self.boost_side.lowpass(sd),
+                    ),
+                    1 => (x, sd),
+                    _ => (self.hpf.highpass(x), self.hpf_side.highpass(sd)),
                 };
                 let (l, r) = self.chorus.process(x);
-                left[start + i] += l * self.gain;
-                right[start + i] += r * self.gain;
+                let sd = sd * side_gain;
+                left[start + i] += (l + sd) * self.gain;
+                right[start + i] += (r - sd) * self.gain;
             }
             start += len;
         }
@@ -646,6 +918,9 @@ static PRESETS: &[Preset] = &[
             ("lfo_rate", 0.4),
             ("sub", 0.5),
             ("drift", 0.8),
+            ("unison", 2.0),
+            ("detune", 12.0),
+            ("spread", 0.7),
             ("hpf", 0.0),
             ("cutoff", 1_400.0),
             ("resonance", 0.15),
@@ -655,6 +930,49 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.85),
             ("release", 1.6),
             ("chorus", 1.0),
+            ("level", 0.6),
+        ],
+    },
+    Preset {
+        name: "Unison Lead",
+        tags: &["lead", "wide", "80s", "unison"],
+        params: &[
+            ("pulse", 1.0),
+            ("pwm", 0.3),
+            ("unison", 4.0),
+            ("detune", 18.0),
+            ("spread", 0.8),
+            ("lfo_pitch", 0.2),
+            ("lfo_rate", 5.5),
+            ("lfo_delay", 0.6),
+            ("cutoff", 2_400.0),
+            ("resonance", 0.25),
+            ("env_amt", 0.25),
+            ("attack", 0.005),
+            ("decay", 0.9),
+            ("sustain", 0.75),
+            ("release", 0.3),
+            ("chorus", 1.0),
+            ("level", 0.6),
+        ],
+    },
+    Preset {
+        name: "Huge Unison Brass",
+        tags: &["brass", "pad", "wide", "80s", "unison"],
+        params: &[
+            ("sub", 0.3),
+            ("unison", 3.0),
+            ("detune", 25.0),
+            ("spread", 1.0),
+            ("drift", 0.5),
+            ("cutoff", 650.0),
+            ("resonance", 0.15),
+            ("env_amt", 0.5),
+            ("attack", 0.08),
+            ("decay", 0.8),
+            ("sustain", 0.7),
+            ("release", 0.5),
+            ("chorus", 2.0),
             ("level", 0.6),
         ],
     },
@@ -686,6 +1004,92 @@ mod tests {
         assert!(peak(&l) < 1e-3 && peak(&r) < 1e-3);
     }
 
+    fn render_secs(s: &mut Poly, frames: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+        s.render(&mut l, &mut r);
+        (l, r)
+    }
+
+    fn sounding(s: &Poly) -> usize {
+        s.voices.iter().filter(|v| s.voice_active(v)).count()
+    }
+
+    #[test]
+    fn unison_spread_widens_the_image_and_releases() {
+        let mut s = Poly::new(48_000.0);
+        s.set_param("chorus", 0.0);
+        s.set_param("unison", 3.0);
+        s.set_param("detune", 20.0);
+        s.set_param("spread", 1.0);
+        for pitch in [48, 55, 60, 64, 67] {
+            s.note_on(pitch, 1.0);
+        }
+        let (l, r) = render_secs(&mut s, 24_000);
+        assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+        let p = peak(&l).max(peak(&r));
+        assert!(p > 0.05 && p < 1.0, "peak {p}");
+        let diff = l
+            .iter()
+            .zip(&r)
+            .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(diff > 0.02, "L and R should differ, max diff {diff}");
+        for pitch in [48, 55, 60, 64, 67] {
+            s.note_off(pitch);
+        }
+        let (l, r) = render_secs(&mut s, 48_000);
+        assert!(peak(&l[40_000..]) < 1e-3 && peak(&r[40_000..]) < 1e-3);
+        assert_eq!(sounding(&s), 0);
+    }
+
+    #[test]
+    fn without_unison_or_spread_the_dry_image_stays_mono() {
+        for (unison, spread) in [(1.0, 1.0), (3.0, 0.0)] {
+            let mut s = Poly::new(48_000.0);
+            s.set_param("chorus", 0.0);
+            s.set_param("unison", unison);
+            s.set_param("spread", spread);
+            s.note_on(60, 1.0);
+            let (l, r) = render_secs(&mut s, 4_800);
+            assert!(peak(&l) > 0.05);
+            assert_eq!(l, r, "unison {unison}, spread {spread}");
+        }
+    }
+
+    #[test]
+    fn unison_voice_accounting_when_the_pool_fills() {
+        let mut s = Poly::new(48_000.0);
+        s.set_param("unison", 4.0);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        render_secs(&mut s, 480);
+        assert_eq!(sounding(&s), VOICES);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 60).count(), 4);
+        // Same note again retriggers its own stack, no extra voices.
+        s.note_on(64, 1.0);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 64).count(), 4);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 60).count(), 4);
+        // A third note steals the oldest note's whole stack.
+        s.note_on(67, 1.0);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 67).count(), 4);
+        assert_eq!(s.voices.iter().filter(|v| v.pitch == 64).count(), 4);
+        // Releasing a note releases every voice of it.
+        s.note_off(67);
+        assert!(s.voices.iter().filter(|v| v.pitch == 67).all(|v| !v.held));
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 4);
+        s.note_off(64);
+        let (l, r) = render_secs(&mut s, 48_000);
+        assert!(peak(&l[40_000..]) < 1e-3 && peak(&r[40_000..]) < 1e-3);
+        assert_eq!(sounding(&s), 0);
+    }
+
+    #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Poly::new(48_000.0);
+        s.set_param("chorus", 0.0);
+        s.set_param("drift", 0.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
+    }
+
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
         assert!((10..=16).contains(&PRESETS.len()));
@@ -706,5 +1110,102 @@ mod tests {
             assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
             assert!(p > 0.005 && p < 1.0, "{}: peak {p}", preset.name);
         }
+    }
+
+    #[test]
+    fn the_arpeggiator_plays_held_keys_one_at_a_time_and_stops_on_release() {
+        let mut s = Poly::new(48_000.0);
+        s.set_param("arp", 1.0);
+        s.set_param("release", 0.01);
+        s.set_tempo(120.0);
+        for p in [60, 64, 67] {
+            s.note_on(p, 1.0);
+        }
+        // 1/16 at 120 bpm = 6000 samples: within each step only that step's key is held.
+        let mut held = Vec::new();
+        for _ in 0..6 {
+            let (l, _) = render_secs(&mut s, 6_000);
+            assert!(peak(&l) > 0.01 && peak(&l) < 1.0);
+            let keys: Vec<u8> = s
+                .voices
+                .iter()
+                .filter(|v| v.held)
+                .map(|v| v.pitch)
+                .collect();
+            assert!(keys.len() <= 1, "{keys:?}");
+            held.extend(keys);
+        }
+        assert!(held.is_empty() || held.iter().all(|p| [60, 64, 67].contains(p)));
+        for p in [60, 64, 67] {
+            s.note_off(p);
+        }
+        render_secs(&mut s, 4_800);
+        assert_eq!(sounding(&s), 0);
+        // Switched off, notes play straight on the voices again.
+        s.set_param("arp", 0.0);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        render_secs(&mut s, 480);
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 2);
+    }
+
+    fn held(s: &Poly) -> Vec<u8> {
+        s.voices
+            .iter()
+            .filter(|v| v.held)
+            .map(|v| v.pitch)
+            .collect()
+    }
+
+    #[test]
+    fn mono_and_legato_play_one_note_and_return_to_held_keys() {
+        for mode in [1.0, 2.0] {
+            let mut s = Poly::new(48_000.0);
+            s.set_param("voice_mode", mode);
+            s.set_param("release", 0.01);
+            s.note_on(60, 1.0);
+            s.note_on(64, 1.0);
+            s.note_on(67, 1.0);
+            let (l, _) = render_secs(&mut s, 4_800);
+            assert!(peak(&l) > 0.01 && peak(&l) < 1.0);
+            assert_eq!(held(&s), [67]);
+            assert_eq!(sounding(&s), 1, "mode {mode}");
+            // Releasing the top key goes back to the latest key still held.
+            s.note_off(67);
+            assert_eq!(held(&s), [64]);
+            s.note_off(60);
+            assert_eq!(held(&s), [64]);
+            s.note_off(64);
+            assert!(held(&s).is_empty());
+            render_secs(&mut s, 4_800);
+            assert_eq!(sounding(&s), 0);
+        }
+    }
+
+    #[test]
+    fn portamento_glides_from_the_last_note() {
+        let mut s = Poly::new(48_000.0);
+        s.set_param("voice_mode", 2.0);
+        s.set_param("portamento", 0.1);
+        s.note_on(48, 1.0);
+        render_secs(&mut s, 480);
+        s.note_on(60, 1.0);
+        // Half way through the glide the voice sits between the two notes; at its end, on the
+        // new one.
+        render_secs(&mut s, 2_400);
+        let v = s.voices.iter().find(|v| v.held).unwrap();
+        let mid = v.glide.value();
+        assert!(mid > 50.0 && mid < 58.0, "{mid}");
+        render_secs(&mut s, 4_800);
+        let v = s.voices.iter().find(|v| v.held).unwrap();
+        assert_eq!(v.glide.value(), 60.0);
+        // Without portamento a new note jumps.
+        s.set_param("portamento", 0.0);
+        s.note_on(72, 1.0);
+        render_secs(&mut s, 16);
+        assert_eq!(
+            s.voices.iter().find(|v| v.held).unwrap().glide.value(),
+            72.0
+        );
     }
 }

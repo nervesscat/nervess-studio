@@ -20,6 +20,17 @@ use std::cell::Cell;
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "editor")]
+use {
+    crate::editor::RunLoop,
+    clap_sys::ext::gui::{clap_host_gui, CLAP_EXT_GUI},
+    clap_sys::ext::posix_fd_support::{
+        clap_host_posix_fd_support, clap_posix_fd_flags, CLAP_EXT_POSIX_FD_SUPPORT,
+    },
+    clap_sys::ext::timer_support::{clap_host_timer_support, CLAP_EXT_TIMER_SUPPORT},
+    std::sync::atomic::AtomicU64,
+    std::sync::Mutex,
+};
 
 thread_local! {
     static AUDIO_THREAD: Cell<bool> = const { Cell::new(false) };
@@ -46,6 +57,15 @@ pub(crate) struct Host {
     pub callback: AtomicBool,
     /// The plugin asked to be deactivated and activated again (ports or latency changed).
     pub restart: AtomicBool,
+    /// Timers and file descriptors the plugin registered (its editor's event handling).
+    #[cfg(feature = "editor")]
+    pub run_loop: Mutex<RunLoop<(), ()>>,
+    /// A size the editor asked for, `width << 32 | height`, or 0.
+    #[cfg(feature = "editor")]
+    pub gui_resize: AtomicU64,
+    /// The plugin closed its editor itself.
+    #[cfg(feature = "editor")]
+    pub gui_closed: AtomicBool,
 }
 
 // SAFETY: the raw struct only holds pointers to static strings and to this box.
@@ -70,6 +90,12 @@ impl Host {
             state_dirty: AtomicBool::new(false),
             callback: AtomicBool::new(false),
             restart: AtomicBool::new(false),
+            #[cfg(feature = "editor")]
+            run_loop: Mutex::new(RunLoop::default()),
+            #[cfg(feature = "editor")]
+            gui_resize: AtomicU64::new(0),
+            #[cfg(feature = "editor")]
+            gui_closed: AtomicBool::new(false),
         });
         let me: *mut Host = &mut *h;
         h.raw.host_data = me.cast();
@@ -170,6 +196,107 @@ static NOTE_PORTS: clap_host_note_ports = clap_host_note_ports {
     rescan: Some(note_ports_rescan),
 };
 
+#[cfg(feature = "editor")]
+mod gui_ext {
+    use super::*;
+
+    unsafe extern "C" fn resize_hints_changed(_: *const clap_host) {}
+    unsafe extern "C" fn request_resize(h: *const clap_host, width: u32, height: u32) -> bool {
+        match host(h) {
+            Some(h) if width > 0 && height > 0 => {
+                h.gui_resize
+                    .store((width as u64) << 32 | height as u64, Ordering::Release);
+                true
+            }
+            _ => false,
+        }
+    }
+    unsafe extern "C" fn request_show(_: *const clap_host) -> bool {
+        true
+    }
+    unsafe extern "C" fn request_hide(_: *const clap_host) -> bool {
+        false
+    }
+    unsafe extern "C" fn closed(h: *const clap_host, _was_destroyed: bool) {
+        if let Some(h) = host(h) {
+            h.gui_closed.store(true, Ordering::Release);
+        }
+    }
+
+    unsafe extern "C" fn register_timer(
+        h: *const clap_host,
+        period: u32,
+        id: *mut clap_id,
+    ) -> bool {
+        let (Some(h), false) = (host(h), id.is_null()) else {
+            return false;
+        };
+        *id = h.run_loop.lock().unwrap().add_timer(period as u64, ());
+        true
+    }
+    unsafe extern "C" fn unregister_timer(h: *const clap_host, id: clap_id) -> bool {
+        host(h).is_some_and(|h| h.run_loop.lock().unwrap().remove_timer(id))
+    }
+
+    unsafe extern "C" fn register_fd(
+        h: *const clap_host,
+        fd: i32,
+        flags: clap_posix_fd_flags,
+    ) -> bool {
+        let Some(h) = host(h) else {
+            return false;
+        };
+        h.run_loop.lock().unwrap().set_fd(fd, flags, ());
+        true
+    }
+    unsafe extern "C" fn modify_fd(
+        h: *const clap_host,
+        fd: i32,
+        flags: clap_posix_fd_flags,
+    ) -> bool {
+        host(h).is_some_and(|h| h.run_loop.lock().unwrap().modify_fd(fd, flags))
+    }
+    unsafe extern "C" fn unregister_fd(h: *const clap_host, fd: i32) -> bool {
+        host(h).is_some_and(|h| h.run_loop.lock().unwrap().remove_fd(fd))
+    }
+
+    pub(super) static GUI: clap_host_gui = clap_host_gui {
+        resize_hints_changed: Some(resize_hints_changed),
+        request_resize: Some(request_resize),
+        request_show: Some(request_show),
+        request_hide: Some(request_hide),
+        closed: Some(closed),
+    };
+    pub(super) static TIMER: clap_host_timer_support = clap_host_timer_support {
+        register_timer: Some(register_timer),
+        unregister_timer: Some(unregister_timer),
+    };
+    pub(super) static POSIX_FD: clap_host_posix_fd_support = clap_host_posix_fd_support {
+        register_fd: Some(register_fd),
+        modify_fd: Some(modify_fd),
+        unregister_fd: Some(unregister_fd),
+    };
+}
+
+/// The editor-related host extensions, when built with them.
+#[cfg(feature = "editor")]
+fn editor_ext(id: &CStr) -> *const c_void {
+    if id == CLAP_EXT_GUI {
+        ext(&gui_ext::GUI)
+    } else if id == CLAP_EXT_TIMER_SUPPORT {
+        ext(&gui_ext::TIMER)
+    } else if id == CLAP_EXT_POSIX_FD_SUPPORT && cfg!(unix) {
+        ext(&gui_ext::POSIX_FD)
+    } else {
+        ptr::null()
+    }
+}
+
+#[cfg(not(feature = "editor"))]
+fn editor_ext(_: &CStr) -> *const c_void {
+    ptr::null()
+}
+
 fn ext<T>(e: &'static T) -> *const c_void {
     (e as *const T).cast()
 }
@@ -194,6 +321,6 @@ unsafe extern "C" fn get_extension(_: *const clap_host, id: *const c_char) -> *c
     } else if id == CLAP_EXT_NOTE_PORTS {
         ext(&NOTE_PORTS)
     } else {
-        ptr::null()
+        editor_ext(id)
     }
 }

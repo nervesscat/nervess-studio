@@ -7,6 +7,8 @@
 //! carrier. Output levels follow the DX curve (about 0.75 dB per 1/99th), so a modulator at
 //! 0.6-0.75 gives the gentle bark of an e-piano and 0.9+ the clang of a bell.
 
+use crate::arp::{self, Arp};
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
@@ -75,6 +77,13 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("detune", "Detune", 0.0, 50.0, 12.0, Unit::Cents).group("Unison"),
         ParamInfo::new("spread", "Spread", 0.0, 1.0, 0.7, Unit::Normal).group("Unison"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
+        wheels::WHEEL_VIB,
+        arp::MODE,
+        arp::RANGE,
+        arp::RATE,
+        arp::GATE,
+        arp::HOLD,
     ),
 };
 
@@ -184,6 +193,10 @@ pub struct Fm4 {
     /// Total unison detune, lowest to highest voice, in cents.
     uni_detune: f32,
     uni_spread: f32,
+    /// Bend, and the mod wheel, which deepens the vibrato by up to `wheel_vib` semitones.
+    wheels: Wheels,
+    wheel_vib: f32,
+    arp: Arp,
 }
 
 impl Fm4 {
@@ -216,6 +229,9 @@ impl Fm4 {
             unison: 1,
             uni_detune: 12.0,
             uni_spread: 0.7,
+            wheels: Wheels::new(sample_rate / CONTROL as f32),
+            wheel_vib: 0.0,
+            arp: Arp::new(),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -234,63 +250,8 @@ impl Fm4 {
         let carriers = ALGOS[self.algo].carriers;
         (0..4).any(|k| carriers & (1 << k) != 0 && v.envs[k].is_active())
     }
-}
 
-impl Instrument for Fm4 {
-    fn info(&self) -> &'static DeviceInfo {
-        &INFO
-    }
-
-    fn presets(&self) -> &'static [Preset] {
-        PRESETS
-    }
-
-    fn set_param(&mut self, id: &str, value: f32) {
-        if let Some((op, field)) = id
-            .strip_prefix("op")
-            .and_then(|rest| rest.split_once('_'))
-            .and_then(|(n, field)| Some((n.parse::<usize>().ok()?.checked_sub(1)?, field)))
-        {
-            if op >= 4 {
-                return;
-            }
-            let p = &mut self.ops[op];
-            let mut env = false;
-            match field {
-                "ratio" => p.ratio = value,
-                "detune" => p.detune = value,
-                "level" => p.gain = level_to_gain(value * 99.0),
-                "attack" => (p.adsr[0], env) = (value, true),
-                "decay" => (p.adsr[1], env) = (value, true),
-                "sustain" => (p.adsr[2], env) = (value, true),
-                "release" => (p.adsr[3], env) = (value, true),
-                "vel" => p.vel = value,
-                _ => return,
-            }
-            p.factor = p.ratio * (p.detune / 1200.0).exp2();
-            if env {
-                for v in 0..VOICES {
-                    self.set_env(op, v);
-                }
-            }
-            return;
-        }
-        match id {
-            "algorithm" => self.algo = (value.round() as usize).min(ALGOS.len() - 1),
-            "feedback" => self.feedback = value * std::f32::consts::PI,
-            "rate_scale" => self.rate_scale = value,
-            "transpose" => self.transpose = value.round(),
-            "vib_rate" => self.vib.set_rate(value * CONTROL as f32, self.sr),
-            "vib_depth" => self.vib_depth = value,
-            "gain" => self.gain = db_to_gain(value),
-            "unison" => self.unison = (value.round().max(1.0) as usize).min(MAX_UNISON),
-            "detune" => self.uni_detune = value.clamp(0.0, 50.0),
-            "spread" => self.uni_spread = value.clamp(0.0, 1.0),
-            _ => {}
-        }
-    }
-
-    fn note_on(&mut self, pitch: u8, velocity: f32) {
+    fn voice_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
         let n = self.unison.clamp(1, MAX_UNISON);
         // Pick n voices: those already sounding this pitch (a retrigger), then free ones, then
@@ -366,7 +327,16 @@ impl Instrument for Fm4 {
         }
     }
 
-    fn note_off(&mut self, pitch: u8) {
+    fn release_voices(&mut self) {
+        for v in &mut self.voices {
+            v.held = false;
+            for e in &mut v.envs {
+                e.gate_off();
+            }
+        }
+    }
+
+    fn voice_off(&mut self, pitch: u8) {
         for v in self
             .voices
             .iter_mut()
@@ -378,14 +348,101 @@ impl Instrument for Fm4 {
             }
         }
     }
+}
 
-    fn all_notes_off(&mut self) {
-        for v in &mut self.voices {
-            v.held = false;
-            for e in &mut v.envs {
-                e.gate_off();
+impl Instrument for Fm4 {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        if let Some((op, field)) = id
+            .strip_prefix("op")
+            .and_then(|rest| rest.split_once('_'))
+            .and_then(|(n, field)| Some((n.parse::<usize>().ok()?.checked_sub(1)?, field)))
+        {
+            if op >= 4 {
+                return;
+            }
+            let p = &mut self.ops[op];
+            let mut env = false;
+            match field {
+                "ratio" => p.ratio = value,
+                "detune" => p.detune = value,
+                "level" => p.gain = level_to_gain(value * 99.0),
+                "attack" => (p.adsr[0], env) = (value, true),
+                "decay" => (p.adsr[1], env) = (value, true),
+                "sustain" => (p.adsr[2], env) = (value, true),
+                "release" => (p.adsr[3], env) = (value, true),
+                "vel" => p.vel = value,
+                _ => return,
+            }
+            p.factor = p.ratio * (p.detune / 1200.0).exp2();
+            if env {
+                for v in 0..VOICES {
+                    self.set_env(op, v);
+                }
+            }
+            return;
+        }
+        match id {
+            "algorithm" => self.algo = (value.round() as usize).min(ALGOS.len() - 1),
+            "feedback" => self.feedback = value * std::f32::consts::PI,
+            "rate_scale" => self.rate_scale = value,
+            "transpose" => self.transpose = value.round(),
+            "vib_rate" => self.vib.set_rate(value * CONTROL as f32, self.sr),
+            "vib_depth" => self.vib_depth = value,
+            "gain" => self.gain = db_to_gain(value),
+            "unison" => self.unison = (value.round().max(1.0) as usize).min(MAX_UNISON),
+            "detune" => self.uni_detune = value.clamp(0.0, 50.0),
+            "spread" => self.uni_spread = value.clamp(0.0, 1.0),
+            // The wheel deepens this synth's own vibrato, so `Wheels` keeps no vibrato.
+            "wheel_vib" => self.wheel_vib = value,
+            _ => {
+                if !self.wheels.set_param(id, value) {
+                    let was = self.arp.enabled();
+                    if self.arp.set_param(id, value) && !was && self.arp.enabled() {
+                        // Notes played straight on the voices give way to the arpeggio.
+                        self.release_voices();
+                    }
+                }
             }
         }
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        self.arp.key_on(pitch, velocity);
+        if !self.arp.enabled() {
+            self.voice_on(pitch, velocity);
+        }
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        self.arp.key_off(pitch);
+        if !self.arp.enabled() {
+            self.voice_off(pitch);
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        self.arp.clear();
+        self.release_voices();
+    }
+
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
+    fn set_tempo(&mut self, bpm: f32) {
+        self.arp.set_tempo(bpm);
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -396,7 +453,16 @@ impl Instrument for Fm4 {
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CONTROL);
-            let vib = self.vib.next() * self.vib_depth;
+            let step = self.arp.step(len, self.sr);
+            if let Some(pitch) = step.off {
+                self.voice_off(pitch);
+            }
+            if let Some((pitch, velocity)) = step.on {
+                self.voice_on(pitch, velocity);
+            }
+            let bend = self.wheels.tick();
+            let depth = self.vib_depth + self.wheels.wheel() * self.wheel_vib;
+            let vib = self.vib.next() * depth + bend;
             let mut buf_l = [0.0f32; CONTROL];
             let mut buf_r = [0.0f32; CONTROL];
             for v in self.voices.iter_mut() {
@@ -863,6 +929,12 @@ mod tests {
     }
 
     #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Fm4::new(48_000.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
+    }
+
+    #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
         assert!((10..=16).contains(&PRESETS.len()));
         for preset in PRESETS {
@@ -965,5 +1037,48 @@ mod tests {
                 assert_eq!(m & a.carriers, 0, "carriers do not modulate here");
             }
         }
+    }
+
+    #[test]
+    fn the_arpeggiator_plays_held_keys_one_at_a_time_and_stops_on_release() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("arp", 1.0);
+        s.set_param("op1_release", 0.01);
+        s.set_param("op2_release", 0.01);
+        s.set_tempo(120.0);
+        for p in [60, 64, 67] {
+            s.note_on(p, 1.0);
+        }
+        let render = |s: &mut Fm4, frames: usize| {
+            let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+            s.render(&mut l, &mut r);
+            l
+        };
+        // 1/16 at 120 bpm = 6000 samples: within each step only that step's key is held.
+        let mut held = Vec::new();
+        for _ in 0..6 {
+            let l = render(&mut s, 6_000);
+            assert!(peak(&l) > 0.01 && peak(&l) < 1.0);
+            let keys: Vec<u8> = s
+                .voices
+                .iter()
+                .filter(|v| v.held)
+                .map(|v| v.pitch)
+                .collect();
+            assert!(keys.len() <= 1, "{keys:?}");
+            held.extend(keys);
+        }
+        assert!(held.is_empty() || held.iter().all(|p| [60, 64, 67].contains(p)));
+        for p in [60, 64, 67] {
+            s.note_off(p);
+        }
+        render(&mut s, 4_800);
+        assert_eq!(s.voices.iter().filter(|v| s.voice_active(v)).count(), 0);
+        // Switched off, notes play straight on the voices again.
+        s.set_param("arp", 0.0);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        render(&mut s, 480);
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 2);
     }
 }

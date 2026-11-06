@@ -1,0 +1,10 @@
+.rack-macros { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.rack-macro { height: 16px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--panel); color: var(--muted); font-size: 9.5px; letter-spacing: .03em; cursor: pointer; }
+.rack-macro:hover:not(:disabled) { color: var(--text); border-color: var(--accent-2); }
+.rack-macro:active:not(:disabled) { background: var(--accent-2); color: var(--bg); }
+.rack-macro:disabled { opacity: .3; cursor: default; }
+.rack-macro-status { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; color: var(--muted); }
+.rack-chain-macros { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1; }
+.rack-macro-words { width: 150px; height: 16px; padding: 0 5px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font-size: 10px; text-transform: none; letter-spacing: 0; }
+.rack-macro-words:focus { outline: none; border-color: var(--accent-2); }
+.rack-chain-macro-status { flex: 1 1 0; text-transform: none; letter-spacing: 0; }

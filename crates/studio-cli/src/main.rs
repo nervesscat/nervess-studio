@@ -1,0 +1,770 @@
+//! `nervess`: the studio from the command line. Render a project to WAV or FLAC (with stems),
+//! run a JSON list of commands against a project, list devices and presets, analyse audio,
+//! convert MIDI to a project, validate a project, and serve MCP over stdio (`nervess mcp`).
+//!
+//! Every edit goes through `studio_core::Session` as commands, as everywhere else in the studio.
+//! Machine-readable results go to stdout as JSON (or markdown with `--format md`); messages go
+//! to stderr.
+
+mod analyse;
+mod call;
+mod devices;
+mod diff;
+mod flac;
+mod render;
+mod replay;
+mod run;
+mod validate;
+
+use anyhow::{bail, Context, Result};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde_json::json;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use studio_core::{Actor, Command, Project, Session, Source};
+
+#[derive(Parser)]
+#[command(
+    name = "nervess",
+    version,
+    about = "nervess-studio from the command line"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum OutFormat {
+    Json,
+    #[value(alias = "markdown")]
+    Md,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Render a project's mix (and stems) to WAV or FLAC.
+    Render(RenderArgs),
+    /// Run a JSON list of commands against a project file and save it.
+    Run(RunArgs),
+    /// Create an empty project file.
+    New {
+        project: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        tempo: Option<f64>,
+        /// Replace an existing file.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Summarise a project: tempo, length, tracks with their devices and clips.
+    Info {
+        project: PathBuf,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
+    /// List devices (instruments and effects), optionally matching a kind or search words.
+    Devices {
+        query: Option<String>,
+        /// instrument or effect.
+        #[arg(long)]
+        role: Option<String>,
+        /// Include every parameter.
+        #[arg(long)]
+        params: bool,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
+    /// List factory presets, optionally of devices matching a kind or search words.
+    Presets {
+        query: Option<String>,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
+    /// Analyse a WAV or FLAC file (or a project, rendered first): loudness, peaks, spectrum.
+    #[command(alias = "analyse")]
+    Analyze {
+        file: PathBuf,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+        /// Sample rate when rendering a project.
+        #[arg(long, default_value_t = 48_000)]
+        rate: u32,
+    },
+    /// Convert a standard MIDI file into a project (or add it to one with --into).
+    Midi(MidiArgs),
+    /// Export a project's MIDI clips to a standard MIDI file.
+    ExportMidi {
+        project: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// What changed between two project files. Exits 1 when they differ.
+    Diff {
+        a: PathBuf,
+        b: PathBuf,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
+    /// Rebuild a project from an action log (up to a point) and save it.
+    Replay {
+        log: PathBuf,
+        /// The project file to write.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Stop after the entry with this seq.
+        #[arg(long)]
+        until_seq: Option<u64>,
+        /// Stop at this time (Unix milliseconds).
+        #[arg(long)]
+        until_ms: Option<u64>,
+        /// Start from the log's last session_start.
+        #[arg(long)]
+        last_session: bool,
+        /// Read the rotated logs (actions.N.jsonl) too.
+        #[arg(long)]
+        rotated: bool,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Run one of the studio's MCP tools on a project file, without a server, and save it.
+    Call {
+        project: PathBuf,
+        /// The tool (see `nervess tools`); omit it with --batch.
+        tool: Option<String>,
+        /// The tool's arguments as JSON (`-` reads stdin; default `{}`).
+        arguments: Option<String>,
+        /// A JSON file (or `-`) of calls: [{"tool": ..., "arguments": {...}}, ...].
+        #[arg(long, conflicts_with_all = ["tool", "arguments"])]
+        batch: Option<PathBuf>,
+        /// Save to this file instead of the project.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Start from an empty project when the file does not exist.
+        #[arg(long)]
+        new: bool,
+        /// Run and report without saving.
+        #[arg(long)]
+        dry_run: bool,
+        /// The agent name the edits are logged under (default "cli").
+        #[arg(long, default_value = "cli")]
+        agent: String,
+        /// Where tools put renders and imported samples (default: the project's folder).
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// Append the actions to this action log (JSON lines).
+        #[arg(long)]
+        log: Option<PathBuf>,
+    },
+    /// List the MCP tools `nervess call` (and `nervess mcp`) offer.
+    Tools {
+        /// Only tools whose name or description contains this.
+        query: Option<String>,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
+    /// Check project files: devices, parameters, ids and references. Exits 1 on errors.
+    Validate {
+        #[arg(required = true)]
+        projects: Vec<PathBuf>,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+        /// Warnings fail too.
+        #[arg(long)]
+        strict: bool,
+    },
+    /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
+    Mcp {
+        /// Data dir for the action log, autosaves and samples.
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// Project to open.
+        #[arg(long)]
+        project: Option<PathBuf>,
+        /// Play on a silent clock instead of the audio device.
+        #[arg(long)]
+        no_audio: bool,
+    },
+}
+
+#[derive(Args)]
+struct RenderArgs {
+    project: PathBuf,
+    /// Output file (default: next to the project, `<project>.wav`).
+    #[arg(short, long)]
+    out: Option<PathBuf>,
+    /// wav or flac (default: from the output's extension).
+    #[arg(long)]
+    format: Option<String>,
+    /// 16, 24 or 32f (default 32f for WAV, 24 for FLAC).
+    #[arg(long)]
+    bits: Option<String>,
+    #[arg(long, default_value_t = 48_000)]
+    rate: u32,
+    /// Start, in beats.
+    #[arg(long, default_value_t = 0.0)]
+    from: f64,
+    /// End, in beats (default: the end of the last clip plus the tail).
+    #[arg(long)]
+    to: Option<f64>,
+    /// Release tail after the last clip, in seconds.
+    #[arg(long, default_value_t = 2.0)]
+    tail: f64,
+    /// Also write one file per track, into `<out> stems/`.
+    #[arg(long)]
+    stems: bool,
+    /// Only the stems, no mix.
+    #[arg(long, requires = "stems")]
+    no_mix: bool,
+    /// Stem only these tracks (id or name; repeatable).
+    #[arg(long = "track")]
+    tracks: Vec<String>,
+    /// Bypass the master chain on the stems.
+    #[arg(long)]
+    stems_dry_master: bool,
+    /// Normalise each file's peak to this level (dBFS).
+    #[arg(long, allow_hyphen_values = true, conflicts_with = "lufs")]
+    normalize: Option<f32>,
+    /// Gain the mix to this integrated loudness, e.g. -14 (stems get the same gain).
+    #[arg(long, allow_hyphen_values = true)]
+    lufs: Option<f32>,
+    /// With --lufs: the highest true peak allowed, in dBTP.
+    #[arg(long, allow_hyphen_values = true, default_value_t = -1.0)]
+    ceiling: f32,
+    /// Render one section: a marker's name (or its number, from 1) to the next marker.
+    #[arg(long, conflicts_with_all = ["from", "to", "loop_region"])]
+    section: Option<String>,
+    /// Render the loop region.
+    #[arg(long = "loop", conflicts_with_all = ["from", "to"])]
+    loop_region: bool,
+}
+
+#[derive(Args)]
+struct RunArgs {
+    project: PathBuf,
+    /// The commands: a JSON file, or `-` for stdin.
+    commands: PathBuf,
+    /// Save to this file instead of the project.
+    #[arg(short, long)]
+    out: Option<PathBuf>,
+    /// Start from an empty project when the file does not exist.
+    #[arg(long)]
+    new: bool,
+    /// Check the commands and report, without saving.
+    #[arg(long)]
+    dry_run: bool,
+    /// The agent name the commands are logged under (default: the human).
+    #[arg(long)]
+    agent: Option<String>,
+    /// Append the actions to this action log (JSON lines).
+    #[arg(long)]
+    log: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct MidiArgs {
+    midi: PathBuf,
+    /// The project to write (default: next to the MIDI file, `<name>.nervess`).
+    #[arg(short, long)]
+    out: Option<PathBuf>,
+    /// Add to this project instead of a new one (saved to --out, or back to it).
+    #[arg(long)]
+    into: Option<PathBuf>,
+    /// Instrument for the tracks (default synth.poly).
+    #[arg(long)]
+    instrument: Option<String>,
+    /// Instrument for General MIDI drum tracks (default synth.drums).
+    #[arg(long)]
+    drums: Option<String>,
+    /// Where the clips start, in beats.
+    #[arg(long, default_value_t = 0.0)]
+    at: f64,
+    /// Replace an existing output file.
+    #[arg(long)]
+    force: bool,
+}
+
+fn main() {
+    // Plugin scans run this executable again with `--scan-plugin` (from `nervess mcp`).
+    studio_host::scanner::serve_scans();
+    let cli = Cli::parse();
+    match dispatch(cli.cmd) {
+        Ok(code) => std::process::exit(code),
+        Err(e) => {
+            eprintln!("nervess: {e:#}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn print_json(v: &serde_json::Value) {
+    println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
+}
+
+fn open(path: &Path) -> Result<Project> {
+    Ok(studio_files::project::open(path)?)
+}
+
+fn base_dir(path: &Path) -> Option<PathBuf> {
+    path.parent().map(|d| {
+        if d.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            d.to_path_buf()
+        }
+    })
+}
+
+fn is_project(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(studio_files::project::EXTENSION) || e == "json")
+}
+
+fn dispatch(cmd: Cmd) -> Result<i32> {
+    match cmd {
+        Cmd::Render(a) => {
+            let project = open(&a.project)?;
+            let out = a
+                .out
+                .clone()
+                .unwrap_or_else(|| a.project.with_extension("wav"));
+            let (from, to) = match render::range_of(&project, a.section.as_deref(), a.loop_region)?
+            {
+                Some((f, t)) => (f, Some(t)),
+                None => (a.from, a.to),
+            };
+            let opts = render::RenderOptions {
+                format: a.format.as_deref().map(render::Format::parse).transpose()?,
+                bits: a.bits,
+                sample_rate: a.rate,
+                from_beats: from,
+                to_beats: to,
+                tail_seconds: a.tail,
+                mix: !a.no_mix,
+                stems: a.stems,
+                tracks: a.tracks,
+                master_fx_on_stems: !a.stems_dry_master,
+                normalize_db: a.normalize,
+                lufs: a.lufs,
+                ceiling_db: a.ceiling,
+            };
+            let report = render::render(&project, base_dir(&a.project).as_deref(), &out, &opts)?;
+            print_json(&serde_json::to_value(&report)?);
+        }
+        Cmd::Run(a) => return cmd_run(a),
+        Cmd::New {
+            project,
+            name,
+            tempo,
+            force,
+        } => {
+            let path = studio_files::project::with_extension(&project);
+            if path.exists() && !force {
+                bail!("{} exists (--force to replace it)", path.display());
+            }
+            let mut session = Session::new(Project::default());
+            let name = name.unwrap_or_else(|| {
+                path.file_stem()
+                    .map_or("Untitled".into(), |s| s.to_string_lossy().into_owned())
+            });
+            let mut cmds = vec![Command::SetProjectName { name }];
+            if let Some(bpm) = tempo {
+                cmds.push(Command::SetTempo { bpm });
+            }
+            session
+                .execute_batch(&Actor::human(), Source::Script, cmds)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            let saved = studio_files::project::save(&path, session.project())?;
+            print_json(&json!({ "saved": saved }));
+        }
+        Cmd::Info { project, format } => {
+            let p = open(&project)?;
+            let v = info_json(&p);
+            match format {
+                OutFormat::Json => print_json(&v),
+                OutFormat::Md => print!("{}", info_markdown(&p)),
+            }
+        }
+        Cmd::Devices {
+            query,
+            role,
+            params,
+            format,
+        } => {
+            let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
+            match format {
+                OutFormat::Json => print_json(&devices::devices_json(&infos, params)),
+                OutFormat::Md => print!("{}", devices::devices_markdown(&infos, params)),
+            }
+        }
+        Cmd::Presets {
+            query,
+            role,
+            format,
+        } => {
+            let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
+            match format {
+                OutFormat::Json => print_json(&devices::presets_json(&infos)),
+                OutFormat::Md => print!("{}", devices::presets_markdown(&infos)),
+            }
+        }
+        Cmd::Analyze { file, format, rate } => {
+            let audio = if is_project(&file) {
+                let p = open(&file)?;
+                let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
+                if p.length_beats() <= 0.0 {
+                    bail!("{}: the project has no clips", file.display());
+                }
+                render::render_audio(&p, base_dir(&file).as_deref(), rate, 0.0, seconds)
+            } else {
+                analyse::read_audio(&file)?
+            };
+            let r = analyse::analyse(&file.display().to_string(), &audio)?;
+            match format {
+                OutFormat::Json => print_json(&serde_json::to_value(&r)?),
+                OutFormat::Md => print!("{}", analyse::markdown(&r)),
+            }
+        }
+        Cmd::Midi(a) => return cmd_midi(a),
+        Cmd::ExportMidi { project, out } => {
+            let p = open(&project)?;
+            let out = out.unwrap_or_else(|| project.with_extension("mid"));
+            studio_files::midi::export_file(&p, None, &out)?;
+            print_json(&json!({ "saved": out }));
+        }
+        Cmd::Diff { a, b, format } => {
+            let changes = diff::diff(&open(&a)?, &open(&b)?);
+            match format {
+                OutFormat::Json => print_json(&serde_json::to_value(&changes)?),
+                OutFormat::Md => print!("{}", diff::markdown(&changes)),
+            }
+            return Ok(!changes.is_empty() as i32);
+        }
+        Cmd::Replay {
+            log,
+            out,
+            until_seq,
+            until_ms,
+            last_session,
+            rotated,
+            force,
+        } => {
+            let out = studio_files::project::with_extension(&out);
+            if out.exists() && !force {
+                bail!("{} exists (--force to replace it)", out.display());
+            }
+            let entries = replay::read(&log, rotated)?;
+            let until = replay::Until {
+                seq: until_seq,
+                ms: until_ms,
+                last_session,
+            };
+            let (r, summary) = replay::replay(&entries, &until);
+            let saved = studio_files::project::save(&out, r.project())?;
+            print_json(&json!({ "saved": saved, "replay": summary }));
+        }
+        Cmd::Call {
+            project,
+            tool,
+            arguments,
+            batch,
+            out,
+            new,
+            dry_run,
+            agent,
+            data,
+            log,
+        } => {
+            let read = |src: &str| -> Result<String> {
+                if src == "-" {
+                    let mut s = String::new();
+                    std::io::stdin().read_to_string(&mut s)?;
+                    Ok(s)
+                } else {
+                    Ok(std::fs::read_to_string(src).with_context(|| format!("reading {src}"))?)
+                }
+            };
+            let calls = match (batch, tool) {
+                (Some(b), _) => call::parse_batch(&read(&b.to_string_lossy())?)?,
+                (None, Some(tool)) => {
+                    let args = match arguments.as_deref() {
+                        None => json!({}),
+                        Some("-") => serde_json::from_str(&read("-")?)?,
+                        Some(text) => serde_json::from_str(text)
+                            .context("the arguments are not JSON (quote them, or pass `-`)")?,
+                    };
+                    vec![call::Call {
+                        tool,
+                        arguments: args,
+                    }]
+                }
+                (None, None) => bail!("name a tool, or give --batch"),
+            };
+            let path = studio_files::project::with_extension(&project);
+            let p = if !path.exists() && new {
+                Project::default()
+            } else {
+                open(&path)?
+            };
+            let mut session = Session::new(p);
+            if let Some(log) = &log {
+                session = session.with_sink(Box::new(studio_log::ActionLog::open(log)?));
+            }
+            let data = data
+                .or_else(|| base_dir(&path))
+                .unwrap_or_else(|| PathBuf::from("."));
+            let mut host = call::CliHost {
+                file: Some(path.clone()),
+            };
+            let before = session.revision();
+            let results = call::run(&mut session, Actor::agent(agent), &data, &mut host, &calls)?;
+            let changed = session.revision() != before;
+            let saved = if changed && !dry_run {
+                let out = out.unwrap_or(path);
+                Some(studio_files::project::save(&out, session.project())?)
+            } else {
+                None
+            };
+            let result = if results.len() == 1 {
+                results.into_iter().next().unwrap()
+            } else {
+                serde_json::Value::Array(results)
+            };
+            print_json(&json!({ "saved": saved, "changed": changed, "result": result }));
+        }
+        Cmd::Tools { query, format } => match format {
+            OutFormat::Json => print_json(&call::tools_json(query.as_deref())),
+            OutFormat::Md => print!("{}", call::tools_markdown(query.as_deref())),
+        },
+        Cmd::Validate {
+            projects,
+            format,
+            strict,
+        } => {
+            let mut failed = false;
+            let mut all = Vec::new();
+            for path in &projects {
+                let name = path.display().to_string();
+                let report = match open(path) {
+                    Ok(p) => {
+                        let v = validate::validate(&p, base_dir(path).as_deref());
+                        failed |= !v.ok || (strict && v.warnings > 0);
+                        if format == OutFormat::Md {
+                            print!("{}", validate::markdown(&name, &v));
+                        }
+                        json!({ "file": name, "validation": v })
+                    }
+                    Err(e) => {
+                        failed = true;
+                        if format == OutFormat::Md {
+                            println!("{name}: INVALID\n- error: {e}");
+                        }
+                        json!({ "file": name, "validation": { "ok": false, "errors": 1,
+                            "problems": [{ "severity": "error", "at": "file", "message": e.to_string() }] } })
+                    }
+                };
+                all.push(report);
+            }
+            if format == OutFormat::Json {
+                if all.len() == 1 {
+                    print_json(&all.pop().unwrap());
+                } else {
+                    print_json(&serde_json::Value::Array(all));
+                }
+            }
+            return Ok(failed as i32);
+        }
+        Cmd::Mcp {
+            data,
+            project,
+            no_audio,
+        } => {
+            let mut opts = studio_server::Options {
+                stdio: true,
+                project,
+                ..Default::default()
+            };
+            if let Some(d) = data {
+                opts.data = d;
+            }
+            if no_audio {
+                opts.audio = studio_server::transport::AudioMode::Silent;
+            }
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?
+                .block_on(studio_server::run_stdio(&opts))?;
+        }
+    }
+    Ok(0)
+}
+
+fn cmd_run(a: RunArgs) -> Result<i32> {
+    let text = if a.commands.as_os_str() == "-" {
+        let mut s = String::new();
+        std::io::stdin().read_to_string(&mut s)?;
+        s
+    } else {
+        std::fs::read_to_string(&a.commands)
+            .with_context(|| format!("reading {}", a.commands.display()))?
+    };
+    let project_path = studio_files::project::with_extension(&a.project);
+    let project = if !project_path.exists() && a.new {
+        Project::default()
+    } else {
+        open(&project_path)?
+    };
+    let raw = run::parse(&text)?;
+    let count = raw.len();
+    let (commands, created) = run::resolve(&project, raw)?;
+    let actor = a.agent.map_or_else(Actor::human, Actor::agent);
+    let mut session = Session::new(project);
+    if let Some(log) = &a.log {
+        let log = studio_log::ActionLog::open(log)
+            .with_context(|| format!("opening the action log {}", log.display()))?;
+        session = session.with_sink(Box::new(log));
+    }
+    run::execute(&mut session, &actor, commands)?;
+    let problems = validate::validate(session.project(), base_dir(&project_path).as_deref());
+    let saved = if a.dry_run {
+        None
+    } else {
+        let out = a.out.unwrap_or(project_path);
+        Some(studio_files::project::save(&out, session.project())?)
+    };
+    print_json(&json!({
+        "saved": saved,
+        "commands": count,
+        "created": created,
+        "errors": problems.errors,
+        "warnings": problems.warnings,
+        "problems": problems.problems,
+    }));
+    Ok(0)
+}
+
+fn cmd_midi(a: MidiArgs) -> Result<i32> {
+    let (project, base) = match &a.into {
+        Some(p) => (open(p)?, Some(p.clone())),
+        None => (Project::default(), None),
+    };
+    let out = match (&a.out, &base) {
+        (Some(o), _) => studio_files::project::with_extension(o),
+        (None, Some(b)) => b.clone(),
+        (None, None) => a.midi.with_extension(studio_files::project::EXTENSION),
+    };
+    if base.as_ref() != Some(&out) && out.exists() && !a.force {
+        bail!("{} exists (--force to replace it)", out.display());
+    }
+    let opts = studio_files::midi::ImportOptions {
+        at: a.at,
+        instrument: a.instrument,
+        drum_instrument: a.drums,
+        set_tempo: None,
+    };
+    for kind in [&opts.instrument, &opts.drum_instrument]
+        .into_iter()
+        .flatten()
+    {
+        if studio_engine::device_info(kind).is_none() {
+            bail!("unknown instrument {kind:?} (see `nervess devices --role instrument`)");
+        }
+    }
+    let import = studio_files::midi::import_file(&project, &a.midi, &opts)?;
+    let mut session = Session::new(project);
+    let mut commands = Vec::new();
+    if base.is_none() {
+        let name = a
+            .midi
+            .file_stem()
+            .map_or("Untitled".into(), |s| s.to_string_lossy().into_owned());
+        commands.push(Command::SetProjectName { name });
+    }
+    commands.extend(import.commands);
+    session
+        .execute_batch(&Actor::human(), Source::Script, commands)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let saved = studio_files::project::save(&out, session.project())?;
+    print_json(&json!({
+        "saved": saved,
+        "tracks": import.tracks,
+        "notes": import.notes,
+        "tempo_bpm": import.tempo_bpm,
+        "length_beats": import.length_beats,
+    }));
+    Ok(0)
+}
+
+fn device_label(d: &studio_core::Device) -> serde_json::Value {
+    json!({ "id": d.id, "kind": d.kind, "name": d.name, "bypass": d.bypass })
+}
+
+fn info_json(p: &Project) -> serde_json::Value {
+    json!({
+        "name": p.name,
+        "tempo_bpm": p.tempo_bpm,
+        "time_signature": format!("{}/{}", p.time_signature.0, p.time_signature.1),
+        "length_beats": p.length_beats(),
+        "length_seconds": (p.beats_to_seconds(p.length_beats()) * 100.0).round() / 100.0,
+        "markers": p.markers.iter().map(|m| json!({"beat": m.beat, "name": m.name})).collect::<Vec<_>>(),
+        "master": p.master.effects.iter().map(device_label).collect::<Vec<_>>(),
+        "tracks": p.tracks.iter().map(|t| {
+            let clips: Vec<_> = p.clips.iter().filter(|c| c.track == t.id).collect();
+            let notes: usize = clips.iter().map(|c| match &c.content {
+                studio_core::ClipContent::Midi { notes } => notes.len(),
+                _ => 0,
+            }).sum();
+            json!({
+                "id": t.id,
+                "name": t.name,
+                "kind": t.kind,
+                "instrument": t.instrument.as_ref().map(device_label),
+                "effects": t.bus.effects.iter().map(device_label).collect::<Vec<_>>(),
+                "volume_db": t.bus.volume_db,
+                "pan": t.bus.pan,
+                "mute": t.mute,
+                "solo": t.solo,
+                "clips": clips.len(),
+                "notes": notes,
+            })
+        }).collect::<Vec<_>>(),
+    })
+}
+
+fn info_markdown(p: &Project) -> String {
+    let mut s = format!(
+        "# {}\n\n{} BPM, {}/{}, {:.1} beats ({:.1} s)\n\n| Id | Track | Kind | Instrument | Effects | Clips | Vol | Pan |\n|---|---|---|---|---|---|---|---|\n",
+        p.name,
+        p.tempo_bpm,
+        p.time_signature.0,
+        p.time_signature.1,
+        p.length_beats(),
+        p.beats_to_seconds(p.length_beats())
+    );
+    for t in &p.tracks {
+        let fx: Vec<_> = t.bus.effects.iter().map(|d| d.kind.as_str()).collect();
+        s.push_str(&format!(
+            "| {} | {} | {:?} | {} | {} | {} | {} dB | {} |\n",
+            t.id,
+            t.name,
+            t.kind,
+            t.instrument.as_ref().map_or("-", |d| d.kind.as_str()),
+            if fx.is_empty() {
+                "-".into()
+            } else {
+                fx.join(", ")
+            },
+            p.clips.iter().filter(|c| c.track == t.id).count(),
+            t.bus.volume_db,
+            t.bus.pan
+        ));
+    }
+    if !p.master.effects.is_empty() {
+        let fx: Vec<_> = p.master.effects.iter().map(|d| d.kind.as_str()).collect();
+        s.push_str(&format!("\nMaster: {}\n", fx.join(", ")));
+    }
+    s
+}

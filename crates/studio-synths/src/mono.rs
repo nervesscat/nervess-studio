@@ -2,6 +2,7 @@
 //! noise, a mixer that can be driven into the 24 dB Moog ladder, filter and loudness
 //! contours, glide, and a note stack so releasing a key falls back to the one still held.
 
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
@@ -60,11 +61,24 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("legato", "Legato", 0.0, 1.0, 1.0, Unit::Toggle).group("Keyboard"),
         ParamInfo::choice("priority", "Priority", &["Last", "Low", "High"], 0).group("Keyboard"),
         ParamInfo::new("vel_sens", "Velocity", 0.0, 1.0, 0.0, Unit::Normal).group("Keyboard"),
+        ParamInfo::new(
+            "vel_filter",
+            "Velocity > Filter",
+            0.0,
+            1.0,
+            0.0,
+            Unit::Normal,
+        )
+        .group("Keyboard"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
+        wheels::WHEEL_VIB,
     ],
 };
 
 /// Filter coefficients are updated every this many samples.
+/// How far the filter closes for the softest note at full `vel_filter`.
+const VEL_FILTER_OCT: f32 = 3.0;
 const CONTROL: usize = 4;
 const STACK: usize = 16;
 /// Scales the mixer so one oscillator peaks around 0.3 at the output.
@@ -177,6 +191,8 @@ pub struct Mono {
     legato: bool,
     priority: u8,
     vel_sens: f32,
+    /// Softer notes close the filter by up to `VEL_FILTER_OCT` octaves; full velocity is as set.
+    vel_filter: f32,
     gain: f32,
 
     filter: Ladder,
@@ -189,6 +205,7 @@ pub struct Mono {
     last_osc3: f32,
     f_env_value: f32,
     counter: usize,
+    wheels: Wheels,
 }
 
 impl Mono {
@@ -218,6 +235,7 @@ impl Mono {
             legato: true,
             priority: 0,
             vel_sens: 0.0,
+            vel_filter: 0.0,
             gain: 1.0,
             filter: Ladder::new(sample_rate),
             f_env: Adsr::default(),
@@ -229,6 +247,7 @@ impl Mono {
             last_osc3: 0.0,
             f_env_value: 0.0,
             counter: 0,
+            wheels: Wheels::new(sample_rate),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -342,8 +361,12 @@ impl Instrument for Mono {
             "legato" => self.legato = value >= 0.5,
             "priority" => self.priority = value.round().clamp(0.0, 2.0) as u8,
             "vel_sens" => self.vel_sens = value,
+            "vel_filter" => self.vel_filter = value,
             "gain" => self.gain = db_to_gain(value),
-            _ => return,
+            _ => {
+                self.wheels.set_param(id, value);
+                return;
+            }
         }
         if id.starts_with("f_") || id.starts_with("a_") || id == "decay_sw" {
             self.update_envs();
@@ -388,8 +411,17 @@ impl Instrument for Mono {
         self.a_env.gate_off();
     }
 
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         if !self.a_env.is_active() {
+            self.wheels.settle();
             return;
         }
         let sr = self.sr;
@@ -397,14 +429,18 @@ impl Instrument for Mono {
         let out_gain = OUT * self.gain * (1.0 - self.vel_sens * (1.0 - self.velocity))
             / (1.0 + 1.5 * self.drive);
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let note = self.glide.next();
+            let wheel_semis = self.wheels.tick();
+            let note = self.glide.next() + wheel_semis;
             let noise = self.noise();
             let modv =
                 self.mod_amount * ((1.0 - self.mod_mix) * self.last_osc3 + self.mod_mix * noise);
 
             if self.counter == 0 {
-                let mut octaves =
-                    self.contour * self.f_env_value * 6.0 + self.kbd_track * (note - 60.0) / 12.0;
+                // The mod wheel also opens the filter, up to half an octave.
+                let mut octaves = self.contour * self.f_env_value * 6.0
+                    + self.kbd_track * (note - 60.0) / 12.0
+                    - self.vel_filter * VEL_FILTER_OCT * (1.0 - self.velocity)
+                    + self.wheels.wheel() * 0.5;
                 if self.filter_mod {
                     octaves += modv * 4.0;
                 }
@@ -454,6 +490,7 @@ static PRESETS: &[Preset] = &[
             ("f_sustain", 0.2),
             ("a_decay", 0.3),
             ("a_sustain", 0.85),
+            ("vel_filter", 0.4),
         ],
     },
     Preset {
@@ -472,6 +509,7 @@ static PRESETS: &[Preset] = &[
             ("a_decay", 0.4),
             ("a_sustain", 0.6),
             ("vel_sens", 0.4),
+            ("vel_filter", 0.6),
         ],
     },
     Preset {
@@ -549,6 +587,7 @@ static PRESETS: &[Preset] = &[
             ("contour", 0.3),
             ("kbd_track", 3.0),
             ("glide", 0.05),
+            ("vel_filter", 0.3),
         ],
     },
     Preset {
@@ -564,6 +603,7 @@ static PRESETS: &[Preset] = &[
             ("glide", 0.06),
             ("drive", 0.3),
             ("vel_sens", 0.3),
+            ("vel_filter", 0.5),
         ],
     },
     Preset {
@@ -584,6 +624,7 @@ static PRESETS: &[Preset] = &[
             ("a_attack", 0.03),
             ("decay_sw", 1.0),
             ("a_decay", 0.25),
+            ("vel_filter", 0.5),
         ],
     },
     Preset {
@@ -625,6 +666,7 @@ static PRESETS: &[Preset] = &[
             ("decay_sw", 1.0),
             ("legato", 0.0),
             ("vel_sens", 0.5),
+            ("vel_filter", 0.6),
         ],
     },
     Preset {
@@ -694,6 +736,32 @@ mod tests {
         x.iter().fold(0f32, |m, v| m.max(v.abs()))
     }
 
+    /// High-frequency share of a signal: energy of its first difference over its energy.
+    fn brightness(x: &[f32]) -> f32 {
+        let e: f32 = x.iter().map(|v| v * v).sum();
+        let d: f32 = x.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+        d / e.max(1e-12)
+    }
+
+    #[test]
+    fn velocity_to_filter_darkens_soft_notes_only() {
+        let tone = |vel_filter: f32, velocity: f32| {
+            let mut s = Mono::new(48_000.0);
+            s.set_param("cutoff", 2_000.0);
+            s.set_param("vel_filter", vel_filter);
+            s.note_on(48, velocity);
+            let (mut l, mut r) = (vec![0.0; 9_600], vec![0.0; 9_600]);
+            s.render(&mut l, &mut r);
+            brightness(&l[4_800..])
+        };
+        assert_eq!(tone(1.0, 1.0), tone(0.0, 1.0), "full velocity plays as set");
+        assert!(
+            tone(1.0, 0.2) < 0.5 * tone(1.0, 1.0),
+            "a soft note is darker"
+        );
+        assert_eq!(tone(0.0, 0.2), tone(0.0, 1.0), "off by default");
+    }
+
     #[test]
     fn a_note_makes_sound_and_release_ends_it() {
         let mut s = Mono::new(48_000.0);
@@ -731,6 +799,12 @@ mod tests {
         s.set_param("priority", 1.0);
         s.note_on(72, 1.0);
         assert_eq!(s.current_note(), Some(60));
+    }
+
+    #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Mono::new(48_000.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
     }
 
     #[test]

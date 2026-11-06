@@ -25,6 +25,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/files/current", get(get_current))
         .route("/api/files/recent", get(get_recent))
         .route("/api/files/autosaves", get(get_autosaves))
+        .route("/api/files/backups", get(get_backups))
         .route("/api/files/new", post(post_new))
         .route("/api/files/open", post(post_open))
         .route("/api/files/recover", post(post_recover))
@@ -107,6 +108,13 @@ async fn get_autosaves(State(st): State<AppState>) -> Json<Value> {
     Json(json!(files::autosaves(&dir)))
 }
 
+/// The open project's backups (the versions its saves replaced), newest first; none while it
+/// has no file.
+async fn get_backups(State(st): State<AppState>) -> Json<Value> {
+    let path = st.studio.lock().unwrap().path.clone();
+    Json(json!(path.map(|p| files::backups(&p)).unwrap_or_default()))
+}
+
 #[derive(Deserialize, Default)]
 struct NewBody {
     name: Option<String>,
@@ -124,7 +132,7 @@ async fn post_new(State(st): State<AppState>, body: Option<Json<NewBody>>) -> Js
         s.load(project, None, &Actor::human(), Source::Ui);
         s.file_json()
     };
-    st.changed();
+    st.loaded();
     Json(status)
 }
 
@@ -155,7 +163,7 @@ async fn post_open(State(st): State<AppState>, Json(body): Json<PathBody>) -> Re
         }
         s.file_json()
     };
-    st.changed();
+    st.loaded();
     Json(status).into_response()
 }
 
@@ -179,7 +187,7 @@ async fn post_recover(State(st): State<AppState>) -> Response {
         s.saved_revision = s.session.revision().wrapping_sub(1);
         s.file_json()
     };
-    st.changed();
+    st.loaded();
     Json(status).into_response()
 }
 

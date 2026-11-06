@@ -35,6 +35,9 @@ struct CommandsBody {
 }
 
 async fn post_commands(State(st): State<AppState>, Json(body): Json<CommandsBody>) -> Response {
+    if let Err(e) = studio_engine::check_device_kinds(&body.commands) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, e);
+    }
     let res = {
         let mut s = st.studio.lock().unwrap();
         s.session

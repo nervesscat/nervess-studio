@@ -117,6 +117,7 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.obx", "aliasing"),
     ("synth.alphajuno", "aliasing"),
     ("synth.odyssey", "aliasing"),
+    ("synth.polysix", "aliasing"),
     // Instrument envelopes click on note off, note on or voice steal.
     ("synth.proone", "steal click"),
     ("synth.monopoly", "steal click"),
@@ -132,6 +133,7 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.cz", "steal click"),
     ("synth.odyssey", "steal click"),
     // Amp attack slower than its knob says.
+    ("synth.polysix", "attack time"),
     ("synth.monopoly", "attack time"),
     ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),

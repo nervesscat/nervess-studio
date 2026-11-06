@@ -344,7 +344,7 @@ fn pan_text(pan: f32) -> String {
     }
 }
 
-fn is_drums(t: &Track) -> bool {
+pub(crate) fn is_drums(t: &Track) -> bool {
     t.instrument.as_ref().is_some_and(|d| {
         let k = d.kind.to_ascii_lowercase();
         k.contains("drum") || k.contains("808") || k.contains("909") || k.contains("perc")

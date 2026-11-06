@@ -223,6 +223,18 @@ export function presetParams(p: PresetInfo): Record<string, number> {
  */
 export const meters: { latest: MeterFrame | null; at: number } = { latest: null, at: 0 };
 
+/** A `{type:"meters"}` socket message as a frame: every field the studio sends, defaults filled. */
+export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
+  return {
+    tracks: msg.tracks ?? {},
+    master: msg.master ?? [0, 0],
+    master_rms: msg.master_rms,
+    master_analysis: msg.master_analysis,
+    loudness: msg.loudness,
+    reduction: msg.reduction,
+  };
+}
+
 export interface StudioHandlers {
   project: (p: Project) => void;
   transport?: (t: TransportState) => void;
@@ -254,13 +266,7 @@ export function subscribe(handlers: StudioHandlers): () => void {
           handlers.transport?.({ playing: msg.playing, position_beats: msg.position_beats });
           break;
         case "meters": {
-          const frame: MeterFrame = {
-            tracks: msg.tracks ?? {},
-            master: msg.master ?? [0, 0],
-            master_rms: msg.master_rms,
-            master_analysis: msg.master_analysis,
-            loudness: msg.loudness,
-          };
+          const frame = meterFrameOf(msg);
           meters.latest = frame;
           meters.at = performance.now();
           handlers.meters?.(frame);

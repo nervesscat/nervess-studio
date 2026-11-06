@@ -51,7 +51,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+O", label: "Open project…", group: "File", inInputs: true, run: () => st().setDialog("open") },
     { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true, run: () => void st().saveProject() },
     { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true, run: () => st().setDialog("saveAs") },
-    { keys: "Ctrl+I", label: "Import MIDI or audio…", group: "File", run: openImport },
+    { keys: "Ctrl+I", label: "Import MIDI, audio or DAWproject…", group: "File", run: openImport },
     { keys: "Ctrl+Shift+E", label: "Export audio (WAV)…", group: "File", run: () => st().setDialog("export") },
 
     // View (FL's F-keys)

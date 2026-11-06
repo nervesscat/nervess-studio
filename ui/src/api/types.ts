@@ -599,6 +599,32 @@ export interface MidiImportResult {
   length_beats?: number;
 }
 
+/** POST /api/import/dawproject query (studio-server `routes/dawproject.rs`). */
+export interface DawProjectImportOptions {
+  /** Where the clips start, in beats. */
+  at?: Beats;
+  /** Take the name, tempo map, markers and master too (default: when the project is empty). */
+  whole_project?: boolean;
+  /** The file's name, for the folder its audio is unpacked to. */
+  name?: string;
+}
+
+/** What a DAWproject import brought in (studio-files `dawproject::Import`). */
+export interface DawProjectImportResult {
+  application?: string | null;
+  name?: string | null;
+  tracks: number;
+  clips: number;
+  notes: number;
+  tempo_bpm?: number | null;
+  length_beats?: number;
+  /** Plugins the file uses (`clap:<id>`, `vst3:<id>`). */
+  plugins: string[];
+  /** What could not be brought over, one line each. */
+  warnings: string[];
+  audio_dir?: string | null;
+}
+
 /** POST /api/import/audio query. */
 export interface AudioImportOptions {
   name?: string;

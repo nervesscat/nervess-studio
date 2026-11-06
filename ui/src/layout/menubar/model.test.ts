@@ -24,6 +24,7 @@ const actions: MenuActions = {
   connectAgent: vi.fn(),
   openRecent: vi.fn(),
   exportMidi: vi.fn(),
+  exportDawProject: vi.fn(),
   saveTemplate: vi.fn(),
   unsavedWork: vi.fn(),
   previousVersions: vi.fn(),

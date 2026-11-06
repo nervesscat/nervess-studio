@@ -63,6 +63,14 @@ const actions: MenuActions = {
       fail(e);
     }
   },
+  exportDawProject: async () => {
+    try {
+      download(await api.exportDawProject(), `${fileSafe(st().project?.name ?? "")}.dawproject`);
+      st().note("dawproject_export", null);
+    } catch (e) {
+      fail(e);
+    }
+  },
 };
 
 /**

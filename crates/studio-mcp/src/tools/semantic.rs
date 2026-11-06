@@ -13,13 +13,14 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "apply_adjective",
-            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it. `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: \"a bit warmer and much wider\", \"less dirty\". `dry_run: true` only reports. `listen: true` also renders the track alone before and after (from its first clip, `seconds` long, default 4) and reports the measured change: level, brightness (high-frequency share), stereo width, tail and each band in dB; it works with `dry_run` too, so you can hear a word before using it. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.",
+            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it. `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: \"a bit warmer and much wider\", \"less dirty\". `to` (0..1) moves to a position along one word's axis instead of by a step (0.8 for quite bright). `dry_run: true` only reports. `listen: true` also renders the track alone before and after (from its first clip, `seconds` long, default 4) and reports the measured change: level, brightness (high-frequency share), stereo width, tail and each band in dB; it works with `dry_run` too, so you can hear a word before using it. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.",
             input_schema: || json!({ "type": "object", "properties": {
                 "track": { "type": ["integer", "string"], "description": "Track id or name, or \"master\": every enabled device on it" },
                 "device": { "type": ["integer", "string"], "description": "Device id, or a path: \"Bass\" (its instrument), \"Bass/Reverb\", \"master/Limiter\"" },
                 "adjective": { "type": "string", "description": "brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: \"a bit brighter and much wider\", \"less wide\", \"drier\", \"narrower\", \"cleaner\", \"thinner\"" },
                 "amount": { "type": "number", "minimum": -3, "maximum": 3, "description": "Step size, default 1" },
                 "dry_run": { "type": "boolean" },
+                "to": { "type": "number", "minimum": 0, "maximum": 1, "description": "Instead of a step: move to this position along the word's axis, 0 (as little as it goes) to 1 (as much); list_adjectives and describe_sound report where it is now" },
                 "listen": { "type": "boolean", "description": "Render the track alone before and after (from its first clip) and report what changed audibly" },
                 "seconds": { "type": "number", "minimum": 1, "maximum": 16, "description": "How long to listen, default 4" },
             }, "required": ["adjective"] }),
@@ -135,6 +136,17 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         .map(|&(adj, k)| (adj, (k * amount).clamp(-3.0, 3.0)))
         .collect();
     let adjective = steps[0].0;
+    let to = match args::opt_f64(a, "to")? {
+        None => None,
+        Some(t) => {
+            if steps.len() > 1 {
+                return Err("`to` takes one adjective, not a phrase of several".into());
+            }
+            // "to" means along the word's own axis; a word for the other way flips it.
+            let t = args::in_range("to", t, 0.0, 1.0)? as f32;
+            Some(if steps[0].1 < 0.0 { 1.0 - t } else { t })
+        }
+    };
     let dry_run = args::bool_or(a, "dry_run", false)?;
     let p = ctx.session.project();
     let (ids, track) = targets(p, a)?;
@@ -147,7 +159,14 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             untouched.push(json!({ "device": id, "name": d.name, "kind": d.kind, "why": "unknown device kind" }));
             continue;
         };
-        let (plans, changes) = studio_semantic::plan_many(info, &d.params, &steps);
+        let (plans, changes) = match to {
+            // To a position: one word, as many steps as it takes.
+            Some(t) => (
+                vec![studio_semantic::plan(info, &d.params, adjective, 1.0)],
+                studio_semantic::plan_to(info, &d.params, adjective, t),
+            ),
+            None => studio_semantic::plan_many(info, &d.params, &steps),
+        };
         if changes.is_empty() {
             untouched.push(json!({ "device": id, "name": d.name, "kind": d.kind }));
             continue;
@@ -169,7 +188,7 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         });
         let at_limit: Vec<_> = plans
             .iter()
-            .filter(|p| p.exhausted)
+            .filter(|p| p.exhausted && to.is_none())
             .map(|p| p.adjective.id())
             .collect();
         if !at_limit.is_empty() {
@@ -699,6 +718,37 @@ mod tests {
         let plate = &v["devices"][1];
         assert_eq!(plate["kind"], "fx.plate");
         assert!(plate["words"].to_string().contains("spacious"), "{v}");
+    }
+
+    #[test]
+    fn to_moves_to_a_position() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Pad", "instrument": "synth.poly" }),
+        );
+        s.ok("add_effect", json!({ "track": "Pad", "effect": "fx.hall" }));
+        s.ok(
+            "apply_adjective",
+            json!({ "device": "Pad/fx.hall", "adjective": "more space", "to": 0.9 }),
+        );
+        let l = s.ok("list_adjectives", json!({ "device": "Pad/fx.hall" }));
+        let pos = l
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["adjective"] == "more_space")
+            .unwrap()["position"]
+            .as_f64()
+            .unwrap();
+        assert!(pos >= 0.75, "{pos}");
+        assert!(s
+            .call(
+                "apply_adjective",
+                json!({ "track": "Pad", "adjective": "warmer and wider", "to": 0.5 })
+            )
+            .unwrap_err()
+            .contains("one adjective"));
     }
 
     #[test]

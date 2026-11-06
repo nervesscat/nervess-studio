@@ -11,6 +11,7 @@ pub mod cli;
 pub mod config;
 pub mod console_events;
 pub mod io;
+pub mod info;
 pub mod logging;
 pub mod plugins;
 pub mod routes;
@@ -69,6 +70,8 @@ pub struct Options {
     pub log_level: String,
     /// Where the rotating log files go (`--log-dir`); `None` is `logs` in the data dir.
     pub log_dir: Option<PathBuf>,
+    /// The config file [`Options::load`] read, when there was one.
+    pub config_file: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -96,6 +99,7 @@ impl Default for Options {
             max_body_mb: 64,
             log_level: "info".into(),
             log_dir: None,
+            config_file: None,
         }
     }
 }
@@ -116,11 +120,12 @@ impl Options {
                     .filter(|v| !v.is_empty())
                     .map(PathBuf::from)
             });
-        let cfg = match &named {
-            Some(p) => config::Config::load(p, true)?,
-            None => config::Config::load(&config::default_config_path(), false)?,
+        let file = named.clone().unwrap_or_else(config::default_config_path);
+        let cfg = config::Config::load(&file, named.is_some())?;
+        let mut o = Self {
+            config_file: file.exists().then_some(file),
+            ..Self::default()
         };
-        let mut o = Self::default();
         o.apply_config(&cfg);
         let bad = o.apply_args(args);
         if !bad.is_empty() {
@@ -456,7 +461,9 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         background.push(tokio::spawn(autosave::run(state.clone())));
     }
     background.push(tokio::spawn(io::run(state.clone())));
-    let app = routes::app(state.clone()).layer(axum::middleware::from_fn(logging::log_requests));
+    let app = routes::app(state.clone())
+        .merge(info::router(info::ServerInfo::new(opts, addr)))
+        .layer(axum::middleware::from_fn(logging::log_requests));
     let app = security::layer(
         app,
         security::Policy {
@@ -651,6 +658,7 @@ mod lib_tests {
         ];
         let o = Options::load(args.map(String::from)).unwrap();
         assert_eq!(o.port, 9100, "the flag wins");
+        assert_eq!(o.config_file.as_ref(), Some(&file));
         assert_eq!(
             o.data,
             PathBuf::from("/srv/studio"),

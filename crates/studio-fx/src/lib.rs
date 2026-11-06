@@ -23,6 +23,7 @@ pub mod expander;
 pub mod filter;
 pub mod flanger;
 pub mod freeze;
+pub mod freqshift;
 pub mod gate;
 pub mod gated_verb;
 pub mod glue;
@@ -120,6 +121,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&console::INFO, |sr| Box::new(console::Console::new(sr))),
     (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),
     (&widener::INFO, |sr| Box::new(widener::Widener::new(sr))),
+    (&freqshift::INFO, |sr| {
+        Box::new(freqshift::FreqShift::new(sr))
+    }),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

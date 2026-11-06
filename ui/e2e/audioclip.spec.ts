@@ -40,21 +40,21 @@ test("the audio clip editor drags a fade, draws a gain point and reverses, one u
   await page.mouse.down();
   await page.mouse.move(x(2), box.y + 22, { steps: 8 });
   await page.mouse.up();
-  let p = await expectProject(request, (p) => p.clips[0].content.type === "audio" && Math.abs(p.clips[0].content.fade_in_beats - 2) < 0.1, "fade-in of 2 beats");
+  await expectProject(request, (p) => p.clips[0].content.type === "audio" && Math.abs(p.clips[0].content.fade_in_beats - 2) < 0.1, "fade-in of 2 beats");
 
   // A click on the gain line (0 dB sits 70% up the lane) adds an envelope point.
   const top = 24;
   const bottom = box.height - 6;
   const lineY = box.y + bottom - 0.7 * (bottom - top);
   await page.mouse.click(x(5), lineY);
-  p = await expectProject(
+  await expectProject(
     request,
     (p) => p.clips[0].content.type === "audio" && (p.clips[0].content.props?.gain_envelope?.length ?? 0) === 1,
     "one envelope point",
   );
 
   await page.getByRole("button", { name: "Reverse" }).click();
-  p = await expectProject(request, (p) => p.clips[0].content.type === "audio" && p.clips[0].content.props?.reversed === true, "reversed");
+  await expectProject(request, (p) => p.clips[0].content.type === "audio" && p.clips[0].content.props?.reversed === true, "reversed");
   await shot(page, testInfo, "audio-clip-editor");
 
   await page.keyboard.press("Control+z");

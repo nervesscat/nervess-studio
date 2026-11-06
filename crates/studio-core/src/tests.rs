@@ -2617,3 +2617,31 @@ fn project_info_sets_given_fields_and_undoes() {
     let v = serde_json::to_value(s.project()).unwrap();
     assert!(v.get("info").is_none());
 }
+
+#[test]
+fn removing_a_sliver_of_time_never_moves_a_clip_before_zero() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddMidiClip {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            name: None,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveTime {
+            start: -0.0,
+            end: 1e-120,
+        },
+    )
+    .unwrap();
+    assert!(s.project().clips.iter().all(|c| c.start >= 0.0));
+}

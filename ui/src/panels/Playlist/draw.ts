@@ -1,10 +1,11 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
-import type { Clip, Id, Marker, Note, Track } from "../../api/types";
+import type { Clip, Id, Marker, Note, Track, Warp } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { flagWidth, MARKER_STRIP } from "./markers";
 import { peaksFor } from "../../lib/peaks";
+import { warpMap } from "../../lib/warp";
 import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx, waveColumns } from "./waveform";
 
 export interface Palette {
@@ -313,7 +314,7 @@ function drawClip(
  */
 function drawWaveform(
   ctx: CanvasRenderingContext2D,
-  audio: { source: string; offset_seconds: number; gain_db: number },
+  audio: { source: string; offset_seconds: number; gain_db: number; warp?: Warp },
   r: Rect,
   top: number,
   ch: number,
@@ -339,9 +340,15 @@ function drawWaveform(
     return;
   }
   if (!peaks) return;
+  // A warped clip's sample is drawn through its warp, as it plays.
+  const warp = audio.warp?.enabled ? warpMap(audio.warp, audio.offset_seconds, s.bpm) : null;
   const cols = waveColumns(
     peaks,
-    { secondsPerPx: spp, offsetSeconds: audio.offset_seconds },
+    {
+      secondsPerPx: spp,
+      offsetSeconds: audio.offset_seconds,
+      secondsAt: warp ? (px) => warp.secondsAt(px / s.view.pxPerBeat) : undefined,
+    },
     Math.max(0, -x0),
     Math.min(r.w, s.width - x0),
     step,

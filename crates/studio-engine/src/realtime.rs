@@ -68,6 +68,9 @@ struct Shared {
     /// Callbacks that took longer than the audio they made lasts.
     overloads: AtomicU64,
     xruns: AtomicU64,
+    /// Frames from a callback to its first frame reaching the speakers, as the output last
+    /// reported it; 0 until it has.
+    output_latency: AtomicU32,
     non_finite: AtomicU64,
     /// Frames the output asked for in its last callback (its buffer size; 0 before the first).
     block_frames: AtomicU32,
@@ -185,6 +188,29 @@ impl Monitor {
         self.0.non_finite.load(Relaxed)
     }
 
+    /// How many frames after the engine renders them its samples reach the speakers (the
+    /// output's buffering plus the driver's and the converter's), as the device last reported
+    /// it; `None` before the first callback or when the device does not say. Recording
+    /// compensates by this plus the input's latency.
+    pub fn output_latency_frames(&self) -> Option<u32> {
+        match self.0.output_latency.load(Relaxed) {
+            0 => None,
+            f => Some(f),
+        }
+    }
+
+    /// The output latency in milliseconds at the engine's sample rate.
+    pub fn output_latency_ms(&self, sample_rate: u32) -> Option<f64> {
+        self.output_latency_frames()
+            .map(|f| f as f64 * 1000.0 / sample_rate.max(1) as f64)
+    }
+
+    /// For the output's callback: the latency it just measured. Atomic store only.
+    #[cfg_attr(not(feature = "realtime"), allow(dead_code))]
+    pub(crate) fn set_output_latency(&self, frames: u32) {
+        self.0.output_latency.store(frames, Relaxed);
+    }
+
     /// For the output's error callback.
     #[cfg_attr(not(feature = "realtime"), allow(dead_code))]
     pub(crate) fn count_xrun(&self) {
@@ -253,6 +279,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         peak_load: AtomicU32::new(0),
         overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
+        output_latency: AtomicU32::new(0),
         non_finite: AtomicU64::new(0),
         block_frames: AtomicU32::new(0),
         monitoring: AtomicU32::new(0),
@@ -779,6 +806,17 @@ mod tests {
             peak = buf.iter().fold(peak, |m, x| m.max(x.abs()));
         }
         peak
+    }
+
+    #[test]
+    fn output_latency_is_unknown_until_reported() {
+        let (c, _p) = channel(48_000.0);
+        let m = c.monitor();
+        assert_eq!(m.output_latency_frames(), None);
+        assert_eq!(m.output_latency_ms(48_000), None);
+        m.set_output_latency(480);
+        assert_eq!(m.output_latency_frames(), Some(480));
+        assert_eq!(m.output_latency_ms(48_000), Some(10.0));
     }
 
     #[test]

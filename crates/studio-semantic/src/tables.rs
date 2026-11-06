@@ -932,6 +932,53 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.odyssey",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("f_env", 0.08, 0.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("f_env", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("slop", 0.15, 0.0, 0.7),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("adsr_attack", 0.4, 0.001, 10.0),
+                    mul("adsr_decay", 0.75, 0.05, 10.0),
+                    add("f_env", 0.15, 0.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("adsr_release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("ring_level", 0.1, 0.0, 0.5),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("adsr_attack", 3.0, 0.01, 1.0),
+                    mul("adsr_release", 1.5, 0.1, 3.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "synth.sampler",
         &[
             (Brighter, &[mul("cutoff", 1.6, 300.0, 20_000.0)]),

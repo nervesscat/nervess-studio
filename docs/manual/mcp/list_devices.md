@@ -116,6 +116,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   {
     "category": "FM",
     "description": "4-operator FM in the DX100/TX81Z/Mega Drive mould: 8 algorithms, feedback, per-op ratio/level/ADSR. E-pianos, slap basses, bells, brass, 80s leads.",
-… (38 more lines)
+… (46 more lines)
 ```
 

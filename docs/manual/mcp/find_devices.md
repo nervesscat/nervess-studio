@@ -89,6 +89,18 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "score": 8
     },
     {
+      "category": "Sampler",
+      "description": "WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = \"root lo hi [vel_lo vel_hi] path\", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide.",
+      "kind": "synth.sampler",
+      "matching_presets": [
+        "Soft Pad Loop"
+      ],
+      "name": "Sampler",
+      "presets": 13,
+      "role": "instrument",
+      "score": 8
+    },
+    {
       "category": "Chip",
       "description": "C64 SID-style synth: 3 oscillators (tri/saw/pulse/noise, combined waves) with ring mod and sync, SID ADSR rates (0-15), 12 dB multimode filter, 6581/8580 models, PWM, vibrato and 50 Hz chord arpeggio. Osc 1 is modulated by osc 3.",
       "kind": "synth.sid",
@@ -103,18 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     {
       "category": "Analog",
       "description": "70s string machine (Solina / RS-505 style): violin, viola and bass registers through a lush three-line BBD ensemble. Oxygene pads, disco strings.",
-      "kind": "synth.strings",
-      "matching_presets": [
-        "Oxygene Strings",
-        "ARP Ensemble",
-        "Slow Swell",
-        "Dark 70s Strings",
-        "Wide Ensemble Pad",
-        "Vox Strings"
-      ],
-      "name": "Strings",
-      "presets": 10,
-      "role": "instrument",
-… (19 more lines)
+… (31 more lines)
 ```
 

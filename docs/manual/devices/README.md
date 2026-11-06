@@ -19,6 +19,7 @@ Every device that ships with nervess-studio, generated from its own description 
 | [Drum Machine](synth.drums.md) | `synth.drums` | Drums | 39 | 10 | Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. Per-sound tune, decay and level. |
 | [FM4](synth.fm4.md) | `synth.fm4` | FM | 39 | 12 | 4-operator FM in the DX100/TX81Z/Mega Drive mould: 8 algorithms, feedback, per-op ratio/level/ADSR. E-pianos, slap basses, bells, brass, 80s leads. |
 | [Organ](synth.organ.md) | `synth.organ` | Organ | 21 | 12 | Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker. Jazz, gospel, rock, soul. |
+| [Sampler](synth.sampler.md) | `synth.sampler` | Sampler | 31 | 13 | WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. |
 | [Wave](synth.wave.md) | `synth.wave` | Wavetable | 25 | 10 | PPG-style wavetable synth: 8 tables of 64 waves, position swept by envelope and LFO, stepped (PPG) or smooth, 8-bit lo-fi read, second oscillator, resonant low-pass, filter/position and amp envelopes. |
 
 ## Effects

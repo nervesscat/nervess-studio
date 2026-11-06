@@ -11,6 +11,8 @@ pub mod ensemble;
 pub mod flanger;
 pub mod gate;
 pub mod phaser;
+pub mod eq;
+pub mod vintage_eq;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
@@ -24,6 +26,10 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(compressor::Compressor::new(sr))
     }),
     (&gate::INFO, |sr| Box::new(gate::Gate::new(sr))),
+    (&eq::INFO, |sr| Box::new(eq::Eq::new(sr))),
+    (&vintage_eq::INFO, |sr| {
+        Box::new(vintage_eq::VintageEq::new(sr))
+    }),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

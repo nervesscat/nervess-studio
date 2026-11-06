@@ -2400,6 +2400,8 @@ mod tests {
                 }),
             );
         }
+        // The lanes point at the devices `apply` installed: relink them to the clicks.
+        r.link_lanes();
         let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
         r.render_block(0.0, &mut l, &mut rr);
         assert_eq!(r.latency(), N);

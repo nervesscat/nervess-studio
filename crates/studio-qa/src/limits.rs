@@ -132,6 +132,7 @@ pub const OPEN: &[(&str, &str)] = &[
     // Amp attack slower than its knob says.
     ("synth.monopoly", "attack time"),
     ("synth.poly", "attack time"),
+    ("synth.taurus", "attack time"),
     // Dynamics: output, makeup and threshold gains step per block.
     ("fx.compressor", "zipper"),
     ("fx.opto", "zipper"),

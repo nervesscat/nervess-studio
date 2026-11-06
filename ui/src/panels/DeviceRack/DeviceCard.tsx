@@ -2,14 +2,16 @@ import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
-import { DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent } from "../../components";
+import { DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
+import { api } from "../../api/client";
 import { useStudio } from "../../store";
 import { AutoParam } from "./AutoParam";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
-import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { MidiOutPort } from "./MidiOutPort";
+import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
   device: Device;
@@ -54,7 +56,10 @@ let copied: { kind: string; params: Record<string, number> } | null = null;
 const abSlots = new Map<Id, AbState>();
 
 /** One device in the rack: header (power, name, presets, tools, order, remove) and its params. */
-export function DeviceCard({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
+/** Re-renders only when its device or info changes (memoLatest): edits elsewhere skip the card. */
+export const DeviceCard = memoLatest(DeviceCardView, "DeviceCard");
+
+function DeviceCardView({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const devices = useStudio((s) => s.devices);
@@ -79,6 +84,13 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
   const presets = presetsOf(info);
   const current = info ? matchingPreset(device, info) : "";
   const isEffect = role === "effect";
+  const hosted = isHostedKind(device.kind);
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const openEditor = () =>
+    api.plugins.editor(device.id, true).then(
+      () => setEditorError(null),
+      (e: unknown) => setEditorError(e instanceof Error ? e.message : String(e)),
+    );
 
   const moveTo = (target: Record<string, number>) => {
     const cmd = info && setParamsCommand(device, info, target);
@@ -236,6 +248,16 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
             {showFace ? "◎" : "▦"}
           </button>
         )}
+        {hosted && (
+          <button
+            className="rack-btn"
+            title={editorError ? `Plugin editor: ${editorError}` : "Open the plugin's own editor"}
+            aria-label="Open the plugin's editor"
+            onClick={() => void openEditor()}
+          >
+            ⧉
+          </button>
+        )}
         <button className="rack-btn" title="Reset all to defaults" disabled={!info || !info.params.some((p) => isChanged(device, p))} onClick={() => info && moveTo(presetValues(info, null))}>
           ↺
         </button>
@@ -274,7 +296,8 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               />
             )}
             {!info && <UnknownParams device={device} />}
-            <DataFields device={device} />
+            <MidiOutPort device={device} />
+          <DataFields device={device} />
           </div>
         </LearnDevice.Provider>
       )}

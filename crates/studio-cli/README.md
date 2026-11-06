@@ -32,6 +32,7 @@ failure exits with 1.
 | `nervess completions bash|zsh|fish|powershell`, `nervess man [dir]` | Shell completions on stdout; man pages (`nervess.1` and one per subcommand). |
 | `nervess serve [--port 7340] [--project song.nervess] [--data dir] [--ui dir] [--no-audio]` | The studio server (HTTP API, live updates, MCP over HTTP), the same as `nervess-studio`. |
 | `nervess doctor [--no-audio] [--format json]` | What this install sees: version, data folder and action log, audio output, plugin folders, the UI build, devices and MCP tools, with problems listed. |
+| `nervess mcp-config [--for json|claude] [--name N] [--no-audio] [--data dir]` | How to register `nervess mcp` with an MCP client: an `mcpServers` entry, or a `claude mcp add` line, with this binary's full path. |
 | `nervess mcp [--data dir] [--project file] [--no-audio]` | The MCP server on stdin/stdout, the same as `nervess-studio --stdio`. |
 
 Example: a script an agent can write without knowing ids in advance.

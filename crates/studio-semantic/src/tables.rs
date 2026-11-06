@@ -960,6 +960,53 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.polysix",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("eg_int", 0.08, 0.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("eg_int", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("sub_level", 0.15, 0.0, 0.7),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("attack", 0.4, 0.001, 10.0),
+                    mul("decay", 0.75, 0.05, 10.0),
+                    add("eg_int", 0.15, 0.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("noise", 0.05, 0.0, 0.3),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("attack", 3.0, 0.01, 1.0),
+                    mul("release", 1.5, 0.1, 3.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "synth.gameboy",
         &[
             (

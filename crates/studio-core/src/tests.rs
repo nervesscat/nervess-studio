@@ -2362,6 +2362,80 @@ fn time_edits_move_automation_with_the_song() {
 }
 
 #[test]
+fn strip_trim_phase_width_and_pan_law_clamp_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let before = s.project().clone();
+    for cmd in [
+        Command::SetTrackTrim {
+            track: t,
+            trim_db: 40.0,
+        },
+        Command::SetTrackPhase {
+            track: t,
+            invert: true,
+        },
+        Command::SetTrackWidth {
+            track: t,
+            width: 3.0,
+        },
+        Command::SetPanLaw {
+            law: PanLaw::Minus4_5,
+        },
+    ] {
+        s.execute(&me, Source::Ui, cmd).unwrap();
+    }
+    let bus = &s.project().track(t).unwrap().bus;
+    assert_eq!(
+        (bus.trim_db, bus.phase_invert, bus.width),
+        (24.0, true, 2.0)
+    );
+    assert_eq!(s.project().pan_law, PanLaw::Minus4_5);
+    for bad in [
+        Command::SetTrackTrim {
+            track: t,
+            trim_db: f32::NAN,
+        },
+        Command::SetTrackWidth {
+            track: t,
+            width: f32::INFINITY,
+        },
+    ] {
+        assert!(s.execute(&me, Source::Ui, bad).is_err());
+    }
+    for _ in 0..4 {
+        assert!(s.undo(&me, Source::Ui));
+    }
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn old_projects_open_with_a_neutral_strip() {
+    let mut p = Project::default();
+    p.tracks.push(Track {
+        id: 1,
+        name: "A".into(),
+        kind: TrackKind::Audio,
+        color: "#fff".into(),
+        instrument: None,
+        bus: Bus::default(),
+        mute: false,
+        solo: false,
+        armed: false,
+        group: None,
+        frozen: None,
+        sends: Vec::new(),
+    });
+    let json = serde_json::to_string(&p).unwrap();
+    // Defaults are left out, so a project saved before the strip had them reads the same.
+    assert!(!json.contains("trim_db") && !json.contains("width") && !json.contains("pan_law"));
+    let back: Project = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.tracks[0].bus.width, 1.0);
+    assert_eq!(back, p);
+}
+
+#[test]
 fn removing_the_tempo_change_at_a_beat_that_is_not_a_number_removes_nothing() {
     let mut p = Project::default();
     for beat in [4.0, 8.0] {
@@ -2479,4 +2553,67 @@ fn controller_lanes_round_trip_as_json() {
     )
     .unwrap();
     assert!(clip.controllers.is_empty());
+}
+
+#[test]
+fn project_info_sets_given_fields_and_undoes() {
+    let mut s = Session::new(Project::default());
+    let h = Actor::human();
+    s.execute(
+        &h,
+        Source::Ui,
+        Command::SetProjectInfo {
+            artist: Some("  Nerve  ".into()),
+            genre: Some("Lo-fi".into()),
+            key: None,
+            notes: Some("bridge needs work\n\n".into()),
+            tags: Some(vec![
+                "chill".into(),
+                " ".into(),
+                "Chill".into(),
+                "rain".into(),
+            ]),
+        },
+    )
+    .unwrap();
+    let info = &s.project().info;
+    assert_eq!(info.artist, "Nerve");
+    assert_eq!(info.genre, "Lo-fi");
+    assert_eq!(info.notes, "bridge needs work");
+    assert_eq!(info.tags, ["chill", "rain"]);
+    // Only the fields given change.
+    s.execute(
+        &h,
+        Source::Ui,
+        Command::SetProjectInfo {
+            artist: None,
+            genre: None,
+            key: Some("F minor".into()),
+            notes: None,
+            tags: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.project().info.artist, "Nerve");
+    assert_eq!(s.project().info.key, "F minor");
+    // Too long is refused and changes nothing.
+    assert!(s
+        .execute(
+            &h,
+            Source::Ui,
+            Command::SetProjectInfo {
+                artist: Some("x".repeat(ProjectInfo::MAX_FIELD + 1)),
+                genre: None,
+                key: None,
+                notes: None,
+                tags: None,
+            },
+        )
+        .is_err());
+    assert!(s.undo(&h, Source::Ui));
+    assert!(s.undo(&h, Source::Ui));
+    assert!(s.project().info.is_empty());
+    // An empty info is left out of the saved project, and old projects load without it.
+    let v = serde_json::to_value(s.project()).unwrap();
+    assert!(v.get("info").is_none());
 }

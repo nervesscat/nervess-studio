@@ -1,0 +1,14 @@
+[package]
+name = "studio-clap-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A tiny CLAP plugin (gain + note-to-sine) built in-tree, for testing the studio's CLAP host against a real shared library."
+publish = false
+
+[lib]
+name = "nervess_test_clap"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+clap-sys = "0.5"

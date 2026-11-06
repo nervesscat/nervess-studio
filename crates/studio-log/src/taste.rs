@@ -609,7 +609,12 @@ impl Learner {
         }
 
         match (&e.action, v.kind) {
-            (Action::Command { command, outcome }, VisitKind::Applied { step, .. }) => {
+            (
+                Action::Command {
+                    command, outcome, ..
+                },
+                VisitKind::Applied { step, .. },
+            ) => {
                 let ctype = command_type(command);
                 if human {
                     *self.human_commands.entry(ctype.clone()).or_default() += 1;

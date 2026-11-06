@@ -1,9 +1,9 @@
 // The rest of the transport bar: time signature (typed numerator, picked denominator) and the
-// position display following it, tap tempo, the master volume knob, and record arm.
+// position display following it, tap tempo, the master volume knob, and the record button.
 
 import { expect, expectProject, test } from "./fixtures";
 
-test("transport: 7/8 from the bar, positions in 7/8, tap tempo, master knob, record arm", async ({ studio: page, request }) => {
+test("transport: 7/8 from the bar, positions in 7/8, tap tempo, master knob, record button", async ({ studio: page, request }) => {
   const tp = page.locator(".tp");
   const sig = tp.getByTitle("Time signature");
 
@@ -47,11 +47,12 @@ test("transport: 7/8 from the bar, positions in 7/8, tap tempo, master knob, rec
   await master.dblclick();
   await expectProject(request, (p) => p.master.volume_db === 0, "master back to 0 dB");
 
-  // Record arm: the button and Ctrl+R light it and switch it off.
-  const rec = tp.getByTitle(/^Record arm/);
-  await rec.click();
-  await expect(rec).toHaveClass(/\bon\b|is-rec|armed/);
-  await page.locator("body").click({ position: { x: 800, y: 300 } });
-  await page.keyboard.press("Control+r");
-  await expect(rec).not.toHaveClass(/\bon\b|is-rec|armed/);
+  // Record: tracks are armed on their headers; the button says what it would record on.
+  const rec = tp.getByTestId("record");
+  await expect(rec).toHaveAttribute("title", /arm a track first/);
+  const r = await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "Keys", kind: "instrument" }] } });
+  const track = (await r.json()).outcomes[0].created[0] as number;
+  await page.locator(`[data-testid="track-header"][data-track-id="${track}"]`).getByTitle("Record arm").click();
+  await expectProject(request, (p) => p.tracks.some((t) => t.id === track && t.armed), "the track is armed");
+  await expect(rec).toHaveAttribute("title", /^Record on 1 armed track/);
 });

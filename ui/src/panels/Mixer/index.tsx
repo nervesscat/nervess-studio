@@ -5,7 +5,7 @@ import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { type ClickMode, dropIndex, loadNarrow, muteCommands, saveNarrow, splitReturns } from "./helpers";
 import { addVcaCommand, clearSoloCommands, spillTracks, isHeard, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS } from "./console";
-import { Scenes } from "./Scenes";
+import { sceneKeys, Scenes } from "./Scenes";
 import { Strip } from "./Strip";
 import { VcaStrip } from "./VcaStrip";
 import { hiddenCount, loadView, saveView, viewTracks, type MixerView } from "./views";
@@ -98,6 +98,8 @@ export function Mixer() {
       { keys: "S", label: "Solo the selected track", run: () => project && selectedTrack !== null && solo(project, selectedTrack, "single") },
       { keys: "ArrowLeft", label: "Previous track", repeat: true, run: () => step(-1) },
       { keys: "ArrowRight", label: "Next track", repeat: true, run: () => step(1) },
+      ...sceneKeys(project?.scenes ?? []).map((k) => ({ keys: k.keys, label: k.label, run: () => void run(k.command) })),
+      { keys: "Shift+0", label: "Store the console as a new scene", run: () => project && void run({ type: "save_mixer_scene", name: null, scene: null }) },
     ] as Shortcut[]
   ).map((s) => ({ ...s, group: "Mixer" }));
   useShortcuts("mixer", shortcuts);

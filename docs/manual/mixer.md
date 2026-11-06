@@ -54,6 +54,8 @@ audio live yet ([Transport](transport.md#playback)), so they stay at silence for
 | ← / → | Select the previous / next track |
 | M | Mute / unmute the selected track |
 | S | Solo / unsolo the selected track |
+| Shift+1 … Shift+9 | Recall mixer scene 1–9 (in the order they were stored) |
+| Shift+0 | Store the console as a new scene |
 
 ## Words
 

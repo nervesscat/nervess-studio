@@ -11,7 +11,10 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Bbd, DcBlocker, Glide, Lfo, LfoShape, OnePole, OtaLowpass};
+use studio_dsp::{
+    Adsr, Bbd, Blep, DcBlocker, Glide, Lfo, LfoShape, OnePole, OtaLowpass, Oversampler,
+    BLEP_LATENCY,
+};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.alphajuno",
@@ -92,6 +95,8 @@ const VOICES: usize = 6;
 const CONTROL: usize = 16;
 /// Scales the DCO mix so one full note peaks around 0.3.
 const MIX: f32 = 0.3;
+/// Room for the VCA delay ([`BLEP_LATENCY`] plus the 2x oversampler's latency).
+const VCA_DELAY_MAX: usize = 32;
 /// Most voices one note can stack in unison: all of them.
 const MAX_UNISON: usize = VOICES;
 /// How far the filter closes for the softest note at full `vel_filter`.
@@ -175,36 +180,24 @@ impl Env4 {
 }
 
 #[inline]
-fn blep(t: f32, dt: f32) -> f32 {
-    if dt <= 0.0 {
-        0.0
-    } else if t < dt {
-        let x = t / dt;
-        x + x - x * x - 1.0
-    } else if t > 1.0 - dt {
-        let x = (t - 1.0) / dt;
-        x * x + x + x + 1.0
-    } else {
-        0.0
-    }
-}
-
-#[inline]
 fn fract(x: f32) -> f32 {
     x - x.floor()
 }
 
-/// Band-limited saw at phase `t`.
+/// Naive saw at phase `t`.
 #[inline]
-fn saw(t: f32, dt: f32) -> f32 {
-    2.0 * t - 1.0 - blep(t, dt)
+fn saw(t: f32) -> f32 {
+    2.0 * t - 1.0
 }
 
-/// Band-limited pulse, high for the first `w` of the cycle.
+/// Naive pulse, high for the first `w` of the cycle.
 #[inline]
-fn pulse(t: f32, w: f32, dt: f32) -> f32 {
-    let x = if t < w { 1.0 } else { -1.0 };
-    x + blep(t, dt) - blep(fract(t - w + 1.0), dt)
+fn pulse(t: f32, w: f32) -> f32 {
+    if t < w {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 /// Waveform settings shared by every voice for one control period.
@@ -235,7 +228,15 @@ struct Voice {
     /// Main-cycle count mod 4: the sub-oscillators' phase, locked to the DCO.
     cycle: u8,
     noise: u32,
+    /// Band-limits the DCO mix's edges.
+    blep: Blep,
     filter: OtaLowpass,
+    /// Runs the filter at 2x: its input saturation would alias at the base rate.
+    os: Oversampler,
+    /// The VCA gain, delayed by the DCO's and the oversampler's latency so the envelope meets
+    /// the note it shapes.
+    vca_delay: [f32; VCA_DELAY_MAX],
+    vca_pos: usize,
     env: Env4,
     gate: Adsr,
     env_value: f32,
@@ -257,7 +258,11 @@ impl Voice {
             dt: 0.0,
             cycle: 0,
             noise: seed,
+            blep: Blep::default(),
             filter: OtaLowpass::default(),
+            os: Oversampler::new(2),
+            vca_delay: [0.0; VCA_DELAY_MAX],
+            vca_pos: 0,
             env: Env4::default(),
             gate: Adsr::default(),
             env_value: 0.0,
@@ -275,54 +280,109 @@ impl Voice {
         (x >> 8) as f32 * (2.0 / 16_777_216.0) - 1.0
     }
 
-    /// One sample of the DCO mix.
+    /// One sample of the DCO mix, [`BLEP_LATENCY`] samples late: the waves are written
+    /// naive and every edge they cross (and the pulse-saw's corners) is band-limited.
     #[inline]
     fn dco(&mut self, d: &Dco) -> f32 {
-        let (t, dt, w) = (self.phase, self.dt, d.width);
+        let (t0, dt, w) = (self.phase, self.dt, d.width);
+        let mut t = t0 + dt;
+        let wrapped = t >= 1.0;
+        let cycle0 = self.cycle;
+        if wrapped {
+            t -= 1.0;
+            self.cycle = (self.cycle + 1) % 4;
+        }
+        self.phase = t;
+        // How far before this sample the phase passed `p` (0..1), and the cycle count then.
+        let (cycle1, b) = (self.cycle, &mut self.blep);
+        let cross = move |p: f32| -> Option<(f32, u8)> {
+            if dt <= 0.0 {
+                None
+            } else if wrapped && p <= t {
+                Some(((t - p) / dt, cycle1))
+            } else if wrapped && p > t0 {
+                Some(((t + 1.0 - p) / dt, cycle0))
+            } else if !wrapped && t0 < p && p <= t {
+                Some(((t - p) / dt, cycle0))
+            } else {
+                None
+            }
+        };
+        let step = |b: &mut Blep, p: f32, jump: f32| {
+            if let Some((past, _)) = cross(p) {
+                b.step(past, jump);
+            }
+        };
+
         let mut x = match d.pulse {
-            1 => pulse(t, 0.5, dt),
-            2 => pulse(t, w, dt),
+            1 | 2 => {
+                let w = if d.pulse == 1 { 0.5 } else { w };
+                step(b, 0.0, 2.0);
+                step(b, w, -2.0);
+                pulse(t, w)
+            }
             3 => {
                 // A ramp across the high part of the pulse, -1 for the rest, DC removed.
+                step(b, w, -2.0);
+                if let Some((past, _)) = cross(0.0) {
+                    b.ramp(past, 2.0 / w * dt);
+                }
+                if let Some((past, _)) = cross(w) {
+                    b.ramp(past, -2.0 / w * dt);
+                }
                 let ramp = if t < w { 2.0 * t / w - 1.0 } else { -1.0 };
-                ramp - blep(fract(t - w + 1.0), dt) + (1.0 - w)
+                ramp + (1.0 - w)
             }
             _ => 0.0,
         };
         x += match d.saw {
-            1 => saw(t, dt),
+            1 => {
+                step(b, 0.0, -2.0);
+                saw(t)
+            }
             2 => {
                 // Two saws a pulse width apart: the PWM saw.
-                let t2 = fract(t + w);
-                0.5 * (saw(t, dt) + saw(t2, dt)) * 1.4
+                step(b, 0.0, -1.4);
+                step(b, 1.0 - w, -1.4);
+                0.5 * (saw(t) + saw(fract(t + w))) * 1.4
             }
             3 => {
                 // A saw notched by a narrow pulse at twice its frequency.
-                let t2 = fract(2.0 * t);
-                saw(t, dt) - 0.5 * pulse(t2, 0.25, 2.0 * dt) - 0.25
+                step(b, 0.0, -3.0);
+                step(b, 0.5, -1.0);
+                step(b, 0.125, 1.0);
+                step(b, 0.625, 1.0);
+                saw(t) - 0.5 * pulse(fract(2.0 * t), 0.25) - 0.25
             }
             _ => 0.0,
         };
         if d.sub > 0 {
-            let (div, w) = match d.sub {
-                1 => (2.0, 0.5),
-                2 => (2.0, 0.25),
-                3 => (4.0, 0.5),
-                _ => (4.0, 0.25),
+            let (div, ws) = match d.sub {
+                1 => (2u8, 0.5),
+                2 => (2, 0.25),
+                3 => (4, 0.5),
+                _ => (4, 0.25),
             };
-            let cyc = (self.cycle % div as u8) as f32;
-            let ts = (cyc + t) / div;
-            x += pulse(ts, w, dt / div) * d.sub_level;
+            // It rises when the count wraps and falls `ws` of its own cycle on.
+            let fall = ws * div as f32;
+            let (fall_cycle, fall_p) = (fall.floor() as u8, fract(fall));
+            if let Some((past, c)) = cross(0.0) {
+                if c % div == 0 {
+                    b.step(past, 2.0 * d.sub_level);
+                }
+            }
+            if let Some((past, c)) = cross(fall_p) {
+                if c % div == fall_cycle {
+                    b.step(past, -2.0 * d.sub_level);
+                }
+            }
+            let ts = ((self.cycle % div) as f32 + t) / div as f32;
+            x += pulse(ts, ws) * d.sub_level;
         }
         if d.noise > 0.0 {
             x += self.white() * d.noise;
         }
-        self.phase += dt;
-        if self.phase >= 1.0 {
-            self.phase -= 1.0;
-            self.cycle = (self.cycle + 1) % 4;
-        }
-        x
+        self.blep.push(x)
     }
 }
 
@@ -825,8 +885,10 @@ impl Instrument for AlphaJuno {
                     + self.key_follow * (pitch - 60.0) / 12.0
                     - self.vel_filter * VEL_FILTER_OCT * (1.0 - v.velocity)
                     + wheel_open;
-                v.filter
-                    .set(self.cutoff * octaves.exp2(), self.resonance, self.sr);
+                // At the oversampled rate, with the cutoff capped as at the base rate.
+                let fc = (self.cutoff * octaves.exp2()).min(self.sr * 0.45);
+                v.filter.set(fc, self.resonance, 2.0 * self.sr);
+                let latency = (BLEP_LATENCY + v.os.latency()).min(VCA_DELAY_MAX);
                 let amp = (1.0 - self.vel_sens * (1.0 - v.velocity)) * self.level * MIX;
                 let (gl, gr) = if v.uni_pos == 0.0 {
                     (1.0, 1.0)
@@ -846,7 +908,12 @@ impl Instrument for AlphaJuno {
                     e = v.env.next();
                     let g = if vca_gate { v.gate.next() } else { e };
                     let x = v.dco(&dco);
-                    let y = v.filter.process(x) * g;
+                    let filter = &mut v.filter;
+                    let y = v.os.process(x, |x| filter.process(x));
+                    // The gain from `latency` samples ago, in time with `y`.
+                    v.vca_delay[v.vca_pos] = g;
+                    v.vca_pos = (v.vca_pos + 1) % latency;
+                    let y = y * v.vca_delay[v.vca_pos];
                     *out += y * mid_amp;
                     *out_side += y * side_amp;
                 }

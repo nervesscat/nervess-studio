@@ -483,6 +483,8 @@ impl Processor {
     /// Fills an interleaved output buffer of `channels` channels (left, right, then silence; a
     /// mono output gets the sum).
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
+        // Devices that play hardware (an external instrument) send from here and only here.
+        studio_device::midi_out::set_live_thread(true);
         let t0 = Instant::now();
         self.receive();
         let channels = channels.max(1);
@@ -1014,6 +1016,8 @@ mod tests {
             },
         );
         c.set_project(s.project());
+        // The mute fades out over a few milliseconds (no click), then it is silent.
+        pump(&mut p, 0.02);
         assert_eq!(pump(&mut p, 0.05), 0.0, "muted");
         // Far more updates than the ring holds: they queue, and arrive in order.
         for i in 0..(RING * 2) {

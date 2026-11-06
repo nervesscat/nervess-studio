@@ -1,11 +1,12 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Track } from "../../api/types";
 import { meters } from "../../api/client";
-import { Knob, Meter, PanKnob, Toggle } from "../../components";
+import { Knob, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
 import { colorByType } from "./colors";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { trackMenu } from "./menus";
+import { clickMode, muteCommands, soloCommands } from "../Mixer/helpers";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -33,7 +34,10 @@ interface Props {
 const INDENT = 12;
 
 /** One row of the playlist's track list: colour, name, instrument, mute/solo/arm, volume. */
-export function TrackHeader({
+/** Re-renders only when its data changes (memoLatest): an edit elsewhere skips the row. */
+export const TrackHeader = memoLatest(TrackHeaderView, "TrackHeader");
+
+function TrackHeaderView({
   track,
   index,
   height,
@@ -173,16 +177,20 @@ export function TrackHeader({
           on={track.mute}
           label="M"
           color="var(--mute)"
-          title="Mute"
-          onChange={(mute) => void run({ type: "set_track_mute", track: track.id, mute })}
+          title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)"
+          onChange={(_, e) => {
+            const p = useStudio.getState().project;
+            if (p) void run(...muteCommands(p, track.id, clickMode(e)));
+          }}
         />
         <Toggle
           on={track.solo}
           label="S"
           color="var(--solo)"
-          title="Solo"
-          onChange={(solo) => {
-            void run({ type: "set_track_solo", track: track.id, solo });
+          title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)"
+          onChange={(solo, e) => {
+            const p = useStudio.getState().project;
+            if (p) void run(...soloCommands(p, track.id, clickMode(e)));
             if (solo) useStudio.getState().note("solo_listen", { track: track.id });
           }}
         />

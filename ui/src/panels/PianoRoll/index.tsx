@@ -14,8 +14,11 @@ import { Toolbar, type Tool } from "./Toolbar";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
 import { AutomationLane } from "./AutomationLane";
+import { transformArgs, type Transform } from "./transforms";
+import { api } from "../../api/client";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
+import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
 
 /** Editor settings that outlive switching clips. */
 interface Prefs {
@@ -62,17 +65,17 @@ export function PianoRoll() {
     qSwing: 0,
   });
 
-  if (!project) return <Hint text="Connecting to the studio…" />;
+  if (!project) return <Hint loading title="Connecting to the studio…" />;
   const clip = project.clips.find((c) => c.id === selectedClip);
-  if (!clip) return <Hint text="Select a clip (double-click one in the playlist) to edit its notes or audio." />;
+  if (!clip) return <Hint glyph="♪" title="No clip open" hint="Double-click a clip in the playlist to edit its notes or audio here." />;
   if (clip.content.type !== "midi") return <AudioClipEditor key={clip.id} clip={clip} />;
   return <Editor key={clip.id} clip={clip} prefs={prefs} setPrefs={(p) => setPrefs((x) => ({ ...x, ...p }))} />;
 }
 
-function Hint({ text }: { text: string }) {
+function Hint(props: EmptyStateProps) {
   return (
     <div className="panel pianoroll">
-      <div className="pr-empty">{text}</div>
+      <EmptyState {...props} />
     </div>
   );
 }
@@ -476,6 +479,16 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
   };
 
+  /** A music tool over the whole clip, in the highlighted key (one undo step in the studio). */
+  const runTransform = async (t: Transform) => {
+    try {
+      await api.music(t.tool, transformArgs(t, clip.id, prefs.root, prefs.scale));
+      useStudio.getState().setError(null);
+    } catch (e) {
+      useStudio.getState().setError(`${t.label}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   // The note menu calls the latest actions, so they see the selection it made.
   const menuActions = useRef<NoteActions>(null!);
   menuActions.current = {
@@ -489,6 +502,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     quantise: doQuantise,
     apply: runFunction,
     velocity: (v) => inspect("velocity", v),
+    transform: (t) => void runTransform(t),
   };
 
   const zoom = (f: number) =>

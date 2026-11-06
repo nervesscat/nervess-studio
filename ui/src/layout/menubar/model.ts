@@ -42,6 +42,9 @@ export interface MenuActions {
   unsavedWork: () => void;
   previousVersions: () => void;
   startPage: () => void;
+  projectInfo: () => void;
+  saveCopy: () => void;
+  revert: () => void;
 }
 
 export interface TopMenu {
@@ -98,6 +101,9 @@ export function buildMenus(
         "Save as…",
         { label: "Save as template…", disabled: noProject, run: actions.saveTemplate },
         { label: "Previous versions…", disabled: noProject, run: actions.previousVersions },
+        { label: "Project info and notes…", disabled: noProject, run: actions.projectInfo },
+        { label: "Save a copy…", disabled: noProject, run: actions.saveCopy },
+        { label: "Revert to saved", disabled: noProject, run: actions.revert },
         { label: "Unsaved work and autosave…", run: actions.unsavedWork },
         { label: "Start page…", run: actions.startPage },
         SEPARATOR,

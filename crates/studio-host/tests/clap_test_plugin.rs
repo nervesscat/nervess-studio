@@ -262,3 +262,35 @@ fn pitch_wheel_and_mod_wheel_reach_the_plugin_as_midi() {
         .count();
     assert!(differs > 1000, "the mod wheel adds vibrato ({differs})");
 }
+
+#[test]
+fn values_a_plugin_changes_itself_come_back_as_edits() {
+    let _s = serial();
+    let mut a = sine();
+    a.set_param("10", 0.25);
+    a.set_param("11", -3.0);
+    let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+    a.render(&mut l, &mut r);
+    let state = a.take_data().remove(0);
+
+    // Loading the state makes the plugin rescan its values; the control side reports the
+    // ones that changed, in studio units, under the device's tag.
+    let d = find("nervess.test.sine");
+    let tag = 0x5E7;
+    let mut b = clap::instrument(&d, leak_info(&d), 48_000.0, tag).unwrap();
+    live::take_param_edits();
+    b.set_data(&state.0, &state.1);
+    live::idle();
+    let mut edits: Vec<(String, f32)> = live::take_param_edits()
+        .into_iter()
+        .filter(|e| e.tag == tag)
+        .map(|e| (e.param, e.value))
+        .collect();
+    edits.sort_by(|x, y| x.0.cmp(&y.0));
+    assert_eq!(edits, [("10".to_string(), 0.25), ("11".to_string(), -3.0)]);
+    live::idle();
+    assert!(
+        live::take_param_edits().iter().all(|e| e.tag != tag),
+        "reported once"
+    );
+}

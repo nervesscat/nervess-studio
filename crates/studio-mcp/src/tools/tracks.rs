@@ -19,7 +19,7 @@ pub fn tools() -> Vec<Tool> {
                 let p = s["properties"].as_object_mut().unwrap();
                 p.remove("track");
                 p.insert("name".into(), json!({ "type": "string", "description": "Track name; default the instrument's name" }));
-                p.insert("kind".into(), json!({ "type": "string", "enum": ["instrument", "audio"], "description": "Default instrument" }));
+                p.insert("kind".into(), json!({ "type": "string", "enum": ["instrument", "audio", "return"], "description": "Default instrument; a return track is an effect bus other tracks send to" }));
                 p.insert("instrument".into(), json!({ "type": "string", "description": "Instrument kind, short name or search words (find_devices lists them)" }));
                 p.insert("preset".into(), json!({ "type": "string", "description": "Preset name of the instrument" }));
                 p.insert("clip_name".into(), json!({ "type": "string", "description": "Name of the first clip" }));
@@ -163,12 +163,17 @@ fn create_track(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let kind = match args::opt_str(a, "kind")? {
         None | Some("instrument") => TrackKind::Instrument,
         Some("audio") => TrackKind::Audio,
-        Some(k) => return Err(format!("`kind` is \"instrument\" or \"audio\", got {k:?}")),
+        Some("return") => TrackKind::Return,
+        Some(k) => {
+            return Err(format!(
+                "`kind` is \"instrument\", \"audio\" or \"return\", got {k:?}"
+            ))
+        }
     };
     let instrument = args::opt_str(a, "instrument")?;
     let preset = args::opt_str(a, "preset")?;
-    if kind == TrackKind::Audio && instrument.is_some() {
-        return Err("audio tracks have no instrument".into());
+    if kind != TrackKind::Instrument && instrument.is_some() {
+        return Err("only instrument tracks have an instrument".into());
     }
     if preset.is_some() && instrument.is_none() {
         return Err("`preset` needs an `instrument`".into());
@@ -182,6 +187,7 @@ fn create_track(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             || match kind {
                 TrackKind::Instrument => "Track".to_string(),
                 TrackKind::Audio => "Audio".to_string(),
+                TrackKind::Return => "Return".to_string(),
             },
             |i| i.name.to_string(),
         ),

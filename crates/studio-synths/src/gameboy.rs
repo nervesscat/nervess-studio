@@ -1,0 +1,589 @@
+//! Game Boy DMG-style chip synth: the pulse channel (four duty patterns, hardware volume
+//! envelope, frequency sweep), the wave channel (32 4-bit samples of wave RAM with its 100/50/25%
+//! volume shift) and the noise channel (15-bit or buzzy 7-bit LFSR), with the 11-bit frequency
+//! registers, hard left/center/right panning and the console's DC-blocking output.
+
+use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
+use studio_dsp::{ChipNoise, LfsrKind, OnePole, StepOsc, TAU};
+
+const WAVES: [&str; 10] = [
+    "Sine", "Triangle", "Saw", "Square", "Pulse 25", "Organ", "Bass", "Vox", "Bell", "Growl",
+];
+
+pub static INFO: DeviceInfo = DeviceInfo {
+    kind: "synth.gameboy",
+    name: "Game Boy",
+    role: DeviceRole::Instrument,
+    category: "Chip",
+    description: "Game Boy-style chip synth: pulse with duty, volume envelope and sweep, a 4-bit \
+                  32-sample wave channel with 10 tables, LFSR noise, chord arpeggio, hard panning.",
+    params: &[
+        ParamInfo::choice(
+            "mode",
+            "Channel",
+            &["Pulse", "Wave", "Wave + Pulse", "Noise"],
+            0,
+        )
+        .group("Channel"),
+        ParamInfo::choice("pan", "Pan", &["Left", "Center", "Right"], 1).group("Channel"),
+        ParamInfo::choice("voices", "Voices", &["Poly", "Mono"], 0).group("Channel"),
+        ParamInfo::choice("duty", "Duty", &["12.5%", "25%", "50%", "75%"], 2).group("Pulse"),
+        ParamInfo::new("sweep_pace", "Sweep Pace", 0.0, 7.0, 0.0, Unit::Generic).group("Pulse"),
+        ParamInfo::choice("sweep_dir", "Sweep", &["Up", "Down"], 1).group("Pulse"),
+        ParamInfo::new("sweep_shift", "Sweep Shift", 1.0, 7.0, 3.0, Unit::Generic).group("Pulse"),
+        ParamInfo::choice("wave", "Wave", &WAVES, 0).group("Wave"),
+        ParamInfo::choice("wave_volume", "Wave Volume", &["100%", "50%", "25%"], 0).group("Wave"),
+        ParamInfo::choice("noise_width", "Noise", &["15-bit", "7-bit (buzzy)"], 0).group("Noise"),
+        ParamInfo::new("env_volume", "Start Volume", 0.0, 15.0, 15.0, Unit::Generic)
+            .group("Envelope"),
+        ParamInfo::choice("env_dir", "Direction", &["Down", "Up"], 0).group("Envelope"),
+        ParamInfo::new("env_pace", "Env Pace", 0.0, 7.0, 0.0, Unit::Generic).group("Envelope"),
+        ParamInfo::new("release", "Release", 0.0, 2.0, 0.03, Unit::Seconds).group("Envelope"),
+        ParamInfo::new("velocity", "Velocity", 0.0, 1.0, 0.5, Unit::Normal).group("Envelope"),
+        ParamInfo::choice(
+            "arp",
+            "Arpeggio",
+            &["Off", "Major", "Minor", "Octave", "Fourth"],
+            0,
+        )
+        .group("Arp"),
+        ParamInfo::new("arp_rate", "Arp Rate", 1.0, 64.0, 16.0, Unit::Hz).group("Arp"),
+        ParamInfo::new("vib_depth", "Vibrato", 0.0, 2.0, 0.0, Unit::Semitones).group("Pitch"),
+        ParamInfo::new("vib_rate", "Vibrato Rate", 0.5, 12.0, 5.5, Unit::Hz).group("Pitch"),
+        ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
+    ],
+};
+
+/// DMG duty patterns (12.5, 25, 50, 75%).
+const DUTY: [[f32; 8]; 4] = [
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+    [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+    [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0],
+];
+const ARPS: [&[f32]; 5] = [
+    &[0.0],
+    &[0.0, 4.0, 7.0],
+    &[0.0, 3.0, 7.0],
+    &[0.0, 12.0],
+    &[0.0, 5.0],
+];
+const VOICES: usize = 8;
+const CHUNK: usize = 64;
+
+/// One wave-RAM table: 32 samples quantised to 4 bits, as levels 0..1.
+fn wave_table(i: usize) -> [f32; 32] {
+    let raw: [f32; 32] = std::array::from_fn(|n| {
+        let x = n as f32 / 32.0;
+        let s = |h: f32| (TAU * h * x).sin();
+        match i {
+            0 => s(1.0),
+            1 => 1.0 - 4.0 * (x - 0.5).abs(),
+            2 => 1.0 - 2.0 * x,
+            3 => {
+                if x < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            4 => {
+                if x < 0.25 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            5 => s(1.0) + 0.5 * s(2.0) + 0.35 * s(4.0) + 0.2 * s(8.0),
+            6 => s(1.0) + 0.6 * (1.0 - 2.0 * x),
+            7 => s(1.0) + 0.7 * s(3.0) + 0.5 * s(5.0) * s(1.0),
+            8 => s(1.0) + 0.6 * s(5.0) + 0.4 * s(7.0),
+            _ => (3.0 * s(1.0) + 1.5 * s(2.0)).tanh() + 0.4 * s(6.0),
+        }
+    });
+    let (lo, hi) = raw
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+    raw.map(|v| ((v - lo) / (hi - lo).max(1e-6) * 15.0).round() / 15.0)
+}
+
+/// 11-bit frequency register for `hz` (`hz = clock / (2048 - x)`), and back.
+fn reg_for(hz: f32, clock: f32) -> f32 {
+    (2048.0 - clock / hz.max(1.0)).round().clamp(0.0, 2047.0)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Pulse,
+    Wave,
+    Both,
+    Noise,
+}
+
+struct Voice {
+    pitch: u8,
+    vel: f32,
+    age: u64,
+    gate: bool,
+    /// Release multiplier after the key is let go.
+    rel: f32,
+    /// Hardware envelope volume 0..15, and time to its next step.
+    vol: i32,
+    env_t: f32,
+    /// Pulse frequency register as the sweep moves it.
+    reg: f32,
+    sweep_t: f32,
+    pulse: StepOsc,
+    wave: StepOsc,
+    noise: ChipNoise,
+    t: f32,
+    arp_step: usize,
+    arp_t: f32,
+}
+
+impl Voice {
+    fn active(&self) -> bool {
+        self.gate || self.rel > 1e-3
+    }
+}
+
+pub struct Gameboy {
+    sr: f32,
+    voices: Vec<Voice>,
+    waves: [[f32; 32]; 10],
+    mode: Mode,
+    pan: usize,
+    mono: bool,
+    duty: usize,
+    sweep: (u32, bool, u32),
+    wave: usize,
+    wave_shift: u32,
+    noise7: bool,
+    env: (i32, bool, u32),
+    release_k: f32,
+    release: f32,
+    vel_sens: f32,
+    arp: usize,
+    arp_rate: f32,
+    vib: (f32, f32),
+    gain: f32,
+    hpf: OnePole,
+    lpf: OnePole,
+    clock: u64,
+}
+
+impl Gameboy {
+    pub fn new(sample_rate: f32) -> Self {
+        let waves = std::array::from_fn(wave_table);
+        let voices = (0..VOICES)
+            .map(|_| {
+                let mut v = Voice {
+                    pitch: 0,
+                    vel: 0.0,
+                    age: 0,
+                    gate: false,
+                    rel: 0.0,
+                    vol: 0,
+                    env_t: 0.0,
+                    reg: 0.0,
+                    sweep_t: 0.0,
+                    pulse: StepOsc::default(),
+                    wave: StepOsc::default(),
+                    noise: ChipNoise::new(LfsrKind::Gb15),
+                    t: 0.0,
+                    arp_step: 0,
+                    arp_t: 0.0,
+                };
+                v.pulse.set_pattern(&DUTY[2]);
+                v.wave.set_pattern(&waves[0]);
+                v.noise.reset();
+                v
+            })
+            .collect();
+        let mut s = Self {
+            sr: sample_rate,
+            voices,
+            waves,
+            mode: Mode::Pulse,
+            pan: 1,
+            mono: false,
+            duty: 2,
+            sweep: (0, true, 3),
+            wave: 0,
+            wave_shift: 0,
+            noise7: false,
+            env: (15, false, 0),
+            release_k: 0.0,
+            release: 0.03,
+            vel_sens: 0.5,
+            arp: 0,
+            arp_rate: 16.0,
+            vib: (0.0, 5.5),
+            gain: studio_device::db_to_gain(-6.0),
+            // The DMG's output capacitor (a DC blocker around 30 Hz) and a gentle top end.
+            hpf: OnePole::new(30.0, sample_rate),
+            lpf: OnePole::new(16_000.0, sample_rate),
+            clock: 0,
+        };
+        s.release_k = (-6.9 / (s.release.max(0.002) * sample_rate)).exp();
+        s
+    }
+
+    fn tick(&self, v: &mut Voice, n: usize) {
+        let dt = n as f32 / self.sr;
+        v.t += dt;
+        // Volume envelope: one step every pace/64 s.
+        let (_, up, pace) = self.env;
+        if pace > 0 && self.mode != Mode::Wave {
+            v.env_t += dt;
+            let step = pace as f32 / 64.0;
+            while v.env_t >= step {
+                v.env_t -= step;
+                v.vol = (v.vol + if up { 1 } else { -1 }).clamp(0, 15);
+            }
+        }
+        // Frequency sweep: reg ± reg >> shift every pace/128 s; past 2047 the channel stops.
+        let (pace, down, shift) = self.sweep;
+        if pace > 0 && matches!(self.mode, Mode::Pulse | Mode::Both) {
+            v.sweep_t += dt;
+            let step = pace as f32 / 128.0;
+            while v.sweep_t >= step {
+                v.sweep_t -= step;
+                let delta = (v.reg as u32 >> shift) as f32;
+                v.reg = if down { v.reg - delta } else { v.reg + delta };
+                if v.reg > 2047.0 {
+                    v.reg = 2047.0;
+                    v.gate = false;
+                    v.rel = 0.0;
+                }
+            }
+        }
+        let arp = ARPS[self.arp];
+        if arp.len() > 1 {
+            v.arp_t += dt;
+            let period = 1.0 / self.arp_rate;
+            while v.arp_t >= period {
+                v.arp_t -= period;
+                v.arp_step = (v.arp_step + 1) % arp.len();
+            }
+        }
+        let (depth, rate) = self.vib;
+        let vib = depth * (TAU * rate * v.t).sin();
+        let offset = arp[v.arp_step % arp.len()] + vib;
+        let bend = 2f32.powf(offset / 12.0);
+        let note = midi_to_hz(v.pitch as f32);
+        // Pulse: 131072 / (2048 - x); the sweep moves x, arpeggio and vibrato ride on top.
+        let pulse_base = 131_072.0 / (2048.0 - v.reg);
+        let pulse_hz = 131_072.0 / (2048.0 - reg_for(pulse_base * bend, 131_072.0));
+        v.pulse.set_freq(pulse_hz, self.sr);
+        let wave_hz = 65_536.0 / (2048.0 - reg_for(note * bend, 65_536.0));
+        v.wave.set_freq(wave_hz, self.sr);
+        if self.mode == Mode::Noise {
+            v.noise.set_rate(note * bend * 64.0, self.sr);
+        }
+    }
+}
+
+impl Instrument for Gameboy {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        let i = value.round().max(0.0) as usize;
+        match id {
+            "mode" => {
+                self.mode = match i {
+                    1 => Mode::Wave,
+                    2 => Mode::Both,
+                    3 => Mode::Noise,
+                    _ => Mode::Pulse,
+                }
+            }
+            "pan" => self.pan = i.min(2),
+            "voices" => self.mono = i == 1,
+            "duty" => {
+                self.duty = i.min(3);
+                for v in &mut self.voices {
+                    v.pulse.set_pattern(&DUTY[self.duty]);
+                }
+            }
+            "sweep_pace" => self.sweep.0 = i.min(7) as u32,
+            "sweep_dir" => self.sweep.1 = i == 1,
+            "sweep_shift" => self.sweep.2 = i.clamp(1, 7) as u32,
+            "wave" => {
+                self.wave = i.min(WAVES.len() - 1);
+                for v in &mut self.voices {
+                    v.wave.set_pattern(&self.waves[self.wave]);
+                }
+            }
+            "wave_volume" => self.wave_shift = i.min(2) as u32,
+            "noise_width" => {
+                self.noise7 = i == 1;
+                let kind = if self.noise7 {
+                    LfsrKind::Gb7
+                } else {
+                    LfsrKind::Gb15
+                };
+                for v in &mut self.voices {
+                    v.noise.lfsr.kind = kind;
+                }
+            }
+            "env_volume" => self.env.0 = i.min(15) as i32,
+            "env_dir" => self.env.1 = i == 1,
+            "env_pace" => self.env.2 = i.min(7) as u32,
+            "release" => {
+                self.release = value;
+                self.release_k = (-6.9 / (value.max(0.002) * self.sr)).exp();
+            }
+            "velocity" => self.vel_sens = value.clamp(0.0, 1.0),
+            "arp" => self.arp = i.min(ARPS.len() - 1),
+            "arp_rate" => self.arp_rate = value.max(0.1),
+            "vib_depth" => self.vib.0 = value,
+            "vib_rate" => self.vib.1 = value,
+            "gain" => self.gain = studio_device::db_to_gain(value),
+            _ => {}
+        }
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        let i = if self.mono {
+            0
+        } else {
+            self.voices
+                .iter()
+                .position(|v| !v.active())
+                .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0))
+        };
+        let v = &mut self.voices[i];
+        v.pitch = pitch;
+        v.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
+        v.age = self.clock;
+        v.gate = true;
+        v.rel = 1.0;
+        v.vol = self.env.0;
+        v.env_t = 0.0;
+        v.reg = reg_for(midi_to_hz(pitch as f32), 131_072.0);
+        v.sweep_t = 0.0;
+        v.t = 0.0;
+        v.arp_step = 0;
+        v.arp_t = 0.0;
+        // A trigger restarts the duty sequence and the wave pointer.
+        v.pulse.reset();
+        v.wave.reset();
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
+            v.gate = false;
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        for v in &mut self.voices {
+            v.gate = false;
+        }
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let mut voices = std::mem::take(&mut self.voices);
+        let wave_vol = 1.0 / (1u32 << self.wave_shift) as f32;
+        let (gl, gr) = match self.pan {
+            0 => (1.0, 0.0),
+            2 => (0.0, 1.0),
+            _ => (1.0, 1.0),
+        };
+        for (l, r) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
+            let n = l.len();
+            let mut chunk = [0f32; CHUNK];
+            let buf = &mut chunk[..n];
+            for v in voices.iter_mut().filter(|v| v.active()) {
+                self.tick(v, n);
+                // Envelope volume is 4-bit; velocity scales it before quantising, like a driver.
+                let env = (v.vol as f32 * v.vel).round() / 15.0;
+                for x in buf.iter_mut() {
+                    if !v.gate {
+                        v.rel *= self.release_k;
+                    }
+                    let s = match self.mode {
+                        Mode::Pulse => v.pulse.next() * env,
+                        Mode::Wave => v.wave.next() * wave_vol * v.vel,
+                        Mode::Both => {
+                            0.6 * (v.pulse.next() * env + v.wave.next() * wave_vol * v.vel)
+                        }
+                        Mode::Noise => v.noise.next() * env,
+                    };
+                    *x += s * v.rel;
+                }
+                // A decayed hardware envelope silences the channel for good.
+                if v.vol == 0 && !self.env.1 && self.mode != Mode::Wave && self.env.2 > 0 {
+                    v.gate = false;
+                    v.rel = 0.0;
+                }
+            }
+            for ((x, l), r) in buf.iter().zip(l).zip(r.iter_mut()) {
+                let y = self.lpf.lowpass(self.hpf.highpass(*x)) * self.gain;
+                *l += y * gl;
+                *r += y * gr;
+            }
+        }
+        self.voices = voices;
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+}
+
+static PRESETS: &[Preset] = &[
+    Preset {
+        name: "Square Lead",
+        tags: &["lead", "gameboy", "8bit", "square"],
+        params: &[("duty", 2.0), ("vib_depth", 0.2), ("release", 0.06)],
+    },
+    Preset {
+        name: "Thin Pulse Lead",
+        tags: &["lead", "gameboy", "8bit", "bright", "thin"],
+        params: &[("duty", 0.0), ("vib_depth", 0.3), ("vib_rate", 6.0)],
+    },
+    Preset {
+        name: "Pulse Pluck",
+        tags: &["pluck", "gameboy", "8bit"],
+        params: &[("duty", 1.0), ("env_pace", 2.0)],
+    },
+    Preset {
+        name: "Fade-in Pad",
+        tags: &["pad", "gameboy", "8bit", "soft"],
+        params: &[
+            ("duty", 1.0),
+            ("env_volume", 0.0),
+            ("env_dir", 1.0),
+            ("env_pace", 3.0),
+            ("release", 0.5),
+            ("vib_depth", 0.15),
+        ],
+    },
+    Preset {
+        name: "Wave Bass",
+        tags: &["bass", "gameboy", "8bit", "wave"],
+        params: &[("mode", 1.0), ("wave", 6.0), ("release", 0.02)],
+    },
+    Preset {
+        name: "Sine Sub",
+        tags: &["bass", "sub", "gameboy", "8bit", "wave"],
+        params: &[("mode", 1.0), ("wave", 0.0)],
+    },
+    Preset {
+        name: "Saw Wave Lead",
+        tags: &["lead", "gameboy", "8bit", "wave", "bright"],
+        params: &[
+            ("mode", 1.0),
+            ("wave", 2.0),
+            ("vib_depth", 0.25),
+            ("release", 0.1),
+        ],
+    },
+    Preset {
+        name: "Vox Choir",
+        tags: &["pad", "vox", "gameboy", "8bit", "wave"],
+        params: &[
+            ("mode", 1.0),
+            ("wave", 7.0),
+            ("vib_depth", 0.2),
+            ("vib_rate", 4.5),
+            ("release", 0.4),
+        ],
+    },
+    Preset {
+        name: "Organ Duo",
+        tags: &["keys", "organ", "gameboy", "8bit"],
+        params: &[
+            ("mode", 2.0),
+            ("wave", 5.0),
+            ("duty", 1.0),
+            ("release", 0.08),
+        ],
+    },
+    Preset {
+        name: "Chord Arp",
+        tags: &["arp", "chord", "gameboy", "8bit"],
+        params: &[("duty", 1.0), ("arp", 1.0), ("arp_rate", 24.0)],
+    },
+    Preset {
+        name: "Coin",
+        tags: &["fx", "coin", "gameboy", "8bit"],
+        params: &[
+            ("duty", 2.0),
+            ("arp", 4.0),
+            ("arp_rate", 14.0),
+            ("env_pace", 3.0),
+        ],
+    },
+    Preset {
+        name: "Sweep Zap",
+        tags: &["fx", "zap", "laser", "gameboy", "8bit"],
+        params: &[
+            ("duty", 0.0),
+            ("sweep_pace", 1.0),
+            ("sweep_dir", 1.0),
+            ("sweep_shift", 2.0),
+            ("env_pace", 2.0),
+        ],
+    },
+    Preset {
+        name: "Noise Snare",
+        tags: &["snare", "drum", "gameboy", "8bit"],
+        params: &[("mode", 3.0), ("env_pace", 1.0)],
+    },
+    Preset {
+        name: "Buzzy Hat",
+        tags: &["hat", "drum", "gameboy", "8bit", "metallic"],
+        params: &[("mode", 3.0), ("noise_width", 1.0), ("env_pace", 1.0)],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peak(s: &mut Gameboy, blocks: usize) -> f32 {
+        let (mut l, mut r) = (vec![0.0; 4800], vec![0.0; 4800]);
+        let mut p = 0f32;
+        for _ in 0..blocks {
+            l.fill(0.0);
+            r.fill(0.0);
+            s.render(&mut l, &mut r);
+            assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+            p = l.iter().chain(&r).fold(p, |m, x| m.max(x.abs()));
+        }
+        p
+    }
+
+    #[test]
+    fn every_channel_sounds_stays_in_range_and_releases() {
+        for mode in 0..4 {
+            let mut s = Gameboy::new(48_000.0);
+            s.set_param("mode", mode as f32);
+            s.set_param("wave", 7.0);
+            s.note_on(60, 1.0);
+            let p = peak(&mut s, 2);
+            assert!(p > 0.01 && p < 1.5, "mode {mode} peak {p}");
+            s.note_off(60);
+            peak(&mut s, 5);
+            assert!(peak(&mut s, 1) < 1e-3, "mode {mode} still sounding");
+        }
+    }
+
+    #[test]
+    fn presets_use_known_params_in_range() {
+        for p in PRESETS {
+            for (id, v) in p.params {
+                let info = INFO.params.iter().find(|i| i.id == *id);
+                let info = info.unwrap_or_else(|| panic!("{}: unknown param {id}", p.name));
+                assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
+            }
+        }
+        assert!((8..=16).contains(&PRESETS.len()));
+    }
+}

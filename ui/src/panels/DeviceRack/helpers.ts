@@ -112,3 +112,30 @@ export function byCategory(devices: readonly DeviceInfo[], role: DeviceInfo["rol
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([c, ds]) => [c, ds.sort((a, b) => a.name.localeCompare(b.name))]);
 }
+
+/** Params left alone by "randomise": levels that could blast the speakers. */
+const KEEP = /(volume|level|gain|output|master|mix)$/i;
+
+/** Random values for every param (choices and toggles pick a step), keeping output levels. */
+export function randomValues(info: DeviceInfo, current: Device, rand: () => number = Math.random): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const p of info.params) {
+    if (KEEP.test(p.id) || KEEP.test(p.name)) {
+      out[p.id] = paramValue(current, p);
+      continue;
+    }
+    const t = rand();
+    if (p.unit === "choice" || p.unit === "toggle") out[p.id] = Math.min(p.max, p.min + Math.floor(t * (p.max - p.min + 1)));
+    else if (p.unit === "hz" && p.min > 0) out[p.id] = p.min * Math.pow(p.max / p.min, t);
+    else out[p.id] = p.min + t * (p.max - p.min);
+  }
+  return out;
+}
+
+/** The preset `dir` steps away from `current` (wrapping), or the first/last when none matches. */
+export function stepPreset(presets: readonly Preset[], current: string, dir: 1 | -1): Preset | null {
+  if (!presets.length) return null;
+  const i = presets.findIndex((p) => p.name === current);
+  if (i < 0) return dir > 0 ? presets[0] : presets[presets.length - 1];
+  return presets[(i + dir + presets.length) % presets.length];
+}

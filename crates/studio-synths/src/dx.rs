@@ -1121,7 +1121,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Rubber Bass",
         &["bass", "80s", "dx", "punchy"],
-        [("algorithm", 0.0), ("feedback", 5.0), ("gain", 4.0)],
+        [("algorithm", 0.0), ("feedback", 5.0), ("gain", 0.5)],
         [
             (
                 1,
@@ -1402,7 +1402,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Marimba",
         &["mallet", "percussive", "dx", "wood"],
-        [("algorithm", 4.0), ("gain", 9.0)],
+        [("algorithm", 4.0), ("gain", 6.5)],
         [
             (
                 1,
@@ -1449,7 +1449,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Harpsichord",
         &["keys", "baroque", "dx", "bright", "pluck"],
-        [("algorithm", 4.0), ("feedback", 4.0), ("gain", 5.0)],
+        [("algorithm", 4.0), ("feedback", 4.0), ("gain", 2.5)],
         [
             (
                 1,
@@ -1516,7 +1516,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Funk Clav",
         &["keys", "clav", "funk", "dx"],
-        [("algorithm", 2.0), ("feedback", 6.0), ("gain", 3.0)],
+        [("algorithm", 2.0), ("feedback", 6.0), ("gain", 1.5)],
         [
             (
                 1,

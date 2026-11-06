@@ -554,7 +554,7 @@ static PRESETS: &[Preset] = &[
             ("duty", 1.0),
             ("decay", 0.25),
             ("sustain", 0.0),
-            ("gain", -3.0),
+            ("gain", -5.5),
         ],
     },
     Preset {
@@ -641,7 +641,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.12),
             ("sustain", 0.0),
             ("release", 0.03),
-            ("gain", 0.0),
+            ("gain", -1.5),
         ],
     },
     Preset {
@@ -663,7 +663,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.05),
             ("sustain", 0.0),
             ("release", 0.02),
-            ("gain", 0.0),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -685,7 +685,7 @@ static PRESETS: &[Preset] = &[
             ("sweep", -240.0),
             ("decay", 0.35),
             ("sustain", 0.0),
-            ("gain", -3.0),
+            ("gain", -5.5),
         ],
     },
     Preset {

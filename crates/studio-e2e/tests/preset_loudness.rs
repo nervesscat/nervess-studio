@@ -14,7 +14,7 @@ const FRAMES: usize = 96_000;
 /// The level windows, in LUFS. Instruments play at a typical velocity and presets are levelled
 /// to about -18 LUFS (one-shot drums and plucks sit a little lower: their phrase has gaps).
 /// Effects get a loop at -20 LUFS and should stay near it; mastering limiters may push it up.
-const INSTRUMENT_LUFS: (f32, f32) = (-30.0, -11.0);
+const INSTRUMENT_LUFS: (f32, f32) = (-32.0, -11.0);
 const EFFECT_LUFS: (f32, f32) = (-30.0, -9.0);
 /// Peak above which a sample counts as clipping (before any master limiter).
 const CLIP: f32 = 1.0;

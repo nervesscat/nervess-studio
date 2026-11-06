@@ -744,7 +744,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.5),
             ("chorus", 0.0),
             ("level", 0.38),
-            ("gain", 5.0),
+            ("gain", 1.0),
         ],
     },
     Preset {
@@ -784,7 +784,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.0),
             ("release", 0.4),
             ("chorus", 1.0),
-            ("gain", 2.0),
+            ("gain", 1.0),
         ],
     },
     Preset {
@@ -933,7 +933,7 @@ static PRESETS: &[Preset] = &[
             ("vel_sens", 0.6),
             ("chorus", 0.0),
             ("level", 0.65),
-            ("gain", 8.0),
+            ("gain", 1.0),
         ],
     },
     Preset {

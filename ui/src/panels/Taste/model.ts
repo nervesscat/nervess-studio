@@ -100,7 +100,7 @@ export const GROUPS: { id: string; label: string; match: (key: string) => boolea
   { id: "mix", label: "Mix", match: (k) => k.startsWith("mix:") },
   { id: "sounds", label: "Sounds", match: (k) => /^(device|param|preset):/.test(k) },
   { id: "roles", label: "Parts", match: (k) => k.startsWith("role:") },
-  { id: "agents", label: "Agents", match: (k) => k.startsWith("agent:") },
+  { id: "agents", label: "Agents", match: (k) => k.startsWith("agent:") || k.startsWith("adjust:") },
   { id: "said", label: "What you said", match: (k) => k.startsWith("said:") },
 ];
 
@@ -150,6 +150,9 @@ export function keyLabel(key: string, names: ReadonlyMap<string, string> = new M
       return rest;
     case "said":
       return `#${rest}`;
+    case "adjust":
+      // How the human edits agents' values: "adjust:param:fx.delay/mix" → "Agents' Delay › mix".
+      return `Agents' ${keyLabel(rest, names).replace(/^Track level$/, "levels").replace(/^Stereo width$/, "panning")}`;
     default:
       return key;
   }

@@ -54,7 +54,7 @@ pub use delay::DelayLine;
 pub use denormal::FlushDenormals;
 pub use dx_env::DxEnv;
 pub use ensemble::Ensemble;
-pub use env::Adsr;
+pub use env::{Adsr, StealFade};
 pub use fdn::{Fdn, FDN_LINES};
 pub use filter::Svf;
 pub use fm_op::FmOp;

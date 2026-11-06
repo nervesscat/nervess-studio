@@ -14,6 +14,8 @@ mod args;
 mod audio;
 mod close;
 mod menu;
+#[cfg(target_os = "linux")]
+mod mpris;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -49,6 +51,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(window_state())
         .setup(|app| {
             let handle = app.handle().clone();
             app.manage(Pending::default());
@@ -115,6 +118,8 @@ async fn boot(app: AppHandle, project: Option<PathBuf>) {
         api::open_project(&app, path);
     }
     audio::check(&app, &state);
+    #[cfg(target_os = "linux")]
+    mpris::start(&app);
 }
 
 /// Starts the studio in-process on a free port. A project that fails to open is reported and
@@ -212,6 +217,19 @@ fn exit_on_signal(app: &AppHandle) {
         }
         app.exit(0);
     });
+}
+
+/// The window comes back where it was: size, position, maximized and full screen, saved in the
+/// app's config folder when the window closes or the app quits. The first launch opens
+/// maximized. (Wayland compositors place windows themselves, so there only the size and the
+/// maximized and full-screen states are restored.)
+fn window_state() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri_plugin_window_state::StateFlags;
+    let flags =
+        StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN;
+    tauri_plugin_window_state::Builder::default()
+        .with_state_flags(flags)
+        .build()
 }
 
 pub fn focus(app: &AppHandle) {

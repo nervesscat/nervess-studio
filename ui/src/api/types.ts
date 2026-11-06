@@ -15,6 +15,8 @@ export interface Project {
   markers: Marker[];
   /** Tempo changes after the start, sorted by beat; `tempo_bpm` is the tempo at the start. Absent when there are none. */
   tempo_changes?: TempoChange[];
+  /** Time signature changes after the start, sorted by beat; `time_signature` is the meter at the start. Absent when there are none. */
+  meter_changes?: MeterChange[];
   /** Automation lanes (at most one per target). Left out of the JSON when there are none. */
   automation?: AutomationLane[];
   next_id: Id;
@@ -96,6 +98,13 @@ export interface AutosaveSettings {
 export interface TempoChange {
   beat: Beats;
   bpm: number;
+}
+
+/** From `beat` on, the meter is `numerator`/`denominator` (until the next change). */
+export interface MeterChange {
+  beat: Beats;
+  numerator: number;
+  denominator: number;
 }
 
 /** A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section. */
@@ -193,6 +202,23 @@ export interface Clip {
   active_take?: Id;
   /** Link group: clips with the same link share their content (an edit to one edits all). */
   link?: Id;
+  /** A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller. */
+  controllers?: ControllerLane[];
+}
+
+/** What a controller lane drives (studio_core::Controller). */
+export type Controller = { type: "pitch_bend" } | { type: "aftertouch" } | { type: "cc"; number: number };
+
+/** One breakpoint: beats from the clip's start; value -1..1 for pitch bend, else 0..1. */
+export interface ControlPoint {
+  beat: Beats;
+  value: number;
+}
+
+/** Straight lines between points, holding the first and last value outside them. */
+export interface ControllerLane {
+  controller: Controller;
+  points: ControlPoint[];
 }
 
 export interface Take {
@@ -435,6 +461,16 @@ export interface AudioInfo {
   xruns: number;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
+  /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
+  block_frames: number;
+}
+
+/** `GET /api/status/disk`: room on the drive that holds the projects folder. */
+export interface DiskInfo {
+  path: string;
+  /** Null where the platform does not say. */
+  free_bytes: number | null;
+  total_bytes: number | null;
 }
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */

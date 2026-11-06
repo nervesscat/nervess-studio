@@ -760,10 +760,11 @@ mod tests {
         s.set_param("cutoff", 5_000.0);
         s.note_on(48, 1.0);
         render(&mut s, 2_400);
-        // Well past one decay: only an LFO retrigger can bring it back.
+        // Well past one decay (~0.001): only an LFO retrigger can bring it back. Where a
+        // retrigger's peak lands in the oscillator's cycle varies, so the bar is well below it.
         let l = render(&mut s, 9_600);
         let late: Vec<f32> = l.chunks(480).map(peak).collect();
-        assert!(late.iter().filter(|&&p| p > 0.05).count() >= 3, "{late:?}");
+        assert!(late.iter().filter(|&&p| p > 0.02).count() >= 3, "{late:?}");
     }
 
     #[test]

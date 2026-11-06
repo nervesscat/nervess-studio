@@ -30,7 +30,8 @@ test("device rack by mouse: add, knob drag, preset, bypass, reorder, remove", as
 
   // A knob dragged upwards raises its parameter, in one command.
   const delayCard = cards.nth(1);
-  const knob = delayCard.getByRole("slider").first();
+  // A knob, not the delay view's time/feedback handle above the controls.
+  const knob = delayCard.getByRole("slider", { name: "Mix", exact: true });
   const param = (await knob.getAttribute("aria-label"))!;
   const before = Number(await knob.getAttribute("aria-valuenow"));
   const box = (await knob.boundingBox())!;

@@ -1,5 +1,5 @@
 //! Harmony tools on [`studio_music::harmony`]: name the chords a clip (or a set of pitches)
-//! spells, and add a diatonic harmony line to a melody.
+//! spells, add a diatonic harmony line to a melody, and re-voice chords already written.
 
 use crate::notation::{self, format_position, length_arg, specs};
 use crate::theory::chord::Chord;
@@ -10,6 +10,7 @@ use crate::tools::notes::midi_notes;
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
 use studio_music::harmony::{self, ChordGuess};
+use studio_music::voicing::{self, Revoice};
 use studio_music::Scale;
 
 pub fn tools() -> Vec<Tool> {
@@ -36,7 +37,35 @@ pub fn tools() -> Vec<Tool> {
             }, "required": ["clip"] }),
             call: harmonize,
         },
+        Tool {
+            name: "revoice_chords",
+            description: "Re-voice the chords already in a clip (notes that start together are a chord), keeping rhythm, lengths and velocities, in one undoable step. `voicing`: invert_up (lowest note up an octave), invert_down (highest down), drop2 / drop3 (the 2nd / 3rd voice from the top down an octave: the jazz guitar and piano voicings), close (within an octave), spread (close, then every other voice up an octave), voice_lead (each chord to the inversion nearest the one before, so the parts move by steps). `times` repeats it (invert_up twice is the second inversion). Examples: {\"clip\":2,\"voicing\":\"voice_lead\"}; {\"clip\":2,\"voicing\":\"drop2\"}; {\"clip\":2,\"voicing\":\"invert_up\",\"times\":2}.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "clip": { "type": ["integer", "string"] },
+                "voicing": { "type": "string", "enum": voicing::MODES },
+                "times": { "type": "integer", "minimum": 1, "maximum": 8 },
+            }, "required": ["clip", "voicing"] }),
+            call: revoice_chords,
+        },
     ]
+}
+
+fn revoice_chords(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let mode = Revoice::parse(args::str(a, "voicing")?)?;
+    let times = args::opt_u64(a, "times")?.unwrap_or(1);
+    if !(1..=8).contains(&times) {
+        return Err(format!("`times` = {times} must be 1..8"));
+    }
+    let mut chords = 0;
+    let mut out = rewrite(ctx, a, |notes| {
+        chords = voicing::chords(notes).len();
+        for _ in 0..times {
+            voicing::revoice(notes, mode)?;
+        }
+        Ok(())
+    })?;
+    out["chords"] = json!(chords);
+    Ok(out)
 }
 
 fn chord_of(g: &ChordGuess, flats: bool) -> Chord {
@@ -253,6 +282,46 @@ mod tests {
             .call(
                 "harmonize",
                 json!({ "clip": clip, "intervals": ["sideways"] })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn revoices_a_chord_clip_in_one_step() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Keys", "instrument": "basic" }),
+        );
+        let v = s.ok(
+            "add_clip",
+            json!({ "track": "Keys", "notes": "[C4 E4 G4 B4]:4 [F4 A4 C5 E5]:4" }),
+        );
+        let clip = v["clip"].as_u64().unwrap();
+        let d = s.ok(
+            "revoice_chords",
+            json!({ "clip": clip, "voicing": "drop2" }),
+        );
+        assert_eq!(d["chords"], 2);
+        assert!(
+            d["text"].as_str().unwrap().starts_with("[G3 C4 E4 B4]"),
+            "{d}"
+        );
+        let l = s.ok(
+            "revoice_chords",
+            json!({ "clip": clip, "voicing": "voice_lead" }),
+        );
+        assert!(!l["text"].as_str().unwrap().contains("E5"), "{l}");
+        s.ok("undo", json!({}));
+        s.ok("undo", json!({}));
+        assert_eq!(
+            s.ok("get_notes", json!({ "clip": clip }))["text"],
+            "[C4 E4 G4 B4]:4 [F4 A4 C5 E5]"
+        );
+        assert!(s
+            .call(
+                "revoice_chords",
+                json!({ "clip": clip, "voicing": "cluster" })
             )
             .is_err());
     }

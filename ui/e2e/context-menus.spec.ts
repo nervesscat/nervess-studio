@@ -98,6 +98,8 @@ test("device card menu: bypass, a preset from the submenu, move right, remove", 
   await menuOn(0);
   await item(page, /^Move right$/).click();
   await expectProject(request, (p) => fx(p)[1].id === delay.id && fx(p)[0].id === drive.id, "delay after drive");
+  // The rack redraws after the studio answers: wait for the drive to be the first card.
+  await expect(cards.nth(0).locator(".rack-card-name")).toHaveText(/drive/i);
 
   await menuOn(0);
   await item(page, /^Remove effect$/).click();

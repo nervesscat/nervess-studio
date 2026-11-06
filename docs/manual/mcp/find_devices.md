@@ -59,7 +59,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "devices": [
     {
       "category": "Additive",
-      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.",
+      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. The Custom shape plays partial levels drawn per harmonic (device data \"partials\"). Bells, choirs, glass, organs.",
       "kind": "synth.additive",
       "matching_presets": [
         "Fairlight Choir",
@@ -115,6 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "Touch Keys",
         "Breath Choir"
       ],
-… (136 more lines)
+… (121 more lines)
 ```
 

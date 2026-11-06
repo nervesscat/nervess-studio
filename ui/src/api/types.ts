@@ -976,3 +976,14 @@ export interface AdjectiveResult {
   /** On a track: the sends to reverb and delay returns that "more space" moved. */
   sends?: { to: string; from_db: number; to_db: number }[];
 }
+
+/** A hosted plugin device running now (`GET /api/plugins/running`). */
+export interface RunningPlugin {
+  device: Id;
+  kind: string;
+  /** Samples, as of its last activation. */
+  latency: number;
+  /** It has an editor that can be shown on this system. */
+  has_editor: boolean;
+  editor_open: boolean;
+}

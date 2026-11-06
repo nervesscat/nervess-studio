@@ -11,6 +11,7 @@ pub mod log;
 pub mod mcp;
 pub mod midi;
 pub mod peaks;
+pub mod plugins;
 pub mod presets;
 pub mod project;
 pub mod recovery;
@@ -52,6 +53,7 @@ pub fn app(state: AppState) -> Router {
         .merge(semantic::router())
         .merge(status::router())
         .merge(inbox::router())
+        .merge(plugins::router())
         .merge(ws::router())
         .merge(mcp::router())
         .fallback(ui::serve)

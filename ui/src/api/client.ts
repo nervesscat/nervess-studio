@@ -19,6 +19,7 @@ import type {
   MeterFrame,
   PresetInfo,
   Project,
+  RunningPlugin,
   AutosaveSettings,
   DemoEntry,
   FileEntry,
@@ -201,6 +202,12 @@ export const api = {
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
+  plugins: {
+    running: () => fetch("/api/plugins/running").then((r) => json<{ running: RunningPlugin[] }>(r)),
+    /** Opens (or closes) a hosted plugin device's own editor window. */
+    editor: (device: number, open: boolean) =>
+      post("/api/plugins/editor", { device, open }).then((r) => json<{ device: number; editor_open: boolean }>(r)),
+  },
 
   /** Device presets the user saved, and every favourite. */
   presets: {

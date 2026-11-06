@@ -54,12 +54,21 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-/// A clone of `p` in which only `track` is audible (unmuted even if it was muted).
+/// A clone of `p` in which only `track` is audible (unmuted even if it was muted), through the
+/// groups it sits in; a group is audible with the tracks in it.
 pub(crate) fn solo(p: &Project, track: Id) -> Project {
+    // The track sounds through its groups, and a group through the tracks in it: those stay
+    // unmuted (a muted group would silence what it holds).
+    let up = p.ancestors(track);
+    let heard: Vec<bool> = p
+        .tracks
+        .iter()
+        .map(|t| t.id == track || up.contains(&t.id) || p.ancestors(t.id).contains(&track))
+        .collect();
     let mut p = p.clone();
-    for t in &mut p.tracks {
+    for (t, heard) in p.tracks.iter_mut().zip(heard) {
         t.solo = false;
-        t.mute = t.id != track;
+        t.mute = !heard;
     }
     p
 }

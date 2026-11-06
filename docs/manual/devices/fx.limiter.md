@@ -29,7 +29,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `link` | Stereo Link | 0–100 % | 100 % | % (0..1) |
 | `mode` | Mode | 0 Limit · 1 Soft Clip | Limit | choice |
 
-## Presets (7)
+## Presets (10)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -42,3 +42,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Brickwall Safety | master, safe, transparent | input 0 dB, ceiling -0.1 dB, release 250 ms |
 | Soft Clip Loud | master, loud, clipper, drums | mode Soft Clip, input 4 dB, ceiling -0.3 dB |
 | Club Smash | loud, club, edm, aggressive | input 10 dB, release 30 ms, link 50 %, lookahead 1 ms |
+| Vintage Soft Master | master, warm, vintage | mode Soft Clip, input 2 dB, ceiling -0.5 dB, release 200 ms |
+| Vocal Peak Control | vocal, transparent, clean | input 3 dB, ceiling -6 dB, release 80 ms, lookahead 2 ms |
+| Wide Bus Limit | bus, wide, loud | input 4 dB, ceiling -1 dB, release 50 ms, lookahead 1 ms, link 0 % |

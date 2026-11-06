@@ -16,6 +16,7 @@ pub mod deesser;
 pub mod delay;
 pub mod dimension;
 pub mod drive;
+pub mod dual_filter;
 pub mod ducker;
 pub mod dynamic_eq;
 pub mod ensemble;
@@ -101,6 +102,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&imager::INFO, |sr| Box::new(imager::Imager::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
+    (&dual_filter::INFO, |sr| {
+        Box::new(dual_filter::DualFilter::new(sr))
+    }),
     (&comb_filter::INFO, |sr| {
         Box::new(comb_filter::CombFilter::new(sr))
     }),

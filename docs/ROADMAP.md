@@ -4,11 +4,11 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 
 ## Engine and transport
 - [x] Offline render, sample-accurate notes, mixer with pan/volume/mute/solo, master chain
-- [x] Realtime output (cpal), transport play/stop/seek/loop, position reporting
-- [ ] Audio clips: sample playback with offset, gain, fades; resampling
+- [ ] Realtime output (cpal), transport play/stop/seek/loop, position reporting (engine side landed in `studio-engine::realtime`; the server's transport still runs on a wall clock, with no audio)
+- [ ] Audio clips: sample playback with offset, gain, fades; resampling (clips can be imported and placed; they do not sound yet)
 - [ ] Automation lanes (model + commands + engine), per-parameter
 - [ ] Send/return buses, sidechain input
-- [x] Metering (peak/RMS per track and master) streamed to the UI
+- [ ] Metering (peak/RMS per track and master) streamed to the UI (the `meters` message and UI meters exist; levels stay silent until realtime output is wired in)
 - [ ] Latency compensation, tempo changes
 
 ## Built-in instruments (retro first)
@@ -51,7 +51,7 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [x] HTTP API, WebSocket project updates, MCP over HTTP and stdio
 - [x] Project files: save/open/new, autosave, recent projects
 - [x] MIDI file import/export
-- [x] Transport and metering over the socket
+- [ ] Transport and metering over the socket (transport position landed; meters are silent)
 - [ ] Serve the built UI; desktop shell (Tauri) (serving the UI landed)
 
 ## UI (professional, dense)

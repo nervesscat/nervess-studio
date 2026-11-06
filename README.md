@@ -21,13 +21,15 @@ action, human or agent, is logged, so agents can learn the human's taste.
 - CLAP and VST3 plugin hosting: scan, load, process, parameters, saved plugin state.
 
 **Editing**
-- Playlist with tracks, MIDI and audio clips, markers and a loop region; piano roll with velocity,
+- Playlist with tracks, clips, markers and a loop region; piano roll with velocity,
   scale highlighting and note preview; mixer with faders, pan, mute/solo, meters and insert slots;
   device rack with knobs generated from each device's parameters, presets, bypass and reorder;
   browser; action log panel; command palette and a full keyboard map.
 - Every edit is a command: one undo history for the human and the agents alike.
-- Realtime playback with transport and meters streamed to the UI; offline render to WAV.
-- Project files with autosave and recent projects; MIDI import/export; WAV sample import.
+- Offline render and bounce to WAV. Realtime audio output exists in the engine and is not yet
+  wired into the studio: play moves the playhead, and meters stay silent.
+- Project files with autosave and recent projects; MIDI import/export; WAV import onto the
+  playlist (audio clips do not sound yet).
 
 **Agents**
 - An MCP server (HTTP and stdio) with tools for tracks, clips, notes, devices, presets and the mix,

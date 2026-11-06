@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use studio_core::Command;
 use studio_device::{DeviceInfo, DeviceRole, ParamInfo, Unit};
 use studio_semantic::tables::carriers;
-use studio_semantic::{plan, plan_many, supported, tables, Adjective, Source};
+use studio_semantic::{plan, plan_many, steps_left, supported, tables, Adjective, Source};
 
 fn all_infos() -> Vec<&'static DeviceInfo> {
     studio_synths::infos().chain(studio_fx::infos()).collect()
@@ -401,4 +401,21 @@ fn computed_devices_follow_their_state() {
     let v = plan(info("synth.vector"), &empty, Adjective::Wider, 1.0);
     let d = v.changes.iter().find(|c| c.param == "d_fine").unwrap();
     assert!(d.to < d.from, "{d:?}");
+}
+
+#[test]
+fn steps_left_counts_down_to_the_end_of_the_range() {
+    let basic = info("synth.basic");
+    let mut params = BTreeMap::new();
+    let first = steps_left(basic, &params, Adjective::Brighter, 20);
+    assert!(first > 2 && first < 20, "{first}");
+    plan(basic, &params, Adjective::Brighter, 1.0).apply_to(&mut params);
+    assert_eq!(
+        steps_left(basic, &params, Adjective::Brighter, 20),
+        first - 1
+    );
+    assert_eq!(
+        steps_left(info("synth.mono"), &BTreeMap::new(), Adjective::Wider, 8),
+        0
+    );
 }

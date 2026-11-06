@@ -202,16 +202,31 @@ fn write_one(dir: &Path, r: &recipes::Recipe) -> std::io::Result<Option<LibraryS
 
 /// A `synth.drumsampler` user preset per kit, its `kit` data the kit's folder. Existing presets
 /// of the same name are replaced; failures are only logged (the library is still usable).
+/// The instruments that load a folder of hits as their `kit`, where registered.
+pub const KIT_KINDS: &[&str] = &["synth.drumsampler", "synth.drummachine"];
+
+/// [`KIT_KINDS`] this build has.
+pub fn kit_kinds() -> impl Iterator<Item = &'static str> {
+    KIT_KINDS
+        .iter()
+        .copied()
+        .filter(|k| studio_synths::infos().any(|i| i.kind == *k))
+}
+
 fn save_kit_presets(data_dir: &Path, m: &Manifest) {
     let store = studio_files::presets::PresetStore::new(data_dir);
     let lib = dir(data_dir);
-    for kit in &m.kits {
+    for (kit, kind) in m
+        .kits
+        .iter()
+        .flat_map(|k| kit_kinds().map(move |kind| (k, kind)))
+    {
         let folder = kit.folder.split('/').fold(lib.clone(), |p, c| p.join(c));
         let mut tags = vec!["library".to_string(), "kit".to_string()];
         tags.extend(kit.tags.iter().cloned());
         let preset = studio_files::presets::UserPreset {
             name: kit_preset_name(&kit.name),
-            kind: "synth.drumsampler".into(),
+            kind: kind.into(),
             tags,
             category: "Kits".into(),
             params: Default::default(),

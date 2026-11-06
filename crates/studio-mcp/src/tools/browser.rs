@@ -76,7 +76,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "load_kit",
-            description: "Load a drum kit onto a synth.drumsampler, as one undoable step: `kit` is a built-in library kit by name (\"808 Classic\", \"808 Trap\", \"808 Boom Bap\", \"909 House\", \"909 Techno\", \"707 Dance\", \"LM-1 Classic\", \"Linn Funk\", \"Lo-Fi Crunch\", \"Latin Perc\"; call with no `kit` to list them) or a folder of hits (absolute path; files named like 01 Kick, Snare, Closed Hat land on their pads). `device`: a drum sampler (id or track name); without it a new drum sampler track named after the kit is made.",
+            description: "Load a drum kit onto a synth.drumsampler (or synth.drummachine), as one undoable step: `kit` is a built-in library kit by name (\"808 Classic\", \"808 Trap\", \"808 Boom Bap\", \"909 House\", \"909 Techno\", \"707 Dance\", \"LM-1 Classic\", \"Linn Funk\", \"Lo-Fi Crunch\", \"Latin Perc\"; call with no `kit` to list them) or a folder of hits (absolute path; files named like 01 Kick, Snare, Closed Hat land on their pads). `device`: a drum sampler or drum machine (id or track name); without it a new drum sampler track named after the kit is made.",
             input_schema: || json!({ "type": "object", "properties": {
                 "kit": { "type": "string", "description": "Library kit name, or a folder path" },
                 "device": { "type": ["integer", "string"], "description": "Drum sampler device id, or a track name" },
@@ -172,9 +172,10 @@ fn load_kit(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             let p = ctx.session.project();
             let d = resolve::device_arg(p, a, "device")?;
             let kind = p.device(d).map(|d| d.kind.clone()).unwrap_or_default();
-            if kind != "synth.drumsampler" {
+            if !studio_library::KIT_KINDS.contains(&kind.as_str()) {
                 return Err(format!(
-                    "device {d} is {kind}; kits load onto synth.drumsampler"
+                    "device {d} is {kind}; kits load onto {}",
+                    studio_library::KIT_KINDS.join(" or ")
                 ));
             }
             d
@@ -502,7 +503,7 @@ fn place_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             let device = resolve::device_arg(p, a, "device")?;
             let kind = p.device(device).map(|d| d.kind.clone()).unwrap_or_default();
             let key = if target == "pad" {
-                if kind != "synth.drumsampler" {
+                if !studio_library::KIT_KINDS.contains(&kind.as_str()) {
                     return Err(format!(
                         "device {device} is {kind}; pads are on synth.drumsampler"
                     ));

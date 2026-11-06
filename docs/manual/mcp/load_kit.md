@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Load a drum kit onto a synth.drumsampler, as one undoable step: `kit` is a built-in library kit by name ("808 Classic", "808 Trap", "808 Boom Bap", "909 House", "909 Techno", "707 Dance", "LM-1 Classic", "Linn Funk", "Lo-Fi Crunch", "Latin Perc"; call with no `kit` to list them) or a folder of hits (absolute path; files named like 01 Kick, Snare, Closed Hat land on their pads). `device`: a drum sampler (id or track name); without it a new drum sampler track named after the kit is made.
+Load a drum kit onto a synth.drumsampler (or synth.drummachine), as one undoable step: `kit` is a built-in library kit by name ("808 Classic", "808 Trap", "808 Boom Bap", "909 House", "909 Techno", "707 Dance", "LM-1 Classic", "Linn Funk", "Lo-Fi Crunch", "Latin Perc"; call with no `kit` to list them) or a folder of hits (absolute path; files named like 01 Kick, Snare, Closed Hat land on their pads). `device`: a drum sampler or drum machine (id or track name); without it a new drum sampler track named after the kit is made.
 
 ## Arguments
 

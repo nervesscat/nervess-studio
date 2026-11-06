@@ -23,6 +23,7 @@ import type {
   AutosaveSettings,
   DemoEntry,
   FileEntry,
+  FolderListing,
   UnsavedWork,
   ProjectVersion,
   StartPageData,
@@ -120,6 +121,10 @@ export const api = {
   },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
+    /** A folder's subfolders and projects (default: the studio's projects folder). */
+    browse: (dir?: string) =>
+      fetch(`/api/files/browse${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`).then((r) => json<FolderListing>(r)),
+    makeFolder: (path: string) => post("/api/files/folder", { path }).then((r) => json<FolderListing>(r)),
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
     recent: () => fetch("/api/files/recent").then((r) => json<FileEntry[]>(r)),
     /** Takes a project off the recent list (the file stays), or clears the list without a path. */

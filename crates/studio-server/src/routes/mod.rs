@@ -2,6 +2,7 @@
 
 pub mod audio_tools;
 pub mod bounce;
+pub mod browse;
 pub mod controllers;
 pub mod dawproject;
 pub mod demos;
@@ -42,6 +43,7 @@ pub fn app(state: AppState) -> Router {
         .merge(log::router())
         .merge(files::router())
         .merge(demos::router())
+        .merge(browse::router())
         .merge(recovery::router())
         .merge(versions::router())
         .merge(start::router())

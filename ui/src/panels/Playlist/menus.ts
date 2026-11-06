@@ -1,6 +1,7 @@
 // Context menus for the playlist's track headers and clips. Pure: every edit is a command
 // handed to `run`; anything that is not an edit goes through the other callbacks.
 
+import { linkItems } from "./linkMenu";
 import type { Clip, Command, Track } from "../../api/types";
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { snapTo } from "../../lib/time";
@@ -117,6 +118,8 @@ export interface ClipMenuDeps {
   cut: () => void;
   /** Deletes clips the playlist's way (closing the gaps in ripple mode); default: remove them. */
   remove?: (ids: number[]) => void;
+  /** The project's next id, so "Duplicate linked" can link the copy it makes in the same batch. */
+  nextId?: number;
   /** Runs a server-side audio tool (slicing, consolidate, bounce); without it those items are left out. */
   audioTool?: RunAudioTool;
 }
@@ -163,6 +166,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
         d.run(...copies.flat());
       },
     },
+    ...linkItems(clip, targets, span, d.nextId, d.run, d.ask),
     many && {
       label: `Join ${targets.length} clips`,
       disabled: !joinable(targets),

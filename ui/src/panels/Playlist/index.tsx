@@ -615,6 +615,7 @@ export function Playlist() {
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
         remove: (ids: Id[]) => removeClips(ids),
+        nextId: project?.next_id,
         audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
       };
       const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);

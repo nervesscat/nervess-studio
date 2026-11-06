@@ -213,6 +213,59 @@ fn main() {
         .unwrap();
     }
 
+    writeln!(w, "\n## Tuning and sample rate\n").unwrap();
+    writeln!(
+        w,
+        "Pitch of a held key with the detune and drift knobs at zero (the strongest of its first \
+         six harmonics, ±60 cents, over 1.4 s), in cents off A4 = 440 Hz equal temperament; limit \
+         ±{} cents. Level and brightness (spectral centroid to 16 kHz) of a held chord at 44.1 and \
+         96 kHz re 48 kHz; limits ±{} dB and ×{}.\n",
+        studio_qa::tuning::MAX_CENTS,
+        studio_qa::tuning::MAX_RATE_LEVEL_DB,
+        studio_qa::tuning::MAX_RATE_CENTROID
+    )
+    .unwrap();
+    writeln!(
+        w,
+        "| Instrument | C2 | A4 | C6 | Level 44.1k / 96k dB | Brightness 44.1k / 96k | Verdict |"
+    )
+    .unwrap();
+    writeln!(w, "| --- | ---: | ---: | ---: | ---: | ---: | --- |").unwrap();
+    for b in studio_qa::tuning::bench_tunings() {
+        let drums = b.category == "Drums";
+        let c = |x: &Option<f32>| match x {
+            Some(v) if !drums => format!("{v:+.1}"),
+            _ => "—".into(),
+        };
+        let fails = studio_qa::tuning::tuning_failures(&b);
+        let mut checks: Vec<&str> = fails.iter().map(|f| f.0).collect();
+        checks.dedup();
+        writeln!(
+            w,
+            "| `{}` | {} | {} | {} | {} | {} | {} |",
+            b.kind,
+            c(&b.cents[0]),
+            c(&b.cents[1]),
+            c(&b.cents[2]),
+            if drums {
+                "—".into()
+            } else {
+                format!("{:+.1} / {:+.1}", b.level_db.0, b.level_db.1)
+            },
+            if drums {
+                "—".into()
+            } else {
+                format!("{:.2} / {:.2}", b.centroid.0, b.centroid.1)
+            },
+            if checks.is_empty() {
+                "pass".to_string()
+            } else {
+                format!("FAIL: {}", checks.join(", "))
+            },
+        )
+        .unwrap();
+    }
+
     writeln!(w, "\n## Excused by design\n").unwrap();
     for (k, why) in ALIASING_EXEMPT {
         writeln!(w, "- `{k}` aliasing: {why}").unwrap();

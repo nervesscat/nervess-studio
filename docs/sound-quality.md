@@ -149,6 +149,40 @@ Traits of each emulation against the published figures of the circuit it models.
 | `fx.chorus` | mode II longest delay | 5.35 ms | 5.38 ms  | 4.95..5.75 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
 | `fx.chorus` | mode I+II LFO rate | 9.75 Hz | 9.64 Hz  | 8.77..10.73 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
 
+## Tuning and sample rate
+
+Pitch of a held key with the detune and drift knobs at zero (the strongest of its first six harmonics, ±60 cents, over 1.4 s), in cents off A4 = 440 Hz equal temperament; limit ±5 cents. Level and brightness (spectral centroid to 16 kHz) of a held chord at 44.1 and 96 kHz re 48 kHz; limits ±1.5 dB and ×1.12.
+
+| Instrument | C2 | A4 | C6 | Level 44.1k / 96k dB | Brightness 44.1k / 96k | Verdict |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `synth.basic` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.monopoly` | +0.1 | -0.0 | -0.0 | -0.2 / +0.0 | 0.98 / 1.00 | pass |
+| `synth.chip` | +0.3 | +1.6 | -1.8 | -0.0 / +0.0 | 1.00 / 1.02 | pass |
+| `synth.mono` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.acid` | +0.0 | -0.0 | -0.0 | -0.4 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.organ` | +0.1 | -0.2 | +2.8 | -0.0 / +0.0 | 1.01 / 1.00 | pass |
+| `synth.memorymoog` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.poly` | +0.3 | -0.1 | -0.0 | -0.1 / -0.0 | 1.02 / 1.00 | pass |
+| `synth.prophet` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.cs80` | -2.2 | -2.3 | -2.3 | +0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.obx` | +0.1 | -0.0 | -0.0 | -0.2 / +0.0 | 1.03 / 1.01 | pass |
+| `synth.drums` | — | — | — | — | — | pass |
+| `synth.dx` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.matrix` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 0.96 / 1.00 | pass |
+| `synth.fm4` | +0.1 | -0.0 | -0.0 | -0.0 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.strings` | -0.0 | -0.0 | -0.0 | -0.0 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.sid` | +0.3 | +0.1 | -0.0 | -0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.sh101` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.wave` | +0.1 | -0.0 | -0.0 | +0.0 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.vector` | +0.1 | -0.0 | -0.0 | -0.1 / +0.0 | 1.02 / 1.00 | pass |
+| `synth.gameboy` | +0.0 | -0.6 | +3.4 | +0.0 / +0.0 | 0.99 / 1.02 | pass |
+| `synth.amiga` | -0.3 | -0.6 | -1.4 | +0.0 / -0.0 | 1.00 / 0.99 | pass |
+| `synth.drumkit` | — | — | — | — | — | pass |
+| `synth.sampler` | +0.1 | -0.0 | -0.0 | -0.2 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.drumsampler` | — | — | — | — | — | pass |
+| `synth.additive` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 0.99 / 1.00 | pass |
+| `synth.cz` | +0.1 | -0.0 | -0.0 | +0.3 / +0.0 | 0.98 / 1.00 | pass |
+
 ## Excused by design
 
 - `synth.amiga` aliasing: by design: Paula plays 8-bit samples by sample-and-hold with no interpolation; its aliasing is the sound (the `filter` LED emulation softens it)

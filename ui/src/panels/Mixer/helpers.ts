@@ -1,6 +1,6 @@
 // Pure helpers for the mixer: meter frames, solo/mute logic as commands.
 
-import type { Command, Id, MeterFrame, Project, StereoLevel, Track } from "../../api/types";
+import type { Command, Device, DeviceInfo, Id, MeterFrame, Project, StereoLevel, Track } from "../../api/types";
 
 /** A frame older than this reads as silence (the stream stops when the transport does). */
 export const STALE_MS = 300;
@@ -57,4 +57,10 @@ export function peakText(peak: number): string {
   if (!(peak > 0)) return "-inf";
   const db = 20 * Math.log10(peak);
   return db <= -60 ? "-inf" : `${db > 0 ? "+" : ""}${db.toFixed(1)}`;
+}
+
+/** A slot's label: the device's own name, or its kind's name when it was left as the kind. */
+export function slotName(d: Device, devices: readonly DeviceInfo[]): string {
+  if (d.name && d.name !== d.kind) return d.name;
+  return devices.find((i) => i.kind === d.kind)?.name ?? d.kind;
 }

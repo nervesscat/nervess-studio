@@ -10,7 +10,7 @@ Change a sound by a word, in one undoable step: brighter, darker, warmer, punchi
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `adjective` | string | yes | brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: "a bit brighter and much wider", "less wide" |
+| `adjective` | string | yes | brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: "a bit brighter and much wider", "less wide", "drier", "narrower", "cleaner", "thinner" |
 | `amount` | number ≥ -3 ≤ 3 |  | Step size, default 1 |
 | `device` | integer or string |  | Device id, or a path: "Bass" (its instrument), "Bass/Reverb", "master/Limiter" |
 | `dry_run` | boolean |  |  |
@@ -24,7 +24,7 @@ Change a sound by a word, in one undoable step: brighter, darker, warmer, punchi
 {
   "properties": {
     "adjective": {
-      "description": "brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: \"a bit brighter and much wider\", \"less wide\"",
+      "description": "brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: \"a bit brighter and much wider\", \"less wide\", \"drier\", \"narrower\", \"cleaner\", \"thinner\"",
       "type": "string"
     },
     "amount": {

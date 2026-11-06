@@ -116,7 +116,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `arp_gate` | Gate | 5–100 % | 50 % | % (0..1) |
 | `arp_hold` | Hold | off / on | off | on/off |
 
-## Presets (16)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -138,3 +138,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Fat Unison Pad | pad, warm, analog, wide | pulse on, pwm 35 %, pwm_src LFO, lfo_rate 0.4 Hz, sub 50 %, drift 80 %, unison 2, detune 12 cents, spread 70 %, hpf 0 (Boost), cutoff 1400 Hz, resonance 15 %, env_amt 20 %, attack 0.4 s, decay 2.5 s, sustain 85 %, release 1.6 s, chorus I, level 60 % |
 | Unison Lead | lead, wide, 80s, unison | pulse on, pwm 30 %, unison 4, detune 18 cents, spread 80 %, lfo_pitch 20 %, lfo_rate 5.5 Hz, lfo_delay 0.6 s, cutoff 2400 Hz, resonance 25 %, env_amt 25 %, attack 0.005 s, decay 0.9 s, sustain 75 %, release 0.3 s, chorus I, level 60 % |
 | Huge Unison Brass | brass, pad, wide, 80s, unison | sub 30 %, unison 3, detune 25 cents, spread 100 %, drift 50 %, cutoff 650 Hz, resonance 15 %, env_amt 50 %, attack 0.08 s, decay 0.8 s, sustain 70 %, release 0.5 s, chorus II, level 60 % |
+| Saw Arp Pluck | pluck, arp, 80s, bright | cutoff 600 Hz, resonance 35 %, env_amt 55 %, attack 0.001 s, decay 0.5 s, sustain 0 %, release 0.15 s, chorus I, gain 4.5 dB |
+| Soft Square Keys | keys, soft, 80s | saw off, pulse on, pwm 0 %, cutoff 1200 Hz, env_amt 35 %, key_follow 60 %, attack 0.002 s, decay 1.2 s, sustain 25 %, release 0.5 s, chorus I, gain -0.5 dB |

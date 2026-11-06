@@ -88,6 +88,23 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "score": 8
     },
     {
+      "category": "Analog",
+      "description": "Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR.",
+      "kind": "synth.basic",
+      "matching_presets": [
+        "Warm Saw Pad",
+        "Dark Saw Bass",
+        "Muted Keys",
+        "Bright Strings",
+        "Soft Sine Pad",
+        "Square Bass"
+      ],
+      "name": "Basic",
+      "presets": 16,
+      "role": "instrument",
+      "score": 8
+    },
+    {
       "category": "FM",
       "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
       "kind": "synth.dx",
@@ -98,23 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "Space Pad"
       ],
       "name": "DX",
-      "presets": 17,
-      "role": "instrument",
-      "score": 8
-    },
-    {
-      "category": "FM",
-      "description": "4-operator FM in the DX100/TX81Z/Mega Drive mould: 8 algorithms, feedback, per-op ratio/level/ADSR. E-pianos, slap basses, bells, brass, 80s leads.",
-      "kind": "synth.fm4",
-      "matching_presets": [
-        "Glass Pad",
-        "Super FM Pad",
-        "Dark Pad"
-      ],
-      "name": "FM4",
-      "presets": 17,
-      "role": "instrument",
-      "score": 8
-… (130 more lines)
+… (134 more lines)
 ```
 

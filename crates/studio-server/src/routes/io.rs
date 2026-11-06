@@ -5,7 +5,8 @@
 //!   external instrument (`synth.external`, its `port` data) can play, and those in use.
 //! - `POST /api/io/midi/connect {id}`, `/midi/disconnect {id}`, `/midi/rescan {}`.
 //! - `POST /api/io/audio-input {device|null, first_channel?, stereo?}`, `/monitoring {on}`.
-//! - `POST /api/io/settings` (part of the record settings: mode, quantize, punch, count_in).
+//! - `POST /api/io/settings` (part of the record settings: mode, quantize, punch, count_in,
+//!   monitor `off|auto|on`, audio_offset_ms and midi_offset_ms for latency compensation).
 //! - `POST /api/io/record {}` records on every armed track and starts the transport (after the
 //!   count-in); `POST /api/io/record/stop {}` → `{status, created}` lands it as one undo step and
 //!   logs a `recording` event. Stopping the transport also stops a recording.
@@ -31,8 +32,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use studio_core::{Actor, Beats, Id, MappingTarget, RecordMode, Source};
-use studio_io::{AudioInputChoice, Quantize, RecordSettings};
+use studio_core::{Actor, Beats, Id, MappingTarget, Source};
+use studio_io::AudioInputChoice;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -154,44 +155,14 @@ async fn monitoring(State(st): State<AppState>, Json(b): Json<OnBody>) -> Respon
 }
 
 /// A partial update of the record settings: absent fields stay, `null` clears.
-#[derive(Deserialize)]
-struct SettingsBody {
-    mode: Option<RecordMode>,
-    #[serde(default, deserialize_with = "some")]
-    quantize: Option<Option<Quantize>>,
-    #[serde(default, deserialize_with = "some")]
-    punch: Option<Option<(Beats, Beats)>>,
-    count_in: Option<bool>,
-}
-
-fn some<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
-}
-
-async fn settings(State(st): State<AppState>, Json(b): Json<SettingsBody>) -> Response {
-    let mut s: RecordSettings = st.io.live.settings();
-    if let Some(m) = b.mode {
-        s.mode = m;
-    }
-    if let Some(q) = b.quantize {
-        if q.is_some_and(|q| !q.valid()) {
-            return bad("quantize needs a grid > 0");
+async fn settings(State(st): State<AppState>, Json(b): Json<Value>) -> Response {
+    match st.io.live.settings().patched(&b) {
+        Ok(s) => {
+            st.io.live.set_settings(s);
+            answer(&st)
         }
-        s.quantize = q;
+        Err(e) => bad(e),
     }
-    if let Some(p) = b.punch {
-        if p.is_some_and(|(a, b)| !(a.is_finite() && b.is_finite() && b > a && a >= 0.0)) {
-            return bad("punch needs 0 <= in < out");
-        }
-        s.punch = p;
-    }
-    if let Some(c) = b.count_in {
-        s.count_in = c;
-    }
-    st.io.live.set_settings(s);
-    answer(&st)
 }
 
 async fn record(State(st): State<AppState>) -> Response {

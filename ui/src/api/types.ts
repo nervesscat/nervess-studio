@@ -96,6 +96,8 @@ export interface AutosaveSettings {
   interval_secs: number;
   /** Autosave this long after the last edit (0: only on the interval). */
   idle_secs: number;
+  /** How many previous versions each save keeps next to the project (0: none). */
+  backups_keep: number;
 }
 
 /** A project at a glance (`studio_files::summary`): for lists of files. */
@@ -139,6 +141,17 @@ export interface ProjectVersion {
   at: number;
   /** Null when the backup cannot be read. */
   summary: ProjectSummary | null;
+}
+
+/** `GET /api/files/browse`: a folder for the Open and Save dialogs. */
+export interface FolderListing {
+  dir: string;
+  /** Null at a root. */
+  parent: string | null;
+  /** Folders first, then `.nervess` projects. */
+  entries: { name: string; path: string; kind: "folder" | "project"; bytes: number | null; modified: number | null }[];
+  /** Starting points: projects folder, home, music, recent projects' folders. */
+  places: { name: string; path: string }[];
 }
 
 /** From `beat` on, the tempo is `bpm` (until the next change). */
@@ -292,7 +305,8 @@ export interface CompSegment {
   end: Beats;
 }
 
-export type RecordMode = "overdub" | "replace";
+/** Overdub adds, replace clears the span first, takes keeps each pass as a take of the clip. */
+export type RecordMode = "overdub" | "replace" | "takes";
 
 /** A controller CC mapped to a target (MIDI learn); `min`/`max` are 0..1 of the target's range. */
 export interface MidiMapping {
@@ -745,6 +759,12 @@ export interface RecordSettings {
   punch: [Beats, Beats] | null;
   /** Count in (the project's `metronome.count_in_bars`) before recording. */
   count_in: boolean;
+  /** When the audio input is heard (`studio_io::MonitorMode`). */
+  monitor: MonitorMode;
+  /** Latency compensation: recorded audio lands this many ms earlier (0..1000). */
+  audio_offset_ms: number;
+  /** The same for live MIDI notes. */
+  midi_offset_ms: number;
 }
 
 /** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */
@@ -752,6 +772,9 @@ export interface MidiOutputs {
   ports: { id: string; name: string }[];
   open: string[];
 }
+
+/** Off; Auto = while an audio track is armed, except during plain playback; On = always. */
+export type MonitorMode = "off" | "auto" | "on";
 
 export interface IoStatus {
   /** Built with real MIDI/audio input support. */

@@ -311,6 +311,54 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.jupiter",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("env_amt", 0.08, 0.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("env_amt", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("slop", 0.15, 0.0, 0.7),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("e2_attack", 0.4, 0.001, 10.0),
+                    mul("e1_decay", 0.75, 0.05, 10.0),
+                    add("env_amt", 0.15, 0.0, 0.85),
+                ],
+            ),
+            (Wider, &[add("spread", 0.3, 0.0, 1.0)]),
+            (MoreSpace, &[mul("e2_release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("cross_mod", 0.1, 0.0, 0.5),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("e2_attack", 3.0, 0.01, 1.0),
+                    mul("e2_release", 1.5, 0.1, 3.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "synth.organ",
         &[
             (
@@ -2758,6 +2806,41 @@ static TABLES: &[(&str, Table)] = &[
                 ],
             ),
             (Softer, &[add("high_width", -0.15, 0.8, 2.0)]),
+        ],
+    ),
+    (
+        "fx.dual_filter",
+        &[
+            (
+                Brighter,
+                &[mul("a_cutoff", 1.5, 300.0, 18_000.0).when("a_mode", 0.0)],
+            ),
+            (
+                Darker,
+                &[mul("a_cutoff", 0.66, 150.0, 20_000.0).when("a_mode", 0.0)],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("a_cutoff", 0.85, 300.0, 20_000.0).when("a_mode", 0.0),
+                    mul("b_cutoff", 0.8, 20.0, 2000.0).when("b_mode", 1.0),
+                ],
+            ),
+            (Punchier, &[add("env_a", 0.5, -4.0, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("a_resonance", 0.1, 0.0, 0.85),
+                    add("b_resonance", 0.1, 0.0, 0.85),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("a_resonance", -0.1, 0.0, 1.0),
+                    add("b_resonance", -0.1, 0.0, 1.0),
+                ],
+            ),
         ],
     ),
     (

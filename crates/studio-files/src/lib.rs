@@ -6,8 +6,10 @@
 
 pub mod atomic;
 pub mod bounce;
+pub mod browse;
 pub mod dawproject;
 pub mod midi;
+pub mod musicxml;
 pub mod presets;
 pub mod project;
 pub mod recovery;

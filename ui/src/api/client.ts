@@ -23,6 +23,7 @@ import type {
   AutosaveSettings,
   DemoEntry,
   FileEntry,
+  FolderListing,
   UnsavedWork,
   ProjectVersion,
   StartPageData,
@@ -84,6 +85,8 @@ export const api = {
   /** Runs commands as one undo step. */
   execute: (commands: Command[]) =>
     post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
+  /** Runs one of the studio's music tools (the MCP's) on the project as the human: one undo step. */
+  music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
   adjectives: (device?: Id) =>
@@ -118,6 +121,10 @@ export const api = {
   },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
+    /** A folder's subfolders and projects (default: the studio's projects folder). */
+    browse: (dir?: string) =>
+      fetch(`/api/files/browse${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`).then((r) => json<FolderListing>(r)),
+    makeFolder: (path: string) => post("/api/files/folder", { path }).then((r) => json<FolderListing>(r)),
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
     recent: () => fetch("/api/files/recent").then((r) => json<FileEntry[]>(r)),
     /** Takes a project off the recent list (the file stays), or clears the list without a path. */

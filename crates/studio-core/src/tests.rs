@@ -1415,6 +1415,34 @@ fn joining_clips_merges_their_notes_into_the_first() {
 }
 
 #[test]
+fn freezing_a_track_sets_its_audio_and_undoes() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let freeze = |source: &str| Command::FreezeTrack {
+        track: t,
+        source: source.into(),
+    };
+    assert!(s.execute(&me, Source::Ui, freeze(" ")).is_err());
+    assert!(s
+        .execute(&me, Source::Ui, Command::UnfreezeTrack { track: 9999 })
+        .is_err());
+    s.execute(&me, Source::Ui, freeze("freeze/a.wav")).unwrap();
+    assert_eq!(
+        s.project().track(t).unwrap().frozen.as_deref(),
+        Some("freeze/a.wav")
+    );
+    s.execute(&me, Source::Ui, Command::UnfreezeTrack { track: t })
+        .unwrap();
+    assert!(s.project().track(t).unwrap().frozen.is_none());
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().track(t).unwrap().frozen.is_some());
+    // Unfrozen tracks save without the field.
+    let json = serde_json::to_string(&session().project()).unwrap();
+    assert!(!json.contains("frozen"));
+}
+
+#[test]
 fn trimming_a_clip_start_keeps_the_end_and_the_notes_in_place() {
     let mut s = session();
     let me = Actor::human();

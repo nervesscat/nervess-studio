@@ -79,6 +79,8 @@ export interface Track {
   armed: boolean;
   /** The group track this one sits in (absent: none). */
   group?: Id | null;
+  /** Set while the track is frozen: the pre-rendered audio it plays instead of its devices. */
+  frozen?: string;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
 }
@@ -384,6 +386,105 @@ export type ServerMessage =
   | { type: "project"; project: Project }
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame);
+
+// User presets, chains and templates (studio-files `presets.rs`) and their HTTP replies.
+
+/** A device preset the user saved (studio-files `UserPreset`). */
+export interface UserPreset {
+  name: string;
+  /** The device kind it is for, e.g. "synth.fm4". */
+  kind: string;
+  tags: string[];
+  /** The user's own category ("Bass", "Pad", ...); empty when unsorted. */
+  category: string;
+  params: Record<string, number>;
+  data: Record<string, string>;
+  /** Seconds since the Unix epoch. */
+  created: number;
+  modified: number;
+}
+
+/** A user preset as GET /api/presets lists it. */
+export interface ListedUserPreset extends UserPreset {
+  favourite: boolean;
+}
+
+/** GET /api/presets?kind= */
+export interface PresetList {
+  presets: ListedUserPreset[];
+  /** Every favourite key, factory presets, chains and templates included. */
+  favourites: FavKey[];
+}
+
+/** One device of a chain preset, without its project id. */
+export interface DeviceSnapshot {
+  kind: string;
+  name: string;
+  params: Record<string, number>;
+  data: Record<string, string>;
+  bypass: boolean;
+}
+
+/** A track's instrument and effect chain the user saved (mixer settings left out). */
+export interface ChainPreset {
+  name: string;
+  tags: string[];
+  category: string;
+  instrument: DeviceSnapshot | null;
+  effects: DeviceSnapshot[];
+  created: number;
+  modified: number;
+}
+
+/** A project to start a new one from. */
+export interface Template {
+  name: string;
+  /** "House", "Hip Hop", ...; empty for the user's own unsorted templates. */
+  genre: string;
+  description: string;
+  tags: string[];
+  /** Built in: cannot be renamed or deleted. */
+  builtin: boolean;
+  /** The project itself (a listing may leave it out). */
+  project?: Project;
+  created: number;
+  modified: number;
+}
+
+/**
+ * What a favourite points at, in its stored string form: `device:<kind>:<name>` (factory or
+ * user preset), `chain:<name>` or `template:<name>`.
+ */
+export type FavKey = `device:${string}:${string}` | `chain:${string}` | `template:${string}`;
+
+/** POST /api/presets: saves a device of the project as a user preset. */
+export interface SavePresetBody {
+  device: Id;
+  name: string;
+  tags: string[];
+  category: string;
+  overwrite: boolean;
+}
+
+/** POST /api/chains: saves a track's chain. */
+export interface SaveChainBody {
+  track: Id;
+  name: string;
+  tags: string[];
+  category: string;
+  overwrite: boolean;
+}
+
+/** POST /api/templates: saves the project as a template. */
+export interface SaveTemplateBody {
+  name: string;
+  genre: string;
+  description: string;
+  tags: string[];
+  /** Keep the clips; otherwise only tracks, devices and mix are kept. */
+  keep_clips: boolean;
+  overwrite: boolean;
+}
 
 /** An adjective of `studio-semantic` (`GET /api/adjectives`). */
 export type AdjectiveId =

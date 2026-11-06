@@ -3,6 +3,7 @@
 
 use studio_device::{DeviceInfo, Instrument};
 
+pub mod additive;
 pub mod amiga;
 pub mod arp;
 pub mod basic;
@@ -49,6 +50,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&drumsampler::INFO, |sr| {
         Box::new(drumsampler::DrumSampler::new(sr))
     }),
+    (&additive::INFO, |sr| Box::new(additive::Additive::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

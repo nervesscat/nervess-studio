@@ -62,7 +62,7 @@ or leave it open for later. Check the inbox at the start of a session and after 
 ## Ready-made jobs
 
 `prompts/list` offers whole-job instructions: `make_a_track`, `mix_check`, `continue_track`,
-`remix_this`, `sound_design`. When a request matches one, get it with `prompts/get` and follow
+`remix_this`, `sound_design`, `answer_inbox`. When a request matches one, get it with `prompts/get` and follow
 it. The plugin's commands wrap them: `/compose`, `/mix-review`, `/remix`, `/sound`, `/inbox`.
 
 ## Quick reference

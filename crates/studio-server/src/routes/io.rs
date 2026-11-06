@@ -5,7 +5,8 @@
 //!   external instrument (`synth.external`, its `port` data) can play, and those in use.
 //! - `POST /api/io/midi/connect {id}`, `/midi/disconnect {id}`, `/midi/rescan {}`.
 //! - `POST /api/io/audio-input {device|null, first_channel?, stereo?}`, `/monitoring {on}`.
-//! - `POST /api/io/settings` (part of the record settings: mode, quantize, punch, count_in).
+//! - `POST /api/io/settings` (part of the record settings: mode, quantize, punch, count_in,
+//!   latency_offset_ms).
 //! - `POST /api/io/record {}` records on every armed track and starts the transport (after the
 //!   count-in); `POST /api/io/record/stop {}` → `{status, created}` lands it as one undo step and
 //!   logs a `recording` event. Stopping the transport also stops a recording.
@@ -162,6 +163,7 @@ struct SettingsBody {
     #[serde(default, deserialize_with = "some")]
     punch: Option<Option<(Beats, Beats)>>,
     count_in: Option<bool>,
+    latency_offset_ms: Option<f64>,
 }
 
 fn some<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
@@ -189,6 +191,12 @@ async fn settings(State(st): State<AppState>, Json(b): Json<SettingsBody>) -> Re
     }
     if let Some(c) = b.count_in {
         s.count_in = c;
+    }
+    if let Some(ms) = b.latency_offset_ms {
+        if !(ms.is_finite() && ms.abs() <= studio_io::recorder::MAX_LATENCY_OFFSET_MS) {
+            return bad("latency_offset_ms is between -500 and 500");
+        }
+        s.latency_offset_ms = ms;
     }
     st.io.live.set_settings(s);
     answer(&st)

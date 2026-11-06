@@ -122,6 +122,25 @@ async fn io_records_a_controller_into_a_clip_and_logs_it() {
     .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["settings"]["mode"], "replace");
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/settings",
+        Some(json!({ "latency_offset_ms": 3.5 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["settings"]["latency_offset_ms"], 3.5);
+    assert_eq!(v["latency"]["offset_ms"], 3.5);
+    assert_eq!(v["settings"]["mode"], "replace", "the rest is kept");
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/io/settings",
+        Some(json!({ "latency_offset_ms": 9000 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
     let (s, v) = call(&app, "POST", "/api/io/record", Some(json!({}))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["state"], "recording");

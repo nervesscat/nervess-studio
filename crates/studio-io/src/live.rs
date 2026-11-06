@@ -232,7 +232,9 @@ struct Inner {
 pub struct RecordLatency {
     pub input_ms: Option<f64>,
     pub output_ms: Option<f64>,
-    /// What a recording is moved earlier by: input plus output.
+    /// The manual offset from the record settings (`latency_offset_ms`).
+    pub offset_ms: f64,
+    /// What a recording is moved earlier by: input plus output plus the offset (never below 0).
     pub compensation_ms: f64,
 }
 
@@ -940,10 +942,13 @@ impl Inner {
             .output
             .as_ref()
             .and_then(|(m, rate)| m.output_latency_ms(*rate));
+        let offset_ms = self.settings.latency_offset_ms;
         RecordLatency {
             input_ms,
             output_ms,
-            compensation_ms: input_ms.unwrap_or(0.0) + output_ms.unwrap_or(0.0),
+            offset_ms,
+            compensation_ms: (input_ms.unwrap_or(0.0) + output_ms.unwrap_or(0.0) + offset_ms)
+                .max(0.0),
         }
     }
 

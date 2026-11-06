@@ -22,7 +22,14 @@ pub struct RecordSettings {
     pub punch: Option<(Beats, Beats)>,
     /// Count in with the metronome's `count_in_bars` first.
     pub count_in: bool,
+    /// Added to the latency the devices report when placing recorded audio, in ms (either
+    /// sign): for interfaces that misreport it. Found by recording the metronome through a
+    /// loopback cable and moving the take onto the click.
+    pub latency_offset_ms: f64,
 }
+
+/// The largest recording offset accepted either way, in ms.
+pub const MAX_LATENCY_OFFSET_MS: f64 = 500.0;
 
 impl Default for RecordSettings {
     fn default() -> Self {
@@ -31,6 +38,7 @@ impl Default for RecordSettings {
             quantize: None,
             punch: None,
             count_in: true,
+            latency_offset_ms: 0.0,
         }
     }
 }

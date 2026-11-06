@@ -558,4 +558,13 @@ fn the_status_says_what_latency_recordings_compensate() {
     assert_eq!(l.input_ms, Some(10.0));
     assert_eq!(l.output_ms, None, "the output has not called back");
     assert_eq!(l.compensation_ms, 10.0);
+    // A manual offset adds to it, and never makes it negative.
+    let mut s = r.live.settings();
+    s.latency_offset_ms = 2.5;
+    r.live.set_settings(s);
+    assert_eq!(r.live.status().latency.compensation_ms, 12.5);
+    s.latency_offset_ms = -40.0;
+    r.live.set_settings(s);
+    let l = r.live.status().latency;
+    assert_eq!((l.offset_ms, l.compensation_ms), (-40.0, 0.0));
 }

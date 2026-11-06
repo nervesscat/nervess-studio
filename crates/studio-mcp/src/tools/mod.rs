@@ -27,6 +27,7 @@ pub mod reference;
 pub mod render;
 pub mod sections;
 pub mod semantic;
+pub mod snapshots;
 pub mod sysex;
 pub mod taste;
 pub mod tempo;
@@ -63,6 +64,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(analysis::tools());
+    v.extend(snapshots::tools());
     v.extend(master_chain::tools());
     v.extend(reference::tools());
     v.extend(hints::tools());

@@ -26,6 +26,7 @@ export interface ToolbarProps {
   bar: number;
   onLength: (beats: number) => void;
   onQuantise: () => void;
+  onQuantiseDialog: () => void;
   /** Quantise strength 0..1 and swing 0..0.75 (fractions of a grid step). */
   qStrength: number;
   setQStrength: (v: number) => void;
@@ -190,6 +191,9 @@ function MainBar(p: ToolbarProps) {
       </label>
       <button className="pr-btn" title="Quantise the selection, or every note, to the grid (Q; Shift+Q also ends)" onClick={p.onQuantise}>
         Quantise
+      </button>
+      <button className="pr-btn" title="Quantise with grid, strength, swing, window and what moves (Alt+Q)" aria-label="Quantise…" onClick={p.onQuantiseDialog}>
+        …
       </button>
       <label className="pr-field" title="Quantise strength: how far notes move toward the grid">
         Str

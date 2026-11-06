@@ -13,7 +13,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "apply_adjective",
-            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it (`children: true` on a group also reaches the tracks inside). `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: \"a bit warmer and much wider\", \"less dirty\". `to` (0..1) moves to a position along one word's axis instead of by a step (0.8 for quite bright). `dry_run: true` only reports. `listen: true` also renders the track alone before and after (from its first clip, `seconds` long, default 4) and reports the measured change: level, brightness (high-frequency share), stereo width, tail and each band in dB; it works with `dry_run` too, so you can hear a word before using it. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.",
+            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it (`children: true` on a group also reaches the tracks inside), and more space also turns up its sends to reverb and delay returns (2 dB a step, reported in `sends`). `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: \"a bit warmer and much wider\", \"less dirty\". `to` (0..1) moves to a position along one word's axis instead of by a step (0.8 for quite bright). `dry_run: true` only reports. `listen: true` also renders the track alone before and after (from its first clip, `seconds` long, default 4) and reports the measured change: level, brightness (high-frequency share), stereo width, tail and each band in dB; it works with `dry_run` too, so you can hear a word before using it. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.",
             input_schema: || json!({ "type": "object", "properties": {
                 "track": { "type": ["integer", "string"], "description": "Track id or name, or \"master\": every enabled device on it" },
                 "children": { "type": "boolean", "description": "With a group `track`: also every track inside the group" },
@@ -211,6 +211,56 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         }
         changed.push(entry);
     }
+    // More space on a track also turns up its sends to reverb and delay returns.
+    let mut sends_moved = Vec::new();
+    let space: f32 = if to.is_none() {
+        steps
+            .iter()
+            .filter(|(adj, _)| *adj == Adjective::MoreSpace)
+            .map(|(_, k)| *k)
+            .sum()
+    } else {
+        0.0
+    };
+    if space != 0.0 && args::has(a, "track") {
+        if let Some(t) = ids_for_listen(p, a)?.and_then(|id| p.track(id)) {
+            for send in &t.sends {
+                let Some(ret) = p.track(send.target) else {
+                    continue;
+                };
+                if !ret
+                    .bus
+                    .effects
+                    .iter()
+                    .any(|d| !d.bypass && is_space_device(&d.kind))
+                {
+                    continue;
+                }
+                let from = send.level_db;
+                let moved = from + 2.0 * space;
+                // Musical range: -40..0 dB, never pulling a send already outside it back in.
+                let to_db = if moved > from {
+                    moved.min(0f32.max(from))
+                } else {
+                    moved.max((-40f32).min(from))
+                };
+                if (to_db - from).abs() < 1e-3 {
+                    continue;
+                }
+                plan.push(Command::SetSend {
+                    track: t.id,
+                    target: send.target,
+                    level_db: to_db,
+                    pre_fader: send.pre_fader,
+                })?;
+                sends_moved.push(json!({
+                    "to": ret.name,
+                    "from_db": f32_num(from),
+                    "to_db": f32_num(to_db),
+                }));
+            }
+        }
+    }
     let heard = if args::bool_or(a, "listen", false)? {
         let seconds = args::in_range("seconds", args::f64_or(a, "seconds", 4.0)?, 1.0, 16.0)?;
         listen(p, plan.project(), &ids_for_listen(p, a)?, seconds)
@@ -248,7 +298,10 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     if let Some(h) = heard {
         out["heard"] = h;
     }
-    if changed.is_empty() {
+    if !sends_moved.is_empty() {
+        out["sends"] = json!(sends_moved);
+    }
+    if changed.is_empty() && sends_moved.is_empty() {
         let at = track.unwrap_or_else(|| "the track".into());
         out["hint"] = json!(match studio_semantic::suggestion(adjective) {
             Some(kind) => format!(
@@ -297,6 +350,14 @@ fn list_adjectives(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         })
         .collect();
     Ok(json!(list))
+}
+
+/// A reverb or delay: what "more space" on a send's return means.
+fn is_space_device(kind: &str) -> bool {
+    catalog::info(kind).is_some_and(|i| {
+        let c = i.category.to_ascii_lowercase();
+        c.contains("reverb") || c.contains("delay")
+    })
 }
 
 /// The track to listen to: the one named, or the one holding the device (`None`: the master).
@@ -862,6 +923,47 @@ mod tests {
             text.contains("sound: ") && text.contains("spacious"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn more_space_turns_up_sends_to_a_reverb_return() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "synth.mono" }),
+        );
+        s.ok("create_track", json!({ "name": "Hall", "kind": "return" }));
+        s.ok(
+            "add_effect",
+            json!({ "track": "Hall", "effect": "fx.hall" }),
+        );
+        s.ok(
+            "mix",
+            json!({ "tracks": [{ "track": "Lead", "sends": [{ "to": "Hall", "level_db": -12 }] }] }),
+        );
+        let before = s.project().clone();
+        let v = s.ok(
+            "apply_adjective",
+            json!({ "track": "Lead", "adjective": "more space" }),
+        );
+        assert_eq!(v["sends"][0]["to"], "Hall", "{v}");
+        assert_eq!(v["sends"][0]["to_db"], json!(-10.0));
+        assert!(v.get("hint").is_none(), "the send answered: {v}");
+        let lead = s
+            .project()
+            .tracks
+            .iter()
+            .find(|t| t.name == "Lead")
+            .unwrap();
+        assert_eq!(lead.sends[0].level_db, -10.0);
+        // Drier turns it down; one undo puts everything back.
+        s.ok("undo", json!({}));
+        assert_eq!(s.project().tracks, before.tracks);
+        let d = s.ok(
+            "apply_adjective",
+            json!({ "track": "Lead", "adjective": "drier" }),
+        );
+        assert_eq!(d["sends"][0]["to_db"], json!(-14.0));
     }
 
     #[test]

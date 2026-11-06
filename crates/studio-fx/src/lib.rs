@@ -5,9 +5,11 @@ use studio_device::{DeviceInfo, Effect};
 
 pub mod bitcrush;
 pub mod chorus;
+pub mod compressor;
 pub mod delay;
 pub mod ensemble;
 pub mod flanger;
+pub mod gate;
 pub mod phaser;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
@@ -18,6 +20,10 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
+    (&compressor::INFO, |sr| {
+        Box::new(compressor::Compressor::new(sr))
+    }),
+    (&gate::INFO, |sr| Box::new(gate::Gate::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

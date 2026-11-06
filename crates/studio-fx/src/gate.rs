@@ -1,0 +1,305 @@
+//! Noise gate with hold, hysteresis and a filtered key: tightens drums, cleans up noisy
+//! takes, or chops pads rhythmically when keyed hard.
+
+use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
+use studio_dsp::follower::{lin_to_db, time_coeff, Detect, EnvelopeFollower};
+use studio_dsp::Svf;
+
+pub static INFO: DeviceInfo = DeviceInfo {
+    kind: "fx.gate",
+    name: "Gate",
+    role: DeviceRole::Effect,
+    category: "Dynamics",
+    description:
+        "Noise gate with hold, hysteresis and key filters, for tight drums and clean takes.",
+    params: &[
+        ParamInfo::new("threshold", "Threshold", -80.0, 0.0, -40.0, Unit::Db).group("Gate"),
+        ParamInfo::new("range", "Range", -80.0, 0.0, -80.0, Unit::Db).group("Gate"),
+        ParamInfo::new("attack", "Attack", 0.01, 50.0, 0.5, Unit::Ms).group("Gate"),
+        ParamInfo::new("hold", "Hold", 0.0, 500.0, 20.0, Unit::Ms).group("Gate"),
+        ParamInfo::new("release", "Release", 5.0, 2000.0, 100.0, Unit::Ms).group("Gate"),
+        ParamInfo::new("hysteresis", "Hysteresis", 0.0, 12.0, 3.0, Unit::Db).group("Gate"),
+        ParamInfo::new("key_hpf", "Key High-Pass", 20.0, 2000.0, 20.0, Unit::Hz).group("Key"),
+        ParamInfo::new(
+            "key_lpf",
+            "Key Low-Pass",
+            100.0,
+            20_000.0,
+            20_000.0,
+            Unit::Hz,
+        )
+        .group("Key"),
+        ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Output"),
+    ],
+};
+
+static PRESETS: &[Preset] = &[
+    Preset {
+        name: "Tight Kick",
+        tags: &["kick", "drums", "tight"],
+        params: &[
+            ("threshold", -30.0),
+            ("attack", 0.1),
+            ("hold", 40.0),
+            ("release", 60.0),
+            ("key_lpf", 300.0),
+        ],
+    },
+    Preset {
+        name: "Snare Gate",
+        tags: &["snare", "drums", "tight"],
+        params: &[
+            ("threshold", -26.0),
+            ("attack", 0.1),
+            ("hold", 30.0),
+            ("release", 90.0),
+            ("key_hpf", 150.0),
+            ("key_lpf", 8000.0),
+        ],
+    },
+    Preset {
+        name: "Tom Cleanup",
+        tags: &["toms", "drums", "cleanup"],
+        params: &[
+            ("threshold", -32.0),
+            ("range", -30.0),
+            ("hold", 80.0),
+            ("release", 250.0),
+            ("key_hpf", 60.0),
+            ("key_lpf", 2000.0),
+        ],
+    },
+    Preset {
+        name: "Gentle Noise Floor",
+        tags: &["vocal", "cleanup", "subtle", "noise"],
+        params: &[
+            ("threshold", -50.0),
+            ("range", -15.0),
+            ("attack", 2.0),
+            ("hold", 50.0),
+            ("release", 300.0),
+            ("hysteresis", 6.0),
+        ],
+    },
+    Preset {
+        name: "Guitar Hum Killer",
+        tags: &["guitar", "noise", "cleanup"],
+        params: &[
+            ("threshold", -45.0),
+            ("attack", 1.0),
+            ("hold", 20.0),
+            ("release", 150.0),
+            ("key_hpf", 200.0),
+        ],
+    },
+    Preset {
+        name: "80s Gated Reverb",
+        tags: &["80s", "drums", "reverb", "snare", "retro"],
+        params: &[
+            ("threshold", -24.0),
+            ("attack", 0.05),
+            ("hold", 220.0),
+            ("release", 15.0),
+            ("hysteresis", 0.0),
+        ],
+    },
+    Preset {
+        name: "Trance Chop",
+        tags: &["pad", "rhythmic", "chop", "trance"],
+        params: &[
+            ("threshold", -18.0),
+            ("attack", 0.5),
+            ("hold", 0.0),
+            ("release", 20.0),
+            ("hysteresis", 1.0),
+        ],
+    },
+];
+
+pub struct Gate {
+    sr: f32,
+    threshold: f32,
+    range: f32,
+    attack: f32,
+    hold_ms: f32,
+    release: f32,
+    hysteresis: f32,
+    key_hpf: f32,
+    key_lpf: f32,
+    mix: f32,
+    // Derived.
+    floor: f32,
+    att: f32,
+    rel: f32,
+    hold_samples: u32,
+    // State.
+    detector: EnvelopeFollower,
+    hpf: [Svf; 2],
+    lpf: [Svf; 2],
+    open: bool,
+    held: u32,
+    gain: f32,
+}
+
+impl Gate {
+    pub fn new(sample_rate: f32) -> Self {
+        let mut g = Self {
+            sr: sample_rate,
+            threshold: -40.0,
+            range: -80.0,
+            attack: 0.5,
+            hold_ms: 20.0,
+            release: 100.0,
+            hysteresis: 3.0,
+            key_hpf: 20.0,
+            key_lpf: 20_000.0,
+            mix: 1.0,
+            floor: 0.0,
+            att: 0.0,
+            rel: 0.0,
+            hold_samples: 0,
+            // Fast peak detection; the gate's own attack/release shape the gain.
+            detector: EnvelopeFollower::new(0.05, 5.0, Detect::Peak, sample_rate),
+            hpf: [Svf::default(), Svf::default()],
+            lpf: [Svf::default(), Svf::default()],
+            open: false,
+            held: 0,
+            gain: 0.0,
+        };
+        g.update();
+        g.gain = g.floor;
+        g
+    }
+
+    fn update(&mut self) {
+        self.floor = db_to_gain(self.range);
+        self.att = time_coeff(self.attack, self.sr);
+        self.rel = time_coeff(self.release, self.sr);
+        self.hold_samples = (self.hold_ms * 0.001 * self.sr) as u32;
+        for f in &mut self.hpf {
+            f.set(self.key_hpf, 0.0, self.sr);
+        }
+        for f in &mut self.lpf {
+            f.set(self.key_lpf, 0.0, self.sr);
+        }
+    }
+}
+
+impl Effect for Gate {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "threshold" => self.threshold = value.clamp(-80.0, 0.0),
+            "range" => self.range = value.clamp(-80.0, 0.0),
+            "attack" => self.attack = value.clamp(0.01, 50.0),
+            "hold" => self.hold_ms = value.clamp(0.0, 500.0),
+            "release" => self.release = value.clamp(5.0, 2000.0),
+            "hysteresis" => self.hysteresis = value.clamp(0.0, 12.0),
+            "key_hpf" => self.key_hpf = value.clamp(20.0, 2000.0),
+            "key_lpf" => self.key_lpf = value.clamp(100.0, 20_000.0),
+            "mix" => self.mix = value.clamp(0.0, 1.0),
+            _ => return,
+        }
+        self.update();
+    }
+
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let close_at = self.threshold - self.hysteresis;
+        let filter_key = self.key_hpf > 20.5 || self.key_lpf < 19_999.0;
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let (mut kl, mut kr) = (*l, *r);
+            if filter_key {
+                kl = self.lpf[0].process(self.hpf[0].process(kl).high).low;
+                kr = self.lpf[1].process(self.hpf[1].process(kr).high).low;
+            }
+            let level = lin_to_db(self.detector.process(kl.abs().max(kr.abs())));
+            if level > self.threshold {
+                self.open = true;
+                self.held = self.hold_samples;
+            } else if level < close_at {
+                if self.held > 0 {
+                    self.held -= 1;
+                } else {
+                    self.open = false;
+                }
+            }
+            let (target, a) = if self.open {
+                (1.0, self.att)
+            } else {
+                (self.floor, self.rel)
+            };
+            self.gain = target + (self.gain - target) * a;
+            let g = 1.0 + (self.gain - 1.0) * self.mix;
+            *l *= g;
+            *r *= g;
+        }
+    }
+
+    fn reset(&mut self) {
+        self.detector.reset();
+        self.hpf
+            .iter_mut()
+            .chain(self.lpf.iter_mut())
+            .for_each(Svf::reset);
+        self.open = false;
+        self.held = 0;
+        self.gain = self.floor;
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: f32 = 48_000.0;
+
+    fn sine(amp: f32, n: usize) -> Vec<f32> {
+        (0..n)
+            .map(|i| amp * (studio_dsp::TAU * 440.0 * i as f32 / SR).sin())
+            .collect()
+    }
+
+    fn peak(v: &[f32]) -> f32 {
+        v.iter().fold(0f32, |m, x| m.max(x.abs()))
+    }
+
+    #[test]
+    fn closes_to_range_below_threshold_and_opens_above() {
+        let mut g = Gate::new(SR);
+        g.set_param("threshold", -30.0);
+        g.set_param("range", -40.0);
+        g.reset();
+        let quiet = 0.01; // -40 dB, under the threshold
+        let (mut l, mut r) = (sine(quiet, 9600), sine(quiet, 9600));
+        g.process(&mut l, &mut r);
+        let ratio = peak(&l[4800..]) / quiet;
+        assert!(
+            (lin_to_db(ratio) + 40.0).abs() < 1.0,
+            "{}",
+            lin_to_db(ratio)
+        );
+
+        let (mut l, mut r) = (sine(0.5, 9600), sine(0.5, 9600));
+        g.process(&mut l, &mut r);
+        assert!((peak(&l[4800..]) - 0.5).abs() < 0.01);
+        assert!(l.iter().chain(r.iter()).all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn presets_use_real_params_in_range() {
+        assert!((6..=12).contains(&PRESETS.len()));
+        for p in PRESETS {
+            for (id, v) in p.params {
+                let info = INFO.params.iter().find(|i| i.id == *id).expect(id);
+                assert!((info.min..=info.max).contains(v), "{} {id}", p.name);
+            }
+        }
+    }
+}

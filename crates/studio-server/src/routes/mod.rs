@@ -1,6 +1,7 @@
 //! HTTP routes, one module per area. Each module exposes `router()`; add one line in [`app`].
 
 pub mod bounce;
+pub mod errors;
 pub mod files;
 pub mod log;
 pub mod mcp;
@@ -34,6 +35,7 @@ pub fn app(state: AppState) -> Router {
         .merge(ws::router())
         .merge(mcp::router())
         .fallback(ui::serve)
+        .layer(axum::middleware::from_fn(errors::json_errors))
         .with_state(state)
 }
 

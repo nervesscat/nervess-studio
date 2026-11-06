@@ -267,6 +267,15 @@ impl Effect for Wah {
         self.update_rate();
     }
 
+    /// Synced, the LFO is locked to the song: a cycle starts on every division from the top,
+    /// wherever playback starts or loops.
+    fn set_position(&mut self, beats: f64) {
+        if self.sync && self.control == 2 {
+            let cycles = beats / DIVISION_BEATS[self.division] as f64;
+            self.lfo.set_phase(cycles.rem_euclid(1.0) as f32);
+        }
+    }
+
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let pedal = self.pedal.next();
@@ -386,6 +395,9 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 6_000], vec![0.0; 6_000]);
         w.process(&mut l, &mut r);
         assert!((w.lfo.phase() - 0.25).abs() < 1e-3, "{}", w.lfo.phase());
+        // And it locks to the song position: 2.5 beats in is half a quarter-note cycle.
+        w.set_position(2.5);
+        assert!((w.lfo.phase() - 0.5).abs() < 1e-6, "{}", w.lfo.phase());
 
         for p in PRESETS {
             let mut w = Wah::new(SR);

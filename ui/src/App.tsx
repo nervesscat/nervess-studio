@@ -4,7 +4,7 @@ import { useStudio } from "./store";
 import { applyTheme } from "./layout/theme";
 import { Shell } from "./layout/Shell";
 import { globalShortcuts } from "./shortcuts/global";
-import { installShortcuts, registerShortcuts } from "./shortcuts";
+import { installShortcuts, listShortcuts, registerShortcuts } from "./shortcuts";
 import { installDesktopMenu } from "./desktop";
 import { installFileDrop } from "./lib/fileDrop";
 import { TransportBar } from "./panels/Transport";
@@ -41,7 +41,8 @@ export function App() {
     });
     const uninstall = installShortcuts();
     const unregister = registerShortcuts("global", globalShortcuts());
-    const uninstallMenu = installDesktopMenu(globalShortcuts);
+    // Every registered shortcut, the panels' too, so the native Track and Insert menus reach them.
+    const uninstallMenu = installDesktopMenu(() => listShortcuts().map((s) => s.def));
     const uninstallDrop = installFileDrop();
     return () => {
       uninstallDrop();

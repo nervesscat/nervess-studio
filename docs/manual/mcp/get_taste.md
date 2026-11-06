@@ -11,7 +11,7 @@ The human's taste in a few lines: one keyed fact each (tempo, key, scale, mix:le
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `format` | string: "text", "json" |  | Default text: a line per fact |
-| `genre` | string |  | Learn only from the projects the human tagged with this genre |
+| `genre` | string |  | Learn only from the projects of this genre: tagged by the human, or started from a template of that genre |
 | `keys` | array of string |  | Only facts whose key starts with one of these (e.g. device:, mix:) |
 | `project` | string |  | Learn only from this project (by name) |
 
@@ -29,7 +29,7 @@ The human's taste in a few lines: one keyed fact each (tempo, key, scale, mix:le
       "type": "string"
     },
     "genre": {
-      "description": "Learn only from the projects the human tagged with this genre",
+      "description": "Learn only from the projects of this genre: tagged by the human, or started from a template of that genre",
       "type": "string"
     },
     "keys": {

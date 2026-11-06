@@ -435,6 +435,11 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::new(opts.bind, opts.port))
         .await
         .map_err(|e| bind_error(SocketAddr::new(opts.bind, opts.port), e))?;
+    config::set_active_file(
+        opts.config_file
+            .clone()
+            .unwrap_or_else(config::default_config_path),
+    );
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
     let studio = open_studio(opts)?;

@@ -126,8 +126,9 @@ export const api = {
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
   audioDevices: () => fetch("/api/audio/devices").then((r) => json<AudioDevices>(r)),
-  /** Reopens on `device` ("" = the default) with `buffer_size` frames (0 = the device's). */
-  setAudioOutput: (out: { device?: string; buffer_size?: number }) =>
+  /** Reopens on `device` ("" = the default) with `buffer_size` frames (0 = the device's);
+   * `remember` also writes them to the config file for the next start. */
+  setAudioOutput: (out: { device?: string; buffer_size?: number; remember?: boolean }) =>
     post("/api/audio", { action: "reopen", ...out }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),

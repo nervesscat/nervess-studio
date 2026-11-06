@@ -197,6 +197,9 @@ struct AudioBody {
     /// A buffer size in frames; 0 is the device's default. Left out: as before.
     #[serde(default)]
     buffer_size: Option<u32>,
+    /// Also write the device and buffer size to the config file, for the next start.
+    #[serde(default)]
+    remember: bool,
 }
 
 /// `{devices: [name], device, buffer_size}`: the outputs there are now, and what is asked for
@@ -242,6 +245,13 @@ async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Res
             json!({ "device": device, "buffer_size": buffer }),
         );
         crate::transport::set_output(device, buffer);
+    }
+    if b.remember {
+        let (device, buffer) = crate::transport::output_choice();
+        let file = crate::config::active_file();
+        if let Err(e) = crate::config::remember_audio(&file, device.as_deref(), buffer) {
+            return error(StatusCode::INTERNAL_SERVER_ERROR, e);
+        }
     }
     let st2 = st.clone();
     if let Err(e) = tokio::task::spawn_blocking(move || crate::transport::reopen(&st2, mode)).await

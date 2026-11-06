@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; fade_clips fades many at once, crossfade_clips makes a crossfade at an edit point; set_clip_gain_envelope draws clip gain over time; trim_audio_clip trims to zero crossings and slips; detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; strip_silence removes the silence between phrases; consolidate_clips and bounce_selection print audio to new files. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (197)
+## Tools (202)
 
 ### Project, commands, undo
 
@@ -84,6 +84,14 @@ Sent with `initialize`; what an agent reads first:
 | [`add_effect`](add_effect.md) | Insert an effect on a track's chain (id or name) or on "master": `effect` is a kind ("fx.delay"), short name ("delay") or search words ("tape echo"). |
 | [`edit_device`](edit_device.md) | Bypass or enable a device (`bypass`), move an effect to a 1-based `position` in its chain, or `remove` it (an instrument is cleared). |
 | [`set_device_data`](set_device_data.md) | Set a device's string value, such as a sampler's "sample" (a WAV path); an empty value removes the key. |
+
+### Drum machines
+
+| Tool | What it does |
+| --- | --- |
+| [`program_pattern`](program_pattern.md) | Program one of synth.drummachine's step patterns (A..H), which its built-in sequencer plays while the transport runs (no MIDI clips needed). |
+| [`set_pattern_chain`](set_pattern_chain.md) | Set synth.drummachine's pattern chain, the patterns it plays in turn and loops while the transport runs: "A A B C", "A*3 B" or ["A", "B"]. |
+| [`load_kit`](load_kit.md) | Load drum sounds onto the pads of synth.drummachine or synth.drumsampler. |
 
 ### Mixer
 
@@ -292,6 +300,8 @@ Sent with `initialize`; what an agent reads first:
 | [`export_midi`](export_midi.md) | Write the project's MIDI clips as a standard MIDI file (format 1, 480 ticks per beat, tempo and time signature in a conductor track, one track per instrument track; notes past a clip's end are cut). |
 | [`bounce`](bounce.md) | Render the project offline to stereo WAV files: the mix, and with `stems: true` one file per track (that track alone through its effects and, unless `master_fx` is false, the master chain) in a "<name> stems" folder next to the mix. |
 | [`import_sample`](import_sample.md) | Import a WAV file into the studio's sample library (copied to <data>/samples, named by content so the same file is stored once). |
+| [`save_copy`](save_copy.md) | Write the project to another file (a snapshot, a version to send) and stay on the open one: the studio's file, its unsaved mark and the recent list do not change. |
+| [`revert_project`](revert_project.md) | Open the project's file again, dropping every change since it was last saved (they are autosaved first: `previous_autosave`). |
 | [`list_unsaved_work`](list_unsaved_work.md) | Work the studio autosaved but nobody saved: autosaves newer than their project file (or of projects never saved), newest first, each {autosave (path), source (the project file it belongs to, or null), name, at and saved_at (unix seconds), tracks, clips}. |
 | [`recover_unsaved_work`](recover_unsaved_work.md) | Open an autosave from list_unsaved_work as the current project. |
 | [`discard_unsaved_work`](discard_unsaved_work.md) | Delete an autosave from list_unsaved_work (or, without `autosave`, all of them): that work is gone for good, so only on the human's say-so. |
@@ -300,7 +310,7 @@ Sent with `initialize`; what an agent reads first:
 | [`restore_version`](restore_version.md) | Open a previous version of the open project's file (a path from list_versions) as the current project: it replaces the session like open_project (undo history is cleared; unsaved changes of the replaced project are autosaved first, `previous_autosave`) and stays unsaved, belonging to the same file, so save_project writes it back and keeps the version it replaces as a backup. |
 | [`import_dawproject`](import_dawproject.md) | Import a DAWproject file (.dawproject, the open format of Bitwig, Studio One, Cubase and others) as one undoable step: its tracks (groups nest, effect channels become return tracks), mixer (volume, pan, mute, solo, sends), instruments and effects (nervess devices exactly; CLAP/VST3 plugins by id with their saved state; generic compressor, gate and limiter mapped onto fx.compressor/fx.gate/fx.limiter), MIDI and audio clips (offsets, fades, loops unrolled), and, when the project is empty (or `whole_project` is true), the name, tempo, tempo changes, time signature, markers and master. |
 | [`export_dawproject`](export_dawproject.md) | Write the project as a DAWproject file (.dawproject) that Bitwig, Studio One, Cubase and other DAWs open: tracks, groups, returns, mixer and sends, devices (nervess devices with their parameters and full settings; plugins with their state), MIDI and audio clips with the audio files embedded, tempo map, time signature and markers. |
-| [`load_sample`](load_sample.md) | Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler), checked by decoding it first. |
+| [`load_sample`](load_sample.md) | Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler, synth.drummachine), checked by decoding it first. |
 | [`list_factory_samples`](list_factory_samples.md) | The built-in factory samples (synthesised, no files needed): name, label and kind ("tonal" for the sampler, "drum" for pads). |
 | [`transport_status`](transport_status.md) | Whether the studio is playing and where the playhead is: `playing`, `position_beats` (from the song start) and `position` ("bar.beat", 1-based), plus the loop region if one is set. |
 | [`play`](play.md) | Start playback through the studio's audio output, so the human hears the project: from `from` if given, else from the playhead. |

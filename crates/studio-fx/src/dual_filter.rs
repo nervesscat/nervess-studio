@@ -114,6 +114,7 @@ static PRESETS: &[Preset] = &[
             ("lfo_rate", 0.4),
             ("lfo_a", 0.6),
             ("lfo_b", 1.0),
+            ("output", 4.0),
         ],
     },
     Preset {

@@ -16,7 +16,7 @@
 use super::error;
 use crate::state::AppState;
 use crate::transport::transport_msg;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -197,6 +197,12 @@ struct AudioBody {
     /// A buffer size in frames; 0 is the device's default. Left out: as before.
     #[serde(default)]
     buffer_size: Option<u32>,
+    /// An audio API by name (`alsa`, `jack`); `""` is the platform's default. Left out: as before.
+    #[serde(default)]
+    host: Option<String>,
+    /// A sample rate in Hz; 0 is the device's default. Left out: as before.
+    #[serde(default)]
+    sample_rate: Option<u32>,
     /// Also write the device and buffer size to the config file, for the next start.
     #[serde(default)]
     remember: bool,
@@ -204,15 +210,41 @@ struct AudioBody {
 
 /// `{devices: [name], device, buffer_size}`: the outputs there are now, and what is asked for
 /// (`null`: the defaults). Listing asks the system, so it runs off the async threads.
-async fn get_audio_devices() -> Response {
-    match tokio::task::spawn_blocking(crate::transport::output_devices).await {
-        Ok(devices) => {
+///
+/// Also `hosts` (the audio APIs, `{id, available, default}`), `host` and `sample_rate` asked
+/// for, and `details`: each device's usual rates and buffer range. `?host=jack` lists another
+/// API's devices without switching to it.
+async fn get_audio_devices(Query(q): Query<HostQuery>) -> Response {
+    let listed = tokio::task::spawn_blocking(move || {
+        let host = q.host.filter(|h| !h.is_empty());
+        let details = crate::transport::output_devices_detail(host.as_deref());
+        (crate::transport::output_hosts(), details)
+    })
+    .await;
+    match listed {
+        Ok((hosts, details)) => {
             let (device, buffer_size) = crate::transport::output_choice();
-            Json(json!({ "devices": devices, "device": device, "buffer_size": buffer_size }))
-                .into_response()
+            let (host, sample_rate) = crate::transport::backend_choice();
+            let devices: Vec<Value> = details.iter().map(|d| d["name"].clone()).collect();
+            Json(json!({
+                "devices": devices,
+                "device": device,
+                "buffer_size": buffer_size,
+                "hosts": hosts,
+                "host": host,
+                "sample_rate": sample_rate,
+                "details": details,
+            }))
+            .into_response()
         }
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
+}
+
+#[derive(Deserialize)]
+struct HostQuery {
+    #[serde(default)]
+    host: Option<String>,
 }
 
 async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Response {
@@ -246,10 +278,43 @@ async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Res
         );
         crate::transport::set_output(device, buffer);
     }
+    if let Some(r) = b
+        .sample_rate
+        .filter(|r| *r != 0 && !crate::config::RATE_RANGE.contains(r))
+    {
+        return error(
+            StatusCode::BAD_REQUEST,
+            format!("sample_rate {r} is outside 8000-384000 Hz"),
+        );
+    }
+    if b.host.is_some() || b.sample_rate.is_some() {
+        let (host, rate) = crate::transport::backend_choice();
+        let host = match b.host {
+            Some(h) if h.is_empty() => None,
+            Some(h) => Some(h.to_ascii_lowercase()),
+            None => host,
+        };
+        let rate = match b.sample_rate {
+            Some(0) => None,
+            Some(r) => Some(r),
+            None => rate,
+        };
+        st.studio.lock().unwrap().session.note_event(
+            &Actor::human(),
+            Source::Ui,
+            "audio_backend",
+            json!({ "host": host, "sample_rate": rate }),
+        );
+        crate::transport::set_backend(host, rate);
+    }
     if b.remember {
         let (device, buffer) = crate::transport::output_choice();
         let file = crate::config::active_file();
         if let Err(e) = crate::config::remember_audio(&file, device.as_deref(), buffer) {
+            return error(StatusCode::INTERNAL_SERVER_ERROR, e);
+        }
+        let (host, rate) = crate::transport::backend_choice();
+        if let Err(e) = crate::config::remember_backend(&file, host.as_deref(), rate) {
             return error(StatusCode::INTERNAL_SERVER_ERROR, e);
         }
     }

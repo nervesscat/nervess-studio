@@ -25,8 +25,10 @@ OPTIONS:
     --ui <dir>               Serve the built UI from this folder
     --stdio                  Serve MCP on stdin/stdout instead of HTTP
     --no-audio               Play on a silent clock (NERVESS_STUDIO_NO_AUDIO=1)
+    --audio-host <name>      Audio API: alsa or jack (PipeWire's JACK); default: alsa
     --audio-device <name>    Output device by name (default: the system's)
     --buffer-size <frames>   Audio buffer size (default: the device's)
+    --sample-rate <hz>       Sample rate (default: the device's)
     --plugin-path <dir>      Look for CLAP/VST3 plugins here first (repeatable)
     --autosave <secs>        Autosave unsaved changes this often (default 60; 0 turns it off)
     --no-autosave            Do not autosave (still autosaves when stopping)
@@ -87,6 +89,10 @@ pub fn config_toml(o: &Options) -> String {
     line(String::new());
     line("[audio]".into());
     line(format!("enabled = {}", o.audio == AudioMode::Auto));
+    match &o.audio_host {
+        Some(h) => line(format!("host = {}", quote(h))),
+        None => line("# host: the platform's default".into()),
+    }
     match &o.audio_device {
         Some(d) => line(format!("device = {}", quote(d))),
         None => line("# device: the system's default".into()),
@@ -94,6 +100,10 @@ pub fn config_toml(o: &Options) -> String {
     match o.buffer_size {
         Some(n) => line(format!("buffer_size = {n}")),
         None => line("# buffer_size: the device's default".into()),
+    }
+    match o.sample_rate {
+        Some(n) => line(format!("sample_rate = {n}")),
+        None => line("# sample_rate: the device's default".into()),
     }
     line(String::new());
     line("[plugins]".into());
@@ -137,6 +147,8 @@ mod tests {
             "--bind",
             "--token",
             "--buffer-size",
+            "--audio-host",
+            "--sample-rate",
             "--plugin-path",
             "--log-dir",
         ] {
@@ -154,6 +166,8 @@ mod tests {
             allowed_origins: vec!["https://a.example".into()],
             audio_device: Some("USB Audio".into()),
             buffer_size: Some(128),
+            audio_host: Some("jack".into()),
+            sample_rate: Some(96_000),
             plugin_paths: vec![PathBuf::from("/opt/plugins")],
             autosave_secs: 30,
             log_level: "debug".into(),
@@ -173,6 +187,8 @@ mod tests {
         assert_eq!(back.allowed_origins, o.allowed_origins);
         assert_eq!(back.audio_device, o.audio_device);
         assert_eq!(back.buffer_size, Some(128));
+        assert_eq!(back.audio_host.as_deref(), Some("jack"));
+        assert_eq!(back.sample_rate, Some(96_000));
         assert_eq!(back.plugin_paths, o.plugin_paths);
         assert_eq!(back.autosave_secs, 30);
         assert_eq!(back.log_level, "debug");
@@ -248,6 +264,10 @@ mod tests {
             .contains("--bogus"));
         assert!(load(&["--log-level", "loud"]).is_err());
         assert!(load(&["--buffer-size", "0"]).is_err());
+        assert!(load(&["--sample-rate", "12"]).is_err());
+        let o = load(&["--audio-host", "jack", "--sample-rate", "44100"]).unwrap();
+        assert_eq!(o.audio_host.as_deref(), Some("jack"));
+        assert_eq!(o.sample_rate, Some(44_100));
         assert!(load(&["--port"])
             .unwrap_err()
             .to_string()

@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (103)
+## Tools (108)
 
 ### Project, commands, undo
 
@@ -137,6 +137,9 @@ Sent with `initialize`; what an agent reads first:
 
 | Tool | What it does |
 | --- | --- |
+| [`group_tracks`](group_tracks.md) | Put tracks into a new group (folder) track in one undoable step: the group's bus (effects, fader, pan, mute, solo) then mixes them before the master, e.g. |
+| [`set_track_group`](set_track_group.md) | Move `tracks` (ids or names) into the group track `group` (id or name), or out of any group with `group: null` (they then go straight to the master). |
+| [`ungroup`](ungroup.md) | Dissolve a group track in one undoable step: its tracks move to the group's own parent (or the master) and the group track is removed with its effects, unless `keep: true` keeps the empty group. |
 | [`set_sections`](set_sections.md) | Lay out the song's sections in one undoable step: `sections` is a list of {name, bar (1-based) or at (beats or "bar.beat"), color?}; each starts a section that runs to the next (markers in the project). |
 | [`list_sections`](list_sections.md) | The song's sections in order: name, marker id, start ("bar.beat" and beats), length in bars and seconds (to the next marker, the last one to the end of the song). |
 | [`split_clip`](split_clip.md) | Cut a clip (id or name) in two at song position `at` (beats or "bar.beat"). |
@@ -144,6 +147,8 @@ Sent with `initialize`; what an agent reads first:
 | [`insert_time`](insert_time.md) | Open a gap of `length` (beats or "2 bars") at `at` (beats or "bar.beat") across every track: clips, markers and the loop region after it move later; a clip across `at` is cut around the gap. |
 | [`remove_time`](remove_time.md) | Take out `start`..`end` (beats or "bar.beat") across every track: what lies inside goes, clips are cut at the edges, and the rest of the song moves earlier to close the gap. |
 | [`duplicate_time`](duplicate_time.md) | Repeat `start`..`end` (beats or "bar.beat") right after itself, `times` times (default 1), across every track: the song after it moves later and the clips and markers inside are copied into the gap. |
+| [`move_section`](move_section.md) | Move a section (marker name like "Chorus" or marker id; it runs to the next marker) to start where `before` (another section) starts, or at `to` (beats or "bar.beat"), or to the end with `to: "end"`. |
+| [`duplicate_section`](duplicate_section.md) | Repeat a section (marker name or id) right after itself `times` times (default 1), with its clips and marker; the rest of the song moves later. |
 | [`write_euclid`](write_euclid.md) | Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. |
 | [`write_melody`](write_melody.md) | Generate a melody in `key` (default C major) that follows a `contour` (arch, valley, rise, fall, wave, flat, random; default arch), steps more than it leaps (`max_leap` scale steps, default 4), repeats its first bar's rhythm as a motif, and ends on the tonic. |
 | [`melodic_transform`](melodic_transform.md) | Rework a clip's line in one undoable step (the clip grows if the line does). |

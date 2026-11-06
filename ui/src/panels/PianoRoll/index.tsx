@@ -3,7 +3,7 @@ import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { noteEventThrottled, onFrame } from "../../components";
-import { applyFunction, chordPitches, ghostNotes, type NoteFunction } from "./tools";
+import { applyFunction, chordPitches, ghostNotes, invertSelection, selectPitch, velocityRamp, type NoteFunction } from "./tools";
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -63,7 +63,7 @@ function Hint({ text }: { text: string }) {
   );
 }
 
-type DragKind = "move" | "copy" | "resize" | "draw" | "marquee" | "velocity" | "clipEnd" | "cursor" | "key" | "pan";
+type DragKind = "move" | "copy" | "resize" | "draw" | "marquee" | "velocity" | "ramp" | "clipEnd" | "cursor" | "key" | "pan";
 
 interface Drag {
   kind: DragKind;
@@ -115,6 +115,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   /** Notes being dragged or just committed, by id, shown over the clip's own. */
   const [overlay, setOverlay] = useState<Map<Id, Note> | null>(null);
   const [marquee, setMarquee] = useState<g.Rect | null>(null);
+  /** The velocity lane's ramp line while drawing it. */
+  const [rampLine, setRampLine] = useState<g.Rect | null>(null);
   const [cursor, setCursor] = useState(0);
   const [lengthPreview, setLengthPreview] = useState<number | null>(null);
   const [pressedKey, setPressedKey] = useState<number | null>(null);
@@ -229,6 +231,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         scaleRoot: prefs.root,
         scale: prefs.scale,
         marquee,
+        rampLine,
         cursor,
         pressedKey,
         hoverPitch,
@@ -429,6 +432,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     [
       { keys: ["Delete", "Backspace"], label: "Delete notes", run: () => removeNotes([...selected]) },
       { keys: "Ctrl+A", label: "Select all notes", run: () => setSelected(new Set(notes.map((n) => n.id))) },
+      { keys: "Ctrl+I", label: "Invert note selection", run: () => setSelected(invertSelection(notes, selected)) },
       { keys: "Ctrl+C", label: "Copy notes", run: () => void copy() },
       { keys: "Ctrl+X", label: "Cut notes", run: () => copy() && removeNotes([...selected]) },
       { keys: "Ctrl+V", label: "Paste at the cursor", run: paste },
@@ -488,6 +492,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       if (Math.abs(x - g.beatToX(clipLength, view)) <= 7) return begin(e, { kind: "clipEnd" }, x, y);
       setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), e.altKey ? 0 : grid)));
       return begin(e, { kind: "cursor" }, x, y);
+    }
+    // Alt- or right-drag in the velocity lane: a straight line ramps the crossed (selected) notes.
+    if (region === "velocity" && (e.button === 2 || (e.button === 0 && e.altKey))) {
+      setRampLine({ x0: x, y0: y, x1: x, y1: y });
+      return begin(e, { kind: "ramp", base: new Set(selected) }, x, y);
     }
     if (region === "velocity" && e.button === 0) {
       const hit = g.hitVelocity(shown, x, view, selected);
@@ -557,7 +566,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       const hit = g.hitNote(shown, x, y, view);
       cur = hit ? (hit.zone === "end" ? "ew-resize" : "move") : prefs.tool === "draw" ? "crosshair" : "default";
     } else if (region === "ruler") cur = Math.abs(x - g.beatToX(clipLength, view)) <= 7 ? "ew-resize" : "text";
-    else if (region === "velocity") cur = g.hitVelocity(shown, x, view, selected) ? "ns-resize" : "default";
+    else if (region === "velocity") cur = g.hitVelocity(shown, x, view, selected) ? "ns-resize" : "crosshair";
     else if (region === "keys") cur = "pointer";
     cv.style.cursor = cur;
     const p = region === "grid" || region === "keys" ? g.yToPitch(y, view) : null;
@@ -629,6 +638,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         show(d.originals.map((n) => ({ ...n, length: tidy(length) })));
         return;
       }
+      case "ramp": {
+        setRampLine({ x0: d.x, y0: d.y, x1: x, y1: clamp(y, g.gridBottom(view), view.height) });
+        const b = (px: number) => g.xToBeat(px, view) - 2 / view.beatPx;
+        const ramped = velocityRamp(notes, b(d.x), g.yToVelocity(d.y, view), b(x), g.yToVelocity(y, view), d.base);
+        d.preview = ramped;
+        setOverlay(ramped.length ? new Map(ramped.map((n) => [n.id, n])) : null);
+        return;
+      }
       case "velocity": {
         const a = d.anchor!;
         const delta = g.yToVelocity(y, view) - a.velocity;
@@ -655,6 +672,12 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         return;
       case "marquee":
         setMarquee(null);
+        return;
+      case "ramp":
+        setRampLine(null);
+        // All the ramped notes in one run call: one undo step.
+        if (d.moved && d.preview.length) updateNotes(notes, d.preview);
+        else setOverlay(null);
         return;
       case "draw": {
         const drawn = d.preview.length ? d.preview : d.originals;
@@ -688,8 +711,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
-    if (prefs.tool !== "select") return;
     const [x, y] = at(e);
+    // Double-click a key: select every note of that pitch (Shift adds to the selection).
+    if (g.regionAt(x, y, view) === "keys") {
+      const p = g.clampPitch(g.yToPitch(y, view));
+      setSelected(selectPitch(notes, p, e.shiftKey ? selected : new Set()));
+      return;
+    }
+    if (prefs.tool !== "select") return;
     if (g.regionAt(x, y, view) !== "grid") return;
     const hit = g.hitNote(notes, x, y, view);
     if (hit) removeNotes([hit.note.id]);

@@ -606,20 +606,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
         },
         42 => SetAudioClip {
-            // An audio clip when there is one (a MIDI clip only ever fails).
-            clip: {
-                let audio: Vec<Id> = p
-                    .clips
-                    .iter()
-                    .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
-                    .map(|c| c.id)
-                    .collect();
-                if audio.is_empty() || s.flag {
-                    clip
-                } else {
-                    resolve(&s.picks[0], &audio)
-                }
-            },
+            clip,
             offset_seconds: opt(s.some[0], b0),
             gain_db: opt(s.some[1], s.level),
             fade_in_beats: opt(s.some[2], b1),
@@ -767,6 +754,8 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 volume_db: s.level,
                 count_in_bars: s.u8s[0] % 12,
                 ..Metronome::default()
+            },
+        },
         62 => TrimClipStart {
             clip,
             // Inside the clip most of the time (else past its end or hostile, which must fail).

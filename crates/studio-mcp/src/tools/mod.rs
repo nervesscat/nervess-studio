@@ -21,6 +21,7 @@ pub mod groups;
 pub mod hints;
 pub mod history;
 pub mod inbox;
+pub mod inputs;
 pub mod interchange;
 pub mod links;
 pub mod live;
@@ -123,6 +124,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(record_settings::tools());
+    v.extend(inputs::tools());
     v.extend(analysis::tools());
     v.extend(snapshots::tools());
     v.extend(translation::tools());

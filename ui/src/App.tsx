@@ -17,6 +17,7 @@ import { ActionLog } from "./panels/ActionLog";
 import { Inbox } from "./panels/Inbox";
 import { AgentPanel } from "./panels/Agent";
 import { InputPanel } from "./panels/Input";
+import { ControllersPanel } from "./panels/Controllers";
 import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
@@ -67,7 +68,7 @@ export function App() {
         transport={<TransportBar />}
         browser={<Browser />}
         playlist={<Playlist />}
-        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, input: <InputPanel /> }}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack />, presets: <Presets />, input: <InputPanel />, controllers: <ControllersPanel /> }}
         log={
           <div className="side-stack">
             <Inbox />

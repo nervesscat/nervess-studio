@@ -261,6 +261,9 @@ impl Effect for Drive {
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let (mode, bias, gain) = (self.mode, self.bias, self.gain);
+        // The shaper's output at rest: removed up front, so silence stays silent instead of
+        // leaving a static offset for the DC blocker to settle on (a thump after every reset).
+        let rest = shape(mode, bias, 0.0);
         let out_gain = self.comp * self.output;
         let (mix, tight) = (self.mix, self.tighten > 20.5);
         let lat = self.ch[0].os.latency();
@@ -274,7 +277,7 @@ impl Effect for Drive {
                 if tight {
                     x = c.tighten.process(x).high;
                 }
-                let y = c.os.process(x * gain, |v| shape(mode, bias, v));
+                let y = c.os.process(x * gain, |v| shape(mode, bias, v) - rest);
                 let y = c.tone.process(c.dc.highpass(y)).low * out_gain;
                 *s = delayed + (y - delayed) * mix;
             }

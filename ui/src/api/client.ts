@@ -85,6 +85,8 @@ export const api = {
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
     recent: () => fetch("/api/files/recent").then((r) => json<FileEntry[]>(r)),
     autosaves: () => fetch("/api/files/autosaves").then((r) => json<FileEntry[]>(r)),
+    /** The open project's backups (versions its saves replaced), newest first. */
+    backups: () => fetch("/api/files/backups").then((r) => json<FileEntry[]>(r)),
     new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r)),
     /** Absolute, or relative to the studio's projects folder. */
     open: (path: string) => post("/api/files/open", { path }).then((r) => json<FileStatus>(r)),

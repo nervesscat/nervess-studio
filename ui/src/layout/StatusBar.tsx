@@ -1,3 +1,4 @@
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { formatCombo } from "../shortcuts";
 import { useStudio } from "../store";
 import { cpuBand, formatCpu } from "../panels/Transport/cpu";
@@ -84,6 +85,7 @@ export function StatusBar() {
       <button className="status-hint" title="Command palette" onClick={() => setDialog("palette")}>
         <kbd>{formatCombo("Ctrl+K")}</kbd> palette
       </button>
+      <WorkspaceSwitcher />
     </footer>
   );
 }

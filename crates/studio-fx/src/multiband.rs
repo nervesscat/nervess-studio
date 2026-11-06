@@ -149,6 +149,56 @@ static PRESETS: &[Preset] = &[
             ("hi_ratio", 2.0),
         ],
     },
+    Preset {
+        name: "Transparent Master",
+        tags: &["master", "transparent", "subtle"],
+        params: &[
+            ("lo_threshold", -14.0),
+            ("lo_ratio", 1.5),
+            ("lo_attack", 40.0),
+            ("lo_release", 250.0),
+            ("mid_threshold", -12.0),
+            ("mid_ratio", 1.3),
+            ("hi_threshold", -14.0),
+            ("hi_ratio", 1.5),
+            ("hi_attack", 10.0),
+            ("hi_release", 120.0),
+            ("output", 0.5),
+        ],
+    },
+    Preset {
+        name: "Synth Bus Tighten",
+        tags: &["synth", "bus", "glue"],
+        params: &[
+            ("low_freq", 180.0),
+            ("high_freq", 6000.0),
+            ("lo_threshold", -22.0),
+            ("lo_ratio", 3.0),
+            ("lo_attack", 15.0),
+            ("mid_threshold", -18.0),
+            ("mid_ratio", 2.0),
+            ("mid_attack", 8.0),
+            ("mid_release", 100.0),
+            ("hi_threshold", -24.0),
+            ("hi_ratio", 3.0),
+            ("hi_attack", 2.0),
+            ("hi_gain", -1.0),
+            ("output", 1.0),
+        ],
+    },
+    Preset {
+        name: "Warm Dark Master",
+        tags: &["master", "warm", "dark"],
+        params: &[
+            ("lo_gain", 1.5),
+            ("mid_ratio", 1.5),
+            ("hi_threshold", -30.0),
+            ("hi_ratio", 3.0),
+            ("hi_attack", 3.0),
+            ("hi_gain", -3.0),
+            ("output", 1.0),
+        ],
+    },
 ];
 
 #[derive(Clone, Copy)]
@@ -161,6 +211,8 @@ struct Band {
     gain: f32,
     /// Gain reduction in dB (positive).
     red: f32,
+    /// A level below which the curve surely gives no reduction (see [`Band::gain`]).
+    quiet: f32,
 }
 
 impl Band {
@@ -177,19 +229,45 @@ impl Band {
             rel: 0.0,
             gain: 1.0,
             red: 0.0,
+            quiet: 0.0,
         }
+        .with_quiet()
     }
 
+    /// Updates `quiet` for the current curve: a hair under where its knee starts, so a level
+    /// below it is certain to get no reduction (and 0 below the -120 dB floor of `lin_to_db`).
+    fn with_quiet(mut self) -> Self {
+        let edge = self.curve.threshold_db - 0.5 * self.curve.knee_db.max(0.0);
+        self.quiet = if edge > -119.0 {
+            0.999 * db_to_lin(edge)
+        } else {
+            0.0
+        };
+        self
+    }
+
+    /// The same as the curve and `db_to_lin` would give, without their `log10` and `powf` while
+    /// the band is quiet and its reduction has fully recovered (most of the time, and all of an
+    /// idle studio's).
     #[inline]
     fn gain(&mut self, level: f32) -> f32 {
-        let target = -self.curve.gain_db(lin_to_db(level));
+        let target = if level < self.quiet {
+            -0.0
+        } else {
+            -self.curve.gain_db(lin_to_db(level))
+        };
         let a = if target > self.red {
             self.att
         } else {
             self.rel
         };
         self.red = target + (self.red - target) * a;
-        db_to_lin(-self.red) * self.gain
+        if self.red == 0.0 {
+            // db_to_lin(±0) is exactly 1.
+            self.gain
+        } else {
+            db_to_lin(-self.red) * self.gain
+        }
     }
 }
 
@@ -281,6 +359,7 @@ impl Effect for Multiband {
                 }
                 b.att = time_coeff(b.attack, self.sr);
                 b.rel = time_coeff(b.release, self.sr);
+                *b = b.with_quiet();
                 return;
             }
             _ => return,
@@ -325,6 +404,40 @@ impl Effect for Multiband {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_quiet_shortcut_changes_nothing() {
+        // The band gain as the curve and db_to_lin compute it, step by step.
+        fn reference(b: &mut Band, level: f32) -> f32 {
+            let target = -b.curve.gain_db(lin_to_db(level));
+            let a = if target > b.red { b.att } else { b.rel };
+            b.red = target + (b.red - target) * a;
+            db_to_lin(-b.red) * b.gain
+        }
+        let mut m = Multiband::new(48_000.0);
+        let mut s = 7u32;
+        for (threshold, ratio) in [(-60.0, 20.0), (-24.0, 4.0), (-6.0, 2.0), (0.0, 1.5)] {
+            m.set_param("mid_threshold", threshold);
+            m.set_param("mid_ratio", ratio);
+            m.set_param("mid_attack", 0.5);
+            m.set_param("mid_release", 20.0);
+            let (mut fast, mut slow) = (m.bands[1], m.bands[1]);
+            for i in 0..200_000 {
+                s ^= s << 13;
+                s ^= s >> 17;
+                s ^= s << 5;
+                // Loud bursts, quiet passages, levels right at the knee, silence.
+                let level = match (i / 20_000) % 4 {
+                    0 => (s >> 8) as f32 / (1 << 24) as f32,
+                    1 => db_to_lin(threshold - 3.0 + (s % 600) as f32 * 0.01),
+                    2 => 0.0,
+                    _ => (s >> 8) as f32 / (1 << 24) as f32 * 1e-3,
+                };
+                let (a, b) = (fast.gain(level), reference(&mut slow, level));
+                assert_eq!(a.to_bits(), b.to_bits(), "{threshold} {i} {level}");
+            }
+        }
+    }
     use super::*;
 
     const SR: f32 = 48_000.0;
@@ -401,7 +514,7 @@ mod tests {
 
     #[test]
     fn presets_use_real_params_in_range() {
-        assert!((6..=12).contains(&PRESETS.len()));
+        assert!((6..=32).contains(&PRESETS.len()));
         for p in PRESETS {
             for (id, v) in p.params {
                 let info = INFO.params.iter().find(|i| i.id == *id).expect(id);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Track } from "../../api/types";
-import { dropIndex, isAudible, levelFrom, muteCommands, peakText, soloCommands } from "./helpers";
+import { clickMode, dropIndex, isAudible, levelFrom, muteCommands, peakText, soloCommands } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -37,6 +37,28 @@ describe("mixer helpers", () => {
       { type: "set_track_mute", track: 1, mute: true },
       { type: "set_track_mute", track: 2, mute: false },
     ]);
+  });
+
+  it("Alt-click sets every track to the clicked track's new state", () => {
+    const p = project(track(1), track(2, true, true), track(3, false, true));
+    expect(muteCommands(p, 1, "all")).toEqual([{ type: "set_track_mute", track: 1, mute: true }]);
+    expect(muteCommands(p, 2, "all")).toEqual([
+      { type: "set_track_mute", track: 2, mute: false },
+      { type: "set_track_mute", track: 3, mute: false },
+    ]);
+    expect(soloCommands(p, 1, "all")).toEqual([
+      { type: "set_track_solo", track: 1, solo: true },
+      { type: "set_track_solo", track: 3, solo: true },
+    ]);
+    expect(soloCommands(p, 2, "all")).toEqual([{ type: "set_track_solo", track: 2, solo: false }]);
+  });
+
+  it("maps modifiers to click modes", () => {
+    const e = (altKey = false, ctrlKey = false, metaKey = false) => ({ altKey, ctrlKey, metaKey });
+    expect(clickMode(e())).toBe("single");
+    expect(clickMode(e(false, true))).toBe("exclusive");
+    expect(clickMode(e(false, false, true))).toBe("exclusive");
+    expect(clickMode(e(true, true))).toBe("all");
   });
 });
 

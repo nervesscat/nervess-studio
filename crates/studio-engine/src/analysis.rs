@@ -155,48 +155,13 @@ pub fn dominant_bands(bands: &[Band], within_db: f32) -> Vec<&'static str> {
     b.into_iter().map(|b| b.name).collect()
 }
 
-/// Integrated loudness in LUFS after ITU-R BS.1770-4: K-weighting (a +4 dB shelf above ~1.7 kHz
-/// and a 38 Hz high pass), mean square over 400 ms blocks with 75% overlap, an absolute gate at
-/// -70 LUFS and a relative gate 10 LU below the ungated mean. A buffer shorter than one block is
-/// measured as a single block. `None` when nothing passes the gates (silence).
+/// Integrated loudness in LUFS after ITU-R BS.1770-4, rounded to 0.1: K-weighting (a +4 dB
+/// shelf above ~1.7 kHz and a 38 Hz high pass), mean square over 400 ms blocks with 75% overlap,
+/// an absolute gate at -70 LUFS and a relative gate 10 LU below the ungated mean. A buffer
+/// shorter than one block is measured as a single block. `None` when nothing passes the gates
+/// (silence). The same figure as [`crate::loudness::measure`]'s `integrated`.
 pub fn loudness_lufs(a: &Stereo) -> Option<f32> {
-    if a.is_empty() {
-        return None;
-    }
-    let sr = a.sample_rate as f32;
-    let weighted: Vec<Vec<f32>> = [&a.left, &a.right]
-        .iter()
-        .map(|ch| {
-            let mut shelf = Biquad::with(Shape::HighShelf, 1681.974, 0.707_175, 3.999_844, sr);
-            let mut hp = Biquad::with(Shape::HighPass, 38.135_47, 0.500_327, 0.0, sr);
-            ch.iter().map(|&x| hp.process(shelf.process(x))).collect()
-        })
-        .collect();
-    let block = ((a.sample_rate as usize * 4) / 10).min(a.len());
-    let step = (block / 4).max(1);
-    let mut z = Vec::new();
-    let mut start = 0;
-    while start + block <= a.len() {
-        let ms: f64 = weighted
-            .iter()
-            .map(|w| {
-                w[start..start + block]
-                    .iter()
-                    .map(|&x| (x * x) as f64)
-                    .sum::<f64>()
-            })
-            .sum::<f64>()
-            / block as f64;
-        z.push(ms);
-        start += step;
-    }
-    let lufs = |ms: f64| -0.691 + 10.0 * ms.log10();
-    let gated_mean = |thresh: f64| {
-        let pass: Vec<f64> = z.iter().copied().filter(|&m| lufs(m) > thresh).collect();
-        (!pass.is_empty()).then(|| pass.iter().sum::<f64>() / pass.len() as f64)
-    };
-    let relative = lufs(gated_mean(-70.0)?) - 10.0;
-    gated_mean(relative.max(-70.0)).map(|m| round1(lufs(m) as f32))
+    crate::loudness::measure(a).integrated.map(round1)
 }
 
 #[cfg(test)]

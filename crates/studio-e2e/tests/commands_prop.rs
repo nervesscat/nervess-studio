@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 45;
+const VARIANTS: usize = 53;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -72,11 +72,19 @@ fn variant_index(c: &Command) -> usize {
         SetAudioClip { .. } => 42,
         AddTempoChange { .. } => 43,
         RemoveTempoChange { .. } => 44,
+        SetTrackGroup { .. } => 45,
+        GroupTracks { .. } => 46,
+        DuplicateTrack { .. } => 47,
+        InsertTime { .. } => 48,
+        RemoveTime { .. } => 49,
+        DuplicateTime { .. } => 50,
+        SplitClip { .. } => 51,
+        JoinClips { .. } => 52,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -306,6 +314,7 @@ struct Ids {
     devices: Vec<Id>,
     effects: Vec<Id>,
     markers: Vec<Id>,
+    groups: Vec<Id>,
 }
 
 fn ids(p: &Project) -> Ids {
@@ -321,6 +330,12 @@ fn ids(p: &Project) -> Ids {
             .tracks
             .iter()
             .flat_map(|t| t.sends.iter().map(|s| (t.id, s.target)))
+            .collect(),
+        groups: p
+            .tracks
+            .iter()
+            .filter(|t| t.kind == TrackKind::Group)
+            .map(|t| t.id)
             .collect(),
         clips: p.clips.iter().map(|c| c.id).collect(),
         markers: p.markers.iter().map(|m| m.id).collect(),
@@ -587,6 +602,60 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 0 => b0,
                 n if s.flag => p.tempo_changes[s.index % n].beat,
                 _ => b0,
+            },
+        },
+        45 => SetTrackGroup {
+            track,
+            // Mostly a group track; sometimes any track or none.
+            group: opt(
+                s.some[1],
+                resolve(
+                    &s.picks[1],
+                    if s.some[3] { &ids.tracks } else { &ids.groups },
+                ),
+            ),
+        },
+        46 => GroupTracks {
+            tracks: if s.flag {
+                vec![track]
+            } else {
+                vec![track, resolve(&s.picks[1], &ids.tracks)]
+            },
+            name,
+        },
+        47 => DuplicateTrack {
+            track,
+            name: opt(s.some[0], s.text.clone()),
+        },
+        48 => InsertTime { at: b0, length: b1 },
+        49 => RemoveTime { start: b0, end: b1 },
+        50 => DuplicateTime { start: b0, end: b1 },
+        51 => SplitClip {
+            clip,
+            // Inside the clip most of the time.
+            at: match p.clip(clip) {
+                Some(c) if s.flag => c.start + c.length * (s.u8s[0] as f64 / 256.0),
+                _ => b0,
+            },
+        },
+        52 => JoinClips {
+            clips: {
+                // Mostly a clip and its neighbours on the same track.
+                let same: Vec<Id> = p
+                    .clip(clip)
+                    .map(|c| {
+                        p.clips
+                            .iter()
+                            .filter(|x| x.track == c.track)
+                            .map(|x| x.id)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if s.flag && same.len() > 1 {
+                    same
+                } else {
+                    vec![clip, resolve(&s.picks[1], &ids.clips)]
+                }
             },
         },
         _ => unreachable!(),
@@ -856,6 +925,14 @@ fn furnished() -> Project {
                     velocity: 0.8,
                 })
                 .collect(),
+        },
+    );
+    // A second pattern on the lead, so clips have a neighbour to join.
+    run(
+        &mut s,
+        DuplicateClip {
+            clip,
+            start: Some(8.0),
         },
     );
     run(
@@ -1169,8 +1246,9 @@ fn random_command_sequences_keep_every_property() {
 
 #[test]
 fn single_commands_on_a_furnished_project() {
-    // One command at a time from the same start, so every variant meets real ids often.
-    let mut r = runner(512);
+    // One command at a time from the same start, so every variant meets real ids often (about
+    // twenty tries each).
+    let mut r = runner(1024);
     run(
         &mut r,
         (

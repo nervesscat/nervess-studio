@@ -2,6 +2,7 @@
 //! noise, a mixer that can be driven into the 24 dB Moog ladder, filter and loudness
 //! contours, glide, and a note stack so releasing a key falls back to the one still held.
 
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
@@ -70,6 +71,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         )
         .group("Keyboard"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
+        wheels::WHEEL_VIB,
     ],
 };
 
@@ -202,6 +205,7 @@ pub struct Mono {
     last_osc3: f32,
     f_env_value: f32,
     counter: usize,
+    wheels: Wheels,
 }
 
 impl Mono {
@@ -243,6 +247,7 @@ impl Mono {
             last_osc3: 0.0,
             f_env_value: 0.0,
             counter: 0,
+            wheels: Wheels::new(sample_rate),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -358,7 +363,10 @@ impl Instrument for Mono {
             "vel_sens" => self.vel_sens = value,
             "vel_filter" => self.vel_filter = value,
             "gain" => self.gain = db_to_gain(value),
-            _ => return,
+            _ => {
+                self.wheels.set_param(id, value);
+                return;
+            }
         }
         if id.starts_with("f_") || id.starts_with("a_") || id == "decay_sw" {
             self.update_envs();
@@ -403,8 +411,17 @@ impl Instrument for Mono {
         self.a_env.gate_off();
     }
 
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         if !self.a_env.is_active() {
+            self.wheels.settle();
             return;
         }
         let sr = self.sr;
@@ -412,15 +429,18 @@ impl Instrument for Mono {
         let out_gain = OUT * self.gain * (1.0 - self.vel_sens * (1.0 - self.velocity))
             / (1.0 + 1.5 * self.drive);
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let note = self.glide.next();
+            let wheel_semis = self.wheels.tick();
+            let note = self.glide.next() + wheel_semis;
             let noise = self.noise();
             let modv =
                 self.mod_amount * ((1.0 - self.mod_mix) * self.last_osc3 + self.mod_mix * noise);
 
             if self.counter == 0 {
+                // The mod wheel also opens the filter, up to half an octave.
                 let mut octaves = self.contour * self.f_env_value * 6.0
                     + self.kbd_track * (note - 60.0) / 12.0
-                    - self.vel_filter * VEL_FILTER_OCT * (1.0 - self.velocity);
+                    - self.vel_filter * VEL_FILTER_OCT * (1.0 - self.velocity)
+                    + self.wheels.wheel() * 0.5;
                 if self.filter_mod {
                     octaves += modv * 4.0;
                 }
@@ -779,6 +799,12 @@ mod tests {
         s.set_param("priority", 1.0);
         s.note_on(72, 1.0);
         assert_eq!(s.current_note(), Some(60));
+    }
+
+    #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Mono::new(48_000.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
     }
 
     #[test]

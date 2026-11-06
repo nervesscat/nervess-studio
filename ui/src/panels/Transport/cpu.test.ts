@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import type { AudioInfo } from "../../api/types";
+import { cpuBand, describeAudio, formatCpu, smoothLoad } from "./cpu";
+
+const info: AudioInfo = { device: "Built-in", sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.3, xruns: 1, stalled: false };
+
+describe("transport CPU gauge", () => {
+  it("bands the load", () => {
+    expect(cpuBand(0.2)).toBe("ok");
+    expect(cpuBand(0.75)).toBe("warn");
+    expect(cpuBand(0.95)).toBe("hot");
+    expect(cpuBand(NaN)).toBe("hot");
+  });
+  it("rises at once and falls slowly, ignoring junk", () => {
+    expect(smoothLoad(0.2, 0.8)).toBe(0.8);
+    const down = smoothLoad(0.8, 0.2);
+    expect(down).toBeGreaterThan(0.2);
+    expect(down).toBeLessThan(0.8);
+    expect(smoothLoad(0.5, NaN)).toBe(0.5);
+    expect(smoothLoad(0.5, -1)).toBe(0.5);
+  });
+  it("formats and clamps", () => {
+    expect(formatCpu(0.374)).toBe("37%");
+    expect(formatCpu(50)).toBe("999%");
+    expect(formatCpu(NaN)).toBe("—");
+  });
+  it("describes the device, the silent clock and dropouts", () => {
+    expect(describeAudio(info, 0.3)).toContain("Built-in, 48.0 kHz, 2 ch");
+    expect(describeAudio(info, 0.3)).toContain("1 dropout since");
+    const silent = describeAudio({ ...info, device: null, fallback: "no device", xruns: 0, stalled: true }, 0);
+    expect(silent).toContain("Silent clock (no audio device: no device)");
+    expect(silent).toContain("0 dropouts");
+    expect(silent).toContain("reopening");
+    expect(describeAudio(null, 0)).toContain("not reachable");
+  });
+});

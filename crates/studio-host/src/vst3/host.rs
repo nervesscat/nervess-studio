@@ -2,9 +2,11 @@
 //! handler, memory streams for state, and the event and parameter-change lists handed to
 //! `process`. The lists are preallocated: nothing here allocates on the audio thread.
 
+use crate::live::Shared;
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use vst3::Steinberg::Vst::{
     Event, IComponentHandler, IComponentHandlerTrait, IEventList, IEventListTrait,
     IHostApplication, IHostApplicationTrait, IParamValueQueue, IParamValueQueueTrait,
@@ -73,7 +75,14 @@ impl IHostApplicationTrait for HostApp {
 #[derive(Default)]
 pub(crate) struct Handler {
     pub restart: AtomicBool,
+    /// The running device's shared state, once there is one (not while scanning).
+    pub shared: OnceLock<Arc<Shared>>,
 }
+
+/// Restart reasons that need the component deactivated and activated again.
+const RESTART_FLAGS: int32 = vst3::Steinberg::Vst::RestartFlags_::kReloadComponent
+    | vst3::Steinberg::Vst::RestartFlags_::kIoChanged
+    | vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
 
 impl Class for Handler {
     type Interfaces = (IComponentHandler,);
@@ -83,14 +92,20 @@ impl IComponentHandlerTrait for Handler {
     unsafe fn beginEdit(&self, _id: ParamID) -> tresult {
         kResultOk
     }
-    unsafe fn performEdit(&self, _id: ParamID, _value: ParamValue) -> tresult {
+    unsafe fn performEdit(&self, id: ParamID, value: ParamValue) -> tresult {
+        // The edit reaches the controller only: the processor gets it in its next block.
+        if let Some(s) = self.shared.get() {
+            s.edits.record(id, value, true);
+        }
         kResultOk
     }
     unsafe fn endEdit(&self, _id: ParamID) -> tresult {
         kResultOk
     }
-    unsafe fn restartComponent(&self, _flags: int32) -> tresult {
-        self.restart.store(true, Ordering::Relaxed);
+    unsafe fn restartComponent(&self, flags: int32) -> tresult {
+        if flags & RESTART_FLAGS != 0 {
+            self.restart.store(true, Ordering::Release);
+        }
         kResultOk
     }
 }
@@ -263,7 +278,7 @@ impl IParamValueQueueTrait for ParamQueue {
         kResultOk
     }
     unsafe fn addPoint(&self, _offset: int32, value: ParamValue, index: *mut int32) -> tresult {
-        // Output queues: the value is noted and dropped.
+        // Output queues keep the latest point: the block's final value is what the host reports.
         self.value.set(value);
         if !index.is_null() {
             *index = 0;
@@ -272,8 +287,9 @@ impl IParamValueQueueTrait for ParamQueue {
     }
 }
 
-/// The parameter changes of one block, from a fixed pool of queues. Output lists hand the
-/// plugin a scratch queue and keep nothing.
+/// The parameter changes of one block, from a fixed pool of queues. Output lists collect the
+/// changes the processor reports (one queue per parameter, its last value) for
+/// [`ParamChanges::drain`]; past the pool's size further parameters are dropped.
 pub(crate) struct ParamChanges {
     queues: Vec<ComWrapper<ParamQueue>>,
     used: Cell<usize>,
@@ -315,6 +331,14 @@ impl ParamChanges {
         self.used.set(0);
     }
 
+    /// The `(id, value)` of every queue in use, then clears (no allocation).
+    pub fn drain(&self, mut f: impl FnMut(ParamID, ParamValue)) {
+        for q in &self.queues[..self.used.get()] {
+            f(q.id.get(), q.value.get());
+        }
+        self.clear();
+    }
+
     fn queue_ptr(&self, i: usize) -> *mut IParamValueQueue {
         self.queues[i]
             .as_com_ref::<IParamValueQueue>()
@@ -328,15 +352,11 @@ impl Class for ParamChanges {
 
 impl IParameterChangesTrait for ParamChanges {
     unsafe fn getParameterCount(&self) -> int32 {
-        if self.output {
-            0
-        } else {
-            self.used.get() as int32
-        }
+        self.used.get() as int32
     }
 
     unsafe fn getParameterData(&self, index: int32) -> *mut IParamValueQueue {
-        if self.output || index < 0 || index as usize >= self.used.get() {
+        if index < 0 || index as usize >= self.used.get() {
             return std::ptr::null_mut();
         }
         self.queue_ptr(index as usize)
@@ -347,15 +367,22 @@ impl IParameterChangesTrait for ParamChanges {
         id: *const ParamID,
         index: *mut int32,
     ) -> *mut IParamValueQueue {
-        if !self.output {
+        if !self.output || id.is_null() {
             return std::ptr::null_mut();
         }
-        if !id.is_null() {
-            self.queues[0].id.set(*id);
-        }
+        let used = self.used.get();
+        let i = match self.queues[..used].iter().position(|q| q.id.get() == *id) {
+            Some(i) => i,
+            None if used < self.queues.len() => {
+                self.queues[used].id.set(*id);
+                self.used.set(used + 1);
+                used
+            }
+            None => return std::ptr::null_mut(),
+        };
         if !index.is_null() {
-            *index = 0;
+            *index = i as int32;
         }
-        self.queue_ptr(0)
+        self.queue_ptr(i)
     }
 }

@@ -3,7 +3,7 @@ import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id, Send } from "../../api/types";
 import { Fader, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
-import { levelFrom, slotName } from "./helpers";
+import { clickMode, levelFrom, slotName, type ClickMode } from "./helpers";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
 
@@ -32,8 +32,8 @@ export interface StripProps {
   narrow: boolean;
   faderHeight: number;
   peakReset: number;
-  onMute?: (exclusive: boolean) => void;
-  onSolo?: (exclusive: boolean) => void;
+  onMute?: (mode: ClickMode) => void;
+  onSolo?: (mode: ClickMode) => void;
   /** Strip drag-and-drop: `after` = dropped on the right half. */
   onDropStrip?: (dragged: Id, after: boolean) => void;
 }
@@ -209,8 +209,8 @@ export function Strip(p: StripProps) {
       <div className="mx-buttons">
         {!isMaster && (
           <>
-            <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl-click: mute all others)" onChange={(_, e) => p.onMute?.(e.ctrlKey || e.metaKey || e.altKey)} />
-            <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl-click: solo only this)" onChange={(_, e) => p.onSolo?.(e.ctrlKey || e.metaKey || e.altKey)} />
+            <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
+            <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)" onChange={(_, e) => p.onSolo?.(clickMode(e))} />
             {!p.isReturn && (
             <Toggle
               on={!!p.armed}

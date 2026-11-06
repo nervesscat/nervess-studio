@@ -13,6 +13,9 @@ Things that are not edits but say something about taste (play, stop, auditions, 
 saves) are logged as events. Errors answer `{error: "..."}` with a 4xx/5xx status:
 400 malformed request, 404 missing file or track, 409 conflict (save without a path),
 422 a command or file the studio rejects.
+That holds for every failure under `/api`, including bodies that are not JSON (400) or not
+the route's shape (422), unknown routes (404), methods a route does not take (405, with
+`Allow`), bodies over the size limit (413) and a handler that fails unexpectedly (500).
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 
@@ -39,7 +42,12 @@ playhead, loop and meters behave the same, nothing is heard.
 | `POST /api/transport {action: "play"\|"stop"\|"toggle"\|"seek"\|"panic", beats?}` | `{playing, position_beats}`; `seek` needs `beats`; `panic` silences every note and tail |
 | `GET /api/transport` | `{playing, position_beats}` |
 | `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
-| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns}`; `device` is null on the silent clock |
+| `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
+| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`; `device` is null on the silent clock |
+| `POST /api/audio {action: "reopen", silent?}` | closes the output and opens it again (the default device as it is now, or the silent clock with `silent: true`), keeping position and playback; answers as `GET` |
+
+When a playing device stops calling back (unplugged, taken by another program) the studio
+reopens the output by itself, on the new default device or the silent clock.
 
 ## WebSocket `/ws`
 
@@ -84,3 +92,8 @@ it back on later requests so the action log names the agent (its `clientInfo.nam
 Notifications answer 202. `tools/list` lists the tools; `tools/call` answers
 `{content: [{type: "text", text}], structuredContent}`, with `isError: true` for a failed call.
 The same tools run over stdin/stdout with `nervess-studio --stdio`.
+Inside the studio (HTTP and stdio) the transport tools (`play`, `stop`, `seek`,
+`transport_status`) and the live tools drive the running engine: `get_meters` reads the
+meters (peak and RMS in dBFS per track and master, and whether the master clipped since the
+last call), `audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear
+(HTTP only: over stdio there is no audio output). Both are logged as the agent's events.

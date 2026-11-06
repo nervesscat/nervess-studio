@@ -88,3 +88,8 @@
 .fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) { position: relative; }
 .fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) .w-knob-label { position: absolute; top: 100%; z-index: 1; padding: 0 2px; background: var(--panel); visibility: hidden; }
 .fx-drums-row:not(:first-child) .fx-drums-knobs > .w-knob:nth-child(-n + 3) .w-knob-label.is-value { visibility: visible; }
+/* Operators wrap (a 6-op DX takes two rows of three on a narrow rack); labels stay inside their knob. */
+.fx-fm-ops { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; min-width: 0; flex: 1; }
+.fx-fm-op .w-knob-label { max-width: 46px; }
+.fx-fm-op .w-knob { min-width: 46px; }
+.fx-fm-ops.is-many { max-width: 680px; }

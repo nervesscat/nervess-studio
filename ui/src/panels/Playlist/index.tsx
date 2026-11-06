@@ -436,6 +436,7 @@ export function Playlist() {
       if (e.ctrlKey || e.metaKey) loopSection(m ? m.beat : beat);
       else if (m && e.shiftKey) void run({ type: "set_marker_color", marker: m.id, color: nextMarkerColor(m.color) });
       else if (m) gesture.current = { kind: "marker", marker: m, x0: x, moved: false };
+      else void useStudio.getState().seek(step > 0 ? snapTo(beat, step, "floor") : beat);
       return;
     }
     if (y < LOOP_STRIP + 2) {

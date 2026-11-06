@@ -17,7 +17,7 @@ mod run;
 mod validate;
 
 use anyhow::{bail, Context, Result};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::json;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -165,6 +165,13 @@ enum Cmd {
         query: Option<String>,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
+    },
+    /// Print a shell completion script (bash, zsh, fish, elvish or powershell).
+    Completions { shell: clap_complete::Shell },
+    /// Write the man pages (nervess.1 and one per subcommand) into a directory.
+    Man {
+        #[arg(default_value = ".")]
+        dir: PathBuf,
     },
     /// Check project files: devices, parameters, ids and references. Exits 1 on errors.
     Validate {
@@ -539,6 +546,25 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             OutFormat::Json => print_json(&call::tools_json(query.as_deref())),
             OutFormat::Md => print!("{}", call::tools_markdown(query.as_deref())),
         },
+        Cmd::Completions { shell } => {
+            clap_complete::generate(
+                shell,
+                &mut Cli::command(),
+                "nervess",
+                &mut std::io::stdout(),
+            );
+        }
+        Cmd::Man { dir } => {
+            std::fs::create_dir_all(&dir)?;
+            clap_mangen::generate_to(Cli::command(), &dir)?;
+            let mut pages: Vec<String> = std::fs::read_dir(&dir)?
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with("nervess") && n.ends_with(".1"))
+                .collect();
+            pages.sort();
+            print_json(&json!({ "dir": dir, "pages": pages }));
+        }
         Cmd::Validate {
             projects,
             format,

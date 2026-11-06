@@ -5,6 +5,7 @@ use studio_device::{DeviceInfo, Instrument};
 
 pub mod basic;
 pub mod chip;
+pub mod drumkit;
 pub mod drums;
 pub mod fm4;
 pub mod gameboy;
@@ -30,6 +31,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&sid::INFO, |sr| Box::new(sid::Sid::new(sr))),
     (&wave::INFO, |sr| Box::new(wave::Wave::new(sr))),
     (&gameboy::INFO, |sr| Box::new(gameboy::Gameboy::new(sr))),
+    (&drumkit::INFO, |sr| Box::new(drumkit::DrumKit::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

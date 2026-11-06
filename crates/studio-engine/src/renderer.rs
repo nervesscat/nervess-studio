@@ -401,8 +401,11 @@ impl Syncer {
                     m
                 }
                 None => {
-                    let made = studio_synths::create(&d.kind, sr)
-                        .or_else(|| hosted(&d.kind, |k| studio_host::create_instrument(k, sr)));
+                    let made = studio_synths::create(&d.kind, sr).or_else(|| {
+                        hosted(&d.kind, |k| {
+                            studio_host::create_instrument_tagged(k, sr, d.id)
+                        })
+                    });
                     let Some(mut inner) = made else {
                         continue;
                     };
@@ -444,8 +447,9 @@ impl Syncer {
                     m
                 }
                 None => {
-                    let made = studio_fx::create(&d.kind, sr)
-                        .or_else(|| hosted(&d.kind, |k| studio_host::create_effect(k, sr)));
+                    let made = studio_fx::create(&d.kind, sr).or_else(|| {
+                        hosted(&d.kind, |k| studio_host::create_effect_tagged(k, sr, d.id))
+                    });
                     let Some(mut inner) = made else {
                         continue;
                     };

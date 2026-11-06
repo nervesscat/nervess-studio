@@ -1963,6 +1963,35 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.formant",
+        &[
+            (Brighter, &[add("shift", 2.0, -12.0, 9.0)]),
+            (Darker, &[add("shift", -2.0, -9.0, 12.0)]),
+            (
+                Warmer,
+                &[
+                    add("shift", -1.0, -7.0, 12.0),
+                    add("resonance", -0.1, 0.2, 1.0),
+                ],
+            ),
+            (Punchier, &[add("env_amount", 0.2, -1.0, 0.9)]),
+            (
+                Dirtier,
+                &[
+                    add("drive", 0.2, 0.0, 1.0),
+                    add("resonance", 0.1, 0.0, 0.95),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("resonance", -0.15, 0.1, 1.0),
+                    add("mix", -0.1, 0.2, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.hall",
         &[
             (Brighter, &[mul("damping", 1.4, 2000.0, 18_000.0)]),

@@ -4,6 +4,7 @@ import { NumberDrag, Select } from "../../components";
 import { QUANTIZE_GRIDS, quantizeIndex } from "../../lib/io";
 import { formatCombo } from "../../shortcuts";
 import { useStudio } from "../../store";
+import { Icon } from "../../components/Icon";
 
 const st = useStudio.getState;
 const settings = (patch: Partial<RecordSettings>) => void st().ioCall(() => api.io.settings(patch));
@@ -35,12 +36,13 @@ export function RecordButton() {
     <button
       className={`tp-btn tp-rec${phase === "recording" ? " on" : ""}${phase === "count" ? " is-count" : ""}`}
       data-testid="record"
+      aria-label="Record"
       aria-pressed={phase !== "idle"}
       title={title}
       disabled={!available}
       onClick={() => void st().toggleRecord()}
     >
-      ●
+      <Icon name="record" size={12} />
     </button>
   );
 }

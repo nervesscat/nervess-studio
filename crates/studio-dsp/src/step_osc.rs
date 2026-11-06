@@ -1,6 +1,10 @@
 //! Step-sequence oscillator: plays a short table of levels (an NES duty pattern, its 4-bit
-//! triangle, a Game Boy wave RAM) like a sound chip's sequencer does, with a PolyBLEP correction
-//! at every step change so the edges keep their grit without folding back into the audio band.
+//! triangle, a Game Boy wave RAM) like a sound chip's sequencer does, with a band-limited step
+//! ([`Blep`]) at every level change so the edges keep their grit without folding back into the
+//! audio band (the real chips reach the speaker through analog filtering too). The output is
+//! [`BLEP_LATENCY`](crate::BLEP_LATENCY) samples late.
+
+use crate::blep::Blep;
 
 /// Longest pattern a chip sequencer uses (the NES triangle and the Game Boy wave RAM are 32).
 pub const MAX_STEPS: usize = 32;
@@ -13,8 +17,10 @@ pub struct StepOsc {
     phase: f32,
     /// Steps per sample.
     inc: f32,
-    /// BLEP residual owed to the next sample.
-    pending: f32,
+    /// The last sample out (naive, with its gain), so a reset, a new pattern or a volume change
+    /// is an edge too.
+    last: f32,
+    blep: Blep,
 }
 
 impl Default for StepOsc {
@@ -24,7 +30,8 @@ impl Default for StepOsc {
             len: 1,
             phase: 0.0,
             inc: 0.0,
-            pending: 0.0,
+            last: 0.0,
+            blep: Blep::default(),
         }
     }
 }
@@ -50,32 +57,40 @@ impl StepOsc {
 
     pub fn reset(&mut self) {
         self.phase = 0.0;
-        self.pending = 0.0;
     }
 
     #[inline]
     pub fn next(&mut self) -> f32 {
+        self.next_with_gain(1.0)
+    }
+
+    /// The next sample scaled by `gain` (a chip's volume register): the gain is applied before
+    /// the band-limiting, so a stepped volume change is a band-limited edge too and the volume
+    /// stays in time with the [`BLEP_LATENCY`](crate::BLEP_LATENCY)-late waveform.
+    #[inline]
+    pub fn next_with_gain(&mut self, gain: f32) -> f32 {
         let len = self.len;
         let start = self.phase;
         let end = start + self.inc;
         let mut cur = (start as usize).min(len - 1);
-        let mut out = self.pattern[cur] + self.pending;
-        self.pending = 0.0;
+        // A reset, a pattern change or a volume change since the last sample: an edge half way
+        // between.
+        self.blep.step(0.5, gain * self.pattern[cur] - self.last);
         let mut boundary = cur + 1;
         let mut crossed = 0;
-        // Every step boundary crossed before the next sample is a discontinuity at fraction `f`.
+        // Every step boundary crossed since the last sample is an edge `past` of a sample ago.
         while (boundary as f32) <= end && crossed < len {
-            let f = (boundary as f32 - start) / self.inc;
+            let past = (end - boundary as f32) / self.inc;
             let next = boundary % len;
-            let d = self.pattern[next] - self.pattern[cur];
-            out += d * 0.5 * (1.0 - f) * (1.0 - f);
-            self.pending -= d * 0.5 * f * f;
+            self.blep
+                .step(past, gain * (self.pattern[next] - self.pattern[cur]));
             cur = next;
             boundary += 1;
             crossed += 1;
         }
         self.phase = end % len as f32;
-        out
+        self.last = gain * self.pattern[cur];
+        self.blep.push(self.last)
     }
 }
 

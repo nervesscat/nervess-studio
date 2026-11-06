@@ -618,3 +618,48 @@ fn midi_latency_compensation_lands_notes_earlier() {
     assert!((n.start - 2.0).abs() < 1e-9, "{}", n.start);
     assert!((n.length - 1.0).abs() < 1e-9, "{}", n.length);
 }
+
+#[test]
+fn pre_roll_plays_bars_before_the_point_and_keeps_only_what_follows_it() {
+    let mut r = rig();
+    r.arm(r.keys, true);
+    // A loop around the point: the run-up inside it is not a wrap.
+    r.run(Command::SetLoopRegion {
+        region: Some((4.0, 12.0)),
+    });
+    r.live.set_settings(RecordSettings {
+        pre_roll_bars: 1,
+        ..RecordSettings::default()
+    });
+    r.clock.at(8.0);
+    let start = r.live.start_recording().unwrap();
+    assert_eq!(start.play_from, Some(4.0));
+    assert_eq!(start.count_in_beats, 0.0, "pre-roll replaces the count-in");
+    r.clock.playing.store(true, Relaxed);
+    r.clock.at(4.0);
+    r.live.tick().unwrap();
+    r.clock.at(5.0);
+    r.live.note(60, 0.9, true, None); // in the pre-roll: not kept
+    r.clock.at(6.0);
+    r.live.note(60, 0.0, false, None);
+    r.clock.at(9.0);
+    r.live.note(64, 0.9, true, None);
+    r.clock.at(10.0);
+    r.live.note(64, 0.0, false, None);
+    r.live.tick().unwrap();
+    let rec = r.live.stop_recording().unwrap();
+    assert_eq!(rec.detail["midi"]["passes"], 1, "{}", rec.detail);
+    let Command::RecordMidi { start, takes, .. } = &rec.commands[0] else {
+        panic!("{:?}", rec.commands)
+    };
+    assert_eq!(*start, 8.0);
+    assert_eq!(takes.len(), 1);
+    let n: Vec<_> = takes[0].iter().map(|n| (n.pitch, n.start)).collect();
+    assert_eq!(n, vec![(64, 1.0)]);
+    // At the very top there is nothing to pre-roll: the count-in applies as before.
+    r.clock.playing.store(false, Relaxed);
+    r.clock.at(0.0);
+    let s = r.live.start_recording().unwrap();
+    assert_eq!(s.play_from, None);
+    r.live.stop_recording().unwrap();
+}

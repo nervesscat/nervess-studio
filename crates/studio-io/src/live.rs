@@ -23,7 +23,7 @@ use crate::learn::{self, DeviceLookup};
 use crate::metronome::ClickControl;
 use crate::midi::{MidiConnection, MidiInputs, MidiMessage, MidiPortInfo};
 use crate::monitor::{MidiMonitor, MonitorPage};
-use crate::recorder::{MidiRecorder, MonitorMode, RecordSettings};
+use crate::recorder::{MidiRecorder, MonitorMode, RecordSettings, MAX_PRE_ROLL_BARS};
 use crate::IoError;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -157,6 +157,8 @@ pub struct RecordStart {
     pub count_in_beats: Beats,
     /// Whether the transport was already playing (punching in on the fly).
     pub was_playing: bool,
+    /// Pre-roll: the caller starts the transport here (before `start`) instead of counting in.
+    pub play_from: Option<Beats>,
 }
 
 /// A finished recording: the commands that land it, and a summary for the action log.
@@ -645,7 +647,10 @@ impl Live {
         let start = now.position_beats.max(0.0);
         let (num, den) = p.time_signature;
         let bar = num.max(1) as f64 * 4.0 / den.max(1) as f64;
-        let count_in_beats = if !was_playing && i.settings.count_in {
+        let pre_roll = i.settings.pre_roll_bars.min(MAX_PRE_ROLL_BARS) as f64 * bar;
+        let play_from =
+            (!was_playing && pre_roll > 0.0 && start > 0.0).then(|| (start - pre_roll).max(0.0));
+        let count_in_beats = if !was_playing && play_from.is_none() && i.settings.count_in {
             p.metronome.count_in_bars as f64 * bar
         } else {
             0.0
@@ -677,7 +682,7 @@ impl Live {
                     audio_tracks[0],
                     &path,
                     start,
-                    start - count_in_beats,
+                    play_from.unwrap_or(start - count_in_beats),
                     p.tempo_bpm,
                     settings,
                     loop_region,
@@ -693,6 +698,7 @@ impl Live {
             start,
             count_in_beats,
             was_playing,
+            play_from,
         })
     }
 

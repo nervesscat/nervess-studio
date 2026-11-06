@@ -92,4 +92,6 @@ packaging and releases:
 - [Getting started](docs/manual/getting-started.md): install, first run, a first sound
 - [User manual](docs/manual/README.md), [agent guide](docs/agents/README.md), [developer guide](docs/developer/README.md)
 - [The `nervess` command line](crates/studio-cli/README.md)
+- [Running the server](docs/manual/server.md): config file, flags, audio output, a token for
+  other machines, logs and stopping cleanly
 - [Architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md)

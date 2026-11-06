@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "set_record_settings",
-        description: "Read or change how live recordings are made (only the fields given change; `{}` reads them). `mode`: \"overdub\" adds to what is there, \"replace\" clears the recorded span first, \"takes\" keeps each pass as a take of the clip (to pick or comp). `quantize`: {grid (beats, 0.25 = 1/16), strength 0..1, ends} or null. `punch`: [in, out] in beats or null (only that span is recorded). `count_in`: count in with the metronome before recording from a stop. `monitor`: \"off\" | \"auto\" (hear the audio input while an audio track is armed, except during plain playback) | \"on\". `audio_offset_ms` / `midi_offset_ms` (0..1000): latency compensation, recorded material lands that much earlier.",
+        description: "Read or change how live recordings are made (only the fields given change; `{}` reads them). `mode`: \"overdub\" adds to what is there, \"replace\" clears the recorded span first, \"takes\" keeps each pass as a take of the clip (to pick or comp). `quantize`: {grid (beats, 0.25 = 1/16), strength 0..1, ends} or null. `punch`: [in, out] in beats or null (only that span is recorded). `count_in`: count in with the metronome before recording from a stop. `pre_roll_bars` (0..16): instead, play that many bars of the song before the record point. `monitor`: \"off\" | \"auto\" (hear the audio input while an audio track is armed, except during plain playback) | \"on\". `audio_offset_ms` / `midi_offset_ms` (0..1000): latency compensation, recorded material lands that much earlier.",
         input_schema: || json!({ "type": "object", "properties": {
             "mode": { "enum": ["overdub", "replace", "takes"] },
             "quantize": { "type": ["object", "null"], "properties": {
@@ -16,6 +16,7 @@ pub fn tools() -> Vec<Tool> {
             } },
             "punch": { "type": ["array", "null"], "items": { "type": "number" } },
             "count_in": { "type": "boolean" },
+            "pre_roll_bars": { "type": "integer" },
             "monitor": { "enum": ["off", "auto", "on"] },
             "audio_offset_ms": { "type": "number" },
             "midi_offset_ms": { "type": "number" },
@@ -29,6 +30,7 @@ const FIELDS: &[&str] = &[
     "quantize",
     "punch",
     "count_in",
+    "pre_roll_bars",
     "monitor",
     "audio_offset_ms",
     "midi_offset_ms",

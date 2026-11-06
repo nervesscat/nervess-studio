@@ -193,6 +193,9 @@ async fn record(State(st): State<AppState>) -> Response {
         let mut a = st.audio.lock().unwrap();
         if start.was_playing {
             a.status()
+        } else if let Some(from) = start.play_from {
+            a.seek(from);
+            a.play()
         } else {
             a.play_after(start.count_in_beats)
         }
@@ -201,7 +204,7 @@ async fn record(State(st): State<AppState>) -> Response {
         &Actor::human(),
         Source::Ui,
         "record_start",
-        json!({ "start": start.start, "count_in_beats": start.count_in_beats }),
+        json!({ "start": start.start, "count_in_beats": start.count_in_beats, "pre_roll_from": start.play_from }),
     );
     st.broadcast(&transport_msg(t));
     answer(&st)

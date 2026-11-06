@@ -765,6 +765,8 @@ export interface RecordSettings {
   audio_offset_ms: number;
   /** The same for live MIDI notes. */
   midi_offset_ms: number;
+  /** Bars of the song played before the record point when recording from a stop (0 = off). */
+  pre_roll_bars: number;
 }
 
 /** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */

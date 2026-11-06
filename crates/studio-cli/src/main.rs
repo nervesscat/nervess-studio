@@ -12,6 +12,7 @@ mod convert;
 mod devices;
 mod diff;
 mod doctor;
+mod export;
 mod flac;
 mod image;
 mod info;
@@ -58,6 +59,9 @@ pub(crate) enum OutFormat {
 enum Cmd {
     /// Render a project's mix (and stems) to WAV or FLAC.
     Render(RenderArgs),
+    /// Export through the studio's export pipeline: WAV, FLAC, MP3, Ogg or Opus, with rate
+    /// conversion, dither, loudness targets, tags, presets, stems or marker sections.
+    Export(Box<export::ExportArgs>),
     /// Play a project on the default audio device (Ctrl-C stops).
     Play {
         project: PathBuf,
@@ -653,6 +657,7 @@ fn expand_audio(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
 fn dispatch(cmd: Cmd) -> Result<i32> {
     match cmd {
         Cmd::Render(a) => return cmd_render(&a),
+        Cmd::Export(a) => return export::run(&a),
         Cmd::Run(a) => return cmd_run(a),
         Cmd::Log(c) => log::run(c)?,
         Cmd::Play {

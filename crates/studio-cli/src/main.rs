@@ -378,6 +378,22 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
+    /// Print how to register `nervess mcp` with an MCP client (this binary's full path).
+    McpConfig {
+        /// json: an `mcpServers` entry for a client's config file; claude: a `claude mcp add`
+        /// command line.
+        #[arg(long, value_parser = ["json", "claude"], default_value = "json")]
+        r#for: String,
+        /// The server's name in the client.
+        #[arg(long, default_value = "nervess-studio")]
+        name: String,
+        /// Pass `--no-audio` to the server.
+        #[arg(long)]
+        no_audio: bool,
+        /// Pass `--data <dir>` to the server.
+        #[arg(long)]
+        data: Option<PathBuf>,
+    },
     /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
     Mcp {
         /// Data dir for the action log, autosaves and samples.
@@ -1280,6 +1296,43 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => print_json(&r),
                 OutFormat::Md => print!("{}", doctor::markdown(&r)),
+            }
+        }
+        Cmd::McpConfig {
+            r#for,
+            name,
+            no_audio,
+            data,
+        } => {
+            let exe = std::env::current_exe()
+                .ok()
+                .and_then(|p| std::fs::canonicalize(p).ok())
+                .map_or_else(|| "nervess".to_string(), |p| p.display().to_string());
+            let mut args = vec!["mcp".to_string()];
+            if no_audio {
+                args.push("--no-audio".into());
+            }
+            if let Some(d) = data {
+                args.push("--data".into());
+                args.push(std::path::absolute(&d).unwrap_or(d).display().to_string());
+            }
+            if r#for == "claude" {
+                let quote = |s: &str| {
+                    if s.contains([' ', '"', '\'']) {
+                        format!("'{}'", s.replace('\'', "'\\''"))
+                    } else {
+                        s.to_string()
+                    }
+                };
+                let rest: Vec<String> = args.iter().map(|a| quote(a)).collect();
+                println!(
+                    "claude mcp add {} -- {} {}",
+                    quote(&name),
+                    quote(&exe),
+                    rest.join(" ")
+                );
+            } else {
+                print_json(&json!({ "mcpServers": { name: { "command": exe, "args": args } } }));
             }
         }
         Cmd::Mcp {

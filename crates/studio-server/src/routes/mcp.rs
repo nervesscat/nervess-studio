@@ -214,6 +214,32 @@ impl studio_mcp::Host for Host<'_> {
     fn capture_notes(&mut self) -> Option<usize> {
         Some(self.st.io.live.capture_notes())
     }
+
+    fn controllers(&mut self) -> Result<serde_json::Value, String> {
+        Ok(super::controllers::status(self.st))
+    }
+
+    fn assign_controller(
+        &mut self,
+        port: &str,
+        script: Option<Option<String>>,
+    ) -> Result<serde_json::Value, String> {
+        self.st
+            .io
+            .live
+            .assign_controller(port, script)
+            .map_err(|e| e.to_string())?;
+        Ok(super::controllers::status(self.st))
+    }
+
+    fn focus_controllers(
+        &mut self,
+        track: Option<studio_core::Id>,
+        device: Option<studio_core::Id>,
+    ) -> Result<serde_json::Value, String> {
+        self.st.io.live.set_focus(track, device);
+        Ok(super::controllers::status(self.st))
+    }
 }
 
 /// Applies an MCP transport action to the studio's transport.

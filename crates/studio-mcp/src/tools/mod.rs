@@ -8,6 +8,7 @@ pub mod automation;
 pub mod clips;
 pub mod comping;
 pub mod consolidate;
+pub mod control_surfaces;
 pub mod controllers;
 pub mod copy;
 pub mod describe;
@@ -121,6 +122,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(record_settings::tools());
+    v.extend(control_surfaces::tools());
     v.extend(analysis::tools());
     v.extend(snapshots::tools());
     v.extend(translation::tools());

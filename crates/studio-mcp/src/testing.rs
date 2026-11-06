@@ -29,6 +29,10 @@ pub struct FakeHost {
     pub captures: Vec<(Option<u64>, Option<f64>)>,
     /// The record settings patches merged so far.
     pub record_settings: serde_json::Map<String, serde_json::Value>,
+    /// Every controller script chosen: (port, script).
+    pub assigned: Vec<(String, Option<Option<String>>)>,
+    /// Where the controllers' knobs point: (track, device).
+    pub focus: (Option<u64>, Option<u64>),
 }
 
 impl crate::Host for FakeHost {
@@ -108,6 +112,34 @@ impl crate::Host for FakeHost {
 
     fn capture_notes(&mut self) -> Option<usize> {
         Some(self.capture.as_ref().map_or(0, |c| c.commands.len()))
+    }
+
+    /// One script, no controller connected, and the focus as set.
+    fn controllers(&mut self) -> Result<Value, String> {
+        Ok(json!({
+            "scripts": [{ "id": "fake.pad", "name": "Fake pad", "vendor": "Test", "knobs": 8 }],
+            "focus": { "track": self.focus.0, "device": self.focus.1, "page": 0, "bank": 0 },
+            "controllers": [],
+        }))
+    }
+
+    fn assign_controller(
+        &mut self,
+        port: &str,
+        script: Option<Option<String>>,
+    ) -> Result<Value, String> {
+        self.assigned.push((port.into(), script));
+        self.controllers()
+    }
+
+    /// Keeps the focus as given (the studio would pick a track's first device).
+    fn focus_controllers(
+        &mut self,
+        track: Option<u64>,
+        device: Option<u64>,
+    ) -> Result<Value, String> {
+        self.focus = (track, device);
+        self.controllers()
     }
 }
 

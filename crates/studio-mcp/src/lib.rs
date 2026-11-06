@@ -122,6 +122,33 @@ pub trait Host {
         Err("no audio output here: auditions need the studio's realtime engine".into())
     }
 
+    /// The human's hardware controllers: `{scripts, focus, controllers}`, as
+    /// `GET /api/io/controllers` answers (the scripts known, what the knobs and faders work now,
+    /// and each connected controller with its script and view).
+    fn controllers(&mut self) -> Result<Value, String> {
+        Err(NO_CONTROLLERS.into())
+    }
+
+    /// Chooses `port`'s controller script: `Some(Some(id))` that script, `Some(None)` none (plain
+    /// MIDI), `None` back to detecting it by the port's name. Answers as [`Host::controllers`].
+    fn assign_controller(
+        &mut self,
+        _port: &str,
+        _script: Option<Option<String>>,
+    ) -> Result<Value, String> {
+        Err(NO_CONTROLLERS.into())
+    }
+
+    /// Points the controllers' knobs at `device` (or `track`'s first device), as selecting it in
+    /// the UI does. Answers as [`Host::controllers`].
+    fn focus_controllers(
+        &mut self,
+        _track: Option<studio_core::Id>,
+        _device: Option<studio_core::Id>,
+    ) -> Result<Value, String> {
+        Err(NO_CONTROLLERS.into())
+    }
+
     /// Capture MIDI: the commands that land the last phrase the human played while not
     /// recording (on `track`, else the armed instrument tracks), with a summary for the log;
     /// `None` when nothing was played. The tool runs the commands as one batch.
@@ -145,6 +172,9 @@ pub struct CapturedMidi {
     pub commands: Vec<studio_core::Command>,
     pub detail: Value,
 }
+
+const NO_CONTROLLERS: &str =
+    "no hardware controllers here: this MCP server is not running inside the studio with live input";
 
 /// One meter: peak and RMS in dBFS, `None` while silent.
 #[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize)]

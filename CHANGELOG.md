@@ -131,7 +131,8 @@ full list is `git log --oneline`. Add a line under **Unreleased** in the PR that
 - Mixing: sends in `mix`, a post-chain master fader, idempotent `unsolo_all` [#126].
 - Files: MIDI import/export, bounce and sample import [#109], kept in step with the open file
   [#264]. Transport: `play`, `stop`, `seek`, `transport_status` [#133]; live `get_meters` and
-  `audition` [#268].
+  `audition` [#268]; hardware controllers: `list_controllers`, `assign_controller`,
+  `focus_controllers` [#PR].
 - Song: `set_song`, `arrange` [#145]; `set_sections`, `list_sections` [#209]; time edits [#309].
 - Music: `write_euclid`, `write_melody`, `melodic_transform` [#282]; `name_chords`, `harmonize`
   [#332]; chord spelling and the full quality list [#208]; `tempo_hint` [#270];

@@ -7,6 +7,7 @@
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{Detect, EnvelopeFollower};
+use studio_dsp::onepole::Smoother;
 use studio_dsp::saturate::tanh_fast;
 use studio_dsp::TAU;
 
@@ -256,7 +257,8 @@ pub struct Ms20 {
     env_attack: f32,
     env_release: f32,
     mix: f32,
-    output: f32,
+    /// The output gain, glided so a moved or automated `output` does not zipper.
+    output: Smoother,
     bpm: f32,
     follower: EnvelopeFollower,
     ch: [Channel; 2],
@@ -288,7 +290,7 @@ impl Ms20 {
             env_attack: 5.0,
             env_release: 150.0,
             mix: 1.0,
-            output: 1.0,
+            output: Smoother::new(1.0, 20.0, sample_rate),
             bpm: 120.0,
             follower: EnvelopeFollower::new(5.0, 150.0, Detect::Peak, sample_rate),
             ch: [Channel::default(); 2],
@@ -388,7 +390,7 @@ impl Effect for Ms20 {
             "env_release" => self.env_release = value.clamp(5.0, 2000.0),
             "env_sens" => self.sens = db_to_gain(value.clamp(-24.0, 24.0)),
             "mix" => self.mix = value.clamp(0.0, 1.0),
-            "output" => self.output = db_to_gain(value.clamp(-24.0, 12.0)),
+            "output" => self.output.target = db_to_gain(value.clamp(-24.0, 12.0)),
             _ => return,
         }
         self.follower
@@ -437,6 +439,7 @@ impl Effect for Ms20 {
             c.oct = 0.0;
         }
         self.follower.reset();
+        self.output.snap();
         self.phase = 0.0;
         self.held = 0.0;
         self.rng = RNG_SEED;
@@ -456,10 +459,10 @@ impl Ms20 {
         let g = self.drive;
         let hard = self.hard;
         // Drive pushes into the clippers; the output comes back down part of the way.
-        let gain = self.output / g.sqrt();
+        let inv_drive = 1.0 / g.sqrt();
         // Pull the input down as the peaks rise so the resonance has room.
         let pad = 1.0 - 0.35 * self.lp_peak.max(self.hp_peak);
-        let (mix, out) = (self.mix, self.output);
+        let mix = self.mix;
         let modulated = self.depth != 0.0 || self.env_amount != 0.0;
         for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let detect = match key {
@@ -474,6 +477,8 @@ impl Ms20 {
                 }
                 self.countdown -= 1;
             }
+            let out = self.output.next();
+            let gain = out * inv_drive;
             let mut wet = [0.0f32; 2];
             for (i, x) in [*l, *r].into_iter().enumerate() {
                 let c = &mut self.ch[i];

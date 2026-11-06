@@ -300,6 +300,41 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.ms20",
+        &[
+            (Brighter, &[filter_brighter!("lp_cutoff")]),
+            (Darker, &[mul("lp_cutoff", 0.62, 150.0, 18000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("lp_cutoff", 0.8, 400.0, 18000.0),
+                    add("drive", 0.1, 0.0, 0.6),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("eg2_attack", 0.4, 0.001, 10.0),
+                    mul("eg2_decay", 0.75, 0.05, 10.0),
+                    add("f_eg", 0.1, -1.0, 0.9),
+                ],
+            ),
+            (MoreSpace, &[mul("eg2_release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[add("drive", 0.2, 0.0, 1.0), add("lp_peak", 0.1, 0.0, 0.9)],
+            ),
+            (
+                Softer,
+                &[
+                    mul("eg2_attack", 3.0, 0.01, 1.0),
+                    mul("lp_cutoff", 0.8, 400.0, 18000.0),
+                    add("drive", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "synth.poly",
         &[
             (

@@ -336,7 +336,7 @@ fn progression_info(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             json!({
                 "chord": s.chord.name(),
                 "notes": s.chord.note_names(),
-                "pitches": v.iter().map(|p| pitch::name(*p as u8)).collect::<Vec<_>>(),
+                "pitches": v.iter().map(|p| pitch::name_spelled(*p as u8, s.chord.flats)).collect::<Vec<_>>(),
                 "start": s.start,
                 "length": s.length,
             })
@@ -533,6 +533,17 @@ fn transpose_in_key(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
+
+    #[test]
+    fn progression_pitches_are_spelt_like_the_chord() {
+        let mut s = Studio::new();
+        let v = s.ok(
+            "progression_info",
+            json!({ "key": "F major", "progression": "V9" }),
+        );
+        let pitches = v["chords"][0]["pitches"].to_string();
+        assert!(pitches.contains("Bb") && !pitches.contains('#'), "{v}");
+    }
 
     #[test]
     fn writes_a_progression_bass_and_drums() {

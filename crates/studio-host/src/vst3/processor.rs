@@ -4,8 +4,11 @@
 
 use super::host::{EventList, ParamChanges};
 use super::plugin::{Bus, Plugin, Scale};
+use crate::live::{self, main_thread, Control, Registration, Shared};
 use crate::state::{decode, encode, CONTROLLER_STATE_KEY, STATE_KEY};
 use std::ptr;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use studio_device::{DeviceInfo, Effect, Instrument};
 use vst3::ComWrapper;
 use vst3::Steinberg::kResultOk;
@@ -82,8 +85,68 @@ impl Buses {
     }
 }
 
+/// Studio value → normalised value.
+fn to_normal(scale: Scale, value: f32) -> f64 {
+    match scale {
+        Scale::Normal => value as f64,
+        Scale::Steps(n) => value.round() as f64 / n.max(1) as f64,
+    }
+    .clamp(0.0, 1.0)
+}
+
+/// Normalised value → studio value.
+fn from_normal(scale: Scale, normal: f64) -> f32 {
+    match scale {
+        Scale::Normal => normal as f32,
+        Scale::Steps(n) => (normal * n as f64).round() as f32,
+    }
+}
+
+/// The control side of a VST3 instance (see [`live`]).
+struct Vst3Control {
+    plugin: Arc<Plugin>,
+    scales: Vec<(ParamID, Scale)>,
+    sample_rate: f64,
+}
+
+impl Control for Vst3Control {
+    fn idle(&mut self, shared: &Shared) {
+        if self.plugin.handler.restart.swap(false, Ordering::AcqRel) {
+            shared.restart.store(true, Ordering::Release);
+        }
+        shared.restart_if_parked(|| {
+            self.plugin.deactivate();
+            self.plugin
+                .activate(self.sample_rate, MAX_FRAMES as i32)
+                .ok()?;
+            Some(self.plugin.latency() as usize)
+        });
+    }
+
+    fn studio_value(&self, id: u32, raw: f64) -> f32 {
+        match self.scales.binary_search_by_key(&id, |s| s.0) {
+            Ok(i) => from_normal(self.scales[i].1, raw),
+            Err(_) => raw as f32,
+        }
+    }
+
+    fn save(&mut self) -> Vec<(String, String)> {
+        let Some((component, controller)) = self.plugin.save_state() else {
+            return Vec::new();
+        };
+        let mut out = vec![(STATE_KEY.to_string(), encode(&component))];
+        if let Some(c) = controller {
+            out.push((CONTROLLER_STATE_KEY.to_string(), encode(&c)));
+        }
+        out
+    }
+}
+
 pub(crate) struct Processor {
-    plugin: Plugin,
+    /// First, so the control side lets go before the plugin is torn down.
+    _registration: Registration,
+    shared: Arc<Shared>,
+    plugin: Arc<Plugin>,
     info: &'static DeviceInfo,
     inputs: Buses,
     outputs: Buses,
@@ -95,7 +158,6 @@ pub(crate) struct Processor {
     scales: Vec<(ParamID, Scale)>,
     context: ProcessContext,
     held: [bool; 128],
-    latency: usize,
     /// The states last loaded from or handed to the project, to report only changes.
     state: Option<Vec<u8>>,
     controller_state: Option<Vec<u8>>,
@@ -105,11 +167,22 @@ pub(crate) struct Processor {
 unsafe impl Send for Processor {}
 
 impl Processor {
-    /// Activates `plugin` and prepares its buffers. Main thread.
+    /// Activates `plugin`, prepares its buffers and registers it with the control side under
+    /// `tag`. Main thread.
     pub fn new(
-        mut plugin: Plugin,
+        plugin: Plugin,
         info: &'static DeviceInfo,
         sample_rate: f32,
+        tag: u64,
+    ) -> Result<Processor, String> {
+        main_thread(|| Self::new_main(plugin, info, sample_rate, tag))
+    }
+
+    fn new_main(
+        plugin: Plugin,
+        info: &'static DeviceInfo,
+        sample_rate: f32,
+        tag: u64,
     ) -> Result<Processor, String> {
         let mut scales: Vec<(ParamID, Scale)> = plugin
             .params()
@@ -149,7 +222,25 @@ impl Processor {
             },
             samplesToNextClock: 0,
         };
+        let plugin = Arc::new(plugin);
+        let shared = Shared::new(
+            tag,
+            info.kind,
+            latency,
+            scales.iter().map(|s| s.0).collect(),
+        );
+        let _ = plugin.handler.shared.set(shared.clone());
+        let registration = live::register(
+            shared.clone(),
+            Box::new(Vst3Control {
+                plugin: plugin.clone(),
+                scales: scales.clone(),
+                sample_rate: sample_rate as f64,
+            }),
+        );
         Ok(Processor {
+            _registration: registration,
+            shared,
             plugin,
             info,
             inputs: Buses::new(&ins),
@@ -161,10 +252,14 @@ impl Processor {
             scales,
             context,
             held: [false; 128],
-            latency,
             state: None,
             controller_state: None,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn handler(&self) -> &super::host::Handler {
+        &self.plugin.handler
     }
 
     fn set_data(&mut self, key: &str, value: &str) {
@@ -187,14 +282,14 @@ impl Processor {
         if key == CONTROLLER_STATE_KEY {
             // Applied with the component state; on its own it only updates the editor.
             if let Some(s) = &self.state {
-                self.plugin.load_state(s, Some(&bytes));
+                main_thread(|| self.plugin.load_state(s, Some(&bytes)));
             }
             self.controller_state = Some(bytes);
         } else if key == STATE_KEY {
-            if self
-                .plugin
-                .load_state(&bytes, self.controller_state.as_deref())
-            {
+            if main_thread(|| {
+                self.plugin
+                    .load_state(&bytes, self.controller_state.as_deref())
+            }) {
                 self.state = Some(bytes);
             } else {
                 eprintln!("{}: could not restore the plugin state", self.info.name);
@@ -203,7 +298,7 @@ impl Processor {
     }
 
     fn take_data(&mut self) -> Vec<(String, String)> {
-        let Some((now, ctrl)) = self.plugin.save_state() else {
+        let Some((now, ctrl)) = main_thread(|| self.plugin.save_state()) else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -228,11 +323,7 @@ impl Processor {
         let Ok(i) = self.scales.binary_search_by_key(&id, |s| s.0) else {
             return;
         };
-        let normal = match self.scales[i].1 {
-            Scale::Normal => value as f64,
-            Scale::Steps(n) => value.round() as f64 / n as f64,
-        };
-        self.changes.set(id, normal.clamp(0.0, 1.0));
+        self.changes.set(id, to_normal(self.scales[i].1, value));
     }
 
     fn note(&mut self, pitch: u8, velocity: f32, on: bool) {
@@ -285,10 +376,18 @@ impl Processor {
         }
     }
 
+    /// Leaves the buffers alone while the plugin is parked for a restart.
     fn run(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+        let plugin = &self.plugin;
+        if !self.shared.may_process(|| plugin.stop_processing()) {
+            return;
+        }
         if !self.plugin.is_processing() && !self.plugin.start_processing() {
             return;
         }
+        // Edits made in the plugin's editor reach its controller only: pass them on.
+        let changes = &self.changes;
+        self.shared.edits.take_forward(|id, v| changes.set(id, v));
         let frames = left.len().min(right.len());
         let mut at = 0;
         while at < frames {
@@ -417,7 +516,7 @@ impl Effect for Vst3Effect {
         }
     }
     fn latency(&self) -> usize {
-        self.0.latency
+        self.0.shared.latency.load(Ordering::Relaxed)
     }
     fn set_tempo(&mut self, bpm: f32) {
         if bpm > 0.0 {

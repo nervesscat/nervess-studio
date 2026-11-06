@@ -1,6 +1,7 @@
 // Pure helpers for the mixer: meter frames, solo/mute logic as commands.
 
 import type { Command, Device, DeviceInfo, Id, MeterFrame, Project, StereoLevel, Track } from "../../api/types";
+import { meterNorm } from "../../components/scale";
 
 /** A frame older than this reads as silence (the stream stops when the transport does). */
 export const STALE_MS = 300;
@@ -17,29 +18,54 @@ export function isAudible(track: Track, anySolo: boolean): boolean {
 }
 
 /**
- * Solo as commands. Plain click toggles this track's solo; exclusive (Ctrl/Alt click) solos
- * only this track, or clears every solo when it was already the only one.
+ * What a mute/solo click does: `single` toggles this track; `exclusive` (Ctrl/Cmd-click) makes
+ * it the only one; `all` (Alt-click) sets every track to this track's new state.
  */
-export function soloCommands(project: Project, track: Id, exclusive: boolean): Command[] {
+export type ClickMode = "single" | "exclusive" | "all";
+
+/** The click mode a mouse event's modifiers ask for. */
+export function clickMode(e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean }): ClickMode {
+  if (e.altKey) return "all";
+  return e.ctrlKey || e.metaKey ? "exclusive" : "single";
+}
+
+const asMode = (m: ClickMode | boolean): ClickMode => (m === true ? "exclusive" : m === false ? "single" : m);
+
+/** Every track set to `on`, as commands for the ones that change. */
+function setAll<C extends Command>(project: Project, get: (t: Track) => boolean, on: boolean, make: (t: Id, on: boolean) => C): C[] {
+  return project.tracks.filter((x) => get(x) !== on).map((x) => make(x.id, on));
+}
+
+/**
+ * Solo as commands. Plain click toggles this track's solo; exclusive solos only this track,
+ * or clears every solo when it was already the only one; all solos (or unsolos) every track.
+ */
+export function soloCommands(project: Project, track: Id, mode: ClickMode | boolean): Command[] {
   const t = project.tracks.find((x) => x.id === track);
   if (!t) return [];
-  if (!exclusive) return [{ type: "set_track_solo", track, solo: !t.solo }];
+  const m = asMode(mode);
+  const set = (id: Id, solo: boolean): Command => ({ type: "set_track_solo", track: id, solo });
+  if (m === "single") return [set(track, !t.solo)];
+  if (m === "all") return setAll(project, (x) => x.solo, !t.solo, set);
   const onlyThis = t.solo && project.tracks.every((x) => x.id === track || !x.solo);
   return project.tracks
     .map((x) => ({ x, solo: onlyThis ? false : x.id === track }))
     .filter(({ x, solo }) => x.solo !== solo)
-    .map(({ x, solo }) => ({ type: "set_track_solo", track: x.id, solo }));
+    .map(({ x, solo }) => set(x.id, solo));
 }
 
-/** Mute as commands; exclusive mutes every other track and unmutes this one. */
-export function muteCommands(project: Project, track: Id, exclusive: boolean): Command[] {
+/** Mute as commands; exclusive mutes every other track and unmutes this one; all mutes (or unmutes) every track. */
+export function muteCommands(project: Project, track: Id, mode: ClickMode | boolean): Command[] {
   const t = project.tracks.find((x) => x.id === track);
   if (!t) return [];
-  if (!exclusive) return [{ type: "set_track_mute", track, mute: !t.mute }];
+  const m = asMode(mode);
+  const set = (id: Id, mute: boolean): Command => ({ type: "set_track_mute", track: id, mute });
+  if (m === "single") return [set(track, !t.mute)];
+  if (m === "all") return setAll(project, (x) => x.mute, !t.mute, set);
   return project.tracks
     .map((x) => ({ x, mute: x.id !== track }))
     .filter(({ x, mute }) => x.mute !== mute)
-    .map(({ x, mute }) => ({ type: "set_track_mute", track: x.id, mute }));
+    .map(({ x, mute }) => set(x.id, mute));
 }
 
 /** Where a dragged strip lands: the index `move_track` takes, or null for no move. */
@@ -79,4 +105,89 @@ export function sendCommand(track: Id, target: Id, levelDb: number, preFader: bo
 /** Tracks, then returns (the mixer shows returns after the tracks, before the master). */
 export function splitReturns(tracks: readonly Track[]): { tracks: Track[]; returns: Track[] } {
   return { tracks: tracks.filter((t) => t.kind !== "return"), returns: tracks.filter((t) => t.kind === "return") };
+}
+
+/** The meter scale's labelled dB marks (the meter runs linear in dB over -60..+6). */
+export const METER_TICKS = [6, 0, -6, -12, -24, -36, -48, -60] as const;
+/** Mirrors the meter's layout: a clip light of this height and a 1 px gap above the bar. */
+const METER_CLIP_H = 3;
+
+/** Where each mark sits on a meter `height` px tall, top-down, as the meter itself draws it. */
+export function meterTicks(height: number, ticks: readonly number[] = METER_TICKS): { db: number; y: number }[] {
+  const top = METER_CLIP_H + 1;
+  const bar = Math.max(0, height - top);
+  return ticks.map((db) => ({ db, y: Math.round(top + (1 - meterNorm(db)) * bar) }));
+}
+
+/** A tick's label: "+6", "0", "-12". */
+export const tickLabel = (db: number): string => (db > 0 ? `+${db}` : String(db));
+
+/** Whether a level went over full scale (a clip on either channel). */
+export function isClip(level: StereoLevel | null): boolean {
+  return !!level && (level[0] > 1 || level[1] > 1);
+}
+
+/** Where the mixer keeps its narrow/wide strip choice. */
+export const NARROW_KEY = "nervess.mixer.narrow";
+
+type KeyValue = Pick<Storage, "getItem" | "setItem">;
+const store = (): KeyValue | undefined => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The saved narrow/wide choice; wide when nothing (or nothing readable) is stored. */
+export function loadNarrow(s: KeyValue | undefined = store()): boolean {
+  try {
+    return s?.getItem(NARROW_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Saves the narrow/wide choice; a blocked or full storage is ignored. */
+export function saveNarrow(narrow: boolean, s: KeyValue | undefined = store()): void {
+  try {
+    s?.setItem(NARROW_KEY, narrow ? "1" : "0");
+  } catch {
+    // Private window or blocked storage: the choice just is not remembered.
+  }
+}
+
+/** The chain an effect sits in: its track's id, or null for the master; undefined when not found. */
+export function effectOwner(project: Project, device: Id): { track: Id | null; index: number; effect: Device } | undefined {
+  for (const t of project.tracks) {
+    const i = t.bus.effects.findIndex((d) => d.id === device);
+    if (i >= 0) return { track: t.id, index: i, effect: t.bus.effects[i] };
+  }
+  const i = project.master.effects.findIndex((d) => d.id === device);
+  return i >= 0 ? { track: null, index: i, effect: project.master.effects[i] } : undefined;
+}
+
+/**
+ * What dropping an effect slot does: `index` is the gap it lands in on `track`'s chain (null for
+ * the master). A move reorders within its chain or moves to another one; a copy (Alt held) adds
+ * the same kind there and gives it the original's params, data, bypass and sidechain, all in one
+ * batch (one undo step). The copy's id is the project's next one, which `add_effect` takes.
+ */
+export function insertDropCommands(project: Project, device: Id, track: Id | null, index: number, copy: boolean): Command[] {
+  const src = effectOwner(project, device);
+  if (!src) return [];
+  if (track !== null && !project.tracks.some((t) => t.id === track)) return [];
+  const d = src.effect;
+  if (!copy) {
+    if (src.track !== track) return [{ type: "move_effect_to_track", device, track, index }];
+    const to = src.index < index ? index - 1 : index;
+    return to === src.index ? [] : [{ type: "move_effect", device, index: to }];
+  }
+  const id = project.next_id;
+  const out: Command[] = [{ type: "add_effect", track, kind: d.kind, name: d.name, index }];
+  if (Object.keys(d.params).length > 0) out.push({ type: "set_params", device: id, params: { ...d.params } });
+  for (const [key, value] of Object.entries(d.data ?? {})) out.push({ type: "set_device_data", device: id, key, value });
+  if (d.bypass) out.push({ type: "set_bypass", device: id, bypass: true });
+  if (d.sidechain != null && d.sidechain !== track) out.push({ type: "set_sidechain", device: id, source: d.sidechain });
+  return out;
 }

@@ -4,3 +4,5 @@ node_modules/
 *.wav
 !/assets/**/*.wav
 .DS_Store
+__pycache__/
+demos/*/Backup/

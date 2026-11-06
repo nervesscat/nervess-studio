@@ -14,12 +14,14 @@ use clap_sys::ext::params::{
     CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
 };
 use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
+use clap_sys::ext::thread_pool::{clap_plugin_thread_pool, CLAP_EXT_THREAD_POOL};
 use clap_sys::id::clap_id;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{clap_process, clap_process_status, CLAP_PROCESS_ERROR};
 use clap_sys::stream::{clap_istream, clap_ostream};
 use std::ffi::{c_char, CStr, CString};
 use std::mem::MaybeUninit;
+use std::sync::atomic::{AtomicBool, Ordering};
 use studio_device::Unit;
 
 /// Enum parameters with more values than this are shown as plain stepped knobs.
@@ -35,14 +37,16 @@ pub(crate) struct Port {
 pub(crate) struct Plugin {
     raw: *const clap_plugin,
     /// What the plugin holds as its host: dropped after the plugin is destroyed (see `Drop`).
-    _host: Box<Host>,
-    active: bool,
-    processing: bool,
+    host: Box<Host>,
+    active: AtomicBool,
+    processing: AtomicBool,
 }
 
 // SAFETY: a CLAP plugin may be driven from any thread as long as the main-thread / audio-thread
-// rules are kept; the device owning it is used from one thread at a time.
+// rules are kept: the device calls the audio-thread functions from its one audio thread, and
+// main-thread functions all run under `live::main_thread`.
 unsafe impl Send for Plugin {}
+unsafe impl Sync for Plugin {}
 
 /// A C string field of a CLAP struct, or "" when null.
 pub(crate) fn text(p: *const c_char) -> String {
@@ -75,16 +79,23 @@ impl Plugin {
         if raw.is_null() {
             return Err(format!("the factory could not create {id}"));
         }
+        host.plugin.store(raw.cast_mut(), Ordering::Release);
         let p = Plugin {
             raw,
-            _host: host,
-            active: false,
-            processing: false,
+            host,
+            active: AtomicBool::new(false),
+            processing: AtomicBool::new(false),
         };
         let init = p.vtable().init.ok_or("plugin has no init")?;
         if !unsafe { init(p.raw) } {
             // Dropping `p` destroys it (never activated).
             return Err(format!("{id}: init failed"));
+        }
+        if let Some(exec) = p
+            .ext::<clap_plugin_thread_pool>(CLAP_EXT_THREAD_POOL)
+            .and_then(|t| t.exec)
+        {
+            p.host.pool_exec.store(exec as usize, Ordering::Release);
         }
         Ok(p)
     }
@@ -94,7 +105,12 @@ impl Plugin {
         unsafe { &*self.raw }
     }
 
-    fn ext<T>(&self, id: &CStr) -> Option<&T> {
+    #[cfg(feature = "editor")]
+    pub fn raw(&self) -> *const clap_plugin {
+        self.raw
+    }
+
+    pub fn ext<T>(&self, id: &CStr) -> Option<&T> {
         let get = self.vtable().get_extension?;
         let p = unsafe { get(self.raw, id.as_ptr()) } as *const T;
         // SAFETY: the plugin hands out a static struct of the extension's type for that id.
@@ -245,38 +261,71 @@ impl Plugin {
             .map_or(0, |get| unsafe { get(self.raw) })
     }
 
-    pub fn activate(&mut self, sample_rate: f64, max_frames: u32) -> Result<(), String> {
+    pub fn host(&self) -> &Host {
+        &self.host
+    }
+
+    /// Main thread.
+    pub fn activate(&self, sample_rate: f64, max_frames: u32) -> Result<(), String> {
         let activate = self.vtable().activate.ok_or("plugin has no activate")?;
         if !unsafe { activate(self.raw, sample_rate, 1, max_frames) } {
             return Err("activate failed".into());
         }
-        self.active = true;
+        self.active.store(true, Ordering::Release);
         Ok(())
     }
 
+    /// Main thread, never while processing.
+    pub fn deactivate(&self) {
+        if self.active.swap(false, Ordering::AcqRel) {
+            if let Some(deactivate) = self.vtable().deactivate {
+                unsafe { deactivate(self.raw) };
+            }
+        }
+    }
+
+    /// The callback the plugin asked for with `request_callback`. Main thread.
+    pub fn on_main_thread(&self) {
+        if let Some(f) = self.vtable().on_main_thread {
+            unsafe { f(self.raw) };
+        }
+    }
+
     pub fn is_processing(&self) -> bool {
-        self.processing
+        self.processing.load(Ordering::Acquire)
     }
 
     /// Starts processing (audio thread, once before the first `process`).
-    pub fn start_processing(&mut self) -> bool {
-        let Some(start) = self.vtable().start_processing else {
-            self.processing = true;
-            return true;
+    pub fn start_processing(&self) -> bool {
+        let ok = match self.vtable().start_processing {
+            None => true,
+            Some(start) => on_audio_thread(|| unsafe { start(self.raw) }),
         };
-        self.processing = on_audio_thread(|| unsafe { start(self.raw) });
-        self.processing
+        self.processing.store(ok, Ordering::Release);
+        ok
     }
 
-    pub fn process(&mut self, p: &clap_process) -> clap_process_status {
+    /// Stops processing (audio thread), e.g. before a restart.
+    pub fn stop_processing(&self) {
+        if self.processing.swap(false, Ordering::AcqRel) {
+            if let Some(stop) = self.vtable().stop_processing {
+                on_audio_thread(|| unsafe { stop(self.raw) });
+            }
+        }
+    }
+
+    pub fn process(&self, p: &clap_process) -> clap_process_status {
         let Some(process) = self.vtable().process else {
             return CLAP_PROCESS_ERROR;
         };
-        on_audio_thread(|| unsafe { process(self.raw, p) })
+        self.host.in_process.store(true, Ordering::Release);
+        let status = on_audio_thread(|| unsafe { process(self.raw, p) });
+        self.host.in_process.store(false, Ordering::Release);
+        status
     }
 
     /// Clears the plugin's buffers and voices (audio thread).
-    pub fn reset(&mut self) {
+    pub fn reset(&self) {
         if let Some(reset) = self.vtable().reset {
             on_audio_thread(|| unsafe { reset(self.raw) });
         }
@@ -311,21 +360,12 @@ unsafe extern "C" fn istream_read(
 
 impl Drop for Plugin {
     fn drop(&mut self) {
-        let v = *self.vtable();
-        unsafe {
-            if self.processing {
-                if let Some(stop) = v.stop_processing {
-                    on_audio_thread(|| stop(self.raw));
-                }
+        crate::live::main_thread(|| {
+            self.stop_processing();
+            self.deactivate();
+            if let Some(destroy) = self.vtable().destroy {
+                unsafe { destroy(self.raw) };
             }
-            if self.active {
-                if let Some(deactivate) = v.deactivate {
-                    deactivate(self.raw);
-                }
-            }
-            if let Some(destroy) = v.destroy {
-                destroy(self.raw);
-            }
-        }
+        });
     }
 }

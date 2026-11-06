@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, DeviceInfo, ParamInfo, Project } from "../../api/types";
-import { byCategory, groupParams, matchingPreset, ownerOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { abCopyAToB, abSwitch, byCategory, defaultsOf, emptyAb, filterGroups, groupParams, isChanged, matchingPreset, ownerOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 const param = (id: string, group: string, def = 0.5): ParamInfo => ({ id, name: id, min: 0, max: 1, default: def, unit: "normal", choices: [], group });
 
@@ -62,5 +62,55 @@ describe("rack tools", () => {
     expect(stepPreset(ps, "B", 1)?.name).toBe("A");
     expect(stepPreset(ps, "", -1)?.name).toBe("B");
     expect(stepPreset([], "", 1)).toBeNull();
+  });
+});
+
+describe("A/B compare", () => {
+  it("switching stores the live params and applies the other slot in one SetParams", () => {
+    const first = abSwitch(emptyAb(), device({ a: 0.2 }), info);
+    expect(first.command).toBeNull();
+    expect(first.ab.active).toBe("b");
+    // edit on B, then go back to A: only the changed params move
+    const back = abSwitch(first.ab, device({ a: 0.9, b: 0.1 }), info);
+    expect(back.ab.active).toBe("a");
+    expect(back.ab.b).toEqual({ a: 0.9, b: 0.1, c: 0 });
+    expect(back.command).toEqual({ type: "set_params", device: 9, params: { a: 0.2, b: 0.5 } });
+  });
+
+  it("copies A to B, applying it when B is live", () => {
+    const onA = abCopyAToB(emptyAb(), device({ a: 0.3 }), info);
+    expect(onA.command).toBeNull();
+    expect(onA.ab.b).toEqual({ a: 0.3, b: 0.5, c: 0 });
+    const onB = abCopyAToB({ active: "b", a: { a: 0.3, b: 0.5, c: 0 }, b: null }, device({ a: 0.7 }), info);
+    expect(onB.command).toEqual({ type: "set_params", device: 9, params: { a: 0.3 } });
+    expect(onB.ab.b).toEqual(onB.ab.a);
+  });
+});
+
+describe("param ergonomics", () => {
+  const groups = groupParams([
+    { ...param("cutoff", "Filter"), name: "Cutoff" },
+    { ...param("res", "Filter"), name: "Resonance" },
+    { ...param("attack", "Amp Env"), name: "Attack" },
+  ]);
+
+  it("filters by name, id or group, all terms must match", () => {
+    expect(filterGroups(groups, "").map((g) => g.params.length)).toEqual([2, 1]);
+    expect(filterGroups(groups, "CUT").flatMap((g) => g.params.map((p) => p.id))).toEqual(["cutoff"]);
+    expect(filterGroups(groups, "env").flatMap((g) => g.params.map((p) => p.id))).toEqual(["attack"]);
+    expect(filterGroups(groups, "filter res").flatMap((g) => g.params.map((p) => p.id))).toEqual(["res"]);
+    expect(filterGroups(groups, "nothing")).toEqual([]);
+  });
+
+  it("marks params changed from their default", () => {
+    const d = device({ a: 0.5, b: 0.9 });
+    expect(info.params.map((p) => isChanged(d, p))).toEqual([false, true, false]);
+  });
+
+  it("resets a set of params with one set_params listing only changed ones", () => {
+    const d = device({ a: 1, b: 0.5, c: 0.3 });
+    const osc = groupParams(info.params)[0].params;
+    expect(setParamsCommand(d, info, defaultsOf(osc))).toEqual({ type: "set_params", device: 9, params: { a: 0.5, c: 0 } });
+    expect(setParamsCommand(device({}), info, defaultsOf(info.params))).toBeNull();
   });
 });

@@ -18,7 +18,8 @@ pub async fn run(studio: Studio) -> anyhow::Result<()> {
 }
 
 /// Serves MCP on any line reader and writer until the input ends, then hands the studio back
-/// (tests drive it through an in-memory pipe). Lines that are not JSON are skipped.
+/// (tests drive it through an in-memory pipe). Blank lines are skipped; a line that is not JSON
+/// gets a JSON-RPC parse error (`-32700`, `id: null`).
 pub async fn serve<R, W>(mut studio: Studio, input: R, mut out: W) -> anyhow::Result<Studio>
 where
     R: AsyncBufRead + Unpin,
@@ -29,8 +30,21 @@ where
     // No audio over stdio: the transport still keeps a playhead, so agents can drive it.
     let mut transport = Transport::new();
     while let Some(line) = lines.next_line().await? {
-        let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+        if line.trim().is_empty() {
             continue;
+        }
+        let msg = match serde_json::from_str::<Value>(&line) {
+            Ok(msg) => msg,
+            Err(e) => {
+                let err = serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": { "code": -32700, "message": format!("parse error: {e}") },
+                });
+                out.write_all(format!("{err}\n").as_bytes()).await?;
+                out.flush().await?;
+                continue;
+            }
         };
         // The context borrows the studio and is not Send: drop it before awaiting.
         let reply = {
@@ -81,6 +95,11 @@ impl studio_mcp::Host for Host<'_> {
         *self.path = path;
         *self.saved_revision = revision;
     }
+
+    /// The silent clock's meters: real levels while it plays, though nothing is heard.
+    fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {
+        Ok(crate::transport::live_meters(&self.transport.monitor()))
+    }
 }
 
 #[cfg(test)]
@@ -97,6 +116,7 @@ mod tests {
             json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "piped" } } }).to_string(),
             json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }).to_string(),
             "not json".to_string(),
+            "".to_string(),
             json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "execute", "arguments": { "commands": [{ "type": "set_tempo", "bpm": 99.0 }] } } }).to_string(),
         ]
         .join("\n");
@@ -107,9 +127,12 @@ mod tests {
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
-        assert_eq!(replies.len(), 2, "{replies:?}");
+        assert_eq!(replies.len(), 3, "{replies:?}");
         assert_eq!(replies[0]["id"], 1);
-        assert_eq!(replies[1]["id"], 2);
+        // The line that is not JSON gets a parse error; the blank line gets nothing.
+        assert_eq!(replies[1]["error"]["code"], -32700);
+        assert_eq!(replies[1]["id"], Value::Null);
+        assert_eq!(replies[2]["id"], 2);
         assert_eq!(studio.session.project().tempo_bpm, 99.0);
     }
 }

@@ -1,0 +1,18 @@
+.uh-overlay { align-items: flex-start; padding-top: 10vh; background: rgba(0, 0, 0, .35); }
+.uh-sheet { width: min(520px, 92vw); max-height: 70vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 16px 48px rgba(0,0,0,.55); overflow: hidden; outline: none; }
+.uh-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 12px; border-bottom: 1px solid var(--line); background: var(--panel-2); }
+.uh-title { font-weight: 600; color: var(--text-bright); }
+.uh-count { margin-left: auto; color: var(--dim); font: var(--fs-tiny) var(--mono); }
+.uh-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0; }
+.uh-note { padding: 8px 12px; color: var(--muted); font-size: var(--fs-small); }
+.uh-row { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 10px 0 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-small); cursor: pointer; }
+.uh-row.is-cursor { background: var(--hover); }
+.uh-row.is-current { background: var(--sel); color: var(--text-bright); }
+.uh-row.is-undone .uh-text { color: var(--dim); font-style: italic; }
+.uh-row.is-base .uh-text, .uh-row.is-current:last-child .uh-text { color: var(--muted); }
+.uh-mark { width: 12px; flex: none; color: var(--accent); font-size: 9px; text-align: center; }
+.uh-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uh-actor { flex: none; color: var(--dim); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .04em; }
+.uh-actor.is-agent { color: var(--accent-2); }
+.uh-time { flex: none; color: var(--dim); font: var(--fs-tiny) var(--mono); }
+.uh-foot { flex: none; padding: 3px 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: var(--fs-tiny); background: var(--panel-2); }

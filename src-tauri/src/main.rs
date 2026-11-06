@@ -31,6 +31,12 @@ pub struct Shell {
 pub const MAIN: &str = "main";
 
 fn main() {
+    // Before the single-instance plugin, so `--version` never hands itself to a running window.
+    // (Release builds on Windows have no console, so there it prints only when redirected.)
+    if let Some(text) = args::info_flag(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        print!("{text}");
+        return;
+    }
     tauri::Builder::default()
         // First, so a second launch hands over its arguments before it builds anything.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
@@ -95,8 +101,12 @@ fn start_server(app: &AppHandle, project: Option<PathBuf>) -> anyhow::Result<She
     let running = match tauri::async_runtime::block_on(studio_server::start(&opts)) {
         Ok(r) => r,
         Err(e) if opts.project.is_some() => {
-            let path = opts.project.take().unwrap_or_default();
-            error_dialog(app, format!("Could not open {}:\n{e}", path.display()));
+            opts.project = None;
+            // `e` already names the file; say what happens next instead.
+            error_dialog(
+                app,
+                format!("{e}\n\nThe studio started with a new, empty project instead."),
+            );
             tauri::async_runtime::block_on(studio_server::start(&opts))?
         }
         Err(e) => return Err(e),

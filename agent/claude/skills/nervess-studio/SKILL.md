@@ -16,10 +16,11 @@ the human likes: their action log and taste profile. Use both, every time.
 ## The loop
 
 1. **Inspect.** `describe_project` (markdown: tracks, sounds, which bars play, chords per bar).
-   If the human has worked here, `taste_profile` and `read_actions` (what they chose, kept,
-   undid, said), and the `inbox` tool if it is listed (requests they left for agents). Read the
-   resources `studio://guide/notation` and `studio://guide/theory` once if you are unsure of
-   the note text or which scales, progressions and drum genres exist.
+   If the human has worked here, their taste and recent work: the resources `studio://taste`
+   and `studio://actions/recent` (or the tools `taste_profile`, `read_actions`,
+   `recent_feedback`). Check `inbox` for requests they left for agents. Read the resources
+   `studio://guide/notation` and `studio://guide/theory` once if you are unsure of the note
+   text or which scales, progressions and drum genres exist.
 2. **Plan.** Decide key, tempo, progression, sounds and a structure by bar *before* editing.
    Say the plan in a few lines. Prefer what the taste profile shows (their tempos, keys,
    devices, presets, parameter ranges) over your defaults; when you deviate, say why.
@@ -33,7 +34,12 @@ the human likes: their action log and taste profile. Use both, every time.
    `analyze_mix` (loudness, true peak, bands, each track's level per section), `spectrum` on
    tracks that might mask each other, `render_track` for one part alone. `snapshot_render` before
    and `compare_renders` after a change tells you what it actually did.
-5. **Iterate.** Fix what the numbers say is wrong (clipping, a peak above -1 dBFS, a lost or
+5. **Iterate.** When the human talks about the sound in words ("darker", "more space",
+   "a bit punchier and wider"), use `apply_adjective` on the device or the whole track: each
+   device moves along its own musical mapping in one undo step, and the reply lists every
+   parameter that moved. `list_adjectives` with a device shows what each word would move and
+   how many steps are left; at `at_limit`, add a device that can go further. Fix what the
+   numbers say is wrong (clipping, a peak above -1 dBFS, a lost or
    dominating track, bass and kick fighting below 150 Hz), re-measure after each fix. Stop
    when it measures right; do not fiddle with matters of taste the human has not asked about.
 6. **Report.** Key, tempo, progression, sounds, structure by bar, final loudness and peak, and
@@ -50,10 +56,19 @@ the human likes: their action log and taste profile. Use both, every time.
 - If a tool fails, its error says why ("no track named \"Drums\"; tracks: 1 \"Bass\""): read it
   and retry with the corrected argument.
 
+## The agent inbox
+
+The human posts requests from the UI's Agent inbox panel ("make the bass darker", "add a
+breakdown at bar 33"), sometimes about one track. `inbox` lists the open ones, oldest first.
+Do what a request asks, then `inbox_done {id, reply}` with one or two sentences on what you
+did; the human sees the reply next to the request. If you cannot do it, say why in the reply,
+or leave it open for later. Check the inbox at the start of a session and after each task.
+
 ## Ready-made jobs
 
-`prompts/list` offers whole-job instructions (for example `make_a_track`, `mix_check`,
-`continue_track`); when a request matches one, get it with `prompts/get` and follow it.
+`prompts/list` offers whole-job instructions: `make_a_track`, `mix_check`, `continue_track`,
+`remix_this`, `sound_design`, `answer_inbox`. When a request matches one, get it with `prompts/get` and follow
+it. The plugin's commands wrap them: `/compose`, `/mix-review`, `/remix`, `/sound`, `/inbox`.
 
 ## Quick reference
 
@@ -64,6 +79,8 @@ the human likes: their action log and taste profile. Use both, every time.
 - Tempo: `execute {"commands": [{"type": "set_tempo", "bpm": 92}]}`.
 - Devices by path: `"Bass"` (its instrument), `"Bass/Delay"`, `"Bass/2"`, `"master/Limiter"`.
   Kinds by short name or search words: `"fm4"`, `"tape echo"`; `find_devices` to search.
+- Sound in words: `apply_adjective {"track": "Pad", "adjective": "a bit darker and much wider"}`;
+  words: brighter, darker, warmer, punchier, wider, more_space, dirtier, softer.
 
 ## Connecting
 

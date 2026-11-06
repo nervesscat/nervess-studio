@@ -1,4 +1,5 @@
 import type {
+  TrackPreset,
   ActionEntry,
   Analysis,
   ChainPreset,
@@ -240,6 +241,16 @@ export const api = {
     delete: (name: string) => post("/api/chains/delete", { name }).then((r) => json<unknown>(r)),
     /** Replaces the track's instrument and effects with the chain's (one undo step). */
     apply: (track: Id, name: string) => post("/api/chains/apply", { track, name }).then((r) => json<unknown>(r)),
+  },
+  /** Whole tracks the user saved: chain, mixer, sends and, as a template, clips. */
+  trackPresets: {
+    list: () => fetch("/api/track-presets").then((r) => json<{ presets: TrackPreset[] }>(r)).then((v) => v.presets),
+    save: (body: { track: Id; name: string; keep_clips?: boolean; tags?: string[]; category?: string; overwrite?: boolean }) =>
+      post("/api/track-presets", body).then((r) => json<TrackPreset>(r)),
+    delete: (name: string) => post("/api/track-presets/delete", { name }).then((r) => json<unknown>(r)),
+    /** Adds a new track from a preset at `index` (one undo step); its clips from beat `at`. */
+    add: (name: string, index?: number, at = 0) =>
+      post("/api/track-presets/add", { name, index, at }).then((r) => json<{ track: Id }>(r)),
   },
   /** Project templates, built in and the user's. */
   templates: {

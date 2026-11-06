@@ -1007,6 +1007,31 @@ export interface ChainPreset {
   modified: number;
 }
 
+/** A send of a saved track, to a return found again by name (`studio_files::track_presets`). */
+export interface SendSnapshot {
+  target: string;
+  level_db: number;
+  pre_fader: boolean;
+}
+
+/** A whole track saved to add again: its chain, mixer, sends and (as a template) its clips. */
+export interface TrackPreset {
+  name: string;
+  tags: string[];
+  category: string;
+  kind: TrackKind;
+  track_name: string;
+  color: string;
+  volume_db: number;
+  pan: number;
+  chain: ChainPreset;
+  sends?: SendSnapshot[];
+  /** Clips from the preset's beat 0; absent when it kept none. */
+  clips?: Clip[];
+  created: number;
+  modified: number;
+}
+
 /** A project to start a new one from. */
 export interface Template {
   name: string;

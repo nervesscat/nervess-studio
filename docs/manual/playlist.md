@@ -33,6 +33,11 @@ Each track header:
 - Click a header to select its track; drag it up or down to reorder tracks.
 - ↑ / ↓ select the previous / next track; **M** / **S** toggle mute / solo of the selected track.
 - Tracks are lanes: Alt + wheel changes the lane height.
+- Right-click a header for its menu. **Save as track preset…** keeps the whole track to add again
+  in any project: its instrument and effects with their settings, fader, pan and sends (to
+  returns, by name). **Save as track template (with clips)…** keeps its clips too. **Add track
+  from preset** adds one below this track, in one undo step (sends find the returns of the same
+  names). Agents use `save_track_preset` and `add_track_from_preset`.
 
 ## Clips
 

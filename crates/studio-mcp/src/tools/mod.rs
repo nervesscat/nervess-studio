@@ -2,6 +2,7 @@
 
 pub mod analysis;
 pub mod arrange;
+pub mod audio;
 pub mod audio_clips;
 pub mod automation;
 pub mod clips;
@@ -100,6 +101,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
+    v.extend(audio::tools());
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(analysis::tools());

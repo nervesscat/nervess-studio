@@ -41,7 +41,7 @@ impl Lfo {
     /// The value at the current phase plus `offset` (0..1), without advancing.
     #[inline]
     pub fn value_at(&self, offset: f32) -> f32 {
-        let p = (self.phase + offset).fract();
+        let p = crate::math::fract(self.phase + offset);
         match self.shape {
             LfoShape::Sine => (p * TAU).sin(),
             LfoShape::Triangle => 1.0 - 4.0 * (p - 0.5).abs(),

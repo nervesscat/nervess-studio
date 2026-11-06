@@ -17,6 +17,7 @@ pub mod id3;
 pub mod level;
 pub mod lossy;
 pub mod metadata;
+pub mod presets;
 pub mod report;
 pub mod resample;
 pub mod wav;

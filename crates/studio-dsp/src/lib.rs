@@ -24,6 +24,7 @@ pub mod osc;
 pub mod ota;
 pub mod oversample;
 pub mod saturate;
+pub mod sid_osc;
 pub mod step_osc;
 
 pub use allpass::{Allpass, Allpass1};
@@ -45,6 +46,7 @@ pub use onepole::{OnePole, Smoother};
 pub use osc::{PolyBlepOsc, Waveform};
 pub use ota::OtaLowpass;
 pub use oversample::Oversampler;
+pub use sid_osc::SidOsc;
 pub use step_osc::StepOsc;
 
 pub const TAU: f32 = std::f32::consts::TAU;

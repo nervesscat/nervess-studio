@@ -773,7 +773,7 @@ static PRESETS: &[Preset] = &[
         name: "Laser Zap",
         tags: &["fx", "zap", "laser", "percussive"],
         params: &[
-            ("vco1_level", 0.4),
+            ("vco1_level", 0.7),
             ("vco2_level", 0.0),
             ("vco1_fm", 0.7),
             ("vco1_fm_src", 2.0),
@@ -783,6 +783,7 @@ static PRESETS: &[Preset] = &[
             ("adsr_decay", 0.25),
             ("adsr_sustain", 0.0),
             ("adsr_release", 0.2),
+            ("gain", 6.0),
         ],
     },
     Preset {

@@ -120,6 +120,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(master_limiter::MasterLimiter::new(sr))
     }),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
+    (&ms20::INFO, |sr| Box::new(ms20::Ms20::new(sr))),
     (&imager::INFO, |sr| Box::new(imager::Imager::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),

@@ -74,6 +74,7 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `POST /api/import/midi` with the file as the body (`?at=&instrument=&drum_instrument=&set_tempo=`), or JSON `{path, ...}` | `{outcomes, tracks, notes, tempo_bpm, length_beats, path}`; one undo step |
 | `POST /api/export/midi {path?, tracks?}` | the `.mid` file itself (`audio/midi`), or `{path}` when a path is given |
 | `POST /api/import/audio` with a WAV as the body (`?name=&track=&start=&add_track=`), or JSON `{path, track?, start?, add_track?}` | `{path, seconds, sample_rate, channels, bits_per_sample}`, plus `outcomes` when placed as a clip |
+| `GET /api/samples/peaks?path=&per_second=100` | `{path, seconds, sample_rate, channels, frames, frames_per_bucket, min, max}`: a waveform overview for drawing an audio clip |
 | `POST /api/export/wav {path?, mix?, stems?, tracks?, from_beats?, to_beats?, tail_seconds?, sample_rate?, bit_depth?: "16"\|"24"\|"32f", normalize_db?, master_fx?}` | `{files: [{path, track, name, analysis}]}`: the mix and/or one stem per track |
 
 ## MCP at `/mcp`

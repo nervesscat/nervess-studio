@@ -117,13 +117,8 @@ pub const GAIN_EXEMPT_CATEGORIES: &[&str] = &["Filter"];
 /// Open defects: (kind, check). Printed, not failed; the PR that fixes one removes its line.
 pub const OPEN: &[(&str, &str)] = &[
     // Analog and chip oscillators alias at the top of the keyboard.
-    ("synth.monopoly", "aliasing"),
-    ("synth.acid", "aliasing"),
     ("synth.organ", "aliasing"),
     ("synth.poly", "aliasing"),
-    ("synth.matrix", "aliasing"),
-    ("synth.sh101", "aliasing"),
-    ("synth.obx", "aliasing"),
     ("synth.alphajuno", "aliasing"),
     ("synth.odyssey", "aliasing"),
     ("synth.polysix", "aliasing"),

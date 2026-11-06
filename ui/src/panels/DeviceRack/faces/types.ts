@@ -1,0 +1,13 @@
+import type { Device, DeviceInfo, ParamInfo } from "../../../api/types";
+
+/** What every editor face gets: the device, its description and how to edit it. */
+export interface FaceProps {
+  device: Device;
+  info: DeviceInfo;
+  /** A param's current value (its default when unset). */
+  value: (p: ParamInfo) => number;
+  /** One param, one command. */
+  set: (p: ParamInfo, value: number) => void;
+  /** Several params as one `set_params` (one undo step). */
+  setMany: (values: Record<string, number>) => void;
+}

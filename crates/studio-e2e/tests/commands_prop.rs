@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 49;
+const VARIANTS: usize = 52;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -75,7 +75,10 @@ fn variant_index(c: &Command) -> usize {
         SetTrackGroup { .. } => 45,
         GroupTracks { .. } => 46,
         DuplicateTrack { .. } => 47,
-        TrimClipStart { .. } => 48,
+        InsertTime { .. } => 48,
+        RemoveTime { .. } => 49,
+        DuplicateTime { .. } => 50,
+        TrimClipStart { .. } => 51,
     }
 }
 
@@ -582,7 +585,20 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
         },
         42 => SetAudioClip {
-            clip,
+            // An audio clip when there is one (a MIDI clip only ever fails).
+            clip: {
+                let audio: Vec<Id> = p
+                    .clips
+                    .iter()
+                    .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+                    .map(|c| c.id)
+                    .collect();
+                if audio.is_empty() || s.flag {
+                    clip
+                } else {
+                    resolve(&s.picks[0], &audio)
+                }
+            },
             offset_seconds: opt(s.some[0], b0),
             gain_db: opt(s.some[1], s.level),
             fade_in_beats: opt(s.some[2], b1),
@@ -623,7 +639,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             track,
             name: opt(s.some[0], s.text.clone()),
         },
-        48 => TrimClipStart {
+        48 => InsertTime { at: b0, length: b1 },
+        49 => RemoveTime { start: b0, end: b1 },
+        50 => DuplicateTime { start: b0, end: b1 },
+        51 => TrimClipStart {
             clip,
             // Inside the clip most of the time (else past its end or hostile, which must fail).
             start: match p.clip(clip) {

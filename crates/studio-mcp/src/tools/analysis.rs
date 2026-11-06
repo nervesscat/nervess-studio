@@ -12,6 +12,7 @@ use studio_core::{Id, Project, Source};
 use studio_engine::analysis::{
     analyze, dominant_bands, loudness_lufs, spectrum_bands, to_db, Band,
 };
+use studio_engine::loudness::measure;
 use studio_engine::Stereo;
 
 /// Bands within this many dB of a track's loudest band are its dominant ones.
@@ -32,7 +33,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "analyze_mix",
-            description: "Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its chain and the master chain (solo), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers (the render tail joins the last section). Nothing in the project changes.",
+            description: "Render the project (or a range) offline and report the mix compactly, in dB rounded to 0.1. `master`: peak, RMS, integrated loudness (LUFS, BS.1770 gated), true_peak_dbtp (BS.1770-4, 4x oversampled: keep it under -1 for streaming), short_term_max_lufs (the loudest 3 s), lra (loudness range in LU after EBU Tech 3342, null under 3 s), clipped samples, stereo correlation and the energy in six bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k; rel_db is relative to the loudest band). `tracks`: each track rendered alone through its chain and the master chain (solo), with peak, RMS and its dominant bands (within 6 dB of its loudest). `sections`: peak, RMS and loudness from each marker to the next, or per 8 bars without markers (the render tail joins the last section). Nothing in the project changes.",
             input_schema: || {
                 let mut props = range_props();
                 props["tracks"] = json!({ "type": "boolean", "description": "Measure each track alone (one render per track), default true" });
@@ -170,10 +171,14 @@ fn analyze_mix(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let audio = studio_engine::render(p, SAMPLE_RATE, from, seconds);
     let seconds = audio.seconds();
     let a = analyze(&audio);
+    let loud = measure(&audio);
     let master = json!({
         "peak_db": db(a.peak_db),
         "rms_db": db(a.rms_db),
         "loudness_lufs": lufs(a.loudness_lufs),
+        "true_peak_dbtp": db(loud.true_peak_dbtp),
+        "short_term_max_lufs": lufs(loud.short_term_max),
+        "lra": lufs(loud.lra),
         "clipped_samples": a.clipped_samples,
         "stereo_correlation": (a.stereo_correlation * 100.0).round() / 100.0,
         "bands": bands_json(&spectrum_bands(&audio)),
@@ -285,7 +290,14 @@ mod tests {
         let v = s.ok("analyze_mix", json!({ "seconds": 4.0 }));
         assert_eq!(s.project(), &before, "measuring changes nothing");
         assert!(v["master"]["peak_db"].as_f64().unwrap() > -40.0);
-        assert!(v["master"]["loudness_lufs"].as_f64().is_some());
+        let m = &v["master"];
+        let lufs = m["loudness_lufs"].as_f64().unwrap();
+        assert!(m["true_peak_dbtp"].as_f64().unwrap() >= m["peak_db"].as_f64().unwrap() - 0.1);
+        assert!(
+            m["short_term_max_lufs"].as_f64().unwrap() >= lufs - 0.1,
+            "{m}"
+        );
+        assert!(m["lra"].as_f64().unwrap() >= 0.0, "{m}");
         assert_eq!(v["master"]["bands"].as_array().unwrap().len(), 6);
         let tracks = v["tracks"].as_array().unwrap();
         assert_eq!(tracks.len(), 2);

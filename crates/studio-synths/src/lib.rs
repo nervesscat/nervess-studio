@@ -3,6 +3,7 @@
 
 use studio_device::{DeviceInfo, Instrument};
 
+pub mod arp;
 pub mod basic;
 pub mod chip;
 pub(crate) mod chipseq;

@@ -24,6 +24,7 @@ pub mod glue;
 pub mod hall;
 pub mod limiter;
 pub mod lofi;
+pub mod master_limiter;
 pub mod ms_eq;
 pub mod multiband;
 pub mod opto;
@@ -34,11 +35,13 @@ pub mod rotary;
 pub mod shimmer;
 pub mod spring;
 pub mod tape;
+pub mod tape_echo;
 pub mod transient;
 pub mod tremolo;
 pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
+pub mod vocoder;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
@@ -68,6 +71,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
     (&clipper::INFO, |sr| Box::new(clipper::Clipper::new(sr))),
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
+    (&master_limiter::INFO, |sr| {
+        Box::new(master_limiter::MasterLimiter::new(sr))
+    }),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
@@ -77,6 +83,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
+    (&tape_echo::INFO, |sr| {
+        Box::new(tape_echo::TapeEcho::new(sr))
+    }),
     (&exciter::INFO, |sr| Box::new(exciter::Exciter::new(sr))),
     (&amp::INFO, |sr| Box::new(amp::Amp::new(sr))),
     (&multiband::INFO, |sr| {
@@ -90,6 +99,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(channel_strip::ChannelStrip::new(sr))
     }),
     (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
+    (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

@@ -13,6 +13,9 @@ Things that are not edits but say something about taste (play, stop, auditions, 
 saves) are logged as events. Errors answer `{error: "..."}` with a 4xx/5xx status:
 400 malformed request, 404 missing file or track, 409 conflict (save without a path),
 422 a command or file the studio rejects.
+That holds for every failure under `/api`, including bodies that are not JSON (400) or not
+the route's shape (422), unknown routes (404), methods a route does not take (405, with
+`Allow`), bodies over the size limit (413) and a handler that fails unexpectedly (500).
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 

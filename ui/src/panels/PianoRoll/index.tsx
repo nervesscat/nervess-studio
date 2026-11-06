@@ -151,9 +151,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const clipLength = lengthPreview ?? clip.length;
   const ghosts = useMemo(() => (prefs.ghosts ? ghostNotes(project, clip) : []), [prefs.ghosts, project, clip]);
 
-  // The studio's new notes replace the held preview; vanished notes leave the selection.
+  // The studio's new notes replace the held preview once they include it (a project for an
+  // earlier edit can arrive after the preview of the next); vanished notes leave the selection.
   useEffect(() => {
-    if (!drag.current) setOverlay(null);
+    if (!drag.current) setOverlay((o) => (o && !g.overlayCaughtUp(o, notes) ? o : null));
     setSelected((s) => {
       const ids = new Set(notes.map((n) => n.id));
       return [...s].every((id) => ids.has(id)) ? s : new Set([...s].filter((id) => ids.has(id)));

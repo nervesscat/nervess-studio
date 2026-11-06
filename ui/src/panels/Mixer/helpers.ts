@@ -64,3 +64,19 @@ export function slotName(d: Device, devices: readonly DeviceInfo[]): string {
   if (d.name && d.name !== d.kind) return d.name;
   return devices.find((i) => i.kind === d.kind)?.name ?? d.kind;
 }
+
+/** Send knobs run from silence (no send) to +6 dB; a new send starts at -12 dB when reset. */
+export const SEND_MIN_DB = -60;
+export const SEND_MAX_DB = 6;
+export const SEND_DEFAULT_DB = -12;
+
+/** A send knob's value as a command: at the bottom the send goes, anywhere else it is set. */
+export function sendCommand(track: Id, target: Id, levelDb: number, preFader: boolean): Command {
+  if (levelDb <= SEND_MIN_DB + 1e-6) return { type: "remove_send", track, target };
+  return { type: "set_send", track, target, level_db: Math.min(SEND_MAX_DB, levelDb), pre_fader: preFader };
+}
+
+/** Tracks, then returns (the mixer shows returns after the tracks, before the master). */
+export function splitReturns(tracks: readonly Track[]): { tracks: Track[]; returns: Track[] } {
+  return { tracks: tracks.filter((t) => t.kind !== "return"), returns: tracks.filter((t) => t.kind === "return") };
+}

@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
-import type { Bus, Device, DeviceInfo, Id } from "../../api/types";
+import type { Bus, Device, DeviceInfo, Id, Send } from "../../api/types";
 import { Fader, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
 import { levelFrom, slotName } from "./helpers";
 import { Peak } from "./Peak";
+import { Sends } from "./Sends";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -16,6 +17,15 @@ export interface StripProps {
   mute?: boolean;
   solo?: boolean;
   armed?: boolean;
+  /** A return bus: no instrument, no arm, no sends of its own. */
+  isReturn?: boolean;
+  /** No sends of its own but others have them: keep the fader level with theirs. */
+  alignSends?: boolean;
+  /** The first return strip (a divider before it). */
+  firstReturn?: boolean;
+  /** This track's sends and the returns it can send to (none for master and returns). */
+  sends?: readonly Send[];
+  returns?: readonly { id: Id; name: string }[];
   /** Dimmed: muted, or silenced by another track's solo. */
   silent?: boolean;
   selected: boolean;
@@ -68,7 +78,7 @@ export function Strip(p: StripProps) {
 
   return (
     <div
-      className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}${p.narrow ? " is-narrow" : ""}${drop ? ` drop-${drop}` : ""}`}
+      className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}${p.isReturn ? " is-return" : ""}${p.firstReturn ? " is-first-return" : ""}${p.narrow ? " is-narrow" : ""}${drop ? ` drop-${drop}` : ""}`}
       data-testid="mixer-strip"
       data-track-id={key}
       onPointerDown={() => !isMaster && !p.selected && pick()}
@@ -190,11 +200,18 @@ export function Strip(p: StripProps) {
         )}
       </div>
 
+      {p.track !== null && p.returns && p.returns.length > 0 ? (
+        <Sends track={p.track} trackName={p.name} sends={p.sends ?? []} returns={p.returns} />
+      ) : (
+        p.alignSends && <div className="mx-sends-spacer" />
+      )}
+
       <div className="mx-buttons">
         {!isMaster && (
           <>
             <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl-click: mute all others)" onChange={(_, e) => p.onMute?.(e.ctrlKey || e.metaKey || e.altKey)} />
             <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl-click: solo only this)" onChange={(_, e) => p.onSolo?.(e.ctrlKey || e.metaKey || e.altKey)} />
+            {!p.isReturn && (
             <Toggle
               on={!!p.armed}
               label="●"
@@ -202,6 +219,7 @@ export function Strip(p: StripProps) {
               title="Arm for recording"
               onChange={(armed) => p.track !== null && void run({ type: "set_track_armed", track: p.track, armed })}
             />
+            )}
           </>
         )}
       </div>

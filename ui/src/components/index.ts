@@ -9,3 +9,4 @@ export { ParamControl, type ParamControlProps } from "./ParamControl";
 export { useDragValue } from "./useDragValue";
 export { onFrame } from "./ticker";
 export * from "./scale";
+export { noteEvent, noteEventThrottled } from "./taste";

@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 43;
+const VARIANTS: usize = 48;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -70,11 +70,16 @@ fn variant_index(c: &Command) -> usize {
         RemoveSend { .. } => 40,
         SetSidechain { .. } => 41,
         SetAudioClip { .. } => 42,
+        AddTempoChange { .. } => 43,
+        RemoveTempoChange { .. } => 44,
+        SetTrackGroup { .. } => 45,
+        GroupTracks { .. } => 46,
+        DuplicateTrack { .. } => 47,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -304,6 +309,7 @@ struct Ids {
     devices: Vec<Id>,
     effects: Vec<Id>,
     markers: Vec<Id>,
+    groups: Vec<Id>,
 }
 
 fn ids(p: &Project) -> Ids {
@@ -319,6 +325,12 @@ fn ids(p: &Project) -> Ids {
             .tracks
             .iter()
             .flat_map(|t| t.sends.iter().map(|s| (t.id, s.target)))
+            .collect(),
+        groups: p
+            .tracks
+            .iter()
+            .filter(|t| t.kind == TrackKind::Group)
+            .map(|t| t.id)
             .collect(),
         clips: p.clips.iter().map(|c| c.id).collect(),
         markers: p.markers.iter().map(|m| m.id).collect(),
@@ -575,6 +587,41 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             fade_in_beats: opt(s.some[2], b1),
             fade_out_beats: opt(s.some[3], if s.flag { b0 } else { b1 }),
         },
+        43 => AddTempoChange {
+            beat: b0,
+            bpm: if s.flag { 20.0 + b1 * 10.0 } else { b1 },
+        },
+        44 => RemoveTempoChange {
+            // An existing change most of the time, so removal is exercised too.
+            beat: match p.tempo_changes.len() {
+                0 => b0,
+                n if s.flag => p.tempo_changes[s.index % n].beat,
+                _ => b0,
+            },
+        },
+        45 => SetTrackGroup {
+            track,
+            // Mostly a group track; sometimes any track or none.
+            group: opt(
+                s.some[1],
+                resolve(
+                    &s.picks[1],
+                    if s.some[3] { &ids.tracks } else { &ids.groups },
+                ),
+            ),
+        },
+        46 => GroupTracks {
+            tracks: if s.flag {
+                vec![track]
+            } else {
+                vec![track, resolve(&s.picks[1], &ids.tracks)]
+            },
+            name,
+        },
+        47 => DuplicateTrack {
+            track,
+            name: opt(s.some[0], s.text.clone()),
+        },
         _ => unreachable!(),
     }
 }
@@ -770,6 +817,13 @@ fn furnished() -> Project {
     let me = Actor::agent("setup");
     let mut s = Session::new(Project::default());
     let run = |s: &mut Session, c: Command| s.execute(&me, Source::Script, c).unwrap().created;
+    run(
+        &mut s,
+        AddTempoChange {
+            beat: 16.0,
+            bpm: 96.0,
+        },
+    );
     let lead = run(
         &mut s,
         AddTrack {

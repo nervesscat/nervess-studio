@@ -14,7 +14,7 @@
 //! (feature `realtime`) is one such callback. Tests drive the processor directly.
 
 use crate::meters::Meters;
-use crate::renderer::{Garbage, Prepared, Renderer, Syncer, BLOCK};
+use crate::renderer::{tempo_span, Garbage, Prepared, Renderer, Syncer, BLOCK};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -52,6 +52,7 @@ struct Shared {
     position: AtomicU64,
     cpu_load: AtomicU32,
     xruns: AtomicU64,
+    non_finite: AtomicU64,
     meters: Meters,
 }
 
@@ -85,6 +86,13 @@ impl Monitor {
 
     pub fn meters(&self) -> &Meters {
         &self.0.meters
+    }
+
+    /// Blocks muted because the mix held a NaN or an infinity (a device that blew up). Each
+    /// such block goes out silent and resets every device, so playback recovers by itself;
+    /// a count that keeps rising points at a device that keeps blowing up.
+    pub fn non_finite_blocks(&self) -> u64 {
+        self.0.non_finite.load(Relaxed)
     }
 
     /// For the output's error callback.
@@ -143,6 +151,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         position: AtomicU64::new(0f64.to_bits()),
         cpu_load: AtomicU32::new(0),
         xruns: AtomicU64::new(0),
+        non_finite: AtomicU64::new(0),
         meters: Meters::default(),
     });
     let controller = Controller {
@@ -324,8 +333,12 @@ impl Processor {
         let sr = self.renderer.sample_rate() as f64;
         let mut done = 0;
         while done < frames {
-            let mut n = (frames - done).min(BLOCK);
-            let bpf = self.renderer.project().tempo_bpm / 60.0 / sr;
+            let (mut n, bpf) = tempo_span(
+                self.renderer.project(),
+                self.position,
+                (frames - done).min(BLOCK),
+                sr,
+            );
             let counting_in = self.playing && self.pre_roll > 0.0;
             let lp = self
                 .renderer
@@ -376,11 +389,22 @@ impl Processor {
                     counting_in,
                     position_beats: block_start,
                     beats_per_frame: bpf,
-                    tempo_bpm: self.renderer.project().tempo_bpm,
+                    tempo_bpm: self.renderer.project().tempo_at(block_start.max(0.0)),
                     beats_per_bar: num.max(1) as f64 * 4.0 / den.max(1) as f64,
                 };
                 hook.process(&info, l, r, cl, cr);
                 cue = hook.cue_channel();
+            }
+            // `clamp` lets a NaN through, and a NaN or infinity at the output is a full-scale
+            // burst on some drivers: mute the block and clear the state that produced it.
+            let finite = |x: &[f32]| x.iter().all(|v| v.is_finite());
+            if !(finite(l) && finite(r) && finite(cl) && finite(cr)) {
+                l.fill(0.0);
+                r.fill(0.0);
+                cl.fill(0.0);
+                cr.fill(0.0);
+                self.renderer.panic();
+                self.shared.non_finite.fetch_add(1, Relaxed);
             }
             self.shared.meters.publish(
                 self.renderer.track_levels(),
@@ -693,6 +717,46 @@ mod tests {
         assert!(buf.iter().all(|x| *x == 0.0));
         c.poll();
         assert_eq!(Arc::strong_count(&log), 1);
+    }
+
+    /// Blows up once: writes a NaN and an infinity into its first block.
+    struct BlowUp(bool);
+
+    impl LiveHook for BlowUp {
+        fn process(
+            &mut self,
+            _: &BlockInfo,
+            l: &mut [f32],
+            r: &mut [f32],
+            cl: &mut [f32],
+            _cr: &mut [f32],
+        ) {
+            l.fill(0.25);
+            r.fill(0.25);
+            if !self.0 {
+                self.0 = true;
+                l[3] = f32::NAN;
+                cl[7] = f32::INFINITY;
+            }
+        }
+    }
+
+    #[test]
+    fn a_nan_in_the_mix_mutes_the_block_and_is_counted() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.set_hook(Some(Box::new(BlowUp(false))));
+        let mut buf = vec![1f32; 2 * BLOCK];
+        p.process(&mut buf, 2);
+        assert!(
+            buf.iter().all(|x| *x == 0.0),
+            "the bad block goes out silent"
+        );
+        assert_eq!(c.monitor().non_finite_blocks(), 1);
+        p.process(&mut buf, 2);
+        assert!(buf.iter().all(|x| *x == 0.25), "the next block plays again");
+        assert_eq!(c.monitor().non_finite_blocks(), 1);
     }
 
     #[test]

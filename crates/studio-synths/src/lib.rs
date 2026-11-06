@@ -5,6 +5,7 @@ use studio_device::{DeviceInfo, Instrument};
 
 pub mod basic;
 pub mod chip;
+pub(crate) mod chipseq;
 pub mod drums;
 pub mod dx;
 pub mod fm4;
@@ -17,6 +18,7 @@ pub mod sampler;
 pub mod sid;
 pub mod strings;
 pub mod wave;
+pub mod wheels;
 
 /// Every built-in instrument: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[

@@ -86,3 +86,5 @@
 .w-seg-btn { height: 18px; min-width: 20px; padding: 0 4px; border: 0; border-radius: 0; border-right: 1px solid var(--line); background: var(--bg); color: var(--muted); font-size: 10px; }
 .w-seg-btn:last-child { border-right: 0; }
 .w-seg-btn.is-on { background: var(--w-seg-on, var(--accent-dim)); color: var(--text-bright); }
+.w-knob-usual { fill: var(--ok); stroke: var(--bg); stroke-width: .8; pointer-events: none; }
+.w-slider-usual { position: absolute; left: -4px; width: 3px; height: 2px; background: var(--ok); pointer-events: none; }

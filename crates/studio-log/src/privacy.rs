@@ -15,9 +15,13 @@
 //! now (`logging_resumed`, `log_forgotten`: `detail.project`), which the replay resets to.
 
 use crate::{read_all, rotated_path, Entry, ROTATED_KEPT};
+use serde::Serialize;
+use serde_json::json;
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+use studio_core::{Actor, Session, Source};
 
 /// Logged before the marker is written: the last entry before the gap.
 pub const PAUSED_EVENT: &str = "logging_paused";
@@ -52,7 +56,7 @@ pub fn resume(log: &Path) -> std::io::Result<()> {
 }
 
 /// What a forget removed.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Forgotten {
     pub entries: usize,
     pub first_seq: Option<u64>,
@@ -99,6 +103,83 @@ pub fn forget(log: &Path, since_ms: u64, until_ms: u64) -> std::io::Result<Forgo
         out.entries += dropped;
     }
     Ok(out)
+}
+
+/// Pauses or resumes logging for `session`, whose sink is the log at `log`, logging the change:
+/// `logging_paused` while it is still recorded, `logging_resumed` with the project once it is
+/// recorded again. Returns whether logging is now paused.
+pub fn set_paused(
+    session: &mut Session,
+    actor: &Actor,
+    source: Source,
+    log: &Path,
+    paused: bool,
+) -> std::io::Result<bool> {
+    match (paused, is_paused(log)) {
+        (true, false) => {
+            session.note_event(actor, source, PAUSED_EVENT, json!({}));
+            pause(log)?;
+        }
+        (false, true) => {
+            resume(log)?;
+            // The project changed unlogged while paused: give the replay a fresh start.
+            let detail = json!({ "project": session.project() });
+            session.note_event(actor, source, RESUMED_EVENT, detail);
+        }
+        _ => {}
+    }
+    Ok(is_paused(log))
+}
+
+/// What a forget of a range would remove, without removing anything.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Preview {
+    pub entries: usize,
+    /// `command`, `undo`, `event`... → entries.
+    pub by_action: BTreeMap<&'static str, usize>,
+    pub first_seq: Option<u64>,
+    pub last_seq: Option<u64>,
+}
+
+pub fn preview(log: &Path, since_ms: u64, until_ms: u64) -> Preview {
+    let found = in_range(log, since_ms, until_ms);
+    let mut by_action = BTreeMap::new();
+    for e in &found {
+        *by_action
+            .entry(crate::query::action_name(&e.action))
+            .or_default() += 1;
+    }
+    Preview {
+        entries: found.len(),
+        by_action,
+        first_seq: found.iter().map(|e| e.seq).min(),
+        last_seq: found.iter().map(|e| e.seq).max(),
+    }
+}
+
+/// [`forget`] for a running session: also drops a saved `taste.md` next to the log (it may
+/// hold what was forgotten) and logs `log_forgotten` with the range, the count and the project
+/// (never what was forgotten).
+pub fn forget_for(
+    session: &mut Session,
+    actor: &Actor,
+    source: Source,
+    log: &Path,
+    since_ms: u64,
+    until_ms: u64,
+) -> std::io::Result<Forgotten> {
+    let gone = forget(log, since_ms, until_ms)?;
+    if let Some(dir) = log.parent() {
+        let _ = std::fs::remove_file(dir.join("taste.md"));
+    }
+    let detail = json!({
+        "since_ms": since_ms,
+        "until_ms": until_ms,
+        "entries": gone.entries,
+        "project": session.project(),
+    });
+    session.note_event(actor, source, FORGOTTEN_EVENT, detail);
+    Ok(gone)
 }
 
 /// Entries of the log in a time range, for showing what a forget would remove.

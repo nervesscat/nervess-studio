@@ -1,3 +1,4 @@
+import { formatCombo } from "../shortcuts";
 import { useStudio } from "../store";
 
 /** One line at the bottom: connection, what is selected, and the hint of the moment. */
@@ -7,6 +8,8 @@ export function StatusBar() {
   const selectedClips = useStudio((s) => s.selectedClips.length);
   const trackId = useStudio((s) => s.selectedTrack);
   const track = project?.tracks.find((t) => t.id === trackId);
+  const setUi = useStudio((s) => s.setUi);
+  const setDialog = useStudio((s) => s.setDialog);
   return (
     <footer className="status-bar">
       <span className={`dot ${connected ? "ok" : "off"}`} />
@@ -19,7 +22,13 @@ export function StatusBar() {
       {track && <span>Track: {track.name}</span>}
       {selectedClips > 0 && <span>{selectedClips} clip{selectedClips > 1 ? "s" : ""} selected</span>}
       <span className="tabbar-fill" />
-      <span className="status-dim">F1 shortcuts</span>
+      <button className="status-hint" title="Keyboard map" onClick={() => setUi({ helpOpen: true })}>
+        <kbd>F1</kbd> shortcuts
+      </button>
+      <span className="status-dim">·</span>
+      <button className="status-hint" title="Command palette" onClick={() => setDialog("palette")}>
+        <kbd>{formatCombo("Ctrl+K")}</kbd> palette
+      </button>
     </footer>
   );
 }

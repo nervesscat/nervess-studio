@@ -70,3 +70,12 @@
 .taste-said li.is-dislike { border-left-color: var(--danger); }
 .taste-say { display: flex; gap: 3px; align-items: center; }
 .taste-say .alog-kind { width: 20px; padding: 0; text-align: center; }
+
+/* ---- Keyboard cursor, undo back to an entry, time toggle ---- */
+.alog-list:focus { outline: none; }
+.alog-list:focus-visible .alog-row.is-cursor, .alog-row.is-cursor { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); }
+.alog-list:focus .alog-row.is-cursor { box-shadow: inset 0 0 0 1px var(--accent-2); }
+.alog-row { grid-template-columns: auto auto 1fr auto; }
+.alog-time { cursor: pointer; }
+.alog-undo-to { visibility: hidden; height: 14px; line-height: 12px; }
+.alog-row:hover .alog-undo-to:not(:disabled), .alog-row.is-cursor .alog-undo-to:not(:disabled) { visibility: visible; }

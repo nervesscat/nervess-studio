@@ -27,10 +27,14 @@ const MIN_EFFECT_PRESETS: usize = 6;
 
 /// Devices whose level depends on data they are given (the sampler plays whatever sample it is
 /// loaded with), so they are checked for clean output but not for level.
-const NEEDS_DATA: &[&str] = &["synth.sampler"];
+const NEEDS_DATA: &[&str] = &["synth.sampler", "synth.external"];
+/// Devices that make no sound of their own (an external instrument plays hardware over MIDI),
+/// so ship no sound presets.
+const NO_SOUND: &[&str] = &["synth.external"];
 /// Effects whose output depends on when they are engaged: a freeze preset that starts frozen
-/// holds whatever was in its buffer (silence, in a fresh device).
-const STATEFUL_FX: &[&str] = &["fx.freeze"];
+/// holds whatever was in its buffer (silence, in a fresh device); an auto swell rises again on
+/// every attack, so with the busy loop its slow presets never reach full level.
+const STATEFUL_FX: &[&str] = &["fx.freeze", "fx.swell"];
 
 /// K-weighting at 48 kHz (BS.1770): a high shelf then a high pass.
 struct KWeight {
@@ -243,6 +247,9 @@ fn effect_render(
     if let Some(p) = preset {
         apply(&mut |id, v| d.set_param(id, v), p);
     }
+    // As the engine does after loading a device: smoothed parameters start at their values
+    // instead of gliding there from the defaults.
+    d.reset();
     let (mut l, mut r) = input.clone();
     for (bl, br) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
         d.process(bl, br);
@@ -345,7 +352,7 @@ fn every_device_ships_a_full_preset_bank() {
             .unwrap()
             .presets()
             .len();
-        if n < MIN_INSTRUMENT_PRESETS {
+        if n < MIN_INSTRUMENT_PRESETS && !NO_SOUND.contains(&info.kind) {
             short.push(format!(
                 "{}: {n} presets, want {MIN_INSTRUMENT_PRESETS}",
                 info.kind

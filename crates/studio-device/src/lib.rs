@@ -4,6 +4,8 @@
 //! Parameters are plain `f32`s in the units their [`ParamInfo`] gives (Hz, dB, ms, 0..1, or an
 //! index for a choice), so the UI and the MCP server can show and set them without device code.
 
+pub mod midi_out;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -148,9 +150,28 @@ pub trait Instrument: Send {
     /// The mod wheel's position, 0..1 (typically vibrato depth). Called on the audio thread:
     /// must not allocate, lock or block.
     fn mod_wheel(&mut self, _amount: f32) {}
+    /// Channel pressure (aftertouch), 0..1. Called on the audio thread: must not allocate, lock
+    /// or block.
+    fn aftertouch(&mut self, _amount: f32) {}
+    /// A MIDI control change, `value` 0..1 (CC1 arrives as [`Instrument::mod_wheel`] instead).
+    /// Called on the audio thread: must not allocate, lock or block.
+    fn control_change(&mut self, _number: u8, _value: f32) {}
     /// The song's tempo at the block about to render, for tempo-synced arpeggiators and LFOs.
     /// Called on the audio thread whenever it changes: must not allocate, lock or block.
     fn set_tempo(&mut self, _bpm: f32) {}
+    /// Where the transport is, in beats, at the start of the block about to render: `Some`
+    /// before every block while the transport plays, `None` before every block while it is
+    /// stopped. For built-in step sequencers and beat-locked arpeggiators. The engine may split
+    /// a block into several `render` calls (at note events); the position is that of the first,
+    /// so the instrument advances its own count by the frames it renders, at the tempo from
+    /// [`Instrument::set_tempo`]. Called on the audio thread: must not allocate, lock or block.
+    fn set_position(&mut self, _beats: Option<f64>) {}
+    /// Whether it makes sound on its own while the transport plays, with no notes from clips (a
+    /// built-in pattern sequencer): the engine then never puts its track to sleep while playing.
+    /// Called on the audio thread: must not allocate, lock or block.
+    fn sequences(&self) -> bool {
+        false
+    }
 }
 
 pub trait Effect: Send {

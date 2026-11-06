@@ -3,7 +3,7 @@
 // a redo moves it back. Loading a project (`project_loaded`, `session_start`) clears both, as
 // `Session::load` does.
 
-import type { ActionEntry } from "../../api/types";
+import type { ActionEntry, History } from "../../api/types";
 
 /** Events after which the session's history starts afresh. */
 export const RESET_EVENTS = ["session_start", "project_loaded"];
@@ -17,12 +17,16 @@ export const GAP_EVENTS = ["logging_resumed", "log_forgotten"];
 export const HISTORY_LIMIT = 500;
 
 /**
- * One undo step: a single command, or every command of one `execute_batch` (the log has no batch
- * marker, so consecutive commands by the same actor and source in the same millisecond, as
- * studio-log's replay groups them).
+ * One undo step: a single command, or every command of one batch or gesture (each command after
+ * the first says it `joins`; in older logs that did not say, consecutive commands by the same
+ * actor and source in the same millisecond, as studio-log's replay groups them).
  */
 export interface Step {
   entries: ActionEntry[];
+  /** From the session's own history: its label, whether it was given, how many commands. */
+  label?: string;
+  named?: boolean;
+  count?: number;
 }
 
 export interface UndoStack {
@@ -39,8 +43,11 @@ export interface UndoStack {
   fromLoad: boolean;
 }
 
-const sameStep = (a: ActionEntry, b: ActionEntry) =>
-  a.at_ms === b.at_ms && a.source === b.source && a.actor.kind === b.actor.kind && a.actor.name === b.actor.name;
+/** Whether command `b` joins the undo step of command `a`, logged right before it. */
+export const sameStep = (a: ActionEntry, b: ActionEntry) =>
+  b.joins !== undefined
+    ? b.joins
+    : a.at_ms === b.at_ms && a.source === b.source && a.actor.kind === b.actor.kind && a.actor.name === b.actor.name;
 
 /** Replays `entries` (any order; sorted by seq) into the undo stack they leave. */
 export function undoStack(entries: readonly ActionEntry[]): UndoStack {
@@ -103,3 +110,29 @@ export function historyRows(s: UndoStack): HistoryRow[] {
   return rows;
 }
 
+
+/**
+ * The session's own undo history (`GET /api/history`) as an undo stack: exact, labelled, and
+ * independent of the action log (which may be paused). Each step's commands become entries so
+ * the list describes them as the action log does.
+ */
+export function fromHistory(h: History): UndoStack {
+  const steps: Step[] = h.steps.map((s, i) => ({
+    label: s.label,
+    named: s.named,
+    count: s.count,
+    entries: s.commands.map((command, j) => ({
+      seq: i * 1000 + j + 1,
+      at_ms: s.at_ms,
+      actor: s.actor,
+      source: s.source,
+      action: "command" as const,
+      command,
+      project: "",
+      tempo_bpm: 0,
+    })),
+  }));
+  const done = steps.slice(0, h.position);
+  const undone = steps.slice(h.position).reverse();
+  return { done, undone, position: h.position, fromLoad: !h.truncated };
+}

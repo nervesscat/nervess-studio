@@ -35,6 +35,9 @@ pub struct Ctx<'a> {
     /// The studio around the session (transport, the open file), when there is one. `None` in
     /// tests and offline tools: the transport tools then answer an error.
     pub host: Option<&'a mut dyn Host>,
+    /// Where the edits come from in the action log: the MCP, or the UI when the studio runs a
+    /// tool for the human (the audio clip actions).
+    pub source: studio_core::Source,
 }
 
 impl<'a> Ctx<'a> {
@@ -45,6 +48,7 @@ impl<'a> Ctx<'a> {
             actor,
             data_dir,
             host: None,
+            source: studio_core::Source::Mcp,
         }
     }
 }
@@ -89,9 +93,21 @@ pub trait Host {
     /// the UI opens a file.
     fn project_loaded(&mut self) {}
 
+    /// The live input's record settings (mode, quantize, punch, count-in, input monitoring,
+    /// latency compensation) after changing the fields of `patch` (an object; `{}` reads them).
+    fn record_settings(&mut self, _patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        Err("no live input here: this MCP server is not running inside the studio".into())
+    }
+
     /// The realtime engine's meters right now; reading them clears the master's clip flag.
     fn meters(&mut self) -> Result<LiveMeters, String> {
         Err("no live meters here: this MCP server is not running inside the studio".into())
+    }
+
+    /// The audio output as `GET /api/audio` reports it: device, sample rate, DSP load, dropouts,
+    /// and whatever else the studio measures (latency, realtime scheduling).
+    fn audio_status(&mut self) -> Result<Value, String> {
+        Err("no audio output here: this MCP server is not running inside the studio".into())
     }
 
     /// Plays `pitches` on `track`'s instrument now, released after `seconds`. The tool has
@@ -105,6 +121,29 @@ pub trait Host {
     ) -> Result<(), String> {
         Err("no audio output here: auditions need the studio's realtime engine".into())
     }
+
+    /// Capture MIDI: the commands that land the last phrase the human played while not
+    /// recording (on `track`, else the armed instrument tracks), with a summary for the log;
+    /// `None` when nothing was played. The tool runs the commands as one batch.
+    fn capture_midi(
+        &mut self,
+        _track: Option<studio_core::Id>,
+        _start: Option<Beats>,
+    ) -> Result<Option<CapturedMidi>, String> {
+        Err("no live input here: capture needs the studio's live input".into())
+    }
+
+    /// How many notes a capture would take now, when the studio has live input.
+    fn capture_notes(&mut self) -> Option<usize> {
+        None
+    }
+}
+
+/// What [`Host::capture_midi`] returns: `RecordMidi` commands and the `recording` event detail.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CapturedMidi {
+    pub commands: Vec<studio_core::Command>,
+    pub detail: Value,
 }
 
 /// One meter: peak and RMS in dBFS, `None` while silent.

@@ -1,0 +1,4 @@
+.ac-toolbar { gap: 6px; }
+.ac-toolbar .w-toggle.is-wide { min-width: 30px; font-weight: 500; padding: 0 6px; }
+.ac-source { max-width: 180px; overflow: hidden; text-overflow: ellipsis; font: var(--fs-tiny) var(--mono); color: var(--muted); }
+.ac-toolbar .pr-btn:disabled { opacity: .45; }

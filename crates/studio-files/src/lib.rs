@@ -4,11 +4,19 @@
 //!
 //! No HTTP here: `studio-server` and the MCP tools call into this crate.
 
+pub mod atomic;
 pub mod bounce;
+pub mod browse;
+pub mod dawproject;
 pub mod midi;
+pub mod musicxml;
 pub mod presets;
 pub mod project;
+pub mod recovery;
 pub mod samples;
+pub mod summary;
+pub mod track_presets;
+pub mod versions;
 
 use std::path::{Path, PathBuf};
 
@@ -40,17 +48,11 @@ pub(crate) fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
     }
 }
 
-/// Writes `bytes` to `path` atomically: a temporary file next to it, then a rename, so a crash
-/// mid-write never leaves a half-written file behind. Creates the parent directory.
+/// Writes `bytes` to `path` crash-safely: a temporary file next to it, flushed to the disk, then
+/// a rename, so neither a crash nor a power cut mid-write ever leaves a half-written file
+/// behind. Creates the parent directory. See [`atomic`].
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir).map_err(io_err(dir))?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, bytes).map_err(io_err(&tmp))?;
-    std::fs::rename(&tmp, path).map_err(io_err(path))
+    atomic::write(path, bytes).map_err(io_err(path))
 }
 
 pub(crate) fn now_secs() -> u64 {

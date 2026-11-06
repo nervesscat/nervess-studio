@@ -6,6 +6,7 @@ use studio_device::{DeviceInfo, Effect};
 pub mod bitcrush;
 pub mod chorus;
 pub mod compressor;
+pub mod deesser;
 pub mod delay;
 pub mod drive;
 pub mod ensemble;
@@ -16,6 +17,7 @@ pub mod gate;
 pub mod limiter;
 pub mod lofi;
 pub mod phaser;
+pub mod transient;
 pub mod utility;
 pub mod vintage_eq;
 
@@ -40,6 +42,10 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
+    (&transient::INFO, |sr| {
+        Box::new(transient::Transient::new(sr))
+    }),
+    (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

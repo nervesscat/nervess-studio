@@ -19,6 +19,9 @@ pub struct Project {
     pub master: Bus,
     /// Loop region of the transport, if enabled.
     pub loop_region: Option<(Beats, Beats)>,
+    /// Arrangement markers, sorted by beat. Each one starts a section that runs to the next.
+    #[serde(default)]
+    pub markers: Vec<Marker>,
     pub next_id: Id,
 }
 
@@ -32,6 +35,7 @@ impl Default for Project {
             clips: Vec::new(),
             master: Bus::default(),
             loop_region: None,
+            markers: Vec::new(),
             next_id: 1,
         }
     }
@@ -93,9 +97,33 @@ impl Project {
             .fold(0.0, f64::max)
     }
 
+    pub fn marker(&self, id: Id) -> Option<&Marker> {
+        self.markers.iter().find(|m| m.id == id)
+    }
+
+    /// The section a marker starts: from its beat to the next marker's (`None`: to the end).
+    pub fn section(&self, marker: Id) -> Option<(Beats, Option<Beats>)> {
+        let i = self.markers.iter().position(|m| m.id == marker)?;
+        Some((
+            self.markers[i].beat,
+            self.markers.get(i + 1).map(|m| m.beat),
+        ))
+    }
+
     pub fn beats_to_seconds(&self, beats: Beats) -> f64 {
         beats * 60.0 / self.tempo_bpm
     }
+}
+
+/// A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Marker {
+    pub id: Id,
+    pub beat: Beats,
+    pub name: String,
+    /// Hex colour for the UI; empty means the theme's marker colour.
+    #[serde(default)]
+    pub color: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

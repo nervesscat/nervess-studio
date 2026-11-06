@@ -39,6 +39,10 @@ import type {
   Id,
   BounceOptions,
   BounceResult,
+  ExportFormat,
+  ExportJob,
+  ExportMessage,
+  ExportRequest,
   MidiImportOptions,
   AudioImportOptions,
   SampleEntry,
@@ -217,6 +221,14 @@ export const api = {
   },
   /** Bounces the mix and/or stems to WAV files on the studio's disk. */
   exportWav: (opts: BounceOptions) => post("/api/export/wav", opts).then((r) => json<BounceResult>(r)),
+  /** Audio export jobs: progress and the result arrive on the socket as `{type:"export"}`. */
+  export: {
+    formats: () => fetch("/api/export/formats").then((r) => json<{ formats: ExportFormat[] }>(r)).then((b) => b.formats),
+    /** Starts a job (202). */
+    start: (req: ExportRequest) => post("/api/export", req).then((r) => json<{ job: number }>(r)),
+    cancel: (job: number) => post(`/api/export/${job}/cancel`).then((r) => json<{ ok: boolean }>(r)),
+    jobs: () => fetch("/api/export/jobs").then((r) => json<{ jobs: ExportJob[] }>(r)).then((b) => b.jobs),
+  },
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
@@ -368,6 +380,7 @@ export interface StudioHandlers {
   meters?: (m: MeterFrame) => void;
   io?: (s: IoStatus) => void;
   midiIn?: (e: MidiInEvent) => void;
+  export?: (m: ExportMessage) => void;
   connection?: (connected: boolean) => void;
 }
 
@@ -405,6 +418,9 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       handlers.midiIn?.(e);
       break;
     }
+    case "export":
+      handlers.export?.(msg);
+      break;
   }
 }
 

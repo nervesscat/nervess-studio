@@ -52,7 +52,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true, run: () => void st().saveProject() },
     { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true, run: () => st().setDialog("saveAs") },
     { keys: "Ctrl+I", label: "Import MIDI or audio…", group: "File", run: openImport },
-    { keys: "Ctrl+Shift+E", label: "Export audio (WAV)…", group: "File", run: () => st().setDialog("export") },
+    { keys: "Ctrl+Shift+E", label: "Export…", group: "File", run: () => st().setDialog("export") },
 
     // View (FL's F-keys)
     { keys: "F5", label: "Focus playlist", group: "View", run: () => focusArea("playlist") },

@@ -25,6 +25,7 @@ import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
 import { Toasts } from "./overlays/Toasts";
 import { Presets } from "./panels/Presets";
+import { receiveExportMessage } from "./panels/Export/job";
 
 /** The window title: project name and an unsaved-changes mark. Its own component, so the first
  *  edit of a saved project (which flips the mark) does not re-render the whole studio. */
@@ -45,6 +46,7 @@ export function App() {
       project: s.setProject,
       transport: s.setTransport,
       io: s.setIo,
+      export: receiveExportMessage,
       connection: (connected) => {
         s.setConnected(connected);
         // Ask again on every (re)connect: the studio may have been restarted or upgraded.

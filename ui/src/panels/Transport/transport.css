@@ -45,19 +45,6 @@
 .fd-error { color: var(--danger); }
 .fd-foot { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); }
 
-/* Export dialog */
-.ex { width: min(680px, 94vw); }
-.ex-grid { display: grid; grid-template-columns: 70px 1fr; gap: 8px 10px; align-items: center; }
-.ex-label { color: var(--muted); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; }
-.ex-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ex-radio, .ex-inline { display: inline-flex; align-items: center; gap: 4px; }
-.ex-radio.disabled { opacity: .45; }
-.ex-radio input, .ex-inline input[type="checkbox"] { height: auto; margin: 0; }
-.ex-inline input[type="number"] { width: 52px; }
-.ex-path { flex: 1; }
-.ex-result { border-top: 1px solid var(--line); padding: 6px 12px; max-height: 180px; overflow: auto; }
-.ex-file { display: grid; grid-template-columns: 110px 1fr auto auto auto auto; gap: 10px; align-items: center; height: 22px; font-size: var(--fs-small); }
-.ex-clip { color: var(--danger); font-weight: 600; }
 .tp-cpu { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; background: var(--panel); font-family: var(--mono); }
 .tp-cpu-bar { position: relative; width: 36px; height: 6px; background: var(--lcd-bg); border: 1px solid var(--line-2); border-radius: 2px; overflow: hidden; }
 .tp-cpu-fill { position: absolute; inset: 0 auto 0 0; background: var(--meter-low); transition: width .25s; }

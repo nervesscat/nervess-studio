@@ -107,7 +107,7 @@ export function buildMenus(
         { label: "Start page…", run: actions.startPage },
         SEPARATOR,
         "Import MIDI or audio…",
-        "Export audio (WAV)…",
+        "Export…",
         { label: "Export MIDI", disabled: noProject, run: actions.exportMidi },
       ]),
     },

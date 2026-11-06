@@ -114,7 +114,7 @@ in use, the buffer and any dropouts.
 - With no usable device, the studio runs on a silent clock: the playhead moves and renders
   work, but you hear nothing. `--no-audio` (or `enabled = false` under `[audio]`) asks for that
   on purpose.
-- You can always hear a project without a device: File → **Export audio (WAV)…**
+- You can always hear a project without a device: File → **Export…**
   (Ctrl+Shift+E), or `nervess render song.nervess -o song.wav`.
 
 ## Connect a MIDI keyboard
@@ -154,7 +154,7 @@ piano (A W S E D… from C; Z / X octave, C / V velocity), with any build.
    (try *Plate* on the chords). The ≈ button next to a strip's + opens a word box: type `brighter`
    or `more space` to change a sound in words.
 8. **Save and export.** **Ctrl+S** saves (`<data dir>/projects/<name>.nervess`);
-   **Ctrl+Shift+E** bounces the mix (and stems) to WAV.
+   **Ctrl+Shift+E** exports the mix, stems or sections (WAV, FLAC, MP3, Ogg, Opus) with a loudness report.
 
 Every step is in the [Action log](action-log.md), and **Ctrl+Z** undoes it one step at a time.
 

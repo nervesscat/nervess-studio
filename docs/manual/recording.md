@@ -19,4 +19,4 @@ How to get material in and out instead:
   `.mid` files on the playlist ([Files](files.md#midi-import)).
 - **Import WAV files** as audio clips ([Files](files.md#audio-import)); they play with their
   offset, gain and fades.
-- **Bounce** the project (mix and/or stems) to WAV ([Files](files.md#bounce-to-wav)).
+- **Bounce** the project (mix and/or stems) to WAV ([Files](files.md#export-audio)).

@@ -1,0 +1,27 @@
+.mx-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+.mx-tracks { flex: 1; display: flex; gap: 1px; overflow-x: auto; overflow-y: hidden; background: var(--line); min-width: 0; }
+.mx-tracks > .muted { background: var(--panel); flex: 1; }
+
+.mx-strip { flex: none; width: 78px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0 4px 4px; background: var(--panel); }
+.mx-strip.is-selected { background: var(--panel-2); }
+.mx-strip.is-silent .mx-fader, .mx-strip.is-silent .mx-pan { opacity: .5; }
+.mx-strip.is-master { border-left: 2px solid var(--line); width: 84px; }
+.mx-color { height: 3px; margin: 0 -4px; }
+.mx-name { font-size: 11px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; cursor: default; }
+.mx-rename { width: 100%; font: 11px var(--font); background: var(--bg); color: var(--text); border: 1px solid var(--accent-2); border-radius: 2px; padding: 0 3px; user-select: text; }
+
+.mx-inserts { height: 84px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; padding: 1px; }
+.mx-insert { flex: none; display: flex; align-items: center; gap: 3px; height: 15px; padding: 0 3px; font-size: 10px; background: var(--panel-2); border-radius: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.mx-insert:hover { color: var(--text); background: var(--line); }
+.mx-insert.is-selected { outline: 1px solid var(--accent-2); }
+.mx-insert.is-instrument { color: var(--accent); }
+.mx-insert.is-bypassed { color: var(--muted); text-decoration: line-through; }
+.mx-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.mx-insert.is-bypassed .mx-dot { background: var(--line); }
+.mx-add { flex: none; height: 15px; padding: 0; border: 1px dashed var(--line); background: none; color: var(--muted); font-size: 10px; text-align: center; cursor: pointer; appearance: none; }
+.mx-add option { background: var(--panel); color: var(--text); text-align: left; }
+
+.mx-pan { display: flex; justify-content: center; height: 42px; }
+.mx-pan-spacer { height: 42px; }
+.mx-buttons { display: flex; justify-content: center; gap: 2px; height: 18px; }
+.mx-fader { display: flex; justify-content: center; align-items: flex-start; gap: 3px; }

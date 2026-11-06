@@ -1,0 +1,43 @@
+// Pure helpers for the mixer: meter frames, solo/mute logic as commands.
+
+import type { Command, Id, MeterFrame, Project, StereoLevel, Track } from "../../api/types";
+
+/** A frame older than this reads as silence (the stream stops when the transport does). */
+export const STALE_MS = 300;
+
+/** The level for `key` (a track id, or "master") from the latest frame, or null when stale. */
+export function levelFrom(frame: MeterFrame | null, at: number, now: number, key: Id | "master"): StereoLevel | null {
+  if (!frame || now - at > STALE_MS) return null;
+  return key === "master" ? frame.master : frame.tracks[String(key)] ?? null;
+}
+
+/** Whether a track is heard: not muted, and soloed when anything is. */
+export function isAudible(track: Track, anySolo: boolean): boolean {
+  return !track.mute && (!anySolo || track.solo);
+}
+
+/**
+ * Solo as commands. Plain click toggles this track's solo; exclusive (Ctrl/Alt click) solos
+ * only this track, or clears every solo when it was already the only one.
+ */
+export function soloCommands(project: Project, track: Id, exclusive: boolean): Command[] {
+  const t = project.tracks.find((x) => x.id === track);
+  if (!t) return [];
+  if (!exclusive) return [{ type: "SetTrackSolo", track, solo: !t.solo }];
+  const onlyThis = t.solo && project.tracks.every((x) => x.id === track || !x.solo);
+  return project.tracks
+    .map((x) => ({ x, solo: onlyThis ? false : x.id === track }))
+    .filter(({ x, solo }) => x.solo !== solo)
+    .map(({ x, solo }) => ({ type: "SetTrackSolo", track: x.id, solo }));
+}
+
+/** Mute as commands; exclusive mutes every other track and unmutes this one. */
+export function muteCommands(project: Project, track: Id, exclusive: boolean): Command[] {
+  const t = project.tracks.find((x) => x.id === track);
+  if (!t) return [];
+  if (!exclusive) return [{ type: "SetTrackMute", track, mute: !t.mute }];
+  return project.tracks
+    .map((x) => ({ x, mute: x.id !== track }))
+    .filter(({ x, mute }) => x.mute !== mute)
+    .map(({ x, mute }) => ({ type: "SetTrackMute", track: x.id, mute }));
+}

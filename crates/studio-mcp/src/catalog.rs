@@ -148,9 +148,43 @@ pub fn search(role: Option<DeviceRole>, query: &str) -> Vec<(&'static DeviceInfo
 
 /// A device kind from an exact kind (`synth.fm4`), its short name (`fm4`), its display name, or
 /// search words (`"drums"`, `"tape echo"`) when one device matches best.
+/// Generic words that name a family of devices, and the one to give for each.
+const ALIASES: &[(&str, &str)] = &[
+    ("reverb", "fx.hall"),
+    ("verb", "fx.hall"),
+    ("room", "fx.plate"),
+    ("echo", "fx.delay"),
+    ("saturation", "fx.drive"),
+    ("distortion", "fx.drive"),
+    ("overdrive", "fx.drive"),
+    ("eq", "fx.eq"),
+    ("equalizer", "fx.eq"),
+    ("compression", "fx.compressor"),
+    ("comp", "fx.compressor"),
+    ("sidechain", "fx.ducker"),
+    ("width", "fx.widener"),
+    ("stereo", "fx.imager"),
+];
+
 pub fn resolve_kind(role: Option<DeviceRole>, query: &str) -> Result<&'static DeviceInfo, String> {
     let q = query.trim();
     let all = infos(role);
+    // A guessed kind ("fx.reverb") that does not exist reads as its last word ("reverb").
+    let bare = q.rsplit(['.', ':']).next().filter(|b| {
+        !b.is_empty() && *b != q && !all.iter().any(|i| i.kind.eq_ignore_ascii_case(q))
+    });
+    for word in [Some(q), bare].into_iter().flatten() {
+        let w = word.to_ascii_lowercase();
+        if let Some((_, kind)) = ALIASES.iter().find(|(a, _)| *a == w) {
+            if let Some(i) = all.iter().find(|i| i.kind == *kind) {
+                return Ok(i);
+            }
+        }
+    }
+    let q = match bare {
+        Some(b) if !all.iter().any(|i| i.name.eq_ignore_ascii_case(q)) => b,
+        _ => q,
+    };
     if let Some(i) = all.iter().find(|i| {
         i.kind.eq_ignore_ascii_case(q)
             || i.name.eq_ignore_ascii_case(q)
@@ -185,6 +219,20 @@ pub fn resolve_kind(role: Option<DeviceRole>, query: &str) -> Result<&'static De
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generic_words_and_guessed_kinds_resolve() {
+        let fx = Some(DeviceRole::Effect);
+        assert_eq!(resolve_kind(fx, "reverb").unwrap().kind, "fx.hall");
+        assert_eq!(resolve_kind(fx, "fx.reverb").unwrap().kind, "fx.hall");
+        assert_eq!(resolve_kind(fx, "Echo").unwrap().kind, "fx.delay");
+        assert_eq!(resolve_kind(fx, "fx.plate").unwrap().kind, "fx.plate");
+        assert_eq!(
+            resolve_kind(fx, "fx.tape_echo").unwrap().kind,
+            "fx.tape_echo"
+        );
+        assert!(resolve_kind(fx, "fx.nothing_like_it").is_err());
+    }
 
     #[test]
     fn kinds_resolve_by_key_short_name_and_words() {

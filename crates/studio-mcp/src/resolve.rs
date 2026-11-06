@@ -62,6 +62,14 @@ fn as_id(v: &Value) -> Option<Id> {
 
 /// A track by id (number) or name (string).
 pub fn track(p: &Project, v: &Value) -> Result<Id, String> {
+    // A name first: a track called "808" is that track, not track 808.
+    if let Some(t) = v.as_str().and_then(|s| {
+        p.tracks
+            .iter()
+            .find(|t| t.name.eq_ignore_ascii_case(s.trim()))
+    }) {
+        return Ok(t.id);
+    }
     if let Some(id) = as_id(v) {
         return p
             .track(id)
@@ -96,6 +104,15 @@ pub fn track_arg(p: &Project, args: &Value, key: &str) -> Result<Id, String> {
 
 /// A clip by id, or by name (unique across the project).
 pub fn clip(p: &Project, v: &Value) -> Result<Id, String> {
+    // A clip named "2024" is found by its name before clip 2024 is looked for.
+    if let Some(name) = v.as_str() {
+        if p.clips
+            .iter()
+            .any(|c| c.name.eq_ignore_ascii_case(name.trim()))
+        {
+            return pick("clip", name, p.clips.iter(), |c| &c.name, |c| c.id);
+        }
+    }
     if let Some(id) = as_id(v) {
         return p
             .clip(id)
@@ -119,6 +136,36 @@ pub fn clip_arg(p: &Project, args: &Value, key: &str) -> Result<Id, String> {
 /// with that name (the copies `repeat` and `duplicate_clip` make share their original's name).
 /// Linked clips count once: an edit to one of them already reaches the rest.
 pub fn clips_arg(p: &Project, args: &Value, key: &str) -> Result<Vec<Id>, String> {
+    // No clip but a track: every MIDI clip on it (linked copies once).
+    if args.get(key).is_none_or(Value::is_null) {
+        if let Some(t) = args.get("track").filter(|v| !v.is_null()) {
+            let track = track(p, t)?;
+            let mut seen = Vec::new();
+            let ids: Vec<Id> = p
+                .clips
+                .iter()
+                .filter(|c| {
+                    c.track == track && matches!(c.content, studio_core::ClipContent::Midi { .. })
+                })
+                .filter(|c| match c.link {
+                    Some(g) if seen.contains(&g) => false,
+                    Some(g) => {
+                        seen.push(g);
+                        true
+                    }
+                    None => true,
+                })
+                .map(|c| c.id)
+                .collect();
+            if ids.is_empty() {
+                return Err(format!(
+                    "track {:?} has no note clips",
+                    p.track(track).map_or("", |t| t.name.as_str())
+                ));
+            }
+            return Ok(ids);
+        }
+    }
     let all_named = match args.get("all_named") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
@@ -337,5 +384,87 @@ mod tests {
         assert_eq!(device(&p, &json!("Bass/fx.bitcrush")).unwrap(), fx);
         assert_eq!(device(&p, &json!("Bass/1")).unwrap(), fx);
         assert!(track(&p, &json!("Drums")).unwrap_err().contains("tracks: "));
+    }
+}
+
+#[cfg(test)]
+mod friendly_tests {
+    use crate::testing::Studio;
+    use serde_json::json;
+    use studio_core::{Clip, ClipContent};
+
+    fn starts(c: &Clip) -> Vec<f64> {
+        match &c.content {
+            ClipContent::Midi { notes } => notes.iter().map(|n| n.start).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_track_named_like_a_number_is_found_by_its_name() {
+        let mut s = Studio::new();
+        s.call(
+            "create_track",
+            json!({ "name": "808", "instrument": "synth.mono" }),
+        )
+        .unwrap();
+        let v = s
+            .call(
+                "add_clip",
+                json!({ "track": "808", "start": "1.1", "notes": "C2:1 C2:1" }),
+            )
+            .unwrap();
+        assert_eq!(v["notes"], 2);
+        // An id still works as an id.
+        let id = s.session.project().tracks[0].id;
+        s.call("update_track", json!({ "track": id, "name": "Sub" }))
+            .unwrap();
+        assert_eq!(s.session.project().tracks[0].name, "Sub");
+    }
+
+    #[test]
+    fn note_tools_take_a_whole_track() {
+        let mut s = Studio::new();
+        s.call(
+            "create_track",
+            json!({ "name": "Keys", "instrument": "synth.poly" }),
+        )
+        .unwrap();
+        s.call(
+            "add_clip",
+            json!({ "track": "Keys", "start": "1.1", "notes": "C4:1 E4:1 G4:1 C5:1", "repeat": 3 }),
+        )
+        .unwrap();
+        let before = starts(&s.session.project().clips[2]);
+        s.call(
+            "humanize",
+            json!({ "track": "Keys", "timing": 0.05, "seed": 4 }),
+        )
+        .unwrap();
+        let p = s.session.project();
+        assert_eq!(p.clips.len(), 3);
+        let after = starts(&p.clips[2]);
+        assert_ne!(before, after, "the last copy moved too");
+        let err = s.call("quantize", json!({ "track": "Nope" })).unwrap_err();
+        assert!(err.contains("Keys"), "{err}");
+        let err = s.call("quantize", json!({})).unwrap_err();
+        assert!(err.contains("clip"), "{err}");
+    }
+
+    #[test]
+    fn add_effect_takes_kind_like_create_track() {
+        let mut s = Studio::new();
+        s.call("create_track", json!({ "name": "Verb", "kind": "return" }))
+            .unwrap();
+        s.call(
+            "add_effect",
+            json!({ "track": "Verb", "kind": "fx.reverb" }),
+        )
+        .unwrap();
+        assert_eq!(s.session.project().tracks[0].bus.effects.len(), 1);
+        let err = s
+            .call("add_effect", json!({ "track": "Verb" }))
+            .unwrap_err();
+        assert!(err.contains("`effect`"), "{err}");
     }
 }

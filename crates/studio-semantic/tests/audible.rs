@@ -230,3 +230,48 @@ fn dirtier_adds_harmonics_to_a_sine_in_every_distortion() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn wider_widens_a_stereo_signal_through_every_effect_that_answers_to_it() {
+    let mut failures = Vec::new();
+    for info in effects() {
+        let base = BTreeMap::new();
+        let p = plan(info, &base, Adjective::Wider, 1.0);
+        if p.changes.is_empty() {
+            continue;
+        }
+        let run = |params: &BTreeMap<String, f32>| {
+            let mut fx = studio_fx::create(info.kind, SR).unwrap();
+            for (k, v) in params {
+                fx.set_param(k, *v);
+            }
+            fx.set_tempo(120.0);
+            let n = 24_000;
+            let (mut seed1, mut seed2) = (1u32, 7u32);
+            let noise = |s: &mut u32| {
+                *s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (*s >> 9) as f32 / (1u32 << 23) as f32 * 2.0 - 1.0
+            };
+            let mut l = Vec::with_capacity(n);
+            let mut r = Vec::with_capacity(n);
+            for _ in 0..n {
+                let a = noise(&mut seed1);
+                let b = noise(&mut seed2);
+                l.push(0.3 * a);
+                r.push(0.3 * (0.8 * a + 0.2 * b));
+            }
+            for c in (0..n).step_by(256) {
+                let e = (c + 256).min(n);
+                fx.process(&mut l[c..e], &mut r[c..e]);
+            }
+            width(&l[12_000..], &r[12_000..])
+        };
+        let mut after = base.clone();
+        p.apply_to(&mut after);
+        let (w0, w1) = (run(&base), run(&after));
+        if w1 <= w0 * 1.03 {
+            failures.push(format!("{}: width {w0:.4} -> {w1:.4}", info.kind));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

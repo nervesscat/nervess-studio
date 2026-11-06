@@ -322,8 +322,20 @@ pub fn open_studio(opts: &Options) -> anyhow::Result<Studio> {
 
 /// MCP over stdin/stdout until stdin closes.
 pub async fn run_stdio(opts: &Options) -> anyhow::Result<()> {
-    stdio::run(open_studio(opts)?).await
+    run_stdio_until(opts, std::future::pending()).await
 }
+
+/// MCP over stdin/stdout until stdin closes or `shutdown` resolves; then autosaves unsaved
+/// changes and logs `session_end`, like the HTTP server.
+pub async fn run_stdio_until(
+    opts: &Options,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<()> {
+    stdio::run_until(open_studio(opts)?, shutdown).await
+}
+
+/// How long [`Running::shutdown`] waits for requests in flight before closing connections.
+pub const DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// A running studio server.
 pub struct Running {
@@ -341,18 +353,34 @@ impl Running {
         format!("http://{}", self.addr)
     }
 
-    /// Stops serving, autosaves unsaved changes and logs `session_end`.
+    /// Stops cleanly: autosaves unsaved changes first (so nothing is lost whatever the open
+    /// connections do), tells every socket `{type:"shutdown"}` and closes it, lets requests in
+    /// flight finish for up to [`DRAIN`], stops the transport and autosave loops, autosaves
+    /// what changed meanwhile and logs `session_end`.
     pub async fn shutdown(self) -> anyhow::Result<()> {
+        tracing::info!("shutting down");
+        routes::files::autosave_if_dirty(&mut self.state.studio.lock().unwrap());
+        let _ = self.state.live.send(routes::ws::SHUTDOWN_MSG.into());
         let _ = self.stop.send(());
-        let served = self.task.await;
+        let mut task = self.task;
+        let served = match tokio::time::timeout(DRAIN, &mut task).await {
+            Ok(served) => served,
+            Err(_) => {
+                tracing::warn!("connections still open after {DRAIN:?}; closing them");
+                task.abort();
+                Ok(Ok(()))
+            }
+        };
         for t in &self.background {
             t.abort();
         }
+        self.state.audio.lock().unwrap().stop();
         let mut s = self.state.studio.lock().unwrap();
         routes::files::autosave_if_dirty(&mut s);
         s.session
             .note_event(&Actor::human(), Source::Api, "session_end", json!({}));
         studio_files::recovery::end_session(&s.data_dir);
+        tracing::info!("stopped");
         served??;
         Ok(())
     }
@@ -439,14 +467,14 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
 /// for) as soon as it serves: the desktop shell points its window there.
 ///
 /// The binary is `run(&opts, |_| {}, shutdown_signal())`; with `opts.stdio` it serves MCP on
-/// stdin/stdout instead, until stdin closes.
+/// stdin/stdout instead, until stdin closes or `shutdown` resolves.
 pub async fn run(
     opts: &Options,
     on_ready: impl FnOnce(SocketAddr),
     shutdown: impl std::future::Future<Output = ()>,
 ) -> anyhow::Result<()> {
     if opts.stdio {
-        return run_stdio(opts).await;
+        return run_stdio_until(opts, shutdown).await;
     }
     let running = start(opts).await?;
     on_ready(running.addr);

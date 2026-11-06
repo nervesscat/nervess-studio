@@ -1,5 +1,5 @@
 import { Knob } from "./Knob";
-import { formatPan } from "./scale";
+import { formatPan, parsePan } from "./scale";
 
 export interface PanKnobProps {
   /** -1 (left) .. 1 (right). */
@@ -24,6 +24,7 @@ export function PanKnob({ value, label, size = 26, disabled, onChange, onCommit 
       size={size}
       label={label}
       format={formatPan}
+      parse={parsePan}
       disabled={disabled}
       onChange={onChange}
       onCommit={onCommit}

@@ -54,3 +54,4 @@
 .w-param-label { font-size: 10px; line-height: 12px; color: var(--muted); max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-param-choice .w-select { max-width: 96px; }
 .w-fader-readout.is-editing { font: 10px/14px var(--mono); color: var(--text); outline: none; border-color: var(--accent-2); padding: 0; user-select: text; }
+.w-knob-input { width: 58px; height: 14px; padding: 0 2px; border: 1px solid var(--accent-2); border-radius: 2px; background: var(--bg); color: var(--text); font: 9.5px/12px var(--mono); text-align: center; outline: none; user-select: text; }

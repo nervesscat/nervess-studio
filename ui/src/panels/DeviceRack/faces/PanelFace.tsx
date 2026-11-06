@@ -14,7 +14,7 @@ const SEGMENT_MAX = 4;
  * vertical sliders, switches as buttons, a drawn envelope over each ADSR section. The theme
  * only colours it after the hardware the device is styled on.
  */
-export function PanelFace({ info, value, set, setMany, theme }: FaceProps & { theme?: FaceHint["theme"] }) {
+export function PanelFace({ info, value, set, setMany, usual, theme }: FaceProps & { theme?: FaceHint["theme"] }) {
   const control = (p: ParamInfo) => {
     const v = value(p);
     if (p.unit === "toggle") {
@@ -36,7 +36,7 @@ export function PanelFace({ info, value, set, setMany, theme }: FaceProps & { th
         </div>
       );
     }
-    return <Slider key={p.id} value={v} min={p.min} max={p.max} default={p.default} unit={p.unit} label={p.name} onCommit={(x) => set(p, x)} />;
+    return <Slider key={p.id} value={v} min={p.min} max={p.max} default={p.default} unit={p.unit} label={p.name} usual={usual?.(p)} onCommit={(x) => set(p, x)} />;
   };
 
   return (

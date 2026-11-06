@@ -3,6 +3,7 @@
 
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
+import { haystack, matchesQuery } from "./search";
 
 export interface Context {
   project: Project | null;
@@ -297,8 +298,7 @@ export function matches(e: ActionEntry, line: string, f: Filter): boolean {
   if (f.actor === "agent" && e.actor.kind !== "agent") return false;
   if (f.actor !== "all" && f.actor !== "human" && f.actor !== "agent" && e.actor.name !== f.actor) return false;
   if (!f.kinds.has(kindOf(e))) return false;
-  const q = f.text.trim().toLowerCase();
-  return !q || line.toLowerCase().includes(q) || e.actor.name.toLowerCase().includes(q);
+  return !f.text.trim() || matchesQuery(haystack(e, line), f.text);
 }
 
 /** Two entries are "the same action again" (a knob tweaked twice) when this key matches. */
@@ -313,6 +313,8 @@ export interface Row {
   line: string;
   /** How many consecutive identical actions this row stands for. */
   count: number;
+  /** Those actions, newest first (`entry` is the first). */
+  entries: ActionEntry[];
 }
 
 /** Newest first, consecutive repeats folded into one row (showing the newest). */
@@ -324,8 +326,11 @@ export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): 
     const line = describe(e, ctx);
     if (!matches(e, line, f)) continue;
     const key = repeatKey(e);
-    if (out.length && key === lastKey) out[out.length - 1].count++;
-    else out.push({ entry: e, line, count: 1 });
+    if (out.length && key === lastKey) {
+      const r = out[out.length - 1];
+      r.count++;
+      r.entries.push(e);
+    } else out.push({ entry: e, line, count: 1, entries: [e] });
     lastKey = key;
   }
   return out;

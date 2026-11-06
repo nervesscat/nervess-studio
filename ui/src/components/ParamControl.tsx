@@ -11,10 +11,12 @@ export interface ParamControlProps {
   disabled?: boolean;
   onChange?: (value: number) => void;
   onCommit: (value: number) => void;
+  /** The value the human usually settles on (knobs show it as a tick). */
+  usual?: number;
 }
 
 /** The right widget for a device parameter, from its `ParamInfo` alone. */
-export function ParamControl({ param: p, value, size, disabled, onChange, onCommit }: ParamControlProps) {
+export function ParamControl({ param: p, value, size, disabled, onChange, onCommit, usual }: ParamControlProps) {
   if (p.unit === "toggle") {
     return (
       <div className="w-param w-param-toggle" title={p.name}>
@@ -50,6 +52,7 @@ export function ParamControl({ param: p, value, size, disabled, onChange, onComm
       disabled={disabled}
       onChange={onChange}
       onCommit={onCommit}
+      usual={usual}
     />
   );
 }

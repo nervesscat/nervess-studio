@@ -26,6 +26,11 @@ export interface ToolbarProps {
   bar: number;
   onLength: (beats: number) => void;
   onQuantise: () => void;
+  /** Quantise strength 0..1 and swing 0..0.75 (fractions of a grid step). */
+  qStrength: number;
+  setQStrength: (v: number) => void;
+  qSwing: number;
+  setQSwing: (v: number) => void;
   selectedCount: number;
   noteCount: number;
   onZoom: (factor: number) => void;
@@ -40,6 +45,8 @@ export interface ToolbarProps {
   inspected: Note | null;
   onInspect: (field: "pitch" | "start" | "length" | "velocity", value: number) => void;
 }
+
+const pct = (v: number) => `${v}%`;
 
 const fmtBeats = (bar: number) => (b: number) => {
   const bars = Math.floor(b / bar + 1e-9);
@@ -159,6 +166,14 @@ function MainBar(p: ToolbarProps) {
       <button className="pr-btn" title="Quantise the selection, or every note, to the grid (Q; Shift+Q also ends)" onClick={p.onQuantise}>
         Quantise
       </button>
+      <label className="pr-field" title="Quantise strength: how far notes move toward the grid">
+        Str
+        <NumberDrag value={Math.round(p.qStrength * 100)} min={0} max={100} step={1} pixelsPerStep={2} format={pct} parse={(t) => parseFloat(t)} width={40} onCommit={(v) => p.setQStrength(v / 100)} />
+      </label>
+      <label className="pr-field" title="Quantise swing: off-beat grid steps land this much of a step late">
+        Swing
+        <NumberDrag value={Math.round(p.qSwing * 100)} min={0} max={75} step={1} pixelsPerStep={2} format={pct} parse={(t) => parseFloat(t)} width={40} onCommit={(v) => p.setQSwing(v / 100)} />
+      </label>
       <span className="pr-fill" />
       <span className="pr-count">
         {p.selectedCount ? `${p.selectedCount} / ` : ""}

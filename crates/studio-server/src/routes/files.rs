@@ -124,7 +124,7 @@ async fn post_new(State(st): State<AppState>, body: Option<Json<NewBody>>) -> Js
         s.load(project, None, &Actor::human(), Source::Ui);
         s.file_json()
     };
-    st.changed();
+    st.loaded();
     Json(status)
 }
 
@@ -155,7 +155,7 @@ async fn post_open(State(st): State<AppState>, Json(body): Json<PathBody>) -> Re
         }
         s.file_json()
     };
-    st.changed();
+    st.loaded();
     Json(status).into_response()
 }
 
@@ -179,7 +179,7 @@ async fn post_recover(State(st): State<AppState>) -> Response {
         s.saved_revision = s.session.revision().wrapping_sub(1);
         s.file_json()
     };
-    st.changed();
+    st.loaded();
     Json(status).into_response()
 }
 

@@ -3,7 +3,8 @@
 //! - the MCP server over streamable HTTP at `/mcp`, or over stdio ([`run_stdio`]),
 //! - the built UI at `/` when `ui/dist` exists.
 //!
-//! The `nervess-studio` binary and the desktop shell both start it with [`start`].
+//! The `nervess-studio` binary and the desktop shell both start it with [`start`]. Every route
+//! and message is listed in `PROTOCOL.md` next to this crate.
 
 pub mod routes;
 pub mod state;
@@ -187,7 +188,11 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         "nervess-studio on http://{addr} (MCP at /mcp, data in {}, audio {}, UI {})",
         opts.data.display(),
         output.as_deref().unwrap_or("silent"),
-        ui_dir.map_or("not built".into(), |d| d.display().to_string()),
+        match ui_dir {
+            Some(d) => d.display().to_string(),
+            None if routes::ui::embedded() => "embedded".into(),
+            None => "not built".into(),
+        },
     );
     Ok(Running {
         addr,

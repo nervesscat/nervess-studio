@@ -3,8 +3,9 @@
 use crate::transport::Audio;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use studio_core::{Actor, Project, Session, Source};
 use tokio::sync::broadcast;
 
@@ -73,11 +74,32 @@ impl Studio {
     }
 }
 
+/// A mutex that a panic does not poison. A handler that panics while it holds the studio is
+/// answered with a 500 (`routes::errors`); with a plain mutex every later request would then
+/// panic too. The state stays usable: commands replace the project only once they all applied.
+///
+/// `lock()` answers a `Result` that cannot fail, so call sites read like a `std` mutex's.
+#[derive(Default)]
+pub struct Shared<T>(Mutex<T>);
+
+impl<T> Shared<T> {
+    pub fn new(value: T) -> Self {
+        Self(Mutex::new(value))
+    }
+
+    pub fn lock(&self) -> Result<MutexGuard<'_, T>, Infallible> {
+        Ok(self.0.lock().unwrap_or_else(|poisoned| {
+            self.0.clear_poison();
+            poisoned.into_inner()
+        }))
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
-    pub studio: Arc<Mutex<Studio>>,
+    pub studio: Arc<Shared<Studio>>,
     /// The transport and the realtime engine it drives. Lock order: `studio` before `audio`.
-    pub audio: Arc<Mutex<Audio>>,
+    pub audio: Arc<Shared<Audio>>,
     /// Project changes: the new revision. Each socket then sends the whole project.
     pub changes: broadcast::Sender<u64>,
     /// Live messages for every socket, already serialised: transport position, meters.
@@ -90,8 +112,8 @@ impl AppState {
     pub fn new(studio: Studio, mut audio: Audio, ui_dir: Option<PathBuf>) -> Self {
         audio.set_project(studio.session.project());
         Self {
-            studio: Arc::new(Mutex::new(studio)),
-            audio: Arc::new(Mutex::new(audio)),
+            studio: Arc::new(Shared::new(studio)),
+            audio: Arc::new(Shared::new(audio)),
             changes: broadcast::channel(64).0,
             live: broadcast::channel(256).0,
             ui_dir,
@@ -109,8 +131,41 @@ impl AppState {
         let _ = self.changes.send(rev);
     }
 
+    /// Call after the project was replaced (new, open, recover): the transport stops, lets
+    /// every note go and goes back to the start, then as [`AppState::changed`].
+    pub fn loaded(&self) {
+        let status = {
+            let mut a = self.audio.lock().unwrap();
+            a.stop();
+            a.panic();
+            a.seek(0.0)
+        };
+        self.broadcast(&crate::transport::transport_msg(status));
+        self.changed();
+    }
+
     /// Sends a live message (`{type: ...}`) to every socket.
     pub fn broadcast(&self, msg: &Value) {
         let _ = self.live.send(msg.to_string().into());
+    }
+}
+
+#[cfg(test)]
+mod shared_tests {
+    use super::Shared;
+
+    #[test]
+    fn a_panic_while_locked_does_not_poison_it() {
+        let m = std::sync::Arc::new(Shared::new(1));
+        let m2 = m.clone();
+        let r = std::thread::spawn(move || {
+            let mut g = m2.lock().unwrap();
+            *g = 2;
+            panic!("while locked");
+        })
+        .join();
+        assert!(r.is_err());
+        *m.lock().unwrap() += 1;
+        assert_eq!(*m.lock().unwrap(), 3);
     }
 }

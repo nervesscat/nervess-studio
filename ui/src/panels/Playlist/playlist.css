@@ -33,12 +33,22 @@
 .pl-ruler { display: block; flex: none; cursor: pointer; }
 .pl-lanes { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .pl-lanes canvas { display: block; position: absolute; inset: 0; }
-.pl-hscroll { flex: none; height: 10px; background: var(--panel); border-top: 1px solid var(--line); position: relative; }
-.pl-hscroll-thumb { position: absolute; top: 2px; bottom: 2px; left: 0; background: var(--panel-3); border-radius: 4px; }
-.pl-hscroll:hover .pl-hscroll-thumb { background: var(--line-2); }
-.pl-playhead { position: absolute; top: 0; bottom: 10px; left: 0; width: 1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 4px rgba(224, 160, 48, .6); }
+.pl-playhead { position: absolute; top: 0; bottom: 27px; left: 0; width: 1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 4px rgba(224, 160, 48, .6); }
 .pl-playhead::before { content: ""; position: absolute; top: 0; left: -5px; border: 5px solid transparent; border-top: 7px solid var(--accent); }
 .pl-drop-new { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--accent); color: var(--accent); font-size: var(--fs-small); margin: 2px; }
 .pl-pos { min-width: 64px; color: var(--muted); font-size: var(--fs-tiny); }
 .pl-track-dev.has-device { cursor: pointer; }
 .pl-track-dev.has-device:hover { color: var(--accent-2); text-decoration: underline; }
+
+/* Song overview (replaces the scrollbar) */
+.pl-overview { flex: none; position: relative; overflow: hidden; border-top: 1px solid var(--line); cursor: pointer; background: var(--bg); }
+.pl-overview canvas { display: block; }
+.pl-overview-box { position: absolute; top: 0; bottom: 0; left: 0; border: 1px solid var(--text-bright); border-radius: 2px; background: rgba(255, 255, 255, 0.06); pointer-events: none; }
+.pl-overview-head { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--accent); pointer-events: none; }
+/* Track groups (folders) */
+.pl-track[data-depth]:not([data-depth="0"]) { box-shadow: inset 1px 0 0 var(--line-2); }
+.pl-track.is-group { background: linear-gradient(90deg, var(--panel-3), var(--panel-2)); }
+.pl-track.is-group .pl-track-name { text-transform: uppercase; letter-spacing: 0.04em; font-size: var(--fs-small); }
+.pl-track.is-group.is-selected { background: var(--panel-3); }
+.pl-fold { width: 14px; height: 16px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 11px; line-height: 1; flex: none; cursor: pointer; }
+.pl-fold:hover { color: var(--text-bright); }

@@ -142,21 +142,32 @@ impl Voice {
         self.tone.reset();
     }
 
-    /// Writes `x` and returns the double: `base` samples late plus drift, shifted so the
-    /// window phase advances by `step` per sample.
+    /// Writes `x` and returns the double: `base` samples late plus drift, blended by `shift`
+    /// (0..1) into the pitch-shifted read, whose window phase advances by `step` per sample.
     #[inline]
-    fn process(&mut self, x: f32, base: f32, drift: f32, step: f32, window: f32) -> f32 {
+    fn process(
+        &mut self,
+        x: f32,
+        base: f32,
+        drift: f32,
+        step: f32,
+        shift: f32,
+        window: f32,
+    ) -> f32 {
         self.line.write(x);
         let d = base + drift * self.drift.next();
-        let y = if step == 0.0 {
-            self.line.read_cubic(d)
+        let plain = self.line.read_cubic(d);
+        let y = if shift <= 1e-5 {
+            self.phase = 0.0;
+            plain
         } else {
             self.phase = studio_dsp::math::wrap01(self.phase + step);
             let p2 = studio_dsp::math::wrap01(self.phase + 0.5);
             let g1 = (std::f32::consts::PI * self.phase).sin();
             let g2 = (std::f32::consts::PI * p2).sin();
-            g1 * g1 * self.line.read_cubic(d + self.phase * window)
-                + g2 * g2 * self.line.read_cubic(d + p2 * window)
+            let shifted = g1 * g1 * self.line.read_cubic(d + self.phase * window)
+                + g2 * g2 * self.line.read_cubic(d + p2 * window);
+            plain + (shifted - plain) * shift
         };
         self.tone.lowpass(y)
     }
@@ -172,6 +183,8 @@ pub struct Doubler {
     offset: Smoother,
     drift: Smoother,
     level: Smoother,
+    /// Fades between the plain and the pitch-shifted reads as detune leaves or reaches 0.
+    shift: Smoother,
     v: [Voice; 2],
 }
 
@@ -187,6 +200,7 @@ impl Doubler {
             offset: Smoother::new(6.0, 50.0, sample_rate),
             drift: Smoother::new(0.4, 50.0, sample_rate),
             level: Smoother::new(0.7, 20.0, sample_rate),
+            shift: Smoother::new(0.0, 15.0, sample_rate),
             v: [
                 Voice::new(0x2545_F491, sample_rate),
                 Voice::new(0x9E37_79B9, sample_rate),
@@ -220,7 +234,10 @@ impl Effect for Doubler {
                     v.drift.set_rate(self.drift_rate, self.sr);
                 }
             }
-            "detune" => self.detune = value.clamp(0.0, 30.0),
+            "detune" => {
+                self.detune = value.clamp(0.0, 30.0);
+                self.shift.target = if self.detune > 0.0 { 1.0 } else { 0.0 };
+            }
             "spread" => self.spread = value.clamp(0.0, 1.0),
             "tone" => {
                 for v in &mut self.v {
@@ -236,11 +253,7 @@ impl Effect for Doubler {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let ms = self.sr * 0.001;
         let window = WINDOW_MS * ms;
-        let (step_l, step_r) = if self.detune > 0.0 {
-            (self.step(-self.detune), self.step(self.detune))
-        } else {
-            (0.0, 0.0)
-        };
+        let (step_l, step_r) = (self.step(-self.detune), self.step(self.detune));
         // Spread pans the left double from centre to hard left, the right one to hard right.
         let keep = 0.5 + 0.5 * self.spread;
         let cross = 1.0 - keep;
@@ -250,9 +263,10 @@ impl Effect for Doubler {
             let off = self.offset.next() * ms;
             let drift = self.drift.next() * DRIFT_MS * ms;
             let g = self.level.next();
+            let shift = self.shift.next();
             let [a, b] = &mut self.v;
-            let dl = a.process(*l, base, drift, step_l, window);
-            let dr = b.process(*r, base + off, drift, step_r, window);
+            let dl = a.process(*l, base, drift, step_l, shift, window);
+            let dr = b.process(*r, base + off, drift, step_r, shift, window);
             let (wl, wr) = (dl * keep + dr * cross, dr * keep + dl * cross);
             *l = *l * dry + g * wl;
             *r = *r * dry + g * wr;
@@ -268,6 +282,7 @@ impl Effect for Doubler {
         self.offset.snap();
         self.drift.snap();
         self.level.snap();
+        self.shift.snap();
     }
 
     fn presets(&self) -> &'static [Preset] {

@@ -6,7 +6,8 @@
 use crate::{args, Ctx, Tool};
 use serde_json::{json, Value};
 use std::path::Path;
-use studio_host::{scan, PluginDesc};
+use studio_core::Source;
+use studio_host::{live, scan, PluginDesc};
 
 pub fn tools() -> Vec<Tool> {
     vec![
@@ -41,7 +42,84 @@ pub fn tools() -> Vec<Tool> {
             }, "required": ["path"] }),
             call: unblock_plugin,
         },
+        Tool {
+            name: "running_plugins",
+            description: "Hosted plugin devices running in the project now: device id, kind, latency in samples, whether the plugin has an editor that can be shown here, and whether it is open.",
+            input_schema: || json!({ "type": "object", "properties": {} }),
+            call: running_plugins,
+        },
+        Tool {
+            name: "open_plugin_editor",
+            description: "Open a hosted plugin device's own editor window on the user's screen (to show them a sound, or let them tweak it). Knobs they turn there come back as parameter edits. An open editor stays as it is.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "device": { "type": "integer" },
+            }, "required": ["device"] }),
+            call: open_plugin_editor,
+        },
+        Tool {
+            name: "close_plugin_editor",
+            description: "Close a hosted plugin device's editor window.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "device": { "type": "integer" },
+            }, "required": ["device"] }),
+            call: close_plugin_editor,
+        },
     ]
+}
+
+fn running_plugins(_: &mut Ctx, _: &Value) -> Result<Value, String> {
+    let running: Vec<Value> = live::running()
+        .into_iter()
+        .map(|r| {
+            json!({
+                "device": r.tag,
+                "kind": r.kind,
+                "latency": r.latency,
+                "has_editor": live::has_editor(r.tag),
+                "editor_open": live::editor_open(r.tag),
+            })
+        })
+        .collect();
+    Ok(json!({ "running": running }))
+}
+
+/// The hosted device `device` of the project, as `(id, kind)`.
+fn hosted_device(ctx: &Ctx, a: &Value) -> Result<(u64, String), String> {
+    let id = args::u64(a, "device")?;
+    let d = ctx
+        .session
+        .project()
+        .device(id)
+        .ok_or_else(|| format!("no device {id}"))?;
+    if !studio_host::is_hosted_kind(&d.kind) {
+        return Err(format!("device {id} ({}) is not a plugin", d.kind));
+    }
+    Ok((id, d.kind.clone()))
+}
+
+fn open_plugin_editor(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let (id, kind) = hosted_device(ctx, a)?;
+    if !live::has_editor(id) {
+        return Err(format!(
+            "device {id} has no editor that can be shown here (or is not running)"
+        ));
+    }
+    live::open_editor(id)?;
+    let actor = ctx.actor.clone();
+    ctx.session.note_event(
+        &actor,
+        Source::Mcp,
+        "plugin_editor_opened",
+        json!({ "device": id, "kind": kind }),
+    );
+    Ok(json!({ "device": id, "editor_open": live::editor_open(id) }))
+}
+
+fn close_plugin_editor(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let (id, _) = hosted_device(ctx, a)?;
+    let was = live::editor_open(id);
+    live::close_editor(id);
+    Ok(json!({ "device": id, "closed": was }))
 }
 
 fn plugin_json(p: &PluginDesc) -> Value {
@@ -143,5 +221,26 @@ mod tests {
         let v = s.call("rescan_plugins", json!({})).unwrap();
         assert_eq!(v["new"], json!([]));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn editor_tools_take_running_plugin_devices_only() {
+        let mut s = Studio::new();
+        let v = s.ok(
+            "create_track",
+            json!({ "name": "Bass", "instrument": "basic" }),
+        );
+        let t = s.project().track(v["track"].as_u64().unwrap()).unwrap();
+        let device = t.instrument.as_ref().unwrap().id;
+        let e = s
+            .call("open_plugin_editor", json!({ "device": device }))
+            .unwrap_err();
+        assert!(e.contains("not a plugin"), "{e}");
+        let e = s
+            .call("close_plugin_editor", json!({ "device": 987654 }))
+            .unwrap_err();
+        assert!(e.contains("no device"), "{e}");
+        let v = s.ok("running_plugins", json!({}));
+        assert!(v["running"].is_array());
     }
 }

@@ -205,6 +205,8 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     })
     .await?;
     let output = audio.info().device.clone();
+    // Plugin editors are opened and pumped on one thread of their own.
+    studio_host::live::start_main_thread();
     let state = AppState::new(studio, audio, ui_dir.clone());
     let addr = listener.local_addr()?;
     plugins::spawn(&state);

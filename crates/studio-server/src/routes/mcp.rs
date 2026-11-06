@@ -140,6 +140,10 @@ impl studio_mcp::Host for Host<'_> {
         });
         Ok(())
     }
+
+    fn live_inputs(&self) -> Option<Value> {
+        serde_json::to_value(self.st.io.live.status()).ok()
+    }
 }
 
 /// Applies an MCP transport action to the studio's transport.

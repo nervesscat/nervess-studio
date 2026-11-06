@@ -101,6 +101,12 @@ pub trait Host {
     ) -> Result<(), String> {
         Err("no audio output here: auditions need the studio's realtime engine".into())
     }
+
+    /// The human's live inputs as the studio sees them (MIDI and audio inputs, what is
+    /// connected, record settings, whether a recording runs), or `None` without live input.
+    fn live_inputs(&self) -> Option<Value> {
+        None
+    }
 }
 
 /// One meter: peak and RMS in dBFS, `None` while silent.

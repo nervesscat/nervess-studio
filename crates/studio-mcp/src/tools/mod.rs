@@ -9,6 +9,7 @@ pub mod edit_ops;
 pub mod files;
 pub mod hints;
 pub mod inbox;
+pub mod inputs;
 pub mod live;
 pub mod log;
 pub mod master_chain;
@@ -56,6 +57,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(files::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
+    v.extend(inputs::tools());
     v.extend(analysis::tools());
     v.extend(master_chain::tools());
     v.extend(hints::tools());

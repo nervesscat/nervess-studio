@@ -1515,3 +1515,75 @@ fn removing_a_track_or_device_removes_its_lanes_and_undo_restores_them() {
     assert!(s.undo(&me, Source::Ui));
     assert_eq!(s.project().automation.len(), 3);
 }
+
+#[test]
+fn duplicating_a_track_copies_its_automation() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let synth = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    for target in [
+        AutomationTarget::TrackVolume { track: t },
+        AutomationTarget::DeviceParam {
+            device: synth,
+            param: "cutoff".into(),
+        },
+        AutomationTarget::MasterVolume,
+    ] {
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddAutomationLane {
+                target,
+                points: vec![pt(0.0, -3.0), pt(4.0, -9.0)],
+            },
+        )
+        .unwrap();
+    }
+    let copy = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let new_synth = s
+        .project()
+        .track(copy)
+        .unwrap()
+        .instrument
+        .as_ref()
+        .unwrap()
+        .id;
+    let p = s.project();
+    assert_eq!(p.automation.len(), 5, "the master lane is not copied");
+    let vol = p
+        .lane_for(&AutomationTarget::TrackVolume { track: copy })
+        .unwrap();
+    assert_eq!(vol.points, vec![pt(0.0, -3.0), pt(4.0, -9.0)]);
+    assert!(p
+        .lane_for(&AutomationTarget::DeviceParam {
+            device: new_synth,
+            param: "cutoff".into(),
+        })
+        .is_some());
+    let ids: std::collections::HashSet<Id> = p.automation.iter().map(|l| l.id).collect();
+    assert_eq!(ids.len(), 5);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().automation.len(), 3);
+}

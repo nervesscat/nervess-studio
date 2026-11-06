@@ -498,12 +498,18 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             // A return's sends are none, and a track never sends to itself, so sends copy as is.
             copy.solo = false;
             copy.armed = false;
+            // Old device id -> its copy's, so the track's automation follows its devices.
+            let mut devices: Vec<(Id, Id)> = Vec::new();
             if let Some(d) = &mut copy.instrument {
+                let old = d.id;
                 d.id = p.alloc_id();
+                devices.push((old, d.id));
                 out.created.push(d.id);
             }
             for d in &mut copy.bus.effects {
+                let old = d.id;
                 d.id = p.alloc_id();
+                devices.push((old, d.id));
                 out.created.push(d.id);
             }
             let clips: Vec<Clip> = p
@@ -522,6 +528,39 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 }
                 out.created.push(c.id);
                 p.clips.push(c);
+            }
+            // The track's lanes (volume, pan, its devices' params) are copied onto the copy.
+            let new_track = copy.id;
+            let lanes: Vec<AutomationLane> = p
+                .automation
+                .iter()
+                .filter_map(|l| {
+                    let target = match &l.target {
+                        AutomationTarget::TrackVolume { track: t } if t == track => {
+                            AutomationTarget::TrackVolume { track: new_track }
+                        }
+                        AutomationTarget::TrackPan { track: t } if t == track => {
+                            AutomationTarget::TrackPan { track: new_track }
+                        }
+                        AutomationTarget::DeviceParam { device, param } => {
+                            let (_, new) = devices.iter().find(|(old, _)| old == device)?;
+                            AutomationTarget::DeviceParam {
+                                device: *new,
+                                param: param.clone(),
+                            }
+                        }
+                        _ => return None,
+                    };
+                    Some(AutomationLane {
+                        target,
+                        ..l.clone()
+                    })
+                })
+                .collect();
+            for mut l in lanes {
+                l.id = p.alloc_id();
+                out.created.push(l.id);
+                p.automation.push(l);
             }
             p.tracks.insert(i + 1, copy);
         }

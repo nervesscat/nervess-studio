@@ -1,6 +1,7 @@
 //! The action log: every action on a session, by whom, from where, appended as one JSON line.
 //! Agents read it back to learn the human's taste (what they keep, undo, tweak, solo, replay).
 
+pub mod privacy;
 pub mod query;
 pub mod replay;
 pub mod taste;
@@ -40,6 +41,8 @@ pub struct ActionLog {
     /// Bytes in the live file.
     size: u64,
     cap: u64,
+    /// While this file exists nothing is recorded ([`privacy::pause`]).
+    paused: PathBuf,
 }
 
 impl ActionLog {
@@ -57,11 +60,12 @@ impl ActionLog {
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
         let size = file.metadata()?.len();
         Ok(Self {
-            path,
             file,
             seq,
             size,
             cap: DEFAULT_CAP_BYTES,
+            paused: privacy::paused_path(&path),
+            path,
         })
     }
 
@@ -96,6 +100,9 @@ impl ActionLog {
 
 impl ActionSink for ActionLog {
     fn record(&mut self, actor: &Actor, source: Source, action: &Action, project: &Project) {
+        if self.paused.exists() {
+            return;
+        }
         self.seq += 1;
         let entry = Entry {
             seq: self.seq,

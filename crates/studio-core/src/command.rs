@@ -135,6 +135,16 @@ pub enum Command {
         track: Id,
         target: Id,
     },
+    /// Freezes a track: from now on it plays `source`, audio rendered from its instrument,
+    /// clips and effects (before the fader, from beat 0), instead of running its devices.
+    FreezeTrack {
+        track: Id,
+        source: String,
+    },
+    /// Goes back to running the track's devices (a track that is not frozen stays as it is).
+    UnfreezeTrack {
+        track: Id,
+    },
 
     // Devices (instruments and effects)
     /// Puts an instrument on an instrument track, replacing the one there.
@@ -442,6 +452,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 armed: false,
                 sends: Vec::new(),
                 group: None,
+                frozen: None,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -562,6 +573,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 solo: false,
                 armed: false,
                 group: outer,
+                frozen: None,
                 sends: Vec::new(),
             };
             for t in &tops {
@@ -593,6 +605,13 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
         SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
+        FreezeTrack { track, source } => {
+            if source.trim().is_empty() {
+                return Err(CommandError::Invalid("freeze needs an audio file".into()));
+            }
+            track_mut(p, *track)?.frozen = Some(source.clone());
+        }
+        UnfreezeTrack { track } => track_mut(p, *track)?.frozen = None,
         SetMasterVolume { volume_db } => {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)

@@ -167,6 +167,32 @@ fn mute_if_non_finite(left: &mut [f32], right: &mut [f32]) -> bool {
     true
 }
 
+/// Renders what freezing `track` stores: its instrument, clips and effects from beat 0 to the
+/// end of the arrangement plus a two-second tail, before its fader and pan and without the
+/// master chain, at the syncer's sample rate (its sample cache resolves audio clips). Write it to
+/// a WAV and send [`studio_core::Command::FreezeTrack`] with its path. `None` if there is no such
+/// track.
+pub fn render_freeze(
+    syncer: &mut Syncer,
+    project: &Project,
+    track: studio_core::Id,
+) -> Option<Stereo> {
+    project.track(track)?;
+    let mut solo = project.clone();
+    for t in &mut solo.tracks {
+        t.solo = false;
+        t.mute = t.id != track;
+        if t.id == track {
+            t.frozen = None;
+            t.bus.volume_db = 0.0;
+            t.bus.pan = 0.0;
+        }
+    }
+    solo.master.effects.clear();
+    solo.master.volume_db = 0.0;
+    Some(render_with(syncer, &solo, 0.0, None))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -570,5 +596,94 @@ mod tests {
             let ratio = peak(&wet, from, to) / peak(&dry, from, to);
             assert!((ratio - 0.1).abs() < 0.01, "{from}..{to}: {ratio}");
         }
+    }
+
+    #[test]
+    fn a_frozen_track_plays_its_render_instead_of_its_devices() {
+        let dir = std::env::temp_dir().join(format!("studio-freeze-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "Synth".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        );
+        let c = add(
+            &mut s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 2.0,
+                name: None,
+            },
+        )[0];
+        add(
+            &mut s,
+            Command::AddNotes {
+                clip: c,
+                notes: vec![NoteSpec {
+                    pitch: 60,
+                    start: 0.0,
+                    length: 1.0,
+                    velocity: 0.8,
+                }],
+            },
+        );
+        add(
+            &mut s,
+            Command::SetTrackVolume {
+                track: t,
+                volume_db: -6.0,
+            },
+        );
+        let sr = 48_000.0;
+        let live = render(s.project(), 48_000, 0.0, Some(2.0));
+        let mut sy = Syncer::new(sr);
+        sy.samples().set_base_dir(Some(dir.clone()));
+        let frozen = render_freeze(&mut sy, s.project(), t).unwrap();
+        wav::write(&dir.join("frozen.wav"), &frozen).unwrap();
+        add(
+            &mut s,
+            Command::FreezeTrack {
+                track: t,
+                source: "frozen.wav".into(),
+            },
+        );
+        // The frozen track's notes are gone: only the frozen audio can sound.
+        add(&mut s, Command::RemoveClip { clip: c });
+        let played = render_with(&mut sy, s.project(), 0.0, Some(2.0));
+        // Same sound, fader still applied.
+        let diff = live
+            .left
+            .iter()
+            .zip(&played.left)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(analysis::analyze(&live).peak_db > -40.0);
+        assert!(diff < 1e-4, "max difference {diff}");
+        // From the middle, it picks up in the file at the same place.
+        let mid = render_with(&mut sy, s.project(), 1.0, Some(0.5));
+        let live_mid = &live.left[24_000..48_000];
+        let d = live_mid
+            .iter()
+            .zip(&mid.left)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
+        assert!(d < 1e-4, "max difference {d}");
+        std::fs::remove_dir_all(dir).ok();
     }
 }

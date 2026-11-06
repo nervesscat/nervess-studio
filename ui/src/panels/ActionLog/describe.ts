@@ -224,6 +224,8 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Picked a take of ${clip()}`;
     case "remove_take":
       return `Removed a take of ${clip()}`;
+    case "comp_takes":
+      return `Comped ${clip()} from ${plural(((f.segments ?? []) as unknown[]).length, "part")}`;
     case "add_midi_mapping":
       return `Mapped CC ${num(f.cc) ?? "?"} to ${mappingTarget(f.target, ctx)}`;
     case "remove_midi_mapping":

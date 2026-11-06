@@ -392,6 +392,13 @@ pub enum Command {
         clip: Id,
         take: Id,
     },
+    /// Comps a clip's takes: each segment (beats from the clip's start) plays the take it names.
+    /// A MIDI clip gets (or rewrites) a "Comp" take and plays it; an audio clip is cut into one
+    /// clip per segment, each keeping all the takes. See `comp.rs`.
+    CompTakes {
+        clip: Id,
+        segments: Vec<CompSegment>,
+    },
     /// Maps a controller CC to a target (MIDI learn). A mapping for the same CC and channel is
     /// replaced. `min`/`max`: the part of the target's range swept, 0..1 (default 0 and 1).
     AddMidiMapping {
@@ -1518,6 +1525,9 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         SelectTake { clip, take } => live::select_take(p, *clip, *take)?,
         RemoveTake { clip, take } => live::remove_take(p, *clip, *take)?,
+        CompTakes { clip, segments } => {
+            crate::comp::comp_takes(p, *clip, segments, &mut out.created)?
+        }
         AddMidiMapping {
             channel,
             cc,

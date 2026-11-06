@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (37)
+## Parameters (39)
 
 ### DCO
 
@@ -97,6 +97,13 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `bend_range` | Bend Range | 0 – 24 | 2 | semitones |
 | `wheel_vib` | Wheel Vibrato | 0 – 2 | 0.5 | semitones |
+
+### Voice
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `voice_mode` | Mode | 0 Poly · 1 Mono · 2 Legato | Poly | choice |
+| `portamento` | Portamento | 0 – 2 | 0 | s |
 
 ### Arp
 

@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Effect** · kind `fx.delay` · category Delay
 
-Stereo / ping-pong delay with tempo sync (straight, dotted, triplet), filtered and saturated feedback, wobble and ducking: clean to dub.
+Stereo / ping-pong delay with tempo sync (straight, dotted, triplet), filtered and saturated feedback, wobble, ducking and freeze: clean to dub.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track's device rack or a mixer insert
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (14)
+## Parameters (15)
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
@@ -42,6 +42,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `low_cut` | Low Cut | 20 – 2000 | 80 | Hz |
 | `high_cut` | High Cut | 1000 – 20000 | 8000 | Hz |
 | `drive` | Drive | 0–100 % | 0 % | % (0..1) |
+| `freeze` | Freeze | off / on | off | on/off |
 
 ### Mod
 

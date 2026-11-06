@@ -235,6 +235,10 @@ pub struct NoteTaste {
     pub overall_key: Option<Key>,
     /// Keys of single projects, most common first.
     pub keys: Vec<Count>,
+    /// Scales of single projects on their key's tonic (`"A dorian"`, `"E minor pentatonic"`),
+    /// most common first: the mode the notes keep to, beyond major or minor.
+    #[serde(default)]
+    pub scales: Vec<Count>,
     /// Ranges per instrument kind, most notes first.
     #[serde(default)]
     pub by_instrument: Vec<NoteRange>,
@@ -1247,6 +1251,7 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
     let mut by_kind: BTreeMap<String, NoteSet> = BTreeMap::new();
     let mut all_pc = [0.0f64; 12];
     let mut keys: HashMap<String, usize> = HashMap::new();
+    let mut scales: HashMap<String, usize> = HashMap::new();
     for (p, w) in finals {
         let mut pc = [0.0f64; 12];
         // (start, pitch) of the lowest note at the earliest start: where the song sets its key.
@@ -1276,6 +1281,11 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
             }
         }
         if let Some(k) = detect_key_with_bass(&pc, first.map(|(_, p)| p % 12)) {
+            if let Some(sc) = detect_scale(&pc, k.tonic) {
+                *scales
+                    .entry(format!("{} {}", NOTE_NAMES[k.tonic as usize], sc.name))
+                    .or_default() += 1;
+            }
             *keys.entry(k.name).or_default() += 1;
         }
         for i in 0..12 {
@@ -1300,6 +1310,7 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
         },
         overall_key: detect_key(&all_pc),
         keys: top(&keys, TOP),
+        scales: top(&scales, TOP),
         by_instrument,
     }
 }
@@ -1452,6 +1463,68 @@ pub fn detect_key(pc: &[f64; 12]) -> Option<Key> {
         k.in_key = if total > 0.0 { on / total } else { 0.0 };
         k
     })
+}
+
+/// Scales a project's notes are matched against, as steps from the tonic. Smaller ones first
+/// within a family, so a tune that keeps to five notes reads as pentatonic.
+pub const SCALES: &[(&str, &[usize])] = &[
+    ("major pentatonic", &[0, 2, 4, 7, 9]),
+    ("minor pentatonic", &[0, 3, 5, 7, 10]),
+    ("blues", &[0, 3, 5, 6, 7, 10]),
+    ("major", &MAJOR_SCALE),
+    ("minor", &MINOR_SCALE),
+    ("dorian", &[0, 2, 3, 5, 7, 9, 10]),
+    ("phrygian", &[0, 1, 3, 5, 7, 8, 10]),
+    ("lydian", &[0, 2, 4, 6, 7, 9, 11]),
+    ("mixolydian", &[0, 2, 4, 5, 7, 9, 10]),
+    ("harmonic minor", &[0, 2, 3, 5, 7, 8, 11]),
+    ("melodic minor", &[0, 2, 3, 5, 7, 9, 11]),
+];
+
+/// The scale a set of notes keeps to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScaleFit {
+    pub name: &'static str,
+    /// Share of note time on the scale, 0 to 1.
+    pub coverage: f64,
+}
+
+/// Note time off a scale that still counts as keeping to it (passing notes).
+const SCALE_SLACK: f64 = 0.03;
+
+/// The smallest scale on `tonic` that covers the notes (pitch-class weights, C first) as well
+/// as the best one does, give or take passing notes. `None` with fewer than three pitch
+/// classes, or when no scale covers 90% of the note time (chromatic music).
+pub fn detect_scale(pc: &[f64; 12], tonic: u8) -> Option<ScaleFit> {
+    let total: f64 = pc.iter().sum();
+    if total <= 0.0 || pc.iter().filter(|x| **x > 0.0).count() < 3 {
+        return None;
+    }
+    let fits: Vec<ScaleFit> = SCALES
+        .iter()
+        .map(|(name, steps)| ScaleFit {
+            name,
+            coverage: steps
+                .iter()
+                .map(|s| pc[(tonic as usize + s) % 12])
+                .sum::<f64>()
+                / total,
+        })
+        .collect();
+    let best = fits.iter().map(|f| f.coverage).fold(0.0, f64::max);
+    if best < 0.9 {
+        return None;
+    }
+    let size = |f: &ScaleFit| {
+        SCALES
+            .iter()
+            .find(|(n, _)| *n == f.name)
+            .map_or(12, |(_, s)| s.len())
+    };
+    fits.into_iter()
+        .filter(|f| f.coverage >= best - SCALE_SLACK)
+        // The fewest notes that explain the tune; list order breaks ties (major, minor first).
+        .min_by_key(|f| size(f))
 }
 
 /// Scores within this of each other are too close to call between a key and its relative.
@@ -2004,6 +2077,33 @@ mod tests {
     }
 
     #[test]
+    fn scales_beyond_major_and_minor() {
+        let on = |tonic: usize, steps: &[usize]| {
+            let mut pc = [0.0; 12];
+            for s in steps {
+                pc[(tonic + s) % 12] = 1.0;
+            }
+            pc[tonic] = 2.0;
+            pc
+        };
+        let d_dorian = on(2, &[0, 2, 3, 5, 7, 9, 10]);
+        assert_eq!(detect_scale(&d_dorian, 2).unwrap().name, "dorian");
+        let g_mixo = on(7, &[0, 2, 4, 5, 7, 9, 10]);
+        assert_eq!(detect_scale(&g_mixo, 7).unwrap().name, "mixolydian");
+        let e_pent = on(4, &[0, 3, 5, 7, 10]);
+        assert_eq!(detect_scale(&e_pent, 4).unwrap().name, "minor pentatonic");
+        let a_harm = on(9, &[0, 2, 3, 5, 7, 8, 11]);
+        assert_eq!(detect_scale(&a_harm, 9).unwrap().name, "harmonic minor");
+        // A rare passing note does not knock a tune off its scale.
+        let mut c = on(0, &MAJOR_SCALE);
+        c[0] = 40.0;
+        c[1] = 0.5;
+        assert_eq!(detect_scale(&c, 0).unwrap().name, "major");
+        // Every note equally: no scale.
+        assert!(detect_scale(&[1.0; 12], 0).is_none());
+    }
+
+    #[test]
     fn a_project_in_a_minor_reads_as_a_minor() {
         let mut r = Rig::new();
         let t = r.track();
@@ -2033,6 +2133,7 @@ mod tests {
         r.human(Command::AddNotes { clip, notes });
         let p = TasteProfile::build(&r.entries());
         assert_eq!(p.notes.keys[0].name, "A minor");
+        assert_eq!(p.notes.scales[0].name, "A minor");
     }
 
     #[test]

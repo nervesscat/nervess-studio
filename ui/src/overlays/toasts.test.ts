@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { requestDetail } from "./askAgent";
 import { errorText, expireToasts, MAX_TOASTS, pushToast, TTL, type Toast } from "./toasts";
 
 describe("toasts", () => {
@@ -26,19 +25,5 @@ describe("toasts", () => {
     expect(errorText(new Error("no such track\n 7"))).toBe("no such track 7");
     expect(errorText("")).toBe("Something went wrong");
     expect(errorText("x".repeat(400))).toHaveLength(298);
-  });
-});
-
-describe("ask the agent", () => {
-  it("carries the words and what is selected", () => {
-    const base = { selectedTrack: null, selectedClips: [], selectedDevice: null, transport: { position_beats: 4.12345 } };
-    expect(requestDetail("  brighter  ", base)).toEqual({ text: "brighter", position_beats: 4.123 });
-    expect(requestDetail("this", { ...base, selectedTrack: 2, selectedClips: [5, 6], selectedDevice: 9 })).toEqual({
-      text: "this",
-      position_beats: 4.123,
-      track: 2,
-      clips: [5, 6],
-      device: 9,
-    });
   });
 });

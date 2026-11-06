@@ -80,6 +80,7 @@ export const FACE_HINTS: Record<string, FaceHint> = {
   "synth.alphajuno": { face: "panel", theme: "juno" },
   "synth.proone": { face: "panel", theme: "prophet" },
   "synth.jx8p": { face: "panel", theme: "juno" },
+  "synth.sem": { face: "panel", theme: "oberheim" },
   "synth.strings": { face: "panel", theme: "juno" },
   "synth.chip": { face: "panel", theme: "chip" },
   "synth.gameboy": { face: "panel", theme: "chip" },

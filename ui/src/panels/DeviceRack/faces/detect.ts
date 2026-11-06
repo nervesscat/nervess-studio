@@ -56,6 +56,12 @@ export interface FaceHint {
    * what a new step writes; the rest are aliases a step also shows (GM 35 and 36 are both kick).
    */
   pads?: Record<string, number[]>;
+  /**
+   * Pad faces of a device with its own step sequencer: the choice param that picks the playing
+   * pattern (its choices name the patterns) and the data key prefix each pattern's text is
+   * stored under (`pattern.` + name).
+   */
+  sequencer?: { param: string; data: string };
 }
 
 /**
@@ -86,17 +92,23 @@ export const FACE_HINTS: Record<string, FaceHint> = {
     face: "pads",
     pads: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`Pad ${i + 1}`, [36 + i]])),
   },
+  // The same pads, and patterns A..H for its built-in sequencer.
+  "synth.drummachine": {
+    face: "pads",
+    pads: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`Pad ${i + 1}`, [36 + i]])),
+    sequencer: { param: "pattern", data: "pattern." },
+  },
 };
 
 /** The face for a device: its hint, else FM when it looks like one, else none. */
 export function faceFor(
   info: DeviceInfo,
   hints: Record<string, FaceHint> = FACE_HINTS,
-): { face: FaceKind; theme?: FaceHint["theme"]; pads?: FaceHint["pads"] } | null {
+): { face: FaceKind; theme?: FaceHint["theme"]; pads?: FaceHint["pads"]; sequencer?: FaceHint["sequencer"] } | null {
   const hint = hints[info.kind];
   if (hint?.face === "none") return null;
   if (hint?.face === "zones") return { face: "zones" };
-  if (hint?.face === "pads") return samplerPads(info.params, hint.pads).length > 0 ? { face: "pads", pads: hint.pads } : null;
+  if (hint?.face === "pads") return samplerPads(info.params, hint.pads).length > 0 ? { face: "pads", pads: hint.pads, sequencer: hint.sequencer } : null;
   if (hint?.face === "drums") return drumLayout(info.params, hint.pads).pads.some((p) => p.note !== null) ? { face: "drums", pads: hint.pads } : null;
   if (hint?.face === "fm" || (!hint?.face && fmLayout(info.params))) return fmLayout(info.params) ? { face: "fm" } : null;
   if (hint?.face === "panel") return { face: "panel", theme: hint.theme };

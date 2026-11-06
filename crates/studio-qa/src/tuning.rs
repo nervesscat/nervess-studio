@@ -124,6 +124,9 @@ pub struct TuningBench {
     pub level_db: (f32, f32),
     /// Centroid at 44.1 and 96 kHz re 48 kHz, as a ratio.
     pub centroid: (f32, f32),
+    /// Whether the chord made sound at all (an instrument that only sends MIDI out, or one
+    /// that needs data, is silent on the bench and not measured for sample rate).
+    pub sounds: bool,
 }
 
 pub fn bench_tuning(kind: &'static str) -> TuningBench {
@@ -141,6 +144,7 @@ pub fn bench_tuning(kind: &'static str) -> TuningBench {
         cents,
         level_db: (l44 - l48, l96 - l48),
         centroid: (c44 / c48.max(1e-3), c96 / c48.max(1e-3)),
+        sounds: l48 > -100.0 && c48 > 0.0,
     }
 }
 
@@ -169,7 +173,10 @@ pub const MAX_RATE_CENTROID: f32 = 1.12;
 /// Instruments excused from the tuning limit, with why.
 pub const TUNING_EXEMPT: &[(&str, &str)] = &[];
 /// Instruments excused from the sample-rate limits, with why.
-pub const RATE_EXEMPT: &[(&str, &str)] = &[];
+pub const RATE_EXEMPT: &[(&str, &str)] = &[(
+    "synth.external",
+    "makes no sound itself: it sends MIDI to a hardware synth, and its audio comes back through an input",
+)];
 
 /// What an instrument misses: (check, detail).
 pub fn tuning_failures(b: &TuningBench) -> Vec<(&'static str, String)> {
@@ -183,7 +190,7 @@ pub fn tuning_failures(b: &TuningBench) -> Vec<(&'static str, String)> {
             }
         }
     }
-    if b.category != "Drums" && !RATE_EXEMPT.iter().any(|(k, _)| *k == b.kind) {
+    if b.sounds && b.category != "Drums" && !RATE_EXEMPT.iter().any(|(k, _)| *k == b.kind) {
         let (a, c) = b.level_db;
         if a.abs() > MAX_RATE_LEVEL_DB || c.abs() > MAX_RATE_LEVEL_DB {
             f.push((

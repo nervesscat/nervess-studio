@@ -4,6 +4,7 @@ import type { ClickSound } from "../../api/types";
 import { NumberDrag, Popover, Select } from "../../components";
 import { formatCombo } from "../../shortcuts";
 import { useStudio } from "../../store";
+import { Icon } from "../../components/Icon";
 
 const st = useStudio.getState;
 const SOUNDS: { value: ClickSound; label: string }[] = [
@@ -26,11 +27,11 @@ export function MetronomeControls() {
   const set = st().setMetronome;
   return (
     <>
-      <button className={`tp-btn${m.enabled ? " on" : ""}`} title={`Metronome (${formatCombo("Ctrl+M")})`} aria-pressed={m.enabled} onClick={() => void st().toggleMetronome()}>
-        ♩
+      <button className={`tp-btn${m.enabled ? " on" : ""}`} aria-label="Metronome" title={`Metronome (${formatCombo("Ctrl+M")})`} aria-pressed={m.enabled} onClick={() => void st().toggleMetronome()}>
+        <Icon name="metronome" />
       </button>
-      <button ref={anchor} className={`tp-btn tp-drop${open ? " on" : ""}`} title="Metronome settings" onClick={() => setOpen(!open)}>
-        ▾
+      <button ref={anchor} className={`tp-btn tp-drop${open ? " on" : ""}`} title="Metronome settings" aria-label="Metronome settings" onClick={() => setOpen(!open)}>
+        <Icon name="chevronDown" size={10} />
       </button>
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} title="Metronome">
         <span className="w-pop-label">Volume</span>

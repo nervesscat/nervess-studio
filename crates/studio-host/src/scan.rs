@@ -372,7 +372,6 @@ mod tests {
         assert_eq!(loaded, first);
         let second = scan_with(&dirs, &loaded, &mut describe);
         assert_eq!(second, first);
-        drop(describe);
         assert_eq!(calls, 2);
 
         // A removed file drops out; a changed file is described again.

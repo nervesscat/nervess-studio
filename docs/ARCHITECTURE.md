@@ -21,7 +21,7 @@
 | `studio-dsp` | DSP building blocks: oscillators, filters, envelopes, ... |
 | `studio-synths` | Built-in instruments + `REGISTRY`. |
 | `studio-fx` | Built-in effects + `REGISTRY`. |
-| `studio-engine` | `Renderer` (device instances synced to the project, block rendering with sample-accurate notes, mixer), offline `render`, `analysis`, `wav`. |
+| `studio-engine` | `Renderer` (device instances, block rendering with sample-accurate notes, mixer, peaks) and `Syncer` (diffs the project off the audio thread into a `Prepared` update the renderer applies without allocating), offline `render`, `analysis`, `wav`. |
 | `studio-log` | The action log: JSONL, one entry per action with actor and source. |
 | `studio-mcp` | MCP over JSON-RPC: `handle(ctx, msg)`, tools per area under `tools/`. |
 | `studio-server` | The `nervess-studio` binary: HTTP API, WebSocket updates, MCP over HTTP and stdio. |

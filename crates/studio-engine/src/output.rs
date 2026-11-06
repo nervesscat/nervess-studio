@@ -89,9 +89,26 @@ fn has_output(id: cpal::HostId) -> bool {
     cpal::host_from_id(id).is_ok_and(|h| h.default_output_device().is_some())
 }
 
+/// The audio API the output last opened on (`None` before it has): audio inputs open on the
+/// same one, so that on JACK (or PipeWire's JACK) input and output run on one clock.
+static ACTIVE_HOST: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// The audio API the output last opened on.
+pub fn active_host() -> Option<String> {
+    ACTIVE_HOST
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+/// The host inputs should use: the one the output plays through, else the default.
+pub fn input_host() -> cpal::Host {
+    pick_host(active_host().as_deref())
+}
+
 /// The host named `want` (any case), or the default host when `want` is `None` or is not
 /// available (with a warning).
-fn pick_host(want: Option<&str>) -> cpal::Host {
+pub fn pick_host(want: Option<&str>) -> cpal::Host {
     let Some(want) = want.filter(|w| !w.is_empty()) else {
         return cpal::default_host();
     };
@@ -308,6 +325,7 @@ impl Drop for AudioEngine {
 fn open(asked: &OutputConfig) -> Result<(cpal::Stream, Controller, OutputInfo), EngineError> {
     let host = pick_host(asked.host.as_deref());
     let host_name = host_key(host.id());
+    *ACTIVE_HOST.write().unwrap_or_else(|e| e.into_inner()) = Some(host_name.clone());
     let named = asked.device.as_deref().and_then(|want| {
         let found = host
             .output_devices()
@@ -425,6 +443,13 @@ mod tests {
         if cfg!(target_os = "linux") {
             assert!(hs.iter().any(|h| h.id == "alsa"));
             assert!(hs.iter().any(|h| h.id == "jack"), "{hs:?}");
+        }
+    }
+
+    #[test]
+    fn inputs_use_the_default_host_until_the_output_opens() {
+        if active_host().is_none() {
+            assert_eq!(input_host().id(), cpal::default_host().id());
         }
     }
 

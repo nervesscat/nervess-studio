@@ -99,6 +99,8 @@ impl Io {
     /// Puts the metronome and input monitoring on the engine's audio thread; again after the
     /// output is reopened (a new engine starts without them).
     pub fn install_hook(&self, audio: &Shared<Audio>) {
+        // The inputs follow the output's audio API (it may have changed with this open).
+        let _ = self.live.rescan();
         let rate = audio.lock().unwrap().sample_rate() as f32;
         let hook = self.live.audio_hook(rate);
         audio.lock().unwrap().set_hook(Some(hook));

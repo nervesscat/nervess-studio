@@ -84,12 +84,14 @@ impl MidiInputs for MidirInputs {
     }
 }
 
-/// Audio inputs through cpal's default host. Each stream lives on its own thread (cpal
-/// streams cannot move between threads everywhere), so the handle is `Send`.
+/// Audio inputs through the audio API the output plays through (cpal's default host until the
+/// output has opened), so input and output share a clock where the API has one (JACK). Each
+/// stream lives on its own thread (cpal streams cannot move between threads everywhere), so the
+/// handle is `Send`.
 pub struct CpalInputs;
 
 fn input_devices() -> Result<Vec<(String, cpal::Device)>, IoError> {
-    let host = cpal::default_host();
+    let host = studio_engine::output::input_host();
     let devices: Vec<cpal::Device> = host.input_devices().map_err(dev)?.collect();
     let names = devices
         .iter()

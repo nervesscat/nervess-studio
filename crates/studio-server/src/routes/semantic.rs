@@ -181,6 +181,13 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
             per_device.push(json!({ "device": d.id, "changes": changes, "at_limit": at_limit }));
             all.extend(changes);
         }
+        let mut sends = Vec::new();
+        if let (Some(t), None) = (b.track, to) {
+            for m in studio_semantic::sends::send_moves(p, t, &steps, &studio_engine::device_info) {
+                commands.push(m.command());
+                sends.push(json!({ "to": m.return_name, "from_db": m.from_db, "to_db": m.to_db }));
+            }
+        }
         let run = !b.dry_run && !commands.is_empty();
         let done = if run {
             s.session
@@ -189,10 +196,10 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
         } else {
             Ok(())
         };
-        done.map(|_| (all, per_device, run))
+        done.map(|_| (all, per_device, sends, run))
     };
     match res {
-        Ok((all, per_device, changed)) => {
+        Ok((all, per_device, sends, changed)) => {
             if changed {
                 st.changed();
             }
@@ -200,6 +207,7 @@ async fn post_adjective(State(st): State<AppState>, Json(b): Json<AdjectiveBody>
                 "adjective": steps[0].0.id(),
                 "changes": all,
                 "devices": per_device,
+                "sends": sends,
             }))
             .into_response()
         }

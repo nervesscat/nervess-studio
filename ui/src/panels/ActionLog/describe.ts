@@ -231,6 +231,32 @@ export function describeCommand(c: Command, ctx: Context): string {
       const m = (f.metronome ?? {}) as Record<string, unknown>;
       return `Metronome ${m.enabled ? "on" : "off"}`;
     }
+    case "split_clip":
+      return `Split ${clip()} at ${where(num(f.at) ?? 0, ctx)}`;
+    case "join_clips":
+      return `Joined ${plural(((f.clips ?? []) as unknown[]).length, "clip")}`;
+    case "transform_notes": {
+      const t = (f.transform ?? {}) as Record<string, unknown>;
+      const n = ((f.notes ?? []) as unknown[]).length;
+      const which = n ? plural(n, "note") : "the notes";
+      const what: Record<string, string> = {
+        transpose: `Transposed ${which} of ${clip()} by ${num(t.semitones) ?? 0} semitones`,
+        quantize: `Quantized ${which} of ${clip()} to ${trimNum(num(t.grid) ?? 0)} beats`,
+        legato: `Made ${which} of ${clip()} legato`,
+        scale_velocity: `Scaled the velocity of ${which} in ${clip()} by ${trimNum(num(t.factor) ?? 1)}`,
+        reverse: `Reversed ${which} of ${clip()}`,
+        stretch: `Stretched ${which} of ${clip()} by ${trimNum(num(t.factor) ?? 1)}`,
+      };
+      return what[str(t.op) ?? ""] ?? `Transformed ${which} of ${clip()}`;
+    }
+    case "insert_time":
+      return `Inserted ${span(num(f.length) ?? 0, ctx)} at ${where(num(f.at) ?? 0, ctx)}`;
+    case "remove_time":
+      return `Removed time from ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)}`;
+    case "duplicate_time":
+      return `Repeated ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)}`;
+    case "move_time":
+      return `Moved ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} to ${where(num(f.to) ?? 0, ctx)}`;
     default:
       return humanise(c.type);
   }

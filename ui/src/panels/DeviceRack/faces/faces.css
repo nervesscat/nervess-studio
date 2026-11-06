@@ -59,6 +59,7 @@
 .fx-panel.theme-oberheim { --fx-panel-bg: #0f1114; --fx-panel-line: #262a31; --fx-name-text: #eef2f8; --fx-name-bg: #23365e; --w-slider-cap: #e6e8ec; --w-slider: #6f9be0; --w-seg-on: #3a5d99; --fx-env: #6f9be0; }
 .fx-panel.theme-yamaha { --fx-panel-bg: #2a2724; --fx-panel-line: #3d3934; --fx-name-text: #f3eee4; --w-slider-cap: #e8e2d6; --w-slider: #d9473a; --w-seg-on: #a8352b; --fx-env: #e2b23c; }
 .fx-panel.theme-yamaha .fx-panel-name { background: hsl(calc(2deg + var(--section) * 38deg) 55% 38%); }
+.fx-panel.theme-korg { --fx-panel-bg: #161616; --fx-panel-line: #2e2e2e; --fx-name-text: #f2f2f2; --fx-name-bg: #262626; --w-slider-cap: #f2f2f2; --w-slider: #e0873a; --w-seg-on: #a95f22; --fx-env: #e0873a; }
 /* Chip: handheld green. */
 .fx-panel.theme-chip { --fx-panel-bg: #1d2a1b; --fx-panel-line: #34492f; --fx-panel-text: #b8d7a0; --fx-name-text: #0f1a0d; --fx-name-bg: #8bac0f; --w-slider-cap: #9bbc0f; --w-slider: #8bac0f; --w-seg-on: #306230; --fx-env: #9bbc0f; }
 

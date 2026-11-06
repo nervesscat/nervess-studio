@@ -49,7 +49,7 @@ export type FaceKind = "fm" | "panel" | "drums";
 export interface FaceHint {
   face?: FaceKind | "none";
   /** A panel's colour scheme, after the instrument it is styled on. */
-  theme?: "juno" | "moog" | "prophet" | "oberheim" | "yamaha" | "chip";
+  theme?: "juno" | "moog" | "prophet" | "oberheim" | "yamaha" | "korg" | "chip";
   /**
    * Drum faces: the notes that play each sound, keyed by the sound's param group. The first is
    * what a new step writes; the rest are aliases a step also shows (GM 35 and 36 are both kick).
@@ -68,6 +68,8 @@ export const FACE_HINTS: Record<string, FaceHint> = {
   "synth.obx": { face: "panel", theme: "oberheim" },
   "synth.cs80": { face: "panel", theme: "yamaha" },
   "synth.jupiter": { face: "panel", theme: "juno" },
+  "synth.ms20": { face: "panel", theme: "korg" },
+  "synth.polysix": { face: "panel", theme: "korg" },
   "synth.strings": { face: "panel", theme: "juno" },
   "synth.chip": { face: "panel", theme: "chip" },
   "synth.gameboy": { face: "panel", theme: "chip" },

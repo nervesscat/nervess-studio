@@ -12,6 +12,7 @@ pub mod deesser;
 pub mod delay;
 pub mod drive;
 pub mod ducker;
+pub mod dynamic_eq;
 pub mod ensemble;
 pub mod eq;
 pub mod exciter;
@@ -51,6 +52,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&ducker::INFO, |sr| Box::new(ducker::Ducker::new(sr))),
     (&gate::INFO, |sr| Box::new(gate::Gate::new(sr))),
     (&eq::INFO, |sr| Box::new(eq::Eq::new(sr))),
+    (&dynamic_eq::INFO, |sr| {
+        Box::new(dynamic_eq::DynamicEq::new(sr))
+    }),
     (&vintage_eq::INFO, |sr| {
         Box::new(vintage_eq::VintageEq::new(sr))
     }),

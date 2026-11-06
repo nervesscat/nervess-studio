@@ -10,9 +10,11 @@ const BLOCK: usize = 256;
 /// Peak above which output after a reset, fed only silence, counts as a surviving tail.
 const SILENCE: f32 = 1e-4;
 
-/// Effects that make sound of their own by design (hiss, crackle, BBD noise), whose noise may
-/// differ from run to run: they are not held to silence or to identical renders.
-const NOISY: &[&str] = &["fx.chorus", "fx.lofi", "fx.tape"];
+/// Effects that make sound of their own by design (hiss, hum, crackle): not held to silence,
+/// only to identical renders.
+const NOISY: &[&str] = &["fx.lofi", "fx.tape"];
+/// Parameters that only add noise of the effect's own: held at zero for the silence check.
+const NOISE_PARAMS: &[(&str, &str)] = &[("fx.chorus", "noise"), ("fx.tape_echo", "hiss")];
 
 /// A deterministic test signal: a decaying chord with a noise burst, louder or softer by `seed`.
 fn signal(len: usize, seed: u32) -> (Vec<f32>, Vec<f32>) {
@@ -51,11 +53,16 @@ fn warmed_and_reset(
     make: fn(f32) -> Box<dyn Effect>,
     params: &[(&str, f32)],
     seed: u32,
+    quiet: bool,
 ) -> Box<dyn Effect> {
     let mut fx = make(SR);
     fx.set_tempo(120.0);
     for (id, v) in params {
         fx.set_param(id, *v);
+    }
+    let kind = fx.info().kind;
+    for (_, id) in NOISE_PARAMS.iter().filter(|(k, _)| quiet && *k == kind) {
+        fx.set_param(id, 0.0);
     }
     let (mut l, mut r) = signal(SR as usize / 2, seed);
     process(fx.as_mut(), &mut l, &mut r);
@@ -72,12 +79,12 @@ fn check(
     let mut problems = Vec::new();
 
     // Silence after a reset stays silent.
-    let mut fx = warmed_and_reset(make, params, 1);
+    let mut fx = warmed_and_reset(make, params, 1, true);
     let latency = fx.latency();
     let (mut l, mut r) = (vec![0.0; SR as usize / 4], vec![0.0; SR as usize / 4]);
     process(fx.as_mut(), &mut l, &mut r);
     let peak = l.iter().chain(&r).fold(0.0f32, |m, x| m.max(x.abs()));
-    if !(peak <= SILENCE) {
+    if !NOISY.contains(&kind) && !(peak <= SILENCE) {
         problems.push(format!(
             "{kind} {what}: silence after reset peaks at {peak:.2e}"
         ));
@@ -89,9 +96,10 @@ fn check(
         ));
     }
 
-    // What came before the reset does not change what comes after.
-    let mut a = warmed_and_reset(make, params, 2);
-    let mut b = warmed_and_reset(make, params, 3);
+    // What came before the reset does not change what comes after, noise included: a song
+    // bounced twice gives the same file.
+    let mut a = warmed_and_reset(make, params, 2, false);
+    let mut b = warmed_and_reset(make, params, 3, false);
     let (mut al, mut ar) = signal(SR as usize / 4, 4);
     let (mut bl, mut br) = (al.clone(), ar.clone());
     process(a.as_mut(), &mut al, &mut ar);
@@ -120,9 +128,6 @@ fn check(
 fn reset_forgets_everything_heard_before() {
     let mut problems = Vec::new();
     for info in studio_fx::infos() {
-        if NOISY.contains(&info.kind) {
-            continue;
-        }
         let make = studio_fx::REGISTRY
             .iter()
             .find(|(i, _)| i.kind == info.kind)
@@ -135,7 +140,10 @@ fn reset_forgets_everything_heard_before() {
                 .params
                 .iter()
                 .filter(|(id, _)| default_of(info, id).is_some())
-                .copied()
+                .map(|&(id, v)| {
+                    let noise = NOISE_PARAMS.contains(&(info.kind, id));
+                    (id, if noise { 0.0 } else { v })
+                })
                 .collect();
             problems.extend(check(
                 info.kind,

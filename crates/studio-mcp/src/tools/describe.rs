@@ -69,6 +69,24 @@ pub fn describe(p: &Project, full: bool, only: Option<Id>) -> String {
         out.push_str(&format!(", key ≈ {key}"));
     }
     out.push('\n');
+    if !p.tempo_changes.is_empty() {
+        let shown: Vec<String> = p
+            .tempo_changes
+            .iter()
+            .take(8)
+            .map(|c| format!("{} → {}", format_position(c.beat, bpb), num(c.bpm)))
+            .collect();
+        let more = p.tempo_changes.len().saturating_sub(shown.len());
+        out.push_str(&format!(
+            "Tempo changes: {}{}\n",
+            shown.join(", "),
+            if more > 0 {
+                format!(" and {more} more (get_tempo_map)")
+            } else {
+                String::new()
+            }
+        ));
+    }
     if let Some((a, b)) = p.loop_region {
         out.push_str(&format!(
             "Loop: {} to {}\n",

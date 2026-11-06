@@ -122,6 +122,8 @@ pub struct Audio {
     /// The engine's position when it last moved, and when: a playing engine that stops moving
     /// has lost its device.
     moved: (Beats, Instant),
+    /// Where audio clips' relative sample paths resolve (see [`Audio::set_sample_dir`]).
+    sample_dir: Option<std::path::PathBuf>,
 }
 
 /// A playing engine whose position has not moved for this long has stalled.
@@ -194,6 +196,7 @@ impl Audio {
             seek: None,
             mode: AudioMode::Auto,
             moved: (0.0, Instant::now()),
+            sample_dir: None,
         }
     }
 
@@ -203,9 +206,11 @@ impl Audio {
     pub fn reopen(&mut self, mode: Option<AudioMode>, project: &Project) {
         let mode = mode.unwrap_or(self.mode);
         let was = self.status();
+        let sample_dir = self.sample_dir.take();
         // Let go of the device before asking for it again.
         *self = Self::silent("reopening".into());
         *self = Self::open(mode);
+        self.set_sample_dir(sample_dir);
         self.set_project(project);
         self.seek(was.position_beats);
         if was.playing {
@@ -245,6 +250,15 @@ impl Audio {
     /// Brings the engine in step with the project; call after every change.
     pub fn set_project(&mut self, project: &Project) {
         self.ctl().set_project(project);
+    }
+
+    /// The folder audio clips' relative sample paths resolve against, from the next
+    /// [`Audio::set_project`] on. A sample whose resolved path changes is read again.
+    pub fn set_sample_dir(&mut self, dir: Option<std::path::PathBuf>) {
+        if self.sample_dir != dir {
+            self.sample_dir = dir.clone();
+            self.ctl().set_sample_dir(dir);
+        }
     }
 
     pub fn is_playing(&self) -> bool {
@@ -314,6 +328,14 @@ impl Audio {
         self.ctl().note_off(track, pitch);
     }
 
+    pub fn pitch_bend(&mut self, track: Id, bend: f32) {
+        self.ctl().pitch_bend(track, bend);
+    }
+
+    pub fn mod_wheel(&mut self, track: Id, amount: f32) {
+        self.ctl().mod_wheel(track, amount);
+    }
+
     /// Drops what the audio thread let go of and sends what is still queued.
     pub fn poll(&mut self) {
         self.ctl().poll();
@@ -344,7 +366,8 @@ pub fn transport_msg(s: TransportStatus) -> Value {
 /// Below this (-80 dBFS) a meter shows nothing.
 const SILENT: f32 = 1e-4;
 
-/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r]}` (linear peaks), and whether any is lit.
+/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r]}` (linear peaks, plus `reduction:{id:dB}`
+/// while effects reduce gain), and whether any is lit.
 /// The engine's meters as the MCP's `get_meters` reads them (dBFS, the louder channel; `None`
 /// below the silence floor). Clears the master's clip flag.
 pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
@@ -370,6 +393,9 @@ pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
     }
 }
 
+/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
+/// (linear peaks and RMS; correlation, balance, width and band levels of the master), and
+/// whether any is lit.
 pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
     let frame = monitor.meters().frame();
     let lit = |p: &[f32; 2]| p[0].max(p[1]) >= SILENT;
@@ -379,8 +405,28 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
         .iter()
         .map(|(id, p)| (id.to_string(), json!(quiet(p))))
         .collect();
-    let any = lit(&frame.master) || frame.tracks.values().any(lit);
-    let msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
+    let any = lit(&frame.master) || frame.tracks.values().any(lit) || !frame.reduction.is_empty();
+    let mut msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
+    let master_lit = lit(&frame.master);
+    msg["master_rms"] = json!(if master_lit {
+        frame.master_rms
+    } else {
+        [0.0; 2]
+    });
+    msg["master_analysis"] = json!(if master_lit {
+        frame.master_analysis
+    } else {
+        Default::default()
+    });
+    if !frame.reduction.is_empty() {
+        // Gain reduction (dB) by device id, for the dynamics views' meters.
+        let reduction: serde_json::Map<String, Value> = frame
+            .reduction
+            .iter()
+            .map(|(id, db)| (id.to_string(), json!((db * 10.0).round() / 10.0)))
+            .collect();
+        msg["reduction"] = Value::Object(reduction);
+    }
     (msg, any)
 }
 

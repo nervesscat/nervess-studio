@@ -101,3 +101,13 @@ suite("taste signals", () => {
     expect(describe(entry(7, { action: "event", what: "play", detail: { position_beats: 8 } }), ctx)).toBe("Played from bar 3");
   });
 });
+
+suite("log privacy events", () => {
+  const ev = (what: string, detail: unknown = null) => describe(entry(1, { action: "event", what, detail }), ctx);
+  it("reads pausing, resuming and forgetting, ignoring the project snapshot", () => {
+    expect(ev("logging_paused")).toBe("Paused logging");
+    expect(ev("logging_resumed")).toBe("Resumed logging");
+    expect(ev("log_forgotten", { entries: 12, since_ms: 0, until_ms: 5, project: { tracks: [] } })).toBe("Forgot 12 actions");
+    expect(ev("log_forgotten", { entries: 1 })).toBe("Forgot 1 action");
+  });
+});

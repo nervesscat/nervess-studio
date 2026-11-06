@@ -4,6 +4,7 @@
 //! Adding a command: add a variant here, handle it in [`apply`], add a test. Keep variants
 //! serialisable and self-describing: they are the action log's records and the MCP tools' inputs.
 
+use crate::live;
 use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -135,6 +136,16 @@ pub enum Command {
         track: Id,
         target: Id,
     },
+    /// Freezes a track: from now on it plays `source`, audio rendered from its instrument,
+    /// clips and effects (before the fader, from beat 0), instead of running its devices.
+    FreezeTrack {
+        track: Id,
+        source: String,
+    },
+    /// Goes back to running the track's devices (a track that is not frozen stays as it is).
+    UnfreezeTrack {
+        track: Id,
+    },
 
     // Devices (instruments and effects)
     /// Puts an instrument on an instrument track, replacing the one there.
@@ -218,9 +229,43 @@ pub enum Command {
     DuplicateClip {
         clip: Id,
         start: Option<Beats>,
+        /// The track the copy goes on (one of the clip's kind); `None`: the clip's own track.
+        /// A copy-drag onto another track is then one command, so one undo step.
+        track: Option<Id>,
     },
     RemoveClip {
         clip: Id,
+    },
+    /// Cuts a clip in two at song beat `at`: the clip keeps the left part, the right part is a
+    /// new clip (MIDI notes that start after the cut move to it; audio carries on in its sample).
+    SplitClip {
+        clip: Id,
+        at: Beats,
+    },
+    /// Joins MIDI clips on one track into the earliest of them, spanning from the first start
+    /// to the last end; the others are removed. Their notes keep their song positions.
+    JoinClips {
+        clips: Vec<Id>,
+    },
+
+    // Arrangement time: whole stretches of the song, across every track
+    /// Opens a gap of `length` beats at `at`: clips, markers and the loop region from there on
+    /// move later; a clip across `at` is cut in two around the gap.
+    InsertTime {
+        at: Beats,
+        length: Beats,
+    },
+    /// Takes out `start..end`: what lies inside goes (clips are cut at the edges), and
+    /// everything after moves earlier to close the gap.
+    RemoveTime {
+        start: Beats,
+        end: Beats,
+    },
+    /// Repeats `start..end` right after itself: a gap is opened at `end` and the clips and
+    /// markers inside the stretch are copied into it.
+    DuplicateTime {
+        start: Beats,
+        end: Beats,
     },
 
     // Notes
@@ -254,6 +299,61 @@ pub enum Command {
         gain_db: Option<f32>,
         fade_in_beats: Option<Beats>,
         fade_out_beats: Option<Beats>,
+    },
+    // Live input and recording (see `live.rs`)
+    /// A MIDI recording on `track`, as one undo step. It lands in the MIDI clip under `start`
+    /// (extended to fit) or in a new clip spanning `start..start + length`. Notes start relative
+    /// to `start`. Each entry of `takes` is one pass of a loop recording: the last becomes the
+    /// clip's content, and with more than one they are all kept as the clip's takes.
+    /// `Replace` first clears the clip's notes that start inside the recorded span.
+    RecordMidi {
+        track: Id,
+        start: Beats,
+        length: Beats,
+        #[serde(default)]
+        mode: RecordMode,
+        takes: Vec<Vec<NoteSpec>>,
+    },
+    /// An audio recording: `source` (a WAV the recorder wrote) becomes a clip on an audio track.
+    /// A loop recording writes one file and passes one take per pass with its offset into it.
+    /// `Replace` first removes the track's audio clips that lie inside the span.
+    RecordAudio {
+        track: Id,
+        start: Beats,
+        length: Beats,
+        source: String,
+        #[serde(default)]
+        mode: RecordMode,
+        #[serde(default)]
+        takes: Vec<AudioTake>,
+    },
+    /// Makes one of a clip's takes the one that plays (the current content goes back into the
+    /// active take first, so edits are kept).
+    SelectTake {
+        clip: Id,
+        take: Id,
+    },
+    RemoveTake {
+        clip: Id,
+        take: Id,
+    },
+    /// Maps a controller CC to a target (MIDI learn). A mapping for the same CC and channel is
+    /// replaced. `min`/`max`: the part of the target's range swept, 0..1 (default 0 and 1).
+    AddMidiMapping {
+        #[serde(default)]
+        channel: Option<u8>,
+        cc: u8,
+        target: MappingTarget,
+        #[serde(default)]
+        min: Option<f32>,
+        #[serde(default)]
+        max: Option<f32>,
+    },
+    RemoveMidiMapping {
+        mapping: Id,
+    },
+    SetMetronome {
+        metronome: Metronome,
     },
 
     // Automation (one lane per target; values in the target's own units)
@@ -444,6 +544,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 armed: false,
                 sends: Vec::new(),
                 group: None,
+                frozen: None,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -500,6 +601,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                         n.id = p.alloc_id();
                     }
                 }
+                live::fresh_take_ids(p, &mut c);
                 out.created.push(c.id);
                 p.clips.push(c);
             }
@@ -565,6 +667,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 solo: false,
                 armed: false,
                 group: outer,
+                frozen: None,
                 sends: Vec::new(),
             };
             for t in &tops {
@@ -596,6 +699,13 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
         SetTrackArmed { track, armed } => track_mut(p, *track)?.armed = *armed,
+        FreezeTrack { track, source } => {
+            if source.trim().is_empty() {
+                return Err(CommandError::Invalid("freeze needs an audio file".into()));
+            }
+            track_mut(p, *track)?.frozen = Some(source.clone());
+        }
+        UnfreezeTrack { track } => track_mut(p, *track)?.frozen = None,
         SetMasterVolume { volume_db } => {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)
@@ -779,6 +889,8 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 start: *start,
                 length: *length,
                 content: ClipContent::Midi { notes: Vec::new() },
+                takes: Vec::new(),
+                active_take: None,
             });
             out.created.push(id);
         }
@@ -810,22 +922,17 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     fade_in_beats: 0.0,
                     fade_out_beats: 0.0,
                 },
+                takes: Vec::new(),
+                active_take: None,
             });
             out.created.push(id);
         }
         MoveClip { clip, start, track } => {
             check_span(*start, clip_mut(p, *clip)?.length)?;
             if let Some(t) = track {
-                let kind = track_mut(p, *t)?.kind;
-                let c = clip_mut(p, *clip)?;
-                let clip_kind = match c.content {
-                    ClipContent::Midi { .. } => TrackKind::Instrument,
-                    ClipContent::Audio { .. } => TrackKind::Audio,
-                };
-                if kind != clip_kind {
-                    return Err(CommandError::Invalid("clip does not fit that track".into()));
-                }
-                c.track = *t;
+                let c = clip_mut(p, *clip)?.clone();
+                check_fits(p, &c, *t)?;
+                clip_mut(p, *clip)?.track = *t;
             }
             clip_mut(p, *clip)?.start = *start;
         }
@@ -835,21 +942,146 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             c.length = *length;
         }
         RenameClip { clip, name } => clip_mut(p, *clip)?.name = name.clone(),
-        DuplicateClip { clip, start } => {
+        DuplicateClip { clip, start, track } => {
             let src = clip_mut(p, *clip)?.clone();
             let at = start.unwrap_or(src.start + src.length);
             check_span(at, src.length)?;
+            if let Some(t) = track {
+                check_fits(p, &src, *t)?;
+            }
             let id = p.alloc_id();
             let mut copy = src.clone();
             copy.id = id;
             copy.start = at;
+            copy.track = track.unwrap_or(src.track);
             if let ClipContent::Midi { notes } = &mut copy.content {
                 for n in notes.iter_mut() {
                     n.id = p.alloc_id();
                 }
             }
+            live::fresh_take_ids(p, &mut copy);
             p.clips.push(copy);
             out.created.push(id);
+        }
+        SplitClip { clip, at } => {
+            let c = clip_mut(p, *clip)?.clone();
+            let end = c.start + c.length;
+            if !(at.is_finite() && *at > c.start + CUT_EPS && *at < end - CUT_EPS) {
+                return Err(CommandError::Invalid(
+                    "the split point must lie inside the clip".into(),
+                ));
+            }
+            let left = slice(p, &c, c.start, *at, Some(c.id));
+            let right = slice(p, &c, *at, end, None);
+            out.created.push(right.id);
+            let i = p.clips.iter().position(|x| x.id == c.id).unwrap();
+            p.clips[i] = left;
+            p.clips.insert(i + 1, right);
+        }
+        JoinClips { clips } => {
+            let mut parts = Vec::new();
+            for id in clips {
+                if !parts.iter().any(|c: &Clip| c.id == *id) {
+                    parts.push(clip_mut(p, *id)?.clone());
+                }
+            }
+            if parts.len() < 2 {
+                return Err(CommandError::Invalid("join takes two clips or more".into()));
+            }
+            if parts.iter().any(|c| c.track != parts[0].track) {
+                return Err(CommandError::Invalid(
+                    "joined clips must be on one track".into(),
+                ));
+            }
+            if parts
+                .iter()
+                .any(|c| !matches!(c.content, ClipContent::Midi { .. }))
+            {
+                return Err(CommandError::Invalid("only MIDI clips join".into()));
+            }
+            parts.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let start = parts[0].start;
+            let end = parts
+                .iter()
+                .map(|c| c.start + c.length)
+                .fold(f64::MIN, f64::max);
+            let mut notes = Vec::new();
+            for c in &parts {
+                let ClipContent::Midi { notes: ns } = &c.content else {
+                    unreachable!()
+                };
+                // Notes past their clip's end were silent there; they stay silent.
+                for n in ns.iter().filter(|n| n.start < c.length) {
+                    notes.push(Note {
+                        start: n.start + c.start - start,
+                        length: n.length.min(c.length - n.start),
+                        ..n.clone()
+                    });
+                }
+            }
+            notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let keep = parts[0].id;
+            p.clips
+                .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
+            let c = clip_mut(p, keep)?;
+            c.length = end - start;
+            c.content = ClipContent::Midi { notes };
+        }
+        InsertTime { at, length } => {
+            check_time(*at, *length)?;
+            insert_time(p, *at, *length);
+        }
+        RemoveTime { start, end } => {
+            check_time(*start, end - start)?;
+            remove_time(p, *start, *end);
+        }
+        DuplicateTime { start, end } => {
+            check_time(*start, end - start)?;
+            check_time(*end, end - start)?;
+            let (a, b) = (*start, *end);
+            let d = b - a;
+            let copies: Vec<Clip> = p
+                .clips
+                .iter()
+                .filter(|c| c.start < b && c.start + c.length > a)
+                .cloned()
+                .collect();
+            let marks: Vec<Marker> = p
+                .markers
+                .iter()
+                .filter(|m| m.beat >= a && m.beat < b)
+                .cloned()
+                .collect();
+            let tempos: Vec<TempoChange> = p
+                .tempo_changes
+                .iter()
+                .filter(|c| c.beat > a && c.beat < b)
+                .cloned()
+                .collect();
+            let (at_start, at_end) = (p.tempo_at(a), p.tempo_at(b));
+            insert_time(p, b, d);
+            // The copy plays at the tempos the original did, then the song carries on as before.
+            tempo_from(p, b + d, at_end);
+            tempo_from(p, b, at_start);
+            for c in tempos {
+                tempo_from(p, c.beat + d, c.bpm);
+            }
+            tempo_from(p, b + d, at_end);
+            for c in &copies {
+                let mut part = slice(p, c, c.start.max(a), (c.start + c.length).min(b), None);
+                part.start += d;
+                out.created.push(part.id);
+                p.clips.push(part);
+            }
+            for m in marks {
+                let id = p.alloc_id();
+                p.markers.push(Marker {
+                    id,
+                    beat: m.beat + d,
+                    ..m
+                });
+            }
+            sort_markers(p);
         }
         RemoveClip { clip } => {
             let before = p.clips.len();
@@ -958,6 +1190,58 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 *fo = *v;
             }
         }
+        RecordMidi {
+            track,
+            start,
+            length,
+            mode,
+            takes,
+        } => {
+            check_span(*start, *length)?;
+            for t in takes {
+                validate_notes(t)?;
+            }
+            live::record_midi(p, *track, *start, *length, *mode, takes, &mut out.created)?;
+        }
+        RecordAudio {
+            track,
+            start,
+            length,
+            source,
+            mode,
+            takes,
+        } => {
+            check_span(*start, *length)?;
+            live::record_audio(
+                p,
+                *track,
+                *start,
+                *length,
+                source,
+                *mode,
+                takes,
+                &mut out.created,
+            )?;
+        }
+        SelectTake { clip, take } => live::select_take(p, *clip, *take)?,
+        RemoveTake { clip, take } => live::remove_take(p, *clip, *take)?,
+        AddMidiMapping {
+            channel,
+            cc,
+            target,
+            min,
+            max,
+        } => live::add_mapping(
+            p,
+            *channel,
+            *cc,
+            target,
+            min.unwrap_or(0.0),
+            max.unwrap_or(1.0),
+            &mut out.created,
+        )?,
+        RemoveMidiMapping { mapping } => live::remove_mapping(p, *mapping)?,
+        SetMetronome { metronome } => live::set_metronome(p, metronome)?,
         AddAutomationLane { target, points } => {
             match target {
                 AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
@@ -1009,6 +1293,12 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 .retain(|q| q.beat < *from || q.beat > *to);
         }
         SetAutomationEnabled { lane, enabled } => lane_mut(p, *lane)?.enabled = *enabled,
+    }
+    if matches!(
+        cmd,
+        RemoveTrack { .. } | RemoveDevice { .. } | SetInstrument { .. }
+    ) {
+        live::prune_mappings(p);
     }
     Ok(out)
 }
@@ -1156,6 +1446,184 @@ fn sort_markers(p: &mut Project) {
     p.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
 }
 
+/// Clips closer than this to a cut are not cut (no sliver clips from rounding).
+const CUT_EPS: Beats = 1e-6;
+
+/// The part of `c` between song beats `from` and `to` as a clip of its own (the same id if
+/// given, else a new one): MIDI keeps the notes starting inside, shortened to the end; audio
+/// starts that much later in its sample.
+fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> Clip {
+    let id = id.unwrap_or_else(|| p.alloc_id());
+    let cut = from - c.start;
+    let length = to - from;
+    let content = match &c.content {
+        ClipContent::Midi { notes } => {
+            let mut kept = Vec::new();
+            for n in notes {
+                if n.start < cut - CUT_EPS || n.start >= cut + length - CUT_EPS {
+                    continue;
+                }
+                let start = (n.start - cut).max(0.0);
+                kept.push(Note {
+                    id: p.alloc_id(),
+                    start,
+                    length: n.length.min(length - start),
+                    ..n.clone()
+                });
+            }
+            ClipContent::Midi { notes: kept }
+        }
+        ClipContent::Audio {
+            source,
+            offset_seconds,
+            gain_db,
+            fade_in_beats,
+            fade_out_beats,
+        } => ClipContent::Audio {
+            source: source.clone(),
+            offset_seconds: offset_seconds + p.beats_to_seconds(from) - p.beats_to_seconds(c.start),
+            gain_db: *gain_db,
+            // A fade stays with the part that keeps the clip's edge it belongs to.
+            fade_in_beats: if cut <= CUT_EPS {
+                fade_in_beats.min(length)
+            } else {
+                0.0
+            },
+            fade_out_beats: if to >= c.start + c.length - CUT_EPS {
+                fade_out_beats.min(length)
+            } else {
+                0.0
+            },
+        },
+    };
+    Clip {
+        id,
+        start: from,
+        length,
+        content,
+        ..c.clone()
+    }
+}
+
+fn insert_time(p: &mut Project, at: Beats, d: Beats) {
+    let clips = std::mem::take(&mut p.clips);
+    for c in clips {
+        let end = c.start + c.length;
+        if c.start >= at - CUT_EPS {
+            p.clips.push(Clip {
+                start: c.start + d,
+                ..c
+            });
+        } else if end <= at + CUT_EPS {
+            p.clips.push(c);
+        } else {
+            let left = slice(p, &c, c.start, at, Some(c.id));
+            let mut right = slice(p, &c, at, end, None);
+            right.start += d;
+            p.clips.push(left);
+            p.clips.push(right);
+        }
+    }
+    for m in &mut p.markers {
+        if m.beat >= at {
+            m.beat += d;
+        }
+    }
+    for c in &mut p.tempo_changes {
+        if c.beat >= at {
+            c.beat += d;
+        }
+    }
+    if let Some((a, b)) = &mut p.loop_region {
+        if *a >= at {
+            *a += d;
+        }
+        if *b > at {
+            *b += d;
+        }
+    }
+}
+
+fn remove_time(p: &mut Project, a: Beats, b: Beats) {
+    let d = b - a;
+    let clips = std::mem::take(&mut p.clips);
+    for c in clips {
+        let end = c.start + c.length;
+        if end <= a + CUT_EPS {
+            p.clips.push(c);
+        } else if c.start >= b - CUT_EPS {
+            p.clips.push(Clip {
+                start: c.start - d,
+                ..c
+            });
+        } else {
+            // Cut at the edges: what was before `a` keeps the id, what was after `b` closes up.
+            let mut id = Some(c.id);
+            if c.start < a - CUT_EPS {
+                let left = slice(p, &c, c.start, a, id.take());
+                p.clips.push(left);
+            }
+            if end > b + CUT_EPS {
+                let mut right = slice(p, &c, b, end, id.take());
+                right.start = a;
+                p.clips.push(right);
+            }
+        }
+    }
+    // What follows keeps its tempo: the tempo in force at `b` now starts at `a`.
+    let after = p.tempo_at(b);
+    p.tempo_changes.retain(|c| c.beat < a || c.beat > b);
+    for c in &mut p.tempo_changes {
+        if c.beat > b {
+            c.beat -= d;
+        }
+    }
+    tempo_from(p, a, after);
+    p.markers.retain(|m| m.beat < a || m.beat >= b);
+    for m in &mut p.markers {
+        if m.beat >= b {
+            m.beat -= d;
+        }
+    }
+    if let Some((s, e)) = p.loop_region {
+        let map = |x: Beats| if x >= b { x - d } else { x.min(a) };
+        let (s, e) = (map(s), map(e));
+        p.loop_region = (e > s).then_some((s, e));
+    }
+}
+
+/// Makes the tempo from `beat` on (until the next change) `bpm`, adding a change if needed.
+fn tempo_from(p: &mut Project, beat: Beats, bpm: f64) {
+    if beat <= CUT_EPS {
+        p.tempo_bpm = bpm;
+    } else if p.tempo_at(beat) != bpm {
+        p.tempo_changes.retain(|c| c.beat != beat);
+        let i = p.tempo_changes.partition_point(|c| c.beat < beat);
+        p.tempo_changes.insert(i, TempoChange { beat, bpm });
+    }
+    // A change to the tempo already in force says nothing.
+    let mut last = p.tempo_bpm;
+    p.tempo_changes.retain(|c| {
+        let keep = c.bpm != last;
+        last = c.bpm;
+        keep
+    });
+}
+
+/// Longest song a time edit works on, in beats: far past any real song, and small enough that
+/// moving by it keeps every beat distinct in f64.
+const MAX_SONG_BEATS: Beats = 1e7;
+
+fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
+    check_span(start, length)?;
+    if start + length > MAX_SONG_BEATS {
+        return Err(CommandError::Invalid(format!(
+            "time edits stay within {MAX_SONG_BEATS} beats"
+        )));
+    }
+    Ok(())
+}
+
 fn check_beat(beat: Beats) -> Result<(), CommandError> {
     if beat.is_finite() && beat >= 0.0 {
         Ok(())
@@ -1180,6 +1648,19 @@ fn check_span(start: Beats, length: Beats) -> Result<(), CommandError> {
             "start must be >= 0 and length > 0".into(),
         ))
     }
+}
+
+/// A clip may only go on a track of its kind: MIDI on instrument tracks, audio on audio tracks.
+fn check_fits(p: &mut Project, clip: &Clip, track: Id) -> Result<(), CommandError> {
+    let kind = track_mut(p, track)?.kind;
+    let clip_kind = match clip.content {
+        ClipContent::Midi { .. } => TrackKind::Instrument,
+        ClipContent::Audio { .. } => TrackKind::Audio,
+    };
+    if kind != clip_kind {
+        return Err(CommandError::Invalid("clip does not fit that track".into()));
+    }
+    Ok(())
 }
 
 fn validate_notes(notes: &[NoteSpec]) -> Result<(), CommandError> {

@@ -24,7 +24,8 @@ import {
   type Rect,
   type View,
 } from "./geometry";
-import { canSplit, splitPlan } from "./edit";
+import { pastePlan, pasteTarget } from "./clipboard";
+import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
@@ -98,7 +99,8 @@ export function Playlist() {
   const [follow, setFollow] = useState(true);
   const [hoverBeat, setHoverBeat] = useState<number | null>(null);
   const [hoverMarker, setHoverMarker] = useState<Id | null>(null);
-  const [clipboard, setClipboard] = useState<Id[]>([]);
+  // Snapshots, so cut clips (and ones changed or deleted since) paste as they were copied.
+  const [clipboard, setClipboard] = useState<Clip[]>([]);
 
   const lanesRef = useRef<HTMLCanvasElement>(null);
   const rulerRef = useRef<HTMLCanvasElement>(null);
@@ -514,15 +516,14 @@ export function Playlist() {
         return t && t.kind !== "group" ? t.id : c.track;
       };
       if (p.copy) {
+        // One command per copy, onto its target track: the whole copy-drag is one undo step.
         const ids = firstIds(
-          await run(...sel.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + p.dBeats }))),
-        );
-        // Duplicates land on the source track; a second step moves them across.
-        if (p.dRows !== 0 && ids.length === sel.length) {
           await run(
-            ...sel.map((c, i): Command => ({ type: "move_clip", clip: ids[i], start: c.start + p.dBeats, track: target(c) })),
-          );
-        }
+            ...sel.map(
+              (c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + p.dBeats, track: p.dRows !== 0 ? target(c) : null }),
+            ),
+          ),
+        );
         if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
       } else {
         void run(
@@ -580,7 +581,14 @@ export function Playlist() {
     if (e.shiftKey) {
       if (!selected.has(hit.clip.id)) select({ selectedClips: ids, selectedClip: hit.clip.id, selectedTrack: hit.clip.track });
       const targets = clips.filter((c) => ids.includes(c.id));
-      const deps = { run: (...c: Command[]) => void run(...c), open: useStudio.getState().openClip, ask: prompt, split: () => void split(targets) };
+      const deps = {
+        run: (...c: Command[]) => void run(...c),
+        open: useStudio.getState().openClip,
+        ask: prompt,
+        split: () => void split(targets),
+        copy: () => copySelected(targets),
+        cut: () => cutSelected(targets),
+      };
       return openContextMenu(e.clientX, e.clientY, clipMenu(hit.clip, targets, currentBeat(), bar, deps));
     }
     void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
@@ -715,6 +723,23 @@ export function Playlist() {
     void run({ type: "set_loop_region", region: s.region });
     useStudio.getState().note("loop", { enabled: true, region: s.region, section: s.marker.name });
   };
+  /** The stretch of time edits work on: the loop region, else the marker section at the playhead. */
+  const timeRange = (): [number, number] | null => {
+    if (loop) return loop;
+    const s = sectionAt(markers, currentBeat(), songEnd(clips, loop));
+    return s ? s.region : null;
+  };
+  const editTime = (op: "insert" | "remove" | "duplicate") => {
+    const r = timeRange();
+    if (op === "insert") {
+      // A gap as long as the loop region at its start, else one bar at the playhead (on the bar).
+      const [at, length] = r && loop ? [r[0], r[1] - r[0]] : [snapTo(currentBeat(), bar, "floor"), bar];
+      void run({ type: "insert_time", at, length });
+      return;
+    }
+    if (!r) return useStudio.getState().setError("Set a loop region or add markers to pick the time to edit");
+    void run(op === "remove" ? { type: "remove_time", start: r[0], end: r[1] } : { type: "duplicate_time", start: r[0], end: r[1] });
+  };
   const jumpMarker = (dir: 1 | -1) => {
     const m = neighbourMarker(markers, currentBeat(), dir);
     if (m) void useStudio.getState().seek(m.beat);
@@ -810,15 +835,28 @@ export function Playlist() {
     const ids = firstIds(await run(...sel.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span }))));
     if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
   };
+  const copySelected = (list = selectedList()) => {
+    if (list.length) setClipboard(list.map((c) => structuredClone(c)));
+  };
+  const cutSelected = (list = selectedList()) => {
+    if (!list.length) return;
+    copySelected(list);
+    void run(...list.map((c): Command => ({ type: "remove_clip", clip: c.id })));
+  };
+  /** At the playhead (on the grid), onto the selected track when the copy came from one other track. */
   const paste = async () => {
-    const src = clips.filter((c) => clipboard.includes(c.id));
-    if (!src.length) return;
-    const first = Math.min(...src.map((c) => c.start));
+    if (!clipboard.length) return;
     const at = snapTo(currentBeat(), snapStep(snap, sig, view.pxPerBeat) || 1, "floor");
-    const ids = firstIds(
-      await run(...src.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: at + c.start - first }))),
-    );
-    if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
+    const plan = pastePlan(clipboard, at, clips, allTracks, pasteTarget(clipboard, selectedTrack, allTracks));
+    if (!plan.first.length) {
+      useStudio.getState().setError("Nowhere to paste: the copied clips' tracks are gone");
+      return;
+    }
+    const ids = (await run(...plan.first)).map((o) => o[0]);
+    const fill = plan.second(ids);
+    if (fill.length) await run(...fill);
+    const made = ids.filter((id): id is number => id !== undefined);
+    if (made.length) select({ selectedClips: made, selectedClip: made[0] });
   };
   const nudge = (dir: 1 | -1) => {
     const step = snapStep(snap, sig, view.pxPerBeat) || 0.25;
@@ -833,11 +871,8 @@ export function Playlist() {
       useStudio.getState().setError("Put the playhead inside a selected clip to split it");
       return;
     }
-    const plans = sel.map((c) => splitPlan(c, at));
-    const ids = firstIds(await run(...plans.map((p) => p.first)));
-    if (ids.length !== plans.length) return;
-    await run(...plans.flatMap((p, i) => p.second(ids[i])));
-    select({ selectedClips: ids, selectedClip: ids[0] });
+    const ids = firstIds(await run(...sel.map((c) => splitCommand(c, at))));
+    if (ids.length) select({ selectedClips: ids, selectedClip: ids[0] });
   };
   const renameClip = () => {
     const c = clips.find((x) => x.id === useStudio.getState().selectedClip);
@@ -910,8 +945,9 @@ export function Playlist() {
   useShortcuts("playlist", [
     { keys: ["Delete", "Backspace"], label: "Delete clips", group: "Playlist", run: removeSelected },
     { keys: "Ctrl+D", label: "Duplicate clips after themselves", group: "Playlist", run: () => void duplicateSelected() },
-    { keys: "Ctrl+C", label: "Copy clips", group: "Playlist", run: () => setClipboard(selectedClips) },
-    { keys: "Ctrl+V", label: "Paste clips at the playhead", group: "Playlist", run: () => void paste() },
+    { keys: "Ctrl+C", label: "Copy clips", group: "Playlist", run: () => copySelected() },
+    { keys: "Ctrl+X", label: "Cut clips", group: "Playlist", run: () => cutSelected() },
+    { keys: "Ctrl+V", label: "Paste clips at the playhead (onto the selected track)", group: "Playlist", run: () => void paste() },
     {
       keys: "Ctrl+A",
       label: "Select all clips",
@@ -972,6 +1008,9 @@ export function Playlist() {
         addMarker(step > 0 ? snapTo(currentBeat(), step, "floor") : currentBeat());
       },
     },
+    { keys: "Ctrl+Insert", label: "Insert time: a gap the loop's length at its start (else a bar at the playhead)", group: "Time", run: () => editTime("insert") },
+    { keys: "Ctrl+Delete", label: "Remove time: the loop region (else the section at the playhead)", group: "Time", run: () => editTime("remove") },
+    { keys: "Ctrl+Shift+D", label: "Duplicate time: repeat the loop region (else the section) after itself", group: "Time", run: () => editTime("duplicate") },
     { keys: "[", label: "Previous marker", group: "Markers", repeat: true, run: () => jumpMarker(-1) },
     { keys: "]", label: "Next marker", group: "Markers", repeat: true, run: () => jumpMarker(1) },
     { keys: "Alt+L", label: "Loop the section at the playhead", group: "Markers", run: () => loopSection(currentBeat()) },

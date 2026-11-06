@@ -3,6 +3,7 @@
 
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
+import { haystack, matchesQuery } from "./search";
 
 export interface Context {
   project: Project | null;
@@ -86,6 +87,33 @@ function paramText(deviceId: unknown, param: string, value: number, ctx: Context
   const kind = findDevice(deviceId, ctx.project)?.device.kind;
   const p = ctx.devices.find((d) => d.kind === kind)?.params.find((x) => x.id === param);
   return p ? `${p.name} → ${formatValue(value, p.unit, p.choices)}` : `${param} → ${trimNum(value)}`;
+}
+
+/** What a MIDI mapping drives, in words. */
+export function mappingTarget(target: unknown, ctx: Context): string {
+  const t = (target && typeof target === "object" ? target : {}) as Record<string, unknown>;
+  switch (t.type) {
+    case "param":
+      return `${deviceName(t.device, ctx)} ${str(t.param) ?? "?"}`;
+    case "bypass":
+      return `${deviceName(t.device, ctx)} bypass`;
+    case "track_volume":
+      return `${trackName(t.track, ctx)} volume`;
+    case "track_pan":
+      return `${trackName(t.track, ctx)} pan`;
+    case "track_mute":
+      return `${trackName(t.track, ctx)} mute`;
+    case "track_solo":
+      return `${trackName(t.track, ctx)} solo`;
+    case "track_armed":
+      return `${trackName(t.track, ctx)} arm`;
+    case "master_volume":
+      return "master volume";
+    case "tempo":
+      return "tempo";
+    default:
+      return "?";
+  }
 }
 
 /** One command in words. */
@@ -180,6 +208,29 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Removed ${plural(((f.notes ?? []) as unknown[]).length, "note")} from ${clip()}`;
     case "set_notes":
       return `Replaced the notes of ${clip()} (${plural(((f.notes ?? []) as unknown[]).length, "note")})`;
+    case "record_midi": {
+      const takes = (f.takes ?? []) as unknown[][];
+      const notes = takes.length ? takes[takes.length - 1].length : 0;
+      const how = f.mode === "replace" ? "Recorded (replace)" : "Recorded";
+      const passes = takes.length > 1 ? `, ${plural(takes.length, "take")}` : "";
+      return `${how} ${plural(notes, "note")} on ${track()} at ${where(num(f.start) ?? 0, ctx)}${passes}`;
+    }
+    case "record_audio": {
+      const takes = ((f.takes ?? []) as unknown[]).length;
+      return `Recorded audio on ${track()} at ${where(num(f.start) ?? 0, ctx)} (${span(num(f.length) ?? 0, ctx)}${takes > 1 ? `, ${plural(takes, "take")}` : ""})`;
+    }
+    case "select_take":
+      return `Picked a take of ${clip()}`;
+    case "remove_take":
+      return `Removed a take of ${clip()}`;
+    case "add_midi_mapping":
+      return `Mapped CC ${num(f.cc) ?? "?"} to ${mappingTarget(f.target, ctx)}`;
+    case "remove_midi_mapping":
+      return "Removed a MIDI mapping";
+    case "set_metronome": {
+      const m = (f.metronome ?? {}) as Record<string, unknown>;
+      return `Metronome ${m.enabled ? "on" : "off"}`;
+    }
     default:
       return humanise(c.type);
   }
@@ -216,6 +267,15 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
     case "render": {
       const secs = num(d.seconds);
       return secs !== undefined ? `Rendered ${trimNum(Math.round(secs * 10) / 10)} s of the mix` : "Rendered the mix";
+    }
+    case "logging_paused":
+      return "Paused logging";
+    case "logging_resumed":
+      return "Resumed logging";
+    case "log_forgotten": {
+      // The detail also carries a project snapshot; only the count is worth a line.
+      const n = num(d.entries);
+      return n !== undefined ? `Forgot ${plural(n, "action")}` : "Forgot some actions";
     }
     case "session_start":
       return "Session started";
@@ -297,8 +357,7 @@ export function matches(e: ActionEntry, line: string, f: Filter): boolean {
   if (f.actor === "agent" && e.actor.kind !== "agent") return false;
   if (f.actor !== "all" && f.actor !== "human" && f.actor !== "agent" && e.actor.name !== f.actor) return false;
   if (!f.kinds.has(kindOf(e))) return false;
-  const q = f.text.trim().toLowerCase();
-  return !q || line.toLowerCase().includes(q) || e.actor.name.toLowerCase().includes(q);
+  return !f.text.trim() || matchesQuery(haystack(e, line), f.text);
 }
 
 /** Two entries are "the same action again" (a knob tweaked twice) when this key matches. */
@@ -313,6 +372,10 @@ export interface Row {
   line: string;
   /** How many consecutive identical actions this row stands for. */
   count: number;
+  /** Those actions, newest first (`entry` is the first). */
+  entries: ActionEntry[];
+  /** The oldest of those (the entry itself when `count` is 1). */
+  oldest: ActionEntry;
 }
 
 /** Newest first, consecutive repeats folded into one row (showing the newest). */
@@ -324,8 +387,12 @@ export function rows(entries: readonly ActionEntry[], ctx: Context, f: Filter): 
     const line = describe(e, ctx);
     if (!matches(e, line, f)) continue;
     const key = repeatKey(e);
-    if (out.length && key === lastKey) out[out.length - 1].count++;
-    else out.push({ entry: e, line, count: 1 });
+    if (out.length && key === lastKey) {
+      const r = out[out.length - 1];
+      r.count++;
+      r.entries.push(e);
+      r.oldest = e;
+    } else out.push({ entry: e, line, count: 1, entries: [e], oldest: e });
     lastKey = key;
   }
   return out;

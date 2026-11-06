@@ -58,6 +58,8 @@ impl WhiteNoise {
 #[derive(Debug, Clone)]
 pub struct PinkNoise {
     rng: Rng,
+    /// The generator as seeded, to start the same sequence again on reset.
+    start: Rng,
     b: [f32; 7],
 }
 
@@ -65,11 +67,14 @@ impl PinkNoise {
     pub fn new(seed: u32) -> Self {
         Self {
             rng: Rng::new(seed),
+            start: Rng::new(seed),
             b: [0.0; 7],
         }
     }
 
+    /// Back to the start of the sequence, so renders after a reset repeat exactly.
     pub fn reset(&mut self) {
+        self.rng = self.start.clone();
         self.b = [0.0; 7];
     }
 
@@ -95,6 +100,7 @@ impl PinkNoise {
 #[derive(Debug, Clone)]
 pub struct Crackle {
     rng: Rng,
+    start: Rng,
     chance: f32,
     size: f32,
     sr: f32,
@@ -108,6 +114,7 @@ impl Crackle {
     pub fn new(seed: u32, sample_rate: f32) -> Self {
         let mut c = Self {
             rng: Rng::new(seed),
+            start: Rng::new(seed),
             chance: 0.0,
             size: 0.5,
             sr: sample_rate,
@@ -130,7 +137,9 @@ impl Crackle {
         self.clicks
     }
 
+    /// Back to the start of the sequence, so renders after a reset repeat exactly.
     pub fn reset(&mut self) {
+        self.rng = self.start.clone();
         self.env = 0.0;
     }
 

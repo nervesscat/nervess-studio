@@ -1,0 +1,37 @@
+# `nervess`: the studio from the command line
+
+`cargo install --path crates/studio-cli` (or `cargo run -p studio-cli --`). Results go to stdout
+as JSON (most commands also take `--format md`); messages and errors go to stderr, and a
+failure exits with 1.
+
+| Command | What it does |
+|---|---|
+| `nervess new song.nervess [--name N] [--tempo 128]` | An empty project file. |
+| `nervess run song.nervess cmds.json [--new] [--dry-run] [-o out] [--agent name] [--log actions.jsonl]` | Runs `studio_core::Command`s (a JSON array, `{"commands": [...]}`, one command, or JSON lines; `-` reads stdin) as one undo step, then saves. `"$N"` is the first id command `N` created, `"$N.M"` its `M`th. A failing command fails the whole run and saves nothing. |
+| `nervess render song.nervess [-o mix.flac] [--lufs -14 [--ceiling -1]] [--section Chorus \| --loop \| --split-sections] [--bits 16\|24\|32f] [--rate 48000] [--from B] [--to B] [--tail S] [--stems] [--no-mix] [--track Bass] [--stems-dry-master] [--normalize -1]` | Mix and stems to WAV or FLAC (by extension or `--format`). Stems go to `<out> stems/NN <track>.<ext>`. |
+| `nervess play song.nervess [--from B] [--to B] [--section Chorus] [--loop] [--seconds S]` | Plays on the default audio device with a position and peak line; stops at the end or loops. |
+| `nervess analyze mix.wav [stems/] [--lufs -14 [--tolerance 1]] [--max-true-peak -1] [--no-clip]` | Integrated, momentary-max and short-term-max loudness, loudness range, sample and true peak, PLR, RMS, clipping, stereo correlation, a six-band spectrum. Takes WAV, FLAC, folders of them, or a project (rendered first); several files give a table with `--format md`. The checks make it a delivery gate: any failure exits 1. |
+| `nervess devices [query] [--role instrument\|effect] [--params]` | The device catalogue, from the devices' own `DeviceInfo`. |
+| `nervess presets [query] [--role ...]` | Factory presets with their full parameter values. |
+| `nervess midi in.mid [-o song.nervess] [--into existing.nervess] [--instrument synth.fm4] [--drums synth.drums] [--at B]` | A standard MIDI file to a project. |
+| `nervess export-midi song.nervess [-o song.mid]` | The project's MIDI clips to a standard MIDI file. |
+| `nervess validate a.nervess b.nervess [--strict]` | Device kinds, parameter ranges, ids, references (clips, sends, groups, sidechains), notes, audio files. Exits 1 on errors (or warnings, with `--strict`). |
+| `nervess diff a.nervess b.nervess [--format json]` | What changed, by id: project settings, tracks, devices and parameters, mixer, clips, notes, markers. Exits 1 when they differ. |
+| `nervess replay actions.jsonl -o song.nervess [--until-seq N] [--until-ms T] [--last-session] [--rotated]` | Rebuilds the project an action log describes, up to a point (undo and redo followed), and reports steps, undone steps and drift. |
+| `nervess log show|sessions|taste actions.jsonl [--actor agent] [--agent name] [--type set_param] [--event play] [--limit N]` | Reads an action log: filtered entries as lines or JSON, its sessions as a table, and the taste profile agents learn from. |
+| `nervess info song.nervess` | Tempo, length, tracks, devices and clips at a glance. |
+| `nervess call song.nervess create_track '{"instrument": "fm4", "notes": "C4:1 E4:1"}' [--new] [--dry-run] [--batch calls.json]` | Runs any of the studio's MCP tools on a project file, without a server, and saves it when the tool changed it. |
+| `nervess tools [query] [--format md]` | The MCP tools with their argument schemas. |
+| `nervess completions bash|zsh|fish|powershell`, `nervess man [dir]` | Shell completions on stdout; man pages (`nervess.1` and one per subcommand). |
+| `nervess mcp [--data dir] [--project file] [--no-audio]` | The MCP server on stdin/stdout, the same as `nervess-studio --stdio`. |
+
+Example: a script an agent can write without knowing ids in advance.
+
+```json
+[
+  {"type": "add_track", "name": "Bass", "kind": "instrument"},
+  {"type": "set_instrument", "track": "$0", "kind": "synth.mono"},
+  {"type": "add_midi_clip", "track": "$0", "start": 0, "length": 4},
+  {"type": "add_notes", "clip": "$2", "notes": [{"pitch": 36, "start": 0, "length": 1}]}
+]
+```

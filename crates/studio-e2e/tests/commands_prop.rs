@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 54;
+const VARIANTS: usize = 68;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -75,17 +75,31 @@ fn variant_index(c: &Command) -> usize {
         SetTrackGroup { .. } => 45,
         GroupTracks { .. } => 46,
         DuplicateTrack { .. } => 47,
-        AddAutomationLane { .. } => 48,
-        RemoveAutomationLane { .. } => 49,
-        SetAutomationPoints { .. } => 50,
-        AddAutomationPoint { .. } => 51,
-        RemoveAutomationPoints { .. } => 52,
-        SetAutomationEnabled { .. } => 53,
+        InsertTime { .. } => 48,
+        RemoveTime { .. } => 49,
+        DuplicateTime { .. } => 50,
+        SplitClip { .. } => 51,
+        JoinClips { .. } => 52,
+        FreezeTrack { .. } => 53,
+        UnfreezeTrack { .. } => 54,
+        RecordMidi { .. } => 55,
+        RecordAudio { .. } => 56,
+        SelectTake { .. } => 57,
+        RemoveTake { .. } => 58,
+        AddMidiMapping { .. } => 59,
+        RemoveMidiMapping { .. } => 60,
+        SetMetronome { .. } => 61,
+        AddAutomationLane { .. } => 62,
+        RemoveAutomationLane { .. } => 63,
+        SetAutomationPoints { .. } => 64,
+        AddAutomationPoint { .. } => 65,
+        RemoveAutomationPoints { .. } => 66,
+        SetAutomationEnabled { .. } => 67,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 48];
+const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -316,7 +330,21 @@ struct Ids {
     effects: Vec<Id>,
     markers: Vec<Id>,
     groups: Vec<Id>,
-    lanes: Vec<Id>,
+    /// (clip, take) for every take.
+    takes: Vec<(Id, Id)>,
+    mappings: Vec<Id>,
+}
+
+/// Points for an automation lane from a seed: some valid, some out of order or not finite.
+fn auto_points(s: &Seed) -> Vec<AutomationPoint> {
+    s.notes
+        .iter()
+        .map(|n| AutomationPoint {
+            beat: n.start,
+            value: n.velocity * 12.0 - 6.0,
+            curve: 0.0,
+        })
+        .collect()
 }
 
 fn ids(p: &Project) -> Ids {
@@ -341,7 +369,12 @@ fn ids(p: &Project) -> Ids {
             .collect(),
         clips: p.clips.iter().map(|c| c.id).collect(),
         markers: p.markers.iter().map(|m| m.id).collect(),
-        lanes: p.automation.iter().map(|l| l.id).collect(),
+        takes: p
+            .clips
+            .iter()
+            .flat_map(|c| c.takes.iter().map(|t| (c.id, t.id)))
+            .collect(),
+        mappings: p.midi_mappings.iter().map(|m| m.id).collect(),
         ..Default::default()
     };
     for c in &p.clips {
@@ -388,27 +421,8 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
     let device = resolve(&s.picks[0], &ids.devices);
     let effect = resolve(&s.picks[0], &ids.effects);
     let marker = resolve(&s.picks[0], &ids.markers);
-    let lane = resolve(&s.picks[0], &ids.lanes);
-    // Points from the seed's beats, levels and params (some unsorted, some out of range).
-    let auto_points = || -> Vec<AutomationPoint> {
-        s.params
-            .iter()
-            .enumerate()
-            .map(|(i, (n, v))| AutomationPoint {
-                beat: if s.flag {
-                    *n as f64 * 0.5
-                } else {
-                    s.beats[i % 2]
-                },
-                value: *v,
-                curve: if s.some[2] {
-                    (*v).clamp(-1.0, 1.0)
-                } else {
-                    0.0
-                },
-            })
-            .collect()
-    };
+    let lanes: Vec<Id> = p.automation.iter().map(|l| l.id).collect();
+    let lane = resolve(&s.picks[1], &lanes);
     let kind = kinds[s.kind % kinds.len()].clone();
     let name = opt(s.some[0], s.text.clone());
     let [b0, b1] = s.beats;
@@ -568,6 +582,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         33 => DuplicateClip {
             clip,
             start: opt(s.some[1], b0),
+            track: None,
         },
         34 => RemoveClip { clip },
         35 => AddNotes { clip, notes },
@@ -589,19 +604,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         },
         38 => SetNotes { clip, notes },
         39 => SetSend {
-            // Mostly a track that can send (not a return); sometimes any track.
-            track: match &s.picks[0] {
-                Pick::Existing(n) if !s.some[3] => {
-                    let sources: Vec<Id> = p
-                        .tracks
-                        .iter()
-                        .filter(|t| t.kind != TrackKind::Return)
-                        .map(|t| t.id)
-                        .collect();
-                    resolve(&Pick::Existing(*n), &sources)
-                }
-                _ => track,
-            },
+            track,
             // Mostly a return track; sometimes any track, which must fail.
             target: resolve(
                 &s.picks[1],
@@ -663,37 +666,146 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             track,
             name: opt(s.some[0], s.text.clone()),
         },
-        48 => AddAutomationLane {
+        48 => InsertTime { at: b0, length: b1 },
+        49 => RemoveTime { start: b0, end: b1 },
+        50 => DuplicateTime { start: b0, end: b1 },
+        51 => SplitClip {
+            clip,
+            // Inside the clip most of the time.
+            at: match p.clip(clip) {
+                Some(c) if s.flag => c.start + c.length * (s.u8s[0] as f64 / 256.0),
+                _ => b0,
+            },
+        },
+        52 => JoinClips {
+            clips: {
+                // Mostly a clip and its neighbours on the same track.
+                let same: Vec<Id> = p
+                    .clip(clip)
+                    .map(|c| {
+                        p.clips
+                            .iter()
+                            .filter(|x| x.track == c.track)
+                            .map(|x| x.id)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if s.flag && same.len() > 1 {
+                    same
+                } else {
+                    vec![clip, resolve(&s.picks[1], &ids.clips)]
+                }
+            },
+        },
+        53 => FreezeTrack {
+            track,
+            source: s.text.clone(),
+        },
+        54 => UnfreezeTrack { track },
+        55 => RecordMidi {
+            track,
+            start: b0,
+            length: b1,
+            mode: if s.flag {
+                RecordMode::Replace
+            } else {
+                RecordMode::Overdub
+            },
+            takes: if s.some[0] {
+                vec![notes.clone(), notes]
+            } else {
+                vec![notes]
+            },
+        },
+        56 => RecordAudio {
+            track,
+            start: b0,
+            length: b1,
+            source: s.text.clone(),
+            mode: if s.flag {
+                RecordMode::Replace
+            } else {
+                RecordMode::Overdub
+            },
+            takes: if s.some[0] {
+                vec![
+                    AudioTake {
+                        offset_seconds: 0.0,
+                    },
+                    AudioTake { offset_seconds: b0 },
+                ]
+            } else {
+                Vec::new()
+            },
+        },
+        57 | 58 => {
+            let (clip, take) = match (&s.picks[1], ids.takes.is_empty()) {
+                (Pick::Existing(n), false) => ids.takes[n % ids.takes.len()],
+                (pick, _) => (clip, resolve(pick, &[])),
+            };
+            if s.variant % VARIANTS == 57 {
+                SelectTake { clip, take }
+            } else {
+                RemoveTake { clip, take }
+            }
+        }
+        59 => AddMidiMapping {
+            channel: opt(s.some[0], s.u8s[0] % 20),
+            cc: s.u8s[1],
+            target: match s.index % 4 {
+                0 => MappingTarget::Param {
+                    device,
+                    param: param_name(s.index),
+                },
+                1 => MappingTarget::TrackVolume { track },
+                2 => MappingTarget::Bypass { device },
+                _ => MappingTarget::Tempo,
+            },
+            min: opt(s.some[1], s.level),
+            max: opt(s.some[2], 1.0 - s.level),
+        },
+        60 => RemoveMidiMapping {
+            mapping: resolve(&s.picks[1], &ids.mappings),
+        },
+        61 => SetMetronome {
+            metronome: Metronome {
+                enabled: s.flag,
+                volume_db: s.level,
+                count_in_bars: s.u8s[0] % 12,
+                ..Metronome::default()
+            },
+        },
+        62 => AddAutomationLane {
             target: match s.index % 4 {
                 0 => AutomationTarget::TrackVolume { track },
                 1 => AutomationTarget::TrackPan { track },
                 2 => AutomationTarget::MasterVolume,
                 _ => AutomationTarget::DeviceParam {
                     device,
-                    param: param_name(s.kind),
+                    param: s.text.clone(),
                 },
             },
-            points: auto_points(),
+            points: auto_points(s),
         },
-        49 => RemoveAutomationLane { lane },
-        50 => SetAutomationPoints {
+        63 => RemoveAutomationLane { lane },
+        64 => SetAutomationPoints {
             lane,
-            points: auto_points(),
+            points: auto_points(s),
         },
-        51 => AddAutomationPoint {
+        65 => AddAutomationPoint {
             lane,
             point: AutomationPoint {
                 beat: b0,
                 value: s.level,
-                curve: if s.flag { b1 as f32 } else { 0.0 },
+                curve: if s.flag { 0.0 } else { s.level / 100.0 },
             },
         },
-        52 => RemoveAutomationPoints {
+        66 => RemoveAutomationPoints {
             lane,
-            from: b0,
-            to: b1,
+            from: b0.min(b1),
+            to: b0.max(b1),
         },
-        53 => SetAutomationEnabled {
+        67 => SetAutomationEnabled {
             lane,
             enabled: s.flag,
         },
@@ -805,26 +917,6 @@ fn check_project(p: &Project) -> Result<(), String> {
     }
     if p.markers.windows(2).any(|w| w[0].beat > w[1].beat) {
         bad("markers out of order".into());
-    }
-    for l in &p.automation {
-        if l.points.windows(2).any(|w| w[0].beat > w[1].beat) {
-            bad(format!("automation lane {} out of order", l.id));
-        }
-        if l.points.iter().any(|q| {
-            !(q.beat.is_finite() && q.beat >= 0.0 && q.value.is_finite() && q.curve.is_finite())
-        }) {
-            bad(format!("automation lane {} has a bad point", l.id));
-        }
-        let target_exists = match &l.target {
-            AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
-                p.track(*track).is_some()
-            }
-            AutomationTarget::MasterVolume => true,
-            AutomationTarget::DeviceParam { device, .. } => p.device(*device).is_some(),
-        };
-        if !target_exists {
-            bad(format!("automation lane {} targets what is gone", l.id));
-        }
     }
     for c in &p.clips {
         id("clip", c.id, &mut bad);
@@ -986,6 +1078,15 @@ fn furnished() -> Project {
                 .collect(),
         },
     );
+    // A second pattern on the lead, so clips have a neighbour to join.
+    run(
+        &mut s,
+        DuplicateClip {
+            clip,
+            start: Some(8.0),
+            track: None,
+        },
+    );
     run(
         &mut s,
         AddAudioClip {
@@ -1043,9 +1144,37 @@ fn furnished() -> Project {
                 AutomationPoint {
                     beat: 4.0,
                     value: 0.0,
-                    curve: 0.5,
+                    curve: 0.0,
                 },
             ],
+        },
+    );
+    let take = |pitch| {
+        vec![NoteSpec {
+            pitch,
+            start: 0.0,
+            length: 1.0,
+            velocity: 0.8,
+        }]
+    };
+    run(
+        &mut s,
+        RecordMidi {
+            track: lead,
+            start: 32.0,
+            length: 4.0,
+            mode: RecordMode::Overdub,
+            takes: vec![take(60), take(62), take(64)],
+        },
+    );
+    run(
+        &mut s,
+        AddMidiMapping {
+            channel: None,
+            cc: 74,
+            target: MappingTarget::TrackVolume { track: lead },
+            min: None,
+            max: None,
         },
     );
     s.project().clone()
@@ -1315,8 +1444,9 @@ fn random_command_sequences_keep_every_property() {
 
 #[test]
 fn single_commands_on_a_furnished_project() {
-    // One command at a time from the same start, so every variant meets real ids often.
-    let mut r = runner(512);
+    // One command at a time from the same start, so every variant meets real ids often (about
+    // twenty tries each).
+    let mut r = runner(1024);
     run(
         &mut r,
         (

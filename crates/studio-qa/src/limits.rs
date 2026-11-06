@@ -139,7 +139,6 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),
     // Ring modulator drive.
-    ("fx.ringmod", "zipper"),
     // Plate size jumps its delay lines.
     ("fx.plate", "zipper"),
 ];

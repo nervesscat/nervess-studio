@@ -16,7 +16,7 @@ test("adds an effect from the browser and types a knob's value, kept in its rang
   // The rack shows the delay's knobs, made from its own parameter list.
   await page.getByRole("tab", { name: /Device rack/ }).click();
   const card = page.locator(".rack .rack-card", { hasText: "Delay" });
-  const feedback = card.getByRole("slider", { name: "Feedback" });
+  const feedback = card.getByRole("slider", { name: "Feedback", exact: true });
   await expect(feedback).toBeVisible();
 
   // Enter types a value (a bare number past 1 reads as percent); 150% is kept at the max.

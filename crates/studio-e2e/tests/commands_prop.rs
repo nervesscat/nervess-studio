@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 65;
+const VARIANTS: usize = 72;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -92,6 +92,13 @@ fn variant_index(c: &Command) -> usize {
         MoveEffectToTrack { .. } => 62,
         TransformNotes { .. } => 63,
         MoveTime { .. } => 64,
+        TrimClipStart { .. } => 65,
+        AddAutomationLane { .. } => 66,
+        RemoveAutomationLane { .. } => 67,
+        SetAutomationPoints { .. } => 68,
+        AddAutomationPoint { .. } => 69,
+        RemoveAutomationPoints { .. } => 70,
+        SetAutomationEnabled { .. } => 71,
     }
 }
 
@@ -138,6 +145,8 @@ struct Seed {
 enum Op {
     One(Seed),
     Batch(Vec<Seed>),
+    /// A fader drag: volume moves on the first track as one gesture, one undo step.
+    Gesture(Vec<f32>),
     Undo,
     Redo,
 }
@@ -289,6 +298,7 @@ fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         12 => seed().prop_map(Op::One),
         3 => prop::collection::vec(seed(), 0..5).prop_map(Op::Batch),
+        1 => prop::collection::vec(level(), 1..5).prop_map(Op::Gesture),
         2 => Just(Op::Undo),
         1 => Just(Op::Redo),
     ]
@@ -330,6 +340,18 @@ struct Ids {
     /// (clip, take) for every take.
     takes: Vec<(Id, Id)>,
     mappings: Vec<Id>,
+}
+
+/// Points for an automation lane from a seed: some valid, some out of order or not finite.
+fn auto_points(s: &Seed) -> Vec<AutomationPoint> {
+    s.notes
+        .iter()
+        .map(|n| AutomationPoint {
+            beat: n.start,
+            value: n.velocity * 12.0 - 6.0,
+            curve: 0.0,
+        })
+        .collect()
 }
 
 fn ids(p: &Project) -> Ids {
@@ -406,6 +428,8 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
     let device = resolve(&s.picks[0], &ids.devices);
     let effect = resolve(&s.picks[0], &ids.effects);
     let marker = resolve(&s.picks[0], &ids.markers);
+    let lanes: Vec<Id> = p.automation.iter().map(|l| l.id).collect();
+    let lane = resolve(&s.picks[1], &lanes);
     let kind = kinds[s.kind % kinds.len()].clone();
     let name = opt(s.some[0], s.text.clone());
     let [b0, b1] = s.beats;
@@ -440,7 +464,12 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         },
         2 => SetTimeSignature {
             numerator: s.u8s[0] % 17,
-            denominator: s.u8s[1] % 33,
+            // Mostly a power of two, so the change is exercised and not only its rejection.
+            denominator: if s.flag {
+                [1, 2, 4, 8, 16, 32][s.u8s[1] as usize % 6]
+            } else {
+                s.u8s[1] % 33
+            },
         },
         3 => SetLoopRegion {
             region: opt(s.some[0], (b0, if s.flag { b0 + b1 } else { b1 })),
@@ -608,11 +637,23 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: opt(s.some[1], resolve(&s.picks[1], &ids.tracks)),
         },
         42 => SetAudioClip {
-            clip,
-            offset_seconds: opt(s.some[0], b0),
-            gain_db: opt(s.some[1], s.level),
-            fade_in_beats: opt(s.some[2], b1),
-            fade_out_beats: opt(s.some[3], if s.flag { b0 } else { b1 }),
+            // An audio clip: on a MIDI clip it only ever fails.
+            clip: resolve(
+                &match s.picks[0] {
+                    Pick::Bogus(id) if !s.flag => Pick::Existing(id as usize),
+                    ref other => other.clone(),
+                },
+                &p.clips
+                    .iter()
+                    .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+                    .map(|c| c.id)
+                    .collect::<Vec<_>>(),
+            ),
+            // Hostile values a quarter of the time, plain ones otherwise so it also succeeds.
+            offset_seconds: opt(s.some[0], if s.index % 4 == 0 { b0 } else { 0.25 }),
+            gain_db: opt(s.some[1], if s.index % 4 == 0 { s.level } else { -3.0 }),
+            fade_in_beats: opt(s.some[2], if s.index % 4 == 0 { b1 } else { 0.5 }),
+            fade_out_beats: opt(s.some[3], if s.index % 4 == 0 { b0 } else { 0.5 }),
         },
         43 => AddTempoChange {
             beat: b0,
@@ -789,6 +830,48 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             end: b1,
             to: if s.flag { 0.0 } else { b1 + b0 },
         },
+        65 => TrimClipStart {
+            clip,
+            // Inside the clip most of the time (else past its end or hostile, which must fail).
+            start: match p.clip(clip) {
+                Some(c) if s.flag => c.start + c.length * (b0.abs() % 1.0),
+                _ => b0,
+            },
+        },
+        66 => AddAutomationLane {
+            target: match s.index % 4 {
+                0 => AutomationTarget::TrackVolume { track },
+                1 => AutomationTarget::TrackPan { track },
+                2 => AutomationTarget::MasterVolume,
+                _ => AutomationTarget::DeviceParam {
+                    device,
+                    param: s.text.clone(),
+                },
+            },
+            points: auto_points(s),
+        },
+        67 => RemoveAutomationLane { lane },
+        68 => SetAutomationPoints {
+            lane,
+            points: auto_points(s),
+        },
+        69 => AddAutomationPoint {
+            lane,
+            point: AutomationPoint {
+                beat: b0,
+                value: s.level,
+                curve: if s.flag { 0.0 } else { s.level / 100.0 },
+            },
+        },
+        70 => RemoveAutomationPoints {
+            lane,
+            from: b0.min(b1),
+            to: b0.max(b1),
+        },
+        71 => SetAutomationEnabled {
+            lane,
+            enabled: s.flag,
+        },
         _ => unreachable!(),
     }
 }
@@ -963,9 +1046,10 @@ fn check_project(p: &Project) -> Result<(), String> {
 // ---------------------------------------------------------------------------------------------
 // The state machine.
 
-/// Counts what the session logs, to check every action reaches the sink once.
+/// Counts what the session logs, to check every action reaches the sink once, and keeps the
+/// log to replay it.
 #[derive(Clone, Default)]
-struct Counts(Arc<Mutex<(usize, usize, usize)>>);
+struct Counts(Arc<Mutex<(usize, usize, usize)>>, Arc<Mutex<Vec<Action>>>);
 
 impl ActionSink for Counts {
     fn record(&mut self, _: &Actor, _: Source, action: &Action, _: &Project) {
@@ -975,6 +1059,7 @@ impl ActionSink for Counts {
             Action::Rejected { .. } => c.1 += 1,
             Action::Undo | Action::Redo | Action::Event { .. } => c.2 += 1,
         }
+        self.1.lock().unwrap().push(action.clone());
     }
 }
 
@@ -1111,6 +1196,24 @@ fn furnished() -> Project {
             source: Some(lead),
         },
     );
+    run(
+        &mut s,
+        AddAutomationLane {
+            target: AutomationTarget::TrackVolume { track: lead },
+            points: vec![
+                AutomationPoint {
+                    beat: 0.0,
+                    value: -12.0,
+                    curve: 0.0,
+                },
+                AutomationPoint {
+                    beat: 4.0,
+                    value: 0.0,
+                    curve: 0.0,
+                },
+            ],
+        },
+    );
     let take = |pitch| {
         vec![NoteSpec {
             pitch,
@@ -1158,7 +1261,7 @@ fn run_sequence(
 ) -> Result<(), TestCaseError> {
     let me = Actor::agent("prop");
     let counts = Counts::default();
-    let mut s = Session::new(start).with_sink(Box::new(counts.clone()));
+    let mut s = Session::new(start.clone()).with_sink(Box::new(counts.clone()));
     // What undo and redo must give back, newest last.
     let mut undo: Vec<Project> = Vec::new();
     let mut redo: Vec<Project> = Vec::new();
@@ -1221,6 +1324,28 @@ fn run_sequence(
                     }
                 }
             }
+            Op::Gesture(levels) => {
+                let Some(track) = before.tracks.first().map(|t| t.id) else {
+                    continue;
+                };
+                let mut ok = 0;
+                for &volume_db in levels {
+                    let cmd = Command::SetTrackVolume { track, volume_db };
+                    match s.execute_gesture(&me, Source::Ui, cmd, "fader") {
+                        Ok(_) => ok += 1,
+                        Err(_) => logged.1 += 1,
+                    }
+                }
+                logged.0 += ok;
+                if ok > 0 {
+                    let rev = s.revision() - 1;
+                    check_step(&mut s, &me, &before, rev)
+                        .map_err(|e| TestCaseError::fail(ctx(&format!("gesture: {e}"))))?;
+                    undo.push(before);
+                    redo.clear();
+                    logged.2 += 2;
+                }
+            }
             Op::Batch(seeds) => {
                 // Each command is built against the project as the batch has left it so far,
                 // so batches can refer to what earlier commands in them created.
@@ -1237,6 +1362,11 @@ fn run_sequence(
                 }
                 let ctx = |what: &str| format!("{}\ncommands: {cmds:#?}", ctx(what));
                 match s.execute_batch(&me, Source::Mcp, cmds.clone()) {
+                    Ok(outs) if cmds.is_empty() => {
+                        prop_assert!(outs.is_empty());
+                        prop_assert!(s.project() == &before, "{}", ctx("empty batch changed it"));
+                        prop_assert_eq!(s.revision(), rev, "{}", ctx("empty batch is a step"));
+                    }
                     Ok(outs) => {
                         prop_assert!(!fails, "{}", ctx("batch passed though a command fails"));
                         prop_assert_eq!(outs.len(), cmds.len());
@@ -1289,6 +1419,19 @@ fn run_sequence(
             step
         );
     }
+
+    // The log replays: what it recorded, done again from the start, ends where the session is.
+    let mut again = Session::new(start);
+    for (i, action) in counts.1.lock().unwrap().iter().enumerate() {
+        again
+            .replay(&me, Source::Ui, action)
+            .map_err(|e| TestCaseError::fail(format!("log entry {i} ({action:?}) fails: {e}")))?;
+    }
+    prop_assert!(
+        again.project() == s.project(),
+        "the log replays to another project"
+    );
+    prop_assert_eq!(again.can_undo(), s.can_undo(), "replayed undo history");
 
     // And all the way back: every step undoes to exactly what it was.
     while let Some(expected) = undo.pop() {
@@ -1510,6 +1653,7 @@ fn outcomes_and_errors_round_trip_through_json() {
             CommandError::NoNote(id),
             CommandError::NoDevice(id),
             CommandError::NoMarker(id),
+            CommandError::NoAutomationLane(id),
             CommandError::Invalid(msg.clone()),
         ] {
             let json = serde_json::to_string(&e).unwrap();
@@ -1522,6 +1666,7 @@ fn outcomes_and_errors_round_trip_through_json() {
                 | CommandError::NoNote(_)
                 | CommandError::NoDevice(_)
                 | CommandError::NoMarker(_)
+                | CommandError::NoAutomationLane(_)
                 | CommandError::Invalid(_) => {}
             }
         }

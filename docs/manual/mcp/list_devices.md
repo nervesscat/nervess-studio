@@ -66,6 +66,14 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "role": "instrument"
   },
   {
+    "category": "Analog",
+    "description": "Mono/Poly-style four-VCO synth: Mono (four VCOs stacked), Poly (each VCO a voice), Unison/Share; Sync and X-Mod effects with an envelope sweep, 24 dB filter. Fat leads, sync sweeps, x-mod bells, four-voice pads, arps.",
+    "kind": "synth.monopoly",
+    "name": "MonoPoly",
+    "presets": 12,
+    "role": "instrument"
+  },
+  {
     "category": "Chip",
     "description": "NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, 16-level volume, arpeggio (chord shapes or held keys), period-stepped portamento, mono/legato, sweep and vibrato. Noise pitch follows the tracker convention (16 periods, repeating every 16 semitones).",
     "kind": "synth.chip",
@@ -82,6 +90,14 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "role": "instrument"
   },
   {
+    "category": "Analog",
+    "description": "TB-303-style acid bass: saw or square VCO, squelchy resonant low-pass, env mod and decay, accent with a building accent sweep, slide, overdrive. Play hard (velocity over the threshold) for accents, overlap notes to slide.",
+    "kind": "synth.acid",
+    "name": "Acid",
+    "presets": 10,
+    "role": "instrument"
+  },
+  {
     "category": "Organ",
     "description": "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker, with an optional pedal-bass split (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.",
     "kind": "synth.organ",
@@ -91,31 +107,15 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "Analog",
-    "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
-    "kind": "synth.poly",
-    "name": "Poly",
-    "presets": 18,
+    "description": "Memorymoog-style 6-voice poly: three VCOs per voice with sync and a low-freq VCO-3, noise, 24 dB Moog ladder, filter and loudness contours, poly-mod, LFO, mono/unison, glide. Huge basses, brass, leads, warm pads.",
+    "kind": "synth.memorymoog",
+    "name": "Memorymoog",
+    "presets": 12,
     "role": "instrument"
   },
   {
     "category": "Analog",
-    "description": "Prophet-5-style 10-voice poly: two VCOs with sync, Poly-Mod (filter env and osc B into osc A and the filter), 4-pole filter, unison. Brass, sync leads, bells, pads.",
-    "kind": "synth.prophet",
-    "name": "Prophet",
-    "presets": 17,
-    "role": "instrument"
-  },
-  {
-    "category": "Drums",
-    "description": "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. With Accent up, notes at velocity 100 and over are louder and punchier, like the machines' accent step. Per-sound tune, decay, level, pan and choke group (a pad cuts the others sounding in its group; the hats share group 1).",
-    "kind": "synth.drums",
-    "name": "Drum Machine",
-    "presets": 18,
-    "role": "instrument"
-  },
-  {
-    "category": "FM",
-    "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-… (94 more lines)
+    "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
+… (158 more lines)
 ```
 

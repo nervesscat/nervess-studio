@@ -222,6 +222,13 @@ pub enum Command {
         clip: Id,
         length: Beats,
     },
+    /// Moves a clip's start, keeping its end where it is: MIDI notes keep their place in the
+    /// song (those now before the start go), audio keeps playing the same sound at the same
+    /// time (its offset in the sample moves with the start; never before the sample begins).
+    TrimClipStart {
+        clip: Id,
+        start: Beats,
+    },
     RenameClip {
         clip: Id,
         name: String,
@@ -379,6 +386,37 @@ pub enum Command {
     SetMetronome {
         metronome: Metronome,
     },
+
+    // Automation (one lane per target; values in the target's own units)
+    /// Adds a lane for a target that has none, optionally with its points.
+    AddAutomationLane {
+        target: AutomationTarget,
+        #[serde(default)]
+        points: Vec<AutomationPoint>,
+    },
+    RemoveAutomationLane {
+        lane: Id,
+    },
+    /// Replaces every point of a lane (sorted by beat here).
+    SetAutomationPoints {
+        lane: Id,
+        points: Vec<AutomationPoint>,
+    },
+    /// Adds one point; a point already at that beat stays, before it (a step).
+    AddAutomationPoint {
+        lane: Id,
+        point: AutomationPoint,
+    },
+    /// Removes the points with `from <= beat <= to`.
+    RemoveAutomationPoints {
+        lane: Id,
+        from: Beats,
+        to: Beats,
+    },
+    SetAutomationEnabled {
+        lane: Id,
+        enabled: bool,
+    },
 }
 
 /// What [`Command::TransformNotes`] does to the notes it is given.
@@ -448,6 +486,8 @@ pub enum CommandError {
     NoMarker(Id),
     #[error("invalid: {0}")]
     Invalid(String),
+    #[error("no automation lane {0}")]
+    NoAutomationLane(Id),
 }
 
 const TRACK_COLORS: &[&str] = &[
@@ -592,6 +632,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     t.group = removed.group;
                 }
             }
+            prune_automation(p);
         }
         DuplicateTrack { track, name } => {
             let i = track_index(p, *track)?;
@@ -779,6 +820,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let id = p.alloc_id();
             let device = new_device(id, kind, name);
             track_mut(p, *track)?.instrument = Some(device);
+            prune_automation(p);
             out.created.push(id);
         }
         AddEffect {
@@ -817,6 +859,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             if !found {
                 return Err(CommandError::NoDevice(*device));
             }
+            prune_automation(p);
         }
         MoveEffect { device, index } => {
             let chain = p
@@ -962,6 +1005,34 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_span(c.start, *length)?;
             c.length = *length;
         }
+        TrimClipStart { clip, start } => {
+            let c = p.clip(*clip).ok_or(CommandError::NoClip(*clip))?.clone();
+            let end = c.start + c.length;
+            let mut start = *start;
+            if let ClipContent::Audio { offset_seconds, .. } = &c.content {
+                // Not before the first sample of the file (through the tempo map).
+                let first = p.seconds_to_beats(p.beats_to_seconds(c.start) - offset_seconds);
+                start = start.max(first);
+            }
+            check_span(start, end - start)?;
+            let d = start - c.start;
+            // The sound at the new start, in seconds into the sample.
+            let shift = p.beats_to_seconds(start) - p.beats_to_seconds(c.start);
+            let c = clip_mut(p, *clip)?;
+            match &mut c.content {
+                ClipContent::Midi { notes } => {
+                    notes.retain(|n| n.start >= d - 1e-9);
+                    for n in notes.iter_mut() {
+                        n.start = (n.start - d).max(0.0);
+                    }
+                }
+                ClipContent::Audio { offset_seconds, .. } => {
+                    *offset_seconds = (*offset_seconds + shift).max(0.0);
+                }
+            }
+            c.start = start;
+            c.length = end - start;
+        }
         RenameClip { clip, name } => clip_mut(p, *clip)?.name = name.clone(),
         DuplicateClip { clip, start, track } => {
             let src = clip_mut(p, *clip)?.clone();
@@ -1059,6 +1130,9 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let c = clip_mut(p, keep)?;
             c.length = end - start;
             c.content = ClipContent::Midi { notes };
+            // The joined clip is a new whole: the first part's takes no longer fit it.
+            c.takes.clear();
+            c.active_take = None;
         }
         MoveEffectToTrack {
             device,
@@ -1374,6 +1448,57 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         )?,
         RemoveMidiMapping { mapping } => live::remove_mapping(p, *mapping)?,
         SetMetronome { metronome } => live::set_metronome(p, metronome)?,
+        AddAutomationLane { target, points } => {
+            match target {
+                AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
+                    track_index(p, *track)?;
+                }
+                AutomationTarget::MasterVolume => {}
+                AutomationTarget::DeviceParam { device, param } => {
+                    device_mut(p, *device)?;
+                    if param.is_empty() {
+                        return Err(CommandError::Invalid("no parameter given".into()));
+                    }
+                }
+            }
+            if p.lane_for(target).is_some() {
+                return Err(CommandError::Invalid(
+                    "that target already has an automation lane".into(),
+                ));
+            }
+            let points = automation_points(target, points)?;
+            let id = p.alloc_id();
+            p.automation.push(AutomationLane {
+                id,
+                target: target.clone(),
+                points,
+                enabled: true,
+            });
+            out.created.push(id);
+        }
+        RemoveAutomationLane { lane } => {
+            lane_mut(p, *lane)?;
+            p.automation.retain(|l| l.id != *lane);
+        }
+        SetAutomationPoints { lane, points } => {
+            let l = lane_mut(p, *lane)?;
+            l.points = automation_points(&l.target, points)?;
+        }
+        AddAutomationPoint { lane, point } => {
+            let l = lane_mut(p, *lane)?;
+            let mut new = automation_points(&l.target, std::slice::from_ref(point))?;
+            let at = l.points.partition_point(|q| q.beat <= point.beat);
+            l.points.insert(at, new.remove(0));
+        }
+        RemoveAutomationPoints { lane, from, to } => {
+            if from.is_nan() || to.is_nan() {
+                return Err(CommandError::Invalid("beats must be numbers".into()));
+            }
+            lane_mut(p, *lane)?
+                .points
+                .retain(|q| q.beat < *from || q.beat > *to);
+        }
+        SetAutomationEnabled { lane, enabled } => lane_mut(p, *lane)?.enabled = *enabled,
     }
     if matches!(
         cmd,
@@ -1538,6 +1663,56 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
     })
 }
 
+fn lane_mut(p: &mut Project, id: Id) -> Result<&mut AutomationLane, CommandError> {
+    p.automation
+        .iter_mut()
+        .find(|l| l.id == id)
+        .ok_or(CommandError::NoAutomationLane(id))
+}
+
+/// Validates points for a target and sorts them by beat (stable, so equal beats make a step).
+/// Volumes and pan are clamped like their faders; device params are clamped by the engine.
+fn automation_points(
+    target: &AutomationTarget,
+    points: &[AutomationPoint],
+) -> Result<Vec<AutomationPoint>, CommandError> {
+    let mut out = Vec::with_capacity(points.len());
+    for q in points {
+        check_beat(q.beat)?;
+        check_finite(q.value)?;
+        check_finite(q.curve)?;
+        let value = match target {
+            AutomationTarget::TrackVolume { .. } | AutomationTarget::MasterVolume => {
+                q.value.clamp(-144.0, 24.0)
+            }
+            AutomationTarget::TrackPan { .. } => q.value.clamp(-1.0, 1.0),
+            AutomationTarget::DeviceParam { .. } => q.value,
+        };
+        out.push(AutomationPoint {
+            beat: q.beat,
+            value,
+            curve: q.curve.clamp(-1.0, 1.0),
+        });
+    }
+    out.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    Ok(out)
+}
+
+/// Drops the lanes whose track or device is gone.
+fn prune_automation(p: &mut Project) {
+    let lanes = std::mem::take(&mut p.automation);
+    p.automation = lanes
+        .into_iter()
+        .filter(|l| match &l.target {
+            AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
+                p.track(*track).is_some()
+            }
+            AutomationTarget::MasterVolume => true,
+            AutomationTarget::DeviceParam { device, .. } => p.device(*device).is_some(),
+        })
+        .collect();
+}
+
 fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
     Device {
         id,
@@ -1674,6 +1849,10 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
         start: from,
         length,
         content,
+        // A cut commits the take that plays: the other takes are of the whole recording and
+        // would not fit the part (and must not share ids between parts).
+        takes: Vec::new(),
+        active_take: None,
         ..c.clone()
     }
 }

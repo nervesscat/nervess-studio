@@ -64,7 +64,9 @@ Result shape (measured numbers depend on the sound and the DSP, so they are show
   "master": {
     "bands": [
       {
+        "crest_db": "<number>",
         "name": "sub",
+        "peak_db": "<number>",
         "rel_db": "<number>",
         "rms_db": "<number>"
       }

@@ -41,6 +41,12 @@ Join several with *and* or commas. Synonyms work too: *airy* / *crisp* (brighter
 opposite of its own: *drier* / *closer* (less space), *narrower* / *mono* (less wide),
 *cleaner* (less dirty), *thinner* / *leaner* (less warm).
 
+## Sends
+
+On a whole track, **More space** (and *drier*) also moves the track's sends to return tracks
+that hold a reverb or delay: 2 dB per step, between −40 and 0 dB, in the same undo step. A
+track with no reverb of its own but a send to a reverb bus therefore still gets more space.
+
 ## Limits
 
 Each move stops at the edge of a musical range: a filter won't open past about 16 kHz, a
@@ -52,7 +58,10 @@ does: a reverb (`fx.plate`) for more space, `fx.ensemble` for width, `fx.drive` 
 
 ## For agents
 
-`apply_adjective` takes the same words and phrases on a device or a whole track, and
-`list_adjectives` shows what each word would move. See the
+`apply_adjective` takes the same words and phrases on a device or a whole track (with
+`children: true` on a group, its tracks too), `to` for an absolute position, and `listen` to
+measure the change; `list_adjectives` shows what each word would move, `describe_sound` where a
+track sits in words, and `macro_taste` which words the human keeps. The `tweak_sound` prompt
+walks through it. See the
 [MCP tool reference](mcp/README.md). Over HTTP: `GET /api/adjectives` and
 `POST /api/adjective` (see `crates/studio-server/PROTOCOL.md`).

@@ -19,10 +19,13 @@ import type {
   MeterFrame,
   PresetInfo,
   Project,
+  RunningPlugin,
   AutosaveSettings,
   DemoEntry,
   FileEntry,
   UnsavedWork,
+  ProjectVersion,
+  StartPageData,
   InboxRequest,
   DiskInfo,
   ForgetPreview,
@@ -40,6 +43,8 @@ import type {
   SamplePeaks,
   MidiImportResult,
   ServerMessage,
+  ControllersStatus,
+  ControllerScriptChoice,
   TransportAction,
   TransportState,
   AudioInputRequest,
@@ -120,6 +125,12 @@ export const api = {
     autosaves: () => fetch("/api/files/autosaves").then((r) => json<FileEntry[]>(r)),
     /** The open project's backups (versions its saves replaced), newest first. */
     backups: () => fetch("/api/files/backups").then((r) => json<FileEntry[]>(r)),
+    /** The start page: recent projects with what each holds. */
+    start: () => fetch("/api/start").then((r) => json<StartPageData>(r)),
+    /** The open project's previous versions with what each holds, newest first. */
+    versions: () => fetch("/api/files/versions").then((r) => json<ProjectVersion[]>(r)),
+    /** Opens a previous version as unsaved changes to the open file. */
+    restoreVersion: (path: string) => post("/api/files/versions/restore", { path }).then((r) => json<FileStatus>(r)),
     new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r)),
     /** Absolute, or relative to the studio's projects folder. */
     open: (path: string) => post("/api/files/open", { path }).then((r) => json<FileStatus>(r)),
@@ -191,6 +202,12 @@ export const api = {
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
+  plugins: {
+    running: () => fetch("/api/plugins/running").then((r) => json<{ running: RunningPlugin[] }>(r)),
+    /** Opens (or closes) a hosted plugin device's own editor window. */
+    editor: (device: number, open: boolean) =>
+      post("/api/plugins/editor", { device, open }).then((r) => json<{ device: number; editor_open: boolean }>(r)),
+  },
 
   /** Device presets the user saved, and every favourite. */
   presets: {
@@ -255,6 +272,14 @@ export const api = {
     /** Maps the next CC moved on a controller to `target` (an `add_midi_mapping` command). */
     learn: (target: MappingTarget) => post("/api/io/learn", { target }).then((r) => json<IoStatus>(r)),
     cancelLearn: () => post("/api/io/learn/cancel").then((r) => json<IoStatus>(r)),
+    /** Controller scripts, the shared focus, and each connected controller with what it controls. */
+    controllers: () => fetch("/api/io/controllers").then((r) => json<ControllersStatus>(r)),
+    /** Picks a port's script: an id, null for none (plain MIDI), or "auto" to detect it by name. */
+    assignController: (port: string, script: ControllerScriptChoice) =>
+      post("/api/io/controllers/assign", { port, script }).then((r) => json<ControllersStatus>(r)),
+    /** Points the controllers' knobs at a device (the UI's selection); a track alone, its first device. */
+    focus: (track: Id | null, device: Id | null) =>
+      post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
   },
 };
 
@@ -288,8 +313,18 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
   };
 }
 
-/** The last controller message (WS `midi_in`), for activity lights read from animation frames. */
-export const midiIn: { latest: MidiInEvent | null; at: number } = { latest: null, at: 0 };
+/** How many recent controller messages `midiIn.recent` keeps. */
+export const MIDI_IN_RECENT = 64;
+
+/**
+ * The last controller message (WS `midi_in`), for activity lights read from animation frames,
+ * and the most recent ones (newest last, with `performance.now()` arrival) for the test view.
+ */
+export const midiIn: { latest: MidiInEvent | null; at: number; recent: (MidiInEvent & { at: number })[] } = {
+  latest: null,
+  at: 0,
+  recent: [],
+};
 
 export interface StudioHandlers {
   project: (p: Project) => void;
@@ -326,8 +361,11 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
     }
     case "midi_in": {
       const e: MidiInEvent = { kind: msg.kind, channel: msg.channel, number: msg.number, value: msg.value };
+      if (typeof msg.port === "string") e.port = msg.port;
       midiIn.latest = e;
       midiIn.at = performance.now();
+      midiIn.recent.push({ ...e, at: midiIn.at });
+      if (midiIn.recent.length > MIDI_IN_RECENT) midiIn.recent.splice(0, midiIn.recent.length - MIDI_IN_RECENT);
       handlers.midiIn?.(e);
       break;
     }

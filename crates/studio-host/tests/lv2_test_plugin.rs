@@ -118,6 +118,13 @@ fn describes_the_bundle() {
     assert_eq!(ids, ["gain", "polarity"]);
     assert_eq!(gain.params[1].unit, Unit::Choice);
     assert_eq!(gain.params[1].choices, ["Normal", "Inverted"]);
+    assert_eq!(gain.presets.len(), 1);
+    assert_eq!(gain.presets[0].name, "Loud, inverted");
+    assert_eq!(
+        gain.presets[0].params,
+        [("gain".to_string(), 1.5), ("polarity".to_string(), 1.0)],
+        "the scale point 10 is choice 1"
+    );
     let sine = find("urn:nervess:test:lv2:sine");
     assert_eq!(sine.role, DeviceRole::Instrument);
     assert_eq!(sine.category, "Synth");

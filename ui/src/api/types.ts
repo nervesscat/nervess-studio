@@ -94,6 +94,49 @@ export interface AutosaveSettings {
   idle_secs: number;
 }
 
+/** A project at a glance (`studio_files::summary`): for lists of files. */
+export interface ProjectSummary {
+  name: string;
+  tempo_bpm: number;
+  time_signature: [number, number];
+  tracks: number;
+  clips: number;
+  length_beats: number;
+  duration_secs: number;
+  /** One row per track (the first 16): its colour and its clips as [start, end] fractions. */
+  thumbnail: ThumbRow[];
+}
+
+export interface ThumbRow {
+  color: string;
+  clips: [number, number][];
+}
+
+/** A recent project on the start page (`GET /api/start`). */
+export interface StartRecent {
+  path: string;
+  name: string;
+  /** Unix seconds: last opened or saved. */
+  at: number;
+  /** Null when the file cannot be read. */
+  summary: ProjectSummary | null;
+}
+
+/** `GET /api/start`. */
+export interface StartPageData {
+  recent: StartRecent[];
+}
+
+/** A previous version of the open project (`GET /api/files/versions`). */
+export interface ProjectVersion {
+  /** The backup file. */
+  path: string;
+  /** Unix seconds when it was replaced by a save. */
+  at: number;
+  /** Null when the backup cannot be read. */
+  summary: ProjectSummary | null;
+}
+
 /** From `beat` on, the tempo is `bpm` (until the next change). */
 export interface TempoChange {
   beat: Beats;
@@ -202,6 +245,23 @@ export interface Clip {
   active_take?: Id;
   /** Link group: clips with the same link share their content (an edit to one edits all). */
   link?: Id;
+  /** A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller. */
+  controllers?: ControllerLane[];
+}
+
+/** What a controller lane drives (studio_core::Controller). */
+export type Controller = { type: "pitch_bend" } | { type: "aftertouch" } | { type: "cc"; number: number };
+
+/** One breakpoint: beats from the clip's start; value -1..1 for pitch bend, else 0..1. */
+export interface ControlPoint {
+  beat: Beats;
+  value: number;
+}
+
+/** Straight lines between points, holding the first and last value outside them. */
+export interface ControllerLane {
+  controller: Controller;
+  points: ControlPoint[];
 }
 
 export interface Take {
@@ -522,6 +582,8 @@ export interface MidiImportOptions {
 export interface MidiImportResult {
   tracks: number;
   notes: number;
+  /** Controller messages (CC, pitch bend, channel aftertouch) brought in as clip lanes. */
+  controller_events?: number;
   tempo_bpm?: number;
   length_beats?: number;
 }
@@ -687,11 +749,89 @@ export interface RecordStopResult {
 
 /** Activity from a hardware controller (WS `midi_in`, throttled). */
 export interface MidiInEvent {
+  /** The MIDI input it came from (`MidiPort.id`); older studios leave it out. */
+  port?: string;
   kind: "note_on" | "note_off" | "cc";
   channel: number;
   number: number;
   value: number;
 }
+
+// Hardware controller scripts (studio-io `controllers`): `GET /api/io/controllers`.
+
+/** How a controller speaks (studio_io::controllers::Protocol). */
+export type Protocol = "midi" | "mackie" | "hui";
+
+/** A transport or navigation button a script maps (studio_io::controllers::Button). */
+export type ControllerButton =
+  | "play" | "stop" | "record" | "loop" | "rewind" | "forward" | "metronome" | "undo" | "redo"
+  | "track_prev" | "track_next" | "device_prev" | "device_next" | "page_prev" | "page_next"
+  | "bank_prev" | "bank_next" | "marker_set" | "marker_prev" | "marker_next";
+
+/** A controller script in brief (studio_io::controllers::ProfileSummary). */
+export interface ProfileSummary {
+  id: string;
+  name: string;
+  vendor: string;
+  protocol: Protocol;
+  knobs: number;
+  faders: number;
+  pads: number;
+  buttons: ControllerButton[];
+  notes: string;
+}
+
+/** What every connected controller works now (studio_io::controllers::Focus). */
+export interface ControllerFocus {
+  track: Id | null;
+  device: Id | null;
+  /** The page of the focused device's params the knobs are on (0-based). */
+  page: number;
+  /** The index of the first track the faders work. */
+  bank: number;
+}
+
+/** One knob and what it controls (studio_io::controllers::KnobView). */
+export interface KnobView {
+  index: number;
+  label: string;
+  /** Where the value sits, 0..1. */
+  position: number;
+}
+
+/** What a controller controls now (studio_io::controllers::SurfaceView). */
+export interface SurfaceView {
+  /** The script's id. */
+  profile: string;
+  /** The focused device's name; null when the knobs work track pans. */
+  device: string | null;
+  /** 0-based. */
+  page: number;
+  pages: number;
+  knobs: KnobView[];
+  /** Track names under the faders. */
+  faders: string[];
+}
+
+/** A connected controller (studio_io::ControllerStatus). */
+export interface ControllerStatus {
+  port: string;
+  /** The script it uses; null for plain MIDI. */
+  script: string | null;
+  /** Chosen by hand rather than detected by the port's name. */
+  assigned: boolean;
+  view: SurfaceView | null;
+}
+
+/** `GET /api/io/controllers` (studio_io::ControllersStatus plus the scripts known). */
+export interface ControllersStatus {
+  scripts: ProfileSummary[];
+  focus: ControllerFocus;
+  controllers: ControllerStatus[];
+}
+
+/** `POST /api/io/controllers/assign`: a script id, null for none (plain MIDI), or "auto". */
+export type ControllerScriptChoice = string | null;
 
 /** Messages the studio sends over /ws. */
 export type ServerMessage =
@@ -835,4 +975,15 @@ export interface AdjectiveResult {
   devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
   /** On a track: the sends to reverb and delay returns that "more space" moved. */
   sends?: { to: string; from_db: number; to_db: number }[];
+}
+
+/** A hosted plugin device running now (`GET /api/plugins/running`). */
+export interface RunningPlugin {
+  device: Id;
+  kind: string;
+  /** Samples, as of its last activation. */
+  latency: number;
+  /** It has an editor that can be shown on this system. */
+  has_editor: boolean;
+  editor_open: boolean;
 }

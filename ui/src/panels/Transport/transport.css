@@ -25,15 +25,6 @@
 .tp-lcd.is-editing input { width: 100%; height: 24px; background: transparent; border: 0; font: 600 16px var(--mono); color: var(--accent); text-align: right; }
 
 /* File menu */
-.fm-btn { height: 22px; }
-.fm-section { display: contents; }
-.fm-menu { position: fixed; z-index: 60; min-width: 220px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 4px 0; box-shadow: 0 8px 28px var(--shadow); display: flex; flex-direction: column; }
-.fm-item { display: flex; justify-content: space-between; align-items: center; gap: 16px; border: 0; border-radius: 0; background: transparent; text-align: left; height: 24px; padding: 0 12px; }
-.fm-item:hover { background: var(--accent-2); color: #fff; }
-.fm-recent { color: var(--muted); padding-left: 20px; }
-.fm-recent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fm-sep { border-top: 1px solid var(--line); margin: 4px 0; padding: 2px 12px 0; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
-.fm-sep:empty { padding: 0; }
 
 /* File dialog */
 .fd { background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; width: min(620px, 92vw); max-height: 80vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px var(--shadow); }
@@ -99,3 +90,7 @@
 @media (max-width: 1340px) {
   .tp-cpu-bar, .tp-cpu > .tp-unit, .tp-master > .tp-unit { display: none; }
 }
+/* Previous versions */
+.vd-list { max-height: 320px; }
+.vd-item { grid-template-columns: auto 1fr 2fr; height: 34px; align-items: center; }
+.project-thumb { display: block; border-radius: 2px; }

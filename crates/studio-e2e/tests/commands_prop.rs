@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 79;
+const VARIANTS: usize = 80;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -106,6 +106,7 @@ fn variant_index(c: &Command) -> usize {
         CompTakes { .. } => 76,
         AddMeterChange { .. } => 77,
         RemoveMeterChange { .. } => 78,
+        SetControllerLane { .. } => 79,
     }
 }
 
@@ -838,6 +839,28 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 },
                 4 => NoteTransform::Reverse,
                 _ => NoteTransform::Stretch { factor: b0 / 8.0 },
+            },
+        },
+        79 => SetControllerLane {
+            clip,
+            controller: match s.kind % 3 {
+                0 => Controller::PitchBend,
+                1 => Controller::Aftertouch,
+                _ => Controller::Cc { number: s.u8s[0] },
+            },
+            points: if s.flag {
+                Vec::new()
+            } else {
+                vec![
+                    ControlPoint {
+                        beat: b0,
+                        value: s.level - 1.0,
+                    },
+                    ControlPoint {
+                        beat: b1,
+                        value: s.level / 2.0,
+                    },
+                ]
             },
         },
         64 => MoveTime {

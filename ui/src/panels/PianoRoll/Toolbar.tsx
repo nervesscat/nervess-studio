@@ -38,6 +38,14 @@ export interface ToolbarProps {
   setChord: (c: string) => void;
   ghosts: boolean;
   setGhosts: (on: boolean) => void;
+  /** Only the rows of the pitches the clip uses. */
+  fold: boolean;
+  setFold: (on: boolean) => void;
+  /** Drum map mode: GM drum names, the kit's rows, notes as hits. */
+  drums: boolean;
+  setDrums: (on: boolean) => void;
+  /** The hovered row's drum name, in drum map mode. */
+  rowName: string | null;
   follow: boolean;
   setFollow: (on: boolean) => void;
   onFunction: (fn: NoteFunction) => void;
@@ -88,6 +96,13 @@ function SubBar(p: ToolbarProps) {
         ))}
       </select>
       <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show the track's other clips behind" />
+      <Toggle on={p.fold || p.drums} onChange={p.setFold} label="Fold" wide disabled={p.drums} title="Show only the rows of the pitches the clip uses" />
+      <Toggle on={p.drums} onChange={p.setDrums} label="Drums" wide title="Drum map: General MIDI drum names, the kit's rows, notes as hits" />
+      {p.drums && (
+        <span className="pr-rowname" data-testid="pianoroll-row-name" aria-live="polite">
+          {p.rowName ?? ""}
+        </span>
+      )}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
       <span className="pr-sep" />
       <span className="pr-chord" title="The chord the selection spells" aria-live="polite">

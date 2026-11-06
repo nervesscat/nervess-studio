@@ -185,7 +185,7 @@ fn note_event(ctx: &mut Ctx, what: &str, detail: Value) {
 }
 
 /// The file the studio has open (opened from or last saved to), when a host keeps one.
-fn current_file(ctx: &Ctx) -> Option<PathBuf> {
+pub(crate) fn current_file(ctx: &Ctx) -> Option<PathBuf> {
     ctx.host.as_ref().and_then(|h| h.project_file())
 }
 

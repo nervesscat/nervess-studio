@@ -51,6 +51,7 @@ pub mod tape;
 pub mod tape_echo;
 pub mod transient;
 pub mod tremolo;
+pub mod univibe;
 pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
@@ -74,6 +75,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
     (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),
+    (&univibe::INFO, |sr| Box::new(univibe::UniVibe::new(sr))),
     (&rotary::INFO, |sr| Box::new(rotary::Rotary::new(sr))),
     (&compressor::INFO, |sr| {
         Box::new(compressor::Compressor::new(sr))

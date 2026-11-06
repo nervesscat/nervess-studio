@@ -189,8 +189,14 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
   const d = (detail && typeof detail === "object" ? detail : {}) as Record<string, unknown>;
   const beats = num(d.from_beats) ?? num(d.at_beats) ?? num(d.beats) ?? num(d.position_beats);
   switch (what) {
-    case "play":
-      return beats !== undefined ? `Played from ${where(beats, ctx)}` : "Played";
+    case "play": {
+      const loop = Array.isArray(d.loop_region) ? d.loop_region.map(num) : [];
+      const looped = loop.length === 2 && loop[0] !== undefined && loop[1] !== undefined;
+      const from = beats !== undefined ? `Played from ${where(beats, ctx)}` : "Played";
+      return looped ? `${from}, looping ${where(loop[0]!, ctx)} to ${where(loop[1]!, ctx)}` : from;
+    }
+    case "metronome":
+      return d.enabled === false ? "Metronome off" : "Metronome on";
     case "stop":
       return beats !== undefined ? `Stopped at ${where(beats, ctx)}` : "Stopped";
     case "seek":

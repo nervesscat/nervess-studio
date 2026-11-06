@@ -102,6 +102,26 @@ async fn events_and_transport() {
 }
 
 #[tokio::test]
+async fn play_logs_the_loop_region() {
+    let (app, dir) = studio("loop-play");
+    let set = json!({ "commands": [{ "type": "set_loop_region", "region": [4.0, 8.0] }] });
+    let (s, _) = call(&app, "POST", "/api/commands", Some(set)).await;
+    assert_eq!(s, StatusCode::OK);
+    let play = json!({ "action": "play" });
+    call(&app, "POST", "/api/transport", Some(play)).await;
+    let details: Vec<Value> = studio_log::read_all(&dir.join("actions.jsonl"))
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.action {
+            studio_core::Action::Event { what, detail } if what == "play" => Some(detail),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(details.len(), 1);
+    assert_eq!(details[0]["loop_region"], json!([4.0, 8.0]));
+}
+
+#[tokio::test]
 async fn save_new_open_and_recover() {
     let (app, dir) = studio("files");
     let add = json!({ "commands": [{ "type": "add_track", "name": "Keys", "kind": "instrument", "color": null, "index": null }] });

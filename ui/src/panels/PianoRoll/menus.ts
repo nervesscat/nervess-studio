@@ -4,6 +4,7 @@
 
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { FUNCTIONS, type NoteFunction } from "./tools";
+import { TRANSFORMS, type Transform } from "./transforms";
 
 export interface NoteActions {
   remove: () => void;
@@ -16,6 +17,8 @@ export interface NoteActions {
   quantise: (ends: boolean) => void;
   apply: (fn: NoteFunction) => void;
   velocity: (v: number) => void;
+  /** Runs a music tool on the whole clip (the Transform submenu). */
+  transform?: (t: Transform) => void;
 }
 
 export const VELOCITIES = [0.25, 0.5, 0.75, 1] as const;
@@ -39,6 +42,10 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
     },
     { label: none ? "Quantise all" : "Quantise", keys: "Q", run: () => act().quantise(false) },
     { label: "Functions", items: FUNCTIONS.map((fn) => ({ label: fn, run: () => act().apply(fn) })) },
+    {
+      label: "Transform clip",
+      items: TRANSFORMS.map((g) => ({ label: g.label, items: g.items.map((t) => ({ label: t.label, run: () => act().transform?.(t) })) })),
+    },
     SEPARATOR,
     !none && { label: `Delete ${notes}`, keys: "Del", danger: true, run: () => act().remove() },
   ]);

@@ -231,6 +231,7 @@ pub fn autosave_path(data_dir: &Path, path: Option<&Path>, project: &Project) ->
 pub fn autosave(data_dir: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
     let to = autosave_path(data_dir, path, project);
     write_atomic(&to, to_json(project).as_bytes())?;
+    crate::recovery::write_meta(&to, path, project)?;
     Ok(to)
 }
 

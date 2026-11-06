@@ -8,6 +8,7 @@ pub mod bounce;
 pub mod midi;
 pub mod presets;
 pub mod project;
+pub mod recovery;
 pub mod samples;
 
 use std::path::{Path, PathBuf};

@@ -26,6 +26,7 @@ pub mod plugins;
 pub mod presets;
 pub mod project;
 pub mod recording;
+pub mod recovery;
 pub mod reference;
 pub mod render;
 pub mod resonance;
@@ -66,6 +67,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(gainstage::tools());
     v.extend(render::tools());
     v.extend(files::tools());
+    v.extend(recovery::tools());
     v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());

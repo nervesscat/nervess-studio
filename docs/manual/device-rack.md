@@ -60,3 +60,15 @@ values as editable numbers. Devices that keep text values (such as a sample path
 text fields.
 
 For each built-in device's parameters and presets, see [Instruments and effects](devices/README.md).
+
+## Sound macros
+
+Each card has a strip of eight macros under its header: Bright, Dark, Warm, Punch, Wide, Space,
+Dirt and Soft. They move the device's own parameters along a musical mapping, as one undoable
+step. Click applies one step, Shift-click half a step, and Alt-click goes the other way. Dragging a macro up or
+down chooses how much and previews what would move, then applies on release. A thin bar under
+each button shows where the device sits along that word. A greyed-out macro means nothing on
+the device responds to it.
+
+The rack's title has the same macros for the whole chain, plus a box where you type a phrase
+such as "a bit warmer and wider". See [Sound macros](macros.md).

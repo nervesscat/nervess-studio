@@ -22,10 +22,14 @@ one JSON-RPC message per request, answered with a JSON reply (`202 Accepted` for
 notifications). `GET /mcp` is not supported (no server-sent stream). The reply to `initialize`
 carries an `mcp-session-id` header: send it back on every later request, so the action log
 records your edits under the name you gave in `clientInfo.name` (without it you are logged as
-`mcp`). The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
+`mcp`). A session id the studio does not know (one kept from before it restarted) gets
+`404 Not Found`: initialize again. The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
 
 For Claude Code there is a ready plugin in [`agent/claude/`](../../agent/claude/) (an `.mcp.json` and a
-skill that teaches the workflow): `claude --plugin-dir agent/claude`.
+skill that teaches the workflow, with `/compose`, `/mix-review`, `/remix`, `/sound` and `/inbox`):
+`claude --plugin-dir agent/claude`. For your own agent, [`agent/examples/`](../../agent/examples/)
+has small MCP clients in Python and TypeScript, a song built end to end with render-and-fix, and
+an inbox answerer; `studio-e2e` runs them against a real server.
 
 A typical client entry (the exact shape depends on your MCP client):
 
@@ -137,6 +141,7 @@ Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_ch
 | Devices | `list_devices`, `find_devices`, `list_presets`, `get_device`, `set_params`, `apply_preset`, `add_effect`, `edit_device`, `set_device_data`, `load_dx_sysex` |
 | Sound macros | `apply_adjective`, `list_adjectives` |
 | Plugins | `list_plugins`, `rescan_plugins`, `block_plugin`, `unblock_plugin` |
+| User presets | `list_user_presets`, `save_preset`, `apply_user_preset`, `rename_preset`, `delete_preset`, `favourite_preset`, `list_chain_presets`, `save_chain_preset`, `apply_chain_preset`, `list_templates`, `save_template`, `new_from_template` |
 | Mixer | `get_mix`, `mix` |
 | Transport and live | `transport_status`, `play`, `stop`, `seek`, `get_meters`, `audition` |
 | Listening | `render_and_analyze`, `analyze_mix`, `spectrum`, `render_track`, `key_hint`, `snapshot_render`, `compare_renders` |

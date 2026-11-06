@@ -278,6 +278,9 @@ pub struct DynamicEq {
     bands: [Band; BANDS],
     link: f32,
     output: f32,
+    /// Samples until the next coefficient update, counted across blocks so the sound does not
+    /// depend on the block size.
+    countdown: usize,
 }
 
 impl DynamicEq {
@@ -293,6 +296,7 @@ impl DynamicEq {
             ],
             link: 1.0,
             output: 1.0,
+            countdown: 0,
         }
     }
 
@@ -337,8 +341,12 @@ impl DynamicEq {
         let n = left.len().min(right.len());
         let mut start = 0;
         while start < n {
-            let end = (start + SUB).min(n);
-            self.update_gains();
+            if self.countdown == 0 {
+                self.update_gains();
+                self.countdown = SUB;
+            }
+            let end = (start + self.countdown).min(n);
+            self.countdown -= end - start;
             for i in start..end {
                 let (mut l, mut r) = (left[i], right[i]);
                 let (kl, kr) = match key {
@@ -433,6 +441,7 @@ impl Effect for DynamicEq {
 
     fn reset(&mut self) {
         self.bands.iter_mut().for_each(Band::reset);
+        self.countdown = 0;
     }
 
     fn presets(&self) -> &'static [Preset] {

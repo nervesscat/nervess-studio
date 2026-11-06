@@ -740,6 +740,30 @@ impl Exporter<'_> {
             }
             self.xml.close("TempoAutomation");
         }
+        if !p.meter_changes.is_empty() {
+            self.xml.open(
+                "TimeSignatureAutomation",
+                &[("id", "time-signature-automation".into())],
+            );
+            self.xml
+                .empty("Target", &[("parameter", "time-signature".into())]);
+            let (n, d) = p.time_signature;
+            let mut point = |time: f64, n: u8, d: u8| {
+                self.xml.empty(
+                    "TimeSignaturePoint",
+                    &[
+                        ("time", num(time)),
+                        ("numerator", n.to_string()),
+                        ("denominator", d.to_string()),
+                    ],
+                );
+            };
+            point(0.0, n, d);
+            for c in &p.meter_changes {
+                point(c.beat, c.numerator, c.denominator);
+            }
+            self.xml.close("TimeSignatureAutomation");
+        }
         self.xml.close("Arrangement");
     }
 }
@@ -873,7 +897,18 @@ pub fn export(project: &Project, base_dir: Option<&Path>) -> Result<(Vec<u8>, Ex
     let mut meta = Xml::new();
     meta.open("MetaData", &[]);
     meta.text("Title", &project.name);
-    meta.text("Comment", &format!("Made with {VENDOR}"));
+    let info = &project.info;
+    if !info.artist.is_empty() {
+        meta.text("Artist", &info.artist);
+    }
+    if !info.genre.is_empty() {
+        meta.text("Genre", &info.genre);
+    }
+    if info.notes.is_empty() {
+        meta.text("Comment", &format!("Made with {VENDOR}"));
+    } else {
+        meta.text("Comment", &info.notes);
+    }
     meta.close("MetaData");
 
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -1535,20 +1570,25 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
     if !root.has_tag_name("Project") {
         return Err(invalid("project.xml has no <Project>"));
     }
-    let title = archive
+    // metadata.xml: Title, Artist, Genre, Comment, ... as simple text elements.
+    let meta: HashMap<String, String> = archive
         .get("metadata.xml")
         .and_then(|m| std::str::from_utf8(m).ok().map(str::to_string))
         .and_then(|m| {
             let d = roxmltree::Document::parse(&m).ok()?;
-            let t = d
-                .root_element()
-                .children()
-                .find(|c| c.has_tag_name("Title"))?
-                .text()?
-                .trim()
-                .to_string();
-            (!t.is_empty()).then_some(t)
-        });
+            Some(
+                d.root_element()
+                    .children()
+                    .filter(|c| c.is_element())
+                    .filter_map(|c| {
+                        let t = c.text()?.trim().to_string();
+                        (!t.is_empty()).then(|| (c.tag_name().name().to_string(), t))
+                    })
+                    .collect(),
+            )
+        })
+        .unwrap_or_default();
+    let title = meta.get("Title").cloned();
     let application = child(root, "Application").map(|a| {
         format!(
             "{} {}",
@@ -1657,12 +1697,79 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 )?;
             }
         }
+        // Meter changes: the arrangement's time signature points (in beats), the first at the
+        // start being the project's own.
+        let mut meters: Vec<(f64, u8, u8)> = arrangement
+            .and_then(|a| child(a, "TimeSignatureAutomation"))
+            .map(|ta| {
+                children(ta, "TimeSignaturePoint")
+                    .filter_map(|pt| {
+                        let t = attr_f64(pt, "time")?;
+                        let n = pt.attribute("numerator")?.trim().parse::<u8>().ok()?;
+                        let d = pt.attribute("denominator")?.trim().parse::<u8>().ok()?;
+                        (n > 0 && d > 0).then_some((t, n, d))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        meters.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut time_sig = time_sig;
+        if let Some(&(_, n, d)) = meters.first().filter(|m| m.0 <= 1e-9) {
+            time_sig = Some((n, d));
+        }
         if let Some((numerator, denominator)) = time_sig {
             run(
                 &mut scratch,
                 Command::SetTimeSignature {
                     numerator,
                     denominator,
+                },
+            )?;
+        }
+        let mut last = time_sig;
+        for &(beat, numerator, denominator) in meters.iter().filter(|m| m.0 > 1e-9) {
+            if last == Some((numerator, denominator)) {
+                continue;
+            }
+            run(
+                &mut scratch,
+                Command::AddMeterChange {
+                    beat: beat + opts.at,
+                    numerator,
+                    denominator,
+                },
+            )?;
+            last = Some((numerator, denominator));
+        }
+        // The song's credits.
+        let made_by_us = meta
+            .get("Comment")
+            .is_some_and(|c| c.starts_with("Made with "));
+        let artist = meta.get("Artist").or(meta.get("OriginalArtist")).cloned();
+        let genre = meta.get("Genre").cloned();
+        let notes = meta.get("Comment").filter(|_| !made_by_us).cloned();
+        if artist.is_some() || genre.is_some() || notes.is_some() {
+            let field = |v: Option<String>| {
+                v.map(|v| {
+                    v.chars()
+                        .take(studio_core::ProjectInfo::MAX_FIELD)
+                        .collect()
+                })
+            };
+            run(
+                &mut scratch,
+                Command::SetProjectInfo {
+                    artist: field(artist),
+                    genre: field(genre),
+                    key: None,
+                    notes: notes.map(|n| {
+                        let mut n = n;
+                        while n.len() > studio_core::ProjectInfo::MAX_NOTES {
+                            n.pop();
+                        }
+                        n
+                    }),
+                    tags: None,
                 },
             )?;
         }

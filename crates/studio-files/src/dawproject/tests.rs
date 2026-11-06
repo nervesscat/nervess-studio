@@ -848,3 +848,63 @@ fn open_makes_a_project_and_export_file_writes_one() {
     assert_eq!(import.clips, 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn meter_changes_and_song_info_go_out_and_come_back() {
+    let mut src = Project::default();
+    for cmd in [
+        Command::SetTimeSignature {
+            numerator: 4,
+            denominator: 4,
+        },
+        Command::AddMeterChange {
+            beat: 16.0,
+            numerator: 7,
+            denominator: 8,
+        },
+        Command::AddMeterChange {
+            beat: 23.0,
+            numerator: 4,
+            denominator: 4,
+        },
+        Command::SetProjectInfo {
+            artist: Some("The Nervess".into()),
+            genre: Some("Synthwave".into()),
+            key: None,
+            notes: Some("Bridge needs a fill".into()),
+            tags: None,
+        },
+    ] {
+        apply(&mut src, &cmd).unwrap();
+    }
+    let (bytes, _) = export(&src, None).unwrap();
+    let archive = Archive::read(&bytes).unwrap();
+    let meta = std::str::from_utf8(archive.get("metadata.xml").unwrap()).unwrap();
+    assert!(
+        meta.contains("<Artist>The Nervess</Artist>") && meta.contains("<Genre>Synthwave</Genre>")
+    );
+    let xml = std::str::from_utf8(archive.get("project.xml").unwrap()).unwrap();
+    assert!(xml.contains("<TimeSignaturePoint time=\"16.0\" numerator=\"7\" denominator=\"8\"/>"));
+
+    let dir = tmp("meters");
+    let opts = ImportOptions {
+        audio_dir: dir.clone(),
+        ..Default::default()
+    };
+    let im = import(&Project::default(), &bytes, &opts).unwrap();
+    let mut p = Project::default();
+    run_all(&mut p, &im);
+    assert_eq!(p.time_signature, (4, 4));
+    assert_eq!(p.meter_changes, src.meter_changes);
+    assert_eq!(p.info.artist, "The Nervess");
+    assert_eq!(p.info.genre, "Synthwave");
+    assert_eq!(p.info.notes, "Bridge needs a fill");
+
+    // Our own "Made with" comment is not taken for the song's notes.
+    let (plain, _) = export(&Project::default(), None).unwrap();
+    let im = import(&Project::default(), &plain, &opts).unwrap();
+    let mut q = Project::default();
+    run_all(&mut q, &im);
+    assert!(q.info.notes.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

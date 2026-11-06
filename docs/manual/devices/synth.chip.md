@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (26)
+## Parameters (28)
 
 ### Channel
 
@@ -31,6 +31,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `duty` | Duty | 0 12.5% · 1 25% · 2 50% · 3 75% | 50% | choice |
+| `duty_seq` | Duty Sequence | 0 Off · 1 Pluck 12.5-25-50 · 2 Pluck 25-50 · 3 Swell 50-25-12.5 · 4 Wobble 25/50 · 5 Shimmer 12.5/25 · 6 Cycle 12.5-25-50-25 | Off | choice |
+| `duty_frames` | Duty Frames/Step | 1 – 8 | 2 |  |
 | `detune` | Pulse 2 Detune | 0 – 50 | 6 | cents |
 
 ### Noise

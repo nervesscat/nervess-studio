@@ -241,7 +241,31 @@ export type ClipContent =
       gain_db: number;
       fade_in_beats: number;
       fade_out_beats: number;
+      /** Left out when every property is at its default. */
+      props?: AudioClipProps;
     };
+
+/** Mirrors `studio_core::FadeCurve`. */
+export type FadeCurve = "linear" | "equal_power" | "exponential" | "logarithmic" | "s_curve";
+
+/** One point of a clip's gain envelope, in content seconds (offset_seconds + time into the clip). */
+export interface GainPoint {
+  seconds: number;
+  db: number;
+}
+
+/** Mirrors `studio_core::AudioClipProps`: non-destructive clip processing. */
+export interface AudioClipProps {
+  fade_in_curve: FadeCurve;
+  fade_out_curve: FadeCurve;
+  reversed: boolean;
+  /** A reversed clip plays file second `reverse_anchor - q` for content second `q`. */
+  reverse_anchor: number;
+  normalize: boolean;
+  normalize_peak_db: number;
+  remove_dc: boolean;
+  gain_envelope?: GainPoint[];
+}
 
 export interface Note {
   id: Id;
@@ -375,6 +399,8 @@ export interface DeviceInfoWithPresets extends DeviceInfo {
 export interface TransportState {
   playing: boolean;
   position_beats: Beats;
+  /** The metronome is counting in before a recording (the playhead waits). */
+  counting_in?: boolean;
 }
 
 /** `panic` silences every note and effect tail at once. */
@@ -536,11 +562,108 @@ export interface BounceResult {
   files: { path: string; track: Id | null; name: string; analysis: Analysis }[];
 }
 
+// ---- Live input and recording (studio-io) ----
+// Mirrors studio_io::IoStatus (crates/studio-io): `GET /api/io` and the WS `io` message.
+
+export interface MidiPort {
+  id: string;
+  name: string;
+  connected: boolean;
+}
+
+export interface AudioInputDevice {
+  id: string;
+  name: string;
+  channels: number;
+  sample_rate: number;
+}
+
+export interface AudioInputChoice {
+  device: string;
+  /** 0-based. */
+  first_channel: number;
+  stereo: boolean;
+}
+
+export interface QuantizeSettings {
+  /** Grid in beats (0.25 = 1/16). */
+  grid: number;
+  /** 0..1. */
+  strength: number;
+  /** Quantise note ends too. */
+  ends: boolean;
+}
+
+export type RecordState = "idle" | "count_in" | "recording";
+
+export interface RecordSettings {
+  mode: RecordMode;
+  /** Quantise-on-record; null = off. */
+  quantize: QuantizeSettings | null;
+  /** Punch in/out region in beats; null = off. */
+  punch: [Beats, Beats] | null;
+  /** Count in (the project's `metronome.count_in_bars`) before recording. */
+  count_in: boolean;
+}
+
+export interface IoStatus {
+  /** Built with real MIDI/audio input support. */
+  hardware: boolean;
+  midi_inputs: MidiPort[];
+  audio_inputs: AudioInputDevice[];
+  /** The selected recording input. */
+  audio_input: AudioInputChoice | null;
+  /** Hear the audio input through the armed track. */
+  monitoring: boolean;
+  /** Linear peak of the selected input over the last ~50 ms. */
+  input_peak: StereoLevel;
+  settings: RecordSettings;
+  state: RecordState;
+  /** Beat the recording started at. */
+  record_start: Beats | null;
+  /** MIDI learn waiting for a CC for this target. */
+  learn: MappingTarget | null;
+}
+
+/** `POST /api/io/audio-input` body. */
+export interface AudioInputRequest {
+  device: string | null;
+  first_channel?: number;
+  stereo?: boolean;
+}
+
+/** `POST /api/io/note` body: a live note (the computer keyboard as piano). */
+export interface LiveNote {
+  pitch: number;
+  /** 0..1. */
+  velocity: number;
+  on: boolean;
+  /** Without it the note goes to the armed instrument tracks. */
+  track?: Id;
+}
+
+/** `POST /api/io/record/stop` reply. */
+export interface RecordStopResult {
+  status: IoStatus;
+  /** Clips the recording created. */
+  created: Id[];
+}
+
+/** Activity from a hardware controller (WS `midi_in`, throttled). */
+export interface MidiInEvent {
+  kind: "note_on" | "note_off" | "cc";
+  channel: number;
+  number: number;
+  value: number;
+}
+
 /** Messages the studio sends over /ws. */
 export type ServerMessage =
   | { type: "project"; project: Project }
   | ({ type: "transport" } & TransportState)
-  | ({ type: "meters" } & MeterFrame);
+  | ({ type: "meters" } & MeterFrame)
+  | ({ type: "io" } & IoStatus)
+  | ({ type: "midi_in" } & MidiInEvent);
 
 // User presets, chains and templates (studio-files `presets.rs`) and their HTTP replies.
 

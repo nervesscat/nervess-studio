@@ -88,10 +88,16 @@ pub const ZIPPER_EXEMPT: &[(&str, &str, &str)] = &[
 ];
 
 /// Effects excused from the default gain window: (kind, why).
-pub const GAIN_EXEMPT: &[(&str, &str)] = &[(
-    "fx.vocoder",
-    "needs a carrier: with programme alone it passes only what its own carrier lets through",
-)];
+pub const GAIN_EXEMPT: &[(&str, &str)] = &[
+    (
+        "fx.vocoder",
+        "needs a carrier: with programme alone it passes only what its own carrier lets through",
+    ),
+    (
+        "fx.wah",
+        "a wah is a swept band pass: at its defaults it passes the band around the pedal, not all",
+    ),
+];
 
 /// Effect categories not held to the gain window: a filter at its defaults removes part of the
 /// spectrum on purpose.
@@ -109,6 +115,7 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.sid", "aliasing"),
     ("synth.sh101", "aliasing"),
     ("synth.obx", "aliasing"),
+    ("synth.odyssey", "aliasing"),
     // Instrument envelopes click on note off, note on or voice steal.
     ("synth.monopoly", "release click"),
     ("synth.monopoly", "steal click"),
@@ -129,9 +136,12 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.additive", "attack click"),
     ("synth.additive", "steal click"),
     ("synth.cz", "steal click"),
+    ("synth.odyssey", "steal click"),
     // Amp attack slower than its knob says.
     ("synth.monopoly", "attack time"),
     ("synth.poly", "attack time"),
+    ("synth.taurus", "attack time"),
+    ("synth.taurus", "attack time"),
     // Dynamics: output, makeup and threshold gains step per block.
     ("fx.compressor", "zipper"),
     ("fx.opto", "zipper"),

@@ -63,6 +63,18 @@ cycling through every built-in synth, with every built-in effect on a bus, and d
   fails the test if `render_block`, `render_idle`, `release_notes` or `panic` allocates or frees
   while rendering the stress project. This is how "audio-thread code does not allocate" is
   enforced for every registered device.
+- `tests/rt_guard.rs` runs the realtime callback (`Processor::process`) for every device and
+  preset at 44.1/48/96 kHz and buffer sizes 16..2048 under `studio_bench::rt::guarded`, which
+  counts allocations and (Linux x86_64) traps every system call with a seccomp filter: a lock
+  that waits, a sleep, I/O or `mmap` on the audio thread fails it, naming the call.
+- `tests/soak.rs` is the **soak test**: the realtime engine runs flat out (about 25x real time)
+  on a guarded audio thread while the control side fires random play/stop/seek/count-in/loop,
+  live notes, panic, monitoring and project edits (tracks, clips, notes, devices, parameters,
+  tempo, undo/redo) at it. It fails on a panic, an allocation or system call on the audio
+  thread, a non-finite block, a bad transport position or a silent run. `cargo test` runs it
+  for 4 s; `make soak` runs it for 10 minutes (an hour or more of audio) across five
+  rate/buffer pairs. `SOAK_SECONDS=3600 make soak` soaks longer; the seed is printed, and
+  `SOAK_SEED=<seed>` replays a failing run.
 - `cargo run -p studio-bench --release --bin budget` prints the real-time factor and per-device
   costs as Markdown for [`../PERFORMANCE.md`](../PERFORMANCE.md); `cargo bench -p studio-bench`
   runs the criterion benches (`--bench devices`, `--bench renderer`). These are release builds:

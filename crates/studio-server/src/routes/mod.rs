@@ -1,6 +1,8 @@
 //! HTTP routes, one module per area. Each module exposes `router()`; add one line in [`app`].
 
 pub mod bounce;
+pub mod controllers;
+pub mod demos;
 pub mod errors;
 pub mod files;
 pub mod inbox;
@@ -11,8 +13,10 @@ pub mod midi;
 pub mod peaks;
 pub mod presets;
 pub mod project;
+pub mod recovery;
 pub mod samples;
 pub mod semantic;
+pub mod status;
 pub mod taste;
 pub mod transport;
 pub mod ui;
@@ -31,7 +35,10 @@ pub fn app(state: AppState) -> Router {
         .merge(transport::router())
         .merge(log::router())
         .merge(files::router())
+        .merge(demos::router())
+        .merge(recovery::router())
         .merge(io::router())
+        .merge(controllers::router())
         .merge(midi::router())
         .merge(bounce::router())
         .merge(samples::router())
@@ -39,6 +46,7 @@ pub fn app(state: AppState) -> Router {
         .merge(peaks::router())
         .merge(taste::router())
         .merge(semantic::router())
+        .merge(status::router())
         .merge(inbox::router())
         .merge(ws::router())
         .merge(mcp::router())

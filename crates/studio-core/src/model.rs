@@ -1,5 +1,8 @@
 //! The project document: everything that is saved, edited by commands and rendered by the engine.
 
+pub use crate::audio_clip::AudioClipProps;
+pub use crate::comp::CompSegment;
+pub use crate::controllers::{ControlPoint, Controller, ControllerLane};
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
@@ -29,12 +32,19 @@ pub struct Project {
     /// tempo at the start; each change holds until the next.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tempo_changes: Vec<TempoChange>,
+    /// Automation lanes: values that change over the arrangement (at most one lane per target).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub automation: Vec<AutomationLane>,
     pub next_id: Id,
     /// Controller mappings made by MIDI learn.
     #[serde(default)]
     pub midi_mappings: Vec<MidiMapping>,
     #[serde(default)]
     pub metronome: Metronome,
+    /// Time signature changes after the start, sorted by beat, all after beat 0.
+    /// `time_signature` is the meter at the start; each change holds until the next.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub meter_changes: Vec<MeterChange>,
 }
 
 impl Default for Project {
@@ -49,9 +59,11 @@ impl Default for Project {
             loop_region: None,
             markers: Vec::new(),
             tempo_changes: Vec::new(),
+            automation: Vec::new(),
             next_id: 1,
             midi_mappings: Vec::new(),
             metronome: Metronome::default(),
+            meter_changes: Vec::new(),
         }
     }
 }
@@ -125,6 +137,15 @@ impl Project {
         ))
     }
 
+    pub fn automation_lane(&self, id: Id) -> Option<&AutomationLane> {
+        self.automation.iter().find(|l| l.id == id)
+    }
+
+    /// The lane that automates `target`, if there is one.
+    pub fn lane_for(&self, target: &AutomationTarget) -> Option<&AutomationLane> {
+        self.automation.iter().find(|l| &l.target == target)
+    }
+
     /// The groups a track sits in, innermost first (stops at a missing or repeated group).
     pub fn ancestors(&self, track: Id) -> Vec<Id> {
         let mut out = Vec::new();
@@ -140,6 +161,64 @@ impl Project {
     }
 
     /// The tempo at `beat`, following the tempo changes.
+    /// The time signature in force at `beat`.
+    pub fn meter_at(&self, beat: Beats) -> (u8, u8) {
+        self.meter_changes
+            .iter()
+            .take_while(|c| c.beat <= beat)
+            .last()
+            .map_or(self.time_signature, |c| (c.numerator, c.denominator))
+    }
+
+    /// The bars of the song as (start beat, beats per bar) runs: the start meter from 0, then
+    /// each meter change. A change that falls inside a bar starts a new bar where it is.
+    fn meter_runs(&self) -> impl Iterator<Item = (Beats, f64)> + '_ {
+        let len = |(n, d): (u8, u8)| (n.max(1) as f64 * 4.0 / d.max(1) as f64).max(1e-6);
+        std::iter::once((0.0, len(self.time_signature))).chain(
+            self.meter_changes
+                .iter()
+                .map(move |c| (c.beat, len((c.numerator, c.denominator)))),
+        )
+    }
+
+    /// The beat where 1-based `bar` starts, through the meter changes.
+    pub fn bar_start(&self, bar: u32) -> Beats {
+        let mut first_bar = 1u32;
+        let mut start = 0.0;
+        let runs: Vec<(Beats, f64)> = self.meter_runs().collect();
+        for (i, &(at, len)) in runs.iter().enumerate() {
+            let bars = match runs.get(i + 1) {
+                Some(&(next, _)) => ((next - at) / len - 1e-9).ceil().max(0.0) as u32,
+                None => u32::MAX,
+            };
+            if bar < first_bar.saturating_add(bars) {
+                return at + (bar.saturating_sub(first_bar)) as f64 * len;
+            }
+            first_bar = first_bar.saturating_add(bars);
+            start = at;
+        }
+        start
+    }
+
+    /// The 1-based bar `beat` falls in, and the beat it is into that bar.
+    pub fn bar_at(&self, beat: Beats) -> (u32, Beats) {
+        let mut first_bar = 1u32;
+        let runs: Vec<(Beats, f64)> = self.meter_runs().collect();
+        for (i, &(at, len)) in runs.iter().enumerate() {
+            match runs.get(i + 1) {
+                Some(&(next, _)) if beat >= next => {
+                    first_bar += ((next - at) / len - 1e-9).ceil().max(0.0) as u32;
+                }
+                _ => {
+                    let into = (beat - at).max(0.0);
+                    let n = (into / len + 1e-9).floor();
+                    return (first_bar + n as u32, (into - n * len).max(0.0));
+                }
+            }
+        }
+        (first_bar, 0.0)
+    }
+
     pub fn tempo_at(&self, beat: Beats) -> f64 {
         let i = self.tempo_changes.partition_point(|c| c.beat <= beat);
         match i {
@@ -189,6 +268,14 @@ impl Project {
 pub struct TempoChange {
     pub beat: Beats,
     pub bpm: f64,
+}
+
+/// From `beat` on, the meter is `numerator`/`denominator` (until the next change).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MeterChange {
+    pub beat: Beats,
+    pub numerator: u8,
+    pub denominator: u8,
 }
 
 /// A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section.
@@ -303,6 +390,13 @@ pub struct Clip {
     pub takes: Vec<Take>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_take: Option<Id>,
+    /// The link group of a linked clip: clips with the same link share their content, so an
+    /// edit to one is an edit to all (see [`crate::links`]). `None`: the clip is unique.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Id>,
+    /// A MIDI clip's controller curves (pitch bend, aftertouch, CCs), one lane per controller.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<ControllerLane>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -323,6 +417,9 @@ pub enum ClipContent {
         /// Linear fade-out to the clip's end, in beats (0 = none).
         #[serde(default)]
         fade_out_beats: Beats,
+        /// Fade curves, reverse, normalize, DC removal and the gain envelope.
+        #[serde(default, skip_serializing_if = "AudioClipProps::is_default")]
+        props: AudioClipProps,
     },
 }
 
@@ -336,4 +433,44 @@ pub struct Note {
     pub length: Beats,
     /// 0 to 1.
     pub velocity: f32,
+}
+
+/// A value that changes over the arrangement: breakpoints for one target.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutomationLane {
+    pub id: Id,
+    pub target: AutomationTarget,
+    /// Sorted by beat. Before the first point the lane holds its value, likewise after the last.
+    pub points: Vec<AutomationPoint>,
+    /// A disabled lane keeps its points but the target plays its own (manual) value.
+    pub enabled: bool,
+}
+
+/// What a lane automates.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AutomationTarget {
+    /// In dB, like `Bus::volume_db`.
+    TrackVolume { track: Id },
+    /// -1 (left) to 1 (right).
+    TrackPan { track: Id },
+    /// In dB.
+    MasterVolume,
+    /// In the parameter's own range (its `ParamInfo` min..max).
+    DeviceParam { device: Id, param: String },
+}
+
+/// A breakpoint: the target's value at a beat, in the target's own units.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutomationPoint {
+    pub beat: Beats,
+    pub value: f32,
+    /// Shape of the segment to the next point: 0 is a straight line, towards 1 it starts slow
+    /// and ends fast, towards -1 the other way round.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub curve: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }

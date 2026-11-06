@@ -8,7 +8,7 @@ use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Prese
 use studio_dsp::biquad::{Biquad, Shape};
 use studio_dsp::oversample::Oversampler;
 use studio_dsp::saturate::tanh_fast;
-use studio_dsp::OnePole;
+use studio_dsp::{OnePole, Smoother};
 
 const MODELS: &[&str] = &["British E", "British A", "American", "Tube"];
 /// The oversampling factor of the nonlinear stages.
@@ -292,7 +292,8 @@ pub struct Console {
     crosstalk: f32,
     noise: f32,
     auto_gain: bool,
-    output: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     mix: f32,
     stage: Stage,
     ch: [Channel; 2],
@@ -309,7 +310,7 @@ impl Console {
             crosstalk: 0.0,
             noise: 0.0,
             auto_gain: true,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
             mix: 1.0,
             stage: Stage {
                 heat: 1.0,
@@ -328,6 +329,7 @@ impl Console {
         for p in INFO.params {
             c.set_param(p.id, p.default);
         }
+        c.output.snap();
         c.reset();
         c
     }
@@ -387,7 +389,7 @@ impl Effect for Console {
                 };
             }
             "auto_gain" => self.auto_gain = value >= 0.5,
-            "output" => self.output = db_to_gain(value.clamp(-12.0, 12.0)),
+            "output" => self.output.target = db_to_gain(value.clamp(-12.0, 12.0)),
             "mix" => self.mix = value.clamp(0.0, 1.0),
             _ => return,
         }
@@ -397,14 +399,11 @@ impl Effect for Console {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let stage = self.stage;
         let drive = self.drive;
-        let makeup = if self.auto_gain {
-            self.output / drive
-        } else {
-            self.output
-        };
+        let take_back = if self.auto_gain { 1.0 / drive } else { 1.0 };
         let (ct, noise, mix) = (self.crosstalk, self.noise, self.mix);
         let lat = self.ch[0].os.latency();
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let makeup = self.output.next() * take_back;
             let (dl, dr) = (*l, *r);
             // A little of each side leaks into the other through the summing network.
             let inputs = [dl + ct * dr, dr + ct * dl];
@@ -432,6 +431,7 @@ impl Effect for Console {
 
     fn reset(&mut self) {
         self.ch.iter_mut().for_each(Channel::reset);
+        self.output.snap();
     }
 
     fn latency(&self) -> usize {

@@ -3,16 +3,20 @@
 
 TAURI ?= npx --yes @tauri-apps/cli@2
 
-.PHONY: help dev server ui ui-deps ui-build check test fmt desktop bundle bundle-linux single-binary clean
+.PHONY: help dev server ui ui-deps ui-build check test soak fmt desktop bundle bundle-linux single-binary clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
 
-dev: ## Studio server + Vite dev server (UI at http://localhost:5173)
-	@scripts/dev.sh
+# `make dev PROFILE=--release` builds the server optimised for heavy projects (dev builds are
+# already optimised enough for real-time audio; see Cargo.toml's [profile.dev]).
+PROFILE ?=
 
-server: ## Just the studio server on 7340, serving ui/dist if built
-	cargo run -p studio-server
+dev: ## Studio server + Vite dev server (UI at http://localhost:5173); PROFILE=--release for speed
+	@PROFILE="$(PROFILE)" scripts/dev.sh
+
+server: ## Just the studio server on 7340, serving ui/dist if built (PROFILE=--release)
+	cargo run -p studio-server $(PROFILE)
 
 ui-deps:
 	cd ui && pnpm install --frozen-lockfile
@@ -35,6 +39,12 @@ check: ui-deps ## What CI checks: fmt, clippy, tests, typecheck, UI tests
 test: ## Rust and UI tests
 	cargo test --workspace
 	cd ui && pnpm test
+
+# Ten minutes by default; SOAK_SECONDS=3600 for an hour, SOAK_SEED=<n> to replay a run.
+SOAK_SECONDS ?= 600
+
+soak: ## Random transport and edits against the realtime engine (SOAK_SECONDS, SOAK_SEED)
+	SOAK_SECONDS=$(SOAK_SECONDS) cargo test -p studio-bench --test soak -- --nocapture
 
 desktop: ui-build ## Run the desktop app (debug build)
 	cd src-tauri && cargo run

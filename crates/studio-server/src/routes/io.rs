@@ -8,6 +8,10 @@
 //!   count-in); `POST /api/io/record/stop {}` → `{status, created}` lands it as one undo step and
 //!   logs a `recording` event. Stopping the transport also stops a recording.
 //! - `POST /api/io/note {pitch, velocity, on, track?}` a live note (the computer keyboard).
+//! - `POST /api/io/capture {track?, start?}` capture MIDI: the last phrase played while not
+//!   recording becomes a clip (on `track`, else the armed instrument tracks), as one undo
+//!   step, logged as a `recording` event with `capture: true`. → `{status, created, notes}`;
+//!   400 when nothing was played. `status.capture_notes` says how many notes it would take.
 //! - `POST /api/io/learn {target}`, `/learn/cancel {}`: MIDI learn.
 //!
 //! Every change answers the new status and pushes `{type:"io"}` to the sockets.
@@ -37,6 +41,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/io/record", post(record))
         .route("/api/io/record/stop", post(record_stop))
         .route("/api/io/note", post(note))
+        .route("/api/io/capture", post(capture))
         .route("/api/io/learn", post(learn))
         .route("/api/io/learn/cancel", post(learn_cancel))
 }
@@ -222,6 +227,42 @@ async fn record_stop(State(st): State<AppState>) -> Response {
     let msg = st.io.status_msg();
     st.broadcast(&msg);
     Json(json!({ "status": st.io.live.status(), "created": created })).into_response()
+}
+
+#[derive(Deserialize, Default)]
+struct CaptureBody {
+    track: Option<Id>,
+    start: Option<Beats>,
+}
+
+async fn capture(State(st): State<AppState>, body: Option<Json<CaptureBody>>) -> Response {
+    let b = body.map(|Json(b)| b).unwrap_or_default();
+    let cap = match st.io.live.capture(b.track, b.start) {
+        Ok(Some(c)) => c,
+        Ok(None) => return bad("nothing to capture: play something first"),
+        Err(e) => return bad(e),
+    };
+    let notes = cap.detail["midi"]["notes"].clone();
+    let me = Actor::human();
+    let created = {
+        let mut studio = st.studio.lock().unwrap();
+        let outcomes = match studio.session.execute_batch(&me, Source::Ui, cap.commands) {
+            Ok(o) => o,
+            Err(e) => return bad(e),
+        };
+        let created: Vec<Id> = outcomes.into_iter().flat_map(|o| o.created).collect();
+        let mut detail = cap.detail;
+        detail["created"] = json!(created);
+        studio
+            .session
+            .note_event(&me, Source::Ui, "recording", detail);
+        created
+    };
+    st.changed();
+    let msg = st.io.status_msg();
+    st.broadcast(&msg);
+    Json(json!({ "status": st.io.live.status(), "created": created, "notes": notes }))
+        .into_response()
 }
 
 #[derive(Deserialize)]

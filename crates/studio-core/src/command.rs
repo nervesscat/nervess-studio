@@ -243,17 +243,6 @@ pub enum Command {
     RemoveClip {
         clip: Id,
     },
-    /// Links clips (two or more, all MIDI or all audio) into one pattern: they all take the
-    /// first clip's content, and from then on an edit to the notes or audio settings of any of
-    /// them is an edit to all. A clip already linked brings its whole group along.
-    LinkClips {
-        clips: Vec<Id>,
-    },
-    /// Takes a linked clip out of its link group; it keeps the content it has. A clip that is
-    /// not linked stays as it is.
-    MakeClipUnique {
-        clip: Id,
-    },
     /// Cuts a clip in two at song beat `at`: the clip keeps the left part, the right part is a
     /// new clip (MIDI notes that start after the cut move to it; audio carries on in its sample).
     SplitClip {
@@ -507,12 +496,6 @@ const TRACK_COLORS: &[&str] = &[
 
 /// Applies a command to the project. On error the project is left unchanged.
 pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
-    let out = apply_edit(p, cmd)?;
-    crate::links::follow(p, cmd, &out);
-    Ok(out)
-}
-
-fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     use Command::*;
     let mut out = Outcome::default();
     match cmd {
@@ -1011,7 +994,6 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 content: ClipContent::Midi { notes: Vec::new() },
                 takes: Vec::new(),
                 active_take: None,
-                link: None,
             });
             out.created.push(id);
         }
@@ -1045,7 +1027,6 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 },
                 takes: Vec::new(),
                 active_take: None,
-                link: None,
             });
             out.created.push(id);
         }
@@ -1338,8 +1319,6 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             sort_markers(p);
         }
-        LinkClips { clips } => crate::links::link(p, clips)?,
-        MakeClipUnique { clip } => crate::links::make_unique(p, *clip)?,
         RemoveClip { clip } => {
             let before = p.clips.len();
             p.clips.retain(|c| c.id != *clip);
@@ -1913,12 +1892,6 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
             },
         },
     };
-    // Only the whole clip, unchanged, still holds its pattern; a part of it is unique.
-    let link = c.link.filter(|_| {
-        cut <= CUT_EPS
-            && to >= c.start + c.length - CUT_EPS
-            && crate::links::same_content(&content, &c.content)
-    });
     Clip {
         id,
         start: from,
@@ -1928,7 +1901,6 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
         // would not fit the part (and must not share ids between parts).
         takes: Vec::new(),
         active_take: None,
-        link,
         ..c.clone()
     }
 }

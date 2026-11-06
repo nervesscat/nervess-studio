@@ -117,7 +117,6 @@ pub fn clip_arg(p: &Project, args: &Value, key: &str) -> Result<Id, String> {
 
 /// The clips an edit applies to: one clip by id or name, or with `all_named: true` every clip
 /// with that name (the copies `repeat` and `duplicate_clip` make share their original's name).
-/// Linked clips count once: an edit to one of them already reaches the rest.
 pub fn clips_arg(p: &Project, args: &Value, key: &str) -> Result<Vec<Id>, String> {
     let all_named = match args.get("all_named") {
         None | Some(Value::Null) => false,
@@ -135,18 +134,6 @@ pub fn clips_arg(p: &Project, args: &Value, key: &str) -> Result<Vec<Id>, String
             if ids.is_empty() {
                 return Err(format!("no clip named {name:?}"));
             }
-            let mut seen = Vec::new();
-            let ids = ids
-                .into_iter()
-                .filter(|id| match p.clip(*id).and_then(|c| c.link) {
-                    Some(g) if seen.contains(&g) => false,
-                    Some(g) => {
-                        seen.push(g);
-                        true
-                    }
-                    None => true,
-                })
-                .collect();
             return Ok(ids);
         }
     }

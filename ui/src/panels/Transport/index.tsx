@@ -8,7 +8,6 @@ import { useStudio } from "../../store";
 import { CpuMeter } from "./Cpu";
 import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
-import { RecoverDialog } from "./RecoverDialog";
 import { FileMenu } from "./FileMenu";
 import { Position } from "./Position";
 import { ViewMenu } from "./ViewMenu";
@@ -230,7 +229,6 @@ export function TransportBar() {
         ?
       </button>
       <FileDialog />
-      <RecoverDialog />
       <ExportDialog />
     </div>
   );

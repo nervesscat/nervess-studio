@@ -236,10 +236,6 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Split ${clip()} at ${where(num(f.at) ?? 0, ctx)}`;
     case "join_clips":
       return `Joined ${plural(((f.clips ?? []) as unknown[]).length, "clip")}`;
-    case "link_clips":
-      return `Linked ${plural(((f.clips ?? []) as unknown[]).length, "clip")}`;
-    case "make_clip_unique":
-      return `Made ${clip()} unique`;
     case "transform_notes": {
       const t = (f.transform ?? {}) as Record<string, unknown>;
       const n = ((f.notes ?? []) as unknown[]).length;

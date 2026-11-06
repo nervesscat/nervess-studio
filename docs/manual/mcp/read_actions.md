@@ -68,7 +68,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       },
       "type": "set_params"
     },
-    "joins": false,
     "outcome": {
       "created": []
     },
@@ -88,7 +87,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "device": 300,
       "type": "remove_device"
     },
-    "joins": false,
     "outcome": {
       "created": []
     },
@@ -113,6 +111,8 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "seq": 63,
     "source": "mcp",
     "tempo_bpm": 112.0,
-… (3 more lines)
+    "what": "feedback"
+  }
+… (1 more lines)
 ```
 

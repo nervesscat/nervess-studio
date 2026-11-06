@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Start playback through the studio's audio output, so the human hears the project: from `from` if given, else from the playhead. Playback loops inside the loop region when one is set (set_loop sets one, e.g. around a section). Use it to present your work to the human; to check the sound yourself, render instead (render_and_analyze, analyze_mix). Logged as a play event. Returns the transport status.
+Start playback through the studio's audio output, so the human hears the project: from `from` if given, else from the playhead. Playback loops inside the loop region when one is set (execute SetLoopRegion to set one). Use it to present your work to the human; to check the sound yourself, render instead (render_and_analyze, analyze_mix). Logged as a play event. Returns the transport status.
 
 ## Arguments
 

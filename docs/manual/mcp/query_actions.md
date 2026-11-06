@@ -199,6 +199,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "unison": 1.0,
         "vib_depth": 0.0,
         "vib_rate": 5.5,
-… (38 more lines)
+… (36 more lines)
 ```
 

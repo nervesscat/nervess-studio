@@ -10,9 +10,9 @@ use crate::{resolve, Ctx, Tool};
 use serde_json::{json, Value};
 use studio_core::{Id, Project, Source};
 use studio_engine::analysis::{
-    analyze, dominant_bands, loudness_lufs, spectrum_bands, to_db, Analysis, Band,
+    analyze, dominant_bands, loudness_lufs, spectrum_bands, to_db, Band,
 };
-use studio_engine::loudness::{measure, LoudnessReport};
+use studio_engine::loudness::measure;
 use studio_engine::Stereo;
 
 /// Bands within this many dB of a track's loudest band are its dominant ones.
@@ -71,35 +71,6 @@ pub(crate) fn solo(p: &Project, track: Id) -> Project {
         t.mute = !heard;
     }
     p
-}
-
-/// `f` of each item, on up to [`studio_engine::default_threads`] threads at once, in order: one
-/// offline render per track runs on one core, so measuring tracks side by side is what makes
-/// a many-track analysis quick.
-pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Mutex;
-    let threads = studio_engine::default_threads().clamp(1, items.len().max(1));
-    if threads == 1 {
-        return items.iter().map(f).collect();
-    }
-    let next = AtomicUsize::new(0);
-    let out: Mutex<Vec<Option<R>>> = Mutex::new((0..items.len()).map(|_| None).collect());
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(item) = items.get(i) else { break };
-                let r = f(item);
-                out.lock().expect("no worker panics holding it")[i] = Some(r);
-            });
-        }
-    });
-    out.into_inner()
-        .expect("workers are done")
-        .into_iter()
-        .map(|r| r.expect("every item was measured"))
-        .collect()
 }
 
 /// [`solo`] with the master effects and fader left out: the track as it reaches the master bus,
@@ -239,42 +210,10 @@ fn analyze_mix(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let (from, seconds) = range(args)?;
     let per_track = crate::args::bool_or(args, "tracks", true)?;
     let p = ctx.session.project();
-    // The mix and each track alone render side by side; a clone keeps the project's length,
-    // so every render covers the same range.
-    let mut jobs: Vec<Option<Project>> = vec![None];
-    if per_track {
-        jobs.extend(p.tracks.iter().map(|t| Some(pre_master(p, t.id))));
-    }
-    enum Measured {
-        Mix(Box<(Stereo, Analysis, LoudnessReport, Vec<Band>)>),
-        Track((f64, f64), Vec<&'static str>),
-    }
-    let mut measured = par_map(&jobs, |job| match job {
-        None => {
-            let audio = studio_engine::render(p, SAMPLE_RATE, from, seconds);
-            // Three passes over the whole mix: side by side too.
-            let (a, loud, bands) = std::thread::scope(|s| {
-                let a = s.spawn(|| analyze(&audio));
-                let loud = s.spawn(|| measure(&audio));
-                let bands = spectrum_bands(&audio);
-                (a.join().unwrap(), loud.join().unwrap(), bands)
-            });
-            Measured::Mix(Box::new((audio, a, loud, bands)))
-        }
-        Some(q) => {
-            let audio = studio_engine::render(q, SAMPLE_RATE, from, seconds);
-            Measured::Track(
-                peak_rms(&audio),
-                dominant_bands(&spectrum_bands(&audio), DOMINANT_WITHIN_DB),
-            )
-        }
-    })
-    .into_iter();
-    let Some(Measured::Mix(mix)) = measured.next() else {
-        unreachable!("the mix is the first job")
-    };
-    let (audio, a, loud, bands) = *mix;
+    let audio = studio_engine::render(p, SAMPLE_RATE, from, seconds);
     let seconds = audio.seconds();
+    let a = analyze(&audio);
+    let loud = measure(&audio);
     let master = json!({
         "peak_db": db(a.peak_db),
         "rms_db": db(a.rms_db),
@@ -284,29 +223,31 @@ fn analyze_mix(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         "lra": lufs(loud.lra),
         "clipped_samples": a.clipped_samples,
         "stereo_correlation": (a.stereo_correlation * 100.0).round() / 100.0,
-        "bands": bands_json(&bands),
+        "bands": bands_json(&spectrum_bands(&audio)),
     });
-    let tracks: Vec<Value> = p
-        .tracks
-        .iter()
-        .zip(measured)
-        .map(|(t, m)| {
-            let Measured::Track((peak_db, rms_db), dominant) = m else {
-                unreachable!("one mix, then the tracks")
-            };
-            let mut v = json!({
-                "id": t.id,
-                "name": t.name,
-                "peak_db": peak_db,
-                "rms_db": rms_db,
-                "dominant": dominant,
-            });
-            if t.mute {
-                v["muted"] = json!(true);
-            }
-            v
-        })
-        .collect();
+    let tracks: Vec<Value> = if per_track {
+        p.tracks
+            .iter()
+            .map(|t| {
+                let alone =
+                    studio_engine::render(&pre_master(p, t.id), SAMPLE_RATE, from, Some(seconds));
+                let (peak_db, rms_db) = peak_rms(&alone);
+                let mut v = json!({
+                    "id": t.id,
+                    "name": t.name,
+                    "peak_db": peak_db,
+                    "rms_db": rms_db,
+                    "dominant": dominant_bands(&spectrum_bands(&alone), DOMINANT_WITHIN_DB),
+                });
+                if t.mute {
+                    v["muted"] = json!(true);
+                }
+                v
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let out = json!({
         "seconds": (seconds * 10.0).round() / 10.0,
         "master": master,

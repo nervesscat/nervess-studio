@@ -55,8 +55,6 @@ suite("action log descriptions", () => {
       "Transposed the notes of “Riff” by 12 semitones",
     );
     expect(describeCommand({ type: "join_clips", clips: [3, 4] }, ctx)).toBe("Joined 2 clips");
-    expect(describeCommand({ type: "link_clips", clips: [3, 4, 5] }, ctx)).toBe("Linked 3 clips");
-    expect(describeCommand({ type: "make_clip_unique", clip: 3 }, ctx)).toBe("Made “Riff” unique");
     expect(describeCommand({ type: "split_clip", clip: 3, at: 2 }, ctx)).toMatch(/^Split “Riff” at /);
   });
   it("describes undo, events and rejections", () => {

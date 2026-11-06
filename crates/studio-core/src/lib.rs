@@ -5,7 +5,6 @@
 //! log for free. No audio code lives here.
 
 pub mod command;
-pub mod links;
 pub mod live;
 pub mod model;
 pub mod session;

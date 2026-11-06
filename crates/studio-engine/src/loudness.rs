@@ -504,8 +504,6 @@ pub struct LoudnessReport {
 
 /// Measures a whole buffer offline.
 pub fn measure(a: &Stereo) -> LoudnessReport {
-    // Filters ringing down after the last sound would otherwise run on slow denormals.
-    let _ftz = studio_dsp::FlushDenormals::new();
     let mut m = LoudnessMeter::new(a.sample_rate);
     m.process(&a.left, &a.right);
     m.report()

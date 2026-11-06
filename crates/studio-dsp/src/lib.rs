@@ -1,6 +1,5 @@
 //! DSP building blocks shared by the built-in synths and effects. No allocation after
-//! construction; everything is per-sample and `f32`. The exceptions are offline tools for
-//! background threads: `fft` plans and the `stretch` time-stretch / pitch-shift engine.
+//! construction; everything is per-sample and `f32`.
 //!
 //! One module per kind of block. Add new blocks as new modules (osc, filter, env, lfo, delay,
 //! saturate, ...) rather than growing existing ones.
@@ -18,7 +17,6 @@ pub mod dx_env;
 pub mod ensemble;
 pub mod env;
 pub mod fdn;
-pub mod fft;
 pub mod filter;
 pub mod fm_op;
 pub mod follower;
@@ -39,7 +37,6 @@ pub mod saturate;
 pub mod shaped_lfo;
 pub mod sid_osc;
 pub mod step_osc;
-pub mod stretch;
 pub mod vco;
 pub mod wavetable;
 
@@ -74,7 +71,6 @@ pub use rotary::{Rotary, RotarySpeed};
 pub use shaped_lfo::{LfoWave, ShapedLfo};
 pub use sid_osc::SidOsc;
 pub use step_osc::StepOsc;
-pub use stretch::{stretch, stretch_mapped, StretchMode, StretchOptions, StretchSettings};
 pub use vco::{Vco, VcoOut};
 pub use wavetable::Wavetable;
 

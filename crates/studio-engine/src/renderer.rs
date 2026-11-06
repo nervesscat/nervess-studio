@@ -102,9 +102,6 @@ struct TrackState {
     audible: bool,
     /// Feeds its sends: not muted and not silenced by a source solo, with sends to feed.
     sending: bool,
-    /// Can change what comes out: audible, sending, a return, or keying a sidechain. A
-    /// renderer told to [`Renderer::skip_unheard`] leaves the other tracks out.
-    needed: bool,
     /// A group's input: the sum of its tracks for this block. Empty for other tracks.
     input: [Vec<f32>; 2],
     /// What rendering this track has been costing (ns per block, smoothed), measured when
@@ -193,7 +190,6 @@ impl TrackState {
             parent: None,
             audible: true,
             sending: false,
-            needed: true,
             input: [Vec::new(), Vec::new()],
             frozen: None,
             cost: 0.0,
@@ -541,12 +537,6 @@ impl Syncer {
         for &i in &p.jobs {
             p.tracks[i as usize].early = true;
         }
-        for (st, t) in p.tracks.iter_mut().zip(&project.tracks) {
-            st.needed = t.kind == TrackKind::Return
-                || st.audible
-                || st.sending
-                || p.sidechains.slots.contains_key(&t.id);
-        }
         // New tracks get their delay line here; the renderer moves existing ones over.
         for t in &mut p.tracks {
             if !self.tracks.contains(&t.id) {
@@ -753,8 +743,6 @@ pub struct Renderer {
     events: Vec<Event>,
     scratch: [Vec<f32>; 2],
     automation: Automation,
-    /// Leave out tracks that cannot change the output (see [`Renderer::skip_unheard`]).
-    skip_unheard: bool,
 }
 
 /// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
@@ -794,7 +782,6 @@ impl Renderer {
             latency: 0,
             effect_tempo: f64::NAN,
             pool: None,
-            skip_unheard: false,
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             automation: Automation::default(),
@@ -804,15 +791,6 @@ impl Renderer {
     /// Renders tracks on `threads` threads in all: the caller of `render_block` plus
     /// `threads - 1` workers (1 = in turn, on the caller's thread). The output is the same
     /// either way. Spawns threads: call it off the audio thread.
-    /// Offline: stop rendering tracks nobody can hear (muted, or silenced by a solo, and
-    /// feeding no send or sidechain). Live, a muted track keeps rendering so unmuting it is
-    /// seamless; an offline render of one track among many (a stem, a solo measurement) then
-    /// costs only what it plays. Delay compensation still counts every track's latency, so the
-    /// output lines up exactly as without it.
-    pub fn skip_unheard(&mut self, on: bool) {
-        self.skip_unheard = on;
-    }
-
     pub fn set_threads(&mut self, threads: usize) {
         self.make_pool(threads, false);
     }
@@ -1180,7 +1158,6 @@ impl Renderer {
             order: &self.jobs[..n],
             timed: parallel,
             sleep_after,
-            skip_unheard: self.skip_unheard,
             start,
             frames,
             beats_per_frame,
@@ -1210,10 +1187,6 @@ impl Renderer {
                 continue;
             };
             let key = sc.slots.get(&track.id).copied();
-            if self.skip_unheard && !state.needed {
-                state.level = Level::default();
-                continue;
-            }
             // Return tracks: their effect chain on the summed sends, then fader and pan.
             if let Some(slot) = state.return_slot {
                 let Some([rl, rr]) = self.returns.get_mut(slot) else {
@@ -1393,7 +1366,6 @@ struct TrackJob<'a> {
     /// Measure each track's cost (only worth it when there is an order to choose).
     timed: bool,
     sleep_after: u32,
-    skip_unheard: bool,
     start: Option<f64>,
     frames: usize,
     beats_per_frame: f64,
@@ -1413,9 +1385,6 @@ impl Tasks for TrackJob<'_> {
         // SAFETY: `order` is a permutation of the track indices and every task runs once per
         // block, so no other task has track `t`.
         let state = unsafe { &mut *self.tracks.add(t) };
-        if self.skip_unheard && !state.needed {
-            return;
-        }
         let t0 = self.timed.then(std::time::Instant::now);
         render_track(
             self.project,

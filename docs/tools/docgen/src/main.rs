@@ -322,6 +322,7 @@ fn areas() -> Vec<(&'static str, &'static str, Vec<studio_mcp::Tool>)> {
         ("music", "Music helpers", music::tools()),
         ("devices", "Instruments and effects", devices::tools()),
         ("mixer", "Mixer", mixer::tools()),
+        ("stereomap", "Stereo map", stereomap::tools()),
         ("gainstage", "Gain staging", gainstage::tools()),
         ("phase", "Phase between tracks", phase::tools()),
         ("placement", "Stereo placement", placement::tools()),

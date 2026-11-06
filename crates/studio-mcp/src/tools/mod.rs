@@ -42,6 +42,7 @@ pub mod sections;
 pub mod semantic;
 pub mod slicing;
 pub mod snapshots;
+pub mod stereomap;
 pub mod sysex;
 pub mod taste;
 pub mod tempo;
@@ -79,6 +80,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(plugins::tools());
     v.extend(presets::tools());
     v.extend(mixer::tools());
+    v.extend(stereomap::tools());
     v.extend(gainstage::tools());
     v.extend(phase::tools());
     v.extend(placement::tools());

@@ -7,6 +7,7 @@
 pub mod atomic;
 pub mod bounce;
 pub mod dawproject;
+pub mod flp;
 pub mod midi;
 pub mod presets;
 pub mod project;

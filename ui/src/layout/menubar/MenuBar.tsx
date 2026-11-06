@@ -3,6 +3,7 @@ import { closeContextMenu, openContextMenu, useContextMenu } from "../../overlay
 import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { download, fileSafe } from "../../lib/files";
+import { toast } from "../../overlays/toasts";
 import { formatCombo, listShortcuts, onShortcutsChange } from "../../shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";

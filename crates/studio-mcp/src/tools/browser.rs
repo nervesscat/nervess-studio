@@ -27,7 +27,7 @@ pub fn tools() -> Vec<Tool> {
                 "key": { "type": "string" },
                 "place": { "type": "string" },
                 "favourites": { "type": "boolean" },
-                "sort": { "type": "string", "enum": ["name", "bpm", "key", "seconds", "modified", "path"] },
+                "sort": { "type": "string", "enum": ["name", "bpm", "key", "seconds", "modified", "path", "taste"], "description": "\"taste\": most like the human's favourites and recently used samples first" },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
                 "offset": { "type": "integer", "minimum": 0 },
             } }),

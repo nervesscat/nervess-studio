@@ -3,6 +3,7 @@
 
 use studio_device::{DeviceInfo, Effect};
 
+pub mod amp;
 pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
@@ -61,6 +62,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
     (&exciter::INFO, |sr| Box::new(exciter::Exciter::new(sr))),
+    (&amp::INFO, |sr| Box::new(amp::Amp::new(sr))),
     (&multiband::INFO, |sr| {
         Box::new(multiband::Multiband::new(sr))
     }),

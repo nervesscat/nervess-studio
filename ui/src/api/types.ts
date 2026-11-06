@@ -851,6 +851,8 @@ export interface IoStatus {
   learn: MappingTarget | null;
   /** The MIDI output the studio sends its clock to (the studio as clock master). */
   clock_out?: string | null;
+  /** Step input while on (`studio_io::StepInput`). */
+  step_input?: StepInput | null;
 }
 
 /** `POST /api/io/audio-input` body. */
@@ -1186,4 +1188,15 @@ export interface RunningPlugin {
   /** It has an editor that can be shown on this system. */
   has_editor: boolean;
   editor_open: boolean;
+}
+
+/** Step input: notes and chords played while not recording land in `clip` at `cursor`. */
+export interface StepInput {
+  clip: Id;
+  /** Beats from the clip's start. */
+  cursor: Beats;
+  /** How far the cursor moves per step, in beats. */
+  step: Beats;
+  /** Note length as a share of the step. */
+  gate: number;
 }

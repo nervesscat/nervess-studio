@@ -16,12 +16,13 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "mix",
-            description: "Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind \"return\"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first.",
+            description: "Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind \"return\"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first. A track entry's `delay_ms` (-100..100) nudges it in time: later when positive, earlier when negative (delay compensation holds the rest back), e.g. to line up a sample that speaks late.",
             input_schema: || json!({ "type": "object", "properties": {
                 "tracks": { "type": "array", "items": { "type": "object", "properties": {
                     "track": { "type": ["integer", "string"] },
                     "volume_db": { "type": "number" },
                     "pan": { "type": "number" },
+                    "delay_ms": { "type": "number", "description": "Track delay, -100..100 ms: later when positive, earlier when negative" },
                     "mute": { "type": "boolean" },
                     "solo": { "type": "boolean" },
                     "sends": { "type": "array", "items": { "type": "object", "properties": {
@@ -57,6 +58,7 @@ fn get_mix(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
                 "name": t.name,
                 "volume_db": t.bus.volume_db,
                 "pan": t.bus.pan,
+                "delay_ms": t.bus.delay_ms,
                 "mute": t.mute,
                 "solo": t.solo,
                 "audible": !t.mute && (!any_solo || t.solo),
@@ -102,6 +104,17 @@ fn mix(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 .map_err(|e| format!("tracks[{i}]: {e}"))?;
             push_strip(&mut plan, track, item).map_err(|e| format!("tracks[{i}]: {e}"))?;
             push_sends(&mut plan, track, item).map_err(|e| format!("tracks[{i}]: {e}"))?;
+            if let Some(v) =
+                args::opt_f64(item, "delay_ms").map_err(|e| format!("tracks[{i}]: {e}"))?
+            {
+                let lim = studio_core::MAX_TRACK_DELAY_MS as f64;
+                let v = args::in_range("delay_ms", v, -lim, lim)
+                    .map_err(|e| format!("tracks[{i}]: {e}"))?;
+                plan.push(Command::SetTrackDelay {
+                    track,
+                    delay_ms: v as f32,
+                })?;
+            }
         }
     }
     if let Some(v) = args::opt_f64(a, "master_volume_db")? {
@@ -243,5 +256,26 @@ mod tests {
             .as_array()
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn mix_nudges_a_track_in_time() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Snare", "instrument": "basic" }),
+        );
+        let v = s.ok(
+            "mix",
+            json!({ "tracks": [{ "track": "Snare", "delay_ms": -4 }] }),
+        );
+        assert_eq!(v["mix"]["tracks"][0]["delay_ms"], -4.0);
+        assert!(s
+            .call(
+                "mix",
+                json!({ "tracks": [{ "track": "Snare", "delay_ms": 500 }] })
+            )
+            .unwrap_err()
+            .contains("delay_ms"));
     }
 }

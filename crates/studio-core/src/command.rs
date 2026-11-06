@@ -137,6 +137,12 @@ pub enum Command {
         track: Id,
         pan: f32,
     },
+    /// Nudges a track in time: `delay_ms` later (positive) or earlier (negative), within
+    /// ±[`MAX_TRACK_DELAY_MS`]. Earlier works through delay compensation.
+    SetTrackDelay {
+        track: Id,
+        delay_ms: f32,
+    },
     SetTrackMute {
         track: Id,
         mute: bool,
@@ -936,6 +942,11 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetTrackPan { track, pan } => {
             check_finite(*pan)?;
             track_mut(p, *track)?.bus.pan = pan.clamp(-1.0, 1.0)
+        }
+        SetTrackDelay { track, delay_ms } => {
+            check_finite(*delay_ms)?;
+            track_mut(p, *track)?.bus.delay_ms =
+                delay_ms.clamp(-MAX_TRACK_DELAY_MS, MAX_TRACK_DELAY_MS);
         }
         SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,

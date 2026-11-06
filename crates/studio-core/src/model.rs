@@ -395,6 +395,10 @@ pub struct Bus {
     /// Stereo width after the effect chain, before pan: 0 is mono, 1 as is, 2 twice as wide.
     #[serde(default = "unity", skip_serializing_if = "is_unity")]
     pub width: f32,
+    /// Nudges the channel in time, in milliseconds (-100..100): later when positive, earlier
+    /// when negative (everything else is held back by delay compensation to make room).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub delay_ms: f32,
 }
 
 fn unity() -> f32 {
@@ -405,6 +409,9 @@ fn is_unity(v: &f32) -> bool {
     *v == 1.0
 }
 
+/// The furthest a track delay nudges a channel, either way, in milliseconds.
+pub const MAX_TRACK_DELAY_MS: f32 = 100.0;
+
 impl Default for Bus {
     fn default() -> Self {
         Self {
@@ -414,6 +421,7 @@ impl Default for Bus {
             trim_db: 0.0,
             phase_invert: false,
             width: 1.0,
+            delay_ms: 0.0,
         }
     }
 }

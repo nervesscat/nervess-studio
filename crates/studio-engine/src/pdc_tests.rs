@@ -371,3 +371,23 @@ fn a_master_effect_keyed_from_a_track_lines_up_with_the_mix() {
     assert_eq!(hits(&l), vec![NOTE_FRAME + 60]);
     assert_eq!(hits(&rr), vec![NOTE_FRAME + 60]);
 }
+
+#[test]
+fn a_track_delay_moves_a_track_later_or_earlier_than_the_rest() {
+    let mut rig = Rig::new();
+    let early = rig.clicker();
+    let late = rig.clicker();
+    rig.clicker();
+    // At 48 kHz: 1 ms = 48 frames.
+    for (track, delay_ms) in [(early, -1.0), (late, 2.0)] {
+        rig.run(Command::SetTrackDelay { track, delay_ms });
+    }
+    let mut r = rig.renderer();
+    let (l, _) = render(&mut r, 16_000, |_, _| {});
+    // The early track is heard first; everything else waits 48 frames for it.
+    assert_eq!(r.latency(), 48);
+    assert_eq!(
+        hits(&l),
+        vec![NOTE_FRAME, NOTE_FRAME + 48, NOTE_FRAME + 48 + 96]
+    );
+}

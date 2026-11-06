@@ -242,6 +242,8 @@ export interface Bus {
   phase_invert?: boolean;
   /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
   width?: number;
+  /** Track delay in ms, -100..100: later when positive, earlier when negative (absent: 0). */
+  delay_ms?: number;
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */

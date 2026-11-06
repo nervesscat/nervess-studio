@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 85;
+const VARIANTS: usize = 86;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -112,6 +112,7 @@ fn variant_index(c: &Command) -> usize {
         SetTrackWidth { .. } => 82,
         SetPanLaw { .. } => 83,
         SetProjectInfo { .. } => 84,
+        SetTrackDelay { .. } => 85,
     }
 }
 
@@ -1043,6 +1044,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             notes: Some(s.text.clone()),
             tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
         },
+        85 => SetTrackDelay {
+            track,
+            delay_ms: s.level,
+        },
         _ => unreachable!(),
     }
 }
@@ -1077,6 +1082,8 @@ fn check_project(p: &Project) -> Result<(), String> {
             && (-1.0..=1.0).contains(&b.pan)
             && (-24.0..=24.0).contains(&b.trim_db)
             && (0.0..=2.0).contains(&b.width)
+            && (-studio_core::MAX_TRACK_DELAY_MS..=studio_core::MAX_TRACK_DELAY_MS)
+                .contains(&b.delay_ms)
     };
     if !bus_ok(&p.master) {
         bad(format!(

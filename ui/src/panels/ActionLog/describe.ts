@@ -153,6 +153,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `${track()} volume → ${formatDb(num(f.volume_db) ?? 0)}`;
     case "set_track_pan":
       return `${track()} pan → ${formatPan(num(f.pan) ?? 0)}`;
+    case "set_track_delay": {
+      const ms = num(f.delay_ms) ?? 0;
+      return `${track()} delay → ${ms === 0 ? "none" : `${ms > 0 ? "+" : ""}${trimNum(ms)} ms`}`;
+    }
     case "set_track_mute":
       return `${onOff(f.mute, "Muted", "Unmuted")} ${track()}`;
     case "set_track_solo":

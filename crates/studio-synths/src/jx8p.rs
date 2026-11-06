@@ -458,7 +458,6 @@ impl Instrument for Jx8p {
                 v.lp.set(self.cutoff * oct.clamp(-12.0, 12.0).exp2(), res, sr);
                 v.hp.set(self.hpf, sr);
                 let vel = 1.0 - self.vel_sens * (1.0 - v.velocity);
-                let hp_on = self.hpf > 20.0;
                 for b in buf.iter_mut().take(len) {
                     let o1 = v.d1.next();
                     let w1 = match self.waves[0] {
@@ -485,9 +484,9 @@ impl Instrument for Jx8p {
                         _ => o2.saw,
                     };
                     let mut x = (w1 * self.levels[0] + w2 * self.levels[1]) * MIX;
-                    if hp_on {
-                        x = v.hp.highpass(x);
-                    }
+                    // Position 0 (10 Hz) is flat in the audio band but still blocks the DC of
+                    // an asymmetric pulse.
+                    x = v.hp.highpass(x);
                     let y = v.lp.process(x);
                     v.e2_value = v.env2.next();
                     let target = if v.held { 1.0 } else { 0.0 };

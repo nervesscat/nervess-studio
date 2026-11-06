@@ -7,7 +7,7 @@ use crate::{wav, Stereo};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use studio_core::{Beats, Clip, ClipContent, Id};
+use studio_core::{Beats, Clip, ClipContent, Id, Project};
 use studio_device::db_to_gain;
 
 /// Fade applied at clip edges even without a fade set, so cuts do not click.
@@ -80,17 +80,20 @@ impl SampleCache {
 pub struct AudioClipPlan {
     pub clip: Id,
     pub sample: Arc<Stereo>,
-    pub start: Beats,
-    pub length: Beats,
+    /// Where the clip starts and ends in the arrangement, in seconds (through the tempo map).
+    pub start: f64,
+    pub end: f64,
     pub offset_seconds: f64,
     pub gain: f32,
-    pub fade_in: Beats,
-    pub fade_out: Beats,
+    /// Fade lengths in seconds.
+    pub fade_in: f64,
+    pub fade_out: f64,
 }
 
 impl AudioClipPlan {
-    /// The plan for `clip` if it is an audio clip whose sample loads.
-    pub fn new(clip: &Clip, cache: &mut SampleCache) -> Option<Self> {
+    /// The plan for `clip` if it is an audio clip whose sample loads. Its place is worked out
+    /// in seconds here, so playback is right under tempo changes.
+    pub fn new(clip: &Clip, project: &Project, cache: &mut SampleCache) -> Option<Self> {
         let ClipContent::Audio {
             source,
             offset_seconds,
@@ -101,51 +104,44 @@ impl AudioClipPlan {
         else {
             return None;
         };
+        let at = |beat: Beats| project.beats_to_seconds(beat);
+        let (start, end) = (at(clip.start), at(clip.start + clip.length));
         Some(Self {
             clip: clip.id,
             sample: cache.get(source)?,
-            start: clip.start,
-            length: clip.length,
+            start,
+            end,
             offset_seconds: *offset_seconds,
             gain: db_to_gain(*gain_db),
-            fade_in: *fade_in_beats,
-            fade_out: *fade_out_beats,
+            fade_in: at(clip.start + fade_in_beats) - start,
+            fade_out: end - at(clip.start + clip.length - fade_out_beats),
         })
     }
 
-    /// Adds the clip's audio for the block starting at `start` (beats) into `left`/`right`.
-    /// The sample keeps its own speed whatever the tempo; its rate is converted by 4-point
-    /// Hermite interpolation. Does not allocate.
-    pub fn render(
-        &self,
-        start: Beats,
-        beats_per_frame: f64,
-        out_rate: f64,
-        left: &mut [f32],
-        right: &mut [f32],
-    ) {
+    /// Adds the clip's audio for the block starting `start` seconds into the arrangement into
+    /// `left`/`right`. The sample keeps its own speed whatever the tempo; its rate is converted
+    /// by 4-point Hermite interpolation. Does not allocate.
+    pub fn render(&self, start: f64, out_rate: f64, left: &mut [f32], right: &mut [f32]) {
         let frames = left.len().min(right.len());
-        let end = start + frames as f64 * beats_per_frame;
-        let clip_end = self.start + self.length;
-        if end <= self.start || start >= clip_end || self.sample.is_empty() {
+        let end = start + frames as f64 / out_rate;
+        if end <= self.start || start >= self.end || self.sample.is_empty() {
             return;
         }
-        let seconds_per_beat = 1.0 / (beats_per_frame * out_rate);
-        let edge = EDGE_FADE_SECONDS / seconds_per_beat;
-        let fade_in = self.fade_in.max(edge).min(self.length);
-        let fade_out = self.fade_out.max(edge).min(self.length);
+        let length = self.end - self.start;
+        let fade_in = self.fade_in.max(EDGE_FADE_SECONDS).min(length);
+        let fade_out = self.fade_out.max(EDGE_FADE_SECONDS).min(length);
         let rate = self.sample.sample_rate as f64;
         let (sl, sr) = (&self.sample.left, &self.sample.right);
         let last = sl.len() - 1;
 
-        let first = (((self.start - start) / beats_per_frame).ceil().max(0.0)) as usize;
+        let first = (((self.start - start) * out_rate).ceil().max(0.0)) as usize;
         for i in first..frames {
-            let beat = start + i as f64 * beats_per_frame;
-            if beat >= clip_end {
+            let t = start + i as f64 / out_rate;
+            if t >= self.end {
                 break;
             }
-            let into = beat - self.start;
-            let pos = (self.offset_seconds + into * seconds_per_beat) * rate;
+            let into = t - self.start;
+            let pos = (self.offset_seconds + into) * rate;
             let idx = pos as usize;
             if idx >= last {
                 break;
@@ -153,7 +149,7 @@ impl AudioClipPlan {
             let frac = (pos - idx as f64) as f32;
             let g = self.gain
                 * (into / fade_in).min(1.0) as f32
-                * ((clip_end - beat) / fade_out).min(1.0) as f32;
+                * ((self.end - t) / fade_out).min(1.0) as f32;
             let (a, b) = (idx.saturating_sub(1), (idx + 2).min(last));
             left[i] += g * hermite(sl[a], sl[idx], sl[idx + 1], sl[b], frac);
             right[i] += g * hermite(sr[a], sr[idx], sr[idx + 1], sr[b], frac);
@@ -178,8 +174,9 @@ mod tests {
         AudioClipPlan {
             clip: 1,
             sample: Arc::new(sample),
-            start: 1.0,
-            length: 2.0,
+            // Beats 1 to 3 at 120 bpm.
+            start: 0.5,
+            end: 1.5,
             offset_seconds: 0.0,
             gain: 1.0,
             fade_in: 0.0,
@@ -199,9 +196,8 @@ mod tests {
         });
         p.offset_seconds = 0.25;
         // 120 bpm at 48 kHz: one beat is 24000 frames.
-        let bpf = 2.0 / 48_000.0;
         let (mut l, mut r) = (vec![0f32; 48_000 * 2], vec![0f32; 48_000 * 2]);
-        p.render(0.0, bpf, 48_000.0, &mut l, &mut r);
+        p.render(0.0, 48_000.0, &mut l, &mut r);
         assert!(
             l[..24_000].iter().all(|x| *x == 0.0),
             "silent before the clip"
@@ -223,11 +219,10 @@ mod tests {
         };
         let mut p = plan(ones);
         p.gain = 0.5;
-        p.fade_in = 0.5;
-        p.fade_out = 1.0;
-        let bpf = 2.0 / 48_000.0;
+        p.fade_in = 0.25;
+        p.fade_out = 0.5;
         let (mut l, mut r) = (vec![0f32; 96_000], vec![0f32; 96_000]);
-        p.render(0.0, bpf, 48_000.0, &mut l, &mut r);
+        p.render(0.0, 48_000.0, &mut l, &mut r);
         let at = |beat: f64| l[(beat * 24_000.0) as usize];
         assert!(
             (at(1.25) - 0.25).abs() < 1e-3,

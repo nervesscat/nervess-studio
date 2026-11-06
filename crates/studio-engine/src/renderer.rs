@@ -300,7 +300,7 @@ impl Syncer {
                 .clips
                 .iter()
                 .filter(|c| c.track == t.id)
-                .filter_map(|c| AudioClipPlan::new(c, &mut self.samples))
+                .filter_map(|c| AudioClipPlan::new(c, project, &mut self.samples))
                 .collect();
         }
         // Samples no clip uses any more are dropped here (the renderer holds its own `Arc`s).
@@ -679,10 +679,10 @@ impl Renderer {
                 }
             }
             if let Some(start) = start {
+                let seconds = project.beats_to_seconds(start);
                 for clip in &state.audio {
                     clip.render(
-                        start,
-                        beats_per_frame,
+                        seconds,
                         self.sample_rate as f64,
                         &mut tl[..frames],
                         &mut tr[..frames],

@@ -1,0 +1,263 @@
+//! Live input and recording, `/api/io/*` (`studio-io`):
+//!
+//! - `GET /api/io` → the IO status (ports, selected input, record settings and state, learn).
+//! - `POST /api/io/midi/connect {id}`, `/midi/disconnect {id}`, `/midi/rescan {}`.
+//! - `POST /api/io/audio-input {device|null, first_channel?, stereo?}`, `/monitoring {on}`.
+//! - `POST /api/io/settings` (part of the record settings: mode, quantize, punch, count_in).
+//! - `POST /api/io/record {}` records on every armed track and starts the transport (after the
+//!   count-in); `POST /api/io/record/stop {}` → `{status, created}` lands it as one undo step and
+//!   logs a `recording` event. Stopping the transport also stops a recording.
+//! - `POST /api/io/note {pitch, velocity, on, track?}` a live note (the computer keyboard).
+//! - `POST /api/io/learn {target}`, `/learn/cancel {}`: MIDI learn.
+//!
+//! Every change answers the new status and pushes `{type:"io"}` to the sockets.
+
+use super::error;
+use crate::state::AppState;
+use crate::transport::transport_msg;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use studio_core::{Actor, Beats, Id, MappingTarget, RecordMode, Source};
+use studio_io::{AudioInputChoice, Quantize, RecordSettings};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/io", get(status))
+        .route("/api/io/midi/connect", post(connect))
+        .route("/api/io/midi/disconnect", post(disconnect))
+        .route("/api/io/midi/rescan", post(rescan))
+        .route("/api/io/audio-input", post(audio_input))
+        .route("/api/io/monitoring", post(monitoring))
+        .route("/api/io/settings", post(settings))
+        .route("/api/io/record", post(record))
+        .route("/api/io/record/stop", post(record_stop))
+        .route("/api/io/note", post(note))
+        .route("/api/io/learn", post(learn))
+        .route("/api/io/learn/cancel", post(learn_cancel))
+}
+
+fn bad(e: impl std::fmt::Display) -> Response {
+    error(StatusCode::BAD_REQUEST, e)
+}
+
+/// Pushes and answers the new status.
+fn answer(st: &AppState) -> Response {
+    let msg = st.io.status_msg();
+    st.broadcast(&msg);
+    Json(st.io.live.status()).into_response()
+}
+
+async fn status(State(st): State<AppState>) -> Response {
+    Json(st.io.live.status()).into_response()
+}
+
+#[derive(Deserialize)]
+struct PortBody {
+    id: String,
+}
+
+async fn connect(State(st): State<AppState>, Json(b): Json<PortBody>) -> Response {
+    match st.io.live.connect_midi(&b.id) {
+        Ok(()) => {
+            st.studio.lock().unwrap().session.note_event(
+                &Actor::human(),
+                Source::Ui,
+                "midi_connect",
+                json!({ "port": b.id }),
+            );
+            answer(&st)
+        }
+        Err(e) => bad(e),
+    }
+}
+
+async fn disconnect(State(st): State<AppState>, Json(b): Json<PortBody>) -> Response {
+    st.io.live.disconnect_midi(&b.id);
+    answer(&st)
+}
+
+async fn rescan(State(st): State<AppState>) -> Response {
+    match st.io.live.rescan() {
+        Ok(()) => answer(&st),
+        Err(e) => bad(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct AudioInputBody {
+    device: Option<String>,
+    #[serde(default)]
+    first_channel: u16,
+    #[serde(default = "yes")]
+    stereo: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+async fn audio_input(State(st): State<AppState>, Json(b): Json<AudioInputBody>) -> Response {
+    let choice = b.device.map(|device| AudioInputChoice {
+        device,
+        first_channel: b.first_channel,
+        stereo: b.stereo,
+    });
+    match st.io.live.set_audio_input(choice) {
+        Ok(()) => answer(&st),
+        Err(e) => bad(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct OnBody {
+    on: bool,
+}
+
+async fn monitoring(State(st): State<AppState>, Json(b): Json<OnBody>) -> Response {
+    st.io.live.set_monitoring(b.on);
+    answer(&st)
+}
+
+/// A partial update of the record settings: absent fields stay, `null` clears.
+#[derive(Deserialize)]
+struct SettingsBody {
+    mode: Option<RecordMode>,
+    #[serde(default, deserialize_with = "some")]
+    quantize: Option<Option<Quantize>>,
+    #[serde(default, deserialize_with = "some")]
+    punch: Option<Option<(Beats, Beats)>>,
+    count_in: Option<bool>,
+}
+
+fn some<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
+async fn settings(State(st): State<AppState>, Json(b): Json<SettingsBody>) -> Response {
+    let mut s: RecordSettings = st.io.live.settings();
+    if let Some(m) = b.mode {
+        s.mode = m;
+    }
+    if let Some(q) = b.quantize {
+        if q.is_some_and(|q| !q.valid()) {
+            return bad("quantize needs a grid > 0");
+        }
+        s.quantize = q;
+    }
+    if let Some(p) = b.punch {
+        if p.is_some_and(|(a, b)| !(a.is_finite() && b.is_finite() && b > a && a >= 0.0)) {
+            return bad("punch needs 0 <= in < out");
+        }
+        s.punch = p;
+    }
+    if let Some(c) = b.count_in {
+        s.count_in = c;
+    }
+    st.io.live.set_settings(s);
+    answer(&st)
+}
+
+async fn record(State(st): State<AppState>) -> Response {
+    let start = match st.io.live.start_recording() {
+        Ok(s) => s,
+        Err(e) => return bad(e),
+    };
+    let t = {
+        let mut a = st.audio.lock().unwrap();
+        if start.was_playing {
+            a.status()
+        } else {
+            a.play_after(start.count_in_beats)
+        }
+    };
+    st.studio.lock().unwrap().session.note_event(
+        &Actor::human(),
+        Source::Ui,
+        "record_start",
+        json!({ "start": start.start, "count_in_beats": start.count_in_beats }),
+    );
+    st.broadcast(&transport_msg(t));
+    answer(&st)
+}
+
+/// Stops a recording (if one runs) and lands it; returns the ids it created.
+pub fn finish_recording(st: &AppState) -> Result<Vec<Id>, String> {
+    let rec = st.io.live.stop_recording().map_err(|e| e.to_string())?;
+    if rec.commands.is_empty() {
+        return Ok(Vec::new());
+    }
+    let me = Actor::human();
+    let created = {
+        let mut studio = st.studio.lock().unwrap();
+        let outcomes = studio
+            .session
+            .execute_batch(&me, Source::Ui, rec.commands)
+            .map_err(|e| e.to_string())?;
+        let created: Vec<Id> = outcomes.into_iter().flat_map(|o| o.created).collect();
+        let mut detail = rec.detail;
+        detail["created"] = json!(created);
+        studio
+            .session
+            .note_event(&me, Source::Ui, "recording", detail);
+        created
+    };
+    st.changed();
+    Ok(created)
+}
+
+async fn record_stop(State(st): State<AppState>) -> Response {
+    let created = match finish_recording(&st) {
+        Ok(c) => c,
+        Err(e) => return bad(e),
+    };
+    let t = st.audio.lock().unwrap().stop();
+    st.broadcast(&transport_msg(t));
+    let msg = st.io.status_msg();
+    st.broadcast(&msg);
+    Json(json!({ "status": st.io.live.status(), "created": created })).into_response()
+}
+
+#[derive(Deserialize)]
+struct NoteBody {
+    pitch: u8,
+    #[serde(default = "full")]
+    velocity: f32,
+    on: bool,
+    track: Option<Id>,
+}
+
+fn full() -> f32 {
+    0.8
+}
+
+async fn note(State(st): State<AppState>, Json(b): Json<NoteBody>) -> Response {
+    if b.pitch > 127 || !b.velocity.is_finite() {
+        return bad("pitch 0..127, velocity 0..1");
+    }
+    st.io.live.note(b.pitch, b.velocity, b.on, b.track);
+    Json(json!({})).into_response()
+}
+
+#[derive(Deserialize)]
+struct LearnBody {
+    target: MappingTarget,
+}
+
+async fn learn(State(st): State<AppState>, Json(b): Json<LearnBody>) -> Response {
+    match st.io.live.learn(Some(b.target)) {
+        Ok(()) => answer(&st),
+        Err(e) => bad(e),
+    }
+}
+
+async fn learn_cancel(State(st): State<AppState>, _: Option<Json<Value>>) -> Response {
+    let _ = st.io.live.learn(None);
+    answer(&st)
+}

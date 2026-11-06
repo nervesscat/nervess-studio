@@ -27,12 +27,22 @@ static PRESETS: &[Preset] = &[
     Preset {
         name: "Punchy Kick",
         tags: &["kick", "drums", "punch"],
-        params: &[("attack", 0.6), ("sustain", -0.2), ("speed", 0.6)],
+        params: &[
+            ("attack", 0.6),
+            ("sustain", -0.2),
+            ("speed", 0.6),
+            ("output", -5.0),
+        ],
     },
     Preset {
         name: "Snare Crack",
         tags: &["snare", "drums", "punch", "transient"],
-        params: &[("attack", 0.7), ("sustain", 0.0), ("speed", 0.7)],
+        params: &[
+            ("attack", 0.7),
+            ("sustain", 0.0),
+            ("speed", 0.7),
+            ("output", -6.0),
+        ],
     },
     Preset {
         name: "Tight Room",
@@ -52,7 +62,12 @@ static PRESETS: &[Preset] = &[
     Preset {
         name: "Pluck Snap",
         tags: &["synth", "pluck", "bass", "punch"],
-        params: &[("attack", 0.5), ("sustain", -0.4), ("speed", 0.8)],
+        params: &[
+            ("attack", 0.5),
+            ("sustain", -0.4),
+            ("speed", 0.8),
+            ("output", -3.0),
+        ],
     },
     Preset {
         name: "Parallel Smack",
@@ -61,7 +76,7 @@ static PRESETS: &[Preset] = &[
             ("attack", 1.0),
             ("sustain", -0.3),
             ("mix", 0.5),
-            ("output", 2.0),
+            ("output", -6.0),
         ],
     },
     Preset {

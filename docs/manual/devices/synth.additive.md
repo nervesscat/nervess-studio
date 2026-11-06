@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.additive` · category Additive
 
-K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.
+K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. The Custom shape plays partial levels drawn per harmonic (device data "partials"). Bells, choirs, glass, organs.
 
 ## Using it
 
@@ -22,7 +22,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| `shape` | Shape | 0 Saw · 1 Square · 2 Triangle · 3 Organ · 4 Bell · 5 Vocal · 6 Hollow · 7 Glass | Saw | choice |
+| `shape` | Shape | 0 Saw · 1 Square · 2 Triangle · 3 Organ · 4 Bell · 5 Vocal · 6 Hollow · 7 Glass · 8 Custom | Saw | choice |
 | `partials` | Partials | 4 – 64 | 48 |  |
 | `brightness` | Brightness | -1 – 1 | -0.2 |  |
 | `odd_even` | Odd / Even | -1 – 1 | 0 |  |
@@ -57,7 +57,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | `hi_decay` | High Decay | 0–100 % | 20 % | % (0..1) |
-| `atk_shape` | Attack Shape | 0 Saw · 1 Square · 2 Triangle · 3 Organ · 4 Bell · 5 Vocal · 6 Hollow · 7 Glass | Saw | choice |
+| `atk_shape` | Attack Shape | 0 Saw · 1 Square · 2 Triangle · 3 Organ · 4 Bell · 5 Vocal · 6 Hollow · 7 Glass · 8 Custom | Saw | choice |
 | `atk_amount` | Attack Amount | 0–100 % | 0 % | % (0..1) |
 | `morph_time` | Morph Time | 0.01 – 4 | 0.3 | s |
 | `vel_bright` | Vel > Bright | 0–100 % | 40 % | % (0..1) |
@@ -89,7 +89,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Drawbar Partials | organ, keys, classic | shape Organ, brightness 0, hi_decay 0 %, vel_bright 0 %, velocity 0 %, attack 0.003 s, sustain 100 %, release 0.08 s |
 | Digital Piano | keys, piano, k5, 80s, percussive | shape Saw, stretch 40 %, hi_decay 80 %, brightness 0.1, atk_shape Square, atk_amount 50 %, morph_time 0.08 s, vel_bright 80 %, attack 0.002 s, decay 2.5 s, sustain 0 %, release 0.4 s |
 | Wah Formant | lead, vocal, sweep, funky | shape Saw, brightness 0.2, formant 100 %, formant_hz 900 Hz, formant_width 0.5, lfo_formant 60 %, lfo_rate 2 Hz, hi_decay 0 %, sustain 90 %, release 0.2 s |
-| Square Pluck | pluck, bass, digital, percussive | shape Square, hi_decay 100 %, brightness 0.2, vel_bright 60 %, attack 0.001 s, decay 0.5 s, sustain 0 %, release 0.15 s, spread 0 % |
+| Square Pluck | pluck, bass, digital, percussive | shape Square, hi_decay 100 %, brightness 0.2, vel_bright 60 %, attack 0.001 s, decay 0.5 s, sustain 0 %, release 0.15 s, spread 0 %, gain -2 dB |
 | Tubular Chime | bell, chime, metallic, ambient | shape Glass, partials 20, hi_decay 40 %, brightness -0.1, attack 0.001 s, decay 5 s, sustain 0 %, release 3 s, spread 80 % |
 | Even Flute | flute, soft, pure, airy | shape Triangle, odd_even -0.4, brightness -0.2, partials 12, hi_decay 0 %, attack 0.08 s, sustain 85 %, release 0.3 s, lfo_formant 5 %, lfo_rate 5 Hz |
 | Brass Morph | brass, lead, 80s, bright | shape Saw, brightness -0.6, atk_shape Triangle, atk_amount 80 %, morph_time 0.25 s, formant 40 %, formant_hz 1400 Hz, hi_decay 0 %, vel_bright 70 %, attack 0.06 s, sustain 80 %, release 0.25 s |

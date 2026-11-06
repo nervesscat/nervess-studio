@@ -59,6 +59,13 @@ cd ui && pnpm install && pnpm build && cd ..   # once, and after UI changes
 cargo run -p studio-server                     # http://127.0.0.1:7340, serves ui/dist at /
 ```
 
+Dev builds are optimised enough to play audio in real time: `[profile.dev]` in `Cargo.toml` is
+`opt-level = 1` with no debug info, dependencies build at `opt-level = 2`, and the crates on the
+audio path (`studio-dsp`, `studio-synths`, `studio-fx`, `studio-engine` at 3; `studio-device`,
+`studio-host`, `studio-io` at 2) are named explicitly, because `[profile.dev.package."*"]` only
+matches non-workspace packages. If a big project still crackles, use a release build:
+`make dev PROFILE=--release` (or `cargo run --release -p studio-server`).
+
 The server finds the UI by `--ui <dir>`, then `NERVESS_UI_DIR`, then `ui/dist`. For UI work run
 `cd ui && pnpm dev` instead: Vite proxies `/api`, `/ws` and `/mcp` to the server on 7340.
 
@@ -85,6 +92,11 @@ Bundles land in `src-tauri/target/release/bundle/`:
   (`sudo apt install ./…deb`; it installs `nervess-studio-desktop`, a desktop entry and the
   `application/x-nervess-project` MIME type for `*.nervess`, from `src-tauri/linux/`).
 - Windows: `msi/nervess-studio_<v>_x64_en-US.msi` and `nsis/nervess-studio_<v>_x64-setup.exe`.
+
+To check a bundle comes up without a display, `scripts/smoke-desktop.sh <the .AppImage>` (or
+`/usr/bin/nervess-studio-desktop` after installing the `.deb`) starts it under `xvfb-run`,
+checks that the studio serves the bundled UI and answers `/api/project`, and leaves the log and
+a screenshot behind; `desktop.yml` runs it on both Linux bundles.
 
 Building an AppImage downloads `linuxdeploy` from GitHub on first use. Under WSL, or anywhere
 FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
@@ -116,4 +128,7 @@ FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 - `release.yml`: pushing a tag `v<semver>` (`git tag v0.2.0 && git push origin v0.2.0`) runs
   the desktop builds with that version and publishes a GitHub release with the bundles and the
   standalone server binaries. A tag with a pre-release part (`v0.2.0-rc.1`) is marked as a
-  pre-release; note that MSI versions must be numeric, so pre-release tags fail the `.msi` step.
+  pre-release; MSI versions must be numeric, so its `.msi` carries the plain `0.2.0`. The
+  release also has `SHA256SUMS`, and the server binaries are named
+  `nervess-studio-server_<v>_<os>_x86_64[.exe]`. Re-running it by hand (`workflow_dispatch`)
+  with an existing tag rebuilds and replaces that release's assets.

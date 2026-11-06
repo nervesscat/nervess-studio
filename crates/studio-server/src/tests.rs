@@ -734,3 +734,59 @@ async fn recent_projects_can_be_forgotten() {
     let (_, r) = call(&app, "POST", "/api/files/recent/forget", Some(json!({}))).await;
     assert_eq!(r, json!([]));
 }
+
+#[tokio::test]
+async fn mcp_file_tools_move_the_studio_open_file() {
+    let (app, _dir) = studio("mcp-files");
+    let tool = |id: u64, name: &str, args: Value| {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": name, "arguments": args } })
+    };
+    let ok = |r: &Value| r["result"]["isError"] != json!(true);
+    let add = json!({ "commands": [{ "type": "set_tempo", "bpm": 99.0 }] });
+    let (_, r) = call(&app, "POST", "/mcp", Some(tool(1, "execute", add))).await;
+    assert!(ok(&r), "{r}");
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(
+        (cur["path"].clone(), cur["dirty"].clone()),
+        (Value::Null, json!(true))
+    );
+
+    let save = tool(2, "save_project", json!({ "path": "mine" }));
+    let (_, r) = call(&app, "POST", "/mcp", Some(save)).await;
+    assert!(ok(&r), "{r}");
+    let saved = r["result"]["structuredContent"]["path"].clone();
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(
+        (cur["path"].clone(), cur["dirty"].clone()),
+        (saved.clone(), json!(false))
+    );
+
+    // The UI's Save now writes the file the agent saved.
+    let (s, _) = call(&app, "POST", "/api/files/save", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK);
+
+    let (_, r) = call(
+        &app,
+        "POST",
+        "/mcp",
+        Some(tool(3, "new_project", json!({}))),
+    )
+    .await;
+    assert!(ok(&r), "{r}");
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(cur["path"], Value::Null);
+    let open = tool(4, "open_project", json!({ "path": "mine" }));
+    let (_, r) = call(&app, "POST", "/mcp", Some(open)).await;
+    assert!(ok(&r), "{r}");
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(
+        (cur["path"].clone(), cur["dirty"].clone()),
+        (saved, json!(false))
+    );
+    let (_, t) = call(&app, "GET", "/api/transport", None).await;
+    assert_eq!(
+        (t["playing"].clone(), t["position_beats"].clone()),
+        (json!(false), json!(0.0))
+    );
+}

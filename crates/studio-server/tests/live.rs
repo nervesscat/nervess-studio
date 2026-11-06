@@ -143,6 +143,18 @@ async fn playing_streams_the_playhead_and_real_meters() {
         .await
         .unwrap();
     assert_eq!(s, json!({ "playing": false, "position_beats": 4.0 }));
+    // A new project starts stopped at the top.
+    post(&c, &r, "/api/transport", json!({ "action": "play" })).await;
+    post(&c, &r, "/api/files/new", json!({})).await;
+    let s: Value = c
+        .get(format!("{}/api/transport", r.url()))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(s, json!({ "playing": false, "position_beats": 0.0 }));
     r.shutdown().await.unwrap();
 }
 

@@ -29,6 +29,7 @@ export function ParamControl({ param: p, value, size, disabled, onChange, onComm
         <Select
           value={Math.round(value)}
           options={p.choices.map((label, i) => ({ value: i, label }))}
+          label={p.name}
           disabled={disabled}
           onChange={onCommit}
         />

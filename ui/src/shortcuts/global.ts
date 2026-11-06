@@ -1,6 +1,7 @@
 import type { Command } from "../api/types";
 import { focusArea } from "../layout/focus";
 import { layoutPatch, type LayoutPreset } from "../layout/presets";
+import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
 import { currentBeat, useStudio } from "../store";
@@ -55,6 +56,7 @@ export function globalShortcuts(): Shortcut[] {
 
     // View (FL's F-keys)
     { keys: "F5", label: "Focus playlist", group: "View", run: () => focusArea("playlist") },
+    { keys: "Ctrl+Alt+T", label: "Next colour theme", group: "View", run: () => st().setUi({ theme: nextTheme(st().ui.theme) }) },
     { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },
     { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", run: () => showTab("pianoroll") },
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },

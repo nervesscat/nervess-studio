@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=nervess studio
+GenericName=Digital Audio Workstation
+Comment={{comment}}
+Exec={{exec}} %F
+Icon={{icon}}
+Terminal=false
+Categories={{categories}}
+{{#if mime_type}}MimeType={{mime_type}};
+{{/if}}StartupWMClass={{exec}}
+Keywords=DAW;music;synth;MIDI;MCP;

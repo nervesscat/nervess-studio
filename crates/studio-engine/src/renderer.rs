@@ -10,6 +10,7 @@
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
 use crate::pdc::{DelayLine, MAX_COMPENSATION};
+use crate::samples::{AudioClipPlan, SampleCache};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use studio_core::{ClipContent, Device, Id, Project, TrackKind};
@@ -64,6 +65,8 @@ struct TrackState {
     sounding: Vec<(u8, f64)>,
     /// Level of the last block, after fader and pan.
     level: Level,
+    /// The track's audio clips with their samples.
+    audio: Vec<AudioClipPlan>,
     /// This track's MIDI clips in the snapshot, by start. Built off the audio thread, so each
     /// block finds the clips and notes it plays by binary search instead of scanning them all.
     clips: Vec<ClipIndex>,
@@ -128,6 +131,7 @@ impl TrackState {
             compensation: DelayLine::default(),
             return_slot: None,
             sends: Vec::new(),
+            audio: Vec::new(),
         }
     }
 
@@ -229,6 +233,7 @@ pub struct Syncer {
     tempo: f64,
     /// Tracks the renderer already holds a delay line for.
     tracks: HashSet<Id>,
+    samples: SampleCache,
 }
 
 impl Syncer {
@@ -239,7 +244,17 @@ impl Syncer {
             effects: HashMap::new(),
             tempo: 0.0,
             tracks: HashSet::new(),
+            samples: SampleCache::new(),
         }
+    }
+
+    pub fn sample_rate(&self) -> f32 {
+        self.sample_rate
+    }
+
+    /// The samples audio clips play; set its base dir to the project's folder.
+    pub fn samples(&mut self) -> &mut SampleCache {
+        &mut self.samples
     }
 
     /// Builds the update that brings a renderer (one that applied every earlier update from this
@@ -280,6 +295,20 @@ impl Syncer {
             }
         }
         self.tracks = project.tracks.iter().map(|t| t.id).collect();
+        for (t, state) in project.tracks.iter().zip(&mut p.tracks) {
+            state.audio = project
+                .clips
+                .iter()
+                .filter(|c| c.track == t.id)
+                .filter_map(|c| AudioClipPlan::new(c, project, &mut self.samples))
+                .collect();
+        }
+        // Samples no clip uses any more are dropped here (the renderer holds its own `Arc`s).
+        self.samples
+            .retain_sources(project.clips.iter().filter_map(|c| match &c.content {
+                ClipContent::Audio { source, .. } => Some(source.as_str()),
+                ClipContent::Midi { .. } => None,
+            }));
         let sr = self.sample_rate;
 
         let mut mirror = HashMap::with_capacity(inst_devices.len());
@@ -424,6 +453,19 @@ pub struct Renderer {
     master_level: Level,
     /// Latency of the slowest track chain in the last block, in frames.
     latency: usize,
+    /// The tempo the effects were last told (NaN: tell them on the next block).
+    effect_tempo: f64,
+}
+
+/// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
+/// of that span: a block never crosses a tempo change, so tempo changes land sample-exactly.
+pub fn tempo_span(project: &Project, position: f64, max: usize, sample_rate: f64) -> (usize, f64) {
+    let bpf = project.tempo_at(position) / 60.0 / sample_rate;
+    let n = match project.next_tempo_change(position) {
+        Some(next) => (((next - position) / bpf).ceil().max(1.0) as usize).min(max),
+        None => max,
+    };
+    (n, bpf)
 }
 
 impl Renderer {
@@ -439,6 +481,7 @@ impl Renderer {
             returns: Vec::new(),
             master_level: Level::default(),
             latency: 0,
+            effect_tempo: f64::NAN,
         }
     }
 
@@ -461,6 +504,8 @@ impl Renderer {
     /// Takes an update from [`Syncer::prepare`]. Does not allocate or free: everything let go of
     /// is returned.
     pub fn apply(&mut self, mut p: Prepared) -> Garbage {
+        // New effects and a changed tempo map: re-tell the tempo on the next block.
+        self.effect_tempo = f64::NAN;
         for id in &p.keep_instruments {
             if let Some(d) = self.instruments.remove(id) {
                 p.instruments.insert(*id, d);
@@ -556,7 +601,8 @@ impl Renderer {
     }
 
     /// Renders `left.len()` frames (at most [`BLOCK`]) starting at `start_beats`, adding the mix
-    /// into `left`/`right`. Does not allocate.
+    /// into `left`/`right`, at the tempo at `start_beats`. Does not allocate. Size blocks with
+    /// [`tempo_span`] so none crosses a tempo change.
     pub fn render_block(&mut self, start_beats: f64, left: &mut [f32], right: &mut [f32]) {
         self.render(Some(start_beats), left, right);
     }
@@ -574,7 +620,15 @@ impl Renderer {
         // Decaying filters and tails would otherwise hit slow subnormal arithmetic.
         let _ftz = studio_dsp::FlushDenormals::new();
         let project = Arc::clone(&self.project);
-        let beats_per_frame = project.tempo_bpm / 60.0 / self.sample_rate as f64;
+        let tempo = start.map_or(project.tempo_bpm, |b| project.tempo_at(b));
+        if tempo != self.effect_tempo {
+            // Tempo-synced effects (delays, LFOs) follow tempo changes as they play.
+            for e in self.effects.values_mut() {
+                e.set_tempo(tempo as f32);
+            }
+            self.effect_tempo = tempo;
+        }
+        let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
         // Delay compensation: every track lines up with the slowest effect chain.
         let chain_latency = |track: &studio_core::Track, effects: &HashMap<Id, Box<dyn Effect>>| {
             track
@@ -649,7 +703,17 @@ impl Renderer {
                     inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
                 }
             }
-            // Audio clips: rendered by the sample player (not yet implemented).
+            if let Some(start) = start {
+                let seconds = project.beats_to_seconds(start);
+                for clip in &state.audio {
+                    clip.render(
+                        seconds,
+                        self.sample_rate as f64,
+                        &mut tl[..frames],
+                        &mut tr[..frames],
+                    );
+                }
+            }
 
             for d in &track.bus.effects {
                 if d.bypass {

@@ -13,6 +13,8 @@ export interface Project {
   loop_region: [Beats, Beats] | null;
   /** Arrangement markers, sorted by beat; each starts a section that runs to the next. */
   markers: Marker[];
+  /** Tempo changes after the start, sorted by beat; `tempo_bpm` is the tempo at the start. Absent when there are none. */
+  tempo_changes?: TempoChange[];
   next_id: Id;
   revision?: number;
   can_undo?: boolean;
@@ -44,6 +46,12 @@ export interface FileEntry {
   name: string;
   /** Unix time in seconds. */
   at: number;
+}
+
+/** From `beat` on, the tempo is `bpm` (until the next change). */
+export interface TempoChange {
+  beat: Beats;
+  bpm: number;
 }
 
 /** A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section. */
@@ -110,7 +118,14 @@ export interface Clip {
 
 export type ClipContent =
   | { type: "midi"; notes: Note[] }
-  | { type: "audio"; source: string; offset_seconds: number; gain_db: number };
+  | {
+      type: "audio";
+      source: string;
+      offset_seconds: number;
+      gain_db: number;
+      fade_in_beats: number;
+      fade_out_beats: number;
+    };
 
 export interface Note {
   id: Id;
@@ -193,7 +208,20 @@ export interface TransportState {
   position_beats: Beats;
 }
 
-export type TransportAction = "play" | "stop" | "seek" | "toggle";
+/** `panic` silences every note and effect tail at once. */
+export type TransportAction = "play" | "stop" | "seek" | "toggle" | "panic";
+
+/** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
+export interface AudioInfo {
+  device: string | null;
+  sample_rate: number;
+  channels: number;
+  /** Why there is no device, when there is none. */
+  fallback: string | null;
+  /** Render time over the time the audio covers (1.0 = the deadline). */
+  cpu_load: number;
+  xruns: number;
+}
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
 export type StereoLevel = [number, number];

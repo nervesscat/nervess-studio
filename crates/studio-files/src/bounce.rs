@@ -72,6 +72,9 @@ pub struct Bounced {
 }
 
 /// Bounces to `path` (the mix) and, for stems, `<dir>/<stem> stems/NN <track>.wav` next to it.
+/// The longest bounce, in seconds: a range past this is a mistake, not a song.
+pub const MAX_SECONDS: f64 = 3600.0;
+
 pub fn bounce(project: &Project, path: &Path, opts: &BounceOptions) -> Result<Vec<Bounced>> {
     let invalid = |reason: &str| Error::Invalid {
         path: path.to_path_buf(),
@@ -91,6 +94,9 @@ pub fn bounce(project: &Project, path: &Path, opts: &BounceOptions) -> Result<Ve
     };
     if seconds <= 0.0 {
         return Err(invalid("nothing to bounce"));
+    }
+    if !seconds.is_finite() || seconds > MAX_SECONDS {
+        return Err(invalid("a bounce is at most an hour long"));
     }
     let path = if path.extension().is_none() {
         path.with_extension("wav")

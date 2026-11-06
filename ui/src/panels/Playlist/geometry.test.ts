@@ -61,7 +61,7 @@ describe("clip start trim and gain line", () => {
     name: "a",
     start: 4,
     length: 8,
-    content: { type: "audio" as const, source: "a.wav", offset_seconds: 0, gain_db: 0 },
+    content: { type: "audio" as const, source: "a.wav", offset_seconds: 0, gain_db: 0, fade_in_beats: 0, fade_out_beats: 0 },
   };
   it("finds the start edge and the gain line", () => {
     const r = clipRect(audio, 0, v);

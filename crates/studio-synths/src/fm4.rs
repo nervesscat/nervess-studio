@@ -1,6 +1,7 @@
 //! Four-operator FM synth in the spirit of the Yamaha DX100/TX81Z and the YM2612 (Mega Drive):
 //! the eight classic 4-op algorithms, per-operator ratio, detune, output level, ADSR and
-//! velocity sensitivity, feedback on operator 4, vibrato and envelope rate scaling.
+//! velocity sensitivity, feedback on operator 4, vibrato and envelope rate scaling, plus
+//! unison: up to four detuned voices per note, spread across the stereo field.
 //!
 //! Operator 4 is the top of every stack (it carries the feedback); operator 1 is always a
 //! carrier. Output levels follow the DX curve (about 0.75 dB per 1/99th), so a modulator at
@@ -69,6 +70,10 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("vib_rate", "Vibrato Rate", 0.1, 12.0, 5.5, Unit::Hz).group("Global"),
         ParamInfo::new("vib_depth", "Vibrato Depth", 0.0, 1.0, 0.0, Unit::Normal)
             .group("Global"),
+        ParamInfo::new("unison", "Unison", 1.0, MAX_UNISON as f32, 1.0, Unit::Generic)
+            .group("Unison"),
+        ParamInfo::new("detune", "Detune", 0.0, 50.0, 12.0, Unit::Cents).group("Unison"),
+        ParamInfo::new("spread", "Spread", 0.0, 1.0, 0.7, Unit::Normal).group("Unison"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
     ),
 };
@@ -118,9 +123,11 @@ const ALGOS: [Algo; 8] = [
 ];
 
 const VOICES: usize = 12;
+/// Most voices one note can stack.
+const MAX_UNISON: usize = 4;
 const CONTROL: usize = 16;
 /// One carrier at full level peaks at this.
-const OUT: f32 = 0.3;
+const OUT: f32 = 0.24;
 
 #[derive(Debug, Clone, Copy)]
 struct OpParams {
@@ -153,6 +160,10 @@ struct Voice {
     held: bool,
     /// Envelope time multiplier from rate scaling, fixed at note-on.
     time_scale: f32,
+    /// Pitch multiplier from the unison detune, fixed at note-on (1 without unison).
+    detune: f32,
+    /// Left/right output gain: the unison pan and 1/sqrt(n) (both 1 without unison).
+    out: [f32; 2],
     ops: [FmOp; 4],
     envs: [Adsr; 4],
 }
@@ -169,6 +180,10 @@ pub struct Fm4 {
     vib_depth: f32,
     vib: Lfo,
     gain: f32,
+    unison: usize,
+    /// Total unison detune, lowest to highest voice, in cents.
+    uni_detune: f32,
+    uni_spread: f32,
 }
 
 impl Fm4 {
@@ -180,6 +195,8 @@ impl Fm4 {
                 age: 0,
                 held: false,
                 time_scale: 1.0,
+                detune: 1.0,
+                out: [1.0; 2],
                 ops: Default::default(),
                 envs: Default::default(),
             })
@@ -196,6 +213,9 @@ impl Fm4 {
             vib_depth: 0.0,
             vib: Lfo::new(LfoShape::Sine),
             gain: 1.0,
+            unison: 1,
+            uni_detune: 12.0,
+            uni_spread: 0.7,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -263,39 +283,86 @@ impl Instrument for Fm4 {
             "vib_rate" => self.vib.set_rate(value * CONTROL as f32, self.sr),
             "vib_depth" => self.vib_depth = value,
             "gain" => self.gain = db_to_gain(value),
+            "unison" => self.unison = (value.round().max(1.0) as usize).min(MAX_UNISON),
+            "detune" => self.uni_detune = value.clamp(0.0, 50.0),
+            "spread" => self.uni_spread = value.clamp(0.0, 1.0),
             _ => {}
         }
     }
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
-        let i = self
-            .voices
-            .iter()
-            .position(|v| v.pitch == pitch && self.voice_active(v))
-            .or_else(|| self.voices.iter().position(|v| !self.voice_active(v)))
-            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
-        let restart = !self.voice_active(&self.voices[i]);
-        let time_scale = (-self.rate_scale * (pitch as f32 - 60.0) / 24.0).exp2();
-        {
-            let v = &mut self.voices[i];
-            v.pitch = pitch;
-            v.velocity = velocity.clamp(0.0, 1.0);
-            v.age = self.clock;
-            v.held = true;
-            v.time_scale = time_scale;
-        }
-        for op in 0..4 {
-            self.set_env(op, i);
-        }
-        let v = &mut self.voices[i];
-        for k in 0..4 {
-            // Key sync for a fresh voice so attacks are consistent; a retriggered voice keeps
-            // running to avoid clicks.
-            if restart {
-                v.ops[k].reset();
+        let n = self.unison.clamp(1, MAX_UNISON);
+        // Pick n voices: those already sounding this pitch (a retrigger), then free ones, then
+        // the oldest others.
+        let mut slots = [usize::MAX; MAX_UNISON];
+        let mut count = 0;
+        for i in 0..VOICES {
+            if count < n && self.voices[i].pitch == pitch && self.voice_active(&self.voices[i]) {
+                slots[count] = i;
+                count += 1;
             }
-            v.envs[k].gate_on();
+        }
+        for i in 0..VOICES {
+            if count < n && !slots.contains(&i) && !self.voice_active(&self.voices[i]) {
+                slots[count] = i;
+                count += 1;
+            }
+        }
+        while count < n {
+            let oldest = (0..VOICES)
+                .filter(|i| !slots.contains(i))
+                .min_by_key(|&i| self.voices[i].age)
+                .unwrap_or(0);
+            slots[count] = oldest;
+            count += 1;
+        }
+        let time_scale = (-self.rate_scale * (pitch as f32 - 60.0) / 24.0).exp2();
+        let unison_gain = 1.0 / (n as f32).sqrt();
+        for (j, &i) in slots.iter().take(n).enumerate() {
+            let restart = !self.voice_active(&self.voices[i]);
+            // Position in the stack, -1 (lowest, left) ..= 1 (highest, right).
+            let t = if n > 1 {
+                2.0 * j as f32 / (n - 1) as f32 - 1.0
+            } else {
+                0.0
+            };
+            let pan = t * self.uni_spread;
+            {
+                let v = &mut self.voices[i];
+                v.pitch = pitch;
+                v.velocity = velocity.clamp(0.0, 1.0);
+                v.age = self.clock;
+                v.held = true;
+                v.time_scale = time_scale;
+                v.detune = if n > 1 {
+                    (t * 0.5 * self.uni_detune / 1200.0).exp2()
+                } else {
+                    1.0
+                };
+                v.out = [
+                    (1.0 - pan.max(0.0)) * unison_gain,
+                    (1.0 + pan.min(0.0)) * unison_gain,
+                ];
+            }
+            for op in 0..4 {
+                self.set_env(op, i);
+            }
+            let v = &mut self.voices[i];
+            for k in 0..4 {
+                // Key sync for a fresh voice so attacks are consistent; a retriggered voice
+                // keeps running to avoid clicks.
+                if restart {
+                    v.ops[k].reset();
+                    if j > 0 {
+                        // Each stacked voice starts at its own phase so the stack does not
+                        // begin as one loud in-phase spike.
+                        let phase = (j as f32 * 0.618_034 + k as f32 * 0.271_828).fract();
+                        advance_phase(&mut v.ops[k], phase, self.sr);
+                    }
+                }
+                v.envs[k].gate_on();
+            }
         }
     }
 
@@ -330,12 +397,13 @@ impl Instrument for Fm4 {
         while start < n {
             let len = (n - start).min(CONTROL);
             let vib = self.vib.next() * self.vib_depth;
-            let mut buf = [0.0f32; CONTROL];
+            let mut buf_l = [0.0f32; CONTROL];
+            let mut buf_r = [0.0f32; CONTROL];
             for v in self.voices.iter_mut() {
                 if !(0..4).any(|k| algo.carriers & (1 << k) != 0 && v.envs[k].is_active()) {
                     continue;
                 }
-                let base = midi_to_hz(v.pitch as f32 + self.transpose + vib);
+                let base = midi_to_hz(v.pitch as f32 + self.transpose + vib) * v.detune;
                 let mut gains = [0.0f32; 4];
                 for k in 0..4 {
                     let p = &self.ops[k];
@@ -349,7 +417,8 @@ impl Instrument for Fm4 {
                     gains[k] = p.gain * vel * scale;
                 }
                 v.ops[3].feedback = self.feedback;
-                for out in buf.iter_mut().take(len) {
+                let [gl, gr] = v.out;
+                for (out_l, out_r) in buf_l.iter_mut().zip(buf_r.iter_mut()).take(len) {
                     let mut o = [0.0f32; 4];
                     let mut sum = 0.0;
                     for k in (0..4).rev() {
@@ -366,15 +435,28 @@ impl Instrument for Fm4 {
                             sum += o[k];
                         }
                     }
-                    *out += sum;
+                    *out_l += sum * gl;
+                    *out_r += sum * gr;
                 }
             }
-            for (i, &x) in buf.iter().take(len).enumerate() {
-                left[start + i] += x * self.gain;
-                right[start + i] += x * self.gain;
+            for i in 0..len {
+                left[start + i] += buf_l[i] * self.gain;
+                right[start + i] += buf_r[i] * self.gain;
             }
             start += len;
         }
+    }
+}
+
+/// Move a freshly reset operator's phase forward by `phase` cycles (0..1) by running it
+/// silently; its frequency is set again at the next block.
+fn advance_phase(op: &mut FmOp, phase: f32, sample_rate: f32) {
+    let mut left = phase;
+    while left > 0.0 {
+        let step = left.min(0.5);
+        op.set_freq(step * sample_rate, sample_rate);
+        op.next(0.0, 0.0);
+        left -= step;
     }
 }
 
@@ -432,6 +514,7 @@ static PRESETS: &[Preset] = &[
             ("op4_decay", 0.2),
             ("op4_sustain", 0.0),
             ("feedback", 0.4),
+            ("gain", -1.5),
         ],
     },
     Preset {
@@ -560,6 +643,7 @@ static PRESETS: &[Preset] = &[
             ("op4_decay", 0.2),
             ("op4_sustain", 0.0),
             ("feedback", 0.6),
+            ("gain", -1.5),
         ],
     },
     Preset {
@@ -605,6 +689,7 @@ static PRESETS: &[Preset] = &[
             ("feedback", 0.6),
             ("vib_depth", 0.25),
             ("vib_rate", 5.5),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -635,6 +720,9 @@ static PRESETS: &[Preset] = &[
             ("op4_sustain", 0.5),
             ("op4_release", 2.0),
             ("vib_depth", 0.05),
+            ("unison", 2.0),
+            ("detune", 8.0),
+            ("spread", 0.6),
         ],
     },
     Preset {
@@ -658,6 +746,7 @@ static PRESETS: &[Preset] = &[
             ("op4_sustain", 0.3),
             ("feedback", 0.55),
             ("rate_scale", 0.0),
+            ("gain", -1.5),
         ],
     },
     Preset {
@@ -684,6 +773,65 @@ static PRESETS: &[Preset] = &[
             ("feedback", 0.95),
             ("vib_depth", 0.12),
             ("vib_rate", 5.0),
+        ],
+    },
+    Preset {
+        name: "Super FM Pad",
+        tags: &["pad", "wide", "80s", "detuned", "lush"],
+        params: &[
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 0.6),
+            ("op1_decay", 2.0),
+            ("op1_sustain", 0.85),
+            ("op1_release", 1.5),
+            ("op1_vel", 0.2),
+            ("op2_level", 0.74),
+            ("op2_attack", 0.4),
+            ("op2_decay", 2.5),
+            ("op2_sustain", 0.7),
+            ("op2_release", 1.5),
+            ("op3_level", 0.9),
+            ("op3_attack", 0.6),
+            ("op3_decay", 2.0),
+            ("op3_sustain", 0.85),
+            ("op3_release", 1.5),
+            ("op3_vel", 0.2),
+            ("op4_level", 0.7),
+            ("op4_attack", 0.3),
+            ("op4_sustain", 0.8),
+            ("op4_release", 1.5),
+            ("feedback", 0.75),
+            ("unison", 4.0),
+            ("detune", 28.0),
+            ("spread", 0.9),
+            ("vib_depth", 0.04),
+            ("gain", -1.0),
+        ],
+    },
+    Preset {
+        name: "Unison Lead",
+        tags: &["lead", "wide", "80s", "detuned", "bright"],
+        params: &[
+            ("algorithm", 0.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 0.008),
+            ("op1_sustain", 0.9),
+            ("op1_release", 0.25),
+            ("op2_level", 0.78),
+            ("op2_sustain", 0.75),
+            ("op3_ratio", 2.0),
+            ("op3_level", 0.55),
+            ("op3_sustain", 0.7),
+            ("op4_level", 0.6),
+            ("op4_sustain", 0.8),
+            ("feedback", 0.65),
+            ("unison", 3.0),
+            ("detune", 14.0),
+            ("spread", 0.5),
+            ("vib_depth", 0.15),
+            ("vib_rate", 5.5),
+            ("gain", -3.0),
         ],
     },
 ];
@@ -730,10 +878,82 @@ mod tests {
             }
             let (mut l, mut r) = (vec![0.0; 12_000], vec![0.0; 12_000]);
             s.render(&mut l, &mut r);
-            let p = peak(&l);
-            assert!(l.iter().all(|x| x.is_finite()), "{}", preset.name);
-            assert!(p > 0.01 && p < 2.5, "{}: peak {p}", preset.name);
+            let p = peak(&l).max(peak(&r));
+            assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
+            assert!(p > 0.01 && p < 1.0, "{}: peak {p}", preset.name);
         }
+    }
+
+    #[test]
+    fn unison_one_stays_mono() {
+        let mut s = Fm4::new(48_000.0);
+        s.note_on(60, 1.0);
+        let (mut l, mut r) = (vec![0.0; 4_800], vec![0.0; 4_800]);
+        s.render(&mut l, &mut r);
+        assert_eq!(l, r);
+        assert_eq!(s.voices.iter().filter(|v| s.voice_active(v)).count(), 1);
+    }
+
+    #[test]
+    fn unison_is_wide_in_range_and_releases() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("unison", 3.0);
+        s.set_param("spread", 1.0);
+        s.set_param("detune", 20.0);
+        for pitch in [48, 55, 60, 64] {
+            s.note_on(pitch, 1.0);
+        }
+        let (mut l, mut r) = (vec![0.0; 12_000], vec![0.0; 12_000]);
+        s.render(&mut l, &mut r);
+        assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+        let p = peak(&l).max(peak(&r));
+        assert!(p > 0.05 && p < 1.0, "peak {p}");
+        let diff = l
+            .iter()
+            .zip(&r)
+            .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(diff > 0.01, "L and R should differ, max diff {diff}");
+        for pitch in [48, 55, 60, 64] {
+            s.note_off(pitch);
+        }
+        for _ in 0..4 {
+            l.fill(0.0);
+            r.fill(0.0);
+            s.render(&mut l, &mut r);
+        }
+        assert!(peak(&l).max(peak(&r)) < 1e-3);
+    }
+
+    #[test]
+    fn unison_uses_n_voices_per_note_and_steals_whole_stacks() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("unison", 3.0);
+        let active = |s: &Fm4, pitch: u8| {
+            s.voices
+                .iter()
+                .filter(|v| v.pitch == pitch && s.voice_active(v))
+                .count()
+        };
+        for pitch in [48, 55, 60, 64] {
+            s.note_on(pitch, 1.0);
+        }
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        s.render(&mut l, &mut r);
+        for pitch in [48, 55, 60, 64] {
+            assert_eq!(active(&s, pitch), 3, "pitch {pitch}");
+        }
+        // Retriggering a sounding note reuses its own stack.
+        s.note_on(55, 1.0);
+        s.render(&mut l, &mut r);
+        for pitch in [48, 55, 60, 64] {
+            assert_eq!(active(&s, pitch), 3, "pitch {pitch} after retrigger");
+        }
+        // A fifth note takes the oldest stack (pitch 48) whole.
+        s.note_on(67, 1.0);
+        s.render(&mut l, &mut r);
+        assert_eq!(active(&s, 67), 3);
+        assert_eq!(active(&s, 48), 0);
+        assert_eq!(active(&s, 55), 3);
     }
 
     #[test]

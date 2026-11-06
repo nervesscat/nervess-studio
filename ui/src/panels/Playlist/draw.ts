@@ -23,9 +23,18 @@ export interface Palette {
 }
 
 let cached: Palette | null = null;
+/** The theme `cached` was read under. */
+let cachedTheme: string | undefined;
 /** Theme colours from the CSS tokens (read once). */
+/** Forget the colours read from the theme (after a theme change). */
+export function resetPalette() {
+  cached = null;
+}
+
 export function palette(): Palette {
-  if (cached) return cached;
+  const theme = document.documentElement.dataset.theme;
+  if (cached && cachedTheme === theme) return cached;
+  cachedTheme = theme;
   const s = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
   cached = {
@@ -39,7 +48,7 @@ export function palette(): Palette {
     muted: v("--muted", "#8a919c"),
     accent: v("--accent", "#e0a030"),
     sel: v("--accent-2", "#4ea1d3"),
-    loop: "rgba(78, 161, 211, 0.10)",
+    loop: v("--loop-tint", "rgba(78, 161, 211, 0.10)"),
     marker: v("--marker", "#c9c36a"),
   };
   return cached;

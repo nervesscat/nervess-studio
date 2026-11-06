@@ -39,7 +39,7 @@ export function clipRect(clip: Pick<Clip, "start" | "length">, row: number, v: V
 /** `start` / `end`: the edges (trim, resize); `gain`: an audio clip's gain line. */
 export type Zone = "body" | "start" | "end" | "gain";
 
-/** Audio clip gain range the gain line spans, in dB (as `set_clip_gain` clamps it). */
+/** Audio clip gain range the gain line spans, in dB (`set_audio_clip` takes more; the line stops here). */
 export const GAIN_MIN_DB = -60;
 export const GAIN_MAX_DB = 12;
 /** Height of a clip's title strip (drawLanes uses the same). */

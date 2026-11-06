@@ -240,7 +240,8 @@ fn list_sessions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 
 fn taste_profile(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let profile = profile(ctx);
-    let md = taste_md::to_markdown(&profile);
+    let corrections = studio_log::corrections::Corrections::load(&log_path(ctx));
+    let md = taste_md::to_markdown_corrected(&profile, &corrections);
     let mut saved = None;
     if args.get("save").and_then(Value::as_bool).unwrap_or(false) {
         let path = ctx.data_dir.join("taste.md");

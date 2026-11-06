@@ -1,17 +1,31 @@
 //! MCP tools, one module per area. Add a module, then list its tools in [`all`].
 
+pub mod analysis;
+pub mod clips;
+pub mod describe;
 pub mod devices;
 pub mod log;
+pub mod mixer;
+pub mod music;
+pub mod notes;
 pub mod project;
 pub mod render;
+pub mod tracks;
 
 use crate::Tool;
 
 pub fn all() -> Vec<Tool> {
     let mut v = Vec::new();
     v.extend(project::tools());
+    v.extend(describe::tools());
+    v.extend(tracks::tools());
+    v.extend(clips::tools());
+    v.extend(notes::tools());
+    v.extend(music::tools());
     v.extend(devices::tools());
+    v.extend(mixer::tools());
     v.extend(render::tools());
+    v.extend(analysis::tools());
     v.extend(log::tools());
     v
 }

@@ -8,6 +8,8 @@ import { Clip } from "./Clip";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
 import { Words } from "./Words";
+import { insertMenu } from "./insertMenu";
+import { openContextMenu } from "../../overlays/ContextMenu";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -173,11 +175,13 @@ export function Strip(p: StripProps) {
             key={d.id}
             draggable
             className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
-            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click to remove`}
+            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click for more`}
             onClick={() => openDevice(d.id)}
             onContextMenu={(e) => {
               e.preventDefault();
-              void run({ type: "remove_device", device: d.id });
+              const info = devices.find((x) => x.kind === d.kind);
+              const items = insertMenu(d, info, i, p.bus.effects.length, (...c) => void run(...c), () => openDevice(d.id));
+              openContextMenu(e.clientX, e.clientY, items);
             }}
             onDragStart={(e) => {
               e.stopPropagation();

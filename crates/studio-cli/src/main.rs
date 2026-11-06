@@ -1328,6 +1328,9 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             if no_audio {
                 opts.audio = studio_server::transport::AudioMode::Silent;
             }
+            // The server logs (where it listens, warnings) through tracing, as the studio
+            // binary does: to stderr and the rotating file in the data folder.
+            let _log = studio_server::logging::init(&opts.log_level, Some(&opts.log_dir()));
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?

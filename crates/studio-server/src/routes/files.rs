@@ -52,7 +52,7 @@ pub fn autosave_if_dirty(s: &mut Studio) {
     let to = s.autosave_target();
     match files::autosave_at(&to, s.path.as_deref(), s.session.project()) {
         Ok(_) => s.autosaved_revision = s.session.revision(),
-        Err(e) => eprintln!("autosave failed: {e}"),
+        Err(e) => tracing::error!("autosave failed: {e}"),
     }
 }
 
@@ -148,7 +148,7 @@ async fn post_open(State(st): State<AppState>, Json(body): Json<PathBody>) -> Re
         let name = project.name.clone();
         s.load(project, Some(path.clone()), &Actor::human(), Source::Ui);
         if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
-            eprintln!("recent projects: {e}");
+            tracing::warn!("recent projects: {e}");
         }
         s.file_json()
     };
@@ -252,7 +252,7 @@ async fn save_to(st: &AppState, path: PathBuf) -> Response {
         // Edits made while writing keep the project dirty.
         s.saved_revision = revision;
         if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
-            eprintln!("recent projects: {e}");
+            tracing::warn!("recent projects: {e}");
         }
         s.session.note_event(
             &Actor::human(),

@@ -56,7 +56,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 {
   "agents": [
     {
-      "acceptance": 0.9411764705882353,
+      "acceptance": 0.8928571428571429,
       "adjusted": 2,
       "agent": "docs",
       "by_command": {
@@ -70,17 +70,17 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         },
         "add_midi_clip": {
           "adjusted": 0,
-          "kept": 6,
+          "kept": 2,
           "reverted": 0,
-          "steps": 6,
+          "steps": 2,
           "undone": 0,
           "withdrawn": 0
         },
         "add_notes": {
           "adjusted": 0,
-          "kept": 7,
+          "kept": 1,
           "reverted": 0,
-          "steps": 7,
+          "steps": 1,
           "undone": 0,
           "withdrawn": 0
         },
@@ -94,9 +94,9 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         },
         "duplicate_clip": {
           "adjusted": 0,
-          "kept": 2,
+          "kept": 1,
           "reverted": 0,
-          "steps": 2,
+          "steps": 1,
           "undone": 0,
           "withdrawn": 0
         },
@@ -113,6 +113,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           "kept": 1,
           "reverted": 0,
           "steps": 1,
-… (1426 more lines)
+… (1386 more lines)
 ```
 

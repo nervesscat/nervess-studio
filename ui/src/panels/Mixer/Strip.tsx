@@ -5,6 +5,7 @@ import { Fader, Learnable, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
+import { Output } from "./Output";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
 import { Words } from "./Words";
@@ -250,6 +251,8 @@ export function Strip(p: StripProps) {
           </>
         )}
       </div>
+
+      {p.track !== null && !p.isReturn ? <Output track={p.track} name={p.name} /> : <div className="mx-output-spacer" />}
 
       <div className="mx-readouts">
         <Peak meterKey={key} resetToken={p.peakReset} />

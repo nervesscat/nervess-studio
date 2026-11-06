@@ -11,6 +11,7 @@ pub mod basic;
 pub mod chip;
 pub(crate) mod chipseq;
 pub mod cs80;
+pub mod cz;
 pub mod drumkit;
 pub mod drums;
 pub mod drumsampler;
@@ -21,6 +22,7 @@ pub mod gameboy;
 pub mod matrix;
 pub mod memorymoog;
 pub mod mono;
+pub mod monopoly;
 pub mod organ;
 pub mod poly;
 pub mod prophet;
@@ -36,6 +38,7 @@ pub mod wheels;
 /// Every built-in instrument: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&basic::INFO, |sr| Box::new(basic::Basic::new(sr))),
+    (&monopoly::INFO, |sr| Box::new(monopoly::MonoPoly::new(sr))),
     (&chip::INFO, |sr| Box::new(chip::Chip::new(sr))),
     (&mono::INFO, |sr| Box::new(mono::Mono::new(sr))),
     (&acid::INFO, |sr| Box::new(acid::Acid::new(sr))),
@@ -63,6 +66,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
         Box::new(drumsampler::DrumSampler::new(sr))
     }),
     (&additive::INFO, |sr| Box::new(additive::Additive::new(sr))),
+    (&cz::INFO, |sr| Box::new(cz::Cz::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

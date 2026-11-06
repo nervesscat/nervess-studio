@@ -612,6 +612,7 @@ static PRESETS: &[Preset] = &[
             ("kbd_track", 2.0),
             ("decay_sw", 1.0),
             ("a_decay", 0.4),
+            ("gain", -2.0),
         ],
     },
     Preset {
@@ -629,6 +630,7 @@ static PRESETS: &[Preset] = &[
             ("f_decay", 0.6),
             ("f_sustain", 0.3),
             ("kbd_track", 2.0),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -684,6 +686,7 @@ static PRESETS: &[Preset] = &[
             ("decay_sw", 1.0),
             ("a_decay", 0.25),
             ("vel_filter", 0.5),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -726,6 +729,7 @@ static PRESETS: &[Preset] = &[
             ("legato", 0.0),
             ("vel_sens", 0.5),
             ("vel_filter", 0.6),
+            ("gain", 5.0),
         ],
     },
     Preset {
@@ -783,6 +787,82 @@ static PRESETS: &[Preset] = &[
             ("emphasis", 0.5),
             ("contour", 0.0),
             ("drive", 0.3),
+        ],
+    },
+    Preset {
+        name: "Bouncy Bass",
+        tags: &["bass", "70s", "warm", "mono"],
+        params: &[
+            ("osc1_range", 2.0),
+            ("osc2_range", 2.0),
+            ("osc2_wave", 3.0),
+            ("osc2_level", 0.6),
+            ("cutoff", 350.0),
+            ("emphasis", 0.5),
+            ("contour", 0.6),
+            ("f_decay", 0.18),
+            ("f_sustain", 0.1),
+            ("a_decay", 0.3),
+            ("a_sustain", 0.9),
+            ("glide", 0.04),
+            ("gain", 3.5),
+        ],
+    },
+    Preset {
+        name: "Octave Lead",
+        tags: &["lead", "70s", "bright", "mono"],
+        params: &[
+            ("osc2_range", 4.0),
+            ("osc2_level", 0.7),
+            ("osc2_freq", 0.05),
+            ("cutoff", 2_500.0),
+            ("emphasis", 0.25),
+            ("contour", 0.3),
+            ("f_decay", 0.8),
+            ("f_sustain", 0.5),
+            ("kbd_track", 2.0),
+            ("glide", 0.1),
+            ("gain", -3.5),
+        ],
+    },
+    Preset {
+        name: "Mellow Triangle Lead",
+        tags: &["lead", "soft", "mono", "vintage"],
+        params: &[
+            ("osc1_wave", 0.0),
+            ("osc2_wave", 0.0),
+            ("osc2_level", 0.5),
+            ("osc2_freq", 0.04),
+            ("osc3_range", 0.0),
+            ("osc3_wave", 0.0),
+            ("osc3_kbd", 0.0),
+            ("osc3_freq", 2.0),
+            ("mod_amount", 0.08),
+            ("osc_mod", 1.0),
+            ("cutoff", 3_000.0),
+            ("emphasis", 0.0),
+            ("contour", 0.1),
+            ("glide", 0.08),
+            ("gain", -5.0),
+        ],
+    },
+    Preset {
+        name: "Filter Swell",
+        tags: &["lead", "pad", "warm", "mono"],
+        params: &[
+            ("osc2_level", 0.8),
+            ("osc2_freq", 0.1),
+            ("osc3_level", 0.6),
+            ("osc3_freq", -0.08),
+            ("cutoff", 300.0),
+            ("emphasis", 0.35),
+            ("contour", 0.6),
+            ("f_attack", 1.2),
+            ("f_decay", 2.0),
+            ("f_sustain", 0.6),
+            ("a_attack", 0.4),
+            ("a_sustain", 1.0),
+            ("gain", 0.0),
         ],
     },
 ];
@@ -868,7 +948,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_stay_in_range() {
-        assert!((10..=16).contains(&PRESETS.len()));
+        assert!((10..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Mono::new(48_000.0);
             for &(id, value) in preset.params {

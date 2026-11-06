@@ -5,12 +5,18 @@ use studio_device::Instrument;
 
 const KINDS: &[&str] = &[
     "synth.fm4",
+    "synth.monopoly",
     "synth.dx",
     "synth.poly",
     "synth.prophet",
+    "synth.cs80",
     "synth.mono",
+    "synth.acid",
     "synth.strings",
+    "synth.sh101",
     "synth.organ",
+    "synth.matrix",
+    "synth.memorymoog",
 ];
 const SR: f32 = 48_000.0;
 
@@ -47,7 +53,7 @@ fn load(kind: &str, preset: Option<usize>) -> Box<dyn Instrument> {
 fn every_preset_is_audible_bounded_velocity_aware_and_releases() {
     for kind in KINDS {
         let count = studio_synths::create(kind, SR).unwrap().presets().len();
-        assert!((8..=16).contains(&count), "{kind}: {count} presets");
+        assert!((8..=32).contains(&count), "{kind}: {count} presets");
         for i in std::iter::once(None).chain((0..count).map(Some)) {
             let name = i.map_or("default".to_string(), |i| {
                 studio_synths::create(kind, SR).unwrap().presets()[i]

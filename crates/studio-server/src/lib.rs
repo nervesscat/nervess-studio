@@ -7,11 +7,14 @@
 //! and message is listed in `PROTOCOL.md` next to this crate.
 
 pub mod io;
+pub mod plugins;
 pub mod routes;
 pub mod state;
 pub mod stdio;
 pub mod transport;
 
+#[cfg(test)]
+mod io_tests;
 #[cfg(test)]
 mod tests;
 
@@ -70,6 +73,39 @@ impl Options {
             }
         }
         a
+    }
+}
+
+/// `nervess-studio --help`.
+pub const USAGE: &str = "\
+nervess-studio: the studio (engine, HTTP API, UI and MCP server) on http://127.0.0.1:<port>
+
+Usage: nervess-studio [options]
+
+Options:
+  --port <n>        port on 127.0.0.1 (default 7340; 0 picks a free one)
+  --data <dir>      action log, autosaves, projects and samples (default: the platform's
+                    data dir, e.g. ~/.local/share/nervess-studio)
+  --project <file>  open this .nervess project
+  --ui <dir>        the built UI to serve (default: NERVESS_UI_DIR, ./ui/dist, else the UI
+                    built into the binary, if any)
+  --stdio           MCP on stdin/stdout for an agent, no HTTP
+  --no-audio        play on a silent clock (also NERVESS_STUDIO_NO_AUDIO=1)
+  -h, --help        this help
+  -V, --version     the version
+
+Agents: MCP over HTTP at http://127.0.0.1:<port>/mcp, or run with --stdio.
+";
+
+/// A port that is taken gets an error that says what to do about it.
+fn bind_error(port: u16, e: std::io::Error) -> anyhow::Error {
+    if e.kind() == std::io::ErrorKind::AddrInUse {
+        anyhow::anyhow!(
+            "port {port} on 127.0.0.1 is in use (is another nervess studio running?): \
+             pick another with --port <n>, or --port 0 for any free port"
+        )
+    } else {
+        anyhow::anyhow!("cannot listen on 127.0.0.1:{port}: {e}")
     }
 }
 
@@ -160,6 +196,10 @@ impl Running {
 
 /// Opens the studio and serves it on 127.0.0.1 in the background.
 pub async fn start(opts: &Options) -> anyhow::Result<Running> {
+    // The port first: a studio that cannot serve should not log a session or open the device.
+    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], opts.port)))
+        .await
+        .map_err(|e| bind_error(opts.port, e))?;
     let studio = open_studio(opts)?;
     let ui_dir = routes::ui::find_ui_dir(opts.ui.clone());
     let audio = tokio::task::spawn_blocking({
@@ -169,9 +209,8 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     .await?;
     let output = audio.info().device.clone();
     let state = AppState::new(studio, audio, ui_dir.clone());
-    let listener =
-        tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], opts.port))).await?;
     let addr = listener.local_addr()?;
+    plugins::spawn(&state);
     let background = vec![
         tokio::spawn(transport::run(state.clone())),
         tokio::spawn(routes::files::autosave_loop(state.clone())),
@@ -270,6 +309,40 @@ mod lib_tests {
         assert!(o.stdio);
         assert_eq!(o.audio, transport::AudioMode::Silent);
         assert!(default_data_dir().ends_with("nervess-studio"));
+    }
+
+    #[test]
+    fn usage_lists_every_option() {
+        for flag in [
+            "--port",
+            "--data",
+            "--project",
+            "--ui",
+            "--stdio",
+            "--no-audio",
+        ] {
+            assert!(USAGE.contains(flag), "{flag} missing from --help");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_taken_port_says_so_and_logs_nothing() {
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let data = std::env::temp_dir().join(format!("studio-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let opts = Options {
+            port: taken.local_addr().unwrap().port(),
+            data: data.clone(),
+            audio: transport::AudioMode::Silent,
+            ..Default::default()
+        };
+        let err = start(&opts)
+            .await
+            .err()
+            .expect("the port is taken")
+            .to_string();
+        assert!(err.contains("in use") && err.contains("--port"), "{err}");
+        assert!(!data.join("actions.jsonl").exists());
     }
 
     #[tokio::test]

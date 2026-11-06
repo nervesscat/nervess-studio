@@ -15,7 +15,7 @@ use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::fm_op::{level_to_gain, MAX_INDEX};
-use studio_dsp::{Adsr, FmOp, Glide, Lfo, LfoShape};
+use studio_dsp::{Adsr, DcBlocker, FmOp, Glide, Lfo, LfoShape};
 
 macro_rules! fm4_params {
     ($(($op:literal, $group:literal, $level:expr)),* ; $($global:expr),* $(,)?) => {
@@ -187,6 +187,8 @@ struct Voice {
 
 pub struct Fm4 {
     sr: f32,
+    /// Output coupling: feedback and some algorithms leave an offset.
+    dc: [DcBlocker; 2],
     voices: Vec<Voice>,
     clock: u64,
     ops: [OpParams; 4],
@@ -233,6 +235,7 @@ impl Fm4 {
             .collect();
         let mut s = Self {
             sr: sample_rate,
+            dc: [DcBlocker::new(5.0, sample_rate); 2],
             voices,
             clock: 0,
             ops: [OpParams::default(); 4],
@@ -366,13 +369,23 @@ impl Fm4 {
             return;
         }
         self.clock += 1;
-        for v in self.voices.iter_mut().filter(|v| v.held) {
+        let time_scale = (-self.rate_scale * (pitch as f32 - 60.0) / 24.0).exp2();
+        for i in 0..VOICES {
+            if !self.voices[i].held {
+                continue;
+            }
+            let v = &mut self.voices[i];
             v.pitch = pitch;
             v.glide.set_target(pitch as f32);
             v.age = self.clock;
             if retrigger {
+                // A retriggered note takes its own key's rate scaling, as a fresh one would.
                 v.velocity = velocity.clamp(0.0, 1.0);
-                for e in &mut v.envs {
+                v.time_scale = time_scale;
+                for op in 0..4 {
+                    self.set_env(op, i);
+                }
+                for e in &mut self.voices[i].envs {
                     e.gate_on();
                 }
             }
@@ -622,8 +635,8 @@ impl Instrument for Fm4 {
                 }
             }
             for i in 0..len {
-                left[start + i] += buf_l[i] * self.gain;
-                right[start + i] += buf_r[i] * self.gain;
+                left[start + i] += self.dc[0].process(buf_l[i]) * self.gain;
+                right[start + i] += self.dc[1].process(buf_r[i]) * self.gain;
             }
             start += len;
         }
@@ -1016,6 +1029,94 @@ static PRESETS: &[Preset] = &[
             ("gain", -3.0),
         ],
     },
+    Preset {
+        name: "Kalimba",
+        tags: &["pluck", "bell", "soft", "clean"],
+        params: &[
+            ("gain", 3.0),
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_decay", 0.9),
+            ("op1_sustain", 0.0),
+            ("op1_release", 0.6),
+            ("op1_vel", 0.5),
+            ("op2_ratio", 6.0),
+            ("op2_level", 0.45),
+            ("op2_decay", 0.12),
+            ("op2_sustain", 0.0),
+            ("op2_vel", 0.8),
+            ("op3_ratio", 3.0),
+            ("op3_level", 0.35),
+            ("op3_decay", 0.4),
+            ("op3_sustain", 0.0),
+            ("op3_release", 0.3),
+            ("op4_ratio", 1.0),
+            ("op4_level", 0.3),
+            ("op4_decay", 0.2),
+            ("op4_sustain", 0.0),
+            ("rate_scale", 0.6),
+        ],
+    },
+    Preset {
+        name: "Mega Drive Lead",
+        tags: &["lead", "chiptune", "bright", "mono"],
+        params: &[
+            ("gain", -4.5),
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 0.005),
+            ("op1_sustain", 0.85),
+            ("op1_release", 0.15),
+            ("op2_ratio", 2.0),
+            ("op2_level", 0.7),
+            ("op2_decay", 0.6),
+            ("op2_sustain", 0.55),
+            ("op3_ratio", 1.0),
+            ("op3_level", 0.6),
+            ("op3_sustain", 0.85),
+            ("op3_release", 0.15),
+            ("op4_ratio", 3.0),
+            ("op4_level", 0.55),
+            ("op4_sustain", 0.6),
+            ("feedback", 0.5),
+            ("vib_depth", 0.12),
+            ("vib_rate", 6.0),
+        ],
+    },
+    Preset {
+        name: "Dark Pad",
+        tags: &["pad", "dark", "warm", "ambient"],
+        params: &[
+            ("gain", 5.0),
+            ("algorithm", 4.0),
+            ("op1_level", 1.0),
+            ("op1_attack", 1.2),
+            ("op1_decay", 3.0),
+            ("op1_sustain", 0.9),
+            ("op1_release", 2.5),
+            ("op1_vel", 0.1),
+            ("op2_ratio", 1.0),
+            ("op2_level", 0.4),
+            ("op2_attack", 1.5),
+            ("op2_sustain", 0.6),
+            ("op2_release", 2.5),
+            ("op3_ratio", 0.5),
+            ("op3_level", 0.8),
+            ("op3_detune", 7.0),
+            ("op3_attack", 1.5),
+            ("op3_sustain", 0.9),
+            ("op3_release", 2.5),
+            ("op4_ratio", 2.0),
+            ("op4_level", 0.3),
+            ("op4_attack", 2.0),
+            ("op4_sustain", 0.5),
+            ("op4_release", 2.5),
+            ("unison", 2.0),
+            ("detune", 10.0),
+            ("vib_depth", 0.05),
+            ("vib_rate", 4.5),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -1052,7 +1153,7 @@ mod tests {
 
     #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((10..=16).contains(&PRESETS.len()));
+        assert!((10..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Fm4::new(48_000.0);
             for &(id, value) in preset.params {
@@ -1279,5 +1380,26 @@ mod tests {
             s.voices.iter().find(|v| v.held).unwrap().glide.value(),
             72.0
         );
+    }
+
+    #[test]
+    fn mono_retrigger_takes_the_new_keys_rate_scaling() {
+        let mut s = Fm4::new(48_000.0);
+        s.set_param("voice_mode", 1.0);
+        s.set_param("rate_scale", 1.0);
+        s.note_on(36, 1.0);
+        let low = s.voices.iter().find(|v| v.held).unwrap().time_scale;
+        s.note_on(84, 1.0);
+        let high = s.voices.iter().find(|v| v.held).unwrap().time_scale;
+        // Two octaves above middle C runs the envelopes twice as fast, two below half as fast.
+        assert!(
+            (low - 2.0).abs() < 1e-4 && (high - 0.5).abs() < 1e-4,
+            "{low} {high}"
+        );
+        // Legato keeps the first key's envelope timing.
+        s.set_param("voice_mode", 2.0);
+        s.note_on(36, 1.0);
+        s.note_on(84, 1.0);
+        assert!((s.voices.iter().find(|v| v.held).unwrap().time_scale - 2.0).abs() < 1e-4);
     }
 }

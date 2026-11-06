@@ -2,7 +2,9 @@
 
 /**
  * How well `query` matches `text` as a subsequence (higher is better), or -1 when it does not.
- * Letters at word starts and runs of consecutive letters score more; shorter texts win ties.
+ * Letters at word starts and runs of consecutive letters score more; the query as one
+ * unbroken piece of the text (spaces aside) scores more again, most at its start, so "tempo +1"
+ * finds "Tempo +1 BPM" before "Tempo +0.1 BPM". Shorter texts win ties.
  */
 export function fuzzyScore(query: string, text: string): number {
   const q = query.toLowerCase().replace(/\s+/g, "");
@@ -19,6 +21,9 @@ export function fuzzyScore(query: string, text: string): number {
     score += 1 + (wordStart ? 6 : 0) + run * 3 - Math.min(3, at - ti) * 0.5;
     ti = at + 1;
   }
+  const flat = t.replace(/\s+/g, "");
+  const piece = flat.indexOf(q);
+  if (piece >= 0) score += 10 + (piece === 0 ? 5 : 0);
   return score - t.length * 0.01;
 }
 

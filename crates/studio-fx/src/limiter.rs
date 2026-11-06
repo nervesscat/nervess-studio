@@ -353,6 +353,15 @@ impl Limiter {
 }
 
 impl Effect for Limiter {
+    fn gain_reduction_db(&self) -> f32 {
+        let env = self.ch[0].env.min(self.ch[1].env);
+        if env.is_finite() && env > 0.0 {
+            (-20.0 * env.log10()).max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }

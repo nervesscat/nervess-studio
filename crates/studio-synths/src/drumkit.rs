@@ -950,6 +950,67 @@ static PRESETS: &[Preset] = &[
             ("closed_hat_decay", 0.4),
         ],
     },
+    Preset {
+        name: "Dungeon 4-Bit",
+        tags: &["chiptune", "lofi", "dark", "drums"],
+        params: &[
+            ("bits", 4.0),
+            ("companding", 0.0),
+            ("rate", 11_000.0),
+            ("kick_tune", -3.0),
+            ("kick_level", 4.0),
+            ("snare_tune", -3.0),
+            ("snare_level", 4.0),
+            ("rim_level", -4.0),
+            ("clap_level", -4.0),
+            ("tom_level", -4.0),
+            ("open_hat_level", -6.0),
+            ("crash_level", -10.0),
+            ("ride_level", -6.0),
+            ("cowbell_level", -6.0),
+            ("tambourine_level", -6.0),
+            ("conga_level", -6.0),
+        ],
+    },
+    Preset {
+        name: "70s Soul Kit",
+        tags: &["70s", "warm", "vintage", "drums"],
+        params: &[
+            ("bits", 12.0),
+            ("companding", 1.0),
+            ("rate", 22_000.0),
+            ("kick_tune", -2.0),
+            ("kick_decay", 1.2),
+            ("kick_level", 4.0),
+            ("snare_tune", -3.0),
+            ("snare_decay", 1.1),
+            ("snare_level", 4.0),
+            ("closed_hat_level", 1.0),
+            ("rim_level", -4.0),
+            ("clap_level", -4.0),
+            ("tom_tune", -3.0),
+            ("tom_level", -3.0),
+            ("open_hat_level", -4.0),
+            ("crash_level", -8.0),
+            ("ride_level", -4.0),
+            ("cowbell_level", -6.0),
+            ("tambourine_level", -6.0),
+            ("conga_level", -6.0),
+        ],
+    },
+    Preset {
+        name: "Driven 909",
+        tags: &["drums", "aggressive", "loud"],
+        params: &[
+            ("engine", 1.0),
+            ("drive", 0.6),
+            ("rate", 32_000.0),
+            ("kick_decay", 1.4),
+            ("snare_level", 1.0),
+            ("clap_level", 1.0),
+            ("gain", -0.5),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -1078,6 +1139,6 @@ mod tests {
                 assert!(peak > 0.02 && peak < 0.9, "{} note {note}: {peak}", p.name);
             }
         }
-        assert!((8..=16).contains(&PRESETS.len()));
+        assert!((8..=32).contains(&PRESETS.len()));
     }
 }

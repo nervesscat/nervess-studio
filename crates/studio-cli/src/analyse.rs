@@ -98,7 +98,8 @@ pub fn analyse(file: &str, a: &Stereo) -> Result<Report> {
 
 /// Momentary (400 ms) max, short-term (3 s) max and loudness range, from K-weighted power in
 /// 100 ms steps (BS.1770 / EBU Tech 3342).
-fn loudness_stats(a: &Stereo) -> (Option<f32>, Option<f32>, Option<f32>) {
+/// K-weighted power summed over both channels per 100 ms step, and the step in samples.
+fn k_power(a: &Stereo) -> (Vec<f64>, usize) {
     let sr = a.sample_rate as f32;
     let step = (a.sample_rate as usize / 10).max(1);
     let steps = a.len() / step;
@@ -111,7 +112,33 @@ fn loudness_stats(a: &Stereo) -> (Option<f32>, Option<f32>, Option<f32>) {
             power[i / step] += y * y;
         }
     }
-    let lufs = |ms: f64| (-0.691 + 10.0 * ms.max(1e-20).log10()) as f32;
+    (power, step)
+}
+
+fn lufs_of(ms: f64) -> f32 {
+    (-0.691 + 10.0 * ms.max(1e-20).log10()) as f32
+}
+
+/// Short-term loudness (3 s window) once a second, from the first full window: the shape of
+/// the song's loudness. `None` where it is below -70 LUFS.
+pub fn short_term_envelope(a: &Stereo) -> Vec<Option<f32>> {
+    let (power, step) = k_power(a);
+    if power.len() < 30 {
+        return Vec::new();
+    }
+    (0..=power.len() - 30)
+        .step_by(10)
+        .map(|i| {
+            let l = lufs_of(power[i..i + 30].iter().sum::<f64>() / (30 * step) as f64);
+            (l > -70.0).then(|| round1(l))
+        })
+        .collect()
+}
+
+fn loudness_stats(a: &Stereo) -> (Option<f32>, Option<f32>, Option<f32>) {
+    let (power, step) = k_power(a);
+    let steps = power.len();
+    let lufs = lufs_of;
     let window = |n: usize| -> Vec<f32> {
         if steps < n {
             return Vec::new();
@@ -226,6 +253,78 @@ pub fn markdown(r: &Report) -> String {
     s
 }
 
+/// One section of a project, measured.
+#[derive(Debug, Serialize)]
+pub struct SectionLevels {
+    pub section: String,
+    pub from_beats: f64,
+    pub to_beats: f64,
+    pub seconds: f64,
+    pub loudness_lufs: Option<f32>,
+    pub peak_db: f32,
+    pub rms_db: f32,
+    /// Loudness against the whole song's (LU): how the energy moves through the arrangement.
+    pub relative_lu: Option<f32>,
+    pub dominant_bands: Vec<&'static str>,
+}
+
+/// Measures each `(name, from, to)` section (seconds from the start of `a`).
+pub fn sections(
+    a: &Stereo,
+    song_lufs: Option<f32>,
+    list: &[(String, f64, f64, f64, f64)],
+) -> Vec<SectionLevels> {
+    let sr = a.sample_rate as f64;
+    list.iter()
+        .map(|(name, from_b, to_b, from_s, to_s)| {
+            let lo = ((from_s * sr) as usize).min(a.len());
+            let hi = ((to_s * sr) as usize).clamp(lo, a.len());
+            let part = Stereo {
+                sample_rate: a.sample_rate,
+                left: a.left[lo..hi].to_vec(),
+                right: a.right[lo..hi].to_vec(),
+            };
+            let basic = analysis::analyze(&part);
+            let bands = analysis::spectrum_bands(&part);
+            SectionLevels {
+                section: name.clone(),
+                from_beats: *from_b,
+                to_beats: *to_b,
+                seconds: ((to_s - from_s) * 1000.0).round() / 1000.0,
+                loudness_lufs: basic.loudness_lufs,
+                peak_db: round1(basic.peak_db),
+                rms_db: round1(basic.rms_db),
+                relative_lu: basic
+                    .loudness_lufs
+                    .zip(song_lufs)
+                    .map(|(l, s)| round1(l - s)),
+                dominant_bands: analysis::dominant_bands(&bands, 6.0),
+            }
+        })
+        .collect()
+}
+
+pub fn sections_markdown(rows: &[SectionLevels]) -> String {
+    let mut s = String::from(
+        "\n## Sections\n\n| Section | Beats | LUFS | vs song | Peak | Sits in |\n|---|---|---|---|---|---|\n",
+    );
+    let opt = |v: Option<f32>| v.map_or("-".to_string(), |v| v.to_string());
+    for r in rows {
+        let _ = writeln!(
+            s,
+            "| {} | {}-{} | {} | {} | {} | {} |",
+            r.section,
+            r.from_beats,
+            r.to_beats,
+            opt(r.loudness_lufs),
+            opt(r.relative_lu),
+            r.peak_db,
+            r.dominant_bands.join(", ")
+        );
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +369,18 @@ mod tests {
         let r = analyse("isp", &a).unwrap();
         assert!(r.peak_db < -2.9);
         assert!(r.true_peak_db > -0.6, "{}", r.true_peak_db);
+    }
+
+    #[test]
+    fn the_envelope_follows_a_level_change() {
+        let mut a = sine(1000.0, 0.1, 4.0);
+        let loud = sine(1000.0, 0.8, 4.0);
+        a.left.extend(&loud.left);
+        a.right.extend(&loud.right);
+        let e = short_term_envelope(&a);
+        assert_eq!(e.len(), 6, "{e:?}");
+        let (first, last) = (e[0].unwrap(), e[5].unwrap());
+        assert!(last - first > 15.0, "{e:?}");
     }
 
     #[test]

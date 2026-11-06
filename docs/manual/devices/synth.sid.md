@@ -111,14 +111,14 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `glide` | Glide | 0 – 2 | 0 | s |
 | `glide_mode` | Glide Mode | 0 Always · 1 Legato only | Always | choice |
 
-## Presets (14)
+## Presets (18)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
 | Preset | Tags | Sets |
 | --- | --- | --- |
-| Hubbard Bass | bass, c64, sid, punchy | osc1_wave Pulse, osc1_pw 30 %, cutoff 900 Hz, resonance 60 %, env_amount 2.5, decay 7, sustain 6, release 2, voices 1 |
-| Saw Bass | bass, c64, sid, dark | osc1_wave Saw, osc2_wave Saw, osc2_level 70 %, osc2_coarse -12 semitones, osc2_fine 8 cents, cutoff 600 Hz, resonance 50 %, env_amount 2, decay 8, sustain 5, release 3 |
+| Hubbard Bass | bass, c64, sid, punchy | osc1_wave Pulse, osc1_pw 30 %, cutoff 900 Hz, resonance 60 %, env_amount 2.5, decay 7, sustain 6, release 2, voices 1, gain -3 dB |
+| Saw Bass | bass, c64, sid, dark | osc1_wave Saw, osc2_wave Saw, osc2_level 70 %, osc2_coarse -12 semitones, osc2_fine 8 cents, cutoff 600 Hz, resonance 50 %, env_amount 2, decay 8, sustain 5, release 3, gain -3 dB |
 | PWM Lead | lead, c64, sid, pwm | osc1_wave Pulse, pwm_depth 35 %, pwm_rate 1.5 Hz, vib_depth 0.3 semitones, cutoff 6000 Hz, sustain 12 |
 | Sync Lead | lead, c64, sid, sync, bright | osc1_wave Saw, osc1_sync on, osc1_coarse 7 semitones, osc3_wave Triangle, model 8580, cutoff 7000 Hz, vib_depth 0.2 semitones, sustain 12 |
 | Ring Bell | bell, c64, sid, metallic | osc1_wave Triangle, osc1_ring on, osc3_wave Triangle, osc3_coarse 19 semitones, model 8580, cutoff 10000 Hz, decay 11, sustain 0, release 10 |
@@ -127,7 +127,11 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Filter Sweep Pad | pad, c64, sid, sweep, warm | osc1_wave Saw, osc2_wave Pulse, osc2_level 60 %, osc2_fine 12 cents, pwm_depth 25 %, cutoff 400 Hz, resonance 70 %, env_amount 4, attack 11, decay 11, sustain 8, release 10 |
 | Tri Flute | lead, flute, c64, sid, soft | osc1_wave Triangle, attack 5, sustain 12, vib_depth 0.25 semitones, vib_rate 5 Hz |
 | Combined Buzz | lead, c64, sid, gritty | osc1_wave Pulse + Tri, osc1_pw 40 %, osc2_wave Saw + Tri, osc2_level 60 %, osc2_fine -10 cents, cutoff 5000 Hz, sustain 12 |
-| Noise Snare | snare, drum, c64, sid | osc1_wave Noise, osc1_coarse 24 semitones, osc3_wave Triangle, osc3_level 60 %, filter_mode High-pass, cutoff 800 Hz, decay 6, sustain 0, release 6 |
-| Band Wah | lead, c64, sid, funky | osc1_wave Saw, filter_mode Band-pass, cutoff 300 Hz, resonance 80 %, env_amount 4.5, decay 8, sustain 4 |
+| Noise Snare | snare, drum, c64, sid | osc1_wave Noise, osc1_coarse 24 semitones, osc3_wave Triangle, osc3_level 60 %, filter_mode High-pass, cutoff 800 Hz, decay 6, sustain 0, release 6, gain 0 dB |
+| Band Wah | lead, c64, sid, funky | osc1_wave Saw, filter_mode Band-pass, cutoff 300 Hz, resonance 80 %, env_amount 4.5, decay 8, sustain 4, gain 2 dB |
 | Galway Glide Lead | lead, c64, sid, glide, mono | osc1_wave Pulse, osc1_pw 40 %, osc2_wave Saw, osc2_level 50 %, osc2_fine 7 cents, pwm_depth 20 %, pwm_rate 0.8 Hz, vib_depth 0.25 semitones, cutoff 5000 Hz, sustain 12, release 4, voice_mode Legato, glide 0.12 s, glide_mode Legato only |
 | Held Key Arp | arp, c64, sid, chiptune, bright | osc1_wave Pulse, osc1_pw 25 %, cutoff 7000 Hz, sustain 11, release 3, arp_mode Held Notes, arp_dir Up-Down, arp_octaves 2, arp_sync Frames (60 Hz), arp_frames 2 |
+| Tri Sub Bass | bass, chiptune, soft, mono | gain -2 dB, osc1_wave Triangle, osc1_coarse -12 semitones, osc2_wave Pulse, osc2_pw 50 %, osc2_coarse -12 semitones, osc2_level 25 %, cutoff 1500 Hz, resonance 10 %, decay 6, sustain 11, release 3, voices 1 |
+| Maj7 Shimmer | pad, arp, chiptune, ambient | gain -8 dB, osc1_wave Pulse, osc1_pw 50 %, pwm_depth 30 %, pwm_rate 0.7 Hz, arp Maj7, arp_rate 12 Hz, model 8580, cutoff 2500 Hz, resonance 40 %, attack 9, decay 10, sustain 10, release 11, vib_depth 0.1 semitones, voices 2 |
+| Rez Zap | fx, chiptune, aggressive | gain -3 dB, osc1_wave Saw, osc1_ring on, osc3_wave Saw, osc3_coarse 17 semitones, filter_mode Low-pass, cutoff 800 Hz, resonance 70 %, env_amount 4, decay 8, sustain 6, release 7, vib_depth 2 semitones, vib_rate 12 Hz |
+| Sync Bass | bass, chiptune, aggressive, mono | gain 2 dB, osc1_wave Saw, osc1_sync on, osc1_coarse 5 semitones, osc3_wave Triangle, osc3_coarse -12 semitones, cutoff 1400 Hz, resonance 55 %, env_amount 3, decay 7, sustain 7, release 2, voices 1 |

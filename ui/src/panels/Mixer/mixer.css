@@ -1,6 +1,9 @@
 .mx-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
-.mx-tracks { flex: 1; display: flex; gap: 1px; overflow-x: auto; overflow-y: hidden; background: var(--line); min-width: 0; }
-.mx-tracks > .muted { background: var(--panel); flex: 1; }
+.mx-tracks { flex: 1; display: flex; align-items: flex-start; gap: 1px; overflow-x: auto; overflow-y: auto; background: var(--line); min-width: 0; }
+.mx-tracks > .muted { background: var(--panel); flex: 1; align-self: stretch; }
+/* A short panel scrolls the strips instead of squashing their names and boxes to nothing. */
+.mx-strip > * { flex-shrink: 0; }
+.mx-strip { min-height: 100%; }
 
 .mx-strip { flex: none; width: 78px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0 4px 4px; background: var(--panel); }
 .mx-strip.is-selected { background: var(--panel-2); }
@@ -27,7 +30,7 @@
 .mx-pan { display: flex; justify-content: center; height: 42px; }
 .mx-pan-spacer { height: 42px; }
 .mx-buttons { display: flex; justify-content: center; gap: 2px; height: 18px; }
-.mx-fader { display: flex; justify-content: center; align-items: flex-start; gap: 3px; }
+.mx-fader { display: flex; justify-content: center; align-items: flex-start; gap: 2px; }
 
 .mixer { outline: none; }
 .mx-head { flex: none; display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px; border-bottom: 1px solid var(--line); }
@@ -41,3 +44,35 @@
 .mx-strip.drop-after::after { right: -1px; }
 .mx-peak { align-self: center; height: 14px; min-width: 40px; padding: 0 3px; font: 9.5px/12px var(--mono); color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
 .mx-peak.is-hot { color: #fff; background: var(--danger); border-color: var(--danger); }
+
+/* ---- Sends and returns ---- */
+.mx-sends { height: 62px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; padding: 1px; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
+.mx-send { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 1px; height: 20px; padding: 0 1px; font-size: 9px; }
+.mx-send .w-knob { min-width: 0; }
+.mx-send .w-knob-label { display: none; }
+.mx-send .w-toggle { height: 13px; min-width: 0; padding: 0 1px; font-size: 8px; line-height: 11px; }
+.mx-send-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.mx-send.is-off .mx-send-name { color: var(--dim); }
+.mx-send.is-off .w-knob { opacity: .45; }
+.mx-strip.is-return { background: color-mix(in srgb, var(--accent-2) 7%, var(--panel)); }
+.mx-strip.is-return.is-selected { background: color-mix(in srgb, var(--accent-2) 14%, var(--panel-2)); }
+.mx-strip.is-first-return { margin-left: 6px; }
+.mx-sends-spacer { flex: none; height: 62px; }
+.mx-strip.is-narrow .mx-send-name { font-size: 8px; }
+
+/* ---- Meter scale and master clip ---- */
+.mx-scale { position: relative; flex: none; width: 16px; }
+.mx-scale.is-bare { width: 4px; }
+.mx-scale-tick { position: absolute; left: 0; width: 3px; height: 0; border-top: 1px solid var(--line); }
+.mx-scale-tick.is-unity { border-top-color: var(--muted); width: 4px; }
+.mx-scale-tick span { position: absolute; left: 4px; top: -5px; font: 7.5px/9px var(--mono); color: var(--muted); white-space: nowrap; }
+.mx-readouts { display: flex; justify-content: center; gap: 2px; }
+.mx-readouts .mx-peak { align-self: auto; }
+.mx-clip { height: 14px; padding: 0 3px; font: 600 8.5px/12px var(--mono); color: var(--dim); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
+.mx-clip.is-hot { color: #fff; background: var(--danger); border-color: var(--danger); }
+.mx-insert-tools { display: flex; gap: 2px; align-items: center; }
+.mx-insert-tools .mx-add { flex: 1; min-width: 0; }
+.mx-words-btn { flex: none; height: 16px; min-width: 16px; padding: 0 3px; border: 1px solid var(--line); border-radius: 2px; background: none; color: var(--muted); font-size: 10px; line-height: 14px; cursor: pointer; }
+.mx-words-btn:hover { color: var(--text); border-color: var(--accent-2); }
+.mx-words { flex: 1; min-width: 0; width: 100%; height: 16px; padding: 0 4px; border: 1px solid var(--accent-2); border-radius: 2px; background: var(--bg); color: var(--text); font-size: 10px; }
+.mx-words:focus { outline: none; }

@@ -4,18 +4,21 @@
 
 use crate::{Ctx, Tool};
 use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Mutex;
 use studio_core::Source;
-use studio_log::privacy::{self, FORGOTTEN_EVENT, PAUSED_EVENT, RESUMED_EVENT};
+use studio_log::privacy;
 use studio_log::query::{self, kind_matches, Filter, DEFAULT_SESSION_GAP_MS};
 use studio_log::replay::Replay;
-use studio_log::taste::{agent_edit_fates, Fate, Feedback, TasteProfile};
+use studio_log::suggest::{self, Request};
+use studio_log::taste::{Fate, Feedback, TasteBuilder, TasteProfile};
 use studio_log::{taste_md, Entry};
 
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "query_actions",
-            description: "Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.",
+            description: "Search the whole action log (rotated files included), oldest first: filter by who (human or agent, by name), source, action (command, rejected, undo, redo, event), command type (e.g. set_param, add_effect), event kind (e.g. play), time window (or the last few minutes), session (-1 for the latest), track, device (an id, a kind like synth.basic, or a namespace like fx) and project. Use it to see what the human did with a device, which agent edits they undid, how they work.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -30,6 +33,9 @@ pub fn tools() -> Vec<Tool> {
                         "until_ms": { "type": "integer", "description": "Unix ms, inclusive" },
                         "device": { "type": ["integer", "string"], "description": "A device id, a kind (synth.basic) or a namespace (fx)" },
                         "project": { "type": "string", "description": "Project name" },
+                        "track": { "type": "integer", "description": "A track id: commands on it, its devices and clips, events about them" },
+                        "session": { "type": "integer", "description": "A session index from list_sessions; -1 is the latest, -2 the one before" },
+                        "last_minutes": { "type": "number", "description": "Only the last this many minutes" },
                         "limit": { "type": "integer", "description": "Newest this many, default 200" }
                     }
                 })
@@ -153,6 +159,21 @@ pub fn tools() -> Vec<Tool> {
             },
             call: replay_log,
         },
+        Tool {
+            name: "suggest_from_taste",
+            description: "Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "role": { "type": "string", "description": "The part: bass, lead, pad, drums, keys, chords, arp, fx..." },
+                        "kind": { "type": "string", "description": "A device kind to set up, e.g. synth.mono" },
+                        "format": { "type": "string", "enum": ["markdown", "json"], "description": "Default markdown" }
+                    }
+                })
+            },
+            call: suggest_from_taste,
+        },
     ]
 }
 
@@ -164,6 +185,27 @@ pub(crate) fn log_path(ctx: &Ctx) -> std::path::PathBuf {
 /// Every entry of the log, rotated files included, oldest first.
 pub(crate) fn log_entries(ctx: &Ctx) -> Vec<Entry> {
     studio_log::read_all_rotated(&log_path(ctx)).unwrap_or_default()
+}
+
+/// The profile learnt so far from the log in use, kept between calls so each call replays only
+/// what was logged since (the whole log again after a forget or a rotation).
+static LEARNT: Mutex<Option<(PathBuf, TasteBuilder)>> = Mutex::new(None);
+
+/// Runs `f` on the profile builder caught up with `entries`, the whole log of `ctx`.
+fn with_builder<R>(ctx: &Ctx, entries: &[Entry], f: impl FnOnce(&TasteBuilder) -> R) -> R {
+    let path = log_path(ctx);
+    let mut slot = LEARNT.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.as_ref().is_none_or(|(p, _)| *p != path) {
+        *slot = Some((path, TasteBuilder::default()));
+    }
+    let (_, b) = slot.as_mut().expect("just set");
+    b.catch_up(entries);
+    f(b)
+}
+
+/// The taste profile from the whole log.
+pub(crate) fn profile(ctx: &Ctx) -> TasteProfile {
+    with_builder(ctx, &log_entries(ctx), TasteBuilder::profile)
 }
 
 fn query_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -189,7 +231,7 @@ fn list_sessions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 }
 
 fn taste_profile(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
-    let profile = TasteProfile::build(&log_entries(ctx));
+    let profile = profile(ctx);
     let md = taste_md::to_markdown(&profile);
     let mut saved = None;
     if args.get("save").and_then(Value::as_bool).unwrap_or(false) {
@@ -224,7 +266,7 @@ fn taste_for_device(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         .and_then(Value::as_str)
         .filter(|k| !k.is_empty())
         .ok_or("kind: a device kind such as synth.basic, or a namespace such as fx")?;
-    let profile = TasteProfile::build(&log_entries(ctx));
+    let profile = profile(ctx);
     let found: Vec<_> = profile
         .devices
         .iter()
@@ -264,7 +306,7 @@ fn recent_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
             )
         })
         .collect();
-    for f in agent_edit_fates(&entries) {
+    for f in with_builder(ctx, &entries, TasteBuilder::fates) {
         if agent.is_some_and(|a| a != f.agent)
             || f.fate == Fate::Withdrawn
             || (f.fate == Fate::Kept && !include_kept)
@@ -310,29 +352,21 @@ fn log_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 
 fn logging(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let path = log_path(ctx);
-    let actor = ctx.actor.clone();
-    match args
+    let paused = match args
         .get("action")
         .and_then(Value::as_str)
         .unwrap_or("status")
     {
-        "status" => {}
-        "pause" if !privacy::is_paused(&path) => {
-            ctx.session
-                .note_event(&actor, Source::Mcp, PAUSED_EVENT, json!({}));
-            privacy::pause(&path).map_err(|e| e.to_string())?;
+        "status" => privacy::is_paused(&path),
+        "pause" | "resume" => {
+            let pause = args["action"] == "pause";
+            let actor = ctx.actor.clone();
+            privacy::set_paused(ctx.session, &actor, Source::Mcp, &path, pause)
+                .map_err(|e| e.to_string())?
         }
-        "resume" if privacy::is_paused(&path) => {
-            privacy::resume(&path).map_err(|e| e.to_string())?;
-            // The project changed unlogged while paused: give the replay a fresh start.
-            let detail = json!({ "project": ctx.session.project() });
-            ctx.session
-                .note_event(&actor, Source::Mcp, RESUMED_EVENT, detail);
-        }
-        "pause" | "resume" => {}
         other => return Err(format!("action: status, pause or resume, not {other}")),
-    }
-    Ok(json!({ "paused": privacy::is_paused(&path) }))
+    };
+    Ok(json!({ "paused": paused }))
 }
 
 fn forget_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -353,32 +387,16 @@ fn forget_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
-        let found = privacy::in_range(&path, since, until);
-        let mut whats: std::collections::BTreeMap<&str, usize> = Default::default();
-        for e in &found {
-            *whats.entry(query::action_name(&e.action)).or_default() += 1;
-        }
-        return Ok(json!({
-            "preview": true,
-            "entries": found.len(),
-            "by_action": whats,
-            "first_seq": found.first().map(|e| e.seq),
-            "last_seq": found.last().map(|e| e.seq),
-            "note": "Nothing deleted. Call again with confirm: true to delete these entries.",
-        }));
+        let mut v = serde_json::to_value(privacy::preview(&path, since, until))
+            .map_err(|e| e.to_string())?;
+        v["preview"] = json!(true);
+        v["note"] =
+            json!("Nothing deleted. Call again with confirm: true to delete these entries.");
+        return Ok(v);
     }
-    let gone = privacy::forget(&path, since, until).map_err(|e| e.to_string())?;
-    // A saved profile may hold what was forgotten.
-    let _ = std::fs::remove_file(ctx.data_dir.join("taste.md"));
     let actor = ctx.actor.clone();
-    let detail = json!({
-        "since_ms": since,
-        "until_ms": until,
-        "entries": gone.entries,
-        "project": ctx.session.project(),
-    });
-    ctx.session
-        .note_event(&actor, Source::Mcp, FORGOTTEN_EVENT, detail);
+    let gone = privacy::forget_for(ctx.session, &actor, Source::Mcp, &path, since, until)
+        .map_err(|e| e.to_string())?;
     Ok(json!({ "forgotten": gone }))
 }
 
@@ -433,6 +451,25 @@ fn replay_log(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
+fn suggest_from_taste(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let s = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_owned);
+    let req = Request {
+        role: s("role"),
+        kind: s("kind"),
+    };
+    let profile = TasteProfile::build(&log_entries(ctx));
+    let found = suggest::suggest(&profile, &req);
+    match args
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or("markdown")
+    {
+        "json" => serde_json::to_value(&found).map_err(|e| e.to_string()),
+        "markdown" => Ok(json!(suggest::to_markdown(&found))),
+        other => Err(format!("format: markdown or json, not {other}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,11 +492,7 @@ mod tests {
             )
             .unwrap();
         session.undo(&Actor::human(), Source::Ui);
-        let mut ctx = Ctx {
-            session: &mut session,
-            actor: Actor::agent("test"),
-            data_dir: dir.clone(),
-        };
+        let mut ctx = Ctx::new(&mut session, Actor::agent("test"), dir.clone());
         let undos = query_actions(&mut ctx, &json!({ "actions": ["undo"] })).unwrap();
         assert_eq!(undos.as_array().unwrap().len(), 1);
         let agent = query_actions(&mut ctx, &json!({ "actor_kind": "agent" })).unwrap();
@@ -468,6 +501,17 @@ mod tests {
         let sessions = list_sessions(&mut ctx, &json!({})).unwrap();
         assert_eq!(sessions.as_array().unwrap().len(), 1);
         assert_eq!(sessions[0]["entries"], 3);
+        let latest = json!({ "session": -1, "last_minutes": 5, "track": 7 });
+        assert_eq!(query_actions(&mut ctx, &latest).unwrap(), json!([]));
+        let latest = json!({ "session": -1, "last_minutes": 5 });
+        assert_eq!(
+            query_actions(&mut ctx, &latest)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -507,11 +551,7 @@ mod tests {
         session
             .execute(&h, Source::Ui, Command::RemoveDevice { device: fx })
             .unwrap();
-        let mut ctx = Ctx {
-            session: &mut session,
-            actor: Actor::agent("claude"),
-            data_dir: dir.clone(),
-        };
+        let mut ctx = Ctx::new(&mut session, Actor::agent("claude"), dir.clone());
         let said = json!({ "text": "too washy", "about": "fx.reverb", "sentiment": "dislike" });
         log_feedback(&mut ctx, &said).unwrap();
         assert!(log_feedback(&mut ctx, &json!({ "text": " " })).is_err());
@@ -536,6 +576,23 @@ mod tests {
         assert!(dir.join("taste.md").exists());
         let full = taste_profile(&mut ctx, &json!({ "format": "json" })).unwrap();
         assert_eq!(full["agents"][0]["reverted"], 1);
+
+        let pad = suggest_from_taste(&mut ctx, &json!({ "role": "pad" })).unwrap();
+        let pad = pad.as_str().unwrap();
+        assert!(pad.starts_with("# Suggestions for a pad part"), "{pad}");
+        assert!(
+            !pad.contains("too washy"),
+            "feedback on the reverb is not about pads: {pad}"
+        );
+        let fx = suggest_from_taste(&mut ctx, &json!({ "kind": "fx.reverb", "format": "json" }))
+            .unwrap();
+        assert_eq!(fx["device"]["kind"], "fx.reverb");
+        assert!(fx["avoid"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["what"] == "fx.reverb"));
+        assert!(suggest_from_taste(&mut ctx, &json!({ "format": "xml" })).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -548,11 +605,7 @@ mod tests {
         session
             .execute(&Actor::human(), Source::Ui, Command::SetTempo { bpm: 90.0 })
             .unwrap();
-        let mut ctx = Ctx {
-            session: &mut session,
-            actor: Actor::agent("test"),
-            data_dir: dir.clone(),
-        };
+        let mut ctx = Ctx::new(&mut session, Actor::agent("test"), dir.clone());
         assert_eq!(logging(&mut ctx, &json!({})).unwrap()["paused"], false);
         assert_eq!(
             logging(&mut ctx, &json!({ "action": "pause" })).unwrap()["paused"],

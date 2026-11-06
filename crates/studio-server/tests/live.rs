@@ -123,6 +123,10 @@ async fn playing_streams_the_playhead_and_real_meters() {
     let lvl = m["tracks"][&key][0].as_f64().unwrap();
     assert!(lvl > 0.01 && lvl <= 1.0, "track meter {lvl}: {m}");
     assert!(m["master"][0].as_f64().unwrap() > 0.01, "{m}");
+    assert!(m["master_rms"][0].as_f64().unwrap() > 0.0, "{m}");
+    let a = &m["master_analysis"];
+    assert!(a["correlation"].as_f64().unwrap() > 0.5, "{m}");
+    assert_eq!(a["bands"].as_array().unwrap().len(), 31, "{m}");
 
     let s = post(&c, &r, "/api/transport", json!({ "action": "stop" })).await;
     assert_eq!(s["playing"], false);
@@ -143,6 +147,18 @@ async fn playing_streams_the_playhead_and_real_meters() {
         .await
         .unwrap();
     assert_eq!(s, json!({ "playing": false, "position_beats": 4.0 }));
+    // A new project starts stopped at the top.
+    post(&c, &r, "/api/transport", json!({ "action": "play" })).await;
+    post(&c, &r, "/api/files/new", json!({})).await;
+    let s: Value = c
+        .get(format!("{}/api/transport", r.url()))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(s, json!({ "playing": false, "position_beats": 0.0 }));
     r.shutdown().await.unwrap();
 }
 
@@ -178,6 +194,21 @@ async fn auditioned_notes_light_the_meters_while_stopped() {
         .unwrap();
     assert_eq!(resp.status(), 404);
 
+    // The wheels: a held bend is accepted; out-of-range positions and unknown tracks are not.
+    let wheels = |body: Value| c.post(format!("{}/api/wheels", r.url())).json(&body).send();
+    let ok = wheels(json!({ "track": track, "bend": 0.5, "mod_wheel": 1.0 }))
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), 200);
+    let bad = wheels(json!({ "track": track, "bend": 2.0 }))
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400);
+    let missing = wheels(json!({ "track": 999_999, "bend": 0.0 }))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+
     let audio: Value = c
         .get(format!("{}/api/audio", r.url()))
         .send()
@@ -189,5 +220,180 @@ async fn auditioned_notes_light_the_meters_while_stopped() {
     assert_eq!(audio["device"], Value::Null);
     assert_eq!(audio["sample_rate"], 48_000);
     assert!(audio["cpu_load"].is_number());
+    r.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_burst_of_edits_reaches_the_socket_as_its_final_project() {
+    let (r, c) = server("burst").await;
+    let mut ws = socket(&r).await;
+    collect(&mut ws, "project", 100).await;
+    for bpm in 100..140 {
+        let body = json!({ "commands": [{ "type": "set_tempo", "bpm": bpm as f64 }] });
+        let c = c.clone();
+        let url = format!("{}/api/commands", r.url());
+        tokio::spawn(async move { c.post(url).json(&body).send().await.unwrap() });
+    }
+    let got = collect(&mut ws, "project", 800).await;
+    assert!(
+        !got.is_empty() && got.len() < 40,
+        "{} project messages",
+        got.len()
+    );
+    let last = got.last().unwrap();
+    assert_eq!(last["project"]["revision"], 40, "the final state arrives");
+    r.shutdown().await.unwrap();
+}
+
+async fn mcp(
+    c: &reqwest::Client,
+    r: &Running,
+    sid: Option<&str>,
+    id: u64,
+    method: &str,
+    params: Value,
+) -> (Value, Option<String>) {
+    let mut req = c.post(format!("{}/mcp", r.url()));
+    if let Some(s) = sid {
+        req = req.header("mcp-session-id", s);
+    }
+    let resp = req
+        .json(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+        .send()
+        .await
+        .unwrap();
+    let sid = resp
+        .headers()
+        .get("mcp-session-id")
+        .map(|v| v.to_str().unwrap().to_string());
+    (resp.json().await.unwrap(), sid)
+}
+
+#[tokio::test]
+async fn agents_audition_and_read_the_meters_over_mcp() {
+    let (r, c) = server("mcp").await;
+    let track = synth_track(&c, &r).await;
+    let (_, sid) = mcp(
+        &c,
+        &r,
+        None,
+        1,
+        "initialize",
+        json!({ "clientInfo": { "name": "ear", "version": "1" } }),
+    )
+    .await;
+    let sid = sid.unwrap();
+    let sid = Some(sid.as_str());
+    let (list, _) = mcp(&c, &r, sid, 2, "tools/list", json!({})).await;
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    for t in ["get_meters", "audition", "create_track"] {
+        assert!(names.contains(&t), "{t}: {names:?}");
+    }
+    let call = |id: u64, name: &'static str, args: Value| {
+        let c = c.clone();
+        let r = &r;
+        async move {
+            let (v, _) = mcp(
+                &c,
+                r,
+                sid,
+                id,
+                "tools/call",
+                json!({ "name": name, "arguments": args }),
+            )
+            .await;
+            v["result"].clone()
+        }
+    };
+
+    let a = call(
+        3,
+        "audition",
+        json!({ "track": track, "pitches": [57, 60, 64], "seconds": 0.5 }),
+    )
+    .await;
+    assert!(a.get("isError").is_none(), "{a}");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let m = call(4, "get_meters", json!({})).await["structuredContent"].clone();
+    let t = &m["tracks"][0];
+    assert_eq!(t["track"], track, "{m}");
+    assert!(t["peak_db"].as_f64().unwrap() > -40.0, "{m}");
+
+    let bad = call(9, "audition", json!({ "track": 424242, "pitches": [60] })).await;
+    assert_eq!(bad["isError"], true, "{bad}");
+
+    let actions: Value = c
+        .get(format!("{}/api/actions?limit=50", r.url()))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let by_ear: Vec<&str> = actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["actor"]["name"] == "ear")
+        .filter_map(|a| a["what"].as_str())
+        .collect();
+    assert!(by_ear.contains(&"audition"), "{by_ear:?}");
+    r.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_audio_clip_with_a_relative_source_plays_from_the_projects_folder() {
+    let (r, c) = server("relative-sample").await;
+    // A loud second of noise-free square wave at <data>/projects/loops/square.wav.
+    let data = std::env::temp_dir().join(format!(
+        "studio-live-relative-sample-{}",
+        std::process::id()
+    ));
+    let dir = data.join("projects").join("loops");
+    std::fs::create_dir_all(&dir).unwrap();
+    let n = 48_000;
+    let wave: Vec<f32> = (0..n)
+        .map(|i| if (i / 50) % 2 == 0 { 0.5 } else { -0.5 })
+        .collect();
+    let audio = studio_engine::Stereo {
+        sample_rate: 48_000,
+        left: wave.clone(),
+        right: wave,
+    };
+    studio_files::bounce::write_wav(
+        &dir.join("square.wav"),
+        &audio,
+        studio_files::bounce::BitDepth::Float32,
+    )
+    .unwrap();
+    let created = |v: &Value, i: usize| v["outcomes"][i]["created"][0].as_u64().unwrap();
+    let v = post(
+        &c,
+        &r,
+        "/api/commands",
+        json!({ "commands": [{ "type": "add_track", "name": "Loop", "kind": "audio", "color": null, "index": null }] }),
+    )
+    .await;
+    let track = created(&v, 0);
+    post(
+        &c,
+        &r,
+        "/api/commands",
+        json!({ "commands": [{ "type": "add_audio_clip", "track": track, "start": 0.0, "length": 2.0, "source": "loops/square.wav", "name": null }] }),
+    )
+    .await;
+    let mut ws = socket(&r).await;
+    post(&c, &r, "/api/transport", json!({ "action": "play" })).await;
+    let meters = collect(&mut ws, "meters", 600).await;
+    let lit = meters
+        .iter()
+        .filter_map(|m| m["tracks"][track.to_string()][0].as_f64())
+        .fold(0.0, f64::max);
+    assert!(lit > 0.2, "the clip sounds: peak {lit}");
     r.shutdown().await.unwrap();
 }

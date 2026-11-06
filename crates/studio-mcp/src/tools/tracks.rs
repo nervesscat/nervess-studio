@@ -13,7 +13,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "create_track",
-            description: "Create a track in one undoable step: its instrument (a kind like \"synth.fm4\", a short name like \"fm4\", or search words like \"drums\"), a preset, volume/pan, and optionally a first clip from `notes` (text like \"C4:1 E4:0.5 G4:0.5\") or `grid` (step rows like {\"kick\": \"x...x...x...x...\"}). Returns the track id and the ids of what it made. Names are made unique (\"Bass 2\").",
+            description: concat!("Create a track in one undoable step: its instrument (a kind like \"synth.fm4\", a short name like \"fm4\", or search words like \"drums\"), a preset, volume/pan, and optionally a first clip from `notes` (text like \"C4:1 E4:0.5 G4:0.5\", pitch:length as in add_clip; ", crate::notation::lengths_doc!(), ") or `grid` (step rows like {\"kick\": \"x...x...x...x...\"}). Returns the track id and the ids of what it made. Names are made unique (\"Bass 2\")."),
             input_schema: || {
                 let mut s = clips::clip_schema();
                 let p = s["properties"].as_object_mut().unwrap();
@@ -188,6 +188,7 @@ fn create_track(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 TrackKind::Instrument => "Track".to_string(),
                 TrackKind::Audio => "Audio".to_string(),
                 TrackKind::Return => "Return".to_string(),
+                TrackKind::Group => "Group".to_string(),
             },
             |i| i.name.to_string(),
         ),
@@ -237,6 +238,7 @@ fn list_tracks(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
                 "id": t.id,
                 "name": t.name,
                 "kind": t.kind,
+                "group": t.group,
                 "instrument": t.instrument.as_ref().map(|d| json!({ "id": d.id, "kind": d.kind, "name": d.name })),
                 "effects": t.bus.effects.iter().map(|d| json!({ "id": d.id, "kind": d.kind, "name": d.name, "bypass": d.bypass })).collect::<Vec<_>>(),
                 "volume_db": t.bus.volume_db,

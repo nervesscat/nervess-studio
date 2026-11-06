@@ -1,8 +1,16 @@
 //! Game Boy DMG-style chip synth: the pulse channel (four duty patterns, hardware volume
 //! envelope, frequency sweep), the wave channel (32 4-bit samples of wave RAM with its 100/50/25%
 //! volume shift) and the noise channel (15-bit or buzzy 7-bit LFSR), with the 11-bit frequency
-//! registers, hard left/center/right panning and the console's DC-blocking output.
+//! registers, hard left/center/right panning and the console's DC-blocking output. Arpeggio
+//! (chord shapes or the held keys, direction, octave range, Hz or 60 Hz frames), portamento that
+//! slides the frequency register, mono/legato last-note priority and duty sequences (stepping the
+//! pulse duty every few frames) work like a sound driver's.
 
+use crate::chipseq::{
+    Arp, ArpState, DutySeq, Glide, HeldNotes, VoiceMode, P_ARP_DIR, P_ARP_FRAMES, P_ARP_MODE,
+    P_ARP_OCTAVES, P_ARP_RETRIG, P_ARP_SYNC, P_DUTY_FRAMES, P_DUTY_SEQ, P_GLIDE, P_GLIDE_MODE,
+    VOICE_MODES,
+};
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::{ChipNoise, LfsrKind, OnePole, StepOsc, TAU};
 
@@ -16,7 +24,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "Chip",
     description: "Game Boy-style chip synth: pulse with duty, volume envelope and sweep, a 4-bit \
-                  32-sample wave channel with 10 tables, LFSR noise, chord arpeggio, hard panning.",
+                  32-sample wave channel with 10 tables, LFSR noise, chord or held-key arpeggio, \
+                  register-stepped portamento, mono/legato, hard panning.",
     params: &[
         ParamInfo::choice(
             "mode",
@@ -26,8 +35,10 @@ pub static INFO: DeviceInfo = DeviceInfo {
         )
         .group("Channel"),
         ParamInfo::choice("pan", "Pan", &["Left", "Center", "Right"], 1).group("Channel"),
-        ParamInfo::choice("voices", "Voices", &["Poly", "Mono"], 0).group("Channel"),
+        ParamInfo::choice("voices", "Voices", VOICE_MODES, 0).group("Channel"),
         ParamInfo::choice("duty", "Duty", &["12.5%", "25%", "50%", "75%"], 2).group("Pulse"),
+        P_DUTY_SEQ,
+        P_DUTY_FRAMES,
         ParamInfo::new("sweep_pace", "Sweep Pace", 0.0, 7.0, 0.0, Unit::Generic).group("Pulse"),
         ParamInfo::choice("sweep_dir", "Sweep", &["Up", "Down"], 1).group("Pulse"),
         ParamInfo::new("sweep_shift", "Sweep Shift", 1.0, 7.0, 3.0, Unit::Generic).group("Pulse"),
@@ -43,7 +54,10 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::choice(
             "arp",
             "Arpeggio",
-            &["Off", "Major", "Minor", "Octave", "Fourth"],
+            &[
+                "Off", "Major", "Minor", "Octave", "Fourth", "Power", "Maj7", "Min7", "Dom7",
+                "Sus4", "Dim", "Sus2", "Aug",
+            ],
             0,
         )
         .group("Arp"),
@@ -51,6 +65,14 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("vib_depth", "Vibrato", 0.0, 2.0, 0.0, Unit::Semitones).group("Pitch"),
         ParamInfo::new("vib_rate", "Vibrato Rate", 0.5, 12.0, 5.5, Unit::Hz).group("Pitch"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
+        P_GLIDE,
+        P_GLIDE_MODE,
+        P_ARP_MODE,
+        P_ARP_DIR,
+        P_ARP_OCTAVES,
+        P_ARP_SYNC,
+        P_ARP_FRAMES,
+        P_ARP_RETRIG,
     ],
 };
 
@@ -61,12 +83,20 @@ const DUTY: [[f32; 8]; 4] = [
     [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
     [0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0],
 ];
-const ARPS: [&[f32]; 5] = [
+const ARPS: [&[f32]; 13] = [
     &[0.0],
     &[0.0, 4.0, 7.0],
     &[0.0, 3.0, 7.0],
     &[0.0, 12.0],
     &[0.0, 5.0],
+    &[0.0, 7.0, 12.0],
+    &[0.0, 4.0, 7.0, 11.0],
+    &[0.0, 3.0, 7.0, 10.0],
+    &[0.0, 4.0, 7.0, 10.0],
+    &[0.0, 5.0, 7.0],
+    &[0.0, 3.0, 6.0],
+    &[0.0, 2.0, 7.0],
+    &[0.0, 4.0, 8.0],
 ];
 const VOICES: usize = 8;
 const CHUNK: usize = 64;
@@ -116,6 +146,11 @@ fn reg_for(hz: f32, clock: f32) -> f32 {
     (2048.0 - clock / hz.max(1.0)).round().clamp(0.0, 2047.0)
 }
 
+/// The pulse frequency register a MIDI pitch plays at.
+fn reg_of(pitch: u8) -> f32 {
+    reg_for(midi_to_hz(pitch as f32), 131_072.0)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Pulse,
@@ -134,15 +169,17 @@ struct Voice {
     /// Hardware envelope volume 0..15, and time to its next step.
     vol: i32,
     env_t: f32,
-    /// Pulse frequency register as the sweep moves it.
-    reg: f32,
+    /// Pulse frequency register: portamento slides it, the hardware sweep adds `sweep_off`.
+    glide: Glide,
+    sweep_off: f32,
     sweep_t: f32,
     pulse: StepOsc,
     wave: StepOsc,
     noise: ChipNoise,
     t: f32,
-    arp_step: usize,
-    arp_t: f32,
+    arp: ArpState,
+    /// The duty pattern the pulse plays now.
+    duty_now: usize,
 }
 
 impl Voice {
@@ -157,8 +194,9 @@ pub struct Gameboy {
     waves: [[f32; 32]; 10],
     mode: Mode,
     pan: usize,
-    mono: bool,
+    mode_voices: VoiceMode,
     duty: usize,
+    duty_seq: DutySeq,
     sweep: (u32, bool, u32),
     wave: usize,
     wave_shift: u32,
@@ -167,8 +205,14 @@ pub struct Gameboy {
     release_k: f32,
     release: f32,
     vel_sens: f32,
-    arp: usize,
-    arp_rate: f32,
+    arp_shape: usize,
+    arp: Arp,
+    glide_time: f32,
+    glide_legato_only: bool,
+    /// Keys down now, and the last non-empty set (the held-notes arp keeps it through release).
+    held: HeldNotes,
+    arp_notes: HeldNotes,
+    last_pitch: Option<u8>,
     vib: (f32, f32),
     gain: f32,
     hpf: OnePole,
@@ -180,7 +224,7 @@ impl Gameboy {
     pub fn new(sample_rate: f32) -> Self {
         let waves = std::array::from_fn(wave_table);
         let voices = (0..VOICES)
-            .map(|_| {
+            .map(|i| {
                 let mut v = Voice {
                     pitch: 0,
                     vel: 0.0,
@@ -189,14 +233,15 @@ impl Gameboy {
                     rel: 0.0,
                     vol: 0,
                     env_t: 0.0,
-                    reg: 0.0,
+                    glide: Glide::default(),
+                    sweep_off: 0.0,
                     sweep_t: 0.0,
                     pulse: StepOsc::default(),
                     wave: StepOsc::default(),
                     noise: ChipNoise::new(LfsrKind::Gb15),
                     t: 0.0,
-                    arp_step: 0,
-                    arp_t: 0.0,
+                    arp: ArpState::new(i as u32),
+                    duty_now: 2,
                 };
                 v.pulse.set_pattern(&DUTY[2]);
                 v.wave.set_pattern(&waves[0]);
@@ -210,8 +255,9 @@ impl Gameboy {
             waves,
             mode: Mode::Pulse,
             pan: 1,
-            mono: false,
+            mode_voices: VoiceMode::Poly,
             duty: 2,
+            duty_seq: DutySeq::default(),
             sweep: (0, true, 3),
             wave: 0,
             wave_shift: 0,
@@ -220,8 +266,13 @@ impl Gameboy {
             release_k: 0.0,
             release: 0.03,
             vel_sens: 0.5,
-            arp: 0,
-            arp_rate: 16.0,
+            arp_shape: 0,
+            arp: Arp::new(16.0),
+            glide_time: 0.0,
+            glide_legato_only: false,
+            held: HeldNotes::default(),
+            arp_notes: HeldNotes::default(),
+            last_pitch: None,
             vib: (0.0, 5.5),
             gain: studio_device::db_to_gain(-6.0),
             // The DMG's output capacitor (a DC blocker around 30 Hz) and a gentle top end.
@@ -233,7 +284,17 @@ impl Gameboy {
         s
     }
 
+    /// Mono, Legato and the held-notes arpeggio all play on one voice, like one chip channel.
+    fn single_voice(&self) -> bool {
+        self.mode_voices != VoiceMode::Poly || self.arp.held
+    }
+
     fn tick(&self, v: &mut Voice, n: usize) {
+        let duty = self.duty_seq.duty_at(self.duty, v.t);
+        if duty != v.duty_now {
+            v.duty_now = duty;
+            v.pulse.set_pattern(&DUTY[duty]);
+        }
         let dt = n as f32 / self.sr;
         v.t += dt;
         // Volume envelope: one step every pace/64 s.
@@ -253,31 +314,34 @@ impl Gameboy {
             let step = pace as f32 / 128.0;
             while v.sweep_t >= step {
                 v.sweep_t -= step;
-                let delta = (v.reg as u32 >> shift) as f32;
-                v.reg = if down { v.reg - delta } else { v.reg + delta };
-                if v.reg > 2047.0 {
-                    v.reg = 2047.0;
+                let reg = v.glide.value(true) + v.sweep_off;
+                let delta = (reg as u32 >> shift) as f32;
+                let mut reg = if down { reg - delta } else { reg + delta };
+                if reg > 2047.0 {
+                    reg = 2047.0;
                     v.gate = false;
                     v.rel = 0.0;
                 }
+                v.sweep_off = reg - v.glide.value(true);
             }
         }
-        let arp = ARPS[self.arp];
-        if arp.len() > 1 {
-            v.arp_t += dt;
-            let period = 1.0 / self.arp_rate;
-            while v.arp_t >= period {
-                v.arp_t -= period;
-                v.arp_step = (v.arp_step + 1) % arp.len();
-            }
-        }
+        let shape = ARPS[self.arp_shape];
+        let held = self.arp_notes.sorted();
+        self.arp.advance(&mut v.arp, dt, shape.len(), held.len());
         let (depth, rate) = self.vib;
         let vib = depth * (TAU * rate * v.t).sin();
-        let offset = arp[v.arp_step % arp.len()] + vib;
+        let offset = self.arp.offset(&v.arp, shape, held, v.pitch) + vib;
         let bend = 2f32.powf(offset / 12.0);
-        let note = midi_to_hz(v.pitch as f32);
+        v.glide.tick(dt);
+        let glide_reg = v.glide.value(true);
+        // Mid-slide every channel follows the stepped pulse register.
+        let note = if v.glide.gliding() {
+            131_072.0 / (2048.0 - glide_reg)
+        } else {
+            midi_to_hz(v.pitch as f32)
+        };
         // Pulse: 131072 / (2048 - x); the sweep moves x, arpeggio and vibrato ride on top.
-        let pulse_base = 131_072.0 / (2048.0 - v.reg);
+        let pulse_base = 131_072.0 / (2048.0 - (glide_reg + v.sweep_off).min(2047.0));
         let pulse_hz = 131_072.0 / (2048.0 - reg_for(pulse_base * bend, 131_072.0));
         v.pulse.set_freq(pulse_hz, self.sr);
         let wave_hz = 65_536.0 / (2048.0 - reg_for(note * bend, 65_536.0));
@@ -305,13 +369,15 @@ impl Instrument for Gameboy {
                 }
             }
             "pan" => self.pan = i.min(2),
-            "voices" => self.mono = i == 1,
+            "voices" => self.mode_voices = VoiceMode::from_index(i),
             "duty" => {
                 self.duty = i.min(3);
                 for v in &mut self.voices {
+                    v.duty_now = self.duty;
                     v.pulse.set_pattern(&DUTY[self.duty]);
                 }
             }
+            id if self.duty_seq.set_param(id, value) => {}
             "sweep_pace" => self.sweep.0 = i.min(7) as u32,
             "sweep_dir" => self.sweep.1 = i == 1,
             "sweep_shift" => self.sweep.2 = i.clamp(1, 7) as u32,
@@ -341,8 +407,10 @@ impl Instrument for Gameboy {
                 self.release_k = (-6.9 / (value.max(0.002) * self.sr)).exp();
             }
             "velocity" => self.vel_sens = value.clamp(0.0, 1.0),
-            "arp" => self.arp = i.min(ARPS.len() - 1),
-            "arp_rate" => self.arp_rate = value.max(0.1),
+            "arp" => self.arp_shape = i.min(ARPS.len() - 1),
+            "glide" => self.glide_time = value.max(0.0),
+            "glide_mode" => self.glide_legato_only = i == 1,
+            id if self.arp.set_param(id, value) => {}
             "vib_depth" => self.vib.0 = value,
             "vib_rate" => self.vib.1 = value,
             "gain" => self.gain = studio_device::db_to_gain(value),
@@ -352,7 +420,11 @@ impl Instrument for Gameboy {
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
-        let i = if self.mono {
+        let was_held = !self.held.is_empty();
+        self.held.push(pitch);
+        self.arp_notes = self.held;
+        let single = self.single_voice();
+        let i = if single {
             0
         } else {
             self.voices
@@ -360,31 +432,101 @@ impl Instrument for Gameboy {
                 .position(|v| !v.active())
                 .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0))
         };
+        let target = reg_of(pitch);
+        let from = self.last_pitch.map(reg_of);
+        let glide = self.glide_time > 0.0 && (!self.glide_legato_only || was_held);
+        let glide_time = self.glide_time;
+        let legato = self.mode_voices == VoiceMode::Legato;
+        let (env_volume, retrig) = (self.env.0, self.arp.retrig);
+        let vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
         let v = &mut self.voices[i];
+        let active = v.active();
+        // One voice slides on from wherever it is; a fresh poly voice from the last note.
+        let from = if single && active {
+            Some(v.glide.current())
+        } else {
+            from
+        };
+        match from {
+            Some(f) if glide => v.glide.start(f, target, glide_time),
+            _ => v.glide.jump(target),
+        }
         v.pitch = pitch;
-        v.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
         v.age = self.clock;
+        if retrig {
+            v.arp.reset();
+        }
+        self.last_pitch = Some(pitch);
+        if legato && was_held && v.gate {
+            // Legato: no trigger, so the envelope, sweep and waveform carry on.
+            return;
+        }
+        v.vel = vel;
         v.gate = true;
         v.rel = 1.0;
-        v.vol = self.env.0;
+        v.vol = env_volume;
         v.env_t = 0.0;
-        v.reg = reg_for(midi_to_hz(pitch as f32), 131_072.0);
+        v.sweep_off = 0.0;
         v.sweep_t = 0.0;
         v.t = 0.0;
-        v.arp_step = 0;
-        v.arp_t = 0.0;
         // A trigger restarts the duty sequence and the wave pointer.
         v.pulse.reset();
         v.wave.reset();
     }
 
     fn note_off(&mut self, pitch: u8) {
-        for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
-            v.gate = false;
+        let was_top = self.held.last() == Some(pitch);
+        if !self.held.remove(pitch) {
+            // Not a held key (e.g. after all_notes_off): release whatever plays it.
+            for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
+                v.gate = false;
+            }
+            return;
+        }
+        if !self.held.is_empty() {
+            self.arp_notes = self.held;
+        }
+        if !self.single_voice() {
+            for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
+                v.gate = false;
+            }
+            return;
+        }
+        let Some(top) = self.held.last() else {
+            for v in &mut self.voices {
+                v.gate = false;
+            }
+            return;
+        };
+        if !was_top {
+            return;
+        }
+        // Last-note priority: fall back to the newest key still down, gliding there if on.
+        let target = reg_of(top);
+        let (glide_time, mono) = (self.glide_time, self.mode_voices == VoiceMode::Mono);
+        let env_volume = self.env.0;
+        let v = &mut self.voices[0];
+        if glide_time > 0.0 {
+            v.glide.start(v.glide.current(), target, glide_time);
+        } else {
+            v.glide.jump(target);
+        }
+        v.pitch = top;
+        self.last_pitch = Some(top);
+        if mono && v.gate {
+            // Mono retriggers the channel on the returning key.
+            v.vol = env_volume;
+            v.env_t = 0.0;
+            v.sweep_off = 0.0;
+            v.sweep_t = 0.0;
+            v.t = 0.0;
+            v.pulse.reset();
+            v.wave.reset();
         }
     }
 
     fn all_notes_off(&mut self) {
+        self.held.clear();
         for v in &mut self.voices {
             v.gate = false;
         }
@@ -545,6 +687,51 @@ static PRESETS: &[Preset] = &[
         tags: &["hat", "drum", "gameboy", "8bit", "metallic"],
         params: &[("mode", 3.0), ("noise_width", 1.0), ("env_pace", 1.0)],
     },
+    Preset {
+        name: "Held-Chord Arp",
+        tags: &["arp", "chord", "held", "chiptune", "gameboy", "8bit"],
+        params: &[
+            ("duty", 1.0),
+            ("arp_mode", 1.0),
+            ("arp_sync", 1.0),
+            ("arp_frames", 2.0),
+            ("release", 0.08),
+        ],
+    },
+    Preset {
+        name: "Portamento Lead",
+        tags: &["lead", "glide", "portamento", "legato", "gameboy", "8bit"],
+        params: &[
+            ("duty", 2.0),
+            ("voices", 2.0),
+            ("glide", 0.12),
+            ("glide_mode", 1.0),
+            ("vib_depth", 0.2),
+            ("release", 0.08),
+        ],
+    },
+    Preset {
+        name: "Wave Bell",
+        tags: &["bell", "keys", "chiptune"],
+        params: &[
+            ("mode", 1.0),
+            ("wave", 8.0),
+            ("vib_depth", 0.05),
+            ("release", 0.4),
+            ("gain", -6.0),
+        ],
+    },
+    Preset {
+        name: "Growl Bass",
+        tags: &["bass", "mono", "aggressive", "chiptune"],
+        params: &[
+            ("mode", 1.0),
+            ("wave", 9.0),
+            ("voices", 1.0),
+            ("release", 0.03),
+            ("gain", -1.5),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -594,6 +781,124 @@ mod tests {
         }
     }
 
+    /// Renders `secs` of the left channel.
+    fn take(s: &mut Gameboy, secs: f32) -> Vec<f32> {
+        let n = (secs * 48_000.0) as usize;
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        s.render(&mut l, &mut r);
+        l
+    }
+
+    /// Frequency from upward zero crossings.
+    fn hz(x: &[f32]) -> f32 {
+        let ups: Vec<usize> = (1..x.len())
+            .filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0)
+            .collect();
+        if ups.len() < 2 {
+            return 0.0;
+        }
+        (ups.len() - 1) as f32 * 48_000.0 / (ups[ups.len() - 1] - ups[0]) as f32
+    }
+
+    fn near(f: f32, pitch: u8) -> bool {
+        (f / midi_to_hz(pitch as f32) - 1.0).abs() < 0.03
+    }
+
+    fn lead() -> Gameboy {
+        let mut s = Gameboy::new(48_000.0);
+        s.set_param("duty", 2.0);
+        s
+    }
+
+    #[test]
+    fn glide_slides_to_the_new_note_over_the_glide_time() {
+        let mut s = lead();
+        s.set_param("voices", 1.0);
+        s.set_param("glide", 0.2);
+        s.note_on(48, 1.0);
+        assert!(near(hz(&take(&mut s, 0.1)), 48));
+        s.note_on(60, 1.0);
+        let early = hz(&take(&mut s, 0.1)[2400..]);
+        let late = hz(&take(&mut s, 0.05));
+        let done = hz(&take(&mut s, 0.16)[2880..]);
+        let (lo, hi) = (midi_to_hz(48.0), midi_to_hz(60.0));
+        assert!(early > lo * 1.05 && early < hi * 0.95, "mid-glide {early}");
+        assert!(late > early && late < hi * 0.98, "late glide {late}");
+        assert!(near(done, 60), "after the glide time {done}");
+    }
+
+    #[test]
+    fn legato_only_glide_jumps_on_detached_notes() {
+        let mut s = lead();
+        s.set_param("voices", 2.0);
+        s.set_param("glide", 0.3);
+        s.set_param("glide_mode", 1.0);
+        s.note_on(48, 1.0);
+        take(&mut s, 0.05);
+        s.note_off(48);
+        take(&mut s, 0.4);
+        s.note_on(60, 1.0);
+        assert!(near(hz(&take(&mut s, 0.05)), 60));
+    }
+
+    #[test]
+    fn legato_returns_to_the_held_note() {
+        let mut s = lead();
+        s.set_param("voices", 2.0);
+        s.note_on(60, 1.0);
+        take(&mut s, 0.05);
+        s.note_on(67, 1.0);
+        assert!(near(hz(&take(&mut s, 0.05)), 67));
+        s.note_off(67);
+        let back = take(&mut s, 0.05);
+        assert!(near(hz(&back), 60), "back to {}", hz(&back));
+        assert!(back.iter().any(|x| x.abs() > 0.01), "still sounding");
+        s.note_off(60);
+        take(&mut s, 0.5);
+        assert!(take(&mut s, 0.05).iter().all(|x| x.abs() < 1e-3));
+    }
+
+    /// The pitch of each arp step (0.1 s each: 6 frames at 60 Hz).
+    fn arp_steps(s: &mut Gameboy, steps: usize) -> Vec<f32> {
+        s.set_param("arp_sync", 1.0);
+        s.set_param("arp_frames", 6.0);
+        (0..steps).map(|_| hz(&take(s, 0.1)[600..4200])).collect()
+    }
+
+    #[test]
+    fn held_notes_arp_cycles_through_the_keys_held() {
+        let mut s = lead();
+        s.set_param("arp_mode", 1.0);
+        for p in [67, 60, 64] {
+            s.note_on(p, 1.0);
+        }
+        let got = arp_steps(&mut s, 6);
+        for (f, want) in got.iter().zip([60, 64, 67, 60, 64, 67]) {
+            assert!(near(*f, want), "{got:?}");
+        }
+    }
+
+    #[test]
+    fn arp_direction_and_octaves_change_the_sequence() {
+        let run = |dir: f32, octaves: f32| {
+            let mut s = lead();
+            s.set_param("arp", 1.0);
+            s.set_param("arp_dir", dir);
+            s.set_param("arp_octaves", octaves);
+            s.note_on(60, 1.0);
+            arp_steps(&mut s, 4)
+        };
+        let (up, down) = (run(0.0, 1.0), run(1.0, 1.0));
+        for (f, want) in up.iter().zip([60, 64, 67, 60]) {
+            assert!(near(*f, want), "up {up:?}");
+        }
+        for (f, want) in down.iter().zip([67, 64, 60, 67]) {
+            assert!(near(*f, want), "down {down:?}");
+        }
+        let two = run(0.0, 2.0);
+        assert!(near(two[3], 72), "two octaves {two:?}");
+    }
+
     #[test]
     fn presets_use_known_params_in_range() {
         for p in PRESETS {
@@ -603,6 +908,22 @@ mod tests {
                 assert!((info.min..=info.max).contains(v), "{}: {id}={v}", p.name);
             }
         }
-        assert!((8..=16).contains(&PRESETS.len()));
+        assert!((8..=32).contains(&PRESETS.len()));
+    }
+
+    #[test]
+    fn a_looping_duty_sequence_wobbles_the_pulse() {
+        let mut s = Gameboy::new(48_000.0);
+        s.set_param("duty_seq", 4.0); // Wobble 25/50
+        s.set_param("duty_frames", 1.0);
+        s.note_on(60, 1.0);
+        let mut seen = [false; 4];
+        for _ in 0..30 {
+            let (mut l, mut r) = ([0.0; 320], [0.0; 320]);
+            s.render(&mut l, &mut r);
+            assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() < 2.0));
+            seen[s.voices.iter().find(|v| v.pitch == 60).unwrap().duty_now] = true;
+        }
+        assert_eq!(seen, [false, true, true, false]);
     }
 }

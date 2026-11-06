@@ -404,13 +404,19 @@ fn non_finite_values_and_overflowing_spans_are_rejected() {
         Command::DuplicateClip {
             clip,
             start: Some(f64::NAN),
+            track: None,
         },
         Command::DuplicateClip {
             clip,
             start: Some(-4.0),
+            track: None,
         },
         // Ends past the largest finite beat.
-        Command::DuplicateClip { clip, start: None },
+        Command::DuplicateClip {
+            clip,
+            start: None,
+            track: None,
+        },
         Command::ResizeClip {
             clip,
             length: f64::MAX,
@@ -716,6 +722,1313 @@ fn audio_clip_settings_change_and_undo() {
     let json = r#"{"type":"audio","source":"a.wav","offset_seconds":0.0,"gain_db":0.0}"#;
     let content: ClipContent = serde_json::from_str(json).unwrap();
     assert!(matches!(content, ClipContent::Audio { fade_in_beats, .. } if fade_in_beats == 0.0));
+}
+
+#[test]
+fn tempo_changes_shape_time_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    // 120 bpm for 4 beats (2 s), then 60 bpm (1 s per beat).
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddTempoChange {
+            beat: 4.0,
+            bpm: 60.0,
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    assert_eq!(p.tempo_at(3.9), 120.0);
+    assert_eq!(p.tempo_at(4.0), 60.0);
+    assert_eq!(p.next_tempo_change(0.0), Some(4.0));
+    assert_eq!(p.next_tempo_change(4.0), None);
+    assert!((p.beats_to_seconds(6.0) - 4.0).abs() < 1e-12);
+    assert!((p.seconds_to_beats(4.0) - 6.0).abs() < 1e-12);
+    assert!((p.seconds_to_beats(1.0) - 2.0).abs() < 1e-12);
+    for bad in [(0.0, 100.0), (-1.0, 100.0), (f64::NAN, 100.0), (2.0, 5.0)] {
+        let cmd = Command::AddTempoChange {
+            beat: bad.0,
+            bpm: bad.1,
+        };
+        assert!(s.execute(&me, Source::Ui, cmd).is_err(), "{bad:?}");
+    }
+    // Same beat replaces; changes stay sorted.
+    for (beat, bpm) in [(8.0, 90.0), (2.0, 100.0), (8.0, 140.0)] {
+        s.execute(&me, Source::Ui, Command::AddTempoChange { beat, bpm })
+            .unwrap();
+    }
+    let beats: Vec<(f64, f64)> = s
+        .project()
+        .tempo_changes
+        .iter()
+        .map(|c| (c.beat, c.bpm))
+        .collect();
+    assert_eq!(beats, [(2.0, 100.0), (4.0, 60.0), (8.0, 140.0)]);
+    s.execute(&me, Source::Ui, Command::RemoveTempoChange { beat: 4.0 })
+        .unwrap();
+    assert!(s
+        .execute(&me, Source::Ui, Command::RemoveTempoChange { beat: 4.0 })
+        .is_err());
+    assert_eq!(s.project().tempo_at(5.0), 100.0);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().tempo_at(5.0), 60.0);
+    // Projects saved before tempo changes existed still load, and save without them.
+    let json = serde_json::to_string(&Project::default()).unwrap();
+    assert!(!json.contains("tempo_changes"));
+}
+
+#[test]
+fn grouping_tracks_makes_a_folder_and_undo_restores() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let c = add_synth_track(&mut s);
+    let before = s.project().clone();
+    let g = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![c, a],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let p = s.project();
+    let order: Vec<Id> = p.tracks.iter().map(|t| t.id).collect();
+    assert_eq!(
+        order,
+        vec![g, a, c, b],
+        "the group sits where its first track was"
+    );
+    assert_eq!(p.track(g).unwrap().kind, TrackKind::Group);
+    assert_eq!(p.track(g).unwrap().name, "Group 1");
+    assert_eq!(p.track(a).unwrap().group, Some(g));
+    assert_eq!(p.track(c).unwrap().group, Some(g));
+    assert_eq!(p.track(b).unwrap().group, None);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn groups_nest_but_never_inside_themselves() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let inner = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![a],
+                name: Some("Drums".into()),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let outer = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![inner, a],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let p = s.project();
+    assert_eq!(p.track(inner).unwrap().group, Some(outer));
+    assert_eq!(
+        p.track(a).unwrap().group,
+        Some(inner),
+        "a stays inside its own group"
+    );
+    assert_eq!(p.ancestors(a), vec![inner, outer]);
+
+    let into_child = Command::SetTrackGroup {
+        track: outer,
+        group: Some(inner),
+    };
+    assert!(matches!(
+        s.execute(&me, Source::Ui, into_child),
+        Err(CommandError::Invalid(_))
+    ));
+    let into_self = Command::SetTrackGroup {
+        track: inner,
+        group: Some(inner),
+    };
+    assert!(s.execute(&me, Source::Ui, into_self).is_err());
+    let into_non_group = Command::SetTrackGroup {
+        track: inner,
+        group: Some(a),
+    };
+    assert!(s.execute(&me, Source::Ui, into_non_group).is_err());
+    assert!(
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: outer,
+                start: 0.0,
+                length: 4.0,
+                name: None
+            }
+        )
+        .is_err(),
+        "groups hold no clips"
+    );
+
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackGroup {
+            track: a,
+            group: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.project().track(a).unwrap().group, None);
+}
+
+#[test]
+fn removing_a_group_moves_its_tracks_up() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let inner = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![a],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let outer = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![inner],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(&me, Source::Ui, Command::RemoveTrack { track: inner })
+        .unwrap();
+    assert_eq!(s.project().track(a).unwrap().group, Some(outer));
+    // Old projects (no `group` field) still load, and ungrouped tracks do not write one.
+    let json = serde_json::to_value(s.project()).unwrap();
+    assert!(json["tracks"][0].get("group").is_none());
+    assert_eq!(json["tracks"][1]["group"], serde_json::json!(outer));
+}
+
+#[test]
+fn return_tracks_stay_out_of_groups() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let ret = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Verb".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![ret],
+                name: None
+            }
+        )
+        .is_err());
+    let g = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::GroupTracks {
+                tracks: vec![a, ret],
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert_eq!(s.project().track(a).unwrap().group, Some(g));
+    assert_eq!(
+        s.project().track(ret).unwrap().group,
+        None,
+        "the return is left out"
+    );
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetTrackGroup {
+                track: ret,
+                group: Some(g)
+            }
+        )
+        .is_err());
+}
+
+#[test]
+fn duplicating_a_track_copies_its_devices_and_clips_with_new_ids() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetInstrument {
+            track: t,
+            kind: "synth.basic".into(),
+            name: None,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddEffect {
+            track: Some(t),
+            kind: "fx.bitcrush".into(),
+            name: None,
+            index: None,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetTrackVolume {
+            track: t,
+            volume_db: -6.0,
+        },
+    )
+    .unwrap();
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddNotes {
+            clip: c,
+            notes: vec![NoteSpec {
+                pitch: 60,
+                start: 0.0,
+                length: 1.0,
+                velocity: 0.8,
+            }],
+        },
+    )
+    .unwrap();
+    let other = add_synth_track(&mut s);
+    let out = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        )
+        .unwrap();
+    let p = s.project();
+    let copy = p.track(out.created[0]).unwrap();
+    assert_eq!(
+        p.tracks.iter().map(|x| x.id).collect::<Vec<_>>(),
+        vec![t, copy.id, other],
+        "right below"
+    );
+    assert_eq!(copy.name, "Lead 2");
+    assert_eq!(copy.bus.volume_db, -6.0);
+    let orig = p.track(t).unwrap();
+    assert_ne!(
+        copy.instrument.as_ref().unwrap().id,
+        orig.instrument.as_ref().unwrap().id
+    );
+    assert_ne!(copy.bus.effects[0].id, orig.bus.effects[0].id);
+    let copied: Vec<&Clip> = p.clips.iter().filter(|x| x.track == copy.id).collect();
+    assert_eq!(copied.len(), 1);
+    let (ClipContent::Midi { notes: a }, ClipContent::Midi { notes: b }) =
+        (&copied[0].content, &p.clip(c).unwrap().content)
+    else {
+        panic!()
+    };
+    assert_eq!((a[0].pitch, a[0].start), (b[0].pitch, b[0].start));
+    assert_ne!(a[0].id, b[0].id);
+    // Again: the next free name.
+    let again = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert_eq!(s.project().track(again).unwrap().name, "Lead 3");
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().track(again).is_none());
+}
+
+/// A track with one 8-beat MIDI clip at beat 4 holding a note every 2 beats, and markers at 0
+/// and 8.
+fn arrangement() -> (Session, Id, Id) {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 4.0,
+                length: 8.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let notes = (0..4)
+        .map(|i| NoteSpec {
+            pitch: 60 + i,
+            start: i as f64 * 2.0,
+            length: 2.0,
+            velocity: 0.8,
+        })
+        .collect();
+    s.execute(&me, Source::Ui, Command::AddNotes { clip: c, notes })
+        .unwrap();
+    for beat in [0.0, 8.0] {
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddMarker {
+                beat,
+                name: None,
+                color: None,
+            },
+        )
+        .unwrap();
+    }
+    (s, t, c)
+}
+
+fn spans(p: &Project) -> Vec<(f64, f64, Vec<u8>)> {
+    let mut v: Vec<_> = p
+        .clips
+        .iter()
+        .map(|c| {
+            let ClipContent::Midi { notes } = &c.content else {
+                unreachable!()
+            };
+            (c.start, c.length, notes.iter().map(|n| n.pitch).collect())
+        })
+        .collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v
+}
+
+#[test]
+fn inserting_time_cuts_clips_and_moves_what_follows() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::InsertTime {
+            at: 8.0,
+            length: 4.0,
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    assert_eq!(
+        spans(p),
+        vec![(4.0, 4.0, vec![60, 61]), (12.0, 4.0, vec![62, 63])]
+    );
+    assert!(p.clip(c).is_some(), "the left part keeps the clip's id");
+    assert_eq!(
+        p.markers.iter().map(|m| m.beat).collect::<Vec<_>>(),
+        vec![0.0, 12.0]
+    );
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn removing_time_closes_the_gap() {
+    let (mut s, _, _) = arrangement();
+    let me = Actor::human();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetLoopRegion {
+            region: Some((6.0, 16.0)),
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveTime {
+            start: 6.0,
+            end: 10.0,
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    // 4..6 keeps note 60, 10..12 (note 63) closes up to 6.
+    assert_eq!(spans(p), vec![(4.0, 2.0, vec![60]), (6.0, 2.0, vec![63])]);
+    assert_eq!(
+        p.markers.iter().map(|m| m.beat).collect::<Vec<_>>(),
+        vec![0.0],
+        "the marker inside went"
+    );
+    assert_eq!(p.loop_region, Some((6.0, 12.0)));
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::RemoveTime {
+                start: 4.0,
+                end: 4.0
+            }
+        )
+        .is_err());
+}
+
+#[test]
+fn duplicating_time_repeats_a_section() {
+    let (mut s, _, _) = arrangement();
+    let me = Actor::human();
+    let out = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTime {
+                start: 8.0,
+                end: 16.0,
+            },
+        )
+        .unwrap();
+    assert_eq!(out.created.len(), 1);
+    let p = s.project();
+    assert_eq!(
+        spans(p),
+        vec![(4.0, 8.0, vec![60, 61, 62, 63]), (16.0, 4.0, vec![62, 63])],
+        "the part of the clip inside 8..16 is copied after it"
+    );
+    assert_eq!(
+        p.markers.iter().map(|m| m.beat).collect::<Vec<_>>(),
+        vec![0.0, 8.0, 16.0]
+    );
+    let mut ids: Vec<Id> = p
+        .clips
+        .iter()
+        .flat_map(|c| match &c.content {
+            ClipContent::Midi { notes } => notes.iter().map(|n| n.id).collect(),
+            _ => vec![],
+        })
+        .collect();
+    let n = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), n, "note ids stay unique");
+}
+
+#[test]
+fn time_edits_carry_the_tempo_map() {
+    let (mut s, _, _) = arrangement();
+    let me = Actor::human();
+    let change = |beat, bpm| Command::AddTempoChange { beat, bpm };
+    s.execute(&me, Source::Ui, change(8.0, 90.0)).unwrap();
+    s.execute(&me, Source::Ui, change(12.0, 140.0)).unwrap();
+    let tempos = |s: &Session| {
+        s.project()
+            .tempo_changes
+            .iter()
+            .map(|c| (c.beat, c.bpm))
+            .collect::<Vec<_>>()
+    };
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::InsertTime {
+            at: 4.0,
+            length: 4.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(tempos(&s), vec![(12.0, 90.0), (16.0, 140.0)]);
+    s.undo(&me, Source::Ui);
+    // Taking out 6..10 drops the change at 8; from 6 the song plays at 90 as it did at 10.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveTime {
+            start: 6.0,
+            end: 10.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(tempos(&s), vec![(6.0, 90.0), (8.0, 140.0)]);
+    s.undo(&me, Source::Ui);
+    // Repeating 4..10: the copy at 10..16 starts at 120, changes to 90 at 14, and the song
+    // after it is back at 90 then 140 as before.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::DuplicateTime {
+            start: 4.0,
+            end: 10.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        tempos(&s),
+        vec![(8.0, 90.0), (10.0, 120.0), (14.0, 90.0), (18.0, 140.0)]
+    );
+}
+
+#[test]
+fn splitting_a_clip_cuts_it_in_two_and_undoes_in_one_step() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    let out = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip: c, at: 7.0 })
+        .unwrap();
+    let right = out.created[0];
+    let p = s.project();
+    // Notes at 4, 6 stay left (the one at 6 is cut at 7); 8 and 10 move right.
+    assert_eq!(
+        spans(p),
+        vec![(4.0, 3.0, vec![60, 61]), (7.0, 5.0, vec![62, 63])]
+    );
+    let ClipContent::Midi { notes } = &p.clip(c).unwrap().content else {
+        unreachable!()
+    };
+    assert_eq!(notes[1].length, 1.0, "the note across the cut ends at it");
+    assert_eq!(p.clip(right).unwrap().track, p.clip(c).unwrap().track);
+    for at in [4.0, 12.0, 20.0, f64::NAN] {
+        assert!(s
+            .execute(&me, Source::Ui, Command::SplitClip { clip: c, at })
+            .is_err());
+    }
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn joining_clips_merges_their_notes_into_the_first() {
+    let (mut s, t, c) = arrangement();
+    let me = Actor::human();
+    let right = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip: c, at: 8.0 })
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::MoveClip {
+            clip: right,
+            start: 16.0,
+            track: None,
+        },
+    )
+    .unwrap();
+    let before = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::JoinClips {
+            clips: vec![right, c],
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    assert_eq!(p.clips.len(), 1);
+    assert_eq!(spans(p), vec![(4.0, 16.0, vec![60, 61, 62, 63])]);
+    let ClipContent::Midi { notes } = &p.clip(c).unwrap().content else {
+        unreachable!()
+    };
+    assert_eq!(
+        notes.iter().map(|n| n.start).collect::<Vec<_>>(),
+        vec![0.0, 2.0, 12.0, 14.0],
+        "notes keep their place in the song"
+    );
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+
+    // One clip, or clips on two tracks, do not join.
+    assert!(s
+        .execute(&me, Source::Ui, Command::JoinClips { clips: vec![c, c] })
+        .is_err());
+    let other = add_synth_track(&mut s);
+    assert_ne!(other, t);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::MoveClip {
+            clip: right,
+            start: 16.0,
+            track: Some(other),
+        },
+    )
+    .unwrap();
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::JoinClips {
+                clips: vec![c, right]
+            }
+        )
+        .is_err());
+}
+
+#[test]
+fn freezing_a_track_sets_its_audio_and_undoes() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let freeze = |source: &str| Command::FreezeTrack {
+        track: t,
+        source: source.into(),
+    };
+    assert!(s.execute(&me, Source::Ui, freeze(" ")).is_err());
+    assert!(s
+        .execute(&me, Source::Ui, Command::UnfreezeTrack { track: 9999 })
+        .is_err());
+    s.execute(&me, Source::Ui, freeze("freeze/a.wav")).unwrap();
+    assert_eq!(
+        s.project().track(t).unwrap().frozen.as_deref(),
+        Some("freeze/a.wav")
+    );
+    s.execute(&me, Source::Ui, Command::UnfreezeTrack { track: t })
+        .unwrap();
+    assert!(s.project().track(t).unwrap().frozen.is_none());
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().track(t).unwrap().frozen.is_some());
+    // Unfrozen tracks save without the field.
+    let json = serde_json::to_string(&session().project()).unwrap();
+    assert!(!json.contains("frozen"));
+}
+
+#[test]
+fn duplicate_clip_onto_another_track_is_one_undo_step() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let audio = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Vox".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let clip = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: a,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let before = s.project().clone();
+
+    // A MIDI clip does not go onto an audio track, and nothing changes.
+    let bad = Command::DuplicateClip {
+        clip,
+        start: Some(8.0),
+        track: Some(audio),
+    };
+    assert!(s.execute(&me, Source::Ui, bad).is_err());
+    assert_eq!(s.project().clips, before.clips);
+
+    let copy = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateClip {
+                clip,
+                start: Some(8.0),
+                track: Some(b),
+            },
+        )
+        .unwrap()
+        .created[0];
+    let c = s.project().clip(copy).unwrap();
+    assert_eq!((c.track, c.start, c.length), (b, 8.0, 4.0));
+    assert_eq!(s.project().clip(clip).unwrap().track, a);
+
+    // One undo takes the copy away entirely.
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().clips, before.clips);
+
+    // Without a track the copy stays on the clip's own track.
+    let same = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateClip {
+                clip,
+                start: None,
+                track: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    assert_eq!(s.project().clip(same).unwrap().track, a);
+    // And JSON without `track` still parses.
+    let cmd: Command =
+        serde_json::from_str(r#"{"type":"duplicate_clip","clip":1,"start":null}"#).unwrap();
+    assert!(matches!(cmd, Command::DuplicateClip { track: None, .. }));
+}
+
+#[test]
+fn effects_move_between_chains_and_undo_restores() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let run = |s: &mut Session, c: Command| s.execute(&me, Source::Ui, c);
+    let add = |s: &mut Session, track| {
+        run(
+            s,
+            Command::AddEffect {
+                track,
+                kind: "fx.compressor".into(),
+                name: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    };
+    let comp = add(&mut s, Some(a));
+    let other = add(&mut s, Some(b));
+    run(
+        &mut s,
+        Command::SetParam {
+            device: comp,
+            param: "threshold".into(),
+            value: -20.0,
+        },
+    )
+    .unwrap();
+    run(
+        &mut s,
+        Command::SetBypass {
+            device: comp,
+            bypass: true,
+        },
+    )
+    .unwrap();
+    run(
+        &mut s,
+        Command::SetSidechain {
+            device: comp,
+            source: Some(b),
+        },
+    )
+    .unwrap();
+    let before = s.project().clone();
+    let chain = |s: &Session, t: Id| -> Vec<Id> {
+        s.project()
+            .track(t)
+            .unwrap()
+            .bus
+            .effects
+            .iter()
+            .map(|d| d.id)
+            .collect()
+    };
+    let mv = |track, index| Command::MoveEffectToTrack {
+        device: comp,
+        track,
+        index,
+    };
+    // To the front of b's chain: same id, params and bypass; a key from b itself is let go.
+    run(&mut s, mv(Some(b), 0)).unwrap();
+    assert_eq!(chain(&s, a), Vec::<Id>::new());
+    assert_eq!(chain(&s, b), vec![comp, other]);
+    let d = s.project().device(comp).unwrap();
+    assert_eq!(d.params.get("threshold"), Some(&-20.0));
+    assert!(d.bypass);
+    assert_eq!(d.sidechain, None);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+    // An index past the end clamps; the master is `None`.
+    run(&mut s, mv(None, 99)).unwrap();
+    assert_eq!(s.project().master.effects.last().unwrap().id, comp);
+    assert_eq!(s.project().device(comp).unwrap().sidechain, Some(b));
+    // Unknown device or track, and instruments, are refused.
+    assert!(run(&mut s, mv(Some(9999), 0)).is_err());
+    let missing = Command::MoveEffectToTrack {
+        device: 9999,
+        track: Some(a),
+        index: 0,
+    };
+    assert!(run(&mut s, missing).is_err());
+    let inst = run(
+        &mut s,
+        Command::SetInstrument {
+            track: a,
+            kind: "synth.basic".into(),
+            name: None,
+        },
+    )
+    .unwrap()
+    .created[0];
+    let on_inst = Command::MoveEffectToTrack {
+        device: inst,
+        track: Some(b),
+        index: 0,
+    };
+    assert!(run(&mut s, on_inst).is_err());
+}
+
+fn transform(
+    s: &mut Session,
+    clip: Id,
+    notes: Vec<Id>,
+    t: NoteTransform,
+) -> Result<(), CommandError> {
+    s.execute(
+        &Actor::human(),
+        Source::Ui,
+        Command::TransformNotes {
+            clip,
+            notes,
+            transform: t,
+        },
+    )
+    .map(|_| ())
+}
+
+fn notes_of(s: &Session, clip: Id) -> Vec<Note> {
+    match &s.project().clip(clip).unwrap().content {
+        ClipContent::Midi { notes } => notes.clone(),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn note_transforms_change_the_notes_and_undo() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    let ids: Vec<Id> = notes_of(&s, c).iter().map(|n| n.id).collect();
+
+    transform(
+        &mut s,
+        c,
+        vec![ids[0]],
+        NoteTransform::Transpose { semitones: 12 },
+    )
+    .unwrap();
+    let pitches: Vec<u8> = notes_of(&s, c).iter().map(|n| n.pitch).collect();
+    assert_eq!(pitches, vec![72, 61, 62, 63], "only the chosen note moves");
+    assert!(transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::Transpose { semitones: 100 }
+    )
+    .is_err());
+
+    transform(&mut s, c, vec![], NoteTransform::Stretch { factor: 0.5 }).unwrap();
+    let starts: Vec<f64> = notes_of(&s, c).iter().map(|n| n.start).collect();
+    assert_eq!(starts, vec![0.0, 1.0, 2.0, 3.0]);
+
+    transform(&mut s, c, vec![], NoteTransform::Reverse).unwrap();
+    let pitches: Vec<u8> = notes_of(&s, c).iter().map(|n| n.pitch).collect();
+    assert_eq!(pitches, vec![63, 62, 61, 72]);
+
+    transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::ScaleVelocity {
+            factor: 2.0,
+            offset: 0.0,
+        },
+    )
+    .unwrap();
+    assert!(notes_of(&s, c).iter().all(|n| n.velocity == 1.0));
+
+    // Four undos take every transform back, one step each.
+    for _ in 0..4 {
+        assert!(s.undo(&me, Source::Ui));
+    }
+    assert_eq!(s.project(), &before);
+    assert!(transform(&mut s, c, vec![9999], NoteTransform::Legato).is_err());
+}
+
+#[test]
+fn quantize_and_legato() {
+    let (mut s, _, c) = arrangement();
+    let notes = vec![
+        NoteSpec {
+            pitch: 60,
+            start: 0.1,
+            length: 0.3,
+            velocity: 0.8,
+        },
+        NoteSpec {
+            pitch: 62,
+            start: 1.4,
+            length: 0.2,
+            velocity: 0.8,
+        },
+    ];
+    s.execute(
+        &Actor::human(),
+        Source::Ui,
+        Command::SetNotes { clip: c, notes },
+    )
+    .unwrap();
+    transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::Quantize {
+            grid: 0.5,
+            strength: 1.0,
+            ends: false,
+        },
+    )
+    .unwrap();
+    let n = notes_of(&s, c);
+    assert_eq!((n[0].start, n[1].start), (0.0, 1.5));
+    assert!((n[0].length - 0.4).abs() < 1e-9, "the end stays put");
+    transform(&mut s, c, vec![], NoteTransform::Legato).unwrap();
+    let n = notes_of(&s, c);
+    assert_eq!(n[0].length, 1.5);
+    assert!(
+        (n[1].length - 0.1).abs() < 1e-9,
+        "the last keeps its length"
+    );
+    assert!(transform(
+        &mut s,
+        c,
+        vec![],
+        NoteTransform::Quantize {
+            grid: 0.0,
+            strength: 1.0,
+            ends: true
+        }
+    )
+    .is_err());
+}
+
+#[test]
+fn moving_time_swaps_sections_and_undoes_in_one_step() {
+    // Two sections: A (0..8, a clip at 4..12 crossing into B) and B (8..16).
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    let markers = |s: &Session| {
+        s.project()
+            .markers
+            .iter()
+            .map(|m| (m.beat, m.name.clone()))
+            .collect::<Vec<_>>()
+    };
+    // Move B (8..16) to the start: it becomes 0..8 and A follows at 8..16.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::MoveTime {
+            start: 8.0,
+            end: 16.0,
+            to: 0.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        markers(&s),
+        vec![(0.0, "Marker 2".into()), (8.0, "Marker 1".into())]
+    );
+    // The clip's B half (notes 62, 63) now opens the song; its A half follows B at 12..16.
+    assert_eq!(
+        spans(s.project()),
+        vec![(0.0, 4.0, vec![62, 63]), (12.0, 4.0, vec![60, 61])]
+    );
+    assert!(s.project().clip(c).is_some(), "the left part keeps the id");
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::MoveTime {
+                start: 0.0,
+                end: 8.0,
+                to: 4.0
+            }
+        )
+        .is_err());
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn split_audio_joins_back_into_one_take() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Vox".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let take = |s: &mut Session, start, source: &str| {
+        s.execute(
+            &Actor::human(),
+            Source::Ui,
+            Command::AddAudioClip {
+                track: t,
+                start,
+                length: 8.0,
+                source: source.into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    };
+    let c = take(&mut s, 0.0, "vox.wav");
+    let whole = s.project().clip(c).unwrap().clone();
+    let right = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip: c, at: 3.0 })
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::JoinClips {
+            clips: vec![c, right],
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        s.project().clip(c).unwrap(),
+        &whole,
+        "split then join is a no-op"
+    );
+    assert_eq!(s.project().clips.len(), 1);
+
+    // Another take, or the same sample out of line, does not join.
+    let other = take(&mut s, 8.0, "gtr.wav");
+    let join = |a, b| Command::JoinClips { clips: vec![a, b] };
+    assert!(s.execute(&me, Source::Ui, join(c, other)).is_err());
+    let again = take(&mut s, 16.0, "vox.wav");
+    assert!(s.execute(&me, Source::Ui, join(c, again)).is_err());
+}
+
+#[test]
+fn trimming_a_clip_start_keeps_the_end_and_the_notes_in_place() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 4.0,
+                length: 8.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let notes = (0..4)
+        .map(|i| NoteSpec {
+            pitch: 60 + i,
+            start: i as f64 * 2.0,
+            length: 1.0,
+            velocity: 0.8,
+        })
+        .collect();
+    s.execute(&me, Source::Ui, Command::AddNotes { clip: c, notes })
+        .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::TrimClipStart {
+            clip: c,
+            start: 7.0,
+        },
+    )
+    .unwrap();
+    let clip = s.project().clip(c).unwrap();
+    assert_eq!((clip.start, clip.length), (7.0, 5.0));
+    let ClipContent::Midi { notes } = &clip.content else {
+        panic!()
+    };
+    // Notes at song beats 8 and 10 stay there (clip beats 1 and 3); 4 and 6 are gone.
+    assert_eq!(
+        notes.iter().map(|n| (n.pitch, n.start)).collect::<Vec<_>>(),
+        vec![(62, 1.0), (63, 3.0)]
+    );
+    // Extending back to the left keeps them in place too.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::TrimClipStart {
+            clip: c,
+            start: 5.0,
+        },
+    )
+    .unwrap();
+    let ClipContent::Midi { notes } = &s.project().clip(c).unwrap().content else {
+        panic!()
+    };
+    assert_eq!(notes[0].start, 3.0);
+    assert!(
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::TrimClipStart {
+                clip: c,
+                start: 12.0
+            }
+        )
+        .is_err(),
+        "past the end"
+    );
+}
+
+#[test]
+fn audio_clips_trim_into_their_sample() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "A".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAudioClip {
+                track: t,
+                start: 8.0,
+                length: 8.0,
+                source: "loop.wav".into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    // 120 bpm: 2 beats = 1 s into the sample.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::TrimClipStart {
+            clip: c,
+            start: 10.0,
+        },
+    )
+    .unwrap();
+    let audio = |s: &Session| match s.project().clip(c).unwrap().content {
+        ClipContent::Audio {
+            offset_seconds,
+            gain_db,
+            ..
+        } => (offset_seconds, gain_db),
+        _ => panic!(),
+    };
+    assert_eq!(audio(&s), (1.0, 0.0));
+    // Back past the sample's start: stops at it.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::TrimClipStart {
+            clip: c,
+            start: 0.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.project().clip(c).unwrap().start, 8.0);
+    assert_eq!(audio(&s).0, 0.0);
+    // The gain line sends set_audio_clip with only the gain.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetAudioClip {
+            clip: c,
+            offset_seconds: None,
+            gain_db: Some(-40.0),
+            fade_in_beats: None,
+            fade_out_beats: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(audio(&s), (0.0, -40.0));
 }
 
 fn pt(beat: f64, value: f32) -> AutomationPoint {

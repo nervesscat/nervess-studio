@@ -37,13 +37,26 @@ fn env_paths(var: &str) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Where plugins of a format are looked for, in order: the format's environment variable
-/// (`CLAP_PATH`, `VST3_PATH`) first, then the user's and the system's standard folders.
+static EXTRA_PATHS: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+/// Folders looked in before every other, for every format: the studio's configured plugin
+/// paths (`plugins.paths` in its config file, `--plugin-path`).
+pub fn set_extra_paths(paths: Vec<PathBuf>) {
+    *EXTRA_PATHS.write().unwrap_or_else(|e| e.into_inner()) = paths;
+}
+
+/// Where plugins of a format are looked for, in order: the configured extra paths
+/// ([`set_extra_paths`]), the format's environment variable (`CLAP_PATH`, `VST3_PATH`), then
+/// the user's and the system's standard folders.
 pub fn search_paths(format: Format) -> Vec<PathBuf> {
-    let mut out = env_paths(match format {
+    let mut out = EXTRA_PATHS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    out.extend(env_paths(match format {
         Format::Clap => "CLAP_PATH",
         Format::Vst3 => "VST3_PATH",
-    });
+    }));
     let home = home();
     #[cfg(target_os = "linux")]
     {
@@ -453,18 +466,38 @@ mod tests {
     #[test]
     fn finds_files_and_bundles_and_skips_the_rest() {
         let d = temp_dir("find");
-        std::fs::create_dir_all(d.join("Vendor/Sub")).unwrap();
+        std::fs::create_dir_all(d.join("Vendor").join("Sub")).unwrap();
         std::fs::write(d.join("a.clap"), b"").unwrap();
-        std::fs::write(d.join("Vendor/Sub/b.CLAP"), b"").unwrap();
+        std::fs::write(d.join("Vendor").join("Sub").join("b.CLAP"), b"").unwrap();
         std::fs::write(d.join("notes.txt"), b"").unwrap();
-        std::fs::create_dir_all(d.join("Vendor/C.vst3/Contents/x86_64-linux")).unwrap();
-        std::fs::write(d.join("Vendor/C.vst3/Contents/x86_64-linux/C.so"), b"").unwrap();
+        std::fs::create_dir_all(
+            d.join("Vendor")
+                .join("C.vst3")
+                .join("Contents")
+                .join("x86_64-linux"),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("Vendor")
+                .join("C.vst3")
+                .join("Contents")
+                .join("x86_64-linux")
+                .join("C.so"),
+            b"",
+        )
+        .unwrap();
 
         let clap = find_plugin_files(Format::Clap, &[d.clone(), d.join("missing")]);
-        assert_eq!(clap, vec![d.join("Vendor/Sub/b.CLAP"), d.join("a.clap")]);
+        assert_eq!(
+            clap,
+            vec![
+                d.join("Vendor").join("Sub").join("b.CLAP"),
+                d.join("a.clap")
+            ]
+        );
         // The bundle is found and not walked into.
         let vst3 = find_plugin_files(Format::Vst3, &[d.clone()]);
-        assert_eq!(vst3, vec![d.join("Vendor/C.vst3")]);
+        assert_eq!(vst3, vec![d.join("Vendor").join("C.vst3")]);
         assert!(find_plugin_files(Format::Clap, &[]).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -489,7 +522,7 @@ mod tests {
         assert_eq!(first.errors().count(), 1);
 
         // Round trip through disk, then rescan: nothing is loaded again.
-        let file = d.join("cache/plugins.json");
+        let file = d.join("cache").join("plugins.json");
         first.save(&file).unwrap();
         let loaded = Cache::load(&file);
         assert_eq!(loaded, first);
@@ -610,5 +643,20 @@ mod tests {
         }
         #[cfg(target_os = "linux")]
         assert!(paths.contains(&PathBuf::from("/usr/lib/clap")));
+        #[cfg(windows)]
+        if let Some(common) = std::env::var_os("COMMONPROGRAMFILES") {
+            assert!(paths.contains(&PathBuf::from(common).join("CLAP")));
+            let vst3 = search_paths(Format::Vst3);
+            let common = std::env::var_os("COMMONPROGRAMFILES").unwrap();
+            assert!(vst3.contains(&PathBuf::from(common).join("VST3")));
+        }
+        // Configured paths come before everything, for every format.
+        set_extra_paths(vec![PathBuf::from("/my/plugins")]);
+        let clap = search_paths(Format::Clap);
+        let vst3 = search_paths(Format::Vst3);
+        set_extra_paths(Vec::new());
+        assert_eq!(clap.first(), Some(&PathBuf::from("/my/plugins")));
+        assert_eq!(vst3.first(), Some(&PathBuf::from("/my/plugins")));
+        assert_eq!(&clap[1..], &paths[..]);
     }
 }

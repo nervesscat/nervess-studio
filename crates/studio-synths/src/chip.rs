@@ -1,8 +1,16 @@
 //! NES 2A03-style chip synth: the two pulse channels with their four duty patterns, the 4-bit
 //! stepped triangle and the LFSR noise (long hiss or the short metallic loop), with 16-level
-//! volume, 11-bit period pitch, tracker-style arpeggio, pitch sweep and vibrato. Pitch and
-//! arpeggio update every 64 samples, like a sound driver ticking on frames, only faster.
+//! volume, 11-bit period pitch, tracker-style arpeggio (chord shapes or the held keys, with
+//! direction, octave range and a rate in Hz or 60 Hz frames), portamento that slides the 11-bit
+//! period register, mono/legato last-note priority, pitch sweep, vibrato and duty sequences
+//! (the driver macro that steps the pulse duty every few frames: plucks, swells, wobbles). Pitch and arpeggio
+//! update every 64 samples, like a sound driver ticking on frames, only faster.
 
+use crate::chipseq::{
+    Arp, ArpState, DutySeq, Glide, HeldNotes, VoiceMode, P_ARP_DIR, P_ARP_FRAMES, P_ARP_MODE,
+    P_ARP_OCTAVES, P_ARP_RETRIG, P_ARP_SYNC, P_DUTY_FRAMES, P_DUTY_SEQ, P_GLIDE, P_GLIDE_MODE,
+    VOICE_MODES,
+};
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::{Adsr, ChipNoise, LfsrKind, OnePole, StepOsc, TAU};
 
@@ -12,7 +20,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "Chip",
     description: "NES-style 8-bit synth: pulse with duty, 4-bit triangle, LFSR noise, \
-                  16-level volume, arpeggio, sweep and vibrato. Noise pitch follows the \
+                  16-level volume, arpeggio (chord shapes or held keys), period-stepped \
+                  portamento, mono/legato, sweep and vibrato. Noise pitch follows the \
                   tracker convention (16 periods, repeating every 16 semitones).",
     params: &[
         ParamInfo::choice(
@@ -29,8 +38,10 @@ pub static INFO: DeviceInfo = DeviceInfo {
         )
         .group("Channel"),
         ParamInfo::choice("pitch_mode", "Pitch", &["Chip (11-bit)", "Exact"], 0).group("Channel"),
-        ParamInfo::choice("voices", "Voices", &["Poly", "Mono"], 0).group("Channel"),
+        ParamInfo::choice("voices", "Voices", VOICE_MODES, 0).group("Channel"),
         ParamInfo::choice("duty", "Duty", &["12.5%", "25%", "50%", "75%"], 2).group("Pulse"),
+        P_DUTY_SEQ,
+        P_DUTY_FRAMES,
         ParamInfo::new("detune", "Pulse 2 Detune", 0.0, 50.0, 6.0, Unit::Cents).group("Pulse"),
         ParamInfo::choice("noise_mode", "Noise Mode", &["Long", "Short (metallic)"], 0)
             .group("Noise"),
@@ -43,7 +54,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
             "arp",
             "Arpeggio",
             &[
-                "Off", "Major", "Minor", "Octave", "Power", "Maj7", "Min7", "Sus4", "Dim",
+                "Off", "Major", "Minor", "Octave", "Power", "Maj7", "Min7", "Sus4", "Dim", "Dom7",
+                "Sus2", "Aug",
             ],
             0,
         )
@@ -54,6 +66,14 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("vib_rate", "Vibrato Rate", 0.5, 12.0, 6.0, Unit::Hz).group("Pitch"),
         ParamInfo::new("vib_delay", "Vibrato Delay", 0.0, 2.0, 0.2, Unit::Seconds).group("Pitch"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
+        P_GLIDE,
+        P_GLIDE_MODE,
+        P_ARP_MODE,
+        P_ARP_DIR,
+        P_ARP_OCTAVES,
+        P_ARP_SYNC,
+        P_ARP_FRAMES,
+        P_ARP_RETRIG,
     ],
 };
 
@@ -70,7 +90,7 @@ const DUTY: [[f32; 8]; 4] = [
     [0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0],
     [1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0],
 ];
-const ARPS: [&[f32]; 9] = [
+const ARPS: [&[f32]; 12] = [
     &[0.0],
     &[0.0, 4.0, 7.0],
     &[0.0, 3.0, 7.0],
@@ -80,6 +100,9 @@ const ARPS: [&[f32]; 9] = [
     &[0.0, 3.0, 7.0, 10.0],
     &[0.0, 5.0, 7.0],
     &[0.0, 3.0, 6.0],
+    &[0.0, 4.0, 7.0, 10.0],
+    &[0.0, 2.0, 7.0],
+    &[0.0, 4.0, 8.0],
 ];
 const VOICES: usize = 8;
 const CHUNK: usize = 64;
@@ -101,6 +124,21 @@ fn chip_hz(hz: f32, div: f32) -> f32 {
     CPU_HZ / (div * (t + 1.0))
 }
 
+/// Pulse timer period for a MIDI pitch (whole register values unless `exact`), and back.
+fn period_of(pitch: f32, exact: bool) -> f32 {
+    let t = CPU_HZ / (16.0 * midi_to_hz(pitch)) - 1.0;
+    if exact {
+        t
+    } else {
+        t.round()
+    }
+}
+
+fn pitch_of(period: f32) -> f32 {
+    let hz = CPU_HZ / (16.0 * (period.max(0.0) + 1.0));
+    69.0 + 12.0 * (hz / 440.0).log2()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Channel {
     Pulse,
@@ -120,10 +158,13 @@ struct Voice {
     noise: ChipNoise,
     /// Seconds since note on.
     t: f32,
-    arp_step: usize,
-    arp_t: f32,
+    arp: ArpState,
+    /// Portamento on the pulse timer period.
+    glide: Glide,
     /// Semitones swept so far.
     sweep: f32,
+    /// The duty pattern the pulses play now.
+    duty_now: usize,
 }
 
 pub struct Chip {
@@ -131,14 +172,21 @@ pub struct Chip {
     voices: Vec<Voice>,
     channel: Channel,
     exact_pitch: bool,
-    mono: bool,
+    mode: VoiceMode,
     duty: usize,
+    duty_seq: DutySeq,
     detune: f32,
     noise: LfsrKind,
     adsr: [f32; 4],
     quantize: bool,
-    arp: usize,
-    arp_rate: f32,
+    arp_shape: usize,
+    arp: Arp,
+    glide_time: f32,
+    glide_legato_only: bool,
+    /// Keys down now, and the last non-empty set (the held-notes arp keeps it through release).
+    held: HeldNotes,
+    arp_notes: HeldNotes,
+    last_pitch: Option<u8>,
     sweep: f32,
     vib: [f32; 3],
     gain: f32,
@@ -151,7 +199,7 @@ impl Chip {
     pub fn new(sample_rate: f32) -> Self {
         let tri = triangle_steps();
         let voices = (0..VOICES)
-            .map(|_| {
+            .map(|i| {
                 let mut v = Voice {
                     pitch: 0,
                     velocity: 0.0,
@@ -161,9 +209,10 @@ impl Chip {
                     tri: StepOsc::default(),
                     noise: ChipNoise::new(LfsrKind::NesLong),
                     t: 0.0,
-                    arp_step: 0,
-                    arp_t: 0.0,
+                    arp: ArpState::new(i as u32),
+                    glide: Glide::default(),
                     sweep: 0.0,
+                    duty_now: 2,
                 };
                 v.pulse[0].set_pattern(&DUTY[2]);
                 v.pulse[1].set_pattern(&DUTY[2]);
@@ -177,14 +226,20 @@ impl Chip {
             voices,
             channel: Channel::Pulse,
             exact_pitch: false,
-            mono: false,
+            mode: VoiceMode::Poly,
             duty: 2,
+            duty_seq: DutySeq::default(),
             detune: 6.0,
             noise: LfsrKind::NesLong,
             adsr: [0.0, 0.4, 0.7, 0.1],
             quantize: true,
-            arp: 0,
-            arp_rate: 20.0,
+            arp_shape: 0,
+            arp: Arp::new(20.0),
+            glide_time: 0.0,
+            glide_legato_only: false,
+            held: HeldNotes::default(),
+            arp_notes: HeldNotes::default(),
+            last_pitch: None,
             sweep: 0.0,
             vib: [0.0, 6.0, 0.2],
             gain: studio_device::db_to_gain(-6.0),
@@ -197,6 +252,11 @@ impl Chip {
         s
     }
 
+    /// Mono, Legato and the held-notes arpeggio all play on one voice, like one chip channel.
+    fn single_voice(&self) -> bool {
+        self.mode != VoiceMode::Poly || self.arp.held
+    }
+
     fn update_envs(&mut self) {
         let [a, d, s, r] = self.adsr;
         for v in &mut self.voices {
@@ -206,18 +266,25 @@ impl Chip {
 
     /// Updates a voice's oscillators for the next `n` samples (one driver tick).
     fn tick(&self, v: &mut Voice, n: usize) {
+        let duty = self.duty_seq.duty_at(self.duty, v.t);
+        if duty != v.duty_now {
+            v.duty_now = duty;
+            v.pulse[0].set_pattern(&DUTY[duty]);
+            v.pulse[1].set_pattern(&DUTY[duty]);
+        }
         let dt = n as f32 / self.sr;
         v.t += dt;
-        let arp = ARPS[self.arp];
-        if arp.len() > 1 {
-            v.arp_t += dt;
-            let period = 1.0 / self.arp_rate;
-            while v.arp_t >= period {
-                v.arp_t -= period;
-                v.arp_step = (v.arp_step + 1) % arp.len();
-            }
-        }
-        let arp_off = arp[v.arp_step % arp.len()];
+        let shape = ARPS[self.arp_shape];
+        let held = self.arp_notes.sorted();
+        self.arp.advance(&mut v.arp, dt, shape.len(), held.len());
+        let arp_off = self.arp.offset(&v.arp, shape, held, v.pitch);
+        v.glide.tick(dt);
+        // Mid-slide the pitch is whatever the stepped period register says.
+        let base = if v.glide.gliding() {
+            pitch_of(v.glide.value(!self.exact_pitch))
+        } else {
+            v.pitch as f32
+        };
         v.sweep = (v.sweep + self.sweep * dt).clamp(-96.0, 96.0);
         let [depth, rate, delay] = self.vib;
         let vib = if depth > 0.0 && v.t > delay {
@@ -227,7 +294,7 @@ impl Chip {
             0.0
         };
         let offset = arp_off + v.sweep + vib;
-        let p = v.pitch as f32 + offset;
+        let p = base + offset;
         let hz = |p: f32, div: f32| {
             let f = midi_to_hz(p);
             if self.exact_pitch {
@@ -249,7 +316,7 @@ impl Chip {
             }
             Channel::Noise => {
                 // Tracker convention: the pitch class picks the period; modulation slides it.
-                let base = 15 - (v.pitch as i32).rem_euclid(16);
+                let base = 15 - (base.round() as i32).rem_euclid(16);
                 let idx = (base - offset.round() as i32).clamp(0, 15) as usize;
                 v.noise.set_rate(CPU_HZ / NOISE_PERIODS[idx], self.sr);
             }
@@ -275,14 +342,16 @@ impl Instrument for Chip {
                 }
             }
             "pitch_mode" => self.exact_pitch = i == 1,
-            "voices" => self.mono = i == 1,
+            "voices" => self.mode = VoiceMode::from_index(i),
             "duty" => {
                 self.duty = i.min(3);
                 for v in &mut self.voices {
+                    v.duty_now = self.duty;
                     v.pulse[0].set_pattern(&DUTY[self.duty]);
                     v.pulse[1].set_pattern(&DUTY[self.duty]);
                 }
             }
+            id if self.duty_seq.set_param(id, value) => {}
             "detune" => self.detune = value,
             "noise_mode" => {
                 self.noise = if i == 1 {
@@ -299,8 +368,10 @@ impl Instrument for Chip {
             "sustain" => self.adsr[2] = value,
             "release" => self.adsr[3] = value,
             "quantize" => self.quantize = value >= 0.5,
-            "arp" => self.arp = i.min(ARPS.len() - 1),
-            "arp_rate" => self.arp_rate = value.max(0.1),
+            "arp" => self.arp_shape = i.min(ARPS.len() - 1),
+            "glide" => self.glide_time = value.max(0.0),
+            "glide_mode" => self.glide_legato_only = i == 1,
+            id if self.arp.set_param(id, value) => {}
             "sweep" => self.sweep = value,
             "vib_depth" => self.vib[0] = value,
             "vib_rate" => self.vib[1] = value,
@@ -313,7 +384,11 @@ impl Instrument for Chip {
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
-        let i = if self.mono {
+        let was_held = !self.held.is_empty();
+        self.held.push(pitch);
+        self.arp_notes = self.held;
+        let single = self.single_voice();
+        let i = if single {
             0
         } else {
             self.voices
@@ -321,16 +396,38 @@ impl Instrument for Chip {
                 .position(|v| !v.env.is_active())
                 .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0))
         };
+        let target = period_of(pitch as f32, self.exact_pitch);
+        let from = self
+            .last_pitch
+            .map(|p| period_of(p as f32, self.exact_pitch));
+        let glide = self.glide_time > 0.0 && (!self.glide_legato_only || was_held);
+        let (glide_time, mode, retrig) = (self.glide_time, self.mode, self.arp.retrig);
         let v = &mut self.voices[i];
-        let legato = self.mono && v.env.is_active();
+        let active = v.env.is_active();
+        // One voice slides on from wherever it is; a fresh poly voice from the last note.
+        let from = if single && active {
+            Some(v.glide.current())
+        } else {
+            from
+        };
+        match from {
+            Some(f) if glide => v.glide.start(f, target, glide_time),
+            _ => v.glide.jump(target),
+        }
         v.pitch = pitch;
         v.velocity = velocity;
         v.age = self.clock;
-        v.arp_step = 0;
-        v.arp_t = 0.0;
+        if retrig {
+            v.arp.reset();
+        }
+        self.last_pitch = Some(pitch);
+        if mode == VoiceMode::Legato && was_held && active {
+            // Legato: the envelope and vibrato carry on, only the pitch moves.
+            return;
+        }
         v.sweep = 0.0;
         v.t = 0.0;
-        if !legato {
+        if !(single && active) {
             v.pulse[0].reset();
             v.pulse[1].reset();
             v.tri.reset();
@@ -339,12 +436,52 @@ impl Instrument for Chip {
     }
 
     fn note_off(&mut self, pitch: u8) {
-        for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
-            v.env.gate_off();
+        let was_top = self.held.last() == Some(pitch);
+        if !self.held.remove(pitch) {
+            // Not a held key (e.g. after all_notes_off): release whatever plays it.
+            for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
+                v.env.gate_off();
+            }
+            return;
+        }
+        if !self.held.is_empty() {
+            self.arp_notes = self.held;
+        }
+        if !self.single_voice() {
+            for v in self.voices.iter_mut().filter(|v| v.pitch == pitch) {
+                v.env.gate_off();
+            }
+            return;
+        }
+        let Some(top) = self.held.last() else {
+            for v in &mut self.voices {
+                v.env.gate_off();
+            }
+            return;
+        };
+        if !was_top {
+            return;
+        }
+        // Last-note priority: fall back to the newest key still down, gliding there if on.
+        let target = period_of(top as f32, self.exact_pitch);
+        let (glide_time, mode) = (self.glide_time, self.mode);
+        let v = &mut self.voices[0];
+        if glide_time > 0.0 {
+            v.glide.start(v.glide.current(), target, glide_time);
+        } else {
+            v.glide.jump(target);
+        }
+        v.pitch = top;
+        self.last_pitch = Some(top);
+        if mode == VoiceMode::Mono {
+            v.sweep = 0.0;
+            v.t = 0.0;
+            v.env.gate_on();
         }
     }
 
     fn all_notes_off(&mut self) {
+        self.held.clear();
         for v in &mut self.voices {
             v.env.gate_off();
         }
@@ -413,7 +550,12 @@ static PRESETS: &[Preset] = &[
     Preset {
         name: "Echo Pluck",
         tags: &["pluck", "nes", "8bit", "arp"],
-        params: &[("duty", 1.0), ("decay", 0.25), ("sustain", 0.0)],
+        params: &[
+            ("duty", 1.0),
+            ("decay", 0.25),
+            ("sustain", 0.0),
+            ("gain", -5.5),
+        ],
     },
     Preset {
         name: "Triangle Bass",
@@ -434,6 +576,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 0.35),
             ("release", 0.05),
             ("voices", 1.0),
+            ("gain", -2.0),
         ],
     },
     Preset {
@@ -498,6 +641,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.12),
             ("sustain", 0.0),
             ("release", 0.03),
+            ("gain", -1.5),
         ],
     },
     Preset {
@@ -508,6 +652,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.18),
             ("sustain", 0.0),
             ("release", 0.05),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -518,6 +663,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 0.05),
             ("sustain", 0.0),
             ("release", 0.02),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -528,6 +674,7 @@ static PRESETS: &[Preset] = &[
             ("noise_mode", 1.0),
             ("decay", 0.3),
             ("sustain", 0.0),
+            ("gain", -1.0),
         ],
     },
     Preset {
@@ -538,6 +685,7 @@ static PRESETS: &[Preset] = &[
             ("sweep", -240.0),
             ("decay", 0.35),
             ("sustain", 0.0),
+            ("gain", -5.5),
         ],
     },
     Preset {
@@ -601,6 +749,124 @@ mod tests {
         }
     }
 
+    /// Renders `secs` of the left channel.
+    fn take(s: &mut Chip, secs: f32) -> Vec<f32> {
+        let n = (secs * 48_000.0) as usize;
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        s.render(&mut l, &mut r);
+        l
+    }
+
+    /// Frequency from upward zero crossings.
+    fn hz(x: &[f32]) -> f32 {
+        let ups: Vec<usize> = (1..x.len())
+            .filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0)
+            .collect();
+        if ups.len() < 2 {
+            return 0.0;
+        }
+        (ups.len() - 1) as f32 * 48_000.0 / (ups[ups.len() - 1] - ups[0]) as f32
+    }
+
+    fn near(f: f32, pitch: u8) -> bool {
+        (f / midi_to_hz(pitch as f32) - 1.0).abs() < 0.03
+    }
+
+    fn lead() -> Chip {
+        let mut s = Chip::new(48_000.0);
+        s.set_param("duty", 2.0);
+        s
+    }
+
+    #[test]
+    fn glide_slides_to_the_new_note_over_the_glide_time() {
+        let mut s = lead();
+        s.set_param("voices", 1.0);
+        s.set_param("glide", 0.2);
+        s.note_on(48, 1.0);
+        assert!(near(hz(&take(&mut s, 0.1)), 48));
+        s.note_on(60, 1.0);
+        let early = hz(&take(&mut s, 0.1)[2400..]);
+        let late = hz(&take(&mut s, 0.05));
+        let done = hz(&take(&mut s, 0.16)[2880..]);
+        let (lo, hi) = (midi_to_hz(48.0), midi_to_hz(60.0));
+        assert!(early > lo * 1.05 && early < hi * 0.95, "mid-glide {early}");
+        assert!(late > early && late < hi * 0.98, "late glide {late}");
+        assert!(near(done, 60), "after the glide time {done}");
+    }
+
+    #[test]
+    fn legato_only_glide_jumps_on_detached_notes() {
+        let mut s = lead();
+        s.set_param("voices", 2.0);
+        s.set_param("glide", 0.3);
+        s.set_param("glide_mode", 1.0);
+        s.note_on(48, 1.0);
+        take(&mut s, 0.05);
+        s.note_off(48);
+        take(&mut s, 0.4);
+        s.note_on(60, 1.0);
+        assert!(near(hz(&take(&mut s, 0.05)), 60));
+    }
+
+    #[test]
+    fn legato_returns_to_the_held_note() {
+        let mut s = lead();
+        s.set_param("voices", 2.0);
+        s.note_on(60, 1.0);
+        take(&mut s, 0.05);
+        s.note_on(67, 1.0);
+        assert!(near(hz(&take(&mut s, 0.05)), 67));
+        s.note_off(67);
+        let back = take(&mut s, 0.05);
+        assert!(near(hz(&back), 60), "back to {}", hz(&back));
+        assert!(back.iter().any(|x| x.abs() > 0.01), "still sounding");
+        s.note_off(60);
+        take(&mut s, 0.5);
+        assert!(take(&mut s, 0.05).iter().all(|x| x.abs() < 1e-3));
+    }
+
+    /// The pitch of each arp step (0.1 s each: 6 frames at 60 Hz).
+    fn arp_steps(s: &mut Chip, steps: usize) -> Vec<f32> {
+        s.set_param("arp_sync", 1.0);
+        s.set_param("arp_frames", 6.0);
+        (0..steps).map(|_| hz(&take(s, 0.1)[600..4200])).collect()
+    }
+
+    #[test]
+    fn held_notes_arp_cycles_through_the_keys_held() {
+        let mut s = lead();
+        s.set_param("arp_mode", 1.0);
+        for p in [67, 60, 64] {
+            s.note_on(p, 1.0);
+        }
+        let got = arp_steps(&mut s, 6);
+        for (f, want) in got.iter().zip([60, 64, 67, 60, 64, 67]) {
+            assert!(near(*f, want), "{got:?}");
+        }
+    }
+
+    #[test]
+    fn arp_direction_and_octaves_change_the_sequence() {
+        let run = |dir: f32, octaves: f32| {
+            let mut s = lead();
+            s.set_param("arp", 1.0);
+            s.set_param("arp_dir", dir);
+            s.set_param("arp_octaves", octaves);
+            s.note_on(60, 1.0);
+            arp_steps(&mut s, 4)
+        };
+        let (up, down) = (run(0.0, 1.0), run(1.0, 1.0));
+        for (f, want) in up.iter().zip([60, 64, 67, 60]) {
+            assert!(near(*f, want), "up {up:?}");
+        }
+        for (f, want) in down.iter().zip([67, 64, 60, 67]) {
+            assert!(near(*f, want), "down {down:?}");
+        }
+        let two = run(0.0, 2.0);
+        assert!(near(two[3], 72), "two octaves {two:?}");
+    }
+
     #[test]
     fn presets_use_known_params_in_range() {
         for p in PRESETS {
@@ -611,5 +877,36 @@ mod tests {
             }
         }
         assert!((8..=16).contains(&PRESETS.len()));
+    }
+
+    #[test]
+    fn a_duty_sequence_steps_the_pulse_every_few_frames() {
+        let mut s = Chip::new(48_000.0);
+        s.set_param("duty_seq", 1.0); // Pluck 12.5-25-50, one-shot
+        s.set_param("duty_frames", 2.0);
+        s.note_on(60, 1.0);
+        let mut seen = Vec::new();
+        // 2 frames at 60 Hz = 1600 samples a step; watch 8 steps' worth.
+        for _ in 0..(8 * 1600 / 320) {
+            let (mut l, mut r) = ([0.0; 320], [0.0; 320]);
+            s.render(&mut l, &mut r);
+            assert!(l.iter().all(|x| x.is_finite() && x.abs() < 2.0));
+            let d = s.voices.iter().find(|v| v.pitch == 60).unwrap().duty_now;
+            if seen.last() != Some(&d) {
+                seen.push(d);
+            }
+        }
+        assert_eq!(seen, [0, 1, 2], "one-shot pluck then holds 50%");
+        // A looping sequence keeps going.
+        s.set_param("duty_seq", 4.0);
+        let mut changes = 0;
+        let mut last = s.voices.iter().find(|v| v.pitch == 60).unwrap().duty_now;
+        for _ in 0..40 {
+            s.render(&mut [0.0; 320], &mut [0.0; 320]);
+            let d = s.voices.iter().find(|v| v.pitch == 60).unwrap().duty_now;
+            changes += (d != last) as u32;
+            last = d;
+        }
+        assert!(changes >= 4, "wobble stopped after {changes} changes");
     }
 }

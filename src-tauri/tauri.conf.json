@@ -1,0 +1,70 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "nervess-studio",
+  "mainBinaryName": "nervess-studio-desktop",
+  "version": "0.1.0",
+  "identifier": "com.nervesscat.nervess-studio",
+  "build": {
+    "frontendDist": "splash"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb",
+      "appimage",
+      "msi",
+      "nsis"
+    ],
+    "category": "Music",
+    "shortDescription": "A DAW for humans and AI agents",
+    "longDescription": "nervess studio: retro synths and effects, plugin hosting, a dense professional UI, and an MCP server through which agents compose, edit and mix.",
+    "copyright": "nervesscat",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../ui/dist/": "ui/"
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "nervess"
+        ],
+        "name": "nervess studio project",
+        "description": "nervess studio project",
+        "role": "Editor",
+        "mimeType": "application/x-nervess-project"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "libasound2"
+        ],
+        "desktopTemplate": "linux/nervess-studio.desktop",
+        "files": {
+          "/usr/share/mime/packages/nervess-studio.xml": "linux/nervess-studio-mime.xml",
+          "/usr/share/metainfo/com.nervesscat.nervess-studio.metainfo.xml": "linux/com.nervesscat.nervess-studio.metainfo.xml",
+          "/usr/share/icons/hicolor/scalable/apps/nervess-studio-desktop.svg": "icons/icon.svg"
+        }
+      }
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  },
+  "plugins": {}
+}

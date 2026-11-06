@@ -42,7 +42,7 @@ pub fn tools() -> Vec<Tool> {
             input_schema: || writer_schema(&[
                 ("key", json!({ "type": "string" })),
                 ("progression", json!({ "type": "string" })),
-                ("beats_per_chord", json!({ "type": ["number", "string"], "description": "Default one bar; \"2 bars\" works" })),
+                ("beats_per_chord", json!({ "type": ["number", "string"], "description": "Beats, a note value (1/1 = 4 beats) or \"2 bars\"; default one bar" })),
                 ("rhythm", json!({ "type": "string" })),
                 ("octave", json!({ "type": "integer" })),
                 ("voicing", json!({ "type": "string", "enum": ["close", "open", "spread"] })),
@@ -56,7 +56,7 @@ pub fn tools() -> Vec<Tool> {
             input_schema: || writer_schema(&[
                 ("key", json!({ "type": "string" })),
                 ("progression", json!({ "type": "string" })),
-                ("beats_per_chord", json!({ "type": ["number", "string"] })),
+                ("beats_per_chord", json!({ "type": ["number", "string"], "description": "Beats or \"2 bars\"; default one bar" })),
                 ("style", json!({ "type": "string" })),
                 ("octave", json!({ "type": "integer" })),
             ], &["progression"]),
@@ -64,13 +64,13 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "write_arpeggio",
-            description: "Arpeggiate a progression: `mode` up, down, updown, downup, random, played, converge; `rate` per note (default 1/16); `octaves` (1..4); `gate` 0..1 (default 0.8); `octave` (default 4); `seed` for random. Target as in write_chords. One undoable step.",
+            description: "Arpeggiate a progression: `mode` up, down, updown, downup, random, played, converge; `rate` per note (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25); `octaves` (1..4); `gate` 0..1 (default 0.8); `octave` (default 4); `seed` for random. Target as in write_chords. One undoable step.",
             input_schema: || writer_schema(&[
                 ("key", json!({ "type": "string" })),
                 ("progression", json!({ "type": "string" })),
-                ("beats_per_chord", json!({ "type": ["number", "string"] })),
+                ("beats_per_chord", json!({ "type": ["number", "string"], "description": "Beats or \"2 bars\"; default one bar" })),
                 ("mode", json!({ "type": "string" })),
-                ("rate", json!({ "type": ["number", "string"] })),
+                ("rate", json!({ "type": ["number", "string"], "description": concat!("Length of each note; ", notation::lengths_doc!(), "; default 1/16") })),
                 ("octaves", json!({ "type": "integer" })),
                 ("gate", json!({ "type": "number" })),
                 ("octave", json!({ "type": "integer" })),
@@ -95,6 +95,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. Undoable.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
+                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
                 "timing": { "type": "number" },
                 "velocity": { "type": "number" },
                 "seed": { "type": "integer" },
@@ -103,10 +104,11 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "quantize",
-            description: "Snap a clip's note starts to a `grid` (default 1/16) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. Undoable.",
+            description: "Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. Undoable.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
-                "grid": { "type": ["number", "string"] },
+                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
+                "grid": { "type": ["number", "string"], "description": concat!("Grid step; ", notation::lengths_doc!()) },
                 "strength": { "type": "number" },
                 "swing": { "type": "number" },
                 "ends": { "type": "boolean" },
@@ -118,6 +120,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Move every note of a clip that is outside `key`'s scale to the nearest scale note. Undoable.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
+                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
                 "key": { "type": "string" },
             }, "required": ["clip", "key"] }),
             call: fit_to_scale,
@@ -127,6 +130,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a third up is steps 2), keeping chromatic notes' offsets. Undoable.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
+                "all_named": { "type": "boolean", "description": "Every clip with this name (copies share it)" },
                 "key": { "type": "string" },
                 "steps": { "type": "integer" },
             }, "required": ["clip", "key", "steps"] }),
@@ -136,7 +140,7 @@ pub fn tools() -> Vec<Tool> {
 }
 
 /// The schema of a writer tool: its own properties plus the target and placement ones.
-fn writer_schema(own: &[(&str, Value)], required: &[&str]) -> Value {
+pub(crate) fn writer_schema(own: &[(&str, Value)], required: &[&str]) -> Value {
     let mut p = Map::new();
     for (k, v) in own {
         p.insert(k.to_string(), v.clone());
@@ -177,11 +181,11 @@ fn writer_schema(own: &[(&str, Value)], required: &[&str]) -> Value {
     json!({ "type": "object", "properties": p, "required": required })
 }
 
-fn key_arg(a: &Value) -> Result<Key, String> {
+pub(crate) fn key_arg(a: &Value) -> Result<Key, String> {
     parse_key(args::opt_str(a, "key")?.unwrap_or("C major"))
 }
 
-fn spans(a: &Value, key: &Key, bpb: f64) -> Result<(Vec<Span>, Vec<String>), String> {
+pub(crate) fn spans(a: &Value, key: &Key, bpb: f64) -> Result<(Vec<Span>, Vec<String>), String> {
     let text = args::str(a, "progression")?;
     let prog = progression::parse_progression(key, progression::expand(text), bpb)?;
     let per = length_arg(a, "beats_per_chord", bpb)?.unwrap_or(bpb);
@@ -189,14 +193,14 @@ fn spans(a: &Value, key: &Key, bpb: f64) -> Result<(Vec<Span>, Vec<String>), Str
     Ok((lines::layout(&prog, per), names))
 }
 
-fn bpb_of(ctx: &Ctx) -> f64 {
+pub(crate) fn bpb_of(ctx: &Ctx) -> f64 {
     beats_per_bar(ctx.session.project().time_signature)
 }
 
 /// Writes notes where a writer tool's arguments say: into `clip` (replacing its notes), onto
 /// `track` (created when missing), or onto a new track named `default_name`. `span` is the
 /// part's length in beats.
-fn place(
+pub(crate) fn place(
     ctx: &mut Ctx,
     a: &Value,
     mut notes: Vec<NoteSpec>,
@@ -336,7 +340,7 @@ fn progression_info(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             json!({
                 "chord": s.chord.name(),
                 "notes": s.chord.note_names(),
-                "pitches": v.iter().map(|p| pitch::name(*p as u8)).collect::<Vec<_>>(),
+                "pitches": v.iter().map(|p| pitch::name_spelled(*p as u8, s.chord.flats)).collect::<Vec<_>>(),
                 "start": s.start,
                 "length": s.length,
             })
@@ -345,7 +349,7 @@ fn progression_info(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     Ok(json!({ "key": key.name(), "chords": list }))
 }
 
-fn total(spans: &[Span]) -> f64 {
+pub(crate) fn total(spans: &[Span]) -> f64 {
     spans.last().map_or(0.0, |s| s.start + s.length)
 }
 
@@ -404,7 +408,7 @@ fn write_arpeggio(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 }
 
 /// The instrument a new drum track gets: a kit from the catalogue.
-fn drum_kit() -> Option<&'static str> {
+pub(crate) fn drum_kit() -> Option<&'static str> {
     catalog::resolve_kind(Some(DeviceRole::Instrument), "drums")
         .ok()
         .or_else(|| {
@@ -456,28 +460,42 @@ fn write_drums(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 }
 
 /// Rewrites a clip's notes through `f` as one undo step and reports the new text.
-fn rewrite(
+pub(crate) fn rewrite(
     ctx: &mut Ctx,
     a: &Value,
-    f: impl FnOnce(&mut Vec<NoteSpec>) -> Result<(), String>,
+    mut f: impl FnMut(&mut Vec<NoteSpec>) -> Result<(), String>,
 ) -> Result<Value, String> {
     let p = ctx.session.project();
-    let clip = resolve::clip_arg(p, a, "clip")?;
-    let mut notes = specs(midi_notes(p, clip)?);
-    if notes.is_empty() {
-        return Err("the clip has no notes".into());
+    let clips = resolve::clips_arg(p, a, "clip")?;
+    let mut edits = Vec::with_capacity(clips.len());
+    for &clip in &clips {
+        let mut notes = specs(midi_notes(p, clip)?);
+        if notes.is_empty() {
+            if clips.len() == 1 {
+                return Err("the clip has no notes".into());
+            }
+            continue;
+        }
+        f(&mut notes)?;
+        edits.push((clip, notes));
     }
-    f(&mut notes)?;
+    if edits.is_empty() {
+        return Err("none of the clips has notes".into());
+    }
     let mut plan = Plan::new(ctx);
-    plan.push(Command::SetNotes {
-        clip,
-        notes: notes.clone(),
-    })?;
+    for (clip, notes) in &edits {
+        plan.push(Command::SetNotes {
+            clip: *clip,
+            notes: notes.clone(),
+        })?;
+    }
     plan.commit(ctx)?;
-    Ok(reply(
-        ctx,
-        json!({ "clip": clip, "notes": notes.len(), "text": format_notes(&notes) }),
-    ))
+    let (first, notes) = &edits[0];
+    let mut out = json!({ "clip": first, "notes": notes.len(), "text": format_notes(notes) });
+    if clips.len() > 1 {
+        out["clips"] = json!(edits.iter().map(|(c, _)| *c).collect::<Vec<_>>());
+    }
+    Ok(reply(ctx, out))
 }
 
 fn humanize(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
@@ -533,6 +551,17 @@ fn transpose_in_key(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
+
+    #[test]
+    fn progression_pitches_are_spelt_like_the_chord() {
+        let mut s = Studio::new();
+        let v = s.ok(
+            "progression_info",
+            json!({ "key": "F major", "progression": "V9" }),
+        );
+        let pitches = v["chords"][0]["pitches"].to_string();
+        assert!(pitches.contains("Bb") && !pitches.contains('#'), "{v}");
+    }
 
     #[test]
     fn writes_a_progression_bass_and_drums() {

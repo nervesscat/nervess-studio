@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import type { DeviceInfo, Id } from "../../api/types";
-import { DevicePicker } from "../../components";
+import { DevicePicker, noteEvent } from "../../components";
+import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
+import { ChainMacros } from "./ChainMacros";
 import { DeviceCard } from "./DeviceCard";
 import { chainOf, ownerOf } from "./helpers";
+import { bypassCommand, moveCommand, neighbour, presetStep, selectedIn } from "./keys";
 import "./rack.css";
 
 /** The selected track's (or master's) instrument and effect chain, as a rack of device cards. */
@@ -30,6 +33,35 @@ export function DeviceRack() {
   useEffect(() => {
     if (selectedTrack !== null) setMaster(false);
   }, [selectedTrack]);
+
+  const chainNow = project ? chainOf(project, master ? null : selectedTrack) : null;
+  const current = chainNow ? selectedIn(chainNow, selectedDevice) : null;
+  const go = (dir: 1 | -1) => {
+    const d = chainNow && neighbour(chainNow, selectedDevice, dir);
+    if (d) select({ selectedDevice: d.id });
+  };
+  const move = (dir: 1 | -1) => {
+    const cmd = chainNow && current && moveCommand(chainNow, current.id, dir);
+    if (cmd) void run(cmd);
+  };
+  const preset = (dir: 1 | -1) => {
+    const step = current && presetStep(current, devices.find((d) => d.kind === current.kind), dir);
+    if (!step || !current) return;
+    void run(step.command);
+    noteEvent("preset_browse", { kind: current.kind, preset: step.preset });
+  };
+  const shortcuts: Shortcut[] = (
+    [
+      { keys: "ArrowLeft", label: "Previous device", repeat: true, run: () => go(-1) },
+      { keys: "ArrowRight", label: "Next device", repeat: true, run: () => go(1) },
+      { keys: "Alt+ArrowLeft", label: "Move the effect earlier", run: () => move(-1) },
+      { keys: "Alt+ArrowRight", label: "Move the effect later", run: () => move(1) },
+      { keys: "B", label: "Bypass / enable the device", run: () => current && void run(bypassCommand(current)) },
+      { keys: "[", label: "Previous preset", repeat: true, run: () => preset(-1) },
+      { keys: "]", label: "Next preset", repeat: true, run: () => preset(1) },
+    ] as Shortcut[]
+  ).map((s) => ({ ...s, group: "Device rack" }));
+  useShortcuts("rack", shortcuts);
 
   if (!project) {
     return (
@@ -88,6 +120,7 @@ export function DeviceRack() {
           <option value="master">Master</option>
         </select>
         {chain && <span className="rack-chip" style={{ background: chain.color }} />}
+        {chain && (master || selectedTrack !== null) && <ChainMacros track={chain.track} />}
       </div>
       {!chain ? (
         <div className="muted">Select a track (or Master) to see its devices.</div>

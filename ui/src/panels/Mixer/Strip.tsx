@@ -1,10 +1,13 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
-import type { Bus, Device, DeviceInfo, Id } from "../../api/types";
+import type { Bus, Device, DeviceInfo, Id, Send } from "../../api/types";
 import { Fader, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
-import { levelFrom, slotName } from "./helpers";
+import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
+import { Clip } from "./Clip";
 import { Peak } from "./Peak";
+import { Sends } from "./Sends";
+import { Words } from "./Words";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -16,14 +19,23 @@ export interface StripProps {
   mute?: boolean;
   solo?: boolean;
   armed?: boolean;
+  /** A return bus: no instrument, no arm, no sends of its own. */
+  isReturn?: boolean;
+  /** No sends of its own but others have them: keep the fader level with theirs. */
+  alignSends?: boolean;
+  /** The first return strip (a divider before it). */
+  firstReturn?: boolean;
+  /** This track's sends and the returns it can send to (none for master and returns). */
+  sends?: readonly Send[];
+  returns?: readonly { id: Id; name: string }[];
   /** Dimmed: muted, or silenced by another track's solo. */
   silent?: boolean;
   selected: boolean;
   narrow: boolean;
   faderHeight: number;
   peakReset: number;
-  onMute?: (exclusive: boolean) => void;
-  onSolo?: (exclusive: boolean) => void;
+  onMute?: (mode: ClickMode) => void;
+  onSolo?: (mode: ClickMode) => void;
   /** Strip drag-and-drop: `after` = dropped on the right half. */
   onDropStrip?: (dragged: Id, after: boolean) => void;
 }
@@ -59,16 +71,24 @@ export function Strip(p: StripProps) {
     }, 250);
   };
 
-  const moveInsert = (dragged: Id, index: number) => {
-    const from = p.bus.effects.findIndex((d) => d.id === dragged);
-    if (from < 0) return;
-    const to = from < index ? index - 1 : index;
-    if (to !== from) void run({ type: "move_effect", device: dragged, index: to });
+  /** An insert dropped into this strip's chain at `index`: moved here, or copied with Alt. */
+  const dropInsert = (dragged: Id, index: number, copy: boolean) => {
+    const project = useStudio.getState().project;
+    if (!project) return;
+    const cmds = insertDropCommands(project, dragged, p.track, index, copy);
+    if (cmds.length > 0) void run(...cmds);
+  };
+  const overInsert = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes(INSERT_TYPE)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+    return true;
   };
 
   return (
     <div
-      className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}${p.narrow ? " is-narrow" : ""}${drop ? ` drop-${drop}` : ""}`}
+      className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}${p.isReturn ? " is-return" : ""}${p.firstReturn ? " is-first-return" : ""}${p.narrow ? " is-narrow" : ""}${drop ? ` drop-${drop}` : ""}`}
       data-testid="mixer-strip"
       data-track-id={key}
       onPointerDown={() => !isMaster && !p.selected && pick()}
@@ -128,7 +148,17 @@ export function Strip(p: StripProps) {
         </div>
       )}
 
-      <div className="mx-inserts">
+      <div
+        className="mx-inserts"
+        onDragOver={overInsert}
+        onDrop={(e) => {
+          const dragged = Number(e.dataTransfer.getData(INSERT_TYPE));
+          if (!dragged) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dropInsert(dragged, p.bus.effects.length, e.altKey);
+        }}
+      >
         {p.instrument && (
           <div
             className={`mx-insert is-instrument${selectedDevice === p.instrument.id ? " is-selected" : ""}`}
@@ -143,7 +173,7 @@ export function Strip(p: StripProps) {
             key={d.id}
             draggable
             className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
-            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder, right-click to remove`}
+            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click to remove`}
             onClick={() => openDevice(d.id)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -152,20 +182,16 @@ export function Strip(p: StripProps) {
             onDragStart={(e) => {
               e.stopPropagation();
               e.dataTransfer.setData(INSERT_TYPE, String(d.id));
-              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.effectAllowed = "copyMove";
             }}
-            onDragOver={(e) => {
-              if (!e.dataTransfer.types.includes(INSERT_TYPE)) return;
-              e.preventDefault();
-              e.stopPropagation();
-            }}
+            onDragOver={overInsert}
             onDrop={(e) => {
               const dragged = Number(e.dataTransfer.getData(INSERT_TYPE));
               if (!dragged) return;
               e.preventDefault();
               e.stopPropagation();
               const r = e.currentTarget.getBoundingClientRect();
-              moveInsert(dragged, e.clientY > r.top + r.height / 2 ? i + 1 : i);
+              dropInsert(dragged, e.clientY > r.top + r.height / 2 ? i + 1 : i, e.altKey);
             }}
           >
             <span
@@ -179,7 +205,10 @@ export function Strip(p: StripProps) {
             {slotName(d, devices)}
           </div>
         ))}
-        <AddInsert devices={devices} onPick={(kind) => void run({ type: "add_effect", track: p.track, kind, name: null, index: null })} />
+        <div className="mx-insert-tools">
+          <AddInsert devices={devices} onPick={(kind) => void run({ type: "add_effect", track: p.track, kind, name: null, index: null })} />
+          <Words track={p.track} name={p.name} />
+        </div>
       </div>
 
       <div className="mx-pan">
@@ -190,11 +219,18 @@ export function Strip(p: StripProps) {
         )}
       </div>
 
+      {p.track !== null && p.returns && p.returns.length > 0 ? (
+        <Sends track={p.track} trackName={p.name} sends={p.sends ?? []} returns={p.returns} />
+      ) : (
+        p.alignSends && <div className="mx-sends-spacer" />
+      )}
+
       <div className="mx-buttons">
         {!isMaster && (
           <>
-            <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl-click: mute all others)" onChange={(_, e) => p.onMute?.(e.ctrlKey || e.metaKey || e.altKey)} />
-            <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl-click: solo only this)" onChange={(_, e) => p.onSolo?.(e.ctrlKey || e.metaKey || e.altKey)} />
+            <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
+            <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)" onChange={(_, e) => p.onSolo?.(clickMode(e))} />
+            {!p.isReturn && (
             <Toggle
               on={!!p.armed}
               label="●"
@@ -202,11 +238,15 @@ export function Strip(p: StripProps) {
               title="Arm for recording"
               onChange={(armed) => p.track !== null && void run({ type: "set_track_armed", track: p.track, armed })}
             />
+            )}
           </>
         )}
       </div>
 
-      <Peak meterKey={key} resetToken={p.peakReset} />
+      <div className="mx-readouts">
+        <Peak meterKey={key} resetToken={p.peakReset} />
+        {isMaster && <Clip resetToken={p.peakReset} />}
+      </div>
       <div className="mx-fader">
         <Fader
           value={p.bus.volume_db}
@@ -217,7 +257,21 @@ export function Strip(p: StripProps) {
           }
         />
         <Meter height={p.faderHeight} width={isMaster ? 14 : 10} getLevel={() => levelFrom(meters.latest, meters.at, performance.now(), key)} />
+        <MeterScale height={p.faderHeight} labels={!p.narrow} />
       </div>
+    </div>
+  );
+}
+
+/** dB marks beside the meter, on the meter's own (linear-in-dB) scale. */
+function MeterScale({ height, labels }: { height: number; labels: boolean }) {
+  return (
+    <div className={`mx-scale${labels ? "" : " is-bare"}`} style={{ height }} aria-hidden>
+      {meterTicks(height).map(({ db, y }) => (
+        <div key={db} className={`mx-scale-tick${db === 0 ? " is-unity" : ""}`} style={{ top: y }}>
+          {labels && <span>{tickLabel(db)}</span>}
+        </div>
+      ))}
     </div>
   );
 }

@@ -17,7 +17,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "add_clip",
-            description: "Add a clip to a track (id or name) in one undoable step. MIDI notes come from `notes`: text like \"C4:1 E4:0.5 [C4 E4 G4]:2 r:1 G4:1/8*4@0.6\" (pitch:length in beats or note values like 1/8, sticky lengths, [chord], r rest, - tie, @velocity, *repeat, beat= absolute position) or an array of {pitch, start, length, velocity}; or from `grid`: step rows like {\"kick\": \"x...x...x...x...\", \"hat\": \"..x...x...x...x.\"} (x hit, X accent, o ghost, . rest, - hold; one 16th per step unless `step`). `start` is beats or \"bar.beat\" (default: after the track's last clip); `length` defaults to the notes rounded up to whole bars; `repeat` places that many copies back to back. On an audio track give `source` (a WAV path) and `length` instead.",
+            description: concat!("Add a clip to a track (id or name) in one undoable step. MIDI notes come from `notes`: text like \"C4:1 E4:0.5 [C4 E4 G4]:2 r:1 G4:1/8*4@0.6\" (pitch:length; ", notation::lengths_doc!(), "; sticky lengths, [chord], r rest, - tie, @velocity, *repeat, beat= absolute position) or an array of {pitch, start, length, velocity}; or from `grid`: step rows like {\"kick\": \"x...x...x...x...\", \"hat\": \"..x...x...x...x.\"} (x hit, X accent, o ghost, . rest, - hold; one 16th per step unless `step`). `start` is beats or \"bar.beat\" (default: after the track's last clip); `length` defaults to the notes rounded up to whole bars; `repeat` places that many copies back to back. On an audio track give `source` (a WAV path) and `length` instead."),
             input_schema: clip_schema,
             call: add_clip,
         },
@@ -69,12 +69,12 @@ pub fn clip_schema() -> Value {
     json!({ "type": "object", "properties": {
         "track": { "type": ["integer", "string"], "description": "Track id or name" },
         "start": { "type": ["number", "string"], "description": "Beats, or \"bar.beat\" like \"5.1\" (1-based); default after the track's last clip" },
-        "length": { "type": ["number", "string"], "description": "Beats or \"2 bars\"; default the notes rounded up to whole bars" },
+        "length": { "type": ["number", "string"], "description": "Beats, a note value (1/1 = 4 beats) or \"2 bars\"; default the notes rounded up to whole bars" },
         "name": { "type": "string" },
-        "notes": { "type": ["string", "array"], "description": "Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\", or [{pitch, start, length, velocity}] (starts relative to the clip)" },
+        "notes": { "type": ["string", "array"], "description": concat!("Note text like \"C4:1 E4:0.5 [C4 E4 G4]:2\" (pitch:length), or [{pitch, start, length, velocity}] (starts relative to the clip); ", notation::lengths_doc!()) },
         "grid": { "type": ["object", "string"], "description": "Step rows {\"kick\": \"x...x...\", \"C2\": \"x.x.\"}, or one row string with `pitch`" },
         "pitch": { "type": ["integer", "string"], "description": "Pitch of a single `grid` row" },
-        "step": { "type": ["number", "string"], "description": "Grid step length; default 1/16" },
+        "step": { "type": ["number", "string"], "description": "Grid step length: beats or a note value; default 1/16 (0.25 beats)" },
         "repeat": { "type": "integer", "minimum": 1, "description": "Copies back to back, including the first; default 1" },
         "source": { "type": "string", "description": "Audio clips only: WAV path" },
     }, "required": ["track"] })
@@ -151,6 +151,7 @@ pub fn add_to_plan(plan: &mut Plan, track: Id, a: &Value) -> Result<Value, Strin
         ids.push(plan.create(Command::DuplicateClip {
             clip,
             start: Some(start + i as f64 * length),
+            track: None,
         })?);
     }
     out["clip"] = json!(clip);
@@ -224,6 +225,7 @@ fn duplicate_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         ids.push(plan.create(Command::DuplicateClip {
             clip,
             start: Some(first + i as f64 * length),
+            track: None,
         })?);
     }
     plan.commit(ctx)?;

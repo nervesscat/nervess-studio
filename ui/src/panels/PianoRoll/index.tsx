@@ -1,7 +1,10 @@
+import { noteMenu, type NoteActions } from "./menus";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { noteEventThrottled, onFrame } from "../../components";
-import { applyFunction, chordPitches, ghostNotes, type NoteFunction } from "./tools";
+import { applyFunction, chordPitches, ghostNotes, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteFunction } from "./tools";
+import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
@@ -20,6 +23,12 @@ interface Prefs {
   ghosts: boolean;
   /** Scroll with the playhead while playing. */
   follow: boolean;
+  /** Keep drawn and moved notes on the scale. */
+  lock: boolean;
+  /** Quantise strength, 0..1 (1 = plain quantise). */
+  qStrength: number;
+  /** Quantise swing, 0..0.75 of a grid step on the off-beats. */
+  qSwing: number;
 }
 
 /** The piano roll for the selected MIDI clip. */
@@ -34,6 +43,9 @@ export function PianoRoll() {
     chord: "Note",
     ghosts: true,
     follow: true,
+    lock: false,
+    qStrength: 1,
+    qSwing: 0,
   });
 
   if (!project) return <Hint text="Connecting to the studio…" />;
@@ -51,7 +63,7 @@ function Hint({ text }: { text: string }) {
   );
 }
 
-type DragKind = "move" | "copy" | "resize" | "draw" | "marquee" | "velocity" | "clipEnd" | "cursor" | "key" | "pan";
+type DragKind = "move" | "copy" | "resize" | "draw" | "marquee" | "velocity" | "ramp" | "clipEnd" | "cursor" | "key" | "pan";
 
 interface Drag {
   kind: DragKind;
@@ -103,6 +115,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   /** Notes being dragged or just committed, by id, shown over the clip's own. */
   const [overlay, setOverlay] = useState<Map<Id, Note> | null>(null);
   const [marquee, setMarquee] = useState<g.Rect | null>(null);
+  /** The velocity lane's ramp line while drawing it. */
+  const [rampLine, setRampLine] = useState<g.Rect | null>(null);
   const [cursor, setCursor] = useState(0);
   const [lengthPreview, setLengthPreview] = useState<number | null>(null);
   const [pressedKey, setPressedKey] = useState<number | null>(null);
@@ -114,12 +128,33 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     for (const n of overlay.values()) if (n.id < 0) out.push(n);
     return out;
   }, [notes, overlay]);
+  /**
+   * `shown` for drawing, split into the notes the overlay leaves alone and the overlay's own (see
+   * `Scene.layers`). The first part is reused while the overlay keeps the same ids, i.e. a drag.
+   */
+  const still = useRef<{ notes: readonly Note[]; ids: Set<Id>; present: Set<Id>; notesLeft: Note[] } | null>(null);
+  const layers = useMemo(() => {
+    if (!overlay) return null;
+    const prev = still.current;
+    if (!prev || prev.notes !== notes || prev.ids.size !== overlay.size || [...overlay.keys()].some((id) => !prev.ids.has(id))) {
+      const ids = new Set(overlay.keys());
+      still.current = {
+        notes,
+        ids,
+        present: new Set(notes.filter((n) => ids.has(n.id)).map((n) => n.id)),
+        notesLeft: notes.filter((n) => !ids.has(n.id)),
+      };
+    }
+    const { present, notesLeft } = still.current!;
+    return { still: notesLeft, moving: [...overlay.values()].filter((n) => n.id < 0 || present.has(n.id)) };
+  }, [notes, overlay]);
   const clipLength = lengthPreview ?? clip.length;
   const ghosts = useMemo(() => (prefs.ghosts ? ghostNotes(project, clip) : []), [prefs.ghosts, project, clip]);
 
-  // The studio's new notes replace the held preview; vanished notes leave the selection.
+  // The studio's new notes replace the held preview once they include it (a project for an
+  // earlier edit can arrive after the preview of the next); vanished notes leave the selection.
   useEffect(() => {
-    if (!drag.current) setOverlay(null);
+    if (!drag.current) setOverlay((o) => (o && !g.overlayCaughtUp(o, notes) ? o : null));
     setSelected((s) => {
       const ids = new Set(notes.map((n) => n.id));
       return [...s].every((id) => ids.has(id)) ? s : new Set([...s].filter((id) => ids.has(id)));
@@ -197,10 +232,12 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         scaleRoot: prefs.root,
         scale: prefs.scale,
         marquee,
+        rampLine,
         cursor,
         pressedKey,
         hoverPitch,
         playhead: beat >= 0 && beat <= clipLength ? beat : null,
+        layers,
       },
       palette.current,
     );
@@ -267,11 +304,15 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const inspected = shown
     .filter((n) => selected.has(n.id))
     .sort((a, b) => a.start - b.start || a.pitch - b.pitch)[0];
+  const chordName = describeChords(shown.filter((n) => selected.has(n.id)));
 
   const addNotes = async (specs: NoteSpec[]) => {
     if (!specs.length) return;
+    const before = selected;
     const created = await run({ type: "add_notes", clip: clip.id, notes: specs });
-    if (created[0]?.length) setSelected(new Set(created[0]));
+    // The new notes become the selection, unless the selection changed while the reply was on
+    // its way (Ctrl+A right after Ctrl+D): a late reply must not undo what was chosen since.
+    if (created[0]?.length) setSelected((s) => (s === before ? new Set(created[0]) : s));
   };
 
   const updateNotes = (before: Note[], after: Note[]) => {
@@ -291,6 +332,19 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     setSelected((s) => new Set([...s].filter((id) => !ids.includes(id))));
   };
 
+  const locked = prefs.lock && prefs.scale !== "Chromatic";
+  const onScale = (p: number) => (locked ? snapToScale(p, prefs.root, prefs.scale) : p);
+
+  /** Arrow keys: semitones, or scale steps when locked (octaves stay octaves). */
+  const step = (delta: number) => {
+    if (!locked || Math.abs(delta) === 12) return transpose(delta);
+    const sel = selectedNotes();
+    const after = transposeInScale(sel, delta, prefs.root, prefs.scale);
+    if (!after || !sel.length) return;
+    updateNotes(sel, after);
+    if (sel.length === 1) audition(after[0].pitch, sel[0].velocity);
+  };
+
   const transpose = (delta: number) => {
     const sel = selectedNotes();
     const dp = g.clampTranspose(sel, delta);
@@ -307,13 +361,30 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   const doQuantise = (ends: boolean) => {
     const targets = selected.size ? selectedNotes() : shown;
-    const q = g.quantise(targets, grid || 0.25, ends);
+    const q = g.quantise(targets, grid || 0.25, ends, { strength: prefs.qStrength, swing: prefs.qSwing });
     if (q.length) updateNotes(targets.filter((n) => q.some((x) => x.id === n.id)), q);
   };
 
   const runFunction = (fn: NoteFunction) => {
     const targets = selected.size ? selectedNotes() : shown;
-    if (targets.length) updateNotes(targets, applyFunction(fn, targets, { root: prefs.root, scale: prefs.scale, grid }));
+    if (!targets.length) return;
+    if (isReshape(fn)) return void runReshape(targets, fn);
+    updateNotes(targets, applyFunction(fn, targets, { root: prefs.root, scale: prefs.scale, grid }));
+  };
+
+  /** Glue / Chop: updates, removals and additions in one run call (one undo step). */
+  const runReshape = async (targets: Note[], fn: "Glue" | "Chop") => {
+    const edit = reshape(fn, targets, grid);
+    const cmds = g.noteUpdates(clip.id, targets, edit.update);
+    if (edit.remove.length) cmds.push({ type: "remove_notes", clip: clip.id, notes: edit.remove });
+    if (edit.add.length) cmds.push({ type: "add_notes", clip: clip.id, notes: edit.add });
+    if (!cmds.length) return;
+    const before = selected;
+    const created = await run(...cmds);
+    // Keep the edited notes selected (the glued-away ones are gone, the new pieces join).
+    const keep = targets.map((n) => n.id).filter((id) => !edit.remove.includes(id));
+    const added = edit.add.length ? (created[created.length - 1] ?? []) : [];
+    if (before.size) setSelected((s) => (s === before ? new Set([...keep, ...added]) : s));
   };
 
   /** The inspector edits the selection: pitch and start move it, length and velocity set it. */
@@ -352,6 +423,21 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
   };
 
+  // The note menu calls the latest actions, so they see the selection it made.
+  const menuActions = useRef<NoteActions>(null!);
+  menuActions.current = {
+    remove: () => removeNotes([...selected]),
+    duplicate,
+    copy: () => void copy(),
+    cut: () => copy() && removeNotes([...selected]),
+    paste,
+    selectAll: () => setSelected(new Set(notes.map((n) => n.id))),
+    transpose,
+    quantise: doQuantise,
+    apply: runFunction,
+    velocity: (v) => inspect("velocity", v),
+  };
+
   const zoom = (f: number) =>
     setView((v) => {
       const half = (v.width - g.KEYS_W) / 2;
@@ -364,14 +450,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     [
       { keys: ["Delete", "Backspace"], label: "Delete notes", run: () => removeNotes([...selected]) },
       { keys: "Ctrl+A", label: "Select all notes", run: () => setSelected(new Set(notes.map((n) => n.id))) },
+      { keys: "Ctrl+I", label: "Invert note selection", run: () => setSelected(invertSelection(notes, selected)) },
       { keys: "Ctrl+C", label: "Copy notes", run: () => void copy() },
       { keys: "Ctrl+X", label: "Cut notes", run: () => copy() && removeNotes([...selected]) },
       { keys: "Ctrl+V", label: "Paste at the cursor", run: paste },
       { keys: "Ctrl+D", label: "Duplicate after the selection", run: duplicate },
       { keys: "Q", label: "Quantise starts", run: () => doQuantise(false) },
       { keys: "Shift+Q", label: "Quantise starts and ends", run: () => doQuantise(true) },
-      { keys: "ArrowUp", label: "Transpose up", repeat: true, run: () => transpose(1) },
-      { keys: "ArrowDown", label: "Transpose down", repeat: true, run: () => transpose(-1) },
+      { keys: "G", label: "Glue touching notes of the same pitch", run: () => runFunction("Glue") },
+      { keys: "Ctrl+E", label: "Chop notes into grid-length pieces", run: () => runFunction("Chop") },
+      { keys: "ArrowUp", label: "Transpose up (a scale step when locked)", repeat: true, run: () => step(1) },
+      { keys: "ArrowDown", label: "Transpose down (a scale step when locked)", repeat: true, run: () => step(-1) },
       { keys: "Shift+ArrowUp", label: "Octave up", repeat: true, run: () => transpose(12) },
       { keys: "Shift+ArrowDown", label: "Octave down", repeat: true, run: () => transpose(-12) },
       { keys: "ArrowLeft", label: "Nudge earlier", repeat: true, run: () => nudge(-1) },
@@ -424,6 +513,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       setCursor(Math.max(0, g.snapRound(g.xToBeat(x, view), e.altKey ? 0 : grid)));
       return begin(e, { kind: "cursor" }, x, y);
     }
+    // Alt- or right-drag in the velocity lane: a straight line ramps the crossed (selected) notes.
+    if (region === "velocity" && (e.button === 2 || (e.button === 0 && e.altKey))) {
+      setRampLine({ x0: x, y0: y, x1: x, y1: y });
+      return begin(e, { kind: "ramp", base: new Set(selected) }, x, y);
+    }
     if (region === "velocity" && e.button === 0) {
       const hit = g.hitVelocity(shown, x, view, selected);
       if (!hit) return;
@@ -435,6 +529,13 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
     const hit = g.hitNote(shown, x, y, view);
     if (e.button === 2) {
+      // Shift+right-click: the note menu (on the note's selection, or the empty grid's menu).
+      if (e.shiftKey) {
+        const inSel = !!hit && selected.has(hit.note.id);
+        if (hit && !inSel) setSelected(new Set([hit.note.id]));
+        const count = !hit ? 0 : inSel ? selected.size : 1;
+        return openContextMenu(e.clientX, e.clientY, noteMenu(count, clipboard.length > 0, () => menuActions.current));
+      }
       if (hit) removeNotes(selected.has(hit.note.id) ? [...selected] : [hit.note.id]);
       return;
     }
@@ -458,9 +559,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       return begin(e, { kind, anchor: hit.note, originals: shown.filter((n) => sel.has(n.id)) }, x, y);
     }
     if (prefs.tool === "draw" && !e.shiftKey) {
-      const pitch = g.clampPitch(g.yToPitch(y, view));
+      const pitch = onScale(g.clampPitch(g.yToPitch(y, view)));
       const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), e.altKey ? 0 : grid));
-      const drafts: Note[] = chordPitches(pitch, prefs.chord).map((p, i) => ({
+      const drafts: Note[] = chordPitches(pitch, prefs.chord, { root: prefs.root, scale: prefs.scale }).map((p, i) => ({
         id: DRAFT - i,
         pitch: p,
         start,
@@ -485,7 +586,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       const hit = g.hitNote(shown, x, y, view);
       cur = hit ? (hit.zone === "end" ? "ew-resize" : "move") : prefs.tool === "draw" ? "crosshair" : "default";
     } else if (region === "ruler") cur = Math.abs(x - g.beatToX(clipLength, view)) <= 7 ? "ew-resize" : "text";
-    else if (region === "velocity") cur = g.hitVelocity(shown, x, view, selected) ? "ns-resize" : "default";
+    else if (region === "velocity") cur = g.hitVelocity(shown, x, view, selected) ? "ns-resize" : "crosshair";
     else if (region === "keys") cur = "pointer";
     cv.style.cursor = cur;
     const p = region === "grid" || region === "keys" ? g.yToPitch(y, view) : null;
@@ -532,7 +633,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         const a = d.anchor!;
         const raw = a.start + (x - d.x) / view.beatPx;
         const dt = g.clampShift(d.originals, (gr > 0 ? g.snapRound(raw, gr) : raw) - a.start);
-        const dp = g.clampTranspose(d.originals, g.yToPitch(y, view) - g.yToPitch(d.y, view));
+        const rawDp = g.yToPitch(y, view) - g.yToPitch(d.y, view);
+        // Locked: the dragged note lands on the scale, the others move with it.
+        const dp = g.clampTranspose(d.originals, locked ? onScale(a.pitch + rawDp) - a.pitch : rawDp);
         if (a.pitch + dp !== d.lastPitch) {
           d.lastPitch = a.pitch + dp;
           audition(d.lastPitch, a.velocity);
@@ -553,6 +656,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         const end = g.xToBeat(x, view);
         const length = Math.max(gr > 0 ? gr : g.MIN_LENGTH, (gr > 0 ? g.snapRound(end, gr) : end) - a.start);
         show(d.originals.map((n) => ({ ...n, length: tidy(length) })));
+        return;
+      }
+      case "ramp": {
+        setRampLine({ x0: d.x, y0: d.y, x1: x, y1: clamp(y, g.gridBottom(view), view.height) });
+        const b = (px: number) => g.xToBeat(px, view) - 2 / view.beatPx;
+        const ramped = velocityRamp(notes, b(d.x), g.yToVelocity(d.y, view), b(x), g.yToVelocity(y, view), d.base);
+        d.preview = ramped;
+        setOverlay(ramped.length ? new Map(ramped.map((n) => [n.id, n])) : null);
         return;
       }
       case "velocity": {
@@ -581,6 +692,12 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         return;
       case "marquee":
         setMarquee(null);
+        return;
+      case "ramp":
+        setRampLine(null);
+        // All the ramped notes in one run call: one undo step.
+        if (d.moved && d.preview.length) updateNotes(notes, d.preview);
+        else setOverlay(null);
         return;
       case "draw": {
         const drawn = d.preview.length ? d.preview : d.originals;
@@ -614,8 +731,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
-    if (prefs.tool !== "select") return;
     const [x, y] = at(e);
+    // Double-click a key: select every note of that pitch (Shift adds to the selection).
+    if (g.regionAt(x, y, view) === "keys") {
+      const p = g.clampPitch(g.yToPitch(y, view));
+      setSelected(selectPitch(notes, p, e.shiftKey ? selected : new Set()));
+      return;
+    }
+    if (prefs.tool !== "select") return;
     if (g.regionAt(x, y, view) !== "grid") return;
     const hit = g.hitNote(notes, x, y, view);
     if (hit) removeNotes([hit.note.id]);
@@ -643,6 +766,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         bar={bar}
         onLength={(length) => void run({ type: "resize_clip", clip: clip.id, length })}
         onQuantise={() => doQuantise(false)}
+        qStrength={prefs.qStrength}
+        setQStrength={(qStrength) => setPrefs({ qStrength })}
+        qSwing={prefs.qSwing}
+        setQSwing={(qSwing) => setPrefs({ qSwing })}
         selectedCount={selected.size}
         noteCount={notes.length}
         onZoom={zoom}
@@ -652,6 +779,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setGhosts={(ghosts) => setPrefs({ ghosts })}
         follow={prefs.follow}
         setFollow={(follow) => setPrefs({ follow })}
+        lock={prefs.lock}
+        setLock={(lock) => setPrefs({ lock })}
+        chordName={chordName}
         onFunction={runFunction}
         inspected={inspected ?? null}
         onInspect={inspect}
@@ -666,6 +796,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           data-key-h={view.keyH}
           data-scroll-beat={view.scrollBeat}
           data-top-pitch={view.topPitch}
+          data-note-count={notes.length}
+          data-selected-count={selected.size}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

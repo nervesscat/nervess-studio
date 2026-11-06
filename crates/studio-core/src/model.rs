@@ -1,5 +1,8 @@
 //! The project document: everything that is saved, edited by commands and rendered by the engine.
 
+pub use crate::live::{
+    AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -22,10 +25,19 @@ pub struct Project {
     /// Arrangement markers, sorted by beat. Each one starts a section that runs to the next.
     #[serde(default)]
     pub markers: Vec<Marker>,
+    /// Tempo changes after the start, sorted by beat, all after beat 0. `tempo_bpm` is the
+    /// tempo at the start; each change holds until the next.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tempo_changes: Vec<TempoChange>,
     /// Automation lanes: values that change over the arrangement (at most one lane per target).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub automation: Vec<AutomationLane>,
     pub next_id: Id,
+    /// Controller mappings made by MIDI learn.
+    #[serde(default)]
+    pub midi_mappings: Vec<MidiMapping>,
+    #[serde(default)]
+    pub metronome: Metronome,
 }
 
 impl Default for Project {
@@ -39,8 +51,11 @@ impl Default for Project {
             master: Bus::default(),
             loop_region: None,
             markers: Vec::new(),
+            tempo_changes: Vec::new(),
             automation: Vec::new(),
             next_id: 1,
+            midi_mappings: Vec::new(),
+            metronome: Metronome::default(),
         }
     }
 }
@@ -123,9 +138,70 @@ impl Project {
         self.automation.iter().find(|l| &l.target == target)
     }
 
-    pub fn beats_to_seconds(&self, beats: Beats) -> f64 {
-        beats * 60.0 / self.tempo_bpm
+    /// The groups a track sits in, innermost first (stops at a missing or repeated group).
+    pub fn ancestors(&self, track: Id) -> Vec<Id> {
+        let mut out = Vec::new();
+        let mut cur = self.track(track).and_then(|t| t.group);
+        while let Some(g) = cur {
+            if g == track || out.contains(&g) {
+                break;
+            }
+            out.push(g);
+            cur = self.track(g).and_then(|t| t.group);
+        }
+        out
     }
+
+    /// The tempo at `beat`, following the tempo changes.
+    pub fn tempo_at(&self, beat: Beats) -> f64 {
+        let i = self.tempo_changes.partition_point(|c| c.beat <= beat);
+        match i {
+            0 => self.tempo_bpm,
+            i => self.tempo_changes[i - 1].bpm,
+        }
+    }
+
+    /// The first tempo change strictly after `beat`.
+    pub fn next_tempo_change(&self, beat: Beats) -> Option<Beats> {
+        let i = self.tempo_changes.partition_point(|c| c.beat <= beat);
+        self.tempo_changes.get(i).map(|c| c.beat)
+    }
+
+    /// Seconds from the start of the arrangement to `beats`, following the tempo changes.
+    /// Negative beats run at the starting tempo.
+    pub fn beats_to_seconds(&self, beats: Beats) -> f64 {
+        let mut seconds = 0.0;
+        let (mut at, mut bpm) = (0.0, self.tempo_bpm);
+        for c in &self.tempo_changes {
+            if c.beat >= beats {
+                break;
+            }
+            seconds += (c.beat - at) * 60.0 / bpm;
+            (at, bpm) = (c.beat, c.bpm);
+        }
+        seconds + (beats - at) * 60.0 / bpm
+    }
+
+    /// The beat reached `seconds` after the start: the inverse of [`Project::beats_to_seconds`].
+    pub fn seconds_to_beats(&self, seconds: f64) -> Beats {
+        let (mut at, mut bpm, mut elapsed) = (0.0, self.tempo_bpm, 0.0);
+        for c in &self.tempo_changes {
+            let span = (c.beat - at) * 60.0 / bpm;
+            if elapsed + span > seconds {
+                break;
+            }
+            elapsed += span;
+            (at, bpm) = (c.beat, c.bpm);
+        }
+        at + (seconds - elapsed) * bpm / 60.0
+    }
+}
+
+/// From `beat` on, the tempo is `bpm` (until the next change).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct TempoChange {
+    pub beat: Beats,
+    pub bpm: f64,
 }
 
 /// A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section.
@@ -149,6 +225,9 @@ pub enum TrackKind {
     /// A return bus: no clips or instrument; it plays what other tracks send it, through its own
     /// effect chain and fader, into the master.
     Return,
+    /// A folder: holds no clips or instrument; the tracks in it are mixed through its bus
+    /// (effects, fader, pan, mute, solo) before the master.
+    Group,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,6 +242,14 @@ pub struct Track {
     pub mute: bool,
     pub solo: bool,
     pub armed: bool,
+    /// The group track this one sits in: its sound goes through that group's bus. Groups nest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<Id>,
+    /// Set while the track is frozen: it plays this pre-rendered audio (its instrument, clips
+    /// and effects, before the fader) from the start of the arrangement instead of running its
+    /// devices. Path like an audio clip's source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen: Option<String>,
     /// Sends to return tracks, at most one per return. Return tracks do not send.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<Send>,
@@ -224,6 +311,11 @@ pub struct Clip {
     pub start: Beats,
     pub length: Beats,
     pub content: ClipContent,
+    /// The passes of a loop recording; `content` is the working copy of `active_take`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<Take>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_take: Option<Id>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

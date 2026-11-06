@@ -3,6 +3,9 @@ import type { Track } from "../../api/types";
 import { meters } from "../../api/client";
 import { Knob, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
+import { colorByType } from "./colors";
+import { openContextMenu } from "../../overlays/ContextMenu";
+import { trackMenu } from "./menus";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -18,10 +21,32 @@ interface Props {
   implicitMute: boolean;
   onGrab: (e: RPointerEvent<HTMLDivElement>) => void;
   dropTarget: boolean;
+  /** How many groups the track sits in (indents the row). */
+  depth?: number;
+  /** Groups: tracks directly inside, whether folded shut, and the fold toggle. */
+  childCount?: number;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
+/** Indent per group level, px. */
+const INDENT = 12;
+
 /** One row of the playlist's track list: colour, name, instrument, mute/solo/arm, volume. */
-export function TrackHeader({ track, index, height, selected, implicitMute, onGrab, dropTarget }: Props) {
+export function TrackHeader({
+  track,
+  index,
+  height,
+  selected,
+  implicitMute,
+  onGrab,
+  dropTarget,
+  depth = 0,
+  childCount = 0,
+  collapsed = false,
+  onToggleCollapsed,
+}: Props) {
+  const isGroup = track.kind === "group";
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const [editing, setEditing] = useState<string | null>(null);
@@ -35,6 +60,32 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
     }, 350);
   };
 
+  const openDevice = (device: number) => {
+    select({ selectedTrack: track.id, selectedDevice: device });
+    useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
+  };
+  const onMenu = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("input")) return;
+    e.preventDefault();
+    const count = useStudio.getState().project?.tracks.length ?? index + 1;
+    openContextMenu(
+      e.clientX,
+      e.clientY,
+      trackMenu(track, index, count, {
+        run: (...c) => void run(...c),
+        rename: () => setEditing(track.name),
+        openDevice,
+        // Bound to window: a bare `confirm` called as `d.confirm(…)` throws "Illegal invocation".
+        confirm: (message) => window.confirm(message),
+        noteSolo: () => useStudio.getState().note("solo_listen", { track: track.id }),
+        colorAll: () => {
+          const cmds = colorByType(useStudio.getState().project?.tracks ?? []);
+          if (cmds.length) void run(...cmds);
+        },
+      }),
+    );
+  };
+
   const rename = () => {
     const name = editing?.trim();
     setEditing(null);
@@ -43,10 +94,12 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
 
   return (
     <div
-      className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}`}
-      style={{ height }}
+      className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}${isGroup ? " is-group" : ""}`}
+      style={{ height, paddingLeft: depth * INDENT }}
+      data-depth={depth}
       data-testid="track-header"
       data-track-id={track.id}
+      onContextMenu={onMenu}
       onPointerDown={(e) => {
         select({ selectedTrack: track.id });
         const t = e.target as HTMLElement;
@@ -63,7 +116,19 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
       </label>
       <div className="pl-track-main">
         <div className="pl-track-line">
-          <span className="pl-track-num">{index + 1}</span>
+          {isGroup ? (
+            <button
+              className="pl-fold"
+              title={collapsed ? "Unfold the group (Alt+G)" : "Fold the group (Alt+G)"}
+              aria-label={collapsed ? `Unfold ${track.name}` : `Fold ${track.name}`}
+              aria-expanded={!collapsed}
+              onClick={onToggleCollapsed}
+            >
+              {collapsed ? "▸" : "▾"}
+            </button>
+          ) : (
+            <span className="pl-track-num">{index + 1}</span>
+          )}
           {editing !== null ? (
             <input
               className="pl-track-name-input"
@@ -88,13 +153,17 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
             <span
               className={`pl-track-dev${track.instrument ? " has-device" : ""}`}
               title={track.instrument ? `${track.instrument.kind}: click to open in the device rack` : ""}
-              onClick={() => {
-                if (!track.instrument) return;
-                select({ selectedTrack: track.id, selectedDevice: track.instrument.id });
-                useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
-              }}
+              onClick={() => track.instrument && openDevice(track.instrument.id)}
             >
-              {track.kind === "audio" ? "Audio" : track.kind === "return" ? "Return" : track.instrument ? track.instrument.name : "No instrument"}
+              {isGroup
+                ? `Group · ${childCount} ${childCount === 1 ? "track" : "tracks"}${collapsed ? " (folded)" : ""}`
+                : track.kind === "audio"
+                  ? "Audio"
+                  : track.kind === "return"
+                    ? "Return"
+                    : track.instrument
+                      ? track.instrument.name
+                      : "No instrument"}
             </span>
           </div>
         )}
@@ -117,13 +186,15 @@ export function TrackHeader({ track, index, height, selected, implicitMute, onGr
             if (solo) useStudio.getState().note("solo_listen", { track: track.id });
           }}
         />
-        <Toggle
-          on={track.armed}
-          label="●"
-          color="var(--arm)"
-          title="Record arm"
-          onChange={(armed) => void run({ type: "set_track_armed", track: track.id, armed })}
-        />
+        {!isGroup && (
+          <Toggle
+            on={track.armed}
+            label="●"
+            color="var(--arm)"
+            title="Record arm"
+            onChange={(armed) => void run({ type: "set_track_armed", track: track.id, armed })}
+          />
+        )}
       </div>
       <Knob
         value={track.bus.volume_db}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Project, Track } from "../../api/types";
-import { dropIndex, isAudible, levelFrom, muteCommands, peakText, soloCommands } from "./helpers";
+import type { Device, Project, Track } from "../../api/types";
+import { clickMode, insertDropCommands, dropIndex, isAudible, isClip, levelFrom, loadNarrow, meterTicks, muteCommands, NARROW_KEY, peakText, saveNarrow, soloCommands, tickLabel } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -38,6 +38,28 @@ describe("mixer helpers", () => {
       { type: "set_track_mute", track: 2, mute: false },
     ]);
   });
+
+  it("Alt-click sets every track to the clicked track's new state", () => {
+    const p = project(track(1), track(2, true, true), track(3, false, true));
+    expect(muteCommands(p, 1, "all")).toEqual([{ type: "set_track_mute", track: 1, mute: true }]);
+    expect(muteCommands(p, 2, "all")).toEqual([
+      { type: "set_track_mute", track: 2, mute: false },
+      { type: "set_track_mute", track: 3, mute: false },
+    ]);
+    expect(soloCommands(p, 1, "all")).toEqual([
+      { type: "set_track_solo", track: 1, solo: true },
+      { type: "set_track_solo", track: 3, solo: true },
+    ]);
+    expect(soloCommands(p, 2, "all")).toEqual([{ type: "set_track_solo", track: 2, solo: false }]);
+  });
+
+  it("maps modifiers to click modes", () => {
+    const e = (altKey = false, ctrlKey = false, metaKey = false) => ({ altKey, ctrlKey, metaKey });
+    expect(clickMode(e())).toBe("single");
+    expect(clickMode(e(false, true))).toBe("exclusive");
+    expect(clickMode(e(false, false, true))).toBe("exclusive");
+    expect(clickMode(e(true, true))).toBe("all");
+  });
 });
 
 describe("strip order and peaks", () => {
@@ -64,5 +86,81 @@ describe("slot names", () => {
     expect(slotName(dev("fx.chorus"), infos)).toBe("BBD Chorus");
     expect(slotName(dev("Wide chorus"), infos)).toBe("Wide chorus");
     expect(slotName({ ...dev(""), kind: "clap:x" }, infos)).toBe("clap:x");
+  });
+});
+
+describe("sends", () => {
+  it("a knob at the bottom removes the send, anywhere else sets it", async () => {
+    const { sendCommand, splitReturns } = await import("./helpers");
+    expect(sendCommand(1, 9, -60, false)).toEqual({ type: "remove_send", track: 1, target: 9 });
+    expect(sendCommand(1, 9, -12, true)).toEqual({ type: "set_send", track: 1, target: 9, level_db: -12, pre_fader: true });
+    expect(sendCommand(1, 9, 20, false)).toMatchObject({ level_db: 6 });
+    const t = (id: number, kind: string) => ({ id, kind }) as never;
+    const s = splitReturns([t(1, "instrument"), t(2, "return"), t(3, "audio")]);
+    expect(s.tracks.map((x: { id: number }) => x.id)).toEqual([1, 3]);
+    expect(s.returns.map((x: { id: number }) => x.id)).toEqual([2]);
+  });
+
+  it("places meter ticks top-down on the meter's own scale", () => {
+    const ticks = meterTicks(104);
+    expect(ticks[0]).toEqual({ db: 6, y: 4 });
+    expect(ticks[ticks.length - 1]).toEqual({ db: -60, y: 104 });
+    expect(ticks.every((t, i) => i === 0 || t.y > ticks[i - 1].y)).toBe(true);
+    expect(meterTicks(104, [0])[0].y).toBe(Math.round(4 + (6 / 66) * 100));
+    expect(tickLabel(6)).toBe("+6");
+    expect(tickLabel(-12)).toBe("-12");
+  });
+
+  it("calls a clip only over full scale", () => {
+    expect(isClip(null)).toBe(false);
+    expect(isClip([1, 1])).toBe(false);
+    expect(isClip([0.5, 1.02])).toBe(true);
+  });
+
+  it("remembers narrow strips and survives broken storage", () => {
+    const m = new Map<string, string>();
+    const s = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    expect(loadNarrow(s)).toBe(false);
+    saveNarrow(true, s);
+    expect(m.get(NARROW_KEY)).toBe("1");
+    expect(loadNarrow(s)).toBe(true);
+    const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+    expect(loadNarrow(broken)).toBe(false);
+    expect(() => saveNarrow(true, broken)).not.toThrow();
+    expect(loadNarrow(undefined)).toBe(false);
+  });
+});
+
+describe("dragging inserts between strips", () => {
+  const fx = (id: number, extra: Partial<Device> = {}) => ({ id, kind: "fx.delay", name: "Delay", params: { time: 0.25 }, data: {}, bypass: false, ...extra }) as Device;
+  const p = {
+    next_id: 50,
+    tracks: [
+      { id: 1, bus: { effects: [fx(10), fx(11, { bypass: true, sidechain: 2, data: { mode: "ping" } })] } },
+      { id: 2, bus: { effects: [fx(20)] } },
+    ],
+    master: { effects: [fx(30)] },
+  } as unknown as Project;
+
+  it("moves to another chain, or reorders within its own", () => {
+    expect(insertDropCommands(p, 11, 2, 0, false)).toEqual([{ type: "move_effect_to_track", device: 11, track: 2, index: 0 }]);
+    expect(insertDropCommands(p, 30, 1, 2, false)).toEqual([{ type: "move_effect_to_track", device: 30, track: 1, index: 2 }]);
+    expect(insertDropCommands(p, 10, null, 1, false)).toEqual([{ type: "move_effect_to_track", device: 10, track: null, index: 1 }]);
+    expect(insertDropCommands(p, 10, 1, 2, false)).toEqual([{ type: "move_effect", device: 10, index: 1 }]);
+    expect(insertDropCommands(p, 10, 1, 1, false)).toEqual([]);
+    expect(insertDropCommands(p, 99, 2, 0, false)).toEqual([]);
+    expect(insertDropCommands(p, 10, 77, 0, false)).toEqual([]);
+  });
+
+  it("copies with Alt as one batch that gives the copy the original's settings", () => {
+    expect(insertDropCommands(p, 11, 2, 1, true)).toEqual([
+      { type: "add_effect", track: 2, kind: "fx.delay", name: "Delay", index: 1 },
+      { type: "set_params", device: 50, params: { time: 0.25 } },
+      { type: "set_device_data", device: 50, key: "mode", value: "ping" },
+      { type: "set_bypass", device: 50, bypass: true },
+    ]);
+    const toMaster = insertDropCommands(p, 11, null, 0, true);
+    expect(toMaster[0]).toMatchObject({ type: "add_effect", track: null });
+    expect(toMaster).toContainEqual({ type: "set_sidechain", device: 50, source: 2 });
   });
 });

@@ -1,7 +1,8 @@
 //! Compressor with two characters: a clean feed-forward VCA (bus glue, leveling) and a FET
 //! mode in the spirit of the 1176 (feedback detection, program-dependent release, stepped
 //! ratios with "all buttons in" at the top, a little output-stage grit, oversampled; VCA mode
-//! has no grit and no latency).
+//! has no grit and no latency). Keyable from another track (sidechain): the key, through the
+//! sidechain high-pass, drives the detector feed-forward in both modes.
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{db_to_lin, lin_to_db, time_coeff, GainComputer};
@@ -30,6 +31,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("knee", "Knee", 0.0, 24.0, 6.0, Unit::Db).group("Compressor"),
         ParamInfo::new("link", "Stereo Link", 0.0, 1.0, 1.0, Unit::Toggle).group("Sidechain"),
         ParamInfo::new("sc_hpf", "SC High-Pass", 20.0, 500.0, 20.0, Unit::Hz).group("Sidechain"),
+        ParamInfo::new("sc_listen", "SC Listen", 0.0, 1.0, 0.0, Unit::Toggle).group("Sidechain"),
         ParamInfo::new("makeup", "Makeup", 0.0, 24.0, 0.0, Unit::Db).group("Output"),
         ParamInfo::new("auto_makeup", "Auto Makeup", 0.0, 1.0, 0.0, Unit::Toggle).group("Output"),
         ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Output"),
@@ -210,6 +212,8 @@ pub struct Compressor {
     mix: f32,
     link: bool,
     sc_hpf: f32,
+    /// Output the filtered key the detector hears instead of the audio, to tune the filter.
+    listen: bool,
     // Derived.
     ball: Ballistics,
     makeup: f32,
@@ -240,6 +244,7 @@ impl Compressor {
             mix: 1.0,
             link: true,
             sc_hpf: 20.0,
+            listen: false,
             ball: Ballistics::default(),
             makeup: 1.0,
             saturation: 0.0,
@@ -306,46 +311,23 @@ impl Compressor {
     }
 }
 
-impl Effect for Compressor {
-    fn info(&self) -> &'static DeviceInfo {
-        &INFO
-    }
-
-    fn set_param(&mut self, id: &str, value: f32) {
-        match id {
-            "mode" => self.fet = value >= 0.5,
-            "threshold" => self.threshold = value.clamp(-60.0, 0.0),
-            "ratio" => self.ratio = value.clamp(1.0, 20.0),
-            "attack" => self.attack = value.clamp(0.05, 100.0),
-            "release" => self.release = value.clamp(5.0, 2000.0),
-            "knee" => self.knee = value.clamp(0.0, 24.0),
-            "makeup" => self.makeup_db = value.clamp(0.0, 24.0),
-            "auto_makeup" => self.auto_makeup = value >= 0.5,
-            "mix" => self.mix = value.clamp(0.0, 1.0),
-            "link" => self.link = value >= 0.5,
-            "sc_hpf" => self.sc_hpf = value.clamp(20.0, 500.0),
-            "oversampling" => {
-                let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
-                self.os.iter_mut().for_each(|o| o.set_factor(f));
-                return;
-            }
-            _ => return,
-        }
-        self.update();
-    }
-
-    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+impl Compressor {
+    /// The compressor, detecting on `key` when given (a sidechain) or on its own signal.
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
         let b = self.ball;
         let (mix, makeup, sat) = (self.mix, self.makeup, self.saturation);
         let lat = self.latency();
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let (dl, dr) = if self.fet {
-                (self.fb[0], self.fb[1])
-            } else {
-                (*l, *r)
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let (dl, dr) = match key {
+                Some((a, b)) => (
+                    a.get(i).copied().unwrap_or(0.0),
+                    b.get(i).copied().unwrap_or(0.0),
+                ),
+                None if self.fet => (self.fb[0], self.fb[1]),
+                None => (*l, *r),
             };
-            let kl = self.sc[0].process(dl).high.abs();
-            let kr = self.sc[1].process(dr).high.abs();
+            let (hl, hr) = (self.sc[0].process(dl).high, self.sc[1].process(dr).high);
+            let (kl, kr) = (hl.abs(), hr.abs());
             let (gl, gr) = if self.link {
                 let g = self.det[0].gain(&b, kl.max(kr));
                 (g, g)
@@ -371,7 +353,70 @@ impl Effect for Compressor {
             };
             *l = dl + (wl * makeup - dl) * mix;
             *r = dr + (wr * makeup - dr) * mix;
+            if self.listen {
+                (*l, *r) = (hl, hr);
+            }
         }
+    }
+}
+
+impl Effect for Compressor {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "mode" => self.fet = value >= 0.5,
+            "threshold" => self.threshold = value.clamp(-60.0, 0.0),
+            "ratio" => self.ratio = value.clamp(1.0, 20.0),
+            "attack" => self.attack = value.clamp(0.05, 100.0),
+            "release" => self.release = value.clamp(5.0, 2000.0),
+            "knee" => self.knee = value.clamp(0.0, 24.0),
+            "makeup" => self.makeup_db = value.clamp(0.0, 24.0),
+            "auto_makeup" => self.auto_makeup = value >= 0.5,
+            "mix" => self.mix = value.clamp(0.0, 1.0),
+            "link" => self.link = value >= 0.5,
+            "sc_hpf" => self.sc_hpf = value.clamp(20.0, 500.0),
+            "sc_listen" => {
+                self.listen = value >= 0.5;
+                return;
+            }
+            "oversampling" => {
+                let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
+                self.os.iter_mut().for_each(|o| o.set_factor(f));
+                return;
+            }
+            _ => return,
+        }
+        self.update();
+    }
+
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.run(left, right, None);
+    }
+
+    fn accepts_sidechain(&self) -> bool {
+        true
+    }
+
+    fn gain_reduction_db(&self) -> f32 {
+        let red = self.det[0].red.max(self.det[1].red);
+        if red.is_finite() {
+            red.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.run(left, right, Some((key_left, key_right)));
     }
 
     fn reset(&mut self) {
@@ -423,10 +468,13 @@ mod tests {
         c.set_param("knee", 0.0);
         c.set_param("attack", 1.0);
         c.set_param("release", 200.0);
-        // 12 dB over at ratio 4 -> 9 dB of reduction.
+        // 12 dB over at ratio 4 -> 9 dB of reduction, and the meter says so.
         let gr = change_db(&mut c, db_to_lin(-8.0));
         assert!((gr + 9.0).abs() < 1.0, "{gr}");
+        let meter = c.gain_reduction_db();
+        assert!((meter - 9.0).abs() < 1.5, "{meter}");
         assert!(change_db(&mut c, db_to_lin(-30.0)).abs() < 0.1);
+        assert!(c.gain_reduction_db() < 0.1);
         // FET all buttons on a hot signal: heavy reduction, finite, bounded.
         c.set_param("mode", 1.0);
         c.set_param("ratio", 20.0);
@@ -453,6 +501,74 @@ mod tests {
         c.process(&mut l, &mut r);
         let lat = c.latency();
         assert!((lat..x.len()).all(|i| (l[i] - x[i - lat]).abs() < 1e-6));
+    }
+
+    #[test]
+    fn external_key_ducks_the_input() {
+        let mut c = Compressor::new(SR);
+        assert!(c.accepts_sidechain());
+        c.set_param("threshold", -30.0);
+        c.set_param("ratio", 10.0);
+        c.set_param("knee", 0.0);
+        c.set_param("attack", 1.0);
+        let n = 9600;
+        let tone = |amp: f32| -> Vec<f32> {
+            (0..n)
+                .map(|i| amp * (studio_dsp::TAU * 220.0 * i as f32 / SR).sin())
+                .collect()
+        };
+        let quiet = 0.02; // -34 dB: under the threshold on its own
+        let pk = |v: &[f32]| v[n / 2..].iter().fold(0f32, |m, x| m.max(x.abs()));
+        for mode in [0.0, 1.0] {
+            c.set_param("mode", mode);
+            let lat = c.latency();
+            // A silent key leaves it alone; a loud kick-like key ducks it hard.
+            let (mut l, mut r) = (tone(quiet), tone(quiet));
+            c.reset();
+            c.process_sidechain(&mut l, &mut r, &vec![0.0; n], &vec![0.0; n]);
+            assert!(
+                (lin_to_db(pk(&l)) - lin_to_db(quiet)).abs() < 1.0,
+                "mode {mode}"
+            );
+            let key = tone(0.8);
+            let (mut l, mut r) = (tone(quiet), tone(quiet));
+            c.reset();
+            c.process_sidechain(&mut l, &mut r, &key, &key);
+            let duck = lin_to_db(pk(&l)) - lin_to_db(quiet);
+            assert!(duck < -15.0, "mode {mode} lat {lat}: {duck}");
+        }
+    }
+
+    #[test]
+    fn sc_listen_plays_the_filtered_key() {
+        let wave = |f: f32, n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|i| 0.5 * (studio_dsp::TAU * f * i as f32 / SR).sin())
+                .collect()
+        };
+        let tail_peak = |v: &[f32]| v[4800..].iter().fold(0f32, |m, x| m.max(x.abs()));
+        let listened = |f: f32| {
+            let mut c = Compressor::new(SR);
+            c.set_param("sc_hpf", 500.0);
+            c.set_param("sc_listen", 1.0);
+            let (mut l, mut r) = (wave(f, 9600), wave(f, 9600));
+            c.process(&mut l, &mut r);
+            tail_peak(&l)
+        };
+        // The high-passed key: lows are filtered out, highs pass at their level, uncompressed.
+        assert!(listened(50.0) < 0.06, "{}", listened(50.0));
+        assert!(
+            (listened(5000.0) - 0.5).abs() < 0.03,
+            "{}",
+            listened(5000.0)
+        );
+        // With a sidechain, it is the key that is heard, not the input.
+        let mut c = Compressor::new(SR);
+        c.set_param("sc_listen", 1.0);
+        let key = wave(1000.0, 9600);
+        let (mut l, mut r) = (vec![0.0; 9600], vec![0.0; 9600]);
+        c.process_sidechain(&mut l, &mut r, &key, &key);
+        assert!((tail_peak(&l) - 0.5).abs() < 0.03);
     }
 
     #[test]

@@ -82,6 +82,37 @@ static PRESETS: &[Preset] = &[
             ("release", 120.0),
         ],
     },
+    Preset {
+        name: "Vocal Air Polish",
+        tags: &["vocal", "bright", "subtle"],
+        params: &[
+            ("freq", 10_000.0),
+            ("threshold", -30.0),
+            ("range", 6.0),
+            ("release", 50.0),
+        ],
+    },
+    Preset {
+        name: "Acoustic Guitar Squeak",
+        tags: &["guitar", "clean", "subtle"],
+        params: &[
+            ("freq", 3500.0),
+            ("threshold", -28.0),
+            ("range", 8.0),
+            ("release", 70.0),
+        ],
+    },
+    Preset {
+        name: "Synth Fizz Tamer",
+        tags: &["synth", "bright", "dark"],
+        params: &[
+            ("mode", 1.0),
+            ("freq", 8000.0),
+            ("threshold", -32.0),
+            ("range", 12.0),
+            ("release", 40.0),
+        ],
+    },
 ];
 
 pub struct DeEsser {
@@ -135,6 +166,14 @@ impl DeEsser {
 }
 
 impl Effect for DeEsser {
+    fn gain_reduction_db(&self) -> f32 {
+        if self.red.is_finite() {
+            self.red.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }
@@ -233,7 +272,7 @@ mod tests {
 
     #[test]
     fn presets_use_real_params_in_range() {
-        assert!((6..=12).contains(&PRESETS.len()));
+        assert!((6..=32).contains(&PRESETS.len()));
         for p in PRESETS {
             for (id, v) in p.params {
                 let info = INFO.params.iter().find(|i| i.id == *id).expect(id);

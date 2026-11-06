@@ -10,7 +10,80 @@ use studio_core::{Actor, Project, Session};
 pub struct Studio {
     pub session: Session,
     pub data_dir: PathBuf,
+    /// A fake studio around the session, for the tools that need one.
+    pub host: Option<FakeHost>,
     next_id: u64,
+}
+
+/// A host whose transport just keeps its state, and that remembers the project file.
+#[derive(Default)]
+pub struct FakeHost {
+    pub status: Option<crate::TransportStatus>,
+    pub file: Option<(Option<PathBuf>, u64)>,
+    /// How many times the project was replaced (open, new).
+    pub loads: usize,
+    /// Every audition asked for: (track, pitches, velocity, seconds).
+    pub auditions: Vec<(u64, Vec<u8>, f32, f64)>,
+}
+
+impl crate::Host for FakeHost {
+    fn transport(
+        &mut self,
+        _project: &Project,
+        action: crate::TransportAction,
+    ) -> Result<crate::TransportStatus, String> {
+        use crate::TransportAction::*;
+        let mut s = self.status.unwrap_or(crate::TransportStatus {
+            playing: false,
+            position_beats: 0.0,
+        });
+        match action {
+            Status => {}
+            Play => s.playing = true,
+            Stop => s.playing = false,
+            Seek(b) => s.position_beats = b,
+        }
+        self.status = Some(s);
+        Ok(s)
+    }
+
+    fn project_file(&self) -> Option<PathBuf> {
+        self.file.as_ref().and_then(|(p, _)| p.clone())
+    }
+
+    fn set_project_file(&mut self, path: Option<PathBuf>, revision: u64) {
+        self.file = Some((path, revision));
+    }
+
+    fn project_loaded(&mut self) {
+        self.loads += 1;
+    }
+
+    /// Every track of the project at -6 dB peak, plus one the project does not have.
+    fn meters(&mut self) -> Result<crate::LiveMeters, String> {
+        let l = crate::MeterLevel {
+            peak_db: Some(-6.0),
+            rms_db: Some(-12.04),
+        };
+        Ok(crate::LiveMeters {
+            playing: self.status.is_some_and(|s| s.playing),
+            tracks: vec![(1, l), (2, l), (9999, l)],
+            master: l,
+            clipped: false,
+        })
+    }
+
+    fn audition(
+        &mut self,
+        track: u64,
+        pitches: &[u8],
+        velocity: f32,
+        seconds: f64,
+    ) -> Result<(), String> {
+        self.auditions
+            .push((track, pitches.to_vec(), velocity, seconds));
+        Ok(())
+    }
 }
 
 impl Studio {
@@ -22,6 +95,7 @@ impl Studio {
         Self {
             session: Session::new(Project::default()),
             data_dir,
+            host: None,
             next_id: 1,
         }
     }
@@ -30,11 +104,12 @@ impl Studio {
     pub fn rpc(&mut self, method: &str, params: Value) -> Value {
         let id = self.next_id;
         self.next_id += 1;
-        let mut ctx = Ctx {
-            session: &mut self.session,
-            actor: Actor::agent("test"),
-            data_dir: self.data_dir.clone(),
-        };
+        let mut ctx = Ctx::new(
+            &mut self.session,
+            Actor::agent("test"),
+            self.data_dir.clone(),
+        );
+        ctx.host = self.host.as_mut().map(|h| h as &mut dyn crate::Host);
         handle(
             &mut ctx,
             &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
@@ -111,11 +186,7 @@ fn a_plan_is_one_undo_step_with_known_ids() {
     use crate::plan::Plan;
     use studio_core::{Command, Source, TrackKind};
     let mut s = Studio::new();
-    let mut ctx = Ctx {
-        session: &mut s.session,
-        actor: Actor::agent("test"),
-        data_dir: s.data_dir.clone(),
-    };
+    let mut ctx = Ctx::new(&mut s.session, Actor::agent("test"), s.data_dir.clone());
     let mut plan = Plan::new(&ctx);
     let t = plan
         .create(Command::AddTrack {

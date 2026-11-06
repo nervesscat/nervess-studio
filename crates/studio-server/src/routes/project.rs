@@ -35,6 +35,9 @@ struct CommandsBody {
 }
 
 async fn post_commands(State(st): State<AppState>, Json(body): Json<CommandsBody>) -> Response {
+    if let Err(e) = studio_engine::check_device_kinds(&body.commands) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, e);
+    }
     let res = {
         let mut s = st.studio.lock().unwrap();
         s.session
@@ -128,19 +131,34 @@ struct RenderBody {
 }
 
 async fn post_render(State(st): State<AppState>, Json(body): Json<RenderBody>) -> Json<Value> {
-    let project = st.studio.lock().unwrap().session.project().clone();
+    let (project, sample_dir) = {
+        let s = st.studio.lock().unwrap();
+        (s.session.project().clone(), s.sample_dir())
+    };
+    let from = body.from_beats.unwrap_or(0.0);
     let analysis = tokio::task::spawn_blocking(move || {
+        let mut syncer = studio_engine::Syncer::new(48_000.0);
+        syncer.samples().set_base_dir(Some(sample_dir));
         // As MCP's render_and_analyze: at most ten minutes.
-        let audio = studio_engine::render(
+        let audio = studio_engine::render_with(
+            &mut syncer,
             &project,
-            48_000,
-            body.from_beats.unwrap_or(0.0),
+            from,
             body.seconds.map(|s| s.clamp(0.1, 600.0)),
         );
         studio_engine::analysis::analyze(&audio)
     })
     .await
     .ok();
+    // Rendering is not an edit but says what was listened to, as MCP's renders do.
+    if let Some(a) = &analysis {
+        st.studio.lock().unwrap().session.note_event(
+            &Actor::human(),
+            Source::Ui,
+            "render",
+            json!({ "from_beats": from, "seconds": a.seconds }),
+        );
+    }
     Json(serde_json::to_value(analysis).unwrap_or(Value::Null))
 }
 

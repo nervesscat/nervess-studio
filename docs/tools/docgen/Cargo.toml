@@ -1,0 +1,25 @@
+# Generates the device pages and the MCP reference under docs/ from the code itself, so they
+# never drift: `cargo run --manifest-path docs/tools/docgen/Cargo.toml` (add `-- --check` to only
+# verify). Its own workspace, so it stays out of the studio's build and tests.
+[package]
+name = "docgen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+studio-core = { path = "../../../crates/studio-core" }
+studio-device = { path = "../../../crates/studio-device" }
+studio-synths = { path = "../../../crates/studio-synths" }
+studio-fx = { path = "../../../crates/studio-fx" }
+studio-mcp = { path = "../../../crates/studio-mcp" }
+studio-log = { path = "../../../crates/studio-log" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2

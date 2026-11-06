@@ -1,0 +1,134 @@
+# Building and running
+
+nervess studio is three things built from one checkout:
+
+| What | Where | Output |
+| --- | --- | --- |
+| The studio server (`nervess-studio`): engine, HTTP API, MCP | `crates/` (the Cargo workspace) | `target/<profile>/nervess-studio[.exe]` |
+| The UI | `ui/` (React + Vite) | `ui/dist/` |
+| The desktop app: a Tauri 2 window around the server, which runs in-process | `src-tauri/` (its own Cargo workspace) | `src-tauri/target/release/bundle/…` |
+
+`src-tauri` is deliberately **not** a member of the root workspace: `cargo build` and
+`cargo test` at the root never compile WebKit/GTK or the Tauri stack.
+
+## Toolchain
+
+- Rust stable (`rustup`, with `rustfmt` and `clippy`).
+- Node 22+ and pnpm (`corepack enable`, or `npm i -g pnpm`); the pnpm version is pinned in
+  `ui/package.json`.
+- The Tauri CLI for desktop bundles: `cargo install tauri-cli --version '^2' --locked`, or run
+  it without installing as `npx @tauri-apps/cli@2` (what CI does). Below, `cargo tauri` means
+  either.
+
+### Linux (Debian/Ubuntu)
+
+```sh
+# The server (ALSA for audio output through cpal)
+sudo apt-get install -y libasound2-dev pkg-config
+# The desktop app (WebKitGTK 4.1, GTK 3, tray/appindicator, bundling helpers)
+sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+  libayatana-appindicator3-dev libxdo-dev libssl-dev file patchelf xdg-utils
+```
+
+Fedora: `alsa-lib-devel webkit2gtk4.1-devel gtk3-devel librsvg2-devel libappindicator-gtk3-devel
+libxdo-devel openssl-devel`. Arch: `alsa-lib webkit2gtk-4.1 gtk3 librsvg libappindicator-gtk3
+xdotool openssl`.
+
+### Windows
+
+- Rust with the MSVC toolchain (`rustup default stable-x86_64-pc-windows-msvc`) and the
+  "Desktop development with C++" workload of Visual Studio Build Tools.
+- WebView2 is part of Windows 10/11; the installers bootstrap it where it is missing.
+- Audio goes through WASAPI (cpal's default Windows host): nothing extra to install.
+- The `.msi` is built with WiX and the setup `.exe` with NSIS; the Tauri CLI downloads both on
+  first use.
+
+Checking that the shell still compiles for Windows from Linux, without a Windows machine (the
+icon/manifest resource step needs mingw's `windres`):
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+sudo apt-get install -y binutils-mingw-w64-x86-64
+cd src-tauri && cargo clippy --target x86_64-pc-windows-gnu --all-targets
+```
+
+## The studio server and the UI (any platform)
+
+```sh
+cd ui && pnpm install && pnpm build && cd ..   # once, and after UI changes
+cargo run -p studio-server                     # http://127.0.0.1:7340, serves ui/dist at /
+```
+
+Dev builds are optimised enough to play audio in real time: `[profile.dev]` in `Cargo.toml` is
+`opt-level = 1` with no debug info, dependencies build at `opt-level = 2`, and the crates on the
+audio path (`studio-dsp`, `studio-synths`, `studio-fx`, `studio-engine` at 3; `studio-device`,
+`studio-host`, `studio-io` at 2) are named explicitly, because `[profile.dev.package."*"]` only
+matches non-workspace packages. If a big project still crackles, use a release build:
+`make dev PROFILE=--release` (or `cargo run --release -p studio-server`).
+
+The server finds the UI by `--ui <dir>`, then `NERVESS_UI_DIR`, then `ui/dist`. For UI work run
+`cd ui && pnpm dev` instead: Vite proxies `/api`, `/ws` and `/mcp` to the server on 7340.
+
+Options: `--port <n>`, `--data <dir>`, `--project <file.nervess>`, `--ui <dir>`, `--stdio` (MCP
+over stdin/stdout for an agent, no HTTP). Data (the action log, autosaves, projects, samples)
+lives in `~/.local/share/nervess-studio` on Linux (`$XDG_DATA_HOME` if set) and
+`%APPDATA%\nervess-studio` on Windows.
+
+## The desktop app
+
+Build the UI first: the bundles ship `ui/dist` as a resource.
+
+```sh
+cd ui && pnpm install && pnpm build && cd ..
+cd src-tauri
+cargo run                           # a debug window, using the checkout's ui/dist
+cargo tauri build                   # release bundles for this platform
+cargo tauri build --bundles deb     # just one kind: deb, appimage, msi, nsis
+```
+
+Bundles land in `src-tauri/target/release/bundle/`:
+
+- Linux: `appimage/nervess-studio_<v>_amd64.AppImage` and `deb/nervess-studio_<v>_amd64.deb`
+  (`sudo apt install ./…deb`; it installs `nervess-studio-desktop`, a desktop entry and the
+  `application/x-nervess-project` MIME type for `*.nervess`, from `src-tauri/linux/`).
+- Windows: `msi/nervess-studio_<v>_x64_en-US.msi` and `nsis/nervess-studio_<v>_x64-setup.exe`.
+
+To check a bundle comes up without a display, `scripts/smoke-desktop.sh <the .AppImage>` (or
+`/usr/bin/nervess-studio-desktop` after installing the `.deb`) starts it under `xvfb-run`,
+checks that the studio serves the bundled UI and answers `/api/project`, and leaves the log and
+a screenshot behind; `desktop.yml` runs it on both Linux bundles.
+
+Building an AppImage downloads `linuxdeploy` from GitHub on first use. Under WSL, or anywhere
+FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
+
+### What the app does
+
+- Starts the studio server in-process on a free port on 127.0.0.1 and opens a window on it. The
+  UI talks to the server over HTTP and WebSocket exactly as in a browser.
+- While it is open, agents reach the same project over MCP at the URL shown in
+  **Help › Connect an Agent (MCP)…**. For a fixed port, run `nervess-studio` instead.
+- One instance per user: opening another project from the file manager hands it to the running
+  window.
+- Project files (`.nervess`) open with the app: the installers register the association, and
+  `nervess-studio-desktop path/to/song.nervess` opens one from a terminal.
+- Native menus: File (new, open, recent, save, save as, import, export), Edit (undo/redo through
+  the studio's commands; the clipboard items on macOS), View (panels, zoom, full screen), Help (keyboard map, MCP,
+  about). Menu items that the UI also has a key for run the UI's own action, so the key and the
+  menu always agree.
+- Quitting (or SIGTERM at logout) autosaves unsaved changes and logs `session_end`.
+
+## CI and releases
+
+- `ci.yml` (every ready PR, and `main`): workspace fmt/clippy/tests, the UI, and a Windows job
+  for the files and server crates.
+- `desktop.yml` (pushes to `main`, PRs that touch `src-tauri/` or the workflow, by hand): checks
+  the shell, builds the AppImage and `.deb` on Ubuntu 22.04 and the `.msi` and NSIS installer on
+  Windows, builds and tests the whole workspace on Windows, and uploads everything as workflow
+  artifacts (`nervess-studio-linux`, `nervess-studio-windows`).
+- `release.yml`: pushing a tag `v<semver>` (`git tag v0.2.0 && git push origin v0.2.0`) runs
+  the desktop builds with that version and publishes a GitHub release with the bundles and the
+  standalone server binaries. A tag with a pre-release part (`v0.2.0-rc.1`) is marked as a
+  pre-release; MSI versions must be numeric, so its `.msi` carries the plain `0.2.0`. The
+  release also has `SHA256SUMS`, and the server binaries are named
+  `nervess-studio-server_<v>_<os>_x86_64[.exe]`. Re-running it by hand (`workflow_dispatch`)
+  with an existing tag rebuilds and replaces that release's assets.

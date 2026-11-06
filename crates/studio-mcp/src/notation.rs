@@ -34,6 +34,43 @@ pub fn round_up_to_bar(x: Beats, bpb: f64) -> Beats {
     ((x - EPS) / bpb).ceil().max(1.0) * bpb
 }
 
+/// How lengths read, for tool descriptions and schemas (`concat!` it in): note values are
+/// fractions of a whole note, so `1/2` is two beats, not half a beat.
+macro_rules! lengths_doc {
+    () => {
+        "lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25)"
+    };
+}
+pub(crate) use lengths_doc;
+
+/// `x` rounded to `places` decimals, for JSON replies (`round(-11.6006, 1)` is `-11.6`).
+pub fn round(x: f64, places: i32) -> f64 {
+    let k = 10f64.powi(places);
+    let r = (x * k).round() / k;
+    if r == 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+/// An `f32` (a parameter value, a velocity) as JSON-ready `f64`, without the noise widening
+/// adds (`0.2f32 as f64` is 0.20000000298023224): rounded to 6 significant digits, about all
+/// an `f32` holds.
+pub fn f32_num(x: f32) -> f64 {
+    let x = x as f64;
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    let e = 5 - x.abs().log10().floor() as i32;
+    if e >= 0 {
+        round(x, e)
+    } else {
+        let k = 10f64.powi(-e);
+        (x / k).round() * k
+    }
+}
+
 /// A number in short form: `1`, `0.5`, `0.333`.
 pub fn num(x: f64) -> String {
     let s = format!("{:.3}", x);
@@ -200,6 +237,98 @@ pub fn drum_pitch(name: &str) -> Option<u8> {
         "shaker" | "maracas" | "sh" => 70,
         _ => return None,
     })
+}
+
+/// The name a grid row uses for a GM drum note (the first of [`drum_pitch`]'s names).
+pub fn drum_name(pitch: u8) -> Option<&'static str> {
+    Some(match pitch {
+        36 => "kick",
+        37 => "rim",
+        38 => "snare",
+        39 => "clap",
+        41 => "low_tom",
+        42 => "hat",
+        44 => "pedal_hat",
+        45 => "mid_tom",
+        46 => "open_hat",
+        48 => "high_tom",
+        49 => "crash",
+        51 => "ride",
+        54 => "tambourine",
+        56 => "cowbell",
+        70 => "shaker",
+        _ => return None,
+    })
+}
+
+/// The grid character for a hit at `velocity`: `x` (0.8), `X` (full), `o` (0.5), else 1-9.
+fn grid_char(velocity: f32) -> char {
+    let near = |v: f32| (velocity - v).abs() < 0.03;
+    if near(DEFAULT_VELOCITY) {
+        'x'
+    } else if velocity >= 0.97 {
+        'X'
+    } else if near(0.5) {
+        'o'
+    } else {
+        let d = (velocity * 9.0).round().clamp(1.0, 9.0) as u32;
+        char::from_digit(d, 10).unwrap_or('x')
+    }
+}
+
+/// Notes as step-grid rows, the form [`parse_grid`] reads: one row per pitch (keyed by drum
+/// name or note name), `steps` steps of `step` beats, a `|` every bar. Notes longer than a step
+/// hold with `-`. Returns the rows (lowest pitch first) and how many notes start off the grid
+/// (they are placed on the nearest step).
+pub fn format_grid(
+    notes: &[NoteSpec],
+    length: Beats,
+    step: Beats,
+    bpb: f64,
+    drums: bool,
+) -> (Vec<(String, String)>, usize) {
+    let steps = ((length / step) - EPS).ceil().max(1.0) as usize;
+    let per_bar = ((bpb / step).round() as usize).max(1);
+    let mut pitches: Vec<u8> = notes.iter().map(|n| n.pitch).collect();
+    pitches.sort_unstable();
+    pitches.dedup();
+    let mut off = 0;
+    let mut rows = Vec::new();
+    for pitch in pitches {
+        let mut cells = vec!['.'; steps];
+        let mut mine: Vec<&NoteSpec> = notes.iter().filter(|n| n.pitch == pitch).collect();
+        mine.sort_by(|a, b| a.start.total_cmp(&b.start));
+        for n in mine {
+            let at = n.start / step;
+            if (at - at.round()).abs() > 1e-6 {
+                off += 1;
+            }
+            let i = at.round().max(0.0) as usize;
+            if i >= steps {
+                continue;
+            }
+            cells[i] = grid_char(n.velocity);
+            let held = ((n.length / step) - EPS).ceil().max(1.0) as usize;
+            for c in cells.iter_mut().take((i + held).min(steps)).skip(i + 1) {
+                if *c == '.' {
+                    *c = '-';
+                }
+            }
+        }
+        let mut row = String::with_capacity(steps + steps / per_bar);
+        for (i, c) in cells.iter().enumerate() {
+            if i > 0 && i % per_bar == 0 {
+                row.push('|');
+            }
+            row.push(*c);
+        }
+        let key = match drum_name(pitch).filter(|_| drums) {
+            Some(d) => d.to_string(),
+            None => pitch::name(pitch),
+        };
+        rows.push((key, row));
+    }
+    (rows, off)
 }
 
 /// A pitch from a note name, a MIDI number or a drum name.
@@ -577,6 +706,17 @@ fn note_object(v: &Value, bpb: f64) -> Result<NoteSpec, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn rounding_for_replies() {
+        assert_eq!(round(-11.600616455078125, 1), -11.6);
+        assert_eq!(round(-0.04, 1), 0.0);
+        assert_eq!(f32_num(0.2), 0.2);
+        assert_eq!(f32_num(12345.678), 12345.7);
+        assert_eq!(f32_num(-0.001234567), -0.00123457);
+        assert_eq!(f32_num(0.0), 0.0);
+        assert_eq!(json!(f32_num(0.7)).to_string(), "0.7");
+    }
 
     fn sorted(mut v: Vec<NoteSpec>) -> Vec<NoteSpec> {
         v.sort_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)));

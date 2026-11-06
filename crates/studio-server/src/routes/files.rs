@@ -24,7 +24,9 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/files/current", get(get_current))
         .route("/api/files/recent", get(get_recent))
+        .route("/api/files/recent/forget", post(post_forget_recent))
         .route("/api/files/autosaves", get(get_autosaves))
+        .route("/api/files/backups", get(get_backups))
         .route("/api/files/new", post(post_new))
         .route("/api/files/open", post(post_open))
         .route("/api/files/recover", post(post_recover))
@@ -53,9 +55,10 @@ pub fn autosave_if_dirty(s: &mut Studio) {
     }
 }
 
-/// Autosaves every minute while the project has unsaved changes.
-pub async fn autosave_loop(st: AppState) {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+/// Autosaves every `every` (a minute by default, `autosave.interval_secs`) while the project
+/// has unsaved changes.
+pub async fn autosave_loop(st: AppState, every: std::time::Duration) {
+    let mut tick = tokio::time::interval(every);
     tick.tick().await;
     loop {
         tick.tick().await;
@@ -102,9 +105,35 @@ async fn get_recent(State(st): State<AppState>) -> Json<Value> {
     Json(json!(files::recent(&dir)))
 }
 
+#[derive(Deserialize, Default)]
+struct ForgetBody {
+    path: Option<String>,
+}
+
+/// Takes one project off the recent list (`{path}`), or clears it (`{}`); answers the list.
+async fn post_forget_recent(
+    State(st): State<AppState>,
+    body: Option<Json<ForgetBody>>,
+) -> Response {
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    let dir = st.studio.lock().unwrap().data_dir.clone();
+    let path = body.path.as_deref().map(|p| resolve(&dir, p));
+    match files::forget_recent(&dir, path.as_deref()) {
+        Ok(()) => Json(json!(files::recent(&dir))).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
 async fn get_autosaves(State(st): State<AppState>) -> Json<Value> {
     let dir = st.studio.lock().unwrap().data_dir.clone();
     Json(json!(files::autosaves(&dir)))
+}
+
+/// The open project's backups (the versions its saves replaced), newest first; none while it
+/// has no file.
+async fn get_backups(State(st): State<AppState>) -> Json<Value> {
+    let path = st.studio.lock().unwrap().path.clone();
+    Json(json!(path.map(|p| files::backups(&p)).unwrap_or_default()))
 }
 
 #[derive(Deserialize, Default)]
@@ -124,7 +153,7 @@ async fn post_new(State(st): State<AppState>, body: Option<Json<NewBody>>) -> Js
         s.load(project, None, &Actor::human(), Source::Ui);
         s.file_json()
     };
-    st.changed();
+    st.loaded();
     Json(status)
 }
 
@@ -155,7 +184,7 @@ async fn post_open(State(st): State<AppState>, Json(body): Json<PathBody>) -> Re
         }
         s.file_json()
     };
-    st.changed();
+    st.loaded();
     Json(status).into_response()
 }
 
@@ -179,7 +208,7 @@ async fn post_recover(State(st): State<AppState>) -> Response {
         s.saved_revision = s.session.revision().wrapping_sub(1);
         s.file_json()
     };
-    st.changed();
+    st.loaded();
     Json(status).into_response()
 }
 
@@ -203,6 +232,13 @@ async fn post_save_as(State(st): State<AppState>, Json(body): Json<PathBody>) ->
 }
 
 async fn save_to(st: &AppState, path: PathBuf) -> Response {
+    // Plugins' latest state goes into the project first.
+    let studio = st.studio.clone();
+    if let Ok(true) =
+        tokio::task::spawn_blocking(move || crate::plugins::flush_states(&studio)).await
+    {
+        st.changed();
+    }
     let (project, revision) = {
         let s = st.studio.lock().unwrap();
         (s.session.project().clone(), s.session.revision())

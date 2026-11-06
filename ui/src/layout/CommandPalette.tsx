@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { THEMES } from "./theme";
 import { addDevice, defaultTarget } from "../lib/devices";
 import { SNAP_OPTIONS } from "../lib/time";
 import { formatCombo, listShortcuts } from "../shortcuts";
 import { useStudio } from "../store";
 import { focusArea } from "./focus";
 import { fuzzyFilter } from "./fuzzy";
+import { loadRecent, recordRecent, withRecentFirst } from "../commands/recent";
+import { devicePresetEntries, selectedPresetEntries, trackEntries, type PaletteEntry } from "../commands/paletteEntries";
+import { macroEntries } from "../commands/macroEntries";
+import { api } from "../api/client";
 
 interface Entry {
   id: string;
@@ -21,6 +26,9 @@ export function CommandPalette() {
   const devices = useStudio((s) => s.devices);
   const tracks = useStudio((s) => s.project?.tracks);
   const markers = useStudio((s) => s.project?.markers);
+  const project = useStudio((s) => s.project);
+  const selectedTrack = useStudio((s) => s.selectedTrack);
+  const selectedDevice = useStudio((s) => s.selectedDevice);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -49,6 +57,10 @@ export function CommandPalette() {
         run: () => def.run(new KeyboardEvent("keydown")),
       });
     }
+    const act = (e: PaletteEntry): Entry => ({ id: e.id, label: e.label, group: e.group, run: () => void runAct(e) });
+    out.push(...selectedPresetEntries(project, devices, selectedDevice).map(act));
+    out.push(...trackEntries(project, selectedTrack).map(act));
+    out.push(...macroEntries(project, selectedDevice, selectedTrack).map(act));
     for (const d of devices) {
       out.push({
         id: `dev:${d.kind}`,
@@ -71,13 +83,24 @@ export function CommandPalette() {
     for (const m of markers ?? []) {
       out.push({ id: `mk:${m.id}`, label: `Go to marker: ${m.name}`, group: "Markers", run: () => void st().seek(m.beat) });
     }
+    for (const t of THEMES) {
+      out.push({ id: `theme:${t.id}`, label: `Theme: ${t.name}`, group: t.description, run: () => st().setUi({ theme: t.id }) });
+    }
     for (const o of SNAP_OPTIONS) {
       out.push({ id: `snap:${o.id}`, label: `Snap: ${o.label}`, group: "Snap", run: () => st().setUi({ snap: o.id }) });
     }
+    // Last: there are many, and an empty query should show the actions first.
+    out.push(...devicePresetEntries(devices).map(act));
     return out;
-  }, [open, devices, tracks, markers]);
+  }, [open, devices, tracks, markers, project, selectedTrack, selectedDevice]);
 
-  const shown = useMemo(() => fuzzyFilter(entries, query, (e) => `${e.label} ${e.group}`), [entries, query]);
+  // Opening the palette shows what was used last first; typing ranks by match alone.
+  const recent = useMemo(() => (open ? loadRecent() : []), [open]);
+  const recentSet = useMemo(() => new Set(recent), [recent]);
+  const shown = useMemo(
+    () => fuzzyFilter(query.trim() ? entries : withRecentFirst(entries, recent), query, (e) => `${e.label} ${e.group}`),
+    [entries, query, recent],
+  );
   const cur = Math.min(index, Math.max(0, shown.length - 1));
 
   useEffect(() => {
@@ -88,6 +111,7 @@ export function CommandPalette() {
   const close = () => setDialog(null);
   const runEntry = (e: Entry | undefined) => {
     if (!e) return;
+    recordRecent(e.id);
     close();
     // After the palette is gone, so focus-dependent actions see the studio's focus.
     requestAnimationFrame(() => e.run());
@@ -124,7 +148,7 @@ export function CommandPalette() {
               onClick={() => runEntry(e)}
             >
               <span className="palette-label">{e.label}</span>
-              <span className="palette-group">{e.group}</span>
+              <span className="palette-group">{!query.trim() && recentSet.has(e.id) ? "Recent" : e.group}</span>
               {e.keys && <kbd>{formatCombo(e.keys[0])}</kbd>}
             </div>
           ))}
@@ -133,4 +157,26 @@ export function CommandPalette() {
       </div>
     </div>
   );
+}
+
+/** Runs a palette entry's action through the studio's commands. */
+async function runAct(e: PaletteEntry) {
+  const st = useStudio.getState();
+  const a = e.act;
+  if (a.do === "addDevice") {
+    await addDevice({ kind: a.kind, role: a.role, preset: a.preset }, defaultTarget(a.role));
+    return;
+  }
+  if (a.do === "adjective") {
+    await api.adjective(a.target, a.adjective, a.amount);
+    st.note("macro", { ...a.target, adjective: a.adjective, amount: a.amount });
+    return;
+  }
+  const created = await st.run(...a.commands);
+  if (a.taste && created.length) st.note(a.taste.what, a.taste.detail);
+  const id = created[0]?.[0];
+  if (a.selectCreated === "track" && id !== undefined) {
+    st.select({ selectedTrack: id });
+    focusArea("playlist");
+  }
 }

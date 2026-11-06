@@ -167,7 +167,15 @@ pub fn brief(p: &TasteProfile, c: &Corrections) -> Brief {
     }
     if let Some(s) = &m.pan_abs {
         let mut f = stat_fact("mix:width", s, "|pan|");
-        f.text = format!("{}, {} of tracks off centre", f.text, pct(m.panned_share));
+        f.text = if m.panned_share <= 0.0 || s.max <= 0.0 {
+            "every track centred".to_owned()
+        } else {
+            format!(
+                "{} of tracks off centre, |pan| up to {}",
+                pct(m.panned_share),
+                num(s.max)
+            )
+        };
         facts.push(f);
     }
     if let Some(s) = &m.effects_per_track {
@@ -678,6 +686,18 @@ mod tests {
             "{}",
             agent.text
         );
+        let mut p = profile();
+        p.mix.pan_abs = Stats::of(&[0.0, 0.0, 0.5]);
+        p.mix.panned_share = 1.0 / 3.0;
+        let w = brief(&p, &Corrections::default());
+        assert_eq!(
+            w.get("mix:width").unwrap().text,
+            "33% of tracks off centre, |pan| up to 0.5"
+        );
+        p.mix.pan_abs = Stats::of(&[0.0]);
+        p.mix.panned_share = 0.0;
+        let w = brief(&p, &Corrections::default());
+        assert_eq!(w.get("mix:width").unwrap().text, "every track centred");
         let text = to_text(&b);
         assert!(
             text.contains("tempo = 124 bpm (120–128) [3, med]"),

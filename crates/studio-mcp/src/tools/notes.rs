@@ -12,10 +12,12 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "get_notes",
-            description: "A clip's notes (clip by id or name) as compact text (the same syntax add_clip takes, starts relative to the clip), with the clip's length; `ids: true` also lists each note with its id, name and velocity.",
+            description: "A clip's notes (clip by id or name) as compact text (the same syntax add_clip takes, starts relative to the clip), with the clip's length; `ids: true` also lists each note with its id, name and velocity. `grid: true` also gives them as step-grid rows, the form add_notes/set_notes take as `grid`: {\"kick\": \"x...|x...\", \"C4\": \"x-..\"} (drum names on drum tracks, note names otherwise; `|` every bar; x/X/o or 1-9 for velocity, - holds), with `step` (default 1/16) and `off_grid`, how many notes start between steps (shown on the nearest).",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
                 "ids": { "type": "boolean" },
+                "grid": { "type": "boolean", "description": "Also answer the notes as step-grid rows" },
+                "step": { "type": ["number", "string"], "description": "Grid step: beats or a note value (1/16, 1/8t); default 1/16" },
             }, "required": ["clip"] }),
             call: get_notes,
         },
@@ -132,6 +134,23 @@ fn get_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         "count": notes.len(),
         "text": format_notes(&specs(notes)),
     });
+    if args::bool_or(a, "grid", false)? {
+        let bpb = beats_per_bar(p.time_signature);
+        let step = notation::length_arg(a, "step", bpb)?.unwrap_or(0.25);
+        if !(1.0 / 64.0..=4.0).contains(&step) {
+            return Err(format!("`step` must be 1/64 to 4 beats, got {step}"));
+        }
+        if c.length / step > 4096.0 {
+            return Err("that grid would be over 4096 steps; use a coarser `step`".into());
+        }
+        let drums = p.track(c.track).is_some_and(super::describe::is_drums);
+        let (rows, off) = notation::format_grid(&specs(notes), c.length, step, bpb, drums);
+        let grid: serde_json::Map<String, Value> =
+            rows.into_iter().map(|(k, r)| (k, json!(r))).collect();
+        out["grid"] = Value::Object(grid);
+        out["step"] = json!(step);
+        out["off_grid"] = json!(off);
+    }
     if args::bool_or(a, "ids", false)? {
         let mut list: Vec<&Note> = notes.iter().collect();
         list.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
@@ -404,6 +423,46 @@ mod tests {
         for c in &ids {
             assert_eq!(s.ok("get_notes", json!({ "clip": c }))["text"], "C4 E4");
         }
+    }
+
+    #[test]
+    fn grids_read_back_and_write_again() {
+        let mut s = Studio::new();
+        let rows = json!({
+            "kick": "x...X...x..o....|x.......x.......",
+            "hat": "..x...x...3...x-|..x...x...x...x.",
+        });
+        let v = s.ok(
+            "create_track",
+            json!({ "name": "Drums", "instrument": "drums", "grid": rows }),
+        );
+        let drums = v["clip"]["clip"].as_u64().unwrap();
+        let g = s.ok("get_notes", json!({ "clip": drums, "grid": true }));
+        assert_eq!(g["grid"], rows, "{g}");
+        assert_eq!(
+            (g["step"].clone(), g["off_grid"].clone()),
+            (json!(0.25), json!(0))
+        );
+        // The rows written back are the same notes.
+        let before = s.ok("get_notes", json!({ "clip": drums }))["text"].clone();
+        s.ok("set_notes", json!({ "clip": drums, "grid": g["grid"] }));
+        assert_eq!(s.ok("get_notes", json!({ "clip": drums }))["text"], before);
+
+        // A melodic track names rows by note; eighth steps; an off-grid note is counted.
+        let lead = clip(&mut s, "C4:0.5 E4:1 0.75=G4:0.25");
+        let g = s.ok(
+            "get_notes",
+            json!({ "clip": lead, "grid": true, "step": "1/8" }),
+        );
+        assert_eq!(g["grid"]["C4"], "x.......", "{g}");
+        assert_eq!(g["grid"]["E4"], ".x-.....", "{g}");
+        assert_eq!(g["off_grid"], 1, "{g}");
+        assert!(s
+            .call(
+                "get_notes",
+                json!({ "clip": lead, "grid": true, "step": 0 })
+            )
+            .is_err());
     }
 
     #[test]

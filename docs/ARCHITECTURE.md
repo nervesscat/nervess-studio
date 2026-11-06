@@ -47,5 +47,8 @@
 - UI: `cd ui && pnpm dev` (proxies `/api`, `/ws`, `/mcp` to the studio).
 - MCP for an agent: HTTP at `http://127.0.0.1:7340/mcp`, or stdio:
   `nervess-studio --stdio`.
+- Desktop app (`src-tauri/`, not in the root workspace): a Tauri window that runs the studio
+  server in-process and loads the UI from it, with native menus and `.nervess` file
+  associations. Building and packaging for Linux and Windows: `docs/BUILDING.md`.
 
 More depth, and how to add a synth, effect, MCP tool, command or panel: [`developer/`](developer/README.md).

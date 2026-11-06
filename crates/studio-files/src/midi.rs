@@ -4,13 +4,17 @@
 //! clips and notes, built against a scratch copy so the ids they refer to line up when the
 //! caller runs them as one `Session::execute_batch` (one undo step, logged like any edit).
 
+use crate::midi_cc::{self, ControlMessage};
 use crate::{Error, Result};
-use midly::num::{u15, u24, u28, u4, u7};
+use midly::num::{u14, u15, u24, u28, u4, u7};
 use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
-use studio_core::{apply, Beats, ClipContent, Command, Id, NoteSpec, Project, TrackKind};
+use studio_core::{
+    apply, Beats, ClipContent, Command, Controller, ControllerLane, Id, NoteSpec, Project,
+    TrackKind,
+};
 
 /// Ticks per quarter note in exported files.
 pub const PPQ: u16 = 480;
@@ -46,6 +50,8 @@ struct Part {
     name: String,
     channel: u8,
     notes: Vec<NoteSpec>,
+    /// Pitch bend, channel pressure and control changes on the channel, as clip lanes.
+    controllers: Vec<ControllerLane>,
 }
 
 /// Reads a standard MIDI file into commands that add it to `project`.
@@ -99,6 +105,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         // Open notes per (channel, key), first in first out so overlapping repeats pair in order.
         let mut open: BTreeMap<(u8, u8), VecDeque<(u64, u8)>> = BTreeMap::new();
         let mut by_channel: BTreeMap<u8, Vec<NoteSpec>> = BTreeMap::new();
+        let mut controls: BTreeMap<u8, Vec<(Beats, ControlMessage)>> = BTreeMap::new();
         for ev in track {
             tick += ev.delta.as_int() as u64;
             match ev.kind {
@@ -128,7 +135,33 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                                     .push(note(k, on, vel, tick));
                             }
                         }
-                        _ => {}
+                        message => {
+                            let control = match message {
+                                MidiMessage::PitchBend { bend } => {
+                                    Some((Controller::PitchBend, bend.0.as_int()))
+                                }
+                                MidiMessage::ChannelAftertouch { vel } => {
+                                    Some((Controller::Aftertouch, vel.as_int() as u16))
+                                }
+                                MidiMessage::Controller { controller, value }
+                                    if midi_cc::importable_cc(controller.as_int()) =>
+                                {
+                                    Some((
+                                        Controller::Cc {
+                                            number: controller.as_int(),
+                                        },
+                                        value.as_int() as u16,
+                                    ))
+                                }
+                                _ => None,
+                            };
+                            if let Some((controller, raw)) = control {
+                                controls.entry(ch).or_default().push((
+                                    tick as f64 / ticks_per_beat,
+                                    ControlMessage { controller, raw },
+                                ));
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -159,10 +192,15 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
             } else {
                 base
             };
+            let controllers = controls
+                .get(&ch)
+                .map(|m| midi_cc::lanes_from_messages(m))
+                .unwrap_or_default();
             parts.push(Part {
                 name,
                 channel: ch,
                 notes,
+                controllers,
             });
         }
     }
@@ -277,6 +315,16 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 notes: part.notes.clone(),
             },
         )?;
+        for lane in &part.controllers {
+            run(
+                &mut scratch,
+                Command::SetControllerLane {
+                    clip,
+                    controller: lane.controller,
+                    points: lane.points.clone(),
+                },
+            )?;
+        }
     }
 
     Ok(Import {
@@ -365,8 +413,9 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
             }
             c
         };
-        // (tick, is_on, key, vel): note-offs sort before note-ons at the same tick.
-        let mut events: Vec<(u64, bool, u8, u8)> = Vec::new();
+        // (tick, order, message): note-offs, then controllers, then note-ons at one tick, so a
+        // note starts with its bend already set.
+        let mut events: Vec<(u64, u8, MidiMessage)> = Vec::new();
         for clip in project.clips.iter().filter(|c| c.track == track.id) {
             let ClipContent::Midi { notes } = &clip.content else {
                 continue;
@@ -375,29 +424,46 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
                 let on = to_tick(clip.start + n.start);
                 let off = to_tick(clip.start + (n.start + n.length).min(clip.length)).max(on + 1);
                 let vel = (n.velocity.clamp(0.0, 1.0) * 127.0).round().max(1.0) as u8;
-                let key = n.pitch.min(127);
-                events.push((on, true, key, vel));
-                events.push((off, false, key, 0));
+                let key = u7::new(n.pitch.min(127));
+                events.push((
+                    on,
+                    2,
+                    MidiMessage::NoteOn {
+                        key,
+                        vel: u7::new(vel),
+                    },
+                ));
+                events.push((
+                    off,
+                    0,
+                    MidiMessage::NoteOff {
+                        key,
+                        vel: u7::new(64),
+                    },
+                ));
+            }
+            for lane in &clip.controllers {
+                for (beat, m) in midi_cc::lane_messages(lane, clip.start, clip.length) {
+                    events.push((to_tick(beat), 1, control_message(m)));
+                }
             }
         }
         if events.is_empty() && tracks.is_none() {
             continue;
         }
-        events.sort_by_key(|&(t, on, key, _)| (t, on, key));
+        // Stable: a lane's messages on one tick keep their order.
+        events.sort_by_key(|&(t, order, m)| {
+            let key = match m {
+                MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => key.as_int(),
+                _ => 0,
+            };
+            (t, order, key)
+        });
         let mut evs = vec![meta(MetaMessage::TrackName(track.name.as_bytes()))];
         let mut last = 0u64;
-        for (t, on, key, vel) in events {
+        for (t, _, message) in events {
             let delta = u28::new((t - last).min(0x0FFF_FFFF) as u32);
             last = t;
-            let (key, vel) = (u7::new(key), u7::new(vel));
-            let message = if on {
-                MidiMessage::NoteOn { key, vel }
-            } else {
-                MidiMessage::NoteOff {
-                    key,
-                    vel: u7::new(64),
-                }
-            };
             evs.push(TrackEvent {
                 delta,
                 kind: TrackEventKind::Midi {
@@ -423,6 +489,21 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
 
 pub fn export_file(project: &Project, tracks: Option<&[Id]>, path: &Path) -> Result<()> {
     crate::write_atomic(path, &export(project, tracks))
+}
+
+fn control_message(m: ControlMessage) -> MidiMessage {
+    match m.controller {
+        Controller::PitchBend => MidiMessage::PitchBend {
+            bend: midly::PitchBend(u14::new(m.raw.min(16383))),
+        },
+        Controller::Aftertouch => MidiMessage::ChannelAftertouch {
+            vel: u7::new(m.raw.min(127) as u8),
+        },
+        Controller::Cc { number } => MidiMessage::Controller {
+            controller: u7::new(number.min(127)),
+            value: u7::new(m.raw.min(127) as u8),
+        },
+    }
 }
 
 fn meta(m: MetaMessage<'_>) -> TrackEvent<'_> {
@@ -540,6 +621,64 @@ mod tests {
         assert!((notes[1].velocity - 0.5).abs() < 0.01);
         // Bars of 3 beats; the notes end at 5, so two bars.
         assert_eq!(p.clips[0].length, 6.0);
+    }
+
+    #[test]
+    fn controller_lanes_go_out_and_come_back() {
+        let mut song = song();
+        let clip = song.clips[0].id;
+        let pt = |beat, value| studio_core::ControlPoint { beat, value };
+        for (controller, points) in [
+            (Controller::PitchBend, vec![pt(0.0, 0.0), pt(1.0, 1.0)]),
+            (Controller::Cc { number: 74 }, vec![pt(0.0, 0.25)]),
+        ] {
+            let cmd = Command::SetControllerLane {
+                clip,
+                controller,
+                points,
+            };
+            apply(&mut song, &cmd).unwrap();
+        }
+        let bytes = export(&song, None);
+        let smf = Smf::parse(&bytes).unwrap();
+        let bends = smf.tracks[1]
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.kind,
+                    TrackEventKind::Midi {
+                        message: MidiMessage::PitchBend { .. },
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert!(bends > 10, "{bends}");
+
+        let imp = import(&Project::default(), &bytes, &ImportOptions::default()).unwrap();
+        let mut p = Project::default();
+        for c in &imp.commands {
+            apply(&mut p, c).unwrap();
+        }
+        // The imported clip starts at 0: the lanes keep their song times (clip at 2).
+        let lanes = &p.clips[0].controllers;
+        assert_eq!(lanes.len(), 2, "{lanes:?}");
+        let bend = lanes
+            .iter()
+            .find(|l| l.controller == Controller::PitchBend)
+            .unwrap();
+        assert!(bend.value_at(1.9).abs() < 0.01);
+        assert!((bend.value_at(2.5) - 0.5).abs() < 0.05);
+        assert!((bend.value_at(4.0) - 1.0).abs() < 0.01);
+        assert!(
+            bend.value_at(5.5).abs() < 0.01,
+            "back at rest after the clip"
+        );
+        let cutoff = lanes
+            .iter()
+            .find(|l| l.controller != Controller::PitchBend)
+            .unwrap();
+        assert!((cutoff.value_at(3.0) - 0.25).abs() < 0.01);
     }
 
     #[test]

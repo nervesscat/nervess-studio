@@ -6,6 +6,7 @@
 
 pub mod bounce;
 pub mod midi;
+pub mod midi_cc;
 pub mod presets;
 pub mod project;
 pub mod samples;

@@ -3,6 +3,7 @@
 pub mod analysis;
 pub mod arrange;
 pub mod clips;
+pub mod controllers;
 pub mod describe;
 pub mod devices;
 pub mod edit_ops;
@@ -49,6 +50,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(sections::tools());
     v.extend(edit_ops::tools());
     v.extend(notes::tools());
+    v.extend(controllers::tools());
     v.extend(music::tools());
     v.extend(music_gen::tools());
     v.extend(music_groove::tools());

@@ -1,14 +1,23 @@
-//! The transport: play/stop/seek and the playhead the UI follows.
+//! The transport and the audio output: play/stop/seek drive studio-engine's realtime
+//! [`Controller`]; the playhead and meters the UI follows are read back from its [`Monitor`].
 //!
-//! Until the realtime engine drives it, the playhead advances by wall clock at the project's
-//! tempo, wrapping inside the loop region. [`run`] pushes `{type:"transport"}` (~30/s) and
-//! `{type:"meters"}` (~20/s) to every socket while playing.
+//! The engine plays on the default audio device (`AudioEngine`, feature `audio`). When there
+//! is none (a headless machine, CI, `--no-audio`), a clock thread drives the same
+//! [`Processor`] at real-time pace and throws the samples away, so the transport, loop wraps
+//! and meters behave exactly as with a device.
+//!
+//! [`run`] pushes `{type:"transport"}` (~30/s) while playing and `{type:"meters"}` (~20/s)
+//! while anything sounds to every socket.
 
 use crate::state::AppState;
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use studio_core::{Beats, Project};
+use studio_core::{Beats, Id, Project};
+use studio_engine::realtime::{channel, Controller, Monitor, Processor};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct TransportStatus {
@@ -16,213 +25,496 @@ pub struct TransportStatus {
     pub position_beats: Beats,
 }
 
-/// What the transport needs from the project: read under the studio lock, used outside it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Timing {
-    pub tempo_bpm: f64,
-    pub loop_region: Option<(Beats, Beats)>,
+/// Which output to open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AudioMode {
+    /// The default device, or the silent clock when there is none.
+    #[default]
+    Auto,
+    /// The silent clock only (tests, headless servers, `--no-audio`).
+    Silent,
 }
 
-impl Timing {
-    pub fn of(p: &Project) -> Self {
+/// What the studio plays on: `GET /api/audio`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AudioInfo {
+    /// The device name, or `None` on the silent clock.
+    pub device: Option<String>,
+    pub sample_rate: u32,
+    pub channels: u16,
+    /// Why there is no device, when there is none.
+    pub fallback: Option<String>,
+}
+
+/// Sample rate of the silent clock.
+const CLOCK_RATE: u32 = 48_000;
+/// Frames the clock renders per callback.
+const CLOCK_FRAMES: usize = 256;
+
+/// The silent output: a thread calling [`Processor::process`] at real-time pace.
+struct Clock {
+    controller: Controller,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Clock {
+    fn start(sample_rate: u32) -> Self {
+        let (controller, processor) = channel(sample_rate as f32);
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let thread = std::thread::Builder::new()
+            .name("studio-clock".into())
+            .spawn(move || clock_loop(processor, sample_rate, &flag))
+            .ok();
         Self {
-            tempo_bpm: p.tempo_bpm,
-            loop_region: p.loop_region,
+            controller,
+            stop,
+            thread,
         }
     }
 }
 
-pub struct Transport {
+fn clock_loop(mut p: Processor, sample_rate: u32, stop: &AtomicBool) {
+    let mut buf = vec![0f32; CLOCK_FRAMES * 2];
+    let t0 = Instant::now();
+    let mut rendered: u64 = 0;
+    while !stop.load(Ordering::Relaxed) {
+        let due = (t0.elapsed().as_secs_f64() * f64::from(sample_rate)) as u64;
+        // Far behind (the machine was suspended, a debugger stopped us): skip ahead rather
+        // than render seconds of catch-up at once.
+        if due > rendered + u64::from(sample_rate) / 4 {
+            rendered = due - CLOCK_FRAMES as u64;
+        }
+        while rendered + CLOCK_FRAMES as u64 <= due {
+            p.process(&mut buf, 2);
+            rendered += CLOCK_FRAMES as u64;
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+}
+
+impl Drop for Clock {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+enum Output {
+    #[cfg(feature = "audio")]
+    Device(studio_engine::output::AudioEngine),
+    Clock(Clock),
+}
+
+/// The transport the routes and the ticker drive.
+pub struct Audio {
+    out: Output,
+    info: AudioInfo,
+    monitor: Monitor,
+    /// What was last asked for; the engine catches up within a block.
     playing: bool,
-    /// The position at `since` while playing; the position itself while stopped.
-    anchor: Beats,
-    since: Instant,
-    /// Tempo the anchor was taken at, so a tempo change re-anchors instead of jumping.
-    tempo: f64,
+    /// A seek the engine has not applied yet: (target, the position it reported before).
+    seek: Option<(Beats, Beats)>,
+    mode: AudioMode,
+    /// The engine's position when it last moved, and when: a playing engine that stops moving
+    /// has lost its device.
+    moved: (Beats, Instant),
 }
 
-impl Default for Transport {
-    fn default() -> Self {
-        Self::new()
+/// A playing engine whose position has not moved for this long has stalled.
+const STALL: Duration = Duration::from_millis(1500);
+
+impl Audio {
+    pub fn open(mode: AudioMode) -> Self {
+        let mut a = Self::open_output(mode);
+        a.mode = mode;
+        a
     }
-}
 
-impl Transport {
-    pub fn new() -> Self {
+    fn open_output(mode: AudioMode) -> Self {
+        let fallback = match mode {
+            AudioMode::Silent => "silent output asked for".to_string(),
+            AudioMode::Auto => match Self::device() {
+                Ok(a) => return a,
+                Err(e) => {
+                    eprintln!("no audio output ({e}); playing on a silent clock");
+                    e
+                }
+            },
+        };
+        Self::silent(fallback)
+    }
+
+    #[cfg(feature = "audio")]
+    fn device() -> Result<Self, String> {
+        let engine = studio_engine::output::AudioEngine::start().map_err(|e| e.0)?;
+        let i = engine.info().clone();
+        let monitor = engine.monitor();
+        Ok(Self::with(
+            Output::Device(engine),
+            monitor,
+            AudioInfo {
+                device: Some(i.device),
+                sample_rate: i.sample_rate,
+                channels: i.channels,
+                fallback: None,
+            },
+        ))
+    }
+
+    #[cfg(not(feature = "audio"))]
+    fn device() -> Result<Self, String> {
+        Err("built without audio output".into())
+    }
+
+    fn silent(fallback: String) -> Self {
+        let clock = Clock::start(CLOCK_RATE);
+        let monitor = clock.controller.monitor();
+        Self::with(
+            Output::Clock(clock),
+            monitor,
+            AudioInfo {
+                device: None,
+                sample_rate: CLOCK_RATE,
+                channels: 2,
+                fallback: Some(fallback),
+            },
+        )
+    }
+
+    fn with(out: Output, monitor: Monitor, info: AudioInfo) -> Self {
         Self {
+            out,
+            info,
+            monitor,
             playing: false,
-            anchor: 0.0,
-            since: Instant::now(),
-            tempo: 120.0,
+            seek: None,
+            mode: AudioMode::Auto,
+            moved: (0.0, Instant::now()),
         }
     }
 
-    pub fn status(&mut self, t: Timing) -> TransportStatus {
-        self.status_at(t, Instant::now())
-    }
-
-    pub fn play(&mut self, t: Timing) -> TransportStatus {
-        self.play_at(t, Instant::now())
-    }
-
-    pub fn stop(&mut self, t: Timing) -> TransportStatus {
-        self.stop_at(t, Instant::now())
-    }
-
-    pub fn seek(&mut self, t: Timing, beats: Beats) -> TransportStatus {
-        self.seek_at(t, beats, Instant::now())
-    }
-
-    pub fn toggle(&mut self, t: Timing) -> TransportStatus {
-        if self.playing {
-            self.stop(t)
-        } else {
-            self.play(t)
+    /// Closes the output and opens one again (`mode`, or the same mode as before), keeping the
+    /// project, the position and whether it plays: for a new default device, or after the
+    /// device went away.
+    pub fn reopen(&mut self, mode: Option<AudioMode>, project: &Project) {
+        let mode = mode.unwrap_or(self.mode);
+        let was = self.status();
+        // Let go of the device before asking for it again.
+        *self = Self::silent("reopening".into());
+        *self = Self::open(mode);
+        self.set_project(project);
+        self.seek(was.position_beats);
+        if was.playing {
+            self.play();
         }
+    }
+
+    /// Whether the engine should be playing but has not moved for a while: its device stopped
+    /// calling back (unplugged, taken by another program).
+    pub fn stalled(&mut self) -> bool {
+        let t = self.monitor.transport();
+        let now = Instant::now();
+        if !self.playing || t.position_beats != self.moved.0 {
+            self.moved = (t.position_beats, now);
+            return false;
+        }
+        now.duration_since(self.moved.1) > STALL
+    }
+
+    fn ctl(&mut self) -> &mut Controller {
+        match &mut self.out {
+            #[cfg(feature = "audio")]
+            Output::Device(e) => e,
+            Output::Clock(c) => &mut c.controller,
+        }
+    }
+
+    pub fn info(&self) -> &AudioInfo {
+        &self.info
+    }
+
+    /// Lock-free reads of the engine's transport, load and meters.
+    pub fn monitor(&self) -> Monitor {
+        self.monitor.clone()
+    }
+
+    /// Brings the engine in step with the project; call after every change.
+    pub fn set_project(&mut self, project: &Project) {
+        self.ctl().set_project(project);
     }
 
     pub fn is_playing(&self) -> bool {
         self.playing
     }
 
-    fn status_at(&mut self, t: Timing, now: Instant) -> TransportStatus {
-        if self.playing {
-            let elapsed = now.saturating_duration_since(self.since).as_secs_f64();
-            let mut pos = self.anchor + elapsed * self.tempo / 60.0;
-            if let Some((a, b)) = t.loop_region.filter(|(a, b)| b > a) {
-                if self.anchor < b && pos >= b {
-                    pos = a + (pos - a).rem_euclid(b - a);
-                }
+    /// Where the transport is, counting what was just asked for and not yet rendered.
+    pub fn status(&mut self) -> TransportStatus {
+        let reported = self.monitor.transport().position_beats;
+        let position_beats = match self.seek {
+            Some((target, before)) if reported == before => target,
+            _ => {
+                self.seek = None;
+                reported
             }
-            // Re-anchor every time: keeps the loop wrap and tempo changes exact.
-            self.anchor = pos;
-            self.since = now;
-            self.tempo = t.tempo_bpm.max(1.0);
-        }
+        };
         TransportStatus {
             playing: self.playing,
-            position_beats: self.anchor,
+            position_beats,
         }
     }
 
-    fn play_at(&mut self, t: Timing, now: Instant) -> TransportStatus {
+    pub fn play(&mut self) -> TransportStatus {
         if !self.playing {
             self.playing = true;
-            self.since = now;
-            self.tempo = t.tempo_bpm.max(1.0);
+            self.ctl().play();
+            self.moved = (self.monitor.transport().position_beats, Instant::now());
         }
-        self.status_at(t, now)
+        self.status()
     }
 
-    fn stop_at(&mut self, t: Timing, now: Instant) -> TransportStatus {
-        let s = self.status_at(t, now);
-        self.playing = false;
-        TransportStatus {
-            playing: false,
-            ..s
+    pub fn stop(&mut self) -> TransportStatus {
+        if self.playing {
+            self.playing = false;
+            self.ctl().stop();
+        }
+        self.status()
+    }
+
+    pub fn toggle(&mut self) -> TransportStatus {
+        if self.playing {
+            self.stop()
+        } else {
+            self.play()
         }
     }
 
-    fn seek_at(&mut self, t: Timing, beats: Beats, now: Instant) -> TransportStatus {
-        self.anchor = beats.max(0.0);
-        self.since = now;
-        self.tempo = t.tempo_bpm.max(1.0);
-        self.status_at(t, now)
+    pub fn seek(&mut self, beats: Beats) -> TransportStatus {
+        let beats = beats.max(0.0);
+        let before = self.monitor.transport().position_beats;
+        self.seek = (before != beats).then_some((beats, before));
+        self.ctl().seek(beats);
+        self.moved = (before, Instant::now());
+        self.status()
     }
+
+    /// Silences every note and effect tail at once.
+    pub fn panic(&mut self) {
+        self.ctl().panic();
+    }
+
+    pub fn note_on(&mut self, track: Id, pitch: u8, velocity: f32) {
+        self.ctl().note_on(track, pitch, velocity);
+    }
+
+    pub fn note_off(&mut self, track: Id, pitch: u8) {
+        self.ctl().note_off(track, pitch);
+    }
+
+    pub fn pitch_bend(&mut self, track: Id, bend: f32) {
+        self.ctl().pitch_bend(track, bend);
+    }
+
+    pub fn mod_wheel(&mut self, track: Id, amount: f32) {
+        self.ctl().mod_wheel(track, amount);
+    }
+
+    /// Drops what the audio thread let go of and sends what is still queued.
+    pub fn poll(&mut self) {
+        self.ctl().poll();
+    }
+}
+
+/// The pre-engine name: `Transport::new()` is the silent clock, for embedders and tests built
+/// against it. New code calls [`Audio::open`].
+pub struct Transport;
+
+impl Transport {
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new() -> Audio {
+        Audio::open(AudioMode::Silent)
+    }
+}
+
+/// Reopens the output with the current project (blocking: opening a device takes a moment).
+pub fn reopen(st: &AppState, mode: Option<AudioMode>) {
+    let project = st.studio.lock().unwrap().session.project().clone();
+    st.audio.lock().unwrap().reopen(mode, &project);
 }
 
 pub fn transport_msg(s: TransportStatus) -> Value {
     json!({ "type": "transport", "playing": s.playing, "position_beats": s.position_beats })
 }
 
-/// Pushes transport and meter messages to the sockets while playing.
+/// Below this (-80 dBFS) a meter shows nothing.
+const SILENT: f32 = 1e-4;
+
+/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r]}` (linear peaks), and whether any is lit.
+/// The engine's meters as the MCP's `get_meters` reads them (dBFS, the louder channel; `None`
+/// below the silence floor). Clears the master's clip flag.
+pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
+    let levels = monitor.meters().levels();
+    monitor.meters().reset_clip();
+    let db = |x: [f32; 2]| {
+        let x = x[0].max(x[1]);
+        (x >= SILENT).then(|| f64::from(studio_engine::analysis::to_db(x)))
+    };
+    let level = |l: &studio_engine::renderer::Level| studio_mcp::MeterLevel {
+        peak_db: db(l.peak),
+        rms_db: db(l.rms),
+    };
+    studio_mcp::LiveMeters {
+        playing: monitor.transport().playing,
+        tracks: levels
+            .tracks
+            .iter()
+            .map(|(id, l)| (*id, level(l)))
+            .collect(),
+        master: level(&levels.master),
+        clipped: levels.clipped,
+    }
+}
+
+pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
+    let frame = monitor.meters().frame();
+    let lit = |p: &[f32; 2]| p[0].max(p[1]) >= SILENT;
+    let quiet = |p: &[f32; 2]| if lit(p) { *p } else { [0.0; 2] };
+    let tracks: serde_json::Map<String, Value> = frame
+        .tracks
+        .iter()
+        .map(|(id, p)| (id.to_string(), json!(quiet(p))))
+        .collect();
+    let any = lit(&frame.master) || frame.tracks.values().any(lit);
+    let msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
+    (msg, any)
+}
+
+/// Pushes transport and meter messages to the sockets: the position while playing, the meters
+/// while anything sounds (playback, auditioned notes, tails) and one silent frame after.
 pub async fn run(st: AppState) {
     let mut transport_tick = tokio::time::interval(Duration::from_millis(33));
     let mut meter_tick = tokio::time::interval(Duration::from_millis(50));
     transport_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     meter_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut was_lit = false;
+    let mut last_reopen: Option<Instant> = None;
     loop {
         tokio::select! {
             _ = transport_tick.tick() => {
-                if !st.transport.lock().unwrap().is_playing() {
-                    continue;
-                }
-                let timing = Timing::of(st.studio.lock().unwrap().session.project());
-                let s = st.transport.lock().unwrap().status(timing);
-                if s.playing {
-                    st.broadcast(&transport_msg(s));
+                let (s, stalled) = {
+                    let mut a = st.audio.lock().unwrap();
+                    a.poll();
+                    if !a.is_playing() {
+                        continue;
+                    }
+                    (a.status(), a.stalled())
+                };
+                st.broadcast(&transport_msg(s));
+                if stalled && last_reopen.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+                    eprintln!("audio output stalled; reopening it");
+                    last_reopen = Some(Instant::now());
+                    let st = st.clone();
+                    let _ = tokio::task::spawn_blocking(move || reopen(&st, None)).await;
                 }
             }
             _ = meter_tick.tick() => {
-                if !st.transport.lock().unwrap().is_playing() {
-                    continue;
+                let monitor = st.audio.lock().unwrap().monitor();
+                let (msg, lit) = meters_msg(&monitor);
+                if lit || was_lit {
+                    st.broadcast(&msg);
                 }
-                let msg = meters_msg(&st);
-                st.broadcast(&msg);
+                was_lit = lit;
             }
         }
     }
-}
-
-/// Linear peaks per track and master since the last message. The wall-clock transport makes
-/// no sound, so these are silent until the realtime engine reports real levels.
-fn meters_msg(st: &AppState) -> Value {
-    let studio = st.studio.lock().unwrap();
-    let tracks: serde_json::Map<String, Value> = studio
-        .session
-        .project()
-        .tracks
-        .iter()
-        .map(|t| (t.id.to_string(), json!([0.0, 0.0])))
-        .collect();
-    json!({ "type": "meters", "tracks": tracks, "master": [0.0, 0.0] })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const T: Timing = Timing {
-        tempo_bpm: 120.0,
-        loop_region: None,
-    };
-
-    #[test]
-    fn advances_by_tempo_and_stops_in_place() {
-        let mut tr = Transport::new();
+    fn wait_until(mut f: impl FnMut() -> bool) -> bool {
         let t0 = Instant::now();
-        tr.play_at(T, t0);
-        let s = tr.status_at(T, t0 + Duration::from_secs(1));
-        assert!(s.playing);
-        assert!((s.position_beats - 2.0).abs() < 1e-9);
-        let s = tr.stop_at(T, t0 + Duration::from_secs(2));
-        assert!(!s.playing);
-        assert!((s.position_beats - 4.0).abs() < 1e-9);
-        let s = tr.status_at(T, t0 + Duration::from_secs(5));
-        assert!((s.position_beats - 4.0).abs() < 1e-9);
+        while t0.elapsed() < Duration::from_secs(5) {
+            if f() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
     }
 
     #[test]
-    fn wraps_in_the_loop_and_follows_tempo_changes() {
-        let looped = Timing {
-            loop_region: Some((4.0, 8.0)),
-            ..T
+    fn the_silent_clock_plays_seeks_and_stops() {
+        let mut a = Audio::open(AudioMode::Silent);
+        assert_eq!(a.info().device, None);
+        a.set_project(&Project::default());
+        let s = a.seek(8.0);
+        assert_eq!(
+            s,
+            TransportStatus {
+                playing: false,
+                position_beats: 8.0
+            }
+        );
+        assert!(a.play().playing);
+        // 120 bpm: two beats a second, so the playhead leaves 8 within a moment.
+        assert!(
+            wait_until(|| a.status().position_beats > 8.1),
+            "{:?}",
+            a.status()
+        );
+        assert!(!a.stop().playing);
+        let m = a.monitor();
+        assert!(wait_until(|| !m.transport().playing));
+        let at = a.status().position_beats;
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(a.status().position_beats, at, "stopped in place");
+        assert!(a.toggle().playing);
+        assert!(!a.toggle().playing);
+    }
+
+    #[test]
+    fn reopening_keeps_the_position_and_playing() {
+        let mut a = Audio::open(AudioMode::Silent);
+        let p = Project::default();
+        a.set_project(&p);
+        a.seek(4.0);
+        a.play();
+        assert!(wait_until(|| a.status().position_beats > 4.05));
+        a.reopen(None, &p);
+        assert_eq!(a.info().device, None, "still silent");
+        let s = a.status();
+        assert!(s.playing && s.position_beats >= 4.05, "{s:?}");
+        assert!(wait_until(|| a.status().position_beats > s.position_beats));
+        assert!(!a.stalled());
+        // A transport stopped for longer than the stall time does not look stalled on play.
+        a.stop();
+        std::thread::sleep(STALL + Duration::from_millis(100));
+        a.play();
+        assert!(!a.stalled());
+    }
+
+    #[test]
+    fn the_silent_clock_wraps_in_the_loop() {
+        let mut a = Audio::open(AudioMode::Silent);
+        let p = Project {
+            tempo_bpm: 960.0,
+            loop_region: Some((0.0, 2.0)),
+            ..Project::default()
         };
-        let mut tr = Transport::new();
+        a.set_project(&p);
+        a.play();
+        // 16 beats a second over a two-beat loop: it wraps several times.
+        let mut max = 0f64;
         let t0 = Instant::now();
-        tr.seek_at(looped, 6.0, t0);
-        tr.play_at(looped, t0);
-        // 3 s at 120 bpm = 6 beats: 6 → 12, which wraps into [4, 8) as 4.
-        let s = tr.status_at(looped, t0 + Duration::from_secs(3));
-        assert!((s.position_beats - 4.0).abs() < 1e-9, "{s:?}");
-        let fast = Timing {
-            tempo_bpm: 240.0,
-            ..T
-        };
-        let s = tr.status_at(fast, t0 + Duration::from_secs(4));
-        // The second at 120 bpm (anchored before the change) adds 2 beats: 4 → 6.
-        assert!((s.position_beats - 6.0).abs() < 1e-9, "{s:?}");
-        let s = tr.status_at(fast, t0 + Duration::from_secs(5));
-        assert!((s.position_beats - 10.0).abs() < 1e-9, "{s:?}");
+        while t0.elapsed() < Duration::from_millis(400) {
+            max = max.max(a.status().position_beats);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(max > 1.0 && max <= 2.0, "{max}");
     }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Track } from "../../api/types";
-import { dropIndex, isAudible, levelFrom, muteCommands, peakText, soloCommands } from "./helpers";
+import { clickMode, dropIndex, isAudible, levelFrom, muteCommands, peakText, soloCommands } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -38,6 +38,28 @@ describe("mixer helpers", () => {
       { type: "set_track_mute", track: 2, mute: false },
     ]);
   });
+
+  it("Alt-click sets every track to the clicked track's new state", () => {
+    const p = project(track(1), track(2, true, true), track(3, false, true));
+    expect(muteCommands(p, 1, "all")).toEqual([{ type: "set_track_mute", track: 1, mute: true }]);
+    expect(muteCommands(p, 2, "all")).toEqual([
+      { type: "set_track_mute", track: 2, mute: false },
+      { type: "set_track_mute", track: 3, mute: false },
+    ]);
+    expect(soloCommands(p, 1, "all")).toEqual([
+      { type: "set_track_solo", track: 1, solo: true },
+      { type: "set_track_solo", track: 3, solo: true },
+    ]);
+    expect(soloCommands(p, 2, "all")).toEqual([{ type: "set_track_solo", track: 2, solo: false }]);
+  });
+
+  it("maps modifiers to click modes", () => {
+    const e = (altKey = false, ctrlKey = false, metaKey = false) => ({ altKey, ctrlKey, metaKey });
+    expect(clickMode(e())).toBe("single");
+    expect(clickMode(e(false, true))).toBe("exclusive");
+    expect(clickMode(e(false, false, true))).toBe("exclusive");
+    expect(clickMode(e(true, true))).toBe("all");
+  });
 });
 
 describe("strip order and peaks", () => {
@@ -53,5 +75,29 @@ describe("strip order and peaks", () => {
     expect(peakText(1)).toBe("0.0");
     expect(peakText(2)).toBe("+6.0");
     expect(peakText(0.5)).toBe("-6.0");
+  });
+});
+
+describe("slot names", () => {
+  it("shows the kind's name when a device was left named as its kind", async () => {
+    const { slotName } = await import("./helpers");
+    const infos = [{ kind: "fx.chorus", name: "BBD Chorus" }] as never[];
+    const dev = (name: string) => ({ id: 1, kind: "fx.chorus", name, params: {}, data: {}, bypass: false });
+    expect(slotName(dev("fx.chorus"), infos)).toBe("BBD Chorus");
+    expect(slotName(dev("Wide chorus"), infos)).toBe("Wide chorus");
+    expect(slotName({ ...dev(""), kind: "clap:x" }, infos)).toBe("clap:x");
+  });
+});
+
+describe("sends", () => {
+  it("a knob at the bottom removes the send, anywhere else sets it", async () => {
+    const { sendCommand, splitReturns } = await import("./helpers");
+    expect(sendCommand(1, 9, -60, false)).toEqual({ type: "remove_send", track: 1, target: 9 });
+    expect(sendCommand(1, 9, -12, true)).toEqual({ type: "set_send", track: 1, target: 9, level_db: -12, pre_fader: true });
+    expect(sendCommand(1, 9, 20, false)).toMatchObject({ level_db: 6 });
+    const t = (id: number, kind: string) => ({ id, kind }) as never;
+    const s = splitReturns([t(1, "instrument"), t(2, "return"), t(3, "audio")]);
+    expect(s.tracks.map((x: { id: number }) => x.id)).toEqual([1, 3]);
+    expect(s.returns.map((x: { id: number }) => x.id)).toEqual([2]);
   });
 });

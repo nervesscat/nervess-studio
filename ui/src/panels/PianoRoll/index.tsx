@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { noteEventThrottled, onFrame } from "../../components";
 import { applyFunction, chordPitches, ghostNotes, type NoteFunction } from "./tools";
+import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
@@ -20,6 +21,12 @@ interface Prefs {
   ghosts: boolean;
   /** Scroll with the playhead while playing. */
   follow: boolean;
+  /** Keep drawn and moved notes on the scale. */
+  lock: boolean;
+  /** Quantise strength, 0..1 (1 = plain quantise). */
+  qStrength: number;
+  /** Quantise swing, 0..0.75 of a grid step on the off-beats. */
+  qSwing: number;
 }
 
 /** The piano roll for the selected MIDI clip. */
@@ -34,6 +41,9 @@ export function PianoRoll() {
     chord: "Note",
     ghosts: true,
     follow: true,
+    lock: false,
+    qStrength: 1,
+    qSwing: 0,
   });
 
   if (!project) return <Hint text="Connecting to the studio…" />;
@@ -288,6 +298,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const inspected = shown
     .filter((n) => selected.has(n.id))
     .sort((a, b) => a.start - b.start || a.pitch - b.pitch)[0];
+  const chordName = describeChords(shown.filter((n) => selected.has(n.id)));
 
   const addNotes = async (specs: NoteSpec[]) => {
     if (!specs.length) return;
@@ -312,6 +323,19 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     setSelected((s) => new Set([...s].filter((id) => !ids.includes(id))));
   };
 
+  const locked = prefs.lock && prefs.scale !== "Chromatic";
+  const onScale = (p: number) => (locked ? snapToScale(p, prefs.root, prefs.scale) : p);
+
+  /** Arrow keys: semitones, or scale steps when locked (octaves stay octaves). */
+  const step = (delta: number) => {
+    if (!locked || Math.abs(delta) === 12) return transpose(delta);
+    const sel = selectedNotes();
+    const after = transposeInScale(sel, delta, prefs.root, prefs.scale);
+    if (!after || !sel.length) return;
+    updateNotes(sel, after);
+    if (sel.length === 1) audition(after[0].pitch, sel[0].velocity);
+  };
+
   const transpose = (delta: number) => {
     const sel = selectedNotes();
     const dp = g.clampTranspose(sel, delta);
@@ -328,7 +352,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   const doQuantise = (ends: boolean) => {
     const targets = selected.size ? selectedNotes() : shown;
-    const q = g.quantise(targets, grid || 0.25, ends);
+    const q = g.quantise(targets, grid || 0.25, ends, { strength: prefs.qStrength, swing: prefs.qSwing });
     if (q.length) updateNotes(targets.filter((n) => q.some((x) => x.id === n.id)), q);
   };
 
@@ -391,8 +415,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Ctrl+D", label: "Duplicate after the selection", run: duplicate },
       { keys: "Q", label: "Quantise starts", run: () => doQuantise(false) },
       { keys: "Shift+Q", label: "Quantise starts and ends", run: () => doQuantise(true) },
-      { keys: "ArrowUp", label: "Transpose up", repeat: true, run: () => transpose(1) },
-      { keys: "ArrowDown", label: "Transpose down", repeat: true, run: () => transpose(-1) },
+      { keys: "ArrowUp", label: "Transpose up (a scale step when locked)", repeat: true, run: () => step(1) },
+      { keys: "ArrowDown", label: "Transpose down (a scale step when locked)", repeat: true, run: () => step(-1) },
       { keys: "Shift+ArrowUp", label: "Octave up", repeat: true, run: () => transpose(12) },
       { keys: "Shift+ArrowDown", label: "Octave down", repeat: true, run: () => transpose(-12) },
       { keys: "ArrowLeft", label: "Nudge earlier", repeat: true, run: () => nudge(-1) },
@@ -479,9 +503,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       return begin(e, { kind, anchor: hit.note, originals: shown.filter((n) => sel.has(n.id)) }, x, y);
     }
     if (prefs.tool === "draw" && !e.shiftKey) {
-      const pitch = g.clampPitch(g.yToPitch(y, view));
+      const pitch = onScale(g.clampPitch(g.yToPitch(y, view)));
       const start = Math.max(0, g.snapFloor(g.xToBeat(x, view), e.altKey ? 0 : grid));
-      const drafts: Note[] = chordPitches(pitch, prefs.chord).map((p, i) => ({
+      const drafts: Note[] = chordPitches(pitch, prefs.chord, { root: prefs.root, scale: prefs.scale }).map((p, i) => ({
         id: DRAFT - i,
         pitch: p,
         start,
@@ -553,7 +577,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         const a = d.anchor!;
         const raw = a.start + (x - d.x) / view.beatPx;
         const dt = g.clampShift(d.originals, (gr > 0 ? g.snapRound(raw, gr) : raw) - a.start);
-        const dp = g.clampTranspose(d.originals, g.yToPitch(y, view) - g.yToPitch(d.y, view));
+        const rawDp = g.yToPitch(y, view) - g.yToPitch(d.y, view);
+        // Locked: the dragged note lands on the scale, the others move with it.
+        const dp = g.clampTranspose(d.originals, locked ? onScale(a.pitch + rawDp) - a.pitch : rawDp);
         if (a.pitch + dp !== d.lastPitch) {
           d.lastPitch = a.pitch + dp;
           audition(d.lastPitch, a.velocity);
@@ -664,6 +690,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         bar={bar}
         onLength={(length) => void run({ type: "resize_clip", clip: clip.id, length })}
         onQuantise={() => doQuantise(false)}
+        qStrength={prefs.qStrength}
+        setQStrength={(qStrength) => setPrefs({ qStrength })}
+        qSwing={prefs.qSwing}
+        setQSwing={(qSwing) => setPrefs({ qSwing })}
         selectedCount={selected.size}
         noteCount={notes.length}
         onZoom={zoom}
@@ -673,6 +703,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setGhosts={(ghosts) => setPrefs({ ghosts })}
         follow={prefs.follow}
         setFollow={(follow) => setPrefs({ follow })}
+        lock={prefs.lock}
+        setLock={(lock) => setPrefs({ lock })}
+        chordName={chordName}
         onFunction={runFunction}
         inspected={inspected ?? null}
         onInspect={inspect}

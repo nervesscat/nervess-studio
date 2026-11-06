@@ -15,6 +15,8 @@ export interface SliderProps {
   disabled?: boolean;
   onChange?: (value: number) => void;
   onCommit: (value: number) => void;
+  /** Where the human usually leaves it (a tick beside the track; U jumps there). */
+  usual?: number;
 }
 
 const CAP = 8;
@@ -23,7 +25,7 @@ const CAP = 8;
  * A vertical slider in the manner of a synth's front panel: drag (Shift fine), wheel, arrows,
  * double-click to default. Same scale as a knob for the same param.
  */
-export function Slider({ value, min, max, default: def, unit, label, height = 64, disabled, onChange, onCommit }: SliderProps) {
+export function Slider({ value, min, max, default: def, unit, label, height = 64, disabled, onChange, onCommit, usual }: SliderProps) {
   const p: ScaleParam = { min, max, default: def, unit };
   const { shown, active, bind } = useDragValue({
     value,
@@ -38,8 +40,10 @@ export function Slider({ value, min, max, default: def, unit, label, height = 64
   });
   const n = toNorm(shown, p);
   const text = formatValue(shown, unit);
+  const u = usual !== undefined && Number.isFinite(usual) ? Math.min(max, Math.max(min, usual)) : undefined;
+  const title = (label ? `${label}: ${text}` : text) + (u !== undefined ? ` (you usually: ${formatValue(u, unit)}; U to go there)` : "");
   return (
-    <div className={`w-slider${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`} title={label ? `${label}: ${text}` : text}>
+    <div className={`w-slider${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`} title={title}>
       <div
         className="w-slider-track"
         style={{ height }}
@@ -51,7 +55,17 @@ export function Slider({ value, min, max, default: def, unit, label, height = 64
         aria-valuenow={shown}
         aria-valuetext={text}
         {...bind}
+        onKeyDown={(e) => {
+          if ((e.key === "u" || e.key === "U") && u !== undefined && !disabled && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            onCommit(u);
+            return;
+          }
+          bind.onKeyDown(e);
+        }}
       >
+        {u !== undefined && <div className="w-slider-usual" style={{ bottom: `calc(${toNorm(u, p) * 100}% - 1px)` }} />}
         <div className="w-slider-fill" style={{ height: `${n * 100}%` }} />
         <div className="w-slider-cap" style={{ bottom: `calc(${n * 100}% - ${(n * CAP).toFixed(1)}px)` }} />
       </div>

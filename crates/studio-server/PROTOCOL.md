@@ -1,0 +1,99 @@
+# The studio protocol
+
+What the UI (`ui/src/api/client.ts`) and other clients talk to. One process serves it all on
+`127.0.0.1` (port 7340 by default, or any free port with `--port 0`):
+
+- the HTTP API under `/api`, JSON in and out;
+- live updates on the WebSocket `/ws`;
+- MCP (streamable HTTP, JSON replies) at `/mcp`, or over stdin/stdout with `--stdio`;
+- the built UI (`ui/dist`) at `/`.
+
+Every edit goes through `studio_core::Command`s, so it can be undone and is in the action log.
+Things that are not edits but say something about taste (play, stop, auditions, renders,
+saves) are logged as events. Errors answer `{error: "..."}` with a 4xx/5xx status:
+400 malformed request, 404 missing file or track, 409 conflict (save without a path),
+422 a command or file the studio rejects.
+That holds for every failure under `/api`, including bodies that are not JSON (400) or not
+the route's shape (422), unknown routes (404), methods a route does not take (405, with
+`Allow`), bodies over the size limit (413) and a handler that fails unexpectedly (500).
+
+`tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
+
+## Project and edits
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/project` | the project, plus `revision`, `can_undo`, `can_redo`, `file: {path, dirty}` |
+| `POST /api/commands {commands: [Command]}` | `{outcomes: [{created: [id]}]}`; the batch is one undo step, all or nothing |
+| `POST /api/undo`, `POST /api/redo` | `{undone}` / `{redone}` (booleans) |
+| `GET /api/devices` | every device type (`DeviceInfo`) with `presets: [{name, tags, params}]` |
+| `GET /api/actions?limit=200` | the latest action-log entries |
+| `POST /api/render {from_beats?, seconds?}` | an offline render's analysis (peak, RMS, LUFS, spectrum) |
+| `POST /api/event {what, detail?}` | `{ok}`; logs a taste event (`what`: 1 to 64 characters) |
+
+## Transport and live playing
+
+The transport drives the realtime engine. On a machine with no audio device, or with
+`--no-audio` / `NERVESS_STUDIO_NO_AUDIO=1`, the engine runs on a silent clock instead: the
+playhead, loop and meters behave the same, nothing is heard.
+
+| Request | Answer |
+| --- | --- |
+| `POST /api/transport {action: "play"\|"stop"\|"toggle"\|"seek"\|"panic", beats?}` | `{playing, position_beats}`; `seek` needs `beats`; `panic` silences every note and tail |
+| `GET /api/transport` | `{playing, position_beats}` |
+| `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
+| `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
+| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`; `device` is null on the silent clock |
+| `POST /api/audio {action: "reopen", silent?}` | closes the output and opens it again (the default device as it is now, or the silent clock with `silent: true`), keeping position and playback; answers as `GET` |
+
+When a playing device stops calling back (unplugged, taken by another program) the studio
+reopens the output by itself, on the new default device or the silent clock.
+
+## WebSocket `/ws`
+
+Server to client only, one JSON object per text message:
+
+- `{type: "project", project}` on connect and after every change (any client's: the UI, an
+  agent over MCP, a file opened). `project` is what `GET /api/project` answers.
+- `{type: "transport", playing, position_beats}` on connect, after every transport request,
+  and about 30 times a second while playing.
+- `{type: "meters", tracks: {"<track id>": [l, r]}, master: [l, r]}`: linear peaks
+  (1.0 = 0 dBFS) with a falling ballistic, about 20 times a second while anything sounds
+  (playback, auditioned notes, effect tails), then one all-zero frame.
+
+## Files
+
+Relative paths resolve inside `<data>/projects`; absolute paths are used as given.
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/files/current` | `{path, name, dirty, revision, projects_dir, recovery}`; `recovery` is a newer autosave of this project or null |
+| `GET /api/files/recent`, `GET /api/files/autosaves` | `[{path, name, at}]`, newest first |
+| `POST /api/files/new {name?}` | the file status; unsaved changes are autosaved first |
+| `POST /api/files/open {path}` | the file status |
+| `POST /api/files/recover` | opens the newer autosave, keeping the file it belongs to, unsaved |
+| `POST /api/files/save` | the file status; 409 when the project has no path yet |
+| `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
+
+## Import and export
+
+| Request | Answer |
+| --- | --- |
+| `POST /api/import/midi` with the file as the body (`?at=&instrument=&drum_instrument=&set_tempo=`), or JSON `{path, ...}` | `{outcomes, tracks, notes, tempo_bpm, length_beats, path}`; one undo step |
+| `POST /api/export/midi {path?, tracks?}` | the `.mid` file itself (`audio/midi`), or `{path}` when a path is given |
+| `POST /api/import/audio` with a WAV as the body (`?name=&track=&start=&add_track=`), or JSON `{path, track?, start?, add_track?}` | `{path, seconds, sample_rate, channels, bits_per_sample}`, plus `outcomes` when placed as a clip |
+| `GET /api/samples/peaks?path=&per_second=` | a sample file's waveform peaks (100 buckets a second by default, 1 to 1000); relative paths resolve next to the project's file first; cached until the file changes |
+| `POST /api/export/wav {path?, mix?, stems?, tracks?, from_beats?, to_beats?, tail_seconds?, sample_rate?, bit_depth?: "16"\|"24"\|"32f", normalize_db?, master_fx?}` | `{files: [{path, track, name, analysis}]}`: the mix and/or one stem per track |
+
+## MCP at `/mcp`
+
+`POST /mcp` with one JSON-RPC message. `initialize` answers an `mcp-session-id` header; send
+it back on later requests so the action log names the agent (its `clientInfo.name`).
+Notifications answer 202. `tools/list` lists the tools; `tools/call` answers
+`{content: [{type: "text", text}], structuredContent}`, with `isError: true` for a failed call.
+The same tools run over stdin/stdout with `nervess-studio --stdio`.
+Inside the studio (HTTP and stdio) the transport tools (`play`, `stop`, `seek`,
+`transport_status`) and the live tools drive the running engine: `get_meters` reads the
+meters (peak and RMS in dBFS per track and master, and whether the master clipped since the
+last call), `audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear
+(HTTP only: over stdio there is no audio output). Both are logged as the agent's events.

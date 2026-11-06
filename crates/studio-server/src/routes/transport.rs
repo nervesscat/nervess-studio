@@ -1,21 +1,33 @@
-//! `POST /api/transport {action: "play"|"stop"|"seek"|"toggle", beats?}` → `{playing, position_beats}`.
-//! Every change is also pushed to the sockets; play (with the loop region, if
-//! any) and stop are logged as taste events.
+//! The transport and live playing:
+//! - `POST /api/transport {action: "play"|"stop"|"seek"|"toggle"|"panic", beats?}` →
+//!   `{playing, position_beats}`; `GET /api/transport` → the same.
+//! - `POST /api/audition {track, pitch, velocity?, on}`: plays (or releases) a note on a
+//!   track's instrument now, for piano keys and note previews.
+//! - `GET /api/audio` → `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`;
+//!   `POST /api/audio {action: "reopen", silent?}` closes the output and opens it again (the
+//!   default device as it is now, or the silent clock), keeping position and playback.
+//!
+//! Every transport change is also pushed to the sockets; play (with the loop region, if any),
+//! stop and auditions are logged as taste events.
 
 use super::error;
 use crate::state::AppState;
-use crate::transport::{transport_msg, Timing};
+use crate::transport::transport_msg;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
-use serde_json::json;
-use studio_core::{Actor, Source};
+use serde_json::{json, Value};
+use studio_core::{Actor, Id, Source};
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/api/transport", post(post_transport).get(get_transport))
+    Router::new()
+        .route("/api/transport", post(post_transport).get(get_transport))
+        .route("/api/audition", post(post_audition))
+        .route("/api/wheels", post(post_wheels))
+        .route("/api/audio", get(get_audio).post(post_audio))
 }
 
 #[derive(Deserialize)]
@@ -25,6 +37,7 @@ enum TransportAction {
     Stop,
     Seek,
     Toggle,
+    Panic,
 }
 
 #[derive(Deserialize)]
@@ -34,22 +47,24 @@ struct TransportBody {
 }
 
 async fn get_transport(State(st): State<AppState>) -> Response {
-    let timing = Timing::of(st.studio.lock().unwrap().session.project());
-    let s = st.transport.lock().unwrap().status(timing);
+    let s = st.audio.lock().unwrap().status();
     Json(s).into_response()
 }
 
 async fn post_transport(State(st): State<AppState>, Json(body): Json<TransportBody>) -> Response {
-    let timing = Timing::of(st.studio.lock().unwrap().session.project());
     let (before, after) = {
-        let mut t = st.transport.lock().unwrap();
-        let before = t.is_playing();
+        let mut a = st.audio.lock().unwrap();
+        let before = a.is_playing();
         let after = match body.action {
-            TransportAction::Play => t.play(timing),
-            TransportAction::Stop => t.stop(timing),
-            TransportAction::Toggle => t.toggle(timing),
+            TransportAction::Play => a.play(),
+            TransportAction::Stop => a.stop(),
+            TransportAction::Toggle => a.toggle(),
+            TransportAction::Panic => {
+                a.panic();
+                a.status()
+            }
             TransportAction::Seek => match body.beats.filter(|b| b.is_finite()) {
-                Some(b) => t.seek(timing, b),
+                Some(b) => a.seek(b),
                 None => return error(StatusCode::BAD_REQUEST, "seek needs beats"),
             },
         };
@@ -71,4 +86,118 @@ async fn post_transport(State(st): State<AppState>, Json(body): Json<TransportBo
     }
     st.broadcast(&transport_msg(after));
     Json(after).into_response()
+}
+
+#[derive(Deserialize)]
+struct AuditionBody {
+    track: Id,
+    pitch: u8,
+    #[serde(default = "full")]
+    velocity: f32,
+    on: bool,
+}
+
+fn full() -> f32 {
+    1.0
+}
+
+async fn post_audition(State(st): State<AppState>, Json(b): Json<AuditionBody>) -> Response {
+    if b.pitch > 127 || !(0.0..=1.0).contains(&b.velocity) {
+        return error(StatusCode::BAD_REQUEST, "pitch 0..=127, velocity 0..=1");
+    }
+    {
+        let mut s = st.studio.lock().unwrap();
+        if s.session.project().track(b.track).is_none() {
+            return error(StatusCode::NOT_FOUND, format!("no track {}", b.track));
+        }
+        if b.on {
+            s.session.note_event(
+                &Actor::human(),
+                Source::Ui,
+                "audition",
+                json!({ "track": b.track, "pitch": b.pitch, "velocity": b.velocity }),
+            );
+        }
+    }
+    let mut a = st.audio.lock().unwrap();
+    if b.on {
+        a.note_on(b.track, b.pitch, b.velocity);
+    } else {
+        a.note_off(b.track, b.pitch);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+/// Live pitch and mod wheel positions for a track's instrument; either may be left out.
+#[derive(Deserialize)]
+struct WheelsBody {
+    track: Id,
+    #[serde(default)]
+    bend: Option<f32>,
+    #[serde(default)]
+    mod_wheel: Option<f32>,
+}
+
+async fn post_wheels(State(st): State<AppState>, Json(b): Json<WheelsBody>) -> Response {
+    let bend_ok = b.bend.is_none_or(|x| (-1.0..=1.0).contains(&x));
+    let wheel_ok = b.mod_wheel.is_none_or(|x| (0.0..=1.0).contains(&x));
+    if !bend_ok || !wheel_ok {
+        return error(StatusCode::BAD_REQUEST, "bend -1..=1, mod_wheel 0..=1");
+    }
+    if st
+        .studio
+        .lock()
+        .unwrap()
+        .session
+        .project()
+        .track(b.track)
+        .is_none()
+    {
+        return error(StatusCode::NOT_FOUND, format!("no track {}", b.track));
+    }
+    let mut a = st.audio.lock().unwrap();
+    if let Some(bend) = b.bend {
+        a.pitch_bend(b.track, bend);
+    }
+    if let Some(amount) = b.mod_wheel {
+        a.mod_wheel(b.track, amount);
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+#[derive(Deserialize)]
+struct AudioBody {
+    action: String,
+    #[serde(default)]
+    silent: Option<bool>,
+}
+
+async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Response {
+    if b.action != "reopen" {
+        return error(StatusCode::BAD_REQUEST, "action: reopen");
+    }
+    let mode = b.silent.map(|s| {
+        if s {
+            crate::transport::AudioMode::Silent
+        } else {
+            crate::transport::AudioMode::Auto
+        }
+    });
+    let st2 = st.clone();
+    if let Err(e) = tokio::task::spawn_blocking(move || crate::transport::reopen(&st2, mode)).await
+    {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, e);
+    }
+    get_audio(State(st)).await.into_response()
+}
+
+async fn get_audio(State(st): State<AppState>) -> Json<Value> {
+    let mut a = st.audio.lock().unwrap();
+    let stalled = a.stalled();
+    let t = a.monitor().transport();
+    let mut v = serde_json::to_value(a.info()).unwrap_or(Value::Null);
+    v["cpu_load"] = json!(t.cpu_load);
+    v["xruns"] = json!(t.xruns);
+    v["stalled"] = json!(stalled);
+    Json(v)
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, DeviceInfo, ParamInfo, Project } from "../../api/types";
-import { byCategory, groupParams, matchingPreset, ownerOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { abCopyAToB, abSwitch, byCategory, emptyAb, groupParams, matchingPreset, ownerOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 const param = (id: string, group: string, def = 0.5): ParamInfo => ({ id, name: id, min: 0, max: 1, default: def, unit: "normal", choices: [], group });
 
@@ -62,5 +62,27 @@ describe("rack tools", () => {
     expect(stepPreset(ps, "B", 1)?.name).toBe("A");
     expect(stepPreset(ps, "", -1)?.name).toBe("B");
     expect(stepPreset([], "", 1)).toBeNull();
+  });
+});
+
+describe("A/B compare", () => {
+  it("switching stores the live params and applies the other slot in one SetParams", () => {
+    const first = abSwitch(emptyAb(), device({ a: 0.2 }), info);
+    expect(first.command).toBeNull();
+    expect(first.ab.active).toBe("b");
+    // edit on B, then go back to A: only the changed params move
+    const back = abSwitch(first.ab, device({ a: 0.9, b: 0.1 }), info);
+    expect(back.ab.active).toBe("a");
+    expect(back.ab.b).toEqual({ a: 0.9, b: 0.1, c: 0 });
+    expect(back.command).toEqual({ type: "set_params", device: 9, params: { a: 0.2, b: 0.5 } });
+  });
+
+  it("copies A to B, applying it when B is live", () => {
+    const onA = abCopyAToB(emptyAb(), device({ a: 0.3 }), info);
+    expect(onA.command).toBeNull();
+    expect(onA.ab.b).toEqual({ a: 0.3, b: 0.5, c: 0 });
+    const onB = abCopyAToB({ active: "b", a: { a: 0.3, b: 0.5, c: 0 }, b: null }, device({ a: 0.7 }), info);
+    expect(onB.command).toEqual({ type: "set_params", device: 9, params: { a: 0.3 } });
+    expect(onB.ab.b).toEqual(onB.ab.a);
   });
 });

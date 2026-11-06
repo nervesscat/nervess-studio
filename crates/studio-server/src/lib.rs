@@ -3,7 +3,8 @@
 //! - the MCP server over streamable HTTP at `/mcp`, or over stdio ([`run_stdio`]),
 //! - the built UI at `/` when `ui/dist` exists.
 //!
-//! The `nervess-studio` binary and the desktop shell both start it with [`start`].
+//! The `nervess-studio` binary and the desktop shell both start it with [`start`]. Every route
+//! and message is listed in `PROTOCOL.md` next to this crate.
 
 pub mod routes;
 pub mod state;
@@ -30,6 +31,8 @@ pub struct Options {
     pub project: Option<PathBuf>,
     pub ui: Option<PathBuf>,
     pub stdio: bool,
+    /// `Silent` plays on a clock instead of the audio device (`--no-audio`).
+    pub audio: transport::AudioMode,
 }
 
 impl Default for Options {
@@ -40,12 +43,17 @@ impl Default for Options {
             project: None,
             ui: None,
             stdio: false,
+            audio: if std::env::var_os("NERVESS_STUDIO_NO_AUDIO").is_some_and(|v| !v.is_empty()) {
+                transport::AudioMode::Silent
+            } else {
+                transport::AudioMode::Auto
+            },
         }
     }
 }
 
 impl Options {
-    /// `--port <n>`, `--data <dir>`, `--project <file>`, `--ui <dir>`, `--stdio`.
+    /// `--port <n>`, `--data <dir>`, `--project <file>`, `--ui <dir>`, `--stdio`, `--no-audio`.
     pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
         let mut a = Self::default();
         let mut it = args.into_iter();
@@ -56,6 +64,7 @@ impl Options {
                 "--project" => a.project = it.next().map(PathBuf::from),
                 "--ui" => a.ui = it.next().map(PathBuf::from),
                 "--stdio" => a.stdio = true,
+                "--no-audio" => a.audio = transport::AudioMode::Silent,
                 _ => eprintln!("unknown argument {arg}"),
             }
         }
@@ -152,7 +161,13 @@ impl Running {
 pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let studio = open_studio(opts)?;
     let ui_dir = routes::ui::find_ui_dir(opts.ui.clone());
-    let state = AppState::new(studio, transport::Transport::new(), ui_dir.clone());
+    let audio = tokio::task::spawn_blocking({
+        let mode = opts.audio;
+        move || transport::Audio::open(mode)
+    })
+    .await?;
+    let output = audio.info().device.clone();
+    let state = AppState::new(studio, audio, ui_dir.clone());
     let listener =
         tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], opts.port))).await?;
     let addr = listener.local_addr()?;
@@ -170,8 +185,9 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
             .await
     });
     eprintln!(
-        "nervess-studio on http://{addr} (MCP at /mcp, data in {}, UI {})",
+        "nervess-studio on http://{addr} (MCP at /mcp, data in {}, audio {}, UI {})",
         opts.data.display(),
+        output.as_deref().unwrap_or("silent"),
         ui_dir.map_or("not built".into(), |d| d.display().to_string()),
     );
     Ok(Running {
@@ -239,12 +255,14 @@ mod lib_tests {
             "--project",
             "a.nervess",
             "--stdio",
+            "--no-audio",
         ];
         let o = Options::from_args(args.map(String::from));
         assert_eq!(o.port, 0);
         assert_eq!(o.data, PathBuf::from("/tmp/d"));
         assert_eq!(o.project, Some(PathBuf::from("a.nervess")));
         assert!(o.stdio);
+        assert_eq!(o.audio, transport::AudioMode::Silent);
         assert!(default_data_dir().ends_with("nervess-studio"));
     }
 
@@ -255,6 +273,7 @@ mod lib_tests {
         let opts = Options {
             port: 0,
             data: data.clone(),
+            audio: transport::AudioMode::Silent,
             ..Default::default()
         };
         let running = start(&opts).await.unwrap();
@@ -279,6 +298,7 @@ mod lib_tests {
         let opts = Options {
             port: 0,
             data,
+            audio: transport::AudioMode::Silent,
             ..Default::default()
         };
         let (ready_tx, ready_rx) = oneshot::channel();

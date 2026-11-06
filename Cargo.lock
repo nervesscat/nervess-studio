@@ -1721,9 +1721,19 @@ dependencies = [
  "studio-core",
  "studio-device",
  "studio-engine",
+ "studio-files",
  "studio-fx",
+ "studio-host",
  "studio-log",
+ "studio-music",
  "studio-synths",
+]
+
+[[package]]
+name = "studio-music"
+version = "0.1.0"
+dependencies = [
+ "studio-core",
 ]
 
 [[package]]
@@ -1732,6 +1742,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "futures-util",
+ "reqwest",
  "serde",
  "serde_json",
  "studio-core",
@@ -1744,6 +1756,7 @@ dependencies = [
  "studio-mcp",
  "studio-synths",
  "tokio",
+ "tokio-tungstenite",
  "tower",
 ]
 

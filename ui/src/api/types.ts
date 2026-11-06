@@ -13,6 +13,8 @@ export interface Project {
   loop_region: [Beats, Beats] | null;
   /** Arrangement markers, sorted by beat; each starts a section that runs to the next. */
   markers: Marker[];
+  /** Tempo changes after the start, sorted by beat; `tempo_bpm` is the tempo at the start. Absent when there are none. */
+  tempo_changes?: TempoChange[];
   next_id: Id;
   revision?: number;
   can_undo?: boolean;
@@ -46,6 +48,12 @@ export interface FileEntry {
   at: number;
 }
 
+/** From `beat` on, the tempo is `bpm` (until the next change). */
+export interface TempoChange {
+  beat: Beats;
+  bpm: number;
+}
+
 /** A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section. */
 export interface Marker {
   id: Id;
@@ -55,8 +63,9 @@ export interface Marker {
   color: string;
 }
 
-/** `return`: an effect bus with no clips or instrument that other tracks send to. */
-export type TrackKind = "instrument" | "audio" | "return";
+/** `return`: an effect bus other tracks send to. `group`: a folder track; the tracks in it mix
+ * through its bus. Neither holds clips. */
+export type TrackKind = "instrument" | "audio" | "return" | "group";
 
 export interface Track {
   id: Id;
@@ -68,6 +77,8 @@ export interface Track {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** The group track this one sits in (absent: none). */
+  group?: Id | null;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
 }
@@ -110,7 +121,14 @@ export interface Clip {
 
 export type ClipContent =
   | { type: "midi"; notes: Note[] }
-  | { type: "audio"; source: string; offset_seconds: number; gain_db: number };
+  | {
+      type: "audio";
+      source: string;
+      offset_seconds: number;
+      gain_db: number;
+      fade_in_beats: number;
+      fade_out_beats: number;
+    };
 
 export interface Note {
   id: Id;
@@ -175,6 +193,17 @@ export interface ActionEntry {
   tempo_bpm: number;
 }
 
+/** A request the human posted to agents (studio-log `inbox::Request`), with its reply once handled. */
+export interface InboxRequest {
+  id: number;
+  text: string;
+  track?: Id;
+  /** Who posted it: "human" or an agent's name. */
+  by: string;
+  at_ms: number;
+  handled?: { reply: string; by: string; at_ms: number };
+}
+
 /** A preset as a device ships it (studio-device `Preset`); params arrive as [id, value] pairs. */
 export interface PresetInfo {
   name: string;
@@ -193,7 +222,22 @@ export interface TransportState {
   position_beats: Beats;
 }
 
-export type TransportAction = "play" | "stop" | "seek" | "toggle";
+/** `panic` silences every note and effect tail at once. */
+export type TransportAction = "play" | "stop" | "seek" | "toggle" | "panic";
+
+/** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
+export interface AudioInfo {
+  device: string | null;
+  sample_rate: number;
+  channels: number;
+  /** Why there is no device, when there is none. */
+  fallback: string | null;
+  /** Render time over the time the audio covers (1.0 = the deadline). */
+  cpu_load: number;
+  xruns: number;
+  /** Playing, but the device stopped calling back (it is being reopened). */
+  stalled: boolean;
+}
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
 export type StereoLevel = [number, number];
@@ -261,6 +305,12 @@ export interface SamplePeaks {
   frames_per_bucket: number;
   min: number[];
   max: number[];
+}
+
+/** A stored sample as GET /api/samples lists it (studio-files `SampleEntry`). */
+export interface SampleEntry extends SampleInfo {
+  /** The name it was imported under. */
+  name: string;
 }
 
 /** POST /api/export/wav body (studio-files `BounceOptions` + path). */

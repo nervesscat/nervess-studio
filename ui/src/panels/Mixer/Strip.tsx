@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
-import type { Bus, Device, DeviceInfo, Id } from "../../api/types";
+import type { Bus, Device, DeviceInfo, Id, Send } from "../../api/types";
 import { Fader, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
-import { levelFrom } from "./helpers";
+import { clickMode, levelFrom, slotName, type ClickMode } from "./helpers";
 import { Peak } from "./Peak";
+import { Sends } from "./Sends";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -16,14 +17,23 @@ export interface StripProps {
   mute?: boolean;
   solo?: boolean;
   armed?: boolean;
+  /** A return bus: no instrument, no arm, no sends of its own. */
+  isReturn?: boolean;
+  /** No sends of its own but others have them: keep the fader level with theirs. */
+  alignSends?: boolean;
+  /** The first return strip (a divider before it). */
+  firstReturn?: boolean;
+  /** This track's sends and the returns it can send to (none for master and returns). */
+  sends?: readonly Send[];
+  returns?: readonly { id: Id; name: string }[];
   /** Dimmed: muted, or silenced by another track's solo. */
   silent?: boolean;
   selected: boolean;
   narrow: boolean;
   faderHeight: number;
   peakReset: number;
-  onMute?: (exclusive: boolean) => void;
-  onSolo?: (exclusive: boolean) => void;
+  onMute?: (mode: ClickMode) => void;
+  onSolo?: (mode: ClickMode) => void;
   /** Strip drag-and-drop: `after` = dropped on the right half. */
   onDropStrip?: (dragged: Id, after: boolean) => void;
 }
@@ -68,7 +78,7 @@ export function Strip(p: StripProps) {
 
   return (
     <div
-      className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}${p.narrow ? " is-narrow" : ""}${drop ? ` drop-${drop}` : ""}`}
+      className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}${p.isReturn ? " is-return" : ""}${p.firstReturn ? " is-first-return" : ""}${p.narrow ? " is-narrow" : ""}${drop ? ` drop-${drop}` : ""}`}
       data-testid="mixer-strip"
       data-track-id={key}
       onPointerDown={() => !isMaster && !p.selected && pick()}
@@ -132,10 +142,10 @@ export function Strip(p: StripProps) {
         {p.instrument && (
           <div
             className={`mx-insert is-instrument${selectedDevice === p.instrument.id ? " is-selected" : ""}`}
-            title={`Instrument: ${p.instrument.name} (click to open in the rack)`}
+            title={`Instrument: ${slotName(p.instrument, devices)} (click to open in the rack)`}
             onClick={() => openDevice(p.instrument!.id)}
           >
-            {p.instrument.name}
+            {slotName(p.instrument, devices)}
           </div>
         )}
         {p.bus.effects.map((d, i) => (
@@ -143,7 +153,7 @@ export function Strip(p: StripProps) {
             key={d.id}
             draggable
             className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
-            title={`${d.name}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder, right-click to remove`}
+            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder, right-click to remove`}
             onClick={() => openDevice(d.id)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -176,7 +186,7 @@ export function Strip(p: StripProps) {
                 void run({ type: "set_bypass", device: d.id, bypass: !d.bypass });
               }}
             />
-            {d.name}
+            {slotName(d, devices)}
           </div>
         ))}
         <AddInsert devices={devices} onPick={(kind) => void run({ type: "add_effect", track: p.track, kind, name: null, index: null })} />
@@ -190,11 +200,18 @@ export function Strip(p: StripProps) {
         )}
       </div>
 
+      {p.track !== null && p.returns && p.returns.length > 0 ? (
+        <Sends track={p.track} trackName={p.name} sends={p.sends ?? []} returns={p.returns} />
+      ) : (
+        p.alignSends && <div className="mx-sends-spacer" />
+      )}
+
       <div className="mx-buttons">
         {!isMaster && (
           <>
-            <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl-click: mute all others)" onChange={(_, e) => p.onMute?.(e.ctrlKey || e.metaKey || e.altKey)} />
-            <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl-click: solo only this)" onChange={(_, e) => p.onSolo?.(e.ctrlKey || e.metaKey || e.altKey)} />
+            <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
+            <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)" onChange={(_, e) => p.onSolo?.(clickMode(e))} />
+            {!p.isReturn && (
             <Toggle
               on={!!p.armed}
               label="●"
@@ -202,6 +219,7 @@ export function Strip(p: StripProps) {
               title="Arm for recording"
               onChange={(armed) => p.track !== null && void run({ type: "set_track_armed", track: p.track, armed })}
             />
+            )}
           </>
         )}
       </div>
@@ -226,7 +244,7 @@ function AddInsert({ devices, onPick }: { devices: DeviceInfo[]; onPick: (kind: 
   const effects = devices.filter((d) => d.role === "effect").sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
   if (!effects.length) return null;
   return (
-    <select className="mx-add" value="" title="Add an effect" onChange={(e) => e.target.value && onPick(e.target.value)} onKeyDown={(e) => e.stopPropagation()}>
+    <select className="mx-add" value="" title="Add an effect" aria-label="Add an effect" onChange={(e) => e.target.value && onPick(e.target.value)} onKeyDown={(e) => e.stopPropagation()}>
       <option value="">+</option>
       {effects.map((d) => (
         <option key={d.kind} value={d.kind}>

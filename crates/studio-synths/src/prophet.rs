@@ -4,6 +4,7 @@
 //! osc A pulse width and the filter), Wheel-Mod (LFO / noise into pitch, PW, filter), glide,
 //! unison and a vintage control for per-voice drift.
 
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
@@ -73,10 +74,22 @@ pub static INFO: DeviceInfo = DeviceInfo {
         .group("Performance"),
         ParamInfo::new("vintage", "Vintage", 0.0, 1.0, 0.3, Unit::Normal).group("Performance"),
         ParamInfo::new("vel_sens", "Velocity", 0.0, 1.0, 0.0, Unit::Normal).group("Performance"),
+        ParamInfo::new(
+            "vel_filter",
+            "Velocity > Filter",
+            0.0,
+            1.0,
+            0.0,
+            Unit::Normal,
+        )
+        .group("Performance"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
     ],
 };
 
+/// How far the filter closes for the softest note at full `vel_filter`.
+const VEL_FILTER_OCT: f32 = 3.0;
 const VOICES: usize = 10;
 const CONTROL: usize = 4;
 const STACK: usize = 16;
@@ -145,7 +158,11 @@ pub struct Prophet {
     unison_detune: f32,
     vintage: f32,
     vel_sens: f32,
+    /// Softer notes close the filter by up to `VEL_FILTER_OCT` octaves; full velocity is as set.
+    vel_filter: f32,
     gain: f32,
+    /// Bend, and the mod wheel, which adds to the Wheel-Mod amount.
+    wheels: Wheels,
 
     stack: [u8; STACK],
     held: usize,
@@ -213,13 +230,17 @@ impl Prophet {
             unison_detune: 0.3,
             vintage: 0.3,
             vel_sens: 0.0,
+            vel_filter: 0.0,
             gain: 1.0,
+            wheels: Wheels::new(sample_rate),
             stack: [0; STACK],
             held: 0,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
         }
+        // The wheel drives the Wheel-Mod section here rather than a vibrato of its own.
+        s.wheels.set_param("wheel_vib", 0.0);
         s
     }
 
@@ -353,7 +374,11 @@ impl Instrument for Prophet {
             "unison_detune" => self.unison_detune = value,
             "vintage" => self.vintage = value,
             "vel_sens" => self.vel_sens = value,
+            "vel_filter" => self.vel_filter = value,
             "gain" => self.gain = db_to_gain(value),
+            "bend_range" => {
+                self.wheels.set_param(id, value);
+            }
             _ => return,
         }
         if id.starts_with("f_") || id.starts_with("amp_") {
@@ -436,6 +461,14 @@ impl Instrument for Prophet {
         }
     }
 
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let sr = self.sr;
         let b_count = self.b_waves.iter().filter(|&&w| w).count().max(1) as f32;
@@ -471,14 +504,16 @@ impl Instrument for Prophet {
                 _ => 1.0 - 4.0 * (p - 0.5).abs(),
             };
             let noise = self.noise();
-            let wm = self.wm_amount * ((1.0 - self.wm_mix) * lfo + self.wm_mix * noise);
+            let bend = self.wheels.tick();
+            let wm_amount = (self.wm_amount + self.wheels.wheel()).min(1.0);
+            let wm = wm_amount * ((1.0 - self.wm_mix) * lfo + self.wm_mix * noise);
 
             let mut sum = 0.0;
             for v in self.voices.iter_mut() {
                 if !v.aenv.is_active() {
                     continue;
                 }
-                let pitch = v.glide.next() + v.drift + v.spread;
+                let pitch = v.glide.next() + v.drift + v.spread + bend;
                 let fenv = v.fenv_value;
                 if v.counter == 0 {
                     let b_base = if self.b_kbd { pitch } else { 60.0 };
@@ -527,7 +562,8 @@ impl Instrument for Prophet {
 
                 if v.counter == 0 || (audio_rate_pm && self.pm_filter) {
                     let mut oct =
-                        self.env_amt * fenv * 7.0 + self.kbd * (pitch - 60.0) / 12.0 + v.cut_drift;
+                        self.env_amt * fenv * 7.0 + self.kbd * (pitch - 60.0) / 12.0 + v.cut_drift
+                            - self.vel_filter * VEL_FILTER_OCT * (1.0 - v.velocity);
                     if self.pm_filter {
                         oct += (self.pm_fenv * fenv + self.pm_oscb * b_val) * 4.0;
                     }
@@ -571,6 +607,7 @@ static PRESETS: &[Preset] = &[
             ("amp_attack", 0.05),
             ("amp_sustain", 1.0),
             ("amp_release", 0.3),
+            ("vel_filter", 0.5),
         ],
     },
     Preset {
@@ -656,6 +693,7 @@ static PRESETS: &[Preset] = &[
             ("amp_sustain", 0.8),
             ("amp_release", 0.12),
             ("glide", 0.04),
+            ("vel_filter", 0.4),
         ],
     },
     Preset {
@@ -690,6 +728,7 @@ static PRESETS: &[Preset] = &[
             ("amp_sustain", 0.0),
             ("amp_release", 0.15),
             ("vel_sens", 0.5),
+            ("vel_filter", 0.6),
         ],
     },
     Preset {
@@ -708,6 +747,7 @@ static PRESETS: &[Preset] = &[
             ("wm_amount", 0.05),
             ("lfo_rate", 5.5),
             ("vintage", 0.6),
+            ("vel_filter", 0.3),
         ],
     },
     Preset {
@@ -729,6 +769,7 @@ static PRESETS: &[Preset] = &[
             ("amp_sustain", 0.3),
             ("amp_release", 0.4),
             ("vel_sens", 0.5),
+            ("vel_filter", 0.5),
         ],
     },
     Preset {
@@ -784,6 +825,7 @@ static PRESETS: &[Preset] = &[
             ("amp_decay", 0.35),
             ("amp_sustain", 0.0),
             ("amp_release", 0.2),
+            ("vel_filter", 0.4),
         ],
     },
 ];
@@ -794,6 +836,32 @@ mod tests {
 
     fn peak(x: &[f32]) -> f32 {
         x.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    /// High-frequency share of a signal: energy of its first difference over its energy.
+    fn brightness(x: &[f32]) -> f32 {
+        let e: f32 = x.iter().map(|v| v * v).sum();
+        let d: f32 = x.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+        d / e.max(1e-12)
+    }
+
+    #[test]
+    fn velocity_to_filter_darkens_soft_notes_only() {
+        let tone = |vel_filter: f32, velocity: f32| {
+            let mut s = Prophet::new(48_000.0);
+            s.set_param("cutoff", 2_000.0);
+            s.set_param("vel_filter", vel_filter);
+            s.note_on(48, velocity);
+            let (mut l, mut r) = (vec![0.0; 9_600], vec![0.0; 9_600]);
+            s.render(&mut l, &mut r);
+            brightness(&l[4_800..])
+        };
+        assert_eq!(tone(1.0, 1.0), tone(0.0, 1.0), "full velocity plays as set");
+        assert!(
+            tone(1.0, 0.2) < 0.5 * tone(1.0, 1.0),
+            "a soft note is darker"
+        );
+        assert_eq!(tone(0.0, 0.2), tone(0.0, 1.0), "off by default");
     }
 
     #[test]
@@ -825,6 +893,13 @@ mod tests {
         assert!(s.voices.iter().all(|v| v.pitch == 48 && v.held));
         s.note_off(48);
         assert!(s.voices.iter().all(|v| !v.held));
+    }
+
+    #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Prophet::new(48_000.0);
+        s.set_param("vintage", 0.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
     }
 
     #[test]

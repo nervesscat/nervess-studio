@@ -60,6 +60,8 @@ const RATIOS: [f32; 9] = [
 ];
 /// The tonewheel generator spans about 32.7 Hz .. 5.9 kHz; pitches beyond fold back an octave.
 const LOWEST_WHEEL: f32 = 32.7;
+/// Output level after the preamp, before the rotary (-4.4 dB).
+const OUTPUT: f32 = 0.6;
 const HIGHEST_WHEEL: f32 = 5_920.0;
 const VOICES: usize = 16;
 const TABLE: usize = 1024;
@@ -328,7 +330,9 @@ impl Instrument for Organ {
         let vib_centre = 1.2 * 0.001 * self.sr;
         let vib_depth = vib_depth_ms * 0.001 * self.sr;
         let drive = 1.0 + 8.0 * self.drive * self.drive;
-        let drive_norm = 1.0 / (1.0 + 1.5 * self.drive);
+        // The preamp saturates towards ±1; OUTPUT leaves headroom for the rotary's horn and
+        // drum adding up and for the rest of the mix.
+        let drive_norm = OUTPUT / (1.0 + 1.5 * self.drive);
         let click_level = self.click * 0.25;
 
         let mut start = 0;
@@ -630,7 +634,7 @@ mod tests {
             let (l, r) = render(&mut s, 12_000);
             let p = peak(&l).max(peak(&r));
             assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
-            assert!(p > 0.05 && p < 2.0, "{}: peak {p}", preset.name);
+            assert!(p > 0.05 && p < 1.0, "{}: peak {p}", preset.name);
         }
     }
 }

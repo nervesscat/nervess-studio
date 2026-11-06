@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { DeviceInfo, ParamInfo } from "../api/types";
+import { DeviceViewStrip, viewFor } from "./index";
+import { bandSections, eqLayout } from "./layouts";
+
+const p = (id: string, name: string, group: string, extra: Partial<ParamInfo> = {}): ParamInfo => ({
+  id, name, group, min: 0, max: 1, default: 0.5, unit: "normal", choices: [], ...extra,
+});
+const fx = (kind: string, params: ParamInfo[]): DeviceInfo => ({ kind, name: kind, role: "effect", category: "", description: "", params });
+
+const band = (n: number, hz: number) => [
+  p(`b${n}_freq`, "Freq", `Band ${n}`, { min: 20, max: 20_000, default: hz, unit: "hz" }),
+  p(`b${n}_gain`, "Gain", `Band ${n}`, { min: -18, max: 18, default: 0, unit: "db" }),
+  p(`b${n}_q`, "Q", `Band ${n}`, { min: 0.1, max: 10, default: 1, unit: "generic" }),
+];
+const EQ = fx("fx.eq", [
+  p("lc_on", "Low Cut", "Low Cut", { unit: "toggle", default: 0 }),
+  p("lc_freq", "Freq", "Low Cut", { min: 20, max: 1000, default: 80, unit: "hz" }),
+  p("lc_slope", "Slope", "Low Cut", { unit: "choice", choices: ["12 dB/oct", "24 dB/oct"], default: 0 }),
+  ...band(1, 100), ...band(2, 400), ...band(3, 2500), ...band(4, 8000),
+  p("output", "Output", "Output", { min: -18, max: 18, default: 0, unit: "db" }),
+]);
+const COMP = fx("fx.compressor", [
+  p("threshold", "Threshold", "Compressor", { min: -60, max: 0, default: -18, unit: "db" }),
+  p("ratio", "Ratio", "Compressor", { min: 1, max: 20, default: 4, unit: "ratio" }),
+  p("knee", "Knee", "Compressor", { min: 0, max: 24, default: 6, unit: "db" }),
+]);
+const FILTER = fx("fx.filter", [
+  p("mode", "Mode", "Filter", { unit: "choice", choices: ["Low Pass", "High Pass"], default: 0 }),
+  p("cutoff", "Cutoff", "Filter", { min: 20, max: 20_000, default: 2000, unit: "hz" }),
+  p("resonance", "Resonance", "Filter", { default: 0.3 }),
+]);
+
+const render = (info: DeviceInfo) =>
+  renderToStaticMarkup(<DeviceViewStrip device={{ id: 1, kind: info.kind, name: info.name, params: {}, bypass: false } as never} info={info} value={(q) => q.default} setMany={() => {}} />);
+
+describe("device views", () => {
+  it("picks a view by what the params describe", () => {
+    expect(viewFor(EQ)?.name).toBe("eq");
+    expect(viewFor(COMP)?.name).toBe("compressor");
+    expect(viewFor(FILTER)?.name).toBe("filter");
+    expect(viewFor({ ...FILTER, role: "instrument" })).toBeNull();
+    expect(viewFor(fx("fx.utility", [p("gain", "Gain", "", { unit: "db" })]))).toBeNull();
+    expect(viewFor(EQ, undefined, { "fx.eq": "none" })).toBeNull();
+    const band = (b: string) => [
+      p(`${b}_threshold`, "Threshold", b, { min: -60, max: 0, unit: "db" }),
+      p(`${b}_ratio`, "Ratio", b, { min: 1, max: 20, unit: "ratio" }),
+    ];
+    expect(viewFor(fx("fx.multiband", [...band("lo"), ...band("hi")]))).toBeNull();
+  });
+
+  it("EQ: a handle per band and cut, a flat curve at defaults, cuts off until switched on", () => {
+    const html = render(EQ);
+    expect(html.match(/class="dv-handle/g)).toHaveLength(5);
+    expect(html).toContain("is-off");
+    const eq = eqLayout(EQ.params)!;
+    expect(eq.bands.filter((b) => b.kind === "band")).toHaveLength(4);
+    expect(bandSections(eq.bands[0], (q) => q.default, -1)).toHaveLength(0);
+    expect(bandSections(eq.bands[0], (q) => (q.id === "lc_on" ? 1 : q.id === "lc_slope" ? 1 : q.default), -1)).toHaveLength(2);
+  });
+
+  it("compressor: a transfer curve with its threshold handle and gain reduction rows", () => {
+    const html = render(COMP);
+    expect(html).toContain("dv-comp");
+    expect(html.match(/class="dv-gr-row"/g)).toHaveLength(3);
+    expect(html).toContain("dv-knee");
+    // -6 dBFS into -18 dB at 4:1 with a 6 dB knee: 9 dB down.
+    expect(html).toContain("-9.0");
+  });
+
+  it("filter: a response curve with a cutoff handle", () => {
+    const html = render(FILTER);
+    expect(html).toContain("dv-filter");
+    expect(html.match(/class="dv-handle/g)).toHaveLength(1);
+    expect(html).toContain("Cutoff 2");
+  });
+});

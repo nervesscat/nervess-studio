@@ -10,6 +10,7 @@ const KINDS: &[&str] = &[
     "synth.dx",
     "synth.taurus",
     "synth.poly",
+    "synth.alphajuno",
     "synth.prophet",
     "synth.cs80",
     "synth.obx",

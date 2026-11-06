@@ -11,7 +11,7 @@ use studio_dsp::cabinet::{CabModel, Cabinet};
 use studio_dsp::follower::{Detect, EnvelopeFollower};
 use studio_dsp::oversample::Oversampler;
 use studio_dsp::saturate::{tanh_fast, tube};
-use studio_dsp::OnePole;
+use studio_dsp::{OnePole, Smoother};
 
 const MODELS: &[&str] = &["Clean", "Crunch", "Lead", "Bass", "Bass Drive"];
 const OVERSAMPLING: &[&str] = &["1x", "2x", "4x"];
@@ -412,7 +412,8 @@ pub struct Amp {
     sag: f32,
     cab: CabModel,
     mic: f32,
-    output: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     run: Run,
     ch: [Channel; 2],
 }
@@ -432,7 +433,7 @@ impl Amp {
             sag: 0.3,
             cab: CabModel::Closed4x12,
             mic: 0.5,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
             run: Run {
                 stages: 2,
                 g: [1.0; 3],
@@ -445,6 +446,7 @@ impl Amp {
             ch: [Channel::new(sample_rate), Channel::new(sample_rate)],
         };
         a.update();
+        a.output.snap();
         a
     }
 
@@ -519,7 +521,7 @@ impl Effect for Amp {
             "sag" => self.sag = value.clamp(0.0, 1.0),
             "cab" => self.cab = CabModel::from_index(value.round().max(0.0) as usize),
             "mic" => self.mic = value.clamp(0.0, 1.0),
-            "output" => self.output = db_to_gain(value.clamp(-24.0, 12.0)),
+            "output" => self.output.target = db_to_gain(value.clamp(-24.0, 12.0)),
             "oversampling" => {
                 let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
                 for c in &mut self.ch {
@@ -533,8 +535,10 @@ impl Effect for Amp {
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let run = self.run;
-        let out = self.output;
+        // Each channel runs through the block on its own, along the same gain glide.
+        let start = self.output.clone();
         for (c, buf) in self.ch.iter_mut().zip([&mut *left, &mut *right]) {
+            let mut out = start.clone();
             let Channel {
                 os,
                 input_hp,
@@ -546,13 +550,15 @@ impl Effect for Amp {
             for s in buf.iter_mut() {
                 let x = bright.process(input_hp.process(*s));
                 let y = os.process(x, |v| chain(core, &run, v));
-                *s = cab.process(dc.highpass(y)) * out;
+                *s = cab.process(dc.highpass(y)) * out.next();
             }
+            self.output = out;
         }
     }
 
     fn reset(&mut self) {
         self.ch.iter_mut().for_each(Channel::reset);
+        self.output.snap();
     }
 
     fn latency(&self) -> usize {

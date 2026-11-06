@@ -6,6 +6,7 @@ import { Shell } from "./layout/Shell";
 import { globalShortcuts } from "./shortcuts/global";
 import { installShortcuts, registerShortcuts } from "./shortcuts";
 import { installDesktopMenu } from "./desktop";
+import { installFileDrop } from "./lib/fileDrop";
 import { TransportBar } from "./panels/Transport";
 import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
@@ -40,7 +41,9 @@ export function App() {
     const uninstall = installShortcuts();
     const unregister = registerShortcuts("global", globalShortcuts());
     const uninstallMenu = installDesktopMenu(globalShortcuts);
+    const uninstallDrop = installFileDrop();
     return () => {
+      uninstallDrop();
       uninstallMenu();
       unsubscribe();
       uninstall();

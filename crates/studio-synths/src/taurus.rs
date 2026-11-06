@@ -377,6 +377,7 @@ static PRESETS: &[Preset] = &[
             ("contour", 0.2),
             ("emphasis", 0.0),
             ("glide", 0.15),
+            ("gain", 3.0),
         ],
     },
     Preset {

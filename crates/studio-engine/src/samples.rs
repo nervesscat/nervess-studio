@@ -1,12 +1,14 @@
 //! Audio clip playback: a cache of decoded samples and an allocation-free clip renderer.
 //!
-//! Samples are loaded by the [`crate::Syncer`] while it prepares an update (off the audio
-//! thread) and reach the renderer as `Arc`s, so the audio thread only reads them.
+//! Samples are loaded off the audio thread and reach the renderer as `Arc`s, so the audio thread
+//! only reads them. Offline renders load them while the [`crate::Syncer`] prepares; the realtime
+//! controller uses a [`SampleCache::background`] cache that decodes on its own thread, so an
+//! edit never waits on a file: the clip joins the mix once its sample is in.
 
 use crate::{wav, Stereo};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use studio_core::{Beats, Clip, ClipContent, Id, Project};
 use studio_device::db_to_gain;
 
@@ -18,12 +20,77 @@ const EDGE_FADE_SECONDS: f64 = 0.002;
 #[derive(Default)]
 pub struct SampleCache {
     base: Option<PathBuf>,
-    entries: HashMap<PathBuf, Result<Arc<Stereo>, String>>,
+    entries: HashMap<PathBuf, Loaded>,
+    loader: Option<Loader>,
+}
+
+type Loaded = Result<Arc<Stereo>, String>;
+
+/// A decoding thread: paths go in, decoded samples come back.
+struct Loader {
+    requests: mpsc::Sender<PathBuf>,
+    results: mpsc::Receiver<(PathBuf, Loaded)>,
+    /// Asked for and not back yet.
+    waiting: HashSet<PathBuf>,
+}
+
+fn load(path: &Path) -> Loaded {
+    wav::read(path)
+        .map(Arc::new)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 impl SampleCache {
+    /// A cache that loads files when they are first asked for, blocking the caller.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A cache that decodes on a thread of its own: [`SampleCache::get`] answers `None` until
+    /// the file is in, and [`SampleCache::poll_loaded`] says when something arrived. The thread
+    /// ends with the cache.
+    pub fn background() -> Self {
+        let (requests, rx) = mpsc::channel::<PathBuf>();
+        let (tx, results) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("studio-samples".into())
+            .spawn(move || {
+                for path in rx {
+                    let loaded = load(&path);
+                    if tx.send((path, loaded)).is_err() {
+                        break;
+                    }
+                }
+            });
+        Self {
+            // Without a thread, fall back to loading in place.
+            loader: spawned.is_ok().then_some(Loader {
+                requests,
+                results,
+                waiting: HashSet::new(),
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// Takes in what the loading thread finished; true if anything arrived (prepare again so
+    /// the clips that use it play).
+    pub fn poll_loaded(&mut self) -> bool {
+        let Some(loader) = &mut self.loader else {
+            return false;
+        };
+        let mut any = false;
+        while let Ok((path, loaded)) = loader.results.try_recv() {
+            loader.waiting.remove(&path);
+            self.entries.insert(path, loaded);
+            any = true;
+        }
+        any
+    }
+
+    /// Whether a background cache is still decoding something.
+    pub fn is_loading(&self) -> bool {
+        self.loader.as_ref().is_some_and(|l| !l.waiting.is_empty())
     }
 
     /// The folder relative sample paths are resolved against (the project's folder).
@@ -39,20 +106,24 @@ impl SampleCache {
         }
     }
 
-    /// The decoded sample, loading it on first use. Blocks on file I/O: never call it on the
-    /// audio thread.
+    /// The decoded sample, loading it on first use: in place (blocking on file I/O, so never
+    /// on the audio thread), or for a background cache by asking its thread and answering
+    /// `None` until it is in.
     pub fn get(&mut self, source: &str) -> Option<Arc<Stereo>> {
         let path = self.resolve(source);
-        self.entries
-            .entry(path)
-            .or_insert_with_key(|path| {
-                wav::read(path)
-                    .map(Arc::new)
-                    .map_err(|e| format!("{}: {e}", path.display()))
-            })
-            .as_ref()
-            .ok()
-            .cloned()
+        if let Some(loaded) = self.entries.get(&path) {
+            return loaded.as_ref().ok().cloned();
+        }
+        if let Some(loader) = &mut self.loader {
+            if !loader.waiting.contains(&path) && loader.requests.send(path.clone()).is_ok() {
+                loader.waiting.insert(path);
+            }
+            return None;
+        }
+        let loaded = load(&path);
+        let sample = loaded.as_ref().ok().cloned();
+        self.entries.insert(path, loaded);
+        sample
     }
 
     /// Why a sample could not be loaded, if it was tried and failed.
@@ -71,7 +142,7 @@ impl SampleCache {
 
     /// Drops samples no longer used by any clip in `in_use`.
     pub fn retain_sources<'a>(&mut self, in_use: impl Iterator<Item = &'a str>) {
-        let keep: std::collections::HashSet<PathBuf> = in_use.map(|s| self.resolve(s)).collect();
+        let keep: HashSet<PathBuf> = in_use.map(|s| self.resolve(s)).collect();
         self.entries.retain(|p, _| keep.contains(p));
     }
 }
@@ -282,6 +353,32 @@ mod tests {
         assert!(c.error("missing.wav").is_some());
         c.retain_sources(["tone.wav"].into_iter());
         assert!(c.error("missing.wav").is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_background_cache_loads_on_its_thread() {
+        let dir = std::env::temp_dir().join(format!("studio-bg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone = Stereo {
+            sample_rate: 48_000,
+            left: vec![0.25; 480],
+            right: vec![0.25; 480],
+        };
+        wav::write(&dir.join("tone.wav"), &tone).unwrap();
+        let mut c = SampleCache::background();
+        c.set_base_dir(Some(dir.clone()));
+        assert!(c.get("tone.wav").is_none(), "not in yet");
+        assert!(c.get("missing.wav").is_none());
+        assert!(c.is_loading());
+        let t0 = std::time::Instant::now();
+        while c.is_loading() {
+            c.poll_loaded();
+            assert!(t0.elapsed().as_secs() < 10, "loader stuck");
+            std::thread::yield_now();
+        }
+        assert_eq!(c.get("tone.wav").unwrap().len(), 480);
+        assert!(c.error("missing.wav").is_some());
         std::fs::remove_dir_all(dir).ok();
     }
 }

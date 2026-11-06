@@ -34,6 +34,9 @@ test("undo history: jump to the start and back to the latest step", async ({ stu
   // Reopen if it closed; the newest row redoes all three.
   if (!(await sheet.isVisible())) await page.keyboard.press("Control+Alt+z");
   await expect(rows).toHaveCount(4);
+  // A row jumps relative to the step the sheet shows as current, which it refetches a moment
+  // after the project changes: wait for the base row to be current first.
+  await expect(sheet.locator(".uh-row.is-base")).toHaveClass(/is-current/);
   const newest = sheet.locator(".uh-row:not(.is-base)").first();
   await newest.click();
   await expectProject(request, (p) => p.tracks.length === 3 && p.can_redo === false, "forward to the latest");

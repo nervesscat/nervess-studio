@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Join MIDI clips on one track (`clips`: ids or names, two or more) into the earliest one, spanning from the first start to the last end. Notes keep their song positions. One undoable step.
+Join clips on one track (`clips`: ids or names, two or more) into the earliest one, spanning from the first start to the last end. MIDI notes keep their song positions; audio clips join when they are pieces of one take (as split_clip leaves them). One undoable step.
 
 ## Arguments
 

@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track's device rack or a mixer insert
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (11)
+## Parameters (12)
 
 ### Gate
 
@@ -28,6 +28,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `hold` | Hold | 0 – 500 | 20 | ms |
 | `release` | Release | 5 – 2000 | 100 | ms |
 | `hysteresis` | Hysteresis | 0 – 12 | 3 | dB |
+| `flip` | Flip | off / on | off | on/off |
 | `lookahead` | Lookahead | 0 – 10 | 0 | ms |
 
 ### Key
@@ -44,7 +45,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `mix` | Mix | 0–100 % | 100 % | % (0..1) |
 
-## Presets (10)
+## Presets (11)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -59,4 +60,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Trance Chop | pad, rhythmic, chop, trance | threshold -18 dB, attack 0.5 ms, hold 0 ms, release 20 ms, hysteresis 1 dB |
 | Hat Spill Cut | drums, bright, clean | threshold -28 dB, attack 0.05 ms, hold 10 ms, release 40 ms, key_hpf 1500 Hz |
 | Bass DI Cleanup | bass, clean, subtle | threshold -48 dB, range -24 dB, attack 3 ms, hold 60 ms, release 200 ms, key_lpf 400 Hz |
+| Keyed Duck | sidechain, duck, pump, edm | flip on, threshold -30 dB, range -12 dB, attack 2 ms, hold 30 ms, release 180 ms |
 | Stutter Gate | fx, synth, aggressive | threshold -14 dB, range -60 dB, attack 0.2 ms, hold 0 ms, release 8 ms, hysteresis 0 dB |

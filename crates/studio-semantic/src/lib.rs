@@ -12,6 +12,7 @@
 
 mod computed;
 pub mod generic;
+pub mod sends;
 pub mod tables;
 
 use serde::Serialize;
@@ -571,6 +572,75 @@ pub fn position(
     let up = steps_toward(info, params, adjective, 1.0, 12);
     let down = steps_toward(info, params, adjective, -1.0, 12);
     (up + down > 0).then(|| down as f32 / (up + down) as f32)
+}
+
+/// Moves a device along an adjective's axis to `target` (0..1, as [`position`] measures it),
+/// in steps of at most one, as close as its steps allow: the changes from `params` to there.
+/// Empty when the device has nothing for the adjective or is already there.
+pub fn plan_to(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+    adjective: Adjective,
+    target: f32,
+) -> Vec<Change> {
+    let target = target.clamp(0.0, 1.0);
+    let mut cur = params.clone();
+    let mut merged: BTreeMap<&'static str, Change> = BTreeMap::new();
+    for _ in 0..32 {
+        let up = steps_toward(info, &cur, adjective, 1.0, 12);
+        let down = steps_toward(info, &cur, adjective, -1.0, 12);
+        let total = up + down;
+        if total == 0 {
+            break;
+        }
+        let pos = down as f32 / total as f32;
+        let need = (target - pos) * total as f32;
+        if need.abs() < 0.5 {
+            break;
+        }
+        let p = plan_once(info, &cur, adjective, need.clamp(-1.0, 1.0));
+        if p.changes.is_empty() {
+            break;
+        }
+        for c in &p.changes {
+            merged
+                .entry(c.param)
+                .and_modify(|m| m.to = c.to)
+                .or_insert_with(|| c.clone());
+        }
+        p.apply_to(&mut cur);
+    }
+    merged
+        .into_values()
+        .filter(|c| (c.to - c.from).abs() > 1e-6)
+        .collect()
+}
+
+/// Words for where a device sits: for each adjective with a position, "bright" near the top
+/// of brighter's axis, "dark" near the bottom; nothing in the middle. With the positions.
+pub fn describe(
+    info: &'static DeviceInfo,
+    params: &BTreeMap<String, f32>,
+) -> Vec<(&'static str, f32)> {
+    let mut out = Vec::new();
+    for (adj, high, low) in [
+        (Adjective::Brighter, "bright", "dark"),
+        (Adjective::Warmer, "warm", "thin"),
+        (Adjective::Punchier, "punchy", "soft"),
+        (Adjective::Wider, "wide", "narrow"),
+        (Adjective::MoreSpace, "spacious", "dry"),
+        (Adjective::Dirtier, "dirty", "clean"),
+    ] {
+        let Some(p) = position(info, params, adj) else {
+            continue;
+        };
+        if p >= 0.7 {
+            out.push((high, p));
+        } else if p <= 0.3 {
+            out.push((low, p));
+        }
+    }
+    out
 }
 
 fn steps_toward(

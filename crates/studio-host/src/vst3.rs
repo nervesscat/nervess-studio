@@ -328,6 +328,16 @@ mod tests {
         assert_eq!(edits.len(), 1);
         assert_eq!((edits[0].param.as_str(), edits[0].value), ("10", 1.0));
 
+        // A change the processor makes itself is reported too.
+        gain.set_param("10", 0.75);
+        gain.process(&mut l, &mut r);
+        let edits: Vec<_> = live::take_param_edits()
+            .into_iter()
+            .filter(|e| e.tag == tag)
+            .collect();
+        assert_eq!(edits.len(), 1);
+        assert_eq!((edits[0].param.as_str(), edits[0].value), ("10", 0.25));
+
         let states: Vec<_> = live::take_states()
             .into_iter()
             .filter(|s| s.0 == tag)

@@ -248,7 +248,7 @@ impl Processor {
             events: EventList::new(MAX_EVENTS, false),
             out_events: EventList::new(0, true),
             changes: ParamChanges::new(MAX_PARAM_CHANGES, false),
-            out_changes: ParamChanges::new(1, true),
+            out_changes: ParamChanges::new(MAX_PARAM_CHANGES, true),
             scales,
             context,
             held: [false; 128],
@@ -438,6 +438,10 @@ impl Processor {
         let r = unsafe { self.plugin.processor.process(&mut data) };
         self.events.clear();
         self.changes.clear();
+        // Values the processor changed itself (its own automation, a gesture from its UI that
+        // reached the processor first) are reported like editor edits.
+        let edits = &self.shared.edits;
+        self.out_changes.drain(|id, v| edits.record(id, v, false));
         self.context.projectTimeSamples += n as i64;
         self.context.continousTimeSamples += n as i64;
         if r != kResultOk {

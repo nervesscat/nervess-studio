@@ -275,6 +275,17 @@ impl Audio {
     }
 }
 
+/// The pre-engine name: `Transport::new()` is the silent clock, for embedders and tests built
+/// against it. New code calls [`Audio::open`].
+pub struct Transport;
+
+impl Transport {
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new() -> Audio {
+        Audio::open(AudioMode::Silent)
+    }
+}
+
 pub fn transport_msg(s: TransportStatus) -> Value {
     json!({ "type": "transport", "playing": s.playing, "position_beats": s.position_beats })
 }

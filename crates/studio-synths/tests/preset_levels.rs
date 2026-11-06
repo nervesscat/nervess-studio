@@ -5,6 +5,7 @@ use studio_device::Instrument;
 
 const KINDS: &[&str] = &[
     "synth.fm4",
+    "synth.monopoly",
     "synth.dx",
     "synth.poly",
     "synth.prophet",
@@ -12,7 +13,10 @@ const KINDS: &[&str] = &[
     "synth.mono",
     "synth.acid",
     "synth.strings",
+    "synth.sh101",
     "synth.organ",
+    "synth.matrix",
+    "synth.memorymoog",
 ];
 const SR: f32 = 48_000.0;
 

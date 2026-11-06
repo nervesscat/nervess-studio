@@ -1094,6 +1094,9 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let c = clip_mut(p, keep)?;
             c.length = end - start;
             c.content = ClipContent::Midi { notes };
+            // The joined clip is a new whole: the first part's takes no longer fit it.
+            c.takes.clear();
+            c.active_take = None;
         }
         MoveEffectToTrack {
             device,
@@ -1709,6 +1712,10 @@ fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> C
         start: from,
         length,
         content,
+        // A cut commits the take that plays: the other takes are of the whole recording and
+        // would not fit the part (and must not share ids between parts).
+        takes: Vec::new(),
+        active_take: None,
         ..c.clone()
     }
 }

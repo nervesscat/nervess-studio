@@ -1214,6 +1214,7 @@ static PRESETS: &[Preset] = &[
             ("cutoff", 4_000.0),
             ("resonance", 0.2),
             ("vel_sens", 0.4),
+            ("gain", -8.0),
         ],
     },
     Preset {
@@ -1224,6 +1225,7 @@ static PRESETS: &[Preset] = &[
             ("one_shot", 1.0),
             ("release", 0.05),
             ("vel_sens", 0.8),
+            ("gain", -10.0),
         ],
     },
     Preset {
@@ -1321,6 +1323,7 @@ static PRESETS: &[Preset] = &[
             ("attack", 0.05),
             ("release", 0.6),
             ("vel_sens", 0.3),
+            ("gain", -8.0),
         ],
     },
     Preset {

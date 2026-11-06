@@ -19,6 +19,7 @@ pub mod dx;
 pub mod factory;
 pub mod fm4;
 pub mod gameboy;
+pub mod jupiter;
 pub mod jx8p;
 pub mod matrix;
 pub mod memorymoog;
@@ -53,6 +54,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&cs80::INFO, |sr| Box::new(cs80::Cs80::new(sr))),
     (&obx::INFO, |sr| Box::new(obx::Obx::new(sr))),
+    (&jupiter::INFO, |sr| Box::new(jupiter::Jupiter::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
     (&dx::INFO, |sr| Box::new(dx::Dx::new(sr))),
     (&matrix::INFO, |sr| Box::new(matrix::Matrix::new(sr))),

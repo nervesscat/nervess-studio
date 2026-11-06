@@ -16,7 +16,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "mix",
-            description: "Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo}; `master_volume_db` sets the master fader; `unsolo_all: true` clears every solo first.",
+            description: "Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo}; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first.",
             input_schema: || json!({ "type": "object", "properties": {
                 "tracks": { "type": "array", "items": { "type": "object", "properties": {
                     "track": { "type": ["integer", "string"] },
@@ -68,7 +68,8 @@ fn get_mix(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
 
 fn mix(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mut plan = Plan::new(ctx);
-    if args::bool_or(a, "unsolo_all", false)? {
+    let unsolo_all = args::bool_or(a, "unsolo_all", false)?;
+    if unsolo_all {
         let soloed: Vec<_> = plan
             .project()
             .tracks
@@ -97,6 +98,11 @@ fn mix(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         })?;
     }
     if plan.is_empty() {
+        if unsolo_all {
+            // Nothing was soloed: already the state asked for.
+            let out = get_mix(ctx, &Value::Null)?;
+            return Ok(json!({ "changes": 0, "mix": out }));
+        }
         return Err("nothing to change: give tracks, master_volume_db or unsolo_all".into());
     }
     let changes = plan.len();
@@ -139,5 +145,22 @@ mod tests {
             )
             .unwrap_err()
             .contains("tracks[0]"));
+    }
+
+    #[test]
+    fn unsolo_all_with_nothing_soloed_is_not_an_error() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Kick", "instrument": "basic" }),
+        );
+        let revision = s.ok("get_project", json!({}))["revision"].clone();
+        let v = s.ok("mix", json!({ "unsolo_all": true }));
+        assert_eq!(v["changes"], 0);
+        assert_eq!(s.ok("get_project", json!({}))["revision"], revision);
+        assert!(s
+            .call("mix", json!({}))
+            .unwrap_err()
+            .contains("nothing to change"));
     }
 }

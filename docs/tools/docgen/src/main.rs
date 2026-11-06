@@ -329,6 +329,7 @@ fn areas() -> Vec<(&'static str, &'static str, Vec<studio_mcp::Tool>)> {
         ("mixfix", "Mix doctor", mixfix::tools()),
         ("log", "Action log", log::tools()),
         ("taste", "Taste", taste::tools()),
+        ("taste_brief", "Taste brief and corrections", taste_brief::tools()),
     ]
 }
 

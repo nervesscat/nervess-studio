@@ -203,9 +203,17 @@ fn with_builder<R>(ctx: &Ctx, entries: &[Entry], f: impl FnOnce(&TasteBuilder) -
     f(b)
 }
 
-/// The taste profile from the whole log.
+/// The taste profile from the whole log, as the human corrected it (since a reset, forgotten
+/// facts left out).
 pub(crate) fn profile(ctx: &Ctx) -> TasteProfile {
-    with_builder(ctx, &log_entries(ctx), TasteBuilder::profile)
+    let c = studio_log::corrections::Corrections::load(&log_path(ctx));
+    let mut p = if c.reset_at_ms.is_some() {
+        super::taste_brief::scoped_profile(ctx, &c.scope(None, None))
+    } else {
+        with_builder(ctx, &log_entries(ctx), TasteBuilder::profile)
+    };
+    c.apply(&mut p);
+    p
 }
 
 fn query_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -457,8 +465,7 @@ fn suggest_from_taste(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         role: s("role"),
         kind: s("kind"),
     };
-    let profile = TasteProfile::build(&log_entries(ctx));
-    let found = suggest::suggest(&profile, &req);
+    let found = suggest::suggest(&profile(ctx), &req);
     match args
         .get("format")
         .and_then(Value::as_str)

@@ -8,9 +8,9 @@ Every tool, resource and prompt the studio's MCP server offers (protocol `2025-0
 
 Sent with `initialize`; what an agent reads first:
 
-> nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
+> nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: get_taste gives it in a few keyed lines with evidence counts (explain_taste says why one holds), taste_profile in full what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (135)
+## Tools (139)
 
 ### Project, commands, undo
 
@@ -147,6 +147,15 @@ Sent with `initialize`; what an agent reads first:
 | [`replay_log`](replay_log.md) | Rebuild a project from the action log as it was at some point: replays every logged command up to a seq or a time (default: the end). |
 | [`suggest_from_taste`](suggest_from_taste.md) | Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. |
 
+### Taste brief and corrections
+
+| Tool | What it does |
+| --- | --- |
+| [`get_taste`](get_taste.md) | The human's taste in a few lines: one keyed fact each (tempo, key, scale, mix:level, mix:width, mix:reverb, device:<kind> prefer/avoid, param:<kind>/<param> where it settles, preset:<kind>/<name>, role:<role>, agent:<name> how their edits fare, said:<seq> their words), with its evidence count and confidence. |
+| [`explain_taste`](explain_taste.md) | Why the taste profile says what it says under one key from get_taste (tempo, device:fx.reverb, param:synth.mono/cutoff, agent:claude...): the figures behind it, whether the human pinned or forgot it, what was learnt under a pin, and the newest log entries it was learnt from. |
+| [`correct_taste`](correct_taste.md) | Change what the taste profile holds, only when the human asks: pin a fact (key and value: it holds whatever the log says), forget one (key: dropped from the profile, the log kept), unset a pin or forget, reset (learn only from now on; pins stay), tag_genre (project and genre, empty genre untags) so get_taste can be scoped to a genre, or list the corrections. |
+| [`taste_data`](taste_data.md) | The human's data about their taste, which never leaves this machine. |
+
 ### Other
 
 | Tool | What it does |
@@ -237,6 +246,7 @@ Read with `resources/read`.
 | `studio://devices` | application/json | Every instrument and effect with its parameters, as JSON (same as list_devices). |
 | `studio://project/summary` | text/markdown | The project as readable markdown: tracks, sounds, mix, which bars play, chords per bar (same as describe_project). |
 | `studio://taste` | text/markdown | What the human's action log says they like, as markdown: tempos, keys, devices, presets, parameter ranges, what they keep and undo (same as taste_profile). |
+| `studio://taste/brief` | text/plain | The human's taste in a few lines, one keyed fact each with its evidence count and confidence, their pins and forgets applied (same as get_taste). |
 | `studio://taste/profile` | application/json | The taste profile as JSON (same as taste_profile with format json): devices, settled parameters, presets, tempos, keys, note ranges, mix habits, agent edit acceptance. |
 | `studio://actions/recent` | application/json | The human's last 50 actions from the action log, oldest first, as JSON (same as read_actions with actor "human"): what they just did, so you can follow on from it. |
 | `studio://inbox` | application/json | The requests the human posted to agents that are still open, oldest first, as JSON (same as the inbox tool): do them, then mark each with inbox_done. |

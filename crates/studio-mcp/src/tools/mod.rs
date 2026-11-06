@@ -33,6 +33,7 @@ pub mod sections;
 pub mod semantic;
 pub mod sysex;
 pub mod taste;
+pub mod taste_brief;
 pub mod tempo;
 pub mod tempo_map;
 pub mod tracks;
@@ -77,6 +78,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(tempo::tools());
     v.extend(log::tools());
     v.extend(taste::tools());
+    v.extend(taste_brief::tools());
     v.extend(mastering::tools());
     v.extend(inbox::tools());
     v

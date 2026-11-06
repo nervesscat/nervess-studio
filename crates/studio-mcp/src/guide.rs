@@ -5,8 +5,8 @@ pub const INSTRUCTIONS: &str = "nervess-studio is a DAW. Start with describe_pro
 project with execute (one or more commands, applied as one undoable step). You cannot hear: after \
 changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the \
 loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you \
-take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, \
-undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) \
+take is logged next to the human's, and the human's taste is learnt from it: get_taste gives it in a few keyed lines \
+with evidence counts (explain_taste says why one holds), taste_profile in full what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) \
 before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; \
 log_feedback records what they tell you they like or dislike. \
 The human may leave you requests in the inbox tool: do them and mark each with inbox_done. \

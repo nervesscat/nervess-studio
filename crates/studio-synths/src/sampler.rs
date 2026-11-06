@@ -5,8 +5,9 @@
 //!
 //! Samples come from the project's `Device::data` (see [`Instrument::set_data`]):
 //! - `sample` = a WAV path, played across the whole keyboard from the `root` param;
-//! - `zone.<name>` = `"<root> <lo> <hi> [<vel_lo> <vel_hi>] <path>"`, one multisample zone
-//!   (keys and velocities are MIDI 0..127, inclusive);
+//! - `zone.<name>` = `"<root> <lo> <hi> [<vel_lo> <vel_hi>] [tune=<st>] [gain=<dB>]
+//!   [pan=<-1..1>] <path>"`, one multisample zone (keys and velocities are MIDI 0..127,
+//!   inclusive; the options fine-tune, level and place that zone's sample);
 //! - `folder` = a directory of WAVs whose names end in a note (`Piano_C4.wav`, `bass-F#2.wav`,
 //!   `60.wav`): each file becomes a zone at its note, split half-way to its neighbours.
 //!
@@ -32,7 +33,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     role: DeviceRole::Instrument,
     category: "Sampler",
     description: "WAV multisample player: data `sample` = a WAV path (root key from Root), \
-                  `zone.<name>` = \"root lo hi [vel_lo vel_hi] path\", or `folder` = a directory \
+                  `zone.<name>` = \"root lo hi [vel_lo vel_hi] [tune=st] [gain=dB] [pan=-1..1] \
+                  path\", or `folder` = a directory \
                   of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, \
                   reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may \
                   be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in \
@@ -284,6 +286,29 @@ struct Zone {
     vel_lo: u8,
     vel_hi: u8,
     buf: Arc<SampleBuf>,
+    /// Semitones added to this zone's pitch.
+    tune: f32,
+    gain: f32,
+    /// Pan as left/right gains, (1, 1) at the centre.
+    pan: (f32, f32),
+}
+
+/// A zone's `tune=`, `gain=` and `pan=` options.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ZoneOpts {
+    tune: f32,
+    gain_db: f32,
+    pan: f32,
+}
+
+impl Default for ZoneOpts {
+    fn default() -> Self {
+        Self {
+            tune: 0.0,
+            gain_db: 0.0,
+            pan: 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -420,6 +445,9 @@ impl Sampler {
                 vel_lo: 0,
                 vel_hi: 127,
                 buf: b,
+                tune: 0.0,
+                gain: 1.0,
+                pan: (1.0, 1.0),
             }],
             voices: (0..VOICES).map(|_| Voice::new()).collect(),
             clock: 0,
@@ -541,6 +569,9 @@ impl Sampler {
             vel_lo: vel.0.min(vel.1),
             vel_hi: vel.0.max(vel.1),
             buf,
+            tune: 0.0,
+            gain: 1.0,
+            pan: (1.0, 1.0),
         });
     }
 
@@ -566,8 +597,33 @@ impl Sampler {
                 ))
             }
         };
+        let mut opts = ZoneOpts::default();
+        loop {
+            let (tok, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            let Some((k, v)) = tok.split_once('=') else {
+                break;
+            };
+            let (Ok(v), false) = (v.parse::<f32>(), tail.trim().is_empty()) else {
+                break;
+            };
+            match k {
+                "tune" if v.is_finite() => opts.tune = v.clamp(-48.0, 48.0),
+                "gain" if v.is_finite() => opts.gain_db = v.clamp(-60.0, 24.0),
+                "pan" if v.is_finite() => opts.pan = v.clamp(-1.0, 1.0),
+                _ => return Err(format!("unknown zone option {tok:?} in {value}")),
+            }
+            rest = tail.trim_start();
+        }
         let buf = load_source(rest)?;
         self.add_zone(key, Source::Multi, root as f32, keys, vel, buf);
+        let z = self.zones.last_mut().expect("just added");
+        z.tune = opts.tune;
+        z.gain = db_to_gain(opts.gain_db);
+        let a = (opts.pan + 1.0) * std::f32::consts::FRAC_PI_4;
+        z.pan = (
+            a.cos() * std::f32::consts::SQRT_2,
+            a.sin() * std::f32::consts::SQRT_2,
+        );
         Ok(())
     }
 
@@ -766,6 +822,8 @@ impl Sampler {
             }
             let zone = &self.zones[self.voices[vi].zone];
             let root = self.root_of(zone);
+            let (ztune, zgain) = (zone.tune, zone.gain);
+            let (pl, pr) = (pl * zone.pan.0, pr * zone.pan.1);
             let lp = self.loop_region(&zone.buf);
             let (buf_l, buf_r) = (&zone.buf.left[..], &zone.buf.right[..]);
             let stereo = !buf_r.is_empty();
@@ -788,6 +846,7 @@ impl Sampler {
                     let note = v.pitch.next();
                     let semis = if self.keytrack { note - root } else { 0.0 }
                         + self.tune
+                        + ztune
                         + self.pitch_env * v.penv;
                     v.penv *= penv_k;
                     v.inc = ratio * 2f64.powf(semis as f64 / 12.0);
@@ -831,7 +890,7 @@ impl Sampler {
                         _ => (a.high, b.high),
                     };
                 }
-                let amp = v.amp.next() * vel_gain * gain;
+                let amp = v.amp.next() * vel_gain * gain * zgain;
                 left[j] += l * amp * pl;
                 right[j] += r * amp * pr;
 
@@ -1786,5 +1845,38 @@ mod tests {
         };
         assert_eq!(start_of(1.0), 0.0);
         assert!(start_of(0.2) > 1_000.0);
+    }
+
+    #[test]
+    fn zone_options_tune_level_and_pan_a_zone() {
+        let play = |spec: &str| {
+            let mut s = Sampler::new(48_000.0);
+            s.set_param("loop_mode", 3.0);
+            s.set_data("zone.a", spec);
+            assert_eq!(
+                s.zones.iter().filter(|z| z.source == Source::Multi).count(),
+                1,
+                "{spec}"
+            );
+            s.note_on(60, 1.0);
+            render(&mut s, 24_000)
+        };
+        let (base, _) = play("60 0 127 factory:tone");
+        let (up, _) = play("60 0 127 tune=12 factory:tone");
+        assert!((hz(&up[2_000..], 48_000.0) / hz(&base[2_000..], 48_000.0) - 2.0).abs() < 0.05);
+        let (quiet, _) = play("60 0 127 gain=-6.02 factory:tone");
+        assert!((peak(&quiet) / peak(&base) - 0.5).abs() < 0.02);
+        let (l, r) = play("60 0 127 0 127 pan=-1 tune=0 factory:tone");
+        assert!(peak(&r) < 1e-4 && peak(&l) > peak(&base));
+        // Unknown options are an error, and the zone is not added.
+        let mut s = Sampler::new(48_000.0);
+        s.set_data("zone.a", "60 0 127 detune=3 factory:tone");
+        assert!(s.zones.iter().all(|z| z.source == Source::Builtin));
+        // Without options a zone loads as before.
+        s.set_data("zone.b", "60 0 127 factory:tone");
+        assert_eq!(
+            s.zones.iter().filter(|z| z.source == Source::Multi).count(),
+            1
+        );
     }
 }

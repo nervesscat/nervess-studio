@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 48;
+const VARIANTS: usize = 51;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -75,6 +75,9 @@ fn variant_index(c: &Command) -> usize {
         SetTrackGroup { .. } => 45,
         GroupTracks { .. } => 46,
         DuplicateTrack { .. } => 47,
+        InsertTime { .. } => 48,
+        RemoveTime { .. } => 49,
+        DuplicateTime { .. } => 50,
     }
 }
 
@@ -622,6 +625,9 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             track,
             name: opt(s.some[0], s.text.clone()),
         },
+        48 => InsertTime { at: b0, length: b1 },
+        49 => RemoveTime { start: b0, end: b1 },
+        50 => DuplicateTime { start: b0, end: b1 },
         _ => unreachable!(),
     }
 }

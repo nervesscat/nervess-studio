@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Device, DeviceInfo, Id } from "../../api/types";
 import { DevicePicker, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
 import { useStudio } from "../../store";
+import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
@@ -202,6 +203,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
       {!folded && (
         <div className="rack-card-body">
           {info && info.params.length === 0 && Object.keys(device.data ?? {}).length === 0 && <div className="muted">No parameters.</div>}
+          {info && <DeviceViewStrip device={device} info={info} value={(p) => paramValue(device, p)} setMany={moveTo} />}
           {info && showFace && (
             <DeviceFace
               device={device}

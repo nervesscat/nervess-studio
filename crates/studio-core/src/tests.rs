@@ -1094,3 +1094,225 @@ fn duplicating_a_track_copies_its_devices_and_clips_with_new_ids() {
     assert!(s.undo(&me, Source::Ui));
     assert!(s.project().track(again).is_none());
 }
+
+/// A track with one 8-beat MIDI clip at beat 4 holding a note every 2 beats, and markers at 0
+/// and 8.
+fn arrangement() -> (Session, Id, Id) {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 4.0,
+                length: 8.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let notes = (0..4)
+        .map(|i| NoteSpec {
+            pitch: 60 + i,
+            start: i as f64 * 2.0,
+            length: 2.0,
+            velocity: 0.8,
+        })
+        .collect();
+    s.execute(&me, Source::Ui, Command::AddNotes { clip: c, notes })
+        .unwrap();
+    for beat in [0.0, 8.0] {
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddMarker {
+                beat,
+                name: None,
+                color: None,
+            },
+        )
+        .unwrap();
+    }
+    (s, t, c)
+}
+
+fn spans(p: &Project) -> Vec<(f64, f64, Vec<u8>)> {
+    let mut v: Vec<_> = p
+        .clips
+        .iter()
+        .map(|c| {
+            let ClipContent::Midi { notes } = &c.content else {
+                unreachable!()
+            };
+            (c.start, c.length, notes.iter().map(|n| n.pitch).collect())
+        })
+        .collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v
+}
+
+#[test]
+fn inserting_time_cuts_clips_and_moves_what_follows() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::InsertTime {
+            at: 8.0,
+            length: 4.0,
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    assert_eq!(
+        spans(p),
+        vec![(4.0, 4.0, vec![60, 61]), (12.0, 4.0, vec![62, 63])]
+    );
+    assert!(p.clip(c).is_some(), "the left part keeps the clip's id");
+    assert_eq!(
+        p.markers.iter().map(|m| m.beat).collect::<Vec<_>>(),
+        vec![0.0, 12.0]
+    );
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn removing_time_closes_the_gap() {
+    let (mut s, _, _) = arrangement();
+    let me = Actor::human();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetLoopRegion {
+            region: Some((6.0, 16.0)),
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveTime {
+            start: 6.0,
+            end: 10.0,
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    // 4..6 keeps note 60, 10..12 (note 63) closes up to 6.
+    assert_eq!(spans(p), vec![(4.0, 2.0, vec![60]), (6.0, 2.0, vec![63])]);
+    assert_eq!(
+        p.markers.iter().map(|m| m.beat).collect::<Vec<_>>(),
+        vec![0.0],
+        "the marker inside went"
+    );
+    assert_eq!(p.loop_region, Some((6.0, 12.0)));
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::RemoveTime {
+                start: 4.0,
+                end: 4.0
+            }
+        )
+        .is_err());
+}
+
+#[test]
+fn duplicating_time_repeats_a_section() {
+    let (mut s, _, _) = arrangement();
+    let me = Actor::human();
+    let out = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTime {
+                start: 8.0,
+                end: 16.0,
+            },
+        )
+        .unwrap();
+    assert_eq!(out.created.len(), 1);
+    let p = s.project();
+    assert_eq!(
+        spans(p),
+        vec![(4.0, 8.0, vec![60, 61, 62, 63]), (16.0, 4.0, vec![62, 63])],
+        "the part of the clip inside 8..16 is copied after it"
+    );
+    assert_eq!(
+        p.markers.iter().map(|m| m.beat).collect::<Vec<_>>(),
+        vec![0.0, 8.0, 16.0]
+    );
+    let mut ids: Vec<Id> = p
+        .clips
+        .iter()
+        .flat_map(|c| match &c.content {
+            ClipContent::Midi { notes } => notes.iter().map(|n| n.id).collect(),
+            _ => vec![],
+        })
+        .collect();
+    let n = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), n, "note ids stay unique");
+}
+
+#[test]
+fn time_edits_carry_the_tempo_map() {
+    let (mut s, _, _) = arrangement();
+    let me = Actor::human();
+    let change = |beat, bpm| Command::AddTempoChange { beat, bpm };
+    s.execute(&me, Source::Ui, change(8.0, 90.0)).unwrap();
+    s.execute(&me, Source::Ui, change(12.0, 140.0)).unwrap();
+    let tempos = |s: &Session| {
+        s.project()
+            .tempo_changes
+            .iter()
+            .map(|c| (c.beat, c.bpm))
+            .collect::<Vec<_>>()
+    };
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::InsertTime {
+            at: 4.0,
+            length: 4.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(tempos(&s), vec![(12.0, 90.0), (16.0, 140.0)]);
+    s.undo(&me, Source::Ui);
+    // Taking out 6..10 drops the change at 8; from 6 the song plays at 90 as it did at 10.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveTime {
+            start: 6.0,
+            end: 10.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(tempos(&s), vec![(6.0, 90.0), (8.0, 140.0)]);
+    s.undo(&me, Source::Ui);
+    // Repeating 4..10: the copy at 10..16 starts at 120, changes to 90 at 14, and the song
+    // after it is back at 90 then 140 as before.
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::DuplicateTime {
+            start: 4.0,
+            end: 10.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        tempos(&s),
+        vec![(8.0, 90.0), (10.0, 120.0), (14.0, 90.0), (18.0, 140.0)]
+    );
+}

@@ -714,9 +714,13 @@ impl Renderer {
         let project = Arc::clone(&self.project);
         let tempo = start.map_or(project.tempo_bpm, |b| project.tempo_at(b));
         if tempo != self.effect_tempo {
-            // Tempo-synced effects (delays, LFOs) follow tempo changes as they play.
+            // Tempo-synced effects (delays, LFOs) and instruments (arpeggiators) follow tempo
+            // changes as they play.
             for e in self.effects.values_mut() {
                 e.set_tempo(tempo as f32);
+            }
+            for i in self.instruments.values_mut() {
+                i.set_tempo(tempo as f32);
             }
             self.effect_tempo = tempo;
         }

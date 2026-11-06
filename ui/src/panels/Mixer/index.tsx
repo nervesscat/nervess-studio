@@ -5,6 +5,7 @@ import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
 import { Strip } from "./Strip";
+import { memberCount, visibleStrips } from "./fold";
 import "./mixer.css";
 import { Connecting } from "../../components/EmptyState";
 
@@ -44,7 +45,12 @@ export function Mixer() {
     saveNarrow(on);
   };
   const [peakReset, setPeakReset] = useState(0);
-  const split = splitReturns(project?.tracks ?? []);
+  // Folding a group (here or in the playlist) hides the strips of the tracks inside it.
+  const collapsedGroups = useStudio((s) => s.ui.collapsedGroups);
+  const setUi = useStudio((s) => s.setUi);
+  const split = splitReturns(visibleStrips(project?.tracks ?? [], collapsedGroups));
+  const toggleFold = (group: Id) =>
+    setUi({ collapsedGroups: collapsedGroups.includes(group) ? collapsedGroups.filter((g) => g !== group) : [...collapsedGroups, group] });
   const returnList = useShared(split.returns.map((r) => ({ id: r.id, name: r.name })));
   const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (returnList.length ? SENDS_H : 0)));
 
@@ -126,6 +132,9 @@ export function Mixer() {
                   sends={t.sends}
                   returns={t.kind === "return" ? undefined : returnList}
                   firstReturn={t.kind === "return" && i === split.tracks.length}
+                  folded={t.kind === "group" ? collapsedGroups.includes(t.id) : undefined}
+                  foldCount={t.kind === "group" ? memberCount(project.tracks, t.id) : undefined}
+                  onFold={t.kind === "group" ? () => toggleFold(t.id) : undefined}
                   alignSends={returnList.length > 0}
                   silent={!isAudible(t, anySolo)}
                   selected={selectedTrack === t.id}

@@ -8,7 +8,7 @@
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{Detect, EnvelopeFollower};
 use studio_dsp::saturate::tanh_fast;
-use studio_dsp::{Svf, TAU};
+use studio_dsp::{Smoother, Svf, TAU};
 
 const ROUTINGS: &[&str] = &["Serial", "Parallel", "Split L/R", "Split M/S"];
 const MODES: &[&str] = &["Low Pass", "High Pass", "Band Pass", "Notch", "Peak"];
@@ -281,7 +281,8 @@ pub struct DualFilter {
     env_attack: f32,
     env_release: f32,
     mix: f32,
-    output: f32,
+    /// Output gain, glided so automating it does not zipper.
+    output: Smoother,
     bpm: f32,
     follower: EnvelopeFollower,
     phase: f32,
@@ -316,7 +317,7 @@ impl DualFilter {
             env_attack: 5.0,
             env_release: 150.0,
             mix: 1.0,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
             bpm: 120.0,
             follower: EnvelopeFollower::new(5.0, 150.0, Detect::Peak, sample_rate),
             phase: 0.0,
@@ -439,7 +440,7 @@ impl Effect for DualFilter {
                 "env_release" => self.env_release = value.clamp(5.0, 2000.0),
                 "env_sens" => self.sens = db_to_gain(value.clamp(-24.0, 24.0)),
                 "mix" => self.mix = value.clamp(0.0, 1.0),
-                "output" => self.output = db_to_gain(value.clamp(-24.0, 12.0)),
+                "output" => self.output.target = db_to_gain(value.clamp(-24.0, 12.0)),
                 _ => return,
             }
         }
@@ -491,6 +492,7 @@ impl Effect for DualFilter {
         self.held = [0.0; 2];
         self.rng = RNG_SEED;
         self.countdown = 0;
+        self.output.snap();
         self.retune();
     }
 
@@ -510,7 +512,7 @@ impl DualFilter {
         let gb = (1.0 + self.balance).min(1.0);
         // Pull the input down as resonance rises so the peaks do not explode.
         let pad = 1.0 - 0.4 * sa.resonance.max(sb.resonance);
-        let (mix, out) = (self.mix, self.output);
+        let mix = self.mix;
         for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let detect = match key {
                 Some((kl, kr)) => kl[i].abs().max(kr[i].abs()),
@@ -542,6 +544,7 @@ impl DualFilter {
                     (m + s, m - s)
                 }
             };
+            let out = self.output.next();
             let (wl, wr) = (safety(y0 * out), safety(y1 * out));
             let (dl, dr) = (*l * out, *r * out);
             *l = dl + (wl - dl) * mix;

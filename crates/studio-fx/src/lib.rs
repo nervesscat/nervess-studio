@@ -20,6 +20,7 @@ pub mod delay;
 pub mod dimension;
 pub mod doubler;
 pub mod drive;
+pub mod dual_filter;
 pub mod ducker;
 pub mod dynamic_eq;
 pub mod ensemble;
@@ -104,6 +105,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&gate::INFO, |sr| Box::new(gate::Gate::new(sr))),
     (&expander::INFO, |sr| Box::new(expander::Expander::new(sr))),
     (&eq::INFO, |sr| Box::new(eq::Eq::new(sr))),
+    (&dual_filter::INFO, |sr| {
+        Box::new(dual_filter::DualFilter::new(sr))
+    }),
     (&dynamic_eq::INFO, |sr| {
         Box::new(dynamic_eq::DynamicEq::new(sr))
     }),

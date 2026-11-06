@@ -39,14 +39,28 @@ export function viewFor(info: DeviceInfo, views: readonly DeviceView[] = VIEWS, 
   return views.find((v) => v.matches(info)) ?? null;
 }
 
-/** The device's view, or nothing. */
+/**
+ * Every view that suits the device, in registry order (a channel strip gets its EQ curve and
+ * its dynamics curve); a hint picks exactly one, or none.
+ */
+export function viewsFor(info: DeviceInfo, views: readonly DeviceView[] = VIEWS, hints: Record<string, string> = VIEW_HINTS): DeviceView[] {
+  const hint = hints[info.kind];
+  if (hint) {
+    const one = viewFor(info, views, hints);
+    return one ? [one] : [];
+  }
+  return views.filter((v) => v.matches(info));
+}
+
+/** The device's views side by side, or nothing. */
 export function DeviceViewStrip(props: DeviceViewProps) {
-  const view = viewFor(props.info);
-  if (!view) return null;
-  const View = view.component;
+  const views = viewsFor(props.info);
+  if (!views.length) return null;
   return (
-    <div className={`dv-strip dv-${view.name}-strip`}>
-      <View {...props} />
+    <div className={`dv-strip ${views.map((v) => `dv-${v.name}-strip`).join(" ")}`}>
+      {views.map(({ name, component: View }) => (
+        <View key={name} {...props} />
+      ))}
     </div>
   );
 }

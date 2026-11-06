@@ -4,22 +4,29 @@
 // only its controls.
 
 import type { DeviceInfo } from "../api/types";
+import { ArpView } from "./ArpView";
+import { arpLayout } from "./arps";
 import { CompressorView } from "./CompressorView";
 import { EqView } from "./EqView";
 import { FilterView } from "./FilterView";
 import { compLayout, eqLayout, filterLayout } from "./layouts";
 import type { DeviceView, DeviceViewProps } from "./types";
+import { WaveView } from "./WaveView";
+import { waveLayout } from "./wavetables";
 import "./devices.css";
 
 export type { DeviceView, DeviceViewProps } from "./types";
 
 const isEffect = (info: DeviceInfo) => info.role === "effect";
+const isInstrument = (info: DeviceInfo) => info.role === "instrument";
 
 /** In order: the first that matches draws. */
 export const VIEWS: DeviceView[] = [
   { name: "eq", matches: (i) => isEffect(i) && eqLayout(i.params) !== null, component: EqView },
   { name: "compressor", matches: (i) => isEffect(i) && compLayout(i.params) !== null, component: CompressorView },
   { name: "filter", matches: (i) => isEffect(i) && filterLayout(i.params) !== null, component: FilterView },
+  { name: "arp", matches: (i) => isInstrument(i) && arpLayout(i.params) !== null, component: ArpView },
+  { name: "wavetable", matches: (i) => isInstrument(i) && waveLayout(i.params) !== null, component: WaveView },
 ];
 
 /** Kinds that take a named view, or none, whatever their params suggest. */

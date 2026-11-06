@@ -1,6 +1,9 @@
 import { useEffect } from "react";
 import { api, subscribe } from "./api/client";
 import { useStudio } from "./store";
+import { Shell } from "./layout/Shell";
+import { globalShortcuts } from "./shortcuts/global";
+import { installShortcuts, registerShortcuts } from "./shortcuts";
 import { TransportBar } from "./panels/Transport";
 import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
@@ -9,27 +12,49 @@ import { Mixer } from "./panels/Mixer";
 import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
 
-/** The studio window: transport on top, browser left, arrangement centre, editors below. */
+/** The studio window: transport on top, browser left, arrangement centre, editors below, log right. */
 export function App() {
-  const setProject = useStudio((s) => s.setProject);
-  const setDevices = useStudio((s) => s.setDevices);
   const error = useStudio((s) => s.error);
+  const setError = useStudio((s) => s.setError);
 
   useEffect(() => {
-    api.devices().then(setDevices).catch(() => {});
-    return subscribe(setProject);
-  }, [setProject, setDevices]);
+    const s = useStudio.getState();
+    api.devices().then(s.setDevices).catch(() => {});
+    const unsubscribe = subscribe({
+      project: s.setProject,
+      transport: s.setTransport,
+      connection: s.setConnected,
+    });
+    const uninstall = installShortcuts();
+    const unregister = registerShortcuts("global", globalShortcuts());
+    return () => {
+      unsubscribe();
+      uninstall();
+      unregister();
+    };
+  }, []);
+
+  // Errors fade after a few seconds.
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(null), 5000);
+    return () => clearTimeout(t);
+  }, [error, setError]);
 
   return (
-    <div className="studio">
-      <header className="area-transport"><TransportBar /></header>
-      <aside className="area-browser"><Browser /></aside>
-      <main className="area-playlist"><Playlist /></main>
-      <section className="area-editor"><PianoRoll /></section>
-      <section className="area-mixer"><Mixer /></section>
-      <section className="area-rack"><DeviceRack /></section>
-      <aside className="area-log"><ActionLog /></aside>
-      {error && <div className="toast-error">{error}</div>}
-    </div>
+    <>
+      <Shell
+        transport={<TransportBar />}
+        browser={<Browser />}
+        playlist={<Playlist />}
+        editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack /> }}
+        log={<ActionLog />}
+      />
+      {error && (
+        <div className="toast-error" onClick={() => setError(null)}>
+          {error}
+        </div>
+      )}
+    </>
   );
 }

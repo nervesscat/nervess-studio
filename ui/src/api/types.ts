@@ -115,11 +115,44 @@ export interface ActionEntry {
   tempo_bpm: number;
 }
 
-/** Peak levels per channel, linear (1.0 = 0 dBFS), as the studio streams them over /ws. */
+/** A preset as a device ships it (studio-device `Preset`); params arrive as [id, value] pairs. */
+export interface PresetInfo {
+  name: string;
+  tags: string[];
+  params: [string, number][] | Record<string, number>;
+}
+
+/** `DeviceInfo` with the presets the server may list alongside it. */
+export interface DeviceInfoWithPresets extends DeviceInfo {
+  presets?: PresetInfo[];
+}
+
+/** Transport state as the studio reports it (WS `transport`, POST /api/transport). */
+export interface TransportState {
+  playing: boolean;
+  position_beats: Beats;
+}
+
+export type TransportAction = "play" | "stop" | "seek" | "toggle";
+
+/** Peak levels per channel, linear (1.0 = 0 dBFS). */
 export type StereoLevel = [number, number];
 
 export interface MeterFrame {
-  /** By track id (as a string key). */
+  /** Keyed by track id (as a string, JSON object keys). */
   tracks: Record<string, StereoLevel>;
   master: StereoLevel;
 }
+
+/** A saved project file (GET /api/files). */
+export interface ProjectFile {
+  name: string;
+  path: string;
+  modified_ms?: number;
+}
+
+/** Messages the studio sends over /ws. */
+export type ServerMessage =
+  | { type: "project"; project: Project }
+  | ({ type: "transport" } & TransportState)
+  | ({ type: "meters" } & MeterFrame);

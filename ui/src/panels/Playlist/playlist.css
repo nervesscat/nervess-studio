@@ -39,3 +39,6 @@
 .pl-playhead { position: absolute; top: 0; bottom: 10px; left: 0; width: 1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 4px rgba(224, 160, 48, .6); }
 .pl-playhead::before { content: ""; position: absolute; top: 0; left: -5px; border: 5px solid transparent; border-top: 7px solid var(--accent); }
 .pl-drop-new { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--accent); color: var(--accent); font-size: var(--fs-small); margin: 2px; }
+.pl-pos { min-width: 64px; color: var(--muted); font-size: var(--fs-tiny); }
+.pl-track-dev.has-device { cursor: pointer; }
+.pl-track-dev.has-device:hover { color: var(--accent-2); text-decoration: underline; }

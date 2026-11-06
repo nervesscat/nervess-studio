@@ -20,6 +20,16 @@ export function globalShortcuts(): Shortcut[] {
     { keys: ["F6", "Alt+3"], label: "Device rack", group: "View", run: () => showTab("rack") },
     { keys: ["F7", "Alt+1"], label: "Piano roll", group: "View", run: () => showTab("pianoroll") },
     { keys: ["F9", "Alt+2"], label: "Mixer", group: "View", run: () => showTab("mixer") },
+    {
+      keys: "Ctrl+F",
+      label: "Search devices and presets",
+      group: "View",
+      inInputs: true,
+      run: () => {
+        st().setUi({ browserOpen: true });
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".br-search input")?.select());
+      },
+    },
     { keys: ["F8", "Ctrl+B"], label: "Browser", group: "View", run: () => st().setUi({ browserOpen: !st().ui.browserOpen }) },
     { keys: ["F10", "Ctrl+Shift+L"], label: "Action log", group: "View", run: () => st().setUi({ logOpen: !st().ui.logOpen }) },
     { keys: ["F1", "?"], label: "Shortcut sheet", group: "View", run: () => st().setUi({ helpOpen: !st().ui.helpOpen }) },

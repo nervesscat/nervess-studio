@@ -20,6 +20,7 @@ pub mod music_groove;
 pub mod music_harmony;
 pub mod notes;
 pub mod plugins;
+pub mod presets;
 pub mod project;
 pub mod reference;
 pub mod render;
@@ -54,6 +55,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(semantic::tools());
     v.extend(sysex::tools());
     v.extend(plugins::tools());
+    v.extend(presets::tools());
     v.extend(mixer::tools());
     v.extend(render::tools());
     v.extend(files::tools());

@@ -6,6 +6,7 @@ import { currentBeat, useStudio } from "../../../store";
 import type { FaceHint } from "./detect";
 import { PAGE, accentStep, clearRow, drumLayout, newPatternStart, padRow, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
 import type { FaceProps } from "./types";
+import { acceptsSampleDrag, dropSample } from "../sampleDrop";
 
 /** The playhead's step in `clip`, updated only when it moves to another step. */
 function usePlayStep(clip: Clip | null): number {
@@ -111,7 +112,25 @@ export function DrumFace({ device, info, value, set, usual, pads: padNotes = {} 
             const row = clip && r >= 0 ? padRow(clip, pad, steps) : null;
             return (
               <div key={pad.name} className="fx-drums-row" role="row">
-                <div className="fx-drums-pad" role="rowheader">
+                <div
+                  className="fx-drums-pad"
+                  role="rowheader"
+                  onDragOver={(e) => {
+                    if (!/^Pad \d+$/.test(pad.name) || !acceptsSampleDrag(device, e.dataTransfer)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "copy";
+                    e.currentTarget.classList.add("drop-sample");
+                  }}
+                  onDragLeave={(e) => e.currentTarget.classList.remove("drop-sample")}
+                  onDrop={(e) => {
+                    e.currentTarget.classList.remove("drop-sample");
+                    const n = /^Pad (\d+)$/.exec(pad.name);
+                    if (!n || !acceptsSampleDrag(device, e.dataTransfer)) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void dropSample(device, e.dataTransfer, Number(n[1]));
+                  }}
+                >
                   <button
                     type="button"
                     className="fx-drums-name"

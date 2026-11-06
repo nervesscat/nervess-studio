@@ -8,6 +8,7 @@ import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
+import { acceptsSampleDrag, dropSample } from "./sampleDrop";
 import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
@@ -61,6 +62,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
   const [filter, setFilter] = useState("");
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const [dropSide, setDropSide] = useState<"before" | "after" | null>(null);
+  const [sampleOver, setSampleOver] = useState(false);
   const [, setCopiedTick] = useState(0);
   const hasFace = !!info && !!faceFor(info);
   const [knobs, setKnobs] = useState(() => knobKinds().has(device.kind));
@@ -93,16 +95,32 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
 
   return (
     <div
-      className={`rack-card${selected ? " is-selected" : ""}${device.bypass ? " is-bypassed" : ""}${dropSide ? ` drop-${dropSide}` : ""}`}
+      className={`rack-card${selected ? " is-selected" : ""}${device.bypass ? " is-bypassed" : ""}${dropSide ? ` drop-${dropSide}` : ""}${sampleOver ? " drop-sample" : ""}`}
       onPointerDown={() => !selected && select({ selectedDevice: device.id })}
       onDragOver={(e) => {
+        // A sample from the browser onto a sampler (a drop on a drum pad is handled there).
+        if (acceptsSampleDrag(device, e.dataTransfer)) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          if (!sampleOver) setSampleOver(true);
+          return;
+        }
         if (!isEffect || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
         e.preventDefault();
         const r = e.currentTarget.getBoundingClientRect();
         setDropSide(e.clientX < r.left + r.width / 2 ? "before" : "after");
       }}
-      onDragLeave={() => setDropSide(null)}
+      onDragLeave={(e) => {
+        setDropSide(null);
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSampleOver(false);
+      }}
       onDrop={(e) => {
+        if (acceptsSampleDrag(device, e.dataTransfer)) {
+          e.preventDefault();
+          setSampleOver(false);
+          void dropSample(device, e.dataTransfer);
+          return;
+        }
         const dragged = Number(e.dataTransfer.getData(DRAG_TYPE));
         const side = dropSide;
         setDropSide(null);

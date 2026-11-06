@@ -93,3 +93,4 @@
 .fx-fm-op .w-knob-label { max-width: 46px; }
 .fx-fm-op .w-knob { min-width: 46px; }
 .fx-fm-ops.is-many { max-width: 680px; }
+.fx-drums-pad.drop-sample { box-shadow: inset 0 0 0 2px var(--ok); border-radius: 3px; }

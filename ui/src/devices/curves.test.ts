@@ -55,3 +55,18 @@ describe("curves", () => {
     expect(svfDb("notch", 2000, 2000, 0.5)).toBeLessThan(-100);
   });
 });
+
+describe("butterworth cuts", () => {
+  it("6 dB/oct per order, -3 dB at the corner", async () => {
+    const { butterworthCut, slopeOrder } = await import("./curves");
+    for (const order of [1, 2, 3, 4]) {
+      const s = butterworthCut("high", 1000, order);
+      expect(cascadeDb(s, [1000])[0]).toBeCloseTo(-3, 0);
+      // An octave per order lower than a decade below: ~6 dB × order per octave.
+      const slope = cascadeDb(s, [62.5])[0] - cascadeDb(s, [125])[0];
+      expect(slope).toBeCloseTo(-6 * order, 0);
+    }
+    expect(slopeOrder("18 dB/oct")).toBe(3);
+    expect(slopeOrder("Off")).toBeNull();
+  });
+});

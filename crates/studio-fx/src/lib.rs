@@ -4,6 +4,7 @@
 use studio_device::{DeviceInfo, Effect};
 
 pub mod amp;
+pub mod beat_repeat;
 pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
@@ -29,7 +30,9 @@ pub mod ms_eq;
 pub mod multiband;
 pub mod opto;
 pub mod phaser;
+pub mod pitch;
 pub mod plate;
+pub mod pro_eq;
 pub mod ringmod;
 pub mod rotary;
 pub mod shimmer;
@@ -42,10 +45,14 @@ pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
 pub mod vocoder;
+pub mod widener;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&bitcrush::INFO, |sr| Box::new(bitcrush::Bitcrush::new(sr))),
+    (&beat_repeat::INFO, |sr| {
+        Box::new(beat_repeat::BeatRepeat::new(sr))
+    }),
     (&chorus::INFO, |sr| Box::new(chorus::Chorus::new(sr))),
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),
@@ -53,6 +60,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&ensemble::INFO, |sr| Box::new(ensemble::Ensemble::new(sr))),
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
+    (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),
     (&rotary::INFO, |sr| Box::new(rotary::Rotary::new(sr))),
     (&compressor::INFO, |sr| {
         Box::new(compressor::Compressor::new(sr))
@@ -64,6 +72,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&dynamic_eq::INFO, |sr| {
         Box::new(dynamic_eq::DynamicEq::new(sr))
     }),
+    (&pro_eq::INFO, |sr| Box::new(pro_eq::ProEq::new(sr))),
     (&vintage_eq::INFO, |sr| {
         Box::new(vintage_eq::VintageEq::new(sr))
     }),
@@ -100,6 +109,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     }),
     (&glue::INFO, |sr| Box::new(glue::Glue::new(sr))),
     (&vocoder::INFO, |sr| Box::new(vocoder::Vocoder::new(sr))),
+    (&widener::INFO, |sr| Box::new(widener::Widener::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

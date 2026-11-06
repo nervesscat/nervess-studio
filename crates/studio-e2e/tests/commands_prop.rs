@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 52;
+const VARIANTS: usize = 54;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -78,7 +78,9 @@ fn variant_index(c: &Command) -> usize {
         InsertTime { .. } => 48,
         RemoveTime { .. } => 49,
         DuplicateTime { .. } => 50,
-        TrimClipStart { .. } => 51,
+        SplitClip { .. } => 51,
+        JoinClips { .. } => 52,
+        TrimClipStart { .. } => 53,
     }
 }
 
@@ -642,7 +644,35 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         48 => InsertTime { at: b0, length: b1 },
         49 => RemoveTime { start: b0, end: b1 },
         50 => DuplicateTime { start: b0, end: b1 },
-        51 => TrimClipStart {
+        51 => SplitClip {
+            clip,
+            // Inside the clip most of the time.
+            at: match p.clip(clip) {
+                Some(c) if s.flag => c.start + c.length * (s.u8s[0] as f64 / 256.0),
+                _ => b0,
+            },
+        },
+        52 => JoinClips {
+            clips: {
+                // Mostly a clip and its neighbours on the same track.
+                let same: Vec<Id> = p
+                    .clip(clip)
+                    .map(|c| {
+                        p.clips
+                            .iter()
+                            .filter(|x| x.track == c.track)
+                            .map(|x| x.id)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if s.flag && same.len() > 1 {
+                    same
+                } else {
+                    vec![clip, resolve(&s.picks[1], &ids.clips)]
+                }
+            },
+        },
+        53 => TrimClipStart {
             clip,
             // Inside the clip most of the time (else past its end or hostile, which must fail).
             start: match p.clip(clip) {
@@ -917,6 +947,14 @@ fn furnished() -> Project {
                     velocity: 0.8,
                 })
                 .collect(),
+        },
+    );
+    // A second pattern on the lead, so clips have a neighbour to join.
+    run(
+        &mut s,
+        DuplicateClip {
+            clip,
+            start: Some(8.0),
         },
     );
     run(
@@ -1230,8 +1268,9 @@ fn random_command_sequences_keep_every_property() {
 
 #[test]
 fn single_commands_on_a_furnished_project() {
-    // One command at a time from the same start, so every variant meets real ids often.
-    let mut r = runner(512);
+    // One command at a time from the same start, so every variant meets real ids often (about
+    // twenty tries each).
+    let mut r = runner(1024);
     run(
         &mut r,
         (

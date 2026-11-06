@@ -1,7 +1,8 @@
 //! Glue Compressor: a stereo bus compressor in the spirit of the SSL G-bus. Feed-forward,
 //! always stereo-linked, stepped ratio / attack / release with a program-dependent Auto
 //! release, a sidechain high-pass so the kick doesn't pump the mix, a parallel mix and an
-//! optional subtle VCA colour (oversampled 2x; the dry path is delayed to match).
+//! optional subtle VCA colour (oversampled 2x; the dry path is delayed to match). Keyable
+//! from another track: the key, through the same high-pass, drives the detector.
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::follower::{db_to_lin, lin_to_db, time_coeff, GainComputer};
@@ -312,6 +313,40 @@ fn index(value: f32, len: usize) -> usize {
     value.round().clamp(0.0, (len - 1) as f32) as usize
 }
 
+impl Glue {
+    /// The compressor, detecting on `key` when given (a sidechain) or on the input.
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
+        let b = self.ball;
+        let (mix, makeup, drive) = (self.mix, self.makeup, self.drive);
+        let hpf = self.sc_hpf > 0;
+        let lat = self.ch[0].os.latency();
+        let [cl, cr] = &mut self.ch;
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let (xl, xr) = (*l, *r);
+            let (kl, kr) = match key {
+                Some((a, b)) => (
+                    a.get(i).copied().unwrap_or(0.0),
+                    b.get(i).copied().unwrap_or(0.0),
+                ),
+                None => (xl, xr),
+            };
+            let (kl, kr) = if hpf {
+                (cl.sc.process(kl).high, cr.sc.process(kr).high)
+            } else {
+                (kl, kr)
+            };
+            let g = db_to_lin(-self.det.step(&b, kl.abs().max(kr.abs()))) * makeup;
+            for (c, x, out) in [(&mut *cl, xl, &mut *l), (&mut *cr, xr, &mut *r)] {
+                c.dry[c.pos] = x;
+                let dry = c.dry[(c.pos + DRY_LEN - lat) % DRY_LEN];
+                c.pos = (c.pos + 1) % DRY_LEN;
+                let wet = c.dc.highpass(c.os.process(x * g, |v| colour(drive, v)));
+                *out = dry + (wet - dry) * mix;
+            }
+        }
+    }
+}
+
 impl Effect for Glue {
     fn info(&self) -> &'static DeviceInfo {
         &INFO
@@ -333,27 +368,21 @@ impl Effect for Glue {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let b = self.ball;
-        let (mix, makeup, drive) = (self.mix, self.makeup, self.drive);
-        let hpf = self.sc_hpf > 0;
-        let lat = self.ch[0].os.latency();
-        let [cl, cr] = &mut self.ch;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let (xl, xr) = (*l, *r);
-            let (kl, kr) = if hpf {
-                (cl.sc.process(xl).high, cr.sc.process(xr).high)
-            } else {
-                (xl, xr)
-            };
-            let g = db_to_lin(-self.det.step(&b, kl.abs().max(kr.abs()))) * makeup;
-            for (c, x, out) in [(&mut *cl, xl, &mut *l), (&mut *cr, xr, &mut *r)] {
-                c.dry[c.pos] = x;
-                let dry = c.dry[(c.pos + DRY_LEN - lat) % DRY_LEN];
-                c.pos = (c.pos + 1) % DRY_LEN;
-                let wet = c.dc.highpass(c.os.process(x * g, |v| colour(drive, v)));
-                *out = dry + (wet - dry) * mix;
-            }
-        }
+        self.run(left, right, None);
+    }
+
+    fn accepts_sidechain(&self) -> bool {
+        true
+    }
+
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.run(left, right, Some((key_left, key_right)));
     }
 
     fn reset(&mut self) {
@@ -476,6 +505,26 @@ mod tests {
         assert!(lat > 0);
         let y = run(&mut g, &x);
         assert!((lat..x.len()).all(|i| (y[i] - x[i - lat]).abs() < 1e-6));
+    }
+
+    #[test]
+    fn external_key_pumps_the_bus() {
+        let mut g = Glue::new(SR);
+        assert!(g.accepts_sidechain());
+        g.set_param("threshold", -30.0);
+        g.set_param("ratio", 2.0); // 10:1
+        g.set_param("attack", 0.0);
+        let n = 9_600;
+        let quiet = sine(n, 0.02); // -34 dB, under the threshold on its own
+        let pk = |v: &[f32]| v[n / 2..].iter().fold(0f32, |m, x| m.max(x.abs()));
+        let keyed = |g: &mut Glue, key: &[f32]| {
+            let (mut l, mut r) = (quiet.clone(), quiet.clone());
+            g.reset();
+            g.process_sidechain(&mut l, &mut r, key, key);
+            20.0 * (pk(&l) / 0.02).log10()
+        };
+        assert!(keyed(&mut g, &vec![0.0; n]).abs() < 1.0);
+        assert!(keyed(&mut g, &sine(n, 0.8)) < -15.0);
     }
 
     #[test]

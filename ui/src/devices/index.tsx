@@ -4,22 +4,29 @@
 // only its controls.
 
 import type { DeviceInfo } from "../api/types";
+import { ArpView } from "./ArpView";
+import { arpLayout } from "./arps";
 import { CompressorView } from "./CompressorView";
 import { EqView } from "./EqView";
 import { FilterView } from "./FilterView";
 import { compLayout, eqLayout, filterLayout } from "./layouts";
 import type { DeviceView, DeviceViewProps } from "./types";
+import { WaveView } from "./WaveView";
+import { waveLayout } from "./wavetables";
 import "./devices.css";
 
 export type { DeviceView, DeviceViewProps } from "./types";
 
 const isEffect = (info: DeviceInfo) => info.role === "effect";
+const isInstrument = (info: DeviceInfo) => info.role === "instrument";
 
 /** In order: the first that matches draws. */
 export const VIEWS: DeviceView[] = [
   { name: "eq", matches: (i) => isEffect(i) && eqLayout(i.params) !== null, component: EqView },
   { name: "compressor", matches: (i) => isEffect(i) && compLayout(i.params) !== null, component: CompressorView },
   { name: "filter", matches: (i) => isEffect(i) && filterLayout(i.params) !== null, component: FilterView },
+  { name: "arp", matches: (i) => isInstrument(i) && arpLayout(i.params) !== null, component: ArpView },
+  { name: "wavetable", matches: (i) => isInstrument(i) && waveLayout(i.params) !== null, component: WaveView },
 ];
 
 /** Kinds that take a named view, or none, whatever their params suggest. */
@@ -32,14 +39,28 @@ export function viewFor(info: DeviceInfo, views: readonly DeviceView[] = VIEWS, 
   return views.find((v) => v.matches(info)) ?? null;
 }
 
-/** The device's view, or nothing. */
+/**
+ * Every view that suits the device, in registry order (a channel strip gets its EQ curve and
+ * its dynamics curve); a hint picks exactly one, or none.
+ */
+export function viewsFor(info: DeviceInfo, views: readonly DeviceView[] = VIEWS, hints: Record<string, string> = VIEW_HINTS): DeviceView[] {
+  const hint = hints[info.kind];
+  if (hint) {
+    const one = viewFor(info, views, hints);
+    return one ? [one] : [];
+  }
+  return views.filter((v) => v.matches(info));
+}
+
+/** The device's views side by side, or nothing. */
 export function DeviceViewStrip(props: DeviceViewProps) {
-  const view = viewFor(props.info);
-  if (!view) return null;
-  const View = view.component;
+  const views = viewsFor(props.info);
+  if (!views.length) return null;
   return (
-    <div className={`dv-strip dv-${view.name}-strip`}>
-      <View {...props} />
+    <div className={`dv-strip ${views.map((v) => `dv-${v.name}-strip`).join(" ")}`}>
+      {views.map(({ name, component: View }) => (
+        <View key={name} {...props} />
+      ))}
     </div>
   );
 }

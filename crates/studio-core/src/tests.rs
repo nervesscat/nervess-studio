@@ -1318,6 +1318,103 @@ fn time_edits_carry_the_tempo_map() {
 }
 
 #[test]
+fn splitting_a_clip_cuts_it_in_two_and_undoes_in_one_step() {
+    let (mut s, _, c) = arrangement();
+    let me = Actor::human();
+    let before = s.project().clone();
+    let out = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip: c, at: 7.0 })
+        .unwrap();
+    let right = out.created[0];
+    let p = s.project();
+    // Notes at 4, 6 stay left (the one at 6 is cut at 7); 8 and 10 move right.
+    assert_eq!(
+        spans(p),
+        vec![(4.0, 3.0, vec![60, 61]), (7.0, 5.0, vec![62, 63])]
+    );
+    let ClipContent::Midi { notes } = &p.clip(c).unwrap().content else {
+        unreachable!()
+    };
+    assert_eq!(notes[1].length, 1.0, "the note across the cut ends at it");
+    assert_eq!(p.clip(right).unwrap().track, p.clip(c).unwrap().track);
+    for at in [4.0, 12.0, 20.0, f64::NAN] {
+        assert!(s
+            .execute(&me, Source::Ui, Command::SplitClip { clip: c, at })
+            .is_err());
+    }
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn joining_clips_merges_their_notes_into_the_first() {
+    let (mut s, t, c) = arrangement();
+    let me = Actor::human();
+    let right = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip: c, at: 8.0 })
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::MoveClip {
+            clip: right,
+            start: 16.0,
+            track: None,
+        },
+    )
+    .unwrap();
+    let before = s.project().clone();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::JoinClips {
+            clips: vec![right, c],
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    assert_eq!(p.clips.len(), 1);
+    assert_eq!(spans(p), vec![(4.0, 16.0, vec![60, 61, 62, 63])]);
+    let ClipContent::Midi { notes } = &p.clip(c).unwrap().content else {
+        unreachable!()
+    };
+    assert_eq!(
+        notes.iter().map(|n| n.start).collect::<Vec<_>>(),
+        vec![0.0, 2.0, 12.0, 14.0],
+        "notes keep their place in the song"
+    );
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+
+    // One clip, or clips on two tracks, do not join.
+    assert!(s
+        .execute(&me, Source::Ui, Command::JoinClips { clips: vec![c, c] })
+        .is_err());
+    let other = add_synth_track(&mut s);
+    assert_ne!(other, t);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::MoveClip {
+            clip: right,
+            start: 16.0,
+            track: Some(other),
+        },
+    )
+    .unwrap();
+    assert!(s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::JoinClips {
+                clips: vec![c, right]
+            }
+        )
+        .is_err());
+}
+
+#[test]
 fn trimming_a_clip_start_keeps_the_end_and_the_notes_in_place() {
     let mut s = session();
     let me = Actor::human();

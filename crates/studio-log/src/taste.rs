@@ -235,6 +235,10 @@ pub struct NoteTaste {
     pub overall_key: Option<Key>,
     /// Keys of single projects, most common first.
     pub keys: Vec<Count>,
+    /// Scales of single projects on their key's tonic (`"A dorian"`, `"E minor pentatonic"`),
+    /// most common first: the mode the notes keep to, beyond major or minor.
+    #[serde(default)]
+    pub scales: Vec<Count>,
     /// Ranges per instrument kind, most notes first.
     #[serde(default)]
     pub by_instrument: Vec<NoteRange>,
@@ -412,13 +416,9 @@ impl Feedback {
 impl TasteProfile {
     /// Learns the profile from a whole log, oldest entry first.
     pub fn build(entries: &[Entry]) -> TasteProfile {
-        let mut l = Learner::default();
-        let mut replay = Replay::new();
-        for e in entries {
-            let v = replay.feed(e);
-            l.visit(&v);
-        }
-        l.finish(replay.project(), replay.drift())
+        let mut b = TasteBuilder::default();
+        b.catch_up(entries);
+        b.profile()
     }
 
     /// The part of the profile about one device kind.
@@ -429,19 +429,74 @@ impl TasteProfile {
 
 /// What became of every agent step, oldest first.
 pub fn agent_edit_fates(entries: &[Entry]) -> Vec<EditFate> {
-    let mut l = Learner::default();
-    let mut replay = Replay::new();
-    for e in entries {
-        let v = replay.feed(e);
-        l.visit(&v);
+    let mut b = TasteBuilder::default();
+    b.catch_up(entries);
+    b.fates()
+}
+
+/// A profile learnt incrementally: keep one around and [`TasteBuilder::catch_up`] with the
+/// whole log each time; only entries it has not seen are replayed, unless the log was rewritten
+/// under it (a forget, a rotation dropping the oldest file), which starts it over.
+#[derive(Clone, Default)]
+pub struct TasteBuilder {
+    replay: Replay,
+    learner: Learner,
+    /// (seq, at_ms) of every entry fed, in order: how a rewritten log is told apart.
+    fed: Vec<(u64, u64)>,
+}
+
+impl TasteBuilder {
+    /// Entries learnt from so far.
+    pub fn fed(&self) -> usize {
+        self.fed.len()
     }
-    l.close_fates();
-    l.fates
+
+    /// Learns from one more entry, the next in the log.
+    pub fn feed(&mut self, e: &Entry) {
+        let v = self.replay.feed(e);
+        self.learner.visit(&v);
+        self.fed.push((e.seq, e.at_ms));
+    }
+
+    /// Brings the builder up to `entries`, the whole log oldest first: feeds only the new tail
+    /// when what it learnt from is still the log's start, else learns everything again.
+    pub fn catch_up(&mut self, entries: &[Entry]) {
+        let n = self.fed.len();
+        let same_start = n <= entries.len()
+            && n.checked_sub(1).is_none_or(|last| {
+                // The first and last entries learnt from are where they were, and so is one in
+                // the middle: cheap, and a forget or a rotation moves at least one of them.
+                [0, n / 2, last].iter().all(|&i| {
+                    let e = &entries[i];
+                    self.fed[i] == (e.seq, e.at_ms)
+                })
+            });
+        if !same_start {
+            *self = TasteBuilder::default();
+        }
+        for e in &entries[self.fed.len()..] {
+            self.feed(e);
+        }
+    }
+
+    /// The profile as of the entries fed so far.
+    pub fn profile(&self) -> TasteProfile {
+        self.learner
+            .clone()
+            .finish(self.replay.project(), self.replay.drift())
+    }
+
+    /// What became of every agent step fed so far, oldest first.
+    pub fn fates(&self) -> Vec<EditFate> {
+        let mut l = self.learner.clone();
+        l.close_fates();
+        l.fates
+    }
 }
 
 // --- Learning -------------------------------------------------------------------------------
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Life {
     kind: String,
     added_by: Option<ActorKind>,
@@ -464,6 +519,7 @@ enum Field {
     Bypass(Id),
 }
 
+#[derive(Clone)]
 struct OpenStep {
     step: StepId,
     seq: u64,
@@ -492,7 +548,7 @@ impl OpenStep {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Learner {
     entries: usize,
     first_ms: u64,
@@ -1195,8 +1251,11 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
     let mut by_kind: BTreeMap<String, NoteSet> = BTreeMap::new();
     let mut all_pc = [0.0f64; 12];
     let mut keys: HashMap<String, usize> = HashMap::new();
+    let mut scales: HashMap<String, usize> = HashMap::new();
     for (p, w) in finals {
         let mut pc = [0.0f64; 12];
+        // (start, pitch) of the lowest note at the earliest start: where the song sets its key.
+        let mut first: Option<(f64, u8)> = None;
         for c in &p.clips {
             let ClipContent::Midi { notes } = &c.content else {
                 continue;
@@ -1214,10 +1273,19 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
                 }
                 if !drums {
                     pc[(n.pitch % 12) as usize] += n.length.max(0.0);
+                    let at = c.start + n.start;
+                    if first.is_none_or(|(t, p)| at < t - 1e-9 || (at <= t + 1e-9 && n.pitch < p)) {
+                        first = Some((at, n.pitch));
+                    }
                 }
             }
         }
-        if let Some(k) = detect_key(&pc) {
+        if let Some(k) = detect_key_with_bass(&pc, first.map(|(_, p)| p % 12)) {
+            if let Some(sc) = detect_scale(&pc, k.tonic) {
+                *scales
+                    .entry(format!("{} {}", NOTE_NAMES[k.tonic as usize], sc.name))
+                    .or_default() += 1;
+            }
             *keys.entry(k.name).or_default() += 1;
         }
         for i in 0..12 {
@@ -1242,6 +1310,7 @@ fn note_taste(finals: &[(&Project, f64)]) -> NoteTaste {
         },
         overall_key: detect_key(&all_pc),
         keys: top(&keys, TOP),
+        scales: top(&scales, TOP),
         by_instrument,
     }
 }
@@ -1393,6 +1462,105 @@ pub fn detect_key(pc: &[f64; 12]) -> Option<Key> {
         let on: f64 = steps.iter().map(|s| pc[(k.tonic as usize + s) % 12]).sum();
         k.in_key = if total > 0.0 { on / total } else { 0.0 };
         k
+    })
+}
+
+/// Scales a project's notes are matched against, as steps from the tonic. Smaller ones first
+/// within a family, so a tune that keeps to five notes reads as pentatonic.
+pub const SCALES: &[(&str, &[usize])] = &[
+    ("major pentatonic", &[0, 2, 4, 7, 9]),
+    ("minor pentatonic", &[0, 3, 5, 7, 10]),
+    ("blues", &[0, 3, 5, 6, 7, 10]),
+    ("major", &MAJOR_SCALE),
+    ("minor", &MINOR_SCALE),
+    ("dorian", &[0, 2, 3, 5, 7, 9, 10]),
+    ("phrygian", &[0, 1, 3, 5, 7, 8, 10]),
+    ("lydian", &[0, 2, 4, 6, 7, 9, 11]),
+    ("mixolydian", &[0, 2, 4, 5, 7, 9, 10]),
+    ("harmonic minor", &[0, 2, 3, 5, 7, 8, 11]),
+    ("melodic minor", &[0, 2, 3, 5, 7, 9, 11]),
+];
+
+/// The scale a set of notes keeps to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScaleFit {
+    pub name: &'static str,
+    /// Share of note time on the scale, 0 to 1.
+    pub coverage: f64,
+}
+
+/// Note time off a scale that still counts as keeping to it (passing notes).
+const SCALE_SLACK: f64 = 0.03;
+
+/// The smallest scale on `tonic` that covers the notes (pitch-class weights, C first) as well
+/// as the best one does, give or take passing notes. `None` with fewer than three pitch
+/// classes, or when no scale covers 90% of the note time (chromatic music).
+pub fn detect_scale(pc: &[f64; 12], tonic: u8) -> Option<ScaleFit> {
+    let total: f64 = pc.iter().sum();
+    if total <= 0.0 || pc.iter().filter(|x| **x > 0.0).count() < 3 {
+        return None;
+    }
+    let fits: Vec<ScaleFit> = SCALES
+        .iter()
+        .map(|(name, steps)| ScaleFit {
+            name,
+            coverage: steps
+                .iter()
+                .map(|s| pc[(tonic as usize + s) % 12])
+                .sum::<f64>()
+                / total,
+        })
+        .collect();
+    let best = fits.iter().map(|f| f.coverage).fold(0.0, f64::max);
+    if best < 0.9 {
+        return None;
+    }
+    let size = |f: &ScaleFit| {
+        SCALES
+            .iter()
+            .find(|(n, _)| *n == f.name)
+            .map_or(12, |(_, s)| s.len())
+    };
+    fits.into_iter()
+        .filter(|f| f.coverage >= best - SCALE_SLACK)
+        // The fewest notes that explain the tune; list order breaks ties (major, minor first).
+        .min_by_key(|f| size(f))
+}
+
+/// Scores within this of each other are too close to call between a key and its relative.
+const RELATIVE_MARGIN: f64 = 0.15;
+
+/// Like [`detect_key`], but a relative major and minor (C major / A minor: the same notes)
+/// that fit about as well are told apart by the first bass note, `bass` (a pitch class): the
+/// one whose tonic it is wins.
+pub fn detect_key_with_bass(pc: &[f64; 12], bass: Option<u8>) -> Option<Key> {
+    let best = detect_key(pc)?;
+    let Some(bass) = bass.filter(|b| *b != best.tonic) else {
+        return Some(best);
+    };
+    let (tonic, scale, profile, steps) = if best.scale == "major" {
+        ((best.tonic + 9) % 12, "minor", &MINOR, &MINOR_SCALE)
+    } else {
+        ((best.tonic + 3) % 12, "major", &MAJOR, &MAJOR_SCALE)
+    };
+    if tonic != bass {
+        return Some(best);
+    }
+    let rotated: Vec<f64> = (0..12)
+        .map(|i| profile[(i + 12 - tonic as usize) % 12])
+        .collect();
+    let r = correlation(pc, &rotated);
+    if r < best.confidence - RELATIVE_MARGIN {
+        return Some(best);
+    }
+    let total: f64 = pc.iter().sum();
+    let on: f64 = steps.iter().map(|s| pc[(tonic as usize + s) % 12]).sum();
+    Some(Key {
+        name: format!("{} {scale}", NOTE_NAMES[tonic as usize]),
+        tonic,
+        scale: scale.into(),
+        confidence: r,
+        in_key: if total > 0.0 { on / total } else { 0.0 },
     })
 }
 
@@ -1882,5 +2050,126 @@ mod tests {
         assert!((k.in_key - 1.0).abs() < 1e-9);
         pc[1] = 1.0; // a C#: not in A natural minor
         assert!(detect_key(&pc).unwrap().in_key < 1.0);
+    }
+
+    #[test]
+    fn the_first_bass_note_tells_a_minor_from_its_relative_major() {
+        // Am F C G, as triads, one bar each: the notes of C major and of A minor alike.
+        let mut pc = [0.0; 12];
+        for chord in [[9, 0, 4], [5, 9, 0], [0, 4, 7], [7, 11, 2]] {
+            for p in chord {
+                pc[p] += 4.0;
+            }
+        }
+        assert_eq!(detect_key(&pc).unwrap().name, "C major");
+        let k = detect_key_with_bass(&pc, Some(9)).unwrap();
+        assert_eq!(k.name, "A minor");
+        assert!((k.in_key - 1.0).abs() < 1e-9);
+        assert_eq!(detect_key_with_bass(&pc, Some(0)).unwrap().name, "C major");
+        assert_eq!(detect_key_with_bass(&pc, Some(7)).unwrap().name, "C major");
+        assert_eq!(detect_key_with_bass(&pc, None).unwrap().name, "C major");
+        // A clear key does not flip on a stray first note.
+        let mut c = [0.0; 12];
+        for (i, s) in MAJOR_SCALE.iter().enumerate() {
+            c[*s] = if i == 0 || i == 4 { 6.0 } else { 2.0 };
+        }
+        assert_eq!(detect_key_with_bass(&c, Some(9)).unwrap().name, "C major");
+    }
+
+    #[test]
+    fn scales_beyond_major_and_minor() {
+        let on = |tonic: usize, steps: &[usize]| {
+            let mut pc = [0.0; 12];
+            for s in steps {
+                pc[(tonic + s) % 12] = 1.0;
+            }
+            pc[tonic] = 2.0;
+            pc
+        };
+        let d_dorian = on(2, &[0, 2, 3, 5, 7, 9, 10]);
+        assert_eq!(detect_scale(&d_dorian, 2).unwrap().name, "dorian");
+        let g_mixo = on(7, &[0, 2, 4, 5, 7, 9, 10]);
+        assert_eq!(detect_scale(&g_mixo, 7).unwrap().name, "mixolydian");
+        let e_pent = on(4, &[0, 3, 5, 7, 10]);
+        assert_eq!(detect_scale(&e_pent, 4).unwrap().name, "minor pentatonic");
+        let a_harm = on(9, &[0, 2, 3, 5, 7, 8, 11]);
+        assert_eq!(detect_scale(&a_harm, 9).unwrap().name, "harmonic minor");
+        // A rare passing note does not knock a tune off its scale.
+        let mut c = on(0, &MAJOR_SCALE);
+        c[0] = 40.0;
+        c[1] = 0.5;
+        assert_eq!(detect_scale(&c, 0).unwrap().name, "major");
+        // Every note equally: no scale.
+        assert!(detect_scale(&[1.0; 12], 0).is_none());
+    }
+
+    #[test]
+    fn a_project_in_a_minor_reads_as_a_minor() {
+        let mut r = Rig::new();
+        let t = r.track();
+        r.human(Command::SetInstrument {
+            track: t,
+            kind: "synth.basic".into(),
+            name: None,
+        });
+        let clip = r.human(Command::AddMidiClip {
+            track: t,
+            start: 0.0,
+            length: 16.0,
+            name: None,
+        })[0];
+        let notes: Vec<NoteSpec> = [[45, 60, 64], [41, 57, 60], [48, 52, 55], [43, 59, 62]]
+            .iter()
+            .enumerate()
+            .flat_map(|(bar, chord)| {
+                chord.iter().map(move |p| NoteSpec {
+                    pitch: *p,
+                    start: bar as f64 * 4.0,
+                    length: 4.0,
+                    velocity: 0.8,
+                })
+            })
+            .collect();
+        r.human(Command::AddNotes { clip, notes });
+        let p = TasteProfile::build(&r.entries());
+        assert_eq!(p.notes.keys[0].name, "A minor");
+        assert_eq!(p.notes.scales[0].name, "A minor");
+    }
+
+    #[test]
+    fn the_builder_catches_up_incrementally_and_restarts_on_a_rewritten_log() {
+        let mut r = Rig::new();
+        let t = r.track();
+        let synth = r.human(Command::SetInstrument {
+            track: t,
+            kind: "synth.basic".into(),
+            name: None,
+        })[0];
+        r.human(set_param(synth, "cutoff", 0.3));
+        let fx = r.agent(add_fx(t, "fx.delay"))[0];
+        let mut b = TasteBuilder::default();
+        b.catch_up(&r.entries());
+        assert_eq!(b.fed(), 4);
+        r.s.undo(&Actor::human(), Source::Ui);
+        r.human(set_param(synth, "cutoff", 0.4));
+        r.event(
+            "feedback",
+            serde_json::json!({ "text": "darker", "sentiment": "like" }),
+        );
+        let all = r.entries();
+        b.catch_up(&all);
+        assert_eq!(b.fed(), all.len());
+        assert_eq!(b.profile(), TasteProfile::build(&all));
+        assert_eq!(b.fates(), agent_edit_fates(&all));
+        assert_eq!(b.fates()[0].fate, Fate::Undone);
+        // Profiles from the builder can be taken again and again.
+        assert_eq!(b.profile(), b.profile());
+        // A forget drops entries from the middle: the builder starts over.
+        let mut forgotten = all.clone();
+        forgotten.remove(1);
+        b.catch_up(&forgotten);
+        assert_eq!(b.fed(), forgotten.len());
+        assert_eq!(b.profile(), TasteProfile::build(&forgotten));
+        let _ = fx;
     }
 }

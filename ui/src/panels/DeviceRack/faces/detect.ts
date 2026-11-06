@@ -69,12 +69,18 @@ export const FACE_HINTS: Record<string, FaceHint> = {
   "synth.chip": { face: "panel", theme: "chip" },
   "synth.gameboy": { face: "panel", theme: "chip" },
   "synth.sid": { face: "panel", theme: "chip" },
+  "synth.amiga": { face: "panel", theme: "chip" },
   "synth.drums": {
     face: "drums",
     pads: {
       Kick: [36, 35], Rim: [37], Snare: [38, 40], Clap: [39], "Closed Hat": [42, 44], "Open Hat": [46],
       "Low Tom": [43, 41], "Mid Tom": [47, 45], "High Tom": [48, 50], Cowbell: [56], Crash: [49, 57],
     },
+  },
+  // Pad n plays on note 35 + n (GM 36..51).
+  "synth.drumsampler": {
+    face: "drums",
+    pads: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`Pad ${i + 1}`, [36 + i]])),
   },
 };
 

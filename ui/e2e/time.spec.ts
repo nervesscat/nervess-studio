@@ -16,6 +16,8 @@ test("duplicates, removes and inserts time from the playlist keys", async ({ stu
   ]);
   // The keys act on the UI's copy of the project, which arrives over the socket.
   await expect(page.getByText("1 tracks · 1 clips")).toBeVisible();
+  // The UI has the loop region once the transport's Loop button names it.
+  const loopShown = () => expect(page.locator('.tp-btn[title*="beats 4–8"]')).toBeVisible();
   const spans = (p: { clips: { start: number; length: number }[] }) =>
     p.clips.map((c) => [c.start, c.length]).sort((a, b) => a[0] - b[0]);
 
@@ -33,6 +35,7 @@ test("duplicates, removes and inserts time from the playlist keys", async ({ stu
 
   // Loop 4..8 and Ctrl+Delete takes it out; Ctrl+Insert opens it again.
   await exec([{ type: "set_loop_region", region: [4, 8] }]);
+  await loopShown();
   await page.locator(".panel.pl").focus();
   await page.keyboard.press("Control+Delete");
   p = await expectProject(request, (p) => p.markers.map((m) => m.beat).join() === "0,4,12,20", "time removed");
@@ -42,6 +45,7 @@ test("duplicates, removes and inserts time from the playlist keys", async ({ stu
     [12, 8],
   ]);
   await exec([{ type: "set_loop_region", region: [4, 8] }]);
+  await loopShown();
   await page.locator(".panel.pl").focus();
   await page.keyboard.press("Control+Insert");
   await expectProject(request, (p) => p.markers.map((m) => m.beat).join() === "0,8,16,24", "time inserted");

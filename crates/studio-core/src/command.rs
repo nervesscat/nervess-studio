@@ -229,6 +229,17 @@ pub enum Command {
     RemoveClip {
         clip: Id,
     },
+    /// Cuts a clip in two at song beat `at`: the clip keeps the left part, the right part is a
+    /// new clip (MIDI notes that start after the cut move to it; audio carries on in its sample).
+    SplitClip {
+        clip: Id,
+        at: Beats,
+    },
+    /// Joins MIDI clips on one track into the earliest of them, spanning from the first start
+    /// to the last end; the others are removed. Their notes keep their song positions.
+    JoinClips {
+        clips: Vec<Id>,
+    },
 
     // Arrangement time: whole stretches of the song, across every track
     /// Opens a gap of `length` beats at `at`: clips, markers and the loop region from there on
@@ -869,6 +880,70 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             p.clips.push(copy);
             out.created.push(id);
+        }
+        SplitClip { clip, at } => {
+            let c = clip_mut(p, *clip)?.clone();
+            let end = c.start + c.length;
+            if !(at.is_finite() && *at > c.start + CUT_EPS && *at < end - CUT_EPS) {
+                return Err(CommandError::Invalid(
+                    "the split point must lie inside the clip".into(),
+                ));
+            }
+            let left = slice(p, &c, c.start, *at, Some(c.id));
+            let right = slice(p, &c, *at, end, None);
+            out.created.push(right.id);
+            let i = p.clips.iter().position(|x| x.id == c.id).unwrap();
+            p.clips[i] = left;
+            p.clips.insert(i + 1, right);
+        }
+        JoinClips { clips } => {
+            let mut parts = Vec::new();
+            for id in clips {
+                if !parts.iter().any(|c: &Clip| c.id == *id) {
+                    parts.push(clip_mut(p, *id)?.clone());
+                }
+            }
+            if parts.len() < 2 {
+                return Err(CommandError::Invalid("join takes two clips or more".into()));
+            }
+            if parts.iter().any(|c| c.track != parts[0].track) {
+                return Err(CommandError::Invalid(
+                    "joined clips must be on one track".into(),
+                ));
+            }
+            if parts
+                .iter()
+                .any(|c| !matches!(c.content, ClipContent::Midi { .. }))
+            {
+                return Err(CommandError::Invalid("only MIDI clips join".into()));
+            }
+            parts.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let start = parts[0].start;
+            let end = parts
+                .iter()
+                .map(|c| c.start + c.length)
+                .fold(f64::MIN, f64::max);
+            let mut notes = Vec::new();
+            for c in &parts {
+                let ClipContent::Midi { notes: ns } = &c.content else {
+                    unreachable!()
+                };
+                // Notes past their clip's end were silent there; they stay silent.
+                for n in ns.iter().filter(|n| n.start < c.length) {
+                    notes.push(Note {
+                        start: n.start + c.start - start,
+                        length: n.length.min(c.length - n.start),
+                        ..n.clone()
+                    });
+                }
+            }
+            notes.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let keep = parts[0].id;
+            p.clips
+                .retain(|c| c.id == keep || !parts.iter().any(|x| x.id == c.id));
+            let c = clip_mut(p, keep)?;
+            c.length = end - start;
+            c.content = ClipContent::Midi { notes };
         }
         InsertTime { at, length } => {
             check_time(*at, *length)?;

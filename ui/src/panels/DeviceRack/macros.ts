@@ -32,9 +32,12 @@ export function describeChanges(changes: ParamChange[], params: readonly ParamIn
 
 /** The tooltip of a macro button. */
 export function macroTitle(info: AdjectiveInfo | undefined, available: boolean): string {
-  const what = info ? `${info.label}: ${info.description}` : "";
-  const how = available ? "Click: a step · Shift: a nudge · Alt: the other way" : "Nothing on this device answers to it";
-  return what ? `${what}\n${how}` : how;
+  const left = info?.steps_left;
+  const room = available && left !== undefined ? (left >= 8 ? "" : ` (${left} more step${left === 1 ? "" : "s"})`) : "";
+  const at = available && info?.position !== undefined ? `\nNow at ${Math.round(info.position * 100)}% of its range` : "";
+  const what = info ? `${info.label}: ${info.description}${room}` : "";
+  const how = available ? "Click: a step · Shift: a nudge · Alt: the other way · Drag up/down: choose how much · Ctrl-click: set it where you click (left 0%, right 100%)" : "Nothing on this device answers to it";
+  return what ? `${what}${at}\n${how}` : how;
 }
 
 /** A chain-wide result in one line: "Cutoff 2.00 kHz → 3.20 kHz, Mix 30% → 38% (2 devices)". */
@@ -43,4 +46,47 @@ export function summarizeResult(r: AdjectiveResult): string {
   const limit = r.devices.some((d) => d.at_limit.length) ? " · at the end of its range" : "";
   const n = r.devices.length;
   return `${describeChanges(r.changes)}${n > 1 ? ` (${n} devices)` : ""}${limit}`;
+}
+
+/** Pixels of vertical drag per step. */
+export const DRAG_PX_PER_STEP = 40;
+
+/** A vertical drag (up is positive) as an amount: quarter steps, -3..3. */
+export function dragAmount(dyUp: number): number {
+  const steps = Math.round((dyUp / DRAG_PX_PER_STEP) * 4) / 4;
+  return Math.max(-3, Math.min(3, steps)) || 0;
+}
+
+/** "+1.25" / "−0.5": a drag's amount as the button shows it. */
+export function formatAmount(a: number): string {
+  return `${a > 0 ? "+" : a < 0 ? "−" : "±"}${Math.abs(a)}`;
+}
+
+/** The words for each end of an axis, as studio_semantic::describe names them. */
+const ENDS: Partial<Record<AdjectiveId, [string, string]>> = {
+  brighter: ["bright", "dark"],
+  warmer: ["warm", "thin"],
+  punchier: ["punchy", "soft"],
+  wider: ["wide", "narrow"],
+  more_space: ["spacious", "dry"],
+  dirtier: ["dirty", "clean"],
+};
+
+/** "bright · dry": the ends of the macro axes a device sits near, from the strip's positions. */
+export function soundWords(adjectives: readonly AdjectiveInfo[]): string[] {
+  const out: string[] = [];
+  for (const a of adjectives) {
+    const ends = ENDS[a.id];
+    if (!ends || a.position === undefined || a.available === false) continue;
+    if (a.position >= 0.7) out.push(ends[0]);
+    else if (a.position <= 0.3) out.push(ends[1]);
+  }
+  return out;
+}
+
+/** Where along a button a click landed, 0..1 (snapped to 5%): the position Ctrl-click sets. */
+export function clickPosition(clientX: number, left: number, width: number): number {
+  if (width <= 0) return 0;
+  const t = Math.max(0, Math.min(1, (clientX - left) / width));
+  return Math.round(t * 20) / 20;
 }

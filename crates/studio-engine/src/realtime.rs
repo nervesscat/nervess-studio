@@ -37,6 +37,7 @@ enum Msg {
     StopAndReturn,
     Seek(Beats),
     Panic,
+    Monitoring(MonitorControls),
     NoteOn {
         track: Id,
         pitch: u8,
@@ -62,9 +63,57 @@ struct Shared {
     counting_in: AtomicBool,
     position: AtomicU64,
     cpu_load: AtomicU32,
+    /// The highest unsmoothed load of a callback since the last reset.
+    peak_load: AtomicU32,
+    /// Callbacks that took longer than the audio they made lasts.
+    overloads: AtomicU64,
     xruns: AtomicU64,
     non_finite: AtomicU64,
+    /// The [`MonitorControls`] in effect, as bits (mono, dim, cut).
+    monitoring: AtomicU32,
     meters: Meters,
+}
+
+/// Dim lowers the speakers by this much.
+pub const DIM_DB: f32 = -20.0;
+
+/// How the speakers are fed, as on a monitor controller: checks for the person listening, not
+/// part of the mix. They act on the main outs after the meters (which keep showing the mix) and
+/// leave the cue pair alone. Changes glide over a few milliseconds, so toggling does not click.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct MonitorControls {
+    /// Both speakers play the mono sum (a mono compatibility check).
+    pub mono: bool,
+    /// The speakers are [`DIM_DB`] down.
+    pub dim: bool,
+    /// The speakers are silent.
+    pub cut: bool,
+}
+
+impl MonitorControls {
+    fn bits(self) -> u32 {
+        self.mono as u32 | (self.dim as u32) << 1 | (self.cut as u32) << 2
+    }
+
+    fn from_bits(b: u32) -> Self {
+        Self {
+            mono: b & 1 != 0,
+            dim: b & 2 != 0,
+            cut: b & 4 != 0,
+        }
+    }
+
+    /// (gain, mono blend) the speakers glide to.
+    fn targets(self) -> (f32, f32) {
+        let gain = if self.cut {
+            0.0
+        } else if self.dim {
+            10f32.powf(DIM_DB / 20.0)
+        } else {
+            1.0
+        };
+        (gain, if self.mono { 1.0 } else { 0.0 })
+    }
 }
 
 /// The transport as the audio thread last reported it.
@@ -97,6 +146,29 @@ impl Monitor {
 
     pub fn meters(&self) -> &Meters {
         &self.0.meters
+    }
+
+    /// The highest load of a single callback since [`Monitor::reset_dsp_peak`] (1.0 = it took
+    /// as long as the audio it made lasts), for the peak mark on a DSP meter.
+    pub fn dsp_peak_load(&self) -> f32 {
+        f32::from_bits(self.0.peak_load.load(Relaxed))
+    }
+
+    /// Callbacks that missed their deadline (took longer than the audio they made lasts):
+    /// each is a likely dropout, even when the output reports no xrun.
+    pub fn dsp_overloads(&self) -> u64 {
+        self.0.overloads.load(Relaxed)
+    }
+
+    /// Forgets the peak load and the overload count (clicking the DSP meter).
+    pub fn reset_dsp_peak(&self) {
+        self.0.peak_load.store(0, Relaxed);
+        self.0.overloads.store(0, Relaxed);
+    }
+
+    /// The speakers' mono, dim and cut as the audio thread last applied them.
+    pub fn monitoring(&self) -> MonitorControls {
+        MonitorControls::from_bits(self.0.monitoring.load(Relaxed))
     }
 
     /// Blocks muted because the mix held a NaN or an infinity (a device that blew up). Each
@@ -150,6 +222,16 @@ pub trait LiveHook: Send {
     }
 }
 
+/// A transport position or count-in that cannot wedge the clock: below 0, NaN or infinite is 0,
+/// and nothing goes past a day of beats at 999 bpm.
+fn finite_beats(beats: Beats) -> Beats {
+    if beats.is_finite() {
+        beats.clamp(0.0, 999.0 * 60.0 * 24.0)
+    } else {
+        0.0
+    }
+}
+
 /// Creates a connected controller and processor for a stream at `sample_rate`.
 pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     let (tx, rx) = rtrb::RingBuffer::new(RING);
@@ -161,8 +243,11 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         counting_in: AtomicBool::new(false),
         position: AtomicU64::new(0f64.to_bits()),
         cpu_load: AtomicU32::new(0),
+        peak_load: AtomicU32::new(0),
+        overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
         non_finite: AtomicU64::new(0),
+        monitoring: AtomicU32::new(0),
         meters: Meters::default(),
     });
     let mut controller = Controller {
@@ -187,6 +272,11 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         pre_roll: 0.0,
         position: 0.0,
         play_start: 0.0,
+        monitoring: MonitorControls::default(),
+        speaker_gain: 1.0,
+        speaker_mono: 0.0,
+        // A one-pole glide with a 5 ms time constant.
+        glide: 1.0 - (-1.0 / (0.005 * sample_rate.max(1.0))).exp(),
         cpu_load: 0.0,
         fall: Meters::fall(BLOCK, sample_rate),
         analyzer: Analyzer::new(sample_rate),
@@ -250,7 +340,7 @@ impl Controller {
     /// Starts playback after `beats` of count-in: the transport runs (a hook's metronome
     /// clicks) from `beats` before the current position, and the project plays from it.
     pub fn play_after(&mut self, beats: Beats) {
-        self.send(Msg::PlayAfter(beats.max(0.0)));
+        self.send(Msg::PlayAfter(finite_beats(beats)));
     }
 
     /// Installs (or with `None` removes) the live hook; the one it replaces is dropped here.
@@ -273,6 +363,11 @@ impl Controller {
     /// [`Controller::stop_and_return`] goes back to.
     pub fn seek(&mut self, beats: Beats) {
         self.send(Msg::Seek(beats));
+    }
+
+    /// Sets the speakers' mono, dim and cut (see [`MonitorControls`]).
+    pub fn set_monitoring(&mut self, controls: MonitorControls) {
+        self.send(Msg::Monitoring(controls));
     }
 
     /// Silences everything at once: notes and effect tails.
@@ -355,6 +450,11 @@ pub struct Processor {
     position: Beats,
     /// Where playback last started or was sought to: where [`Msg::StopAndReturn`] goes back to.
     play_start: Beats,
+    monitoring: MonitorControls,
+    /// Where the speakers' gain and mono blend are on their glide to `monitoring`'s targets.
+    speaker_gain: f32,
+    speaker_mono: f32,
+    glide: f32,
     cpu_load: f32,
     fall: f32,
     analyzer: Analyzer,
@@ -453,6 +553,9 @@ impl Processor {
                 self.renderer.panic();
                 self.shared.non_finite.fetch_add(1, Relaxed);
             }
+            self.shared
+                .meters
+                .publish_reductions(self.renderer.reductions());
             self.shared.meters.publish(
                 self.renderer.track_levels(),
                 self.renderer.master_level(),
@@ -465,10 +568,16 @@ impl Processor {
             let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
             self.shared.meters.publish_analysis(&analysis);
             let dst = &mut out[done * channels..(done + n) * channels];
+            let (to_gain, to_mono) = self.monitoring.targets();
             for (i, frame) in dst.chunks_exact_mut(channels).enumerate() {
+                self.speaker_gain += self.glide * (to_gain - self.speaker_gain);
+                self.speaker_mono += self.glide * (to_mono - self.speaker_mono);
+                let (l, r) = (self.left[i], self.right[i]);
+                let m = 0.5 * (l + r);
+                let (g, k) = (self.speaker_gain, self.speaker_mono);
                 let (a, b) = (
-                    self.left[i].clamp(-1.0, 1.0),
-                    self.right[i].clamp(-1.0, 1.0),
+                    ((l + k * (m - l)) * g).clamp(-1.0, 1.0),
+                    ((r + k * (m - r)) * g).clamp(-1.0, 1.0),
                 );
                 if channels == 1 {
                     frame[0] = 0.5 * (a + b);
@@ -493,6 +602,13 @@ impl Processor {
         if budget > 0.0 {
             let load = t0.elapsed().as_secs_f32() / budget;
             self.cpu_load += 0.1 * (load - self.cpu_load);
+            let peak = &self.shared.peak_load;
+            if load > f32::from_bits(peak.load(Relaxed)) {
+                peak.store(load.to_bits(), Relaxed);
+            }
+            if load > 1.0 {
+                self.shared.overloads.fetch_add(1, Relaxed);
+            }
         }
         self.shared.playing.store(self.playing, Relaxed);
         self.shared
@@ -555,12 +671,16 @@ impl Processor {
                     self.position = self.play_start;
                 }
                 Msg::Seek(beats) => {
-                    self.position = beats.max(0.0);
+                    self.position = finite_beats(beats);
                     self.play_start = self.position;
                     self.pre_roll = 0.0;
                     if self.playing {
                         self.renderer.release_notes();
                     }
+                }
+                Msg::Monitoring(c) => {
+                    self.monitoring = c;
+                    self.shared.monitoring.store(c.bits(), Relaxed);
                 }
                 Msg::Panic => {
                     self.renderer.panic();
@@ -726,6 +846,130 @@ mod tests {
         c.stop_and_return();
         pump(&mut p, 0.05);
         assert_eq!(c.transport().position_beats, 8.0);
+    }
+
+    /// Adds a constant left-only signal to the mix, and to the cue.
+    struct LeftOnly;
+
+    impl LiveHook for LeftOnly {
+        fn process(
+            &mut self,
+            _: &BlockInfo,
+            l: &mut [f32],
+            _r: &mut [f32],
+            cl: &mut [f32],
+            _cr: &mut [f32],
+        ) {
+            l.fill(0.5);
+            cl.fill(0.5);
+        }
+
+        fn cue_channel(&self) -> Option<usize> {
+            Some(2)
+        }
+    }
+
+    #[test]
+    fn monitor_controls_change_the_speakers_but_not_the_meters_or_cue() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.set_hook(Some(Box::new(LeftOnly)));
+        let mut buf = vec![0f32; 4 * BLOCK];
+        let mut settle = |p: &mut Processor| {
+            for _ in 0..20 {
+                p.process(&mut buf, 4);
+            }
+            let f = &buf[buf.len() - 4..];
+            [f[0], f[1], f[2]]
+        };
+        assert_eq!(settle(&mut p), [0.5, 0.0, 0.5]);
+        let mono = MonitorControls {
+            mono: true,
+            ..Default::default()
+        };
+        c.set_monitoring(mono);
+        let [l, r, cue] = settle(&mut p);
+        assert!(
+            (l - 0.25).abs() < 1e-4 && (r - 0.25).abs() < 1e-4,
+            "{l} {r}"
+        );
+        assert_eq!(cue, 0.5, "the cue pair is not monitored");
+        assert_eq!(c.monitor().monitoring(), mono);
+        c.set_monitoring(MonitorControls {
+            dim: true,
+            ..Default::default()
+        });
+        let [l, r, _] = settle(&mut p);
+        assert!((l - 0.05).abs() < 1e-4 && r.abs() < 1e-4, "{l} {r}");
+        // Toggling glides: the first frame after a cut is still near where it was.
+        c.set_monitoring(MonitorControls::default());
+        settle(&mut p);
+        c.set_monitoring(MonitorControls {
+            cut: true,
+            ..Default::default()
+        });
+        let mut one = vec![0f32; 4 * BLOCK];
+        p.process(&mut one, 4);
+        assert!(one[0] > 0.45, "{}", one[0]);
+        let [l, _, cue] = settle(&mut p);
+        assert!(l.abs() < 1e-4 && cue == 0.5, "{l}");
+    }
+
+    /// Takes far longer than a block lasts.
+    struct Slow;
+
+    impl LiveHook for Slow {
+        fn process(
+            &mut self,
+            _: &BlockInfo,
+            _: &mut [f32],
+            _: &mut [f32],
+            _: &mut [f32],
+            _: &mut [f32],
+        ) {
+            // A test hook; blocking here is the point.
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+    }
+
+    #[test]
+    fn a_callback_past_its_deadline_counts_as_an_overload() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        let mut buf = vec![0f32; 2 * BLOCK];
+        p.process(&mut buf, 2);
+        let m = c.monitor();
+        // (A slow debug build may already miss a deadline here; the slow hook surely does.)
+        let before = m.dsp_overloads();
+        // 15 ms for a block of about 5 ms.
+        c.set_hook(Some(Box::new(Slow)));
+        p.process(&mut buf, 2);
+        assert_eq!(m.dsp_overloads(), before + 1);
+        assert!(m.dsp_peak_load() > 2.0, "{}", m.dsp_peak_load());
+        m.reset_dsp_peak();
+        assert_eq!((m.dsp_overloads(), m.dsp_peak_load()), (0, 0.0));
+    }
+
+    #[test]
+    fn a_seek_or_count_in_that_is_not_finite_does_not_wedge_the_transport() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.seek(f64::INFINITY);
+        pump(&mut p, 0.05);
+        assert_eq!(c.transport().position_beats, 0.0);
+        c.play_after(f64::INFINITY);
+        pump(&mut p, 0.5);
+        let t = c.transport();
+        assert!(
+            t.playing && !t.counting_in && t.position_beats > 0.9,
+            "{t:?}"
+        );
+        c.seek(1e300);
+        pump(&mut p, 0.05);
+        assert!(c.transport().position_beats.is_finite());
     }
 
     #[test]

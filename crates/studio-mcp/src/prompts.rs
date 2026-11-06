@@ -68,6 +68,23 @@ pub fn all() -> Vec<Prompt> {
             ],
             render: sound_design,
         },
+        Prompt {
+            name: "tweak_sound",
+            description: "Change how a track sounds in words (\"warmer and a bit wider\", \"drier\", \"punchier kick\"): audition the change with apply_adjective, apply it in one undo step, check it by measurement and go further with another device where the mapping runs out.",
+            arguments: &[
+                PromptArg { name: "track", description: "The track (name or id), or \"master\"", required: true },
+                PromptArg { name: "change", description: "The change in words, e.g. \"warmer and a bit wider\", \"much more space\", \"cleaner\"", required: true },
+            ],
+            render: tweak_sound,
+        },
+        Prompt {
+            name: "answer_inbox",
+            description: "Work through the requests the human left in the agent inbox: do each one in undoable steps, check it, and reply with inbox_done.",
+            arguments: &[
+                PromptArg { name: "limit", description: "How many requests to handle at most, oldest first; all open ones if absent", required: false },
+            ],
+            render: answer_inbox,
+        },
     ]
 }
 
@@ -118,8 +135,9 @@ fn make_a_track(args: &Value) -> Result<String, String> {
    - Drums: {drums}, a 4-bar loop with a fill on its last bar.
    - Chords: progression_info to choose a progression, then write_chords with a rhythm that suits the genre.
    - Bass: write_bassline over the same progression, a style that locks with the kick.
-   - Lead / hook: write_arpeggio, or a melody with add_notes in compact note text, kept in key (fit_to_scale if unsure).
-   Write each part as a loop of 1 to 4 bars first, then lay out the {bars} bars with arrange: sections such as intro, build, main, ending, where not every part plays every section. humanize what should not sound robotic.
+   - Lead / hook: write_melody over the same progression (try a few seeds and contours; keep the best), write_arpeggio, or your own line with add_notes in compact note text, kept in key (fit_to_scale if unsure). Develop it with melodic_transform (sequence, vary, invert_diatonic) and thicken it with harmonize.
+   - Percussion on top: write_euclid layers (tresillo, cinquillo, E(5,16)...) where the genre wants syncopation.
+   Write each part as a loop of 1 to 4 bars first, then lay out the {bars} bars with arrange: sections such as intro, build, main, ending, where not every part plays every section. apply_groove (an mpc_ swing, or from_clip the drums) so the parts share a feel; humanize what should not sound robotic.
 4. Mix: set volumes and pans with mix (drums and bass centred, chords and lead spread), an effect or two where they help (reverb or delay on the lead, a limiter on the master).
 5. Check without ears: render_and_analyze (peak below -1 dBFS, no clipped samples, loudness about -14 LUFS), analyze_mix (every track audible, no band dominating), describe_project (the arrangement reads as intended). Fix and re-check until it is right.
 6. Report the key, tempo, progression, sounds, structure by bar, and the final loudness and peak. Everything you did is undoable."
@@ -193,7 +211,7 @@ fn remix_this(args: &Value) -> Result<String, String> {
 1. Inspect: describe_project with detail \"full\" (parts, key, progression, arrangement) and get_notes on the parts that carry {keep}. taste_profile and read_actions for what the human likes.
 2. Plan in a few lines: what survives ({keep}), what changes (tempo {tempo}, groove, sounds, structure), and the new structure by bar. Say it before editing.
 3. Do not overwrite the original: mute its tracks with mix and build the remix on new tracks (create_track with names like \"Remix Drums\"), so the human can compare and undo. Set the tempo with execute (set_tempo) together with any marker changes in one call.
-4. Rebuild: {drums}; carry {keep} over with get_notes then add_notes on the new tracks, transformed to the new groove (transform_notes, quantize, transpose_in_key); new chords and bass only if the style needs them (write_chords, write_bassline over the same progression).
+4. Rebuild: {drums}; carry {keep} over with get_notes then add_notes on the new tracks, transformed to the new groove (transform_notes, apply_groove, transpose_in_key, melodic_transform); name_chords tells you the original's harmony; new chords and bass only if the style needs them (write_chords, write_bassline over the same progression).
 5. Check without ears: render_and_analyze and analyze_mix; snapshot_render before the mix pass and compare_renders after. Peak below -1 dBFS, no clipping, every new track audible.
 6. Report what you kept, what you changed and why, the structure by bar, and how to go back (unmute the original tracks, or undo)."
     ))
@@ -209,10 +227,50 @@ fn sound_design(args: &Value) -> Result<String, String> {
         "Design this sound in nervess-studio: {sound}. Work on {target}.
 
 1. Choose the source: find_devices and list_presets with words from the description; taste_for_device on the candidates, since the human's usual parameter ranges are a better start than the defaults. Pick the instrument whose architecture fits (FM for bells and metallic tones, analog subtractive for warm pads and basses, sampler or drum machine for acoustic hits) and the closest preset.
-2. Read the device with get_device: every parameter with its range and unit. Shape the sound with set_params in a few grouped moves (oscillators, filter and envelope, modulation), not one parameter at a time.
+2. Read the device with get_device: every parameter with its range and unit. Shape the sound with set_params in a few grouped moves (oscillators, filter and envelope, modulation), not one parameter at a time; for words in the description (\"warm\", \"bright\", \"wide\", \"punchy\"), apply_adjective moves the device along its own musical mapping and can listen before and after.
 3. Add effects only where the description asks for them (add_effect: chorus or unison for width, saturation for grit, reverb or delay for space), and keep the dry sound strong.
 4. Check without ears: render_track on this track alone; spectrum for where its energy sits (a bass should be strong below 150 Hz, a bell bright above 2 kHz, a pad wide and soft in attack); snapshot_render before a change and compare_renders after it to see what each move did. Adjust until the numbers match the description.
 5. Report the device, preset, the parameters you changed (from and to), the effects, and what the measurements say about the sound. If the human gives feedback, record it with log_feedback."
+    ))
+}
+
+fn tweak_sound(args: &Value) -> Result<String, String> {
+    let track = arg(args, "track").ok_or("tweak_sound needs a `track`")?;
+    let change = arg(args, "change").ok_or("tweak_sound needs a `change`")?;
+    Ok(format!(
+        "Make the track {track:?} sound {change} in nervess-studio.
+
+1. Look: list_adjectives with each device of the track (describe_project or get_mix lists them) shows what each word would move, its steps_left and position. macro_taste shows the words and amounts the human usually keeps; prefer those.
+2. Audition: apply_adjective {{\"track\": {track:?}, \"adjective\": {change:?}, \"dry_run\": true, \"listen\": true}}. `heard` gives the measured change in level, brightness, width, tail and bands. If a word moved nothing or went the wrong way, rephrase it (\"a bit\", \"much\", a synonym) or target one device with `device`.
+3. Apply: the same call without dry_run, as one undo step. If a device reports at_limit, or the hint says nothing answers, add the effect it names (add_effect) and apply the word again.
+4. Check: listen again (dry_run with amount 0.25, or render_track) and keep the level within about 1 dB of where it was unless the change asked for louder; set_params or mix to compensate.
+5. Report each device and parameter that moved (from and to), the measured change, and that one undo takes it back. If the human says how it turned out, record it with log_feedback."
+    ))
+}
+
+fn answer_inbox(args: &Value) -> Result<String, String> {
+    let scope = match arg(args, "limit") {
+        None => "every open request".to_string(),
+        Some(n) => {
+            let n: u32 = n
+                .parse()
+                .ok()
+                .filter(|n| *n >= 1)
+                .ok_or_else(|| format!("`limit` is a whole number from 1, got {n:?}"))?;
+            format!(
+                "the oldest {n} open request{}",
+                if n == 1 { "" } else { "s" }
+            )
+        }
+    };
+    Ok(format!(
+        "Answer the human's agent inbox in nervess-studio: {scope}.
+
+1. inbox lists the open requests, oldest first: {{id, text, track?}}. describe_project for the project they are about; read_actions for what the human did just before posting.
+2. For each request, in order: work out what it asks (a request about one track carries its id in `track`), do it in few undoable steps with the high-level tools or a batched execute, and when it changes the sound check it with render_and_analyze (or render_track for one track), snapshot_render before and compare_renders after.
+3. Then inbox_done with the request's id and a reply of one or two sentences: what you changed, with numbers where they help (\"Bass cutoff 2.4 kHz -> 900 Hz, its 1-4 kHz band 6 dB down\"). If you cannot do it, or it is ambiguous, say why and what you need in the reply instead of guessing; leave it open only if you have not looked at it.
+4. Never mark a request done that you did not do, and never undo the human's own edits to make room for it.
+5. Finish with a list: each request, what you did, your reply."
     ))
 }
 
@@ -239,6 +297,10 @@ mod tests {
             ),
             ("sound_design", json!({ "sound": "glassy FM bell" })),
             ("sound_design", json!({ "sound": "reese", "track": "Bass" })),
+            (
+                "tweak_sound",
+                json!({ "track": "Pad", "change": "warmer and a bit wider" }),
+            ),
         ] {
             let got = s.rpc("prompts/get", json!({ "name": name, "arguments": args }));
             let text = got["result"]["messages"][0]["content"]["text"]
@@ -255,6 +317,10 @@ mod tests {
                 "taste_for_device",
                 "log_feedback",
                 "get_notes",
+                "apply_adjective",
+                "list_adjectives",
+                "macro_taste",
+                "add_effect",
             ] {
                 if text.contains(tool) {
                     assert!(
@@ -269,13 +335,39 @@ mod tests {
             json!({ "name": "remix_this", "arguments": { "style": "dnb" } }),
         );
         assert!(dnb.to_string().contains("BPM (usual for"), "{dnb}");
-        for name in ["remix_this", "sound_design"] {
+        for name in ["remix_this", "sound_design", "tweak_sound"] {
             let err = s.rpc("prompts/get", json!({ "name": name, "arguments": {} }));
             assert!(
                 err.get("error").is_some(),
                 "{name} without its argument: {err}"
             );
         }
+    }
+
+    #[test]
+    fn answer_inbox_renders_and_checks_limit() {
+        let mut s = Studio::new();
+        let all = s.rpc(
+            "prompts/get",
+            json!({ "name": "answer_inbox", "arguments": {} }),
+        );
+        let text = all["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap();
+        assert!(
+            text.contains("every open request") && text.contains("inbox_done"),
+            "{text}"
+        );
+        let one = s.rpc(
+            "prompts/get",
+            json!({ "name": "answer_inbox", "arguments": { "limit": "1" } }),
+        );
+        assert!(one.to_string().contains("oldest 1 open request."), "{one}");
+        let bad = s.rpc(
+            "prompts/get",
+            json!({ "name": "answer_inbox", "arguments": { "limit": "0" } }),
+        );
+        assert!(bad["error"].is_object(), "{bad}");
     }
 
     #[test]
@@ -318,6 +410,12 @@ mod tests {
             "render_and_analyze",
             "find_devices",
             "mix",
+            "write_melody",
+            "write_euclid",
+            "melodic_transform",
+            "harmonize",
+            "apply_groove",
+            "name_chords",
         ] {
             assert!(tools.iter().any(|t| t == word), "{word} is not a tool");
         }

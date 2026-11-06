@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (38)
+## Parameters (43)
 
 ### Osc 1
 
@@ -104,7 +104,17 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `bend_range` | Bend Range | 0 – 24 | 2 | semitones |
 | `wheel_vib` | Wheel Vibrato | 0 – 2 | 0.5 | semitones |
 
-## Presets (13)
+### Arp
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `arp` | Arp | 0 Off · 1 Up · 2 Down · 3 Up & Down · 4 Random | Off | choice |
+| `arp_range` | Range | 0 1 · 1 2 · 2 3 · 3 4 | 1 | choice |
+| `arp_rate` | Rate | 0 1/4 · 1 1/8 · 2 1/8T · 3 1/16 · 4 1/16T · 5 1/32 | 1/16 | choice |
+| `arp_gate` | Gate | 5–100 % | 50 % | % (0..1) |
+| `arp_hold` | Hold | off / on | off | on/off |
+
+## Presets (17)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -123,3 +133,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Laser Zap | fx, zap, laser, resonant | osc1_level 30 %, noise_level 5 %, gain 6 dB, cutoff 150 Hz, emphasis 100 %, contour 100 %, kbd_track Full, f_decay 0.25 s, f_sustain 0 %, a_decay 0.35 s, a_sustain 0 %, decay_sw on, legato off |
 | Thick Unison | bass, lead, fat, driven, wide | osc1_range 16', osc2_range 16', osc2_level 100 %, osc2_freq 0.12 semitones, osc3_range 16', osc3_level 100 %, osc3_wave Saw, osc3_freq -0.12 semitones, drive 50 %, cutoff 900 Hz, emphasis 20 %, contour 40 % |
 | Wobble Bass | bass, wobble, lfo, modern | osc1_range 16', osc2_range 16', osc2_wave Square, osc2_level 80 %, osc3_range LO, osc3_wave Triangle, osc3_kbd off, osc3_freq 5 semitones, mod_amount 60 %, filter_mod on, cutoff 500 Hz, emphasis 50 %, contour 0 %, drive 30 % |
+| Bouncy Bass | bass, 70s, warm, mono | osc1_range 16', osc2_range 16', osc2_wave Square, osc2_level 60 %, cutoff 350 Hz, emphasis 50 %, contour 60 %, f_decay 0.18 s, f_sustain 10 %, a_decay 0.3 s, a_sustain 90 %, glide 0.04 s, gain 3.5 dB |
+| Octave Lead | lead, 70s, bright, mono | osc2_range 4', osc2_level 70 %, osc2_freq 0.05 semitones, cutoff 2500 Hz, emphasis 25 %, contour 30 %, f_decay 0.8 s, f_sustain 50 %, kbd_track 2/3, glide 0.1 s, gain -3.5 dB |
+| Mellow Triangle Lead | lead, soft, mono, vintage | osc1_wave Triangle, osc2_wave Triangle, osc2_level 50 %, osc2_freq 0.04 semitones, osc3_range LO, osc3_wave Triangle, osc3_kbd off, osc3_freq 2 semitones, mod_amount 8 %, osc_mod on, cutoff 3000 Hz, emphasis 0 %, contour 10 %, glide 0.08 s, gain -5 dB |
+| Filter Swell | lead, pad, warm, mono | osc2_level 80 %, osc2_freq 0.1 semitones, osc3_level 60 %, osc3_freq -0.08 semitones, cutoff 300 Hz, emphasis 35 %, contour 60 %, f_attack 1.2 s, f_decay 2 s, f_sustain 60 %, a_attack 0.4 s, a_sustain 100 %, gain 0 dB |

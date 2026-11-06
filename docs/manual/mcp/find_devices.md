@@ -58,6 +58,21 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 {
   "devices": [
     {
+      "category": "Additive",
+      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.",
+      "kind": "synth.additive",
+      "matching_presets": [
+        "Fairlight Choir",
+        "Additive Strings",
+        "Upper Harmonics",
+        "Ooh Pad"
+      ],
+      "name": "Additive",
+      "presets": 14,
+      "role": "instrument",
+      "score": 8
+    },
+    {
       "category": "Sampler",
       "description": "Amiga/ProTracker-style 8-bit sampler: data `sample` = a WAV path (else built-in chip loops), played by period with no interpolation on 4 or 8 hard-panned channels, 6-bit volume, A500 and LED filters, tracker arpeggio, portamento, vibrato, volume slide and sample offset.",
       "kind": "synth.amiga",
@@ -73,48 +88,33 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "score": 8
     },
     {
-      "category": "FM",
-      "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
-      "kind": "synth.dx",
-      "matching_presets": [
-        "String Section",
-        "Choir Pad",
-        "Glass Bell Pad"
-      ],
-      "name": "DX",
-      "presets": 13,
-      "role": "instrument",
-      "score": 8
-    },
-    {
       "category": "Analog",
-      "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
-      "kind": "synth.poly",
+      "description": "Simple polyphonic subtractive synth: one oscillator, resonant low-pass, ADSR.",
+      "kind": "synth.basic",
       "matching_presets": [
-        "Lush Strings",
-        "Juno Bass",
-        "Warm Keys",
-        "Sweep Pad",
-        "Choir Pad",
-        "Fat Unison Pad",
-        "Huge Unison Brass"
+        "Warm Saw Pad",
+        "Dark Saw Bass",
+        "Muted Keys",
+        "Bright Strings",
+        "Soft Sine Pad",
+        "Square Bass"
       ],
-      "name": "Poly",
+      "name": "Basic",
       "presets": 16,
       "role": "instrument",
       "score": 8
     },
     {
-      "category": "Analog",
-      "description": "Prophet-5-style 10-voice poly: two VCOs with sync, Poly-Mod (filter env and osc B into osc A and the filter), 4-pole filter, unison. Brass, sync leads, bells, pads.",
-      "kind": "synth.prophet",
+      "category": "FM",
+      "description": "DX7-style 6-operator FM: 32 algorithms, rate/level envelopes, ratio/fixed operators, LFO, poly/mono/legato with portamento. Tine pianos, rubber basses, brass, bells, glassy 80s pads.",
+      "kind": "synth.dx",
       "matching_presets": [
-        "Soft Pad",
-        "Analog Strings",
-        "Vintage Keys"
+        "String Section",
+        "Choir Pad",
+        "Glass Bell Pad",
+        "Space Pad"
       ],
-      "name": "Prophet",
-      "presets": 12,
-… (107 more lines)
+      "name": "DX",
+… (134 more lines)
 ```
 

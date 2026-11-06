@@ -127,9 +127,64 @@ impl SampleBuf {
     }
 }
 
+/// True for the audio files samplers, kits and audio clips read: `.wav` and `.flac`.
+pub fn is_audio_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav") || e.eq_ignore_ascii_case("flac"))
+}
+
+/// Reads a FLAC file (any bit depth; channels past the second are dropped).
+pub fn load_flac(path: &Path) -> Result<SampleBuf, String> {
+    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if size > MAX_BYTES {
+        return Err(format!(
+            "{} is larger than {MAX_BYTES} bytes",
+            path.display()
+        ));
+    }
+    let mut r = claxon::FlacReader::open(path).map_err(|e| e.to_string())?;
+    let info = r.streaminfo();
+    if info.sample_rate == 0 || info.channels == 0 {
+        return Err("no audio".into());
+    }
+    let ch = info.channels as usize;
+    let scale = 1.0 / (1u64 << (info.bits_per_sample.clamp(1, 32) - 1)) as f32;
+    let frames = info.samples.unwrap_or(0) as usize;
+    let mut buf = SampleBuf {
+        left: Vec::with_capacity(frames),
+        right: Vec::with_capacity(if ch > 1 { frames } else { 0 }),
+        rate: info.sample_rate as f32,
+        ..Default::default()
+    };
+    for (i, s) in r.samples().enumerate() {
+        let v = s.map_err(|e| e.to_string())? as f32 * scale;
+        match i % ch {
+            0 => buf.left.push(v),
+            1 => buf.right.push(v),
+            _ => {}
+        }
+    }
+    if buf.left.is_empty() {
+        return Err("no audio".into());
+    }
+    buf.right.truncate(buf.left.len());
+    if ch > 1 && buf.right.len() < buf.left.len() {
+        buf.left.truncate(buf.right.len());
+    }
+    Ok(buf)
+}
+
 /// Reads a WAV file (8/16/24/32-bit integer or 32-bit float, any channel count; channels past
-/// the second are dropped) and its `smpl` chunk's root key and first loop, if any.
+/// the second are dropped) and its `smpl` chunk's root key and first loop, if any. A `.flac`
+/// file is read by [`load_flac`].
 pub fn load_wav(path: &Path) -> Result<SampleBuf, String> {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("flac"))
+    {
+        return load_flac(path);
+    }
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_BYTES {
         return Err(format!(
@@ -257,7 +312,7 @@ fn parse_note(t: &str) -> Option<u8> {
     (0..=127).contains(&n).then_some(n as u8)
 }
 
-/// Loads a sample from a WAV path or a `factory:<name>`.
+/// Loads a sample from a WAV or FLAC path or a `factory:<name>`.
 pub fn load_source(value: &str) -> Result<Arc<SampleBuf>, String> {
     match factory::parse(value) {
         Some(name) => factory::get(name).ok_or_else(|| format!("no factory sample {name:?}")),
@@ -631,9 +686,7 @@ impl Sampler {
         let mut found: Vec<(u8, std::path::PathBuf)> = Vec::new();
         for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
-            let is_wav = path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+            let is_wav = is_audio_file(&path);
             let note = path
                 .file_stem()
                 .and_then(|s| s.to_str())

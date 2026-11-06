@@ -17,10 +17,10 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "load_sample",
-            description: "Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler), checked by decoding it first. `path` is a WAV file (absolute, or relative to the data directory) or \"factory:<name>\" (see list_factory_samples). `slot`: \"sample\" (default; the sampler's single sample), \"zone.<name>\" (a key/velocity zone: `root` key, `lo`..`hi` keys, optional `vel_lo`..`vel_hi`), \"folder\" (a directory of WAVs named by note, e.g. piano_C4.wav) or \"pad.1\"..\"pad.16\" (drum sampler pads; \"kit\" loads a folder of hits onto them). One undoable step; returns the sample's length, rate, channels and the file's root key and loop, if any.",
+            description: "Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler), checked by decoding it first. `path` is a WAV or FLAC file (absolute, or relative to the data directory) or \"factory:<name>\" (see list_factory_samples). `slot`: \"sample\" (default; the sampler's single sample), \"zone.<name>\" (a key/velocity zone: `root` key, `lo`..`hi` keys, optional `vel_lo`..`vel_hi`), \"folder\" (a directory of WAVs named by note, e.g. piano_C4.wav) or \"pad.1\"..\"pad.16\" (drum sampler pads; \"kit\" loads a folder of hits onto them). One undoable step; returns the sample's length, rate, channels and the file's root key and loop, if any.",
             input_schema: || json!({ "type": "object", "properties": {
                 "device": { "type": ["integer", "string"], "description": "Device id, or a track name for its instrument" },
-                "path": { "type": "string", "description": "WAV path, a folder (slot \"folder\"), or \"factory:<name>\"" },
+                "path": { "type": "string", "description": "WAV or FLAC path, a folder (slot \"folder\"), or \"factory:<name>\"" },
                 "slot": { "type": "string", "description": "\"sample\", \"zone.<name>\", \"folder\", \"pad.<1-16>\" or \"kit\"" },
                 "root": { "type": ["integer", "string"], "description": "Zone root key (MIDI number or name like C4); default the file's, else 60" },
                 "lo": { "type": ["integer", "string"], "description": "Zone lowest key; default 0" },
@@ -152,14 +152,10 @@ fn load_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         let wavs = std::fs::read_dir(dir)
             .map_err(|e| e.to_string())?
             .filter_map(|e| e.ok())
-            .filter(|e| {
-                e.path()
-                    .extension()
-                    .is_some_and(|x| x.eq_ignore_ascii_case("wav"))
-            })
+            .filter(|e| studio_synths::sampler::is_audio_file(&e.path()))
             .count();
         if wavs == 0 {
-            return Err(format!("{} holds no .wav files", dir.display()));
+            return Err(format!("{} holds no .wav or .flac files", dir.display()));
         }
         (source.clone(), json!({ "wav_files": wavs }))
     } else {

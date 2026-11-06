@@ -2211,6 +2211,7 @@ dependencies = [
 name = "studio-engine"
 version = "0.1.0"
 dependencies = [
+ "claxon",
  "cpal",
  "hound",
  "rtrb",
@@ -2227,6 +2228,7 @@ dependencies = [
 name = "studio-files"
 version = "0.1.0"
 dependencies = [
+ "claxon",
  "hound",
  "midly",
  "serde",
@@ -2351,6 +2353,7 @@ dependencies = [
 name = "studio-synths"
 version = "0.1.0"
 dependencies = [
+ "claxon",
  "hound",
  "studio-device",
  "studio-dsp",

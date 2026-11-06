@@ -91,6 +91,7 @@ role:arp = synth.chip, -9 dB, B4–A6 [1, low]
 role:drums = synth.drums, -2 dB, C2–F#2 [1, low]
 role:pad = synth.poly, 0 dB, G4–F5 [1, low]
 agent:docs = keeps 94% of 51 edits, lately 94%; takes back add_effect 1 of 3 [51, high]
+adjust:param:synth.fm4/feedback = you turn agents' values down: 0.4 → 0.3 (2×) [2, low]
 said:63 = "love that bass, keep it" about synth.fm4 (like) [1, high]
 ```
 

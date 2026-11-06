@@ -21,6 +21,8 @@ const PARAMS: usize = 3;
 const ROLES: usize = 6;
 /// Feedback lines, newest.
 const SAID: usize = 5;
+/// Habits of editing agents' values afterwards.
+const ADJUSTED: usize = 6;
 /// Lives of a device kind before it counts as preferred or avoided.
 const MIN_LIVES: usize = 2;
 
@@ -299,6 +301,28 @@ pub fn brief(p: &TasteProfile, c: &Corrections) -> Brief {
         });
     }
 
+    for h in p
+        .adjustments
+        .iter()
+        .filter(|h| h.direction != "mixed")
+        .take(ADJUSTED)
+    {
+        facts.push(Fact {
+            key: format!("adjust:{}", h.key),
+            value: json!(round(h.delta.recent)),
+            text: format!(
+                "you turn agents' values {}: {} → {} ({}×)",
+                h.direction,
+                num(h.from.recent),
+                num(h.to.recent),
+                h.count
+            ),
+            evidence: h.count,
+            confidence: Confidence::of(h.delta.weight),
+            pinned: false,
+        });
+    }
+
     for f in p.feedback.iter().rev().take(SAID) {
         let mut text = format!("\"{}\"", f.text);
         if let Some(a) = &f.about {
@@ -532,6 +556,22 @@ pub fn explain(p: &TasteProfile, c: &Corrections, key: &str) -> Explanation {
                 }
             }
             query = Some(json!({ "actor_name": rest }));
+        }
+        "adjust" => {
+            if let Some(h) = p.adjustments.iter().find(|h| h.key == rest) {
+                because.push(format!(
+                    "{} agent values changed by the human, {}: from {} to {} lately",
+                    h.count,
+                    h.direction,
+                    num(h.from.recent),
+                    num(h.to.recent)
+                ));
+                because.push(format!("change: {}", st(&h.delta)));
+                because.push(format!("agents: {}", h.agents.join(", ")));
+            }
+            query = Some(
+                json!({ "actor_kind": "human", "command_types": ["set_param", "set_params", "set_track_volume", "set_track_pan", "set_master_volume", "set_tempo"] }),
+            );
         }
         "said" => {
             if let Some(f) = p.feedback.iter().find(|f| f.seq.to_string() == rest) {

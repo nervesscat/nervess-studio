@@ -491,7 +491,7 @@ struct RenderArgs {
     /// Title tag (default: the project's name).
     #[arg(long)]
     title: Option<String>,
-    /// Artist tag.
+    /// Artist tag (default: the project info's artist).
     #[arg(long)]
     artist: Option<String>,
     /// Album tag.
@@ -1456,7 +1456,11 @@ fn render_project(a: &RenderArgs, path: &Path) -> Result<serde_json::Value> {
         fixed_gain_db: None,
         tags: (!a.no_tags).then(|| tags::Tags {
             title: a.title.clone(),
-            artist: a.artist.clone(),
+            // The project's own credits when the command line names none.
+            artist: a
+                .artist
+                .clone()
+                .or_else(|| Some(project.info.artist.clone()).filter(|s| !s.trim().is_empty())),
             album: a.album.clone(),
             comment: a.comment.clone(),
             bpm: Some(project.tempo_bpm),

@@ -12,4 +12,4 @@
 | Lead | synth.mono *P-Funk Lead*, 1/4 delay | chorus hook and an 8-bar solo (humanised) |
 | Master | fx.eq *Master Polish* → fx.tape *Warm Bus* → fx.limiter *Streaming −1 dB* | |
 
-Measured: peak −1.0 dBFS, −15.0 LUFS, no clipped samples. The *P-Funk Lead* preset is about 10 dB hotter than the other leads, so its fader sits at −15 dB. Built by `../scripts/funk.py`.
+Measured: peak −1.0 dBFS, −15.2 LUFS, no clipped samples. The *P-Funk Lead* preset is about 10 dB hotter than the other leads, so its fader sits at −15 dB. Built by `../scripts/funk.py`.

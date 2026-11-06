@@ -5,84 +5,145 @@
    {
     "name": "sub",
     "rel_db": 0.0,
-    "rms_db": -23.0
+    "rms_db": -22.8
    },
    {
     "name": "bass",
-    "rel_db": -0.7,
-    "rms_db": -23.7
+    "rel_db": -0.4,
+    "rms_db": -23.2
    },
    {
     "name": "low_mid",
-    "rel_db": -5.4,
-    "rms_db": -28.4
+    "rel_db": -6.8,
+    "rms_db": -29.6
    },
    {
     "name": "mid",
-    "rel_db": -3.2,
-    "rms_db": -26.2
+    "rel_db": -4.4,
+    "rms_db": -27.2
    },
    {
     "name": "high_mid",
-    "rel_db": -10.8,
-    "rms_db": -33.8
+    "rel_db": -11.8,
+    "rms_db": -34.6
    },
    {
     "name": "air",
-    "rel_db": -15.4,
+    "rel_db": -15.6,
     "rms_db": -38.4
    }
   ],
   "clipped_samples": 0,
-  "loudness_lufs": -15.0,
+  "loudness_lufs": -15.2,
   "peak_db": -1.0,
-  "rms_db": -16.3,
-  "stereo_correlation": 0.8999999761581421
+  "rms_db": -16.4,
+  "stereo_correlation": 0.9399999976158142
  },
  "seconds": 104.9,
  "sections": [
   {
-   "loudness_lufs": -23.2,
+   "loudness_lufs": -25.1,
    "name": "Intro",
-   "peak_db": -6.3,
-   "rms_db": -25.8,
+   "peak_db": -7.9,
+   "rms_db": -27.7,
    "start": "1.1"
   },
   {
-   "loudness_lufs": -15.6,
+   "loudness_lufs": -15.9,
    "name": "Groove",
    "peak_db": -1.0,
    "rms_db": -16.1,
    "start": "5.1"
   },
   {
-   "loudness_lufs": -14.0,
+   "loudness_lufs": -14.2,
    "name": "Chorus",
    "peak_db": -1.0,
-   "rms_db": -15.2,
+   "rms_db": -15.3,
    "start": "21.1"
   },
   {
-   "loudness_lufs": -14.2,
+   "loudness_lufs": -14.5,
    "name": "Solo",
    "peak_db": -1.0,
-   "rms_db": -15.4,
+   "rms_db": -15.5,
    "start": "29.1"
   },
   {
-   "loudness_lufs": -14.0,
+   "loudness_lufs": -14.3,
    "name": "Chorus 2",
    "peak_db": -1.0,
-   "rms_db": -15.2,
+   "rms_db": -15.3,
    "start": "37.1"
   },
   {
-   "loudness_lufs": -20.2,
+   "loudness_lufs": -20.8,
    "name": "Outro",
-   "peak_db": -2.5,
-   "rms_db": -21.6,
+   "peak_db": -3.2,
+   "rms_db": -22.1,
    "start": "45.1"
   }
  ],
- "tracks": []
+ "tracks": [
+  {
+   "dominant": [
+    "sub",
+    "bass"
+   ],
+   "id": 7,
+   "name": "Drums",
+   "peak_db": -4.8,
+   "rms_db": -19.9
+  },
+  {
+   "dominant": [
+    "bass",
+    "sub"
+   ],
+   "id": 1032,
+   "name": "Bass",
+   "peak_db": -1.5,
+   "rms_db": -20.5
+  },
+  {
+   "dominant": [
+    "mid",
+    "low_mid"
+   ],
+   "id": 1290,
+   "name": "Clav",
+   "peak_db": -4.1,
+   "rms_db": -30.5
+  },
+  {
+   "dominant": [
+    "low_mid",
+    "mid",
+    "bass"
+   ],
+   "id": 2108,
+   "name": "Keys",
+   "peak_db": -7.8,
+   "rms_db": -27.7
+  },
+  {
+   "dominant": [
+    "mid",
+    "low_mid"
+   ],
+   "id": 2513,
+   "name": "Brass",
+   "peak_db": -3.9,
+   "rms_db": -30.4
+  },
+  {
+   "dominant": [
+    "mid"
+   ],
+   "id": 2775,
+   "name": "Lead",
+   "peak_db": -12.3,
+   "rms_db": -26.3
+  }
+ ]
 }

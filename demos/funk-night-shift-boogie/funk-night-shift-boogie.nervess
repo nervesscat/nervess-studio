@@ -20701,6 +20701,7 @@
                 "makeup": 12.0,
                 "mix": 0.4000000059604645,
                 "mode": 0.0,
+                "oversampling": 1.0,
                 "ratio": 8.0,
                 "release": 80.0,
                 "sc_hpf": 20.0,
@@ -20784,6 +20785,7 @@
                 "makeup": 5.0,
                 "mix": 1.0,
                 "mode": 1.0,
+                "oversampling": 1.0,
                 "ratio": 8.0,
                 "release": 120.0,
                 "sc_hpf": 20.0,
@@ -20837,6 +20839,7 @@
             "osc3_wave": 3.0,
             "osc_mod": 0.0,
             "priority": 0.0,
+            "vel_filter": 0.6000000238418579,
             "vel_sens": 0.4000000059604645
           }
         },
@@ -20882,8 +20885,9 @@
           "name": "FM4",
           "params": {
             "algorithm": 3.0,
+            "detune": 12.0,
             "feedback": 0.6000000238418579,
-            "gain": 0.0,
+            "gain": -1.5,
             "op1_attack": 0.0020000000949949026,
             "op1_decay": 0.6000000238418579,
             "op1_detune": 0.0,
@@ -20917,7 +20921,9 @@
             "op4_sustain": 0.0,
             "op4_vel": 0.30000001192092896,
             "rate_scale": 0.30000001192092896,
+            "spread": 0.699999988079071,
             "transpose": 0.0,
+            "unison": 1.0,
             "vib_depth": 0.0,
             "vib_rate": 5.5
           }
@@ -20940,10 +20946,12 @@
               "params": {
                 "delay": 3.5,
                 "depth": 0.5,
+                "division": 3.0,
                 "mix": 0.5,
                 "mode": 0.0,
                 "noise": 0.15000000596046448,
                 "rate": 0.5,
+                "sync": 0.0,
                 "tone": 9000.0,
                 "width": 1.0
               }
@@ -20973,6 +20981,7 @@
           "name": "FM4",
           "params": {
             "algorithm": 4.0,
+            "detune": 12.0,
             "feedback": 0.0,
             "gain": 0.0,
             "op1_attack": 0.0020000000949949026,
@@ -21008,7 +21017,9 @@
             "op4_sustain": 0.0,
             "op4_vel": 0.8999999761581421,
             "rate_scale": 0.5,
+            "spread": 0.699999988079071,
             "transpose": 0.0,
+            "unison": 1.0,
             "vib_depth": 0.0,
             "vib_rate": 5.5
           }
@@ -21085,6 +21096,7 @@
             "resonance": 0.10000000149011612,
             "unison": 0.0,
             "unison_detune": 0.30000001192092896,
+            "vel_filter": 0.5,
             "vel_sens": 0.30000001192092896,
             "vintage": 0.30000001192092896,
             "wm_amount": 0.0,
@@ -21174,6 +21186,7 @@
             "osc3_wave": 3.0,
             "osc_mod": 0.0,
             "priority": 0.0,
+            "vel_filter": 0.0,
             "vel_sens": 0.0
           }
         },

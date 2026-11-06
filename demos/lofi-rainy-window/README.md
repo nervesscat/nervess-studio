@@ -11,4 +11,4 @@
 | Pad | synth.strings, 200 Hz low-cut | sustained chords under the break and outro |
 | Master | fx.tape *Warm Bus* → fx.limiter *Streaming −1 dB* | |
 
-Measured: peak −1.0 dBFS, −14.4 LUFS, no clipped samples. It is deliberately dark: high-mids and air are about 22–24 dB under the lows, because the FM keys and flute have little top end and everything passes through lo-fi and tape. Built by `../scripts/lofi.py`.
+Measured: peak −1.0 dBFS, −15.2 LUFS, no clipped samples. It is deliberately dark: high-mids and air are about 22–24 dB under the lows, because the FM keys and flute have little top end and everything passes through lo-fi and tape. Built by `../scripts/lofi.py`.

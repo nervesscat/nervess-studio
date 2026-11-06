@@ -4,83 +4,83 @@
   "bands": [
    {
     "name": "sub",
-    "rel_db": -1.2,
-    "rms_db": -24.5
+    "rel_db": -0.4,
+    "rms_db": -24.4
    },
    {
     "name": "bass",
-    "rel_db": -1.0,
-    "rms_db": -24.3
+    "rel_db": -0.6,
+    "rms_db": -24.6
    },
    {
     "name": "low_mid",
-    "rel_db": -3.9,
-    "rms_db": -27.2
+    "rel_db": -5.1,
+    "rms_db": -29.1
    },
    {
     "name": "mid",
     "rel_db": 0.0,
-    "rms_db": -23.3
+    "rms_db": -24.0
    },
    {
     "name": "high_mid",
-    "rel_db": -5.2,
-    "rms_db": -28.5
+    "rel_db": -4.6,
+    "rms_db": -28.6
    },
    {
     "name": "air",
-    "rel_db": -13.6,
-    "rms_db": -36.9
+    "rel_db": -12.8,
+    "rms_db": -36.8
    }
   ],
   "clipped_samples": 0,
-  "loudness_lufs": -13.5,
+  "loudness_lufs": -14.1,
   "peak_db": -1.0,
-  "rms_db": -15.8,
-  "stereo_correlation": 0.7599999904632568
+  "rms_db": -16.3,
+  "stereo_correlation": 0.7799999713897705
  },
  "seconds": 126.8,
  "sections": [
   {
-   "loudness_lufs": -17.6,
+   "loudness_lufs": -19.7,
    "name": "Intro",
-   "peak_db": -3.5,
-   "rms_db": -20.3,
+   "peak_db": -4.9,
+   "rms_db": -22.5,
    "start": "1.1"
   },
   {
-   "loudness_lufs": -14.2,
+   "loudness_lufs": -15.0,
    "name": "Verse",
    "peak_db": -1.0,
-   "rms_db": -15.2,
+   "rms_db": -15.8,
    "start": "9.1"
   },
   {
-   "loudness_lufs": -11.5,
+   "loudness_lufs": -11.8,
    "name": "Chorus",
    "peak_db": -1.0,
-   "rms_db": -13.9,
+   "rms_db": -14.2,
    "start": "25.1"
   },
   {
-   "loudness_lufs": -13.3,
+   "loudness_lufs": -14.0,
    "name": "Break",
-   "peak_db": -1.9,
-   "rms_db": -16.6,
+   "peak_db": -2.7,
+   "rms_db": -17.3,
    "start": "33.1"
   },
   {
-   "loudness_lufs": -11.5,
+   "loudness_lufs": -11.8,
    "name": "Chorus 2",
    "peak_db": -1.0,
-   "rms_db": -14.1,
+   "rms_db": -14.3,
    "start": "41.1"
   },
   {
-   "loudness_lufs": -18.7,
+   "loudness_lufs": -21.4,
    "name": "Outro",
-   "peak_db": -8.2,
-   "rms_db": -21.9,
+   "peak_db": -9.7,
+   "rms_db": -24.6,
    "start": "49.1"
   }
  ],
@@ -93,8 +93,8 @@
    ],
    "id": 7,
    "name": "Pad",
-   "peak_db": -8.5,
-   "rms_db": -22.4
+   "peak_db": -10.9,
+   "rms_db": -25.2
   },
   {
    "dominant": [
@@ -112,7 +112,7 @@
    ],
    "id": 886,
    "name": "Bass",
-   "peak_db": -4.9,
+   "peak_db": -5.1,
    "rms_db": -23.4
   },
   {

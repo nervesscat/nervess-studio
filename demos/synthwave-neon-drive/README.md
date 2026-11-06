@@ -13,4 +13,4 @@
 | Hall (return) | fx.hall *Lexi Vintage*, at −4 dB | sends from Pad (−10), Lead (−8), Arp (−12) |
 | Master | fx.tape *Master Glue* → fx.limiter *Streaming −1 dB* | |
 
-Measured by `analyze_mix`: peak −1.0 dBFS, −13.5 LUFS, no clipped samples, correlation 0.76. The choruses sit about 2.7 LU above the verse. The low end is shared by the kick and bass, and the highs come from the lead and arp. Full numbers are in `analysis.json`; it was built by `../scripts/synthwave.py`.
+Measured by `analyze_mix`: peak −1.0 dBFS, −14.1 LUFS, no clipped samples, correlation 0.76. The choruses sit about 2.7 LU above the verse. The low end is shared by the kick and bass, and the highs come from the lead and arp. Full numbers are in `analysis.json`; it was built by `../scripts/synthwave.py`.

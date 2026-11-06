@@ -8764,10 +8764,12 @@
               "params": {
                 "delay": 4.0,
                 "depth": 0.20000000298023224,
+                "division": 3.0,
                 "mix": 0.30000001192092896,
                 "mode": 3.0,
                 "noise": 0.0,
                 "rate": 0.30000001192092896,
+                "sync": 0.0,
                 "tone": 9000.0,
                 "width": 1.0
               }
@@ -8786,6 +8788,7 @@
           "name": "FM4",
           "params": {
             "algorithm": 4.0,
+            "detune": 12.0,
             "feedback": 0.0,
             "gain": 0.0,
             "op1_attack": 0.0020000000949949026,
@@ -8821,7 +8824,9 @@
             "op4_sustain": 0.0,
             "op4_vel": 0.8999999761581421,
             "rate_scale": 0.5,
+            "spread": 0.699999988079071,
             "transpose": 0.0,
+            "unison": 1.0,
             "vib_depth": 0.0,
             "vib_rate": 5.5
           }
@@ -8871,6 +8876,7 @@
                 "makeup": 3.0,
                 "mix": 1.0,
                 "mode": 0.0,
+                "oversampling": 1.0,
                 "ratio": 2.0,
                 "release": 100.0,
                 "sc_hpf": 90.0,
@@ -8986,6 +8992,7 @@
             "osc3_wave": 3.0,
             "osc_mod": 0.0,
             "priority": 0.0,
+            "vel_filter": 0.4000000059604645,
             "vel_sens": 0.0
           }
         },
@@ -9046,6 +9053,7 @@
           "name": "FM4",
           "params": {
             "algorithm": 6.0,
+            "detune": 12.0,
             "feedback": 0.949999988079071,
             "gain": 0.0,
             "op1_attack": 0.05999999865889549,
@@ -9081,7 +9089,9 @@
             "op4_sustain": 0.6000000238418579,
             "op4_vel": 0.30000001192092896,
             "rate_scale": 0.30000001192092896,
+            "spread": 0.699999988079071,
             "transpose": 0.0,
+            "unison": 1.0,
             "vib_depth": 0.11999999731779099,
             "vib_rate": 5.0
           }

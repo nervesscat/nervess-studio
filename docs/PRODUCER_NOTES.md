@@ -6,11 +6,16 @@ change that fixed them.
 
 ## Open
 
-### 1. The MCP cannot save, open or start a project
-Saving, opening and new projects exist only in the HTTP API (`/api/files/*`). An agent that
-speaks only MCP cannot keep its work, so the demo scripts call `POST /api/files/save-as`
-directly.
-- Repro: `tools/list` has no save/open/new tool.
+### 1. MCP saves and opens bypass the server's file state
+`save_project`, `open_project` and `new_project` now exist (they call `studio-files` directly).
+The server's own record of the open file is a separate thing: its current path and the
+unsaved-changes flag that `/api/files/current` and the UI show. The MCP tools don't update it.
+After an agent saves or opens a project over MCP, the UI can still show the old file, or show
+the project as unsaved.
+- Repro: over MCP, `save_project {"path": "song"}`, then `GET /api/files/current`. The path is
+  not the saved file, and `dirty` is still true.
+- Suggestion: route the MCP file tools through a host hook that updates the server's file
+  state, the same way the HTTP routes do.
 
 ### 2. Copies made by `repeat` and `duplicate_clip` share one name, so names stop working
 `write_drums ... repeat: 8`, `add_clip ... repeat` and `duplicate_clip` give every copy the
@@ -23,7 +28,7 @@ edit a clip before copying it, or go back to ids.
   `all_named: true`) so a pattern and its copies can be edited together, which is what a
   producer usually wants.
 
-### 3. Return tracks read as silent in `analyze_mix`, and sends have no MCP tool
+### 3. Return tracks read as silent in `analyze_mix` (fix in review); sends had no MCP tool (fixed)
 `create_track {"kind": "return"}` makes a reverb bus, but two things get in the way. First, no
 tool sets a send: `mix` takes no sends, so an agent has to find `set_send {track, target,
 level_db, pre_fader}` in the source and use raw `execute`. Second, `analyze_mix` measures a return
@@ -60,17 +65,17 @@ Organ, Juno and FM4 ones are being handled separately.
 - Suggestion: one target for every preset (for example a triad at velocity 0.8 peaks near
   −12 dBFS), enforced by a registry-wide test.
 
-### 5. No MCP tool for markers
+### 5. No MCP tool for markers (`set_sections` / `list_sections` in review)
 Sections drive `analyze_mix` and the arrangement, but markers can only be made through raw
 `execute` commands (now documented). An `arrange` or `set_sections` tool that takes
 `[{bar, name}]` would make section layout a single call.
 
-### 6. Chord-symbol error lists too few qualities
+### 6. Chord-symbol error lists too few qualities (fix in review)
 `progression_info {"progression": "Gmaj7#11"}` fails with `try one of m, 7, maj7, m7, dim, aug,
 sus2, sus4, 6, 9, add9, m7b5, dim7`, yet `maj9`, `m9` and `m11` do work. The list should name
 everything the parser accepts, and `maj7#11` (the lydian chord) would be welcome.
 
-### 7. Flat keys spelled with sharps
+### 7. Flat keys spelled with sharps (fix in review)
 `progression_info {"key": "F major", "progression": "lofi"}` gives C9 as `G4 A#4 C5 D5 E5`.
 In F major that is B♭. It does not change the sound, but agents (and people reading the log)
 reason in note names.

@@ -1,6 +1,5 @@
 """Helpers shared by the demo scripts: a fresh project, markers, a compact analyze_mix report
-and saving into demos/<slug>/. Everything goes through the MCP (plus the HTTP files API to
-save, which the MCP does not offer yet)."""
+and saving into demos/<slug>/. Everything goes through the MCP."""
 import json, os
 import mcp
 
@@ -8,8 +7,7 @@ DEMOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
 def fresh(name, bpm):
     mcp.init()
-    mcp.http("POST", "/api/files/new", {"name": name})
-    mcp.call("execute", commands=[{"type": "set_tempo", "bpm": bpm}, {"type": "set_project_name", "name": name}])
+    mcp.call("new_project", name=name, tempo_bpm=bpm)
 
 def markers(secs):
     """secs: [(bar, name)], 1-based bars in 4/4."""
@@ -31,7 +29,7 @@ def mixreport(tracks=True, **kw):
 def save(slug, r):
     d = os.path.abspath(os.path.join(DEMOS, slug))
     os.makedirs(d, exist_ok=True)
-    mcp.http("POST", "/api/files/save-as", {"path": os.path.join(d, slug)})
+    mcp.call("save_project", path=os.path.join(d, slug + ".nervess"))
     json.dump(r, open(os.path.join(d, "analysis.json"), "w"), indent=1)
 
 def track_id(name):

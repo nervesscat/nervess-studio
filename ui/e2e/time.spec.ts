@@ -17,7 +17,7 @@ test("duplicates, removes and inserts time from the playlist keys", async ({ stu
   // The keys act on the UI's copy of the project, which arrives over the socket.
   await expect(page.getByText("1 tracks · 1 clips")).toBeVisible();
   // The UI has the loop region once the transport's Loop button names it.
-  const loopShown = () => expect(page.locator('.tp-btn[title*="beats 4–8"]')).toBeVisible();
+  const loopShown = () => expect(page.locator('.tp-btn[title^="Loop"][title*="beats 4–8"]')).toBeVisible();
   const spans = (p: { clips: { start: number; length: number }[] }) =>
     p.clips.map((c) => [c.start, c.length]).sort((a, b) => a[0] - b[0]);
 

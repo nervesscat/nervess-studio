@@ -55,39 +55,6 @@ pub fn autosave_if_dirty(s: &mut Studio) {
     }
 }
 
-/// Autosaves every `every` (a minute by default, `autosave.interval_secs`) while the project
-/// has unsaved changes.
-pub async fn autosave_loop(st: AppState, every: std::time::Duration) {
-    let mut tick = tokio::time::interval(every);
-    tick.tick().await;
-    loop {
-        tick.tick().await;
-        let job = {
-            let s = st.studio.lock().unwrap();
-            (s.dirty() && s.autosaved_revision != s.session.revision()).then(|| {
-                (
-                    s.data_dir.clone(),
-                    s.path.clone(),
-                    s.session.project().clone(),
-                    s.session.revision(),
-                )
-            })
-        };
-        let Some((data_dir, path, project, revision)) = job else {
-            continue;
-        };
-        let written = tokio::task::spawn_blocking(move || {
-            files::autosave(&data_dir, path.as_deref(), &project)
-        })
-        .await;
-        match written {
-            Ok(Ok(_)) => st.studio.lock().unwrap().autosaved_revision = revision,
-            Ok(Err(e)) => eprintln!("autosave failed: {e}"),
-            Err(e) => eprintln!("autosave failed: {e}"),
-        }
-    }
-}
-
 async fn get_current(State(st): State<AppState>) -> Json<Value> {
     let s = st.studio.lock().unwrap();
     let mut v = s.file_json();

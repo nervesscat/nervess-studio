@@ -102,6 +102,9 @@ struct TrackState {
     audible: bool,
     /// Feeds its sends: not muted and not silenced by a source solo, with sends to feed.
     sending: bool,
+    /// Can change what comes out: audible, sending, a return, or keying a sidechain. A
+    /// renderer told to [`Renderer::skip_unheard`] leaves the other tracks out.
+    needed: bool,
     /// A group's input: the sum of its tracks for this block. Empty for other tracks.
     input: [Vec<f32>; 2],
     /// What rendering this track has been costing (ns per block, smoothed), measured when
@@ -190,6 +193,7 @@ impl TrackState {
             parent: None,
             audible: true,
             sending: false,
+            needed: true,
             input: [Vec::new(), Vec::new()],
             frozen: None,
             cost: 0.0,
@@ -537,6 +541,12 @@ impl Syncer {
         for &i in &p.jobs {
             p.tracks[i as usize].early = true;
         }
+        for (st, t) in p.tracks.iter_mut().zip(&project.tracks) {
+            st.needed = t.kind == TrackKind::Return
+                || st.audible
+                || st.sending
+                || p.sidechains.slots.contains_key(&t.id);
+        }
         // New tracks get their delay line here; the renderer moves existing ones over.
         for t in &mut p.tracks {
             if !self.tracks.contains(&t.id) {
@@ -551,6 +561,7 @@ impl Syncer {
                 .filter(|c| c.track == t.id)
                 .filter_map(|c| AudioClipPlan::new(c, project, &mut self.samples))
                 .collect();
+            crate::crossfade::auto_crossfade(&mut state.audio);
             state.frozen = t
                 .frozen
                 .as_deref()
@@ -743,6 +754,8 @@ pub struct Renderer {
     events: Vec<Event>,
     scratch: [Vec<f32>; 2],
     automation: Automation,
+    /// Leave out tracks that cannot change the output (see [`Renderer::skip_unheard`]).
+    skip_unheard: bool,
 }
 
 /// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
@@ -782,6 +795,7 @@ impl Renderer {
             latency: 0,
             effect_tempo: f64::NAN,
             pool: None,
+            skip_unheard: false,
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             automation: Automation::default(),
@@ -791,6 +805,15 @@ impl Renderer {
     /// Renders tracks on `threads` threads in all: the caller of `render_block` plus
     /// `threads - 1` workers (1 = in turn, on the caller's thread). The output is the same
     /// either way. Spawns threads: call it off the audio thread.
+    /// Offline: stop rendering tracks nobody can hear (muted, or silenced by a solo, and
+    /// feeding no send or sidechain). Live, a muted track keeps rendering so unmuting it is
+    /// seamless; an offline render of one track among many (a stem, a solo measurement) then
+    /// costs only what it plays. Delay compensation still counts every track's latency, so the
+    /// output lines up exactly as without it.
+    pub fn skip_unheard(&mut self, on: bool) {
+        self.skip_unheard = on;
+    }
+
     pub fn set_threads(&mut self, threads: usize) {
         self.make_pool(threads, false);
     }
@@ -1046,6 +1069,10 @@ impl Renderer {
                 e.set_position(beats);
             }
         }
+        // Step sequencers and synced arpeggiators follow the transport, and hear it stop.
+        for i in self.instruments.values_mut() {
+            i.set_position(start);
+        }
         let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
         // Delay compensation: every track lines up with the slowest chain (its instrument plus
         // its effects).
@@ -1158,6 +1185,7 @@ impl Renderer {
             order: &self.jobs[..n],
             timed: parallel,
             sleep_after,
+            skip_unheard: self.skip_unheard,
             start,
             frames,
             beats_per_frame,
@@ -1187,6 +1215,10 @@ impl Renderer {
                 continue;
             };
             let key = sc.slots.get(&track.id).copied();
+            if self.skip_unheard && !state.needed {
+                state.level = Level::default();
+                continue;
+            }
             // Return tracks: their effect chain on the summed sends, then fader and pan.
             if let Some(slot) = state.return_slot {
                 let Some([rl, rr]) = self.returns.get_mut(slot) else {
@@ -1366,6 +1398,7 @@ struct TrackJob<'a> {
     /// Measure each track's cost (only worth it when there is an order to choose).
     timed: bool,
     sleep_after: u32,
+    skip_unheard: bool,
     start: Option<f64>,
     frames: usize,
     beats_per_frame: f64,
@@ -1385,6 +1418,9 @@ impl Tasks for TrackJob<'_> {
         // SAFETY: `order` is a permutation of the track indices and every task runs once per
         // block, so no other task has track `t`.
         let state = unsafe { &mut *self.tracks.add(t) };
+        if self.skip_unheard && !state.needed {
+            return;
+        }
         let t0 = self.timed.then(std::time::Instant::now);
         render_track(
             self.project,
@@ -1434,7 +1470,13 @@ fn render_track(
     if let (Some(start), Some(_)) = (start, state.lane.instrument) {
         schedule_notes(project, state, &mut events, start, frames, beats_per_frame);
     }
-    let nothing_to_play = events.is_empty() && state.sounding.is_empty();
+    // An instrument with its own sequencer has something to play whenever the transport runs.
+    let sequencing = start.is_some()
+        && state.lane.instrument.is_some_and(|inst| {
+            // SAFETY: see `Lane`.
+            unsafe { inst.as_ref() }.sequences()
+        });
+    let nothing_to_play = events.is_empty() && state.sounding.is_empty() && !sequencing;
     if asleep && nothing_to_play {
         // Its devices were silent and still would be: silence is the output.
         state.quiet_frames = state.quiet_frames.saturating_add(frames as u32);
@@ -2808,5 +2850,126 @@ mod tests {
         run(&mut s, Command::RemoveAutomationLane { lane: gain });
         drop(r.apply(sy.prepare(s.project())));
         assert!(r.automation.applied().is_empty());
+    }
+
+    /// Clicks on every beat while the transport plays, from the position it is told (a stand-in
+    /// for a step sequencer), and keeps every position it was told.
+    struct Ticker {
+        told: std::sync::Arc<std::sync::Mutex<Vec<Option<f64>>>>,
+        beats: Option<f64>,
+        bpm: f64,
+    }
+
+    static TICKER: DeviceInfo = DeviceInfo {
+        kind: "synth.test_ticker",
+        name: "Ticker",
+        role: studio_device::DeviceRole::Instrument,
+        category: "Test",
+        description: "A click on every beat while the transport plays.",
+        params: &[],
+    };
+
+    impl Instrument for Ticker {
+        fn info(&self) -> &'static DeviceInfo {
+            &TICKER
+        }
+        fn set_param(&mut self, _: &str, _: f32) {}
+        fn note_on(&mut self, _: u8, _: f32) {}
+        fn note_off(&mut self, _: u8) {}
+        fn all_notes_off(&mut self) {}
+        fn set_tempo(&mut self, bpm: f32) {
+            self.bpm = bpm as f64;
+        }
+        fn set_position(&mut self, beats: Option<f64>) {
+            self.told.lock().unwrap().push(beats);
+            self.beats = beats;
+        }
+        fn sequences(&self) -> bool {
+            true
+        }
+        fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+            let Some(beats) = &mut self.beats else {
+                return;
+            };
+            let step = self.bpm / 60.0 / 48_000.0;
+            let beat = (1.0 / step).round() as u64;
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                if (*beats / step).round() as u64 % beat == 0 {
+                    *l += 1.0;
+                    *r += 1.0;
+                }
+                *beats += step;
+            }
+        }
+    }
+
+    #[test]
+    fn instruments_hear_where_the_transport_is_and_sequencers_never_sleep() {
+        let mut s = Session::new(Project::default());
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Drums".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let d = run(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        )[0];
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        r.instruments.insert(
+            d,
+            Box::new(Ticker {
+                told: told.clone(),
+                beats: None,
+                bpm: 120.0,
+            }),
+        );
+        r.link_lanes();
+        // Stopped for 11 s: silent long enough to sleep.
+        let idle = 11 * 48_000 / BLOCK;
+        for _ in 0..idle {
+            let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+            r.render_idle(&mut l, &mut rr);
+        }
+        let sleep_after = (SLEEP_AFTER_SECONDS * 48_000.0) as u32;
+        assert!(r.tracks[0].asleep(sleep_after));
+        // Then 12 s at 120 bpm, with no clips at all.
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        let blocks = 12 * 48_000 / BLOCK;
+        let mut clicks = Vec::new();
+        for b in 0..blocks {
+            let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+            r.render_block(b as f64 * BLOCK as f64 * bpf, &mut l, &mut rr);
+            clicks.extend((0..BLOCK).filter(|&i| l[i] != 0.0).map(|i| b * BLOCK + i));
+        }
+        let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+        r.render_idle(&mut l, &mut rr);
+        assert_eq!(peak(&l), 0.0, "stopped: no clicks");
+
+        let told = told.lock().unwrap();
+        assert_eq!(told.len(), idle + blocks + 1);
+        assert!(told[..idle].iter().all(Option::is_none));
+        let told = &told[idle..];
+        for (b, beats) in told[..blocks].iter().enumerate() {
+            let want = b as f64 * BLOCK as f64 * bpf;
+            assert!(
+                beats.is_some_and(|x| (x - want).abs() < 1e-9),
+                "{b}: {beats:?}"
+            );
+        }
+        assert_eq!(told[blocks], None, "told the transport stopped");
+        // One click per beat (every 24000 frames): the transport woke the sleeping track.
+        let want: Vec<usize> = (0..24).map(|b| b * 24_000).collect();
+        assert_eq!(clicks, want);
     }
 }

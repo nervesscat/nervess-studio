@@ -36,6 +36,8 @@ started_at, uptime_secs, pid, os, arch}` (never the token).
   one in `allowed_origins` / `--allow-origin` gets 403. Allowed origins get
   `Access-Control-Allow-Origin` (with credentials, exposing `mcp-session-id`); preflights
   are answered with 204 before the token check.
+- **Throttling**: 10 wrong or missing tokens from one IP within a minute get 429 with
+  `Retry-After` until the minute has passed (wrong attempts are logged as warnings).
 - **Body size**: bodies over `max_body_mb` / `--max-body-mb` (64 MB) get 413; sample uploads
   keep their own limit.
 

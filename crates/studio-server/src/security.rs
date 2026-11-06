@@ -12,16 +12,21 @@
 //!   its origin is the studio's own, a loopback one (the UI's dev server, the desktop shell) or
 //!   listed in `allowed_origins` / `--allow-origin`. Those get CORS headers, preflights
 //!   included; requests without `Origin` (agents, curl) are not browsers and pass.
+//! - **Throttling**: a client (by IP) that sends a wrong or missing token [`MAX_FAILURES`] times
+//!   within [`FAILURE_WINDOW`] gets 429 with `Retry-After` until the window has passed, so a
+//!   token cannot be guessed at network speed.
 //! - **Body size**: request bodies above `max_body_mb` (`--max-body-mb`, 64 MB by default) are
 //!   refused with 413; routes that take more (sample uploads) set their own limit.
 
-use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use std::net::IpAddr;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// The cookie the UI's requests carry the token in.
 pub const COOKIE: &str = "nervess_token";
@@ -81,14 +86,59 @@ pub fn check_bind(addr: IpAddr, token: Option<&str>) -> anyhow::Result<()> {
 /// Wraps `app` (every route) with the policy.
 pub fn layer(app: Router, policy: Policy) -> Router {
     let limit = policy.max_body_bytes;
-    app.layer(axum::middleware::from_fn_with_state(
-        Arc::new(policy),
-        guard,
-    ))
-    .layer(DefaultBodyLimit::max(limit))
+    let guarded = Arc::new(Guarded {
+        policy,
+        failures: Mutex::new(HashMap::new()),
+    });
+    app.layer(axum::middleware::from_fn_with_state(guarded, guard))
+        .layer(DefaultBodyLimit::max(limit))
 }
 
-async fn guard(State(p): State<Arc<Policy>>, req: Request, next: Next) -> Response {
+/// Wrong-token attempts from one client within this window...
+pub const FAILURE_WINDOW: Duration = Duration::from_secs(60);
+/// ...beyond this many get 429 until the window has passed.
+pub const MAX_FAILURES: u32 = 10;
+
+struct Guarded {
+    policy: Policy,
+    /// Per client: wrong-token attempts and when the first of them was.
+    failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+}
+
+impl Guarded {
+    /// Seconds until `ip` may try again, when it is throttled.
+    fn throttled(&self, ip: IpAddr, now: Instant) -> Option<u64> {
+        let mut f = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+        let &(count, since) = f.get(&ip)?;
+        let elapsed = now.duration_since(since);
+        if elapsed >= FAILURE_WINDOW {
+            f.remove(&ip);
+            return None;
+        }
+        (count >= MAX_FAILURES).then(|| (FAILURE_WINDOW - elapsed).as_secs().max(1))
+    }
+
+    fn failed(&self, ip: IpAddr, now: Instant) {
+        let mut f = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+        // Forget clients whose window has passed, so the map stays small.
+        if f.len() > 1024 {
+            f.retain(|_, (_, since)| now.duration_since(*since) < FAILURE_WINDOW);
+        }
+        let e = f.entry(ip).or_insert((0, now));
+        if now.duration_since(e.1) >= FAILURE_WINDOW {
+            *e = (0, now);
+        }
+        e.0 += 1;
+    }
+}
+
+async fn guard(State(g): State<Arc<Guarded>>, req: Request, next: Next) -> Response {
+    let p = &g.policy;
+    // The client's address, when served with connect info (not in router-level tests).
+    let client = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip());
     let headers = req.headers();
     let origin = headers
         .get(header::ORIGIN)
@@ -126,11 +176,27 @@ async fn guard(State(p): State<Arc<Policy>>, req: Request, next: Next) -> Respon
     }
     let mut set_cookie = false;
     if let Some(token) = &p.token {
+        let now = Instant::now();
+        if let Some(wait) = client.and_then(|ip| g.throttled(ip, now)) {
+            let mut resp = refuse(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("too many wrong auth tokens; try again in {wait} s"),
+            );
+            if let Ok(v) = HeaderValue::from_str(&wait.to_string()) {
+                resp.headers_mut().insert(header::RETRY_AFTER, v);
+            }
+            add_cors(resp.headers_mut(), cors.as_deref(), false);
+            return resp;
+        }
         let query = query_token(req.uri().query());
         let ok = bearer(headers).is_some_and(|t| same(t, token))
             || cookie(headers).is_some_and(|t| same(t, token))
             || query.as_deref().is_some_and(|t| same(t, token));
         if !ok {
+            if let Some(ip) = client {
+                g.failed(ip, now);
+                tracing::warn!(%ip, path = req.uri().path(), "wrong or missing auth token");
+            }
             let mut resp = refuse(StatusCode::UNAUTHORIZED, "missing or wrong auth token");
             resp.headers_mut().insert(
                 header::WWW_AUTHENTICATE,
@@ -438,5 +504,65 @@ mod tests {
         assert!(same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab"));
         assert!(is_loopback_host("localhost:5173") && is_loopback_host("tauri.localhost"));
         assert!(!is_loopback_host("localhost.evil.example"));
+    }
+
+    #[tokio::test]
+    async fn repeated_wrong_tokens_from_one_client_are_throttled() {
+        let a = app(Some("s3cret"), &[]);
+        let from = |ip: [u8; 4], token: &str| {
+            let mut req = get_req("/api/x")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from((ip, 5000))));
+            req
+        };
+        for _ in 0..MAX_FAILURES {
+            let r = a
+                .clone()
+                .oneshot(from([10, 0, 0, 9], "guess"))
+                .await
+                .unwrap();
+            assert_eq!(r.status(), 401);
+        }
+        let r = a
+            .clone()
+            .oneshot(from([10, 0, 0, 9], "s3cret"))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 429, "even the right token waits");
+        let wait: u64 = r.headers()[header::RETRY_AFTER]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=60).contains(&wait));
+        let other = a
+            .clone()
+            .oneshot(from([10, 0, 0, 7], "s3cret"))
+            .await
+            .unwrap();
+        assert_eq!(other.status(), 200, "other clients are not affected");
+    }
+
+    #[test]
+    fn the_window_passes() {
+        let g = Guarded {
+            policy: Policy::default(),
+            failures: Mutex::new(HashMap::new()),
+        };
+        let ip = IpAddr::from([10, 0, 0, 1]);
+        let t0 = Instant::now();
+        for _ in 0..MAX_FAILURES {
+            g.failed(ip, t0);
+        }
+        assert!(g.throttled(ip, t0).is_some());
+        assert!(g.throttled(ip, t0 + FAILURE_WINDOW).is_none());
+        g.failed(ip, t0 + FAILURE_WINDOW);
+        assert!(
+            g.throttled(ip, t0 + FAILURE_WINDOW).is_none(),
+            "a fresh window"
+        );
     }
 }

@@ -491,11 +491,14 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     );
     let (stop, stopped) = oneshot::channel::<()>();
     let task = tokio::spawn(async move {
-        axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                let _ = stopped.await;
-            })
-            .await
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async {
+            let _ = stopped.await;
+        })
+        .await
     });
     tracing::info!(
         "nervess-studio on http://{addr} (MCP at /mcp, data in {}, audio {}, UI {})",

@@ -773,6 +773,8 @@ export interface IoStatus {
   record_start: Beats | null;
   /** MIDI learn waiting for a CC for this target. */
   learn: MappingTarget | null;
+  /** The MIDI output the studio sends its clock to (the studio as clock master). */
+  clock_out?: string | null;
 }
 
 /** `POST /api/io/audio-input` body. */

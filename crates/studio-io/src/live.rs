@@ -129,6 +129,8 @@ pub struct IoStatus {
     pub learn: Option<MappingTarget>,
     /// Notes in the last phrase played while not recording: what `capture` would take.
     pub capture_notes: usize,
+    /// The MIDI output the studio sends its clock to.
+    pub clock_out: Option<String>,
 }
 
 /// One connected controller.
@@ -197,6 +199,8 @@ struct Inner {
     /// The monitor ring of the open input, until a hook takes it.
     pending_monitor: Option<rtrb::Consumer<f32>>,
     hook: Option<LiveAudioControl>,
+    /// The MIDI output that gets the studio's clock, if any.
+    clock_port: Option<String>,
     click: ClickControl,
     monitoring: bool,
     project: Arc<Project>,
@@ -261,6 +265,7 @@ impl Live {
             input: None,
             pending_monitor: None,
             hook: None,
+            clock_port: None,
             click: ClickControl::default(),
             monitoring: false,
             project: Arc::new(Project::default()),
@@ -322,8 +327,19 @@ impl Live {
             control.set_monitor(Some(InputMonitor::new(ring)));
         }
         control.set_monitor_gain(if i.monitoring { 1.0 } else { 0.0 });
+        control.clock.set_port(i.clock_port.as_deref());
         i.hook = Some(control);
         Box::new(hook)
+    }
+
+    /// Sends MIDI clock (and Start / Stop / Song Position) to the output port `port`, or stops
+    /// sending it (`None`).
+    pub fn set_clock_out(&self, port: Option<String>) {
+        let mut i = self.lock();
+        if let Some(h) = i.hook.as_ref() {
+            h.clock.set_port(port.as_deref());
+        }
+        i.clock_port = port;
     }
 
     /// Lists the ports again (devices plugged in or out), MIDI and audio.
@@ -904,6 +920,7 @@ impl Live {
             record_start: i.recording.as_ref().map(|r| r.start),
             learn: i.learn.clone(),
             capture_notes: i.heard.phrase_len(i.clock.seconds()),
+            clock_out: i.clock_port.clone(),
         }
     }
 }

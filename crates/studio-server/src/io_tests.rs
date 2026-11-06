@@ -474,3 +474,25 @@ async fn io_lists_the_midi_outputs() {
     assert_eq!(s, StatusCode::OK);
     assert!(v["ports"].is_array() && v["open"].is_array(), "{v}");
 }
+
+#[tokio::test]
+async fn io_clock_out_takes_a_known_port_or_none() {
+    let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-clock-out");
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/io/midi/clock-out",
+        Some(json!({ "port": "Nowhere" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/midi/clock-out",
+        Some(json!({ "port": null })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["clock_out"], Value::Null);
+}

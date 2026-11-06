@@ -23,10 +23,16 @@ pub const QUARTER_FRAME: u8 = 0xf1;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ClockEvent {
     /// Start (from the top) or Continue (from the song position).
-    Started { beat: f64 },
-    Stopped { beat: f64 },
+    Started {
+        beat: f64,
+    },
+    Stopped {
+        beat: f64,
+    },
     /// A Song Position Pointer while stopped: the master moved its locator.
-    Located { beat: f64 },
+    Located {
+        beat: f64,
+    },
 }
 
 /// Follows a clock master.
@@ -427,10 +433,16 @@ mod tests {
         assert!((f.bpm().unwrap() - 120.0).abs() < 0.01);
         assert!(!f.running());
         assert_eq!(f.beat(), 0.0, "the position only moves while running");
-        assert_eq!(f.feed(t as u64, &[START]), Some(ClockEvent::Started { beat: 0.0 }));
+        assert_eq!(
+            f.feed(t as u64, &[START]),
+            Some(ClockEvent::Started { beat: 0.0 })
+        );
         let t = feed_clock(&mut f, t, 120.0, 4, 0.0, &mut n);
         assert_eq!(f.beat(), 4.0);
-        assert_eq!(f.feed(t as u64, &[STOP]), Some(ClockEvent::Stopped { beat: 4.0 }));
+        assert_eq!(
+            f.feed(t as u64, &[STOP]),
+            Some(ClockEvent::Stopped { beat: 4.0 })
+        );
         // Locate to bar 3 (beat 8 = 32 sixteenths), then continue from there.
         assert_eq!(
             f.feed(t as u64, &song_position(8.0)),
@@ -572,7 +584,10 @@ mod tests {
         // And labels go back to the same seconds.
         for s in [0.0, 59.9, 61.3, 599.0, 3601.7] {
             let tc = Timecode::from_seconds(s, r);
-            assert!((tc.seconds() - s).abs() < 1.0 / r.fps() + 1e-9, "{s}: {tc:?}");
+            assert!(
+                (tc.seconds() - s).abs() < 1.0 / r.fps() + 1e-9,
+                "{s}: {tc:?}"
+            );
         }
     }
 }

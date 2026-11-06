@@ -827,6 +827,37 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.multi_chorus",
+        &[
+            (Brighter, &[mul("high_cut", 1.3, 4000.0, 20_000.0)]),
+            (Darker, &[mul("high_cut", 0.75, 2000.0, 20_000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("high_cut", 0.85, 3000.0, 20_000.0),
+                    mul("low_cut", 0.75, 20.0, 1000.0),
+                ],
+            ),
+            (
+                Wider,
+                &[
+                    add("width", 0.2, 0.0, 1.0),
+                    steps("voices", 1.0, 0.0, 6.0),
+                    add("mix", 0.08, 0.0, 0.8),
+                ],
+            ),
+            (
+                MoreSpace,
+                &[mul("delay", 1.3, 4.0, 30.0), add("mix", 0.1, 0.0, 0.8)],
+            ),
+            (Dirtier, &[add("feedback", 0.15, 0.0, 0.6)]),
+            (
+                Softer,
+                &[add("depth", -0.1, 0.05, 1.0), add("mix", -0.1, 0.1, 1.0)],
+            ),
+        ],
+    ),
+    (
         "fx.delay",
         &[
             (Brighter, &[mul("high_cut", 1.4, 2000.0, 18_000.0)]),

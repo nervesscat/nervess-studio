@@ -38,6 +38,17 @@ pub enum AudioMode {
     Silent,
 }
 
+/// The output device and buffer size the next device open asks for (`--audio-device`,
+/// `--buffer-size`, `[audio]` in the config file).
+static OUTPUT: std::sync::RwLock<(Option<String>, Option<u32>)> =
+    std::sync::RwLock::new((None, None));
+
+/// Sets the device (by name; `None` is the default) and the buffer size in frames (`None` is
+/// the device's default) that opening the output asks for from now on.
+pub fn set_output(device: Option<String>, buffer_frames: Option<u32>) {
+    *OUTPUT.write().unwrap_or_else(|e| e.into_inner()) = (device, buffer_frames);
+}
+
 /// What the studio plays on: `GET /api/audio`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioInfo {
@@ -157,7 +168,12 @@ impl Audio {
 
     #[cfg(feature = "audio")]
     fn device() -> Result<Self, String> {
-        let engine = studio_engine::output::AudioEngine::start().map_err(|e| e.0)?;
+        let (device, buffer_frames) = OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let config = studio_engine::output::OutputConfig {
+            device,
+            buffer_frames,
+        };
+        let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
         let i = engine.info().clone();
         let monitor = engine.monitor();
         Ok(Self::with(

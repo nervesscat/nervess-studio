@@ -16,6 +16,7 @@ pub mod console;
 pub mod deesser;
 pub mod delay;
 pub mod dimension;
+pub mod doubler;
 pub mod drive;
 pub mod ducker;
 pub mod dynamic_eq;
@@ -34,6 +35,7 @@ pub mod gated_verb;
 pub mod glue;
 pub mod hall;
 pub mod imager;
+pub mod ladder;
 pub mod limiter;
 pub mod lofi;
 pub mod master_limiter;
@@ -52,6 +54,7 @@ pub mod tape;
 pub mod tape_echo;
 pub mod transient;
 pub mod tremolo;
+pub mod univibe;
 pub mod utility;
 pub mod vibrato;
 pub mod vintage_eq;
@@ -68,6 +71,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&chorus::INFO, |sr| Box::new(chorus::Chorus::new(sr))),
     (&delay::INFO, |sr| Box::new(delay::Delay::new(sr))),
     (&shimmer::INFO, |sr| Box::new(shimmer::Shimmer::new(sr))),
+    (&doubler::INFO, |sr| Box::new(doubler::Doubler::new(sr))),
     (&drive::INFO, |sr| Box::new(drive::Drive::new(sr))),
     (&dimension::INFO, |sr| {
         Box::new(dimension::Dimension::new(sr))
@@ -76,6 +80,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&flanger::INFO, |sr| Box::new(flanger::Flanger::new(sr))),
     (&phaser::INFO, |sr| Box::new(phaser::Phaser::new(sr))),
     (&pitch::INFO, |sr| Box::new(pitch::PitchShifter::new(sr))),
+    (&univibe::INFO, |sr| Box::new(univibe::UniVibe::new(sr))),
     (&rotary::INFO, |sr| Box::new(rotary::Rotary::new(sr))),
     (&compressor::INFO, |sr| {
         Box::new(compressor::Compressor::new(sr))
@@ -103,6 +108,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&imager::INFO, |sr| Box::new(imager::Imager::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
+    (&ladder::INFO, |sr| Box::new(ladder::LadderFilter::new(sr))),
     (&comb_filter::INFO, |sr| {
         Box::new(comb_filter::CombFilter::new(sr))
     }),

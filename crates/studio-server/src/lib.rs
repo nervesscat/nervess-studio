@@ -7,6 +7,7 @@
 //! and message is listed in `PROTOCOL.md` next to this crate.
 
 pub mod autosave;
+pub mod cli;
 pub mod config;
 pub mod io;
 pub mod plugins;
@@ -115,7 +116,16 @@ impl Options {
         };
         let mut o = Self::default();
         o.apply_config(&cfg);
-        o.apply_args(args);
+        let bad = o.apply_args(args);
+        if !bad.is_empty() {
+            anyhow::bail!("{} (see --help)", bad.join("; "));
+        }
+        if !logging::valid_level(&o.log_level) {
+            anyhow::bail!(
+                "log.level {:?} is not error, warn, info, debug or trace",
+                o.log_level
+            );
+        }
         Ok(o)
     }
 
@@ -178,93 +188,108 @@ impl Options {
     /// `--config <file>` is read by [`Options::load`]; here it is skipped. No config file.
     pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
         let mut a = Self::default();
-        a.apply_args(args);
+        for problem in a.apply_args(args) {
+            eprintln!("{problem}");
+        }
         a
     }
 
-    fn apply_args(&mut self, args: impl IntoIterator<Item = String>) {
+    /// Applies the flags; returns what it could not understand (unknown flags, bad values).
+    fn apply_args(&mut self, args: impl IntoIterator<Item = String>) -> Vec<String> {
         let a = self;
-        let mut it = args.into_iter();
+        let mut bad = Vec::new();
+        let mut it = args.into_iter().peekable();
         while let Some(arg) = it.next() {
+            // A flag's value; a missing one is a problem.
+            let mut value = |bad: &mut Vec<String>| {
+                let v = it.next();
+                if v.is_none() {
+                    bad.push(format!("{arg} needs a value"));
+                }
+                v
+            };
+            fn parsed<T: std::str::FromStr>(
+                flag: &str,
+                v: Option<String>,
+                bad: &mut Vec<String>,
+            ) -> Option<T> {
+                let v = v?;
+                let p = v.parse().ok();
+                if p.is_none() {
+                    bad.push(format!("{flag}: {v:?} is not a valid value"));
+                }
+                p
+            }
             match arg.as_str() {
-                "--port" => a.port = it.next().and_then(|v| v.parse().ok()).unwrap_or(a.port),
+                "--port" => {
+                    if let Some(p) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.port = p;
+                    }
+                }
                 "--data" => {
-                    if let Some(d) = it.next() {
+                    if let Some(d) = value(&mut bad) {
                         a.data = d.into();
                     }
                 }
-                "--project" => a.project = it.next().map(PathBuf::from),
-                "--ui" => a.ui = it.next().map(PathBuf::from),
+                "--project" => a.project = value(&mut bad).map(PathBuf::from),
+                "--ui" => a.ui = value(&mut bad).map(PathBuf::from),
                 "--stdio" => a.stdio = true,
                 "--no-audio" => a.audio = transport::AudioMode::Silent,
-                "--bind" => a.bind = it.next().and_then(|v| v.parse().ok()).unwrap_or(a.bind),
-                "--audio-device" => a.audio_device = it.next(),
-                "--buffer-size" => {
-                    a.buffer_size = it.next().and_then(|v| v.parse().ok()).filter(|&n| n > 0)
+                "--bind" => {
+                    if let Some(b) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.bind = b;
+                    }
                 }
-                "--plugin-path" => a.plugin_paths.extend(it.next().map(PathBuf::from)),
+                "--audio-device" => a.audio_device = value(&mut bad),
+                "--buffer-size" => match parsed::<u32>(&arg, value(&mut bad), &mut bad) {
+                    Some(0) => bad.push("--buffer-size must be at least 1".into()),
+                    Some(n) => a.buffer_size = Some(n),
+                    None => {}
+                },
+                "--plugin-path" => a.plugin_paths.extend(value(&mut bad).map(PathBuf::from)),
                 "--autosave" => {
-                    a.autosave_secs = it
-                        .next()
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(a.autosave_secs)
+                    if let Some(s) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.autosave_secs = s;
+                    }
                 }
                 "--no-autosave" => a.autosave_secs = 0,
                 "--log-level" => {
-                    if let Some(l) = it.next() {
-                        a.log_level = l;
+                    if let Some(l) = value(&mut bad) {
+                        if logging::valid_level(&l) {
+                            a.log_level = l;
+                        } else {
+                            bad.push(format!(
+                                "--log-level: {l:?} is not error, warn, info, debug or trace"
+                            ));
+                        }
                     }
                 }
-                "--log-dir" => a.log_dir = it.next().map(PathBuf::from),
-                "--token" => a.auth_token = it.next().filter(|t| !t.is_empty()),
-                "--allow-origin" => a.allowed_origins.extend(it.next()),
+                "--log-dir" => a.log_dir = value(&mut bad).map(PathBuf::from),
+                "--token" => a.auth_token = value(&mut bad).filter(|t| !t.is_empty()),
+                "--allow-origin" => a.allowed_origins.extend(value(&mut bad)),
                 "--max-body-mb" => {
-                    a.max_body_mb = it
-                        .next()
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(a.max_body_mb)
+                    if let Some(mb) = parsed(&arg, value(&mut bad), &mut bad) {
+                        a.max_body_mb = mb;
+                    }
                 }
                 "--config" => {
-                    it.next();
+                    value(&mut bad);
                 }
-                _ => eprintln!("unknown argument {arg}"),
+                // Read by the binary before the options.
+                "--print-config" => {}
+                // A project file on its own (file managers, `nervess-studio song.nervess`).
+                p if !p.starts_with('-') && a.project.is_none() => {
+                    a.project = Some(PathBuf::from(p))
+                }
+                _ => bad.push(format!("unknown argument {arg}")),
             }
         }
+        bad
     }
 }
 
-/// `nervess-studio --help`.
-pub const USAGE: &str = "\
-nervess-studio: the studio (engine, HTTP API, UI and MCP server) on http://127.0.0.1:<port>
-
-Usage: nervess-studio [options]
-
-Options:
-  --port <n>        port on 127.0.0.1 (default 7340; 0 picks a free one)
-  --data <dir>      action log, autosaves, projects and samples (default: the platform's
-                    data dir, e.g. ~/.local/share/nervess-studio)
-  --project <file>  open this .nervess project
-  --ui <dir>        the built UI to serve (default: NERVESS_UI_DIR, ./ui/dist, else the UI
-                    built into the binary, if any)
-  --stdio           MCP on stdin/stdout for an agent, no HTTP
-  --no-audio        play on a silent clock (also NERVESS_STUDIO_NO_AUDIO=1)
-  -h, --help        this help
-  -V, --version     the version
-
-Agents: MCP over HTTP at http://127.0.0.1:<port>/mcp, or run with --stdio.
-";
-
-/// A port that is taken gets an error that says what to do about it.
-fn bind_error(port: u16, e: std::io::Error) -> anyhow::Error {
-    if e.kind() == std::io::ErrorKind::AddrInUse {
-        anyhow::anyhow!(
-            "port {port} on 127.0.0.1 is in use (is another nervess studio running?): \
-             pick another with --port <n>, or --port 0 for any free port"
-        )
-    } else {
-        anyhow::anyhow!("cannot listen on 127.0.0.1:{port}: {e}")
-    }
-}
+/// `nervess-studio --help`: every option.
+pub const USAGE: &str = cli::HELP;
 
 /// Where the action log, autosaves, samples and bounces live: `%APPDATA%\nervess-studio` on
 /// Windows, `~/Library/Application Support/nervess-studio` on macOS, else
@@ -328,6 +353,18 @@ pub async fn run_stdio_until(
     stdio::run_until(open_studio(opts)?, shutdown).await
 }
 
+/// A listen failure that says what to do: a taken port is usually another studio.
+fn bind_error(addr: SocketAddr, e: std::io::Error) -> anyhow::Error {
+    if e.kind() == std::io::ErrorKind::AddrInUse {
+        anyhow::anyhow!(
+            "{addr} is in use (is another nervess studio running?): pick another port with \
+             --port <n>, or --port 0 for any free one"
+        )
+    } else {
+        anyhow::anyhow!("cannot listen on {addr}: {e}")
+    }
+}
+
 /// How long [`Running::shutdown`] waits for requests in flight before closing connections.
 pub const DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -386,7 +423,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     // The port first: a studio that cannot serve should not log a session or open the device.
     let listener = tokio::net::TcpListener::bind(SocketAddr::new(opts.bind, opts.port))
         .await
-        .map_err(|e| bind_error(opts.port, e))?;
+        .map_err(|e| bind_error(SocketAddr::new(opts.bind, opts.port), e))?;
     studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
     transport::set_output(opts.audio_device.clone(), opts.buffer_size);
     let studio = open_studio(opts)?;

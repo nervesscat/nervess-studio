@@ -370,6 +370,13 @@ enum Cmd {
         /// Warnings fail too.
         #[arg(long)]
         strict: bool,
+        /// Repair what commands can (parameters out of range, clips on missing tracks, sends
+        /// to non-returns) as one undo step, save, then validate again. One project only.
+        #[arg(long)]
+        fix: bool,
+        /// With --fix: save here instead of over the project.
+        #[arg(short, long, requires = "fix")]
+        out: Option<PathBuf>,
     },
     /// Run the studio server: the UI's HTTP API, live updates and MCP over HTTP (the same as
     /// `nervess-studio`).
@@ -1275,7 +1282,50 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             projects,
             format,
             strict,
+            fix,
+            out: fix_out,
         } => {
+            if fix {
+                if projects.len() != 1 {
+                    bail!("--fix takes one project");
+                }
+                let path = &projects[0];
+                let p = open(path)?;
+                let fixes = validate::fixes(&p);
+                let mut session = Session::new(p);
+                let what: Vec<String> = fixes.iter().map(|(_, w)| w.clone()).collect();
+                if !fixes.is_empty() {
+                    session
+                        .execute_batch(
+                            &Actor::human(),
+                            Source::Script,
+                            fixes.into_iter().map(|(c, _)| c).collect(),
+                        )
+                        .map_err(|e| anyhow::anyhow!("{e}"))?;
+                }
+                let saved = if what.is_empty() {
+                    None
+                } else {
+                    Some(studio_files::project::save(
+                        fix_out.as_ref().unwrap_or(path),
+                        session.project(),
+                    )?)
+                };
+                let v = validate::validate(session.project(), base_dir(path).as_deref());
+                let failed = !v.ok || (strict && v.warnings > 0);
+                match format {
+                    OutFormat::Json => print_json(&json!({
+                        "file": path, "fixed": what, "saved": saved, "validation": v,
+                    })),
+                    OutFormat::Md => {
+                        for w in &what {
+                            println!("fixed: {w}");
+                        }
+                        print!("{}", validate::markdown(&path.display().to_string(), &v));
+                    }
+                }
+                return Ok(failed as i32);
+            }
             let mut failed = false;
             let mut all = Vec::new();
             for path in &projects {

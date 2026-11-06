@@ -96,6 +96,36 @@ export const cascadeDb = (sections: readonly Biquad[], freqs: readonly number[],
 /** Butterworth Qs for a 2nd- or 4th-order cut. */
 export const butterworthQs = (order: 2 | 4): number[] => (order === 2 ? [Math.SQRT1_2] : [0.5412, 1.3066]);
 
+/** First-order (6 dB/oct) sections by the bilinear transform. */
+export function onePoleLow(hz: number, sr = SAMPLE_RATE): Biquad {
+  const k = Math.tan((Math.PI * Math.min(hz, sr * 0.49)) / sr);
+  return { b0: k / (1 + k), b1: k / (1 + k), b2: 0, a1: (k - 1) / (k + 1), a2: 0 };
+}
+export function onePoleHigh(hz: number, sr = SAMPLE_RATE): Biquad {
+  const k = Math.tan((Math.PI * Math.min(hz, sr * 0.49)) / sr);
+  return { b0: 1 / (1 + k), b1: -1 / (1 + k), b2: 0, a1: (k - 1) / (k + 1), a2: 0 };
+}
+
+/** A Butterworth cut of 1..4 poles pairs' worth (6 dB/oct per order) as cascaded sections. */
+export function butterworthCut(kind: "high" | "low", hz: number, order: number, sr = SAMPLE_RATE): Biquad[] {
+  const two = (q: number) => (kind === "high" ? highPass(hz, q, sr) : lowPass(hz, q, sr));
+  const one = () => (kind === "high" ? onePoleHigh(hz, sr) : onePoleLow(hz, sr));
+  switch (Math.round(order)) {
+    case 1: return [one()];
+    case 3: return [one(), two(1)];
+    case 4: return butterworthQs(4).map(two);
+    default: return [two(Math.SQRT1_2)];
+  }
+}
+
+/** A slope label's order: "12 dB/oct" → 2, "18 dB" → 3, "24" → 4; null when it names none. */
+export function slopeOrder(label: string): number | null {
+  const m = /(\d+)/.exec(label);
+  if (!m) return null;
+  const db = Number(m[1]);
+  return db % 6 === 0 && db >= 6 && db <= 48 ? db / 6 : null;
+}
+
 /**
  * A compressor's static output level (dB) for an input level: unity below the knee, 1/ratio
  * above it, a quadratic blend across a knee `knee` dB wide centred on the threshold.

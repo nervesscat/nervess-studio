@@ -14,5 +14,6 @@ studio-log.workspace = true
 studio-files.workspace = true
 studio-host.workspace = true
 studio-music.workspace = true
+studio-semantic.workspace = true
 serde.workspace = true
 serde_json.workspace = true

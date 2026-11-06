@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ActionEntry } from "../../api/types";
 import { Select } from "../../components";
 import { useStudio } from "../../store";
 import { TasteView } from "./TasteView";
 import { agentNames, rows, stats, targetOf, toJsonl, type Filter, type Kind, type Row } from "./describe";
+import { shownEntries, toJson } from "./search";
 import "./actionlog.css";
 
 const LIMIT = 400;
@@ -43,8 +44,8 @@ const time = (ms: number) => {
 };
 
 /** Saves text as a file through a temporary link. */
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/x-ndjson" }));
+function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -102,8 +103,16 @@ export function ActionLog() {
     return () => clearInterval(t);
   }, []);
 
-  const filter: Filter = { actor, kinds, text };
-  const list = useMemo(() => rows(entries, { project, devices }, filter), [entries, project, devices, actor, kinds, text]);
+  // Typing stays responsive on a long log: the list catches up with the query when React is idle.
+  const query = useDeferredValue(text);
+  const filter: Filter = { actor, kinds, text: query };
+  const list = useMemo(() => rows(entries, { project, devices }, filter), [entries, project, devices, actor, kinds, query]);
+  const exportShown = (lines: boolean) => {
+    const shown = shownEntries(list);
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    if (lines) download(`actions-${stamp}.jsonl`, toJsonl(shown), "application/x-ndjson");
+    else download(`actions-${stamp}.json`, toJson(shown, filter), "application/json");
+  };
   const agents = useMemo(() => agentNames(entries), [entries]);
   const taste = useMemo(() => stats(entries), [entries]);
   const human = taste.edits.human ?? 0;
@@ -159,11 +168,10 @@ export function ActionLog() {
           {view === "log" && (
             <button
               className="alog-btn"
-              title="Export the shown entries as JSON lines"
+              title="Export the shown entries as JSON (Shift-click: JSON lines)"
+              aria-label="Export shown entries"
               disabled={!list.length}
-              onClick={() =>
-                download(`actions-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.jsonl`, toJsonl([...list].reverse().map((r) => r.entry)))
-              }
+              onClick={(e) => exportShown(e.shiftKey)}
             >
               ⇩
             </button>
@@ -202,7 +210,9 @@ export function ActionLog() {
             />
             <input
               className="alog-search"
-              placeholder="Filter…"
+              type="search"
+              placeholder="Filter… (words, command type)"
+              aria-label="Filter actions by text or command type"
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {

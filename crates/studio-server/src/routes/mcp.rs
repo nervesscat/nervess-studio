@@ -2,6 +2,7 @@
 
 use crate::state::AppState;
 use crate::transport::{transport_msg, Audio, TransportStatus};
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -17,11 +18,20 @@ pub fn router() -> Router<AppState> {
     )
 }
 
-async fn post_mcp(
-    State(st): State<AppState>,
-    headers: HeaderMap,
-    Json(msg): Json<Value>,
-) -> Response {
+async fn post_mcp(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+    // Parsed by hand rather than with axum's `Json` so that a body that is not JSON (or comes
+    // without a JSON content type) gets a JSON-RPC parse error, as over stdio, not plain text.
+    let msg: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            let err = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": null,
+                "error": { "code": -32700, "message": format!("Parse error: {e}") },
+            });
+            return (StatusCode::BAD_REQUEST, Json(err)).into_response();
+        }
+    };
     let sid = headers
         .get("mcp-session-id")
         .and_then(|v| v.to_str().ok())
@@ -146,4 +156,54 @@ pub(crate) fn transport_action(
         Seek(b) if b.is_finite() => a.seek(b),
         Seek(_) => return Err("seek needs a finite position".into()),
     })
+}
+#[cfg(test)]
+mod tests {
+    use crate::routes;
+    use crate::state::{AppState, Studio};
+    use crate::transport::Transport;
+    use axum::body::{to_bytes, Body};
+    use axum::http::{Request, StatusCode};
+    use serde_json::Value;
+    use studio_core::{Project, Session};
+    use tower::ServiceExt;
+
+    async fn post(body: &'static str, json_type: bool) -> (StatusCode, Value) {
+        let dir = std::env::temp_dir().join(format!("studio-mcp-parse-{}", std::process::id()));
+        let session = Session::new(Project::default());
+        let app = routes::app(AppState::new(
+            Studio::new(session, dir),
+            Transport::new(),
+            None,
+        ));
+        let mut req = Request::builder().method("POST").uri("/mcp");
+        if json_type {
+            req = req.header("content-type", "application/json");
+        }
+        let resp = app
+            .oneshot(req.body(Body::from(body)).unwrap())
+            .await
+            .unwrap();
+        let status = resp.status();
+        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_body_that_is_not_json_gets_a_json_rpc_parse_error() {
+        let (status, reply) = post("not json", true).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(reply["jsonrpc"], "2.0");
+        assert_eq!(reply["id"], Value::Null);
+        assert_eq!(reply["error"]["code"], -32700);
+
+        // A client that leaves out the content type still gets an answer.
+        let ping = r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#;
+        let (status, reply) = post(ping, false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["id"], 7);
+    }
 }

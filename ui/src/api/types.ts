@@ -430,6 +430,30 @@ export interface AudioDevices {
   buffer_size: number | null;
 }
 
+/** The studio process (GET /api/server): how it was started, never the token. */
+export interface ServerInfo {
+  version: string;
+  /** `ip:port` it listens on. */
+  addr: string;
+  /** Whether requests need the auth token. */
+  auth: boolean;
+  allowed_origins: string[];
+  max_body_mb: number;
+  config_file: string | null;
+  data_dir: string;
+  log_dir: string;
+  log_level: string;
+  plugin_paths: string[];
+  /** Seconds between autosaves; 0 is off. */
+  autosave_secs: number;
+  /** Unix seconds. */
+  started_at: number;
+  uptime_secs: number;
+  pid: number;
+  os: string;
+  arch: string;
+}
+
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
 export type StereoLevel = [number, number];
 

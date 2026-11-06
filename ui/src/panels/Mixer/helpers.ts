@@ -1,6 +1,7 @@
 // Pure helpers for the mixer: meter frames, solo/mute logic as commands.
 
 import type { Command, Device, DeviceInfo, Id, MeterFrame, Project, StereoLevel, Track } from "../../api/types";
+import { meterNorm } from "../../components/scale";
 
 /** A frame older than this reads as silence (the stream stops when the transport does). */
 export const STALE_MS = 300;
@@ -104,4 +105,54 @@ export function sendCommand(track: Id, target: Id, levelDb: number, preFader: bo
 /** Tracks, then returns (the mixer shows returns after the tracks, before the master). */
 export function splitReturns(tracks: readonly Track[]): { tracks: Track[]; returns: Track[] } {
   return { tracks: tracks.filter((t) => t.kind !== "return"), returns: tracks.filter((t) => t.kind === "return") };
+}
+
+/** The meter scale's labelled dB marks (the meter runs linear in dB over -60..+6). */
+export const METER_TICKS = [6, 0, -6, -12, -24, -36, -48, -60] as const;
+/** Mirrors the meter's layout: a clip light of this height and a 1 px gap above the bar. */
+const METER_CLIP_H = 3;
+
+/** Where each mark sits on a meter `height` px tall, top-down, as the meter itself draws it. */
+export function meterTicks(height: number, ticks: readonly number[] = METER_TICKS): { db: number; y: number }[] {
+  const top = METER_CLIP_H + 1;
+  const bar = Math.max(0, height - top);
+  return ticks.map((db) => ({ db, y: Math.round(top + (1 - meterNorm(db)) * bar) }));
+}
+
+/** A tick's label: "+6", "0", "-12". */
+export const tickLabel = (db: number): string => (db > 0 ? `+${db}` : String(db));
+
+/** Whether a level went over full scale (a clip on either channel). */
+export function isClip(level: StereoLevel | null): boolean {
+  return !!level && (level[0] > 1 || level[1] > 1);
+}
+
+/** Where the mixer keeps its narrow/wide strip choice. */
+export const NARROW_KEY = "nervess.mixer.narrow";
+
+type KeyValue = Pick<Storage, "getItem" | "setItem">;
+const store = (): KeyValue | undefined => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The saved narrow/wide choice; wide when nothing (or nothing readable) is stored. */
+export function loadNarrow(s: KeyValue | undefined = store()): boolean {
+  try {
+    return s?.getItem(NARROW_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Saves the narrow/wide choice; a blocked or full storage is ignored. */
+export function saveNarrow(narrow: boolean, s: KeyValue | undefined = store()): void {
+  try {
+    s?.setItem(NARROW_KEY, narrow ? "1" : "0");
+  } catch {
+    // Private window or blocked storage: the choice just is not remembered.
+  }
 }

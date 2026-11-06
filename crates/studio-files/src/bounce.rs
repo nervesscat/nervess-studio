@@ -103,7 +103,11 @@ pub fn bounce(project: &Project, path: &Path, opts: &BounceOptions) -> Result<Ve
     if !seconds.is_finite() || seconds > MAX_SECONDS {
         return Err(invalid("a bounce is at most an hour long"));
     }
-    let path = if path.extension().is_none() {
+    // A folder (as a save dialog or an agent may give): the project's name inside it, not a
+    // `<folder>.wav` next to it.
+    let path = if path.is_dir() {
+        path.join(format!("{}.wav", crate::project::file_stem(&project.name)))
+    } else if path.extension().is_none() {
         path.with_extension("wav")
     } else {
         path.to_path_buf()
@@ -356,6 +360,28 @@ mod tests {
         opts.sample_dir = Some(dir.clone());
         let heard = bounce(&p, &dir.join("b.wav"), &opts).unwrap();
         assert!(heard[0].analysis.peak_db > -12.0, "{:?}", heard[0].analysis);
+    }
+
+    #[test]
+    fn a_folder_gets_the_project_named_bounce_inside_it() {
+        let dir = std::env::temp_dir().join(format!("studio-bounce-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut p = two_tracks();
+        p.name = "Night Drive".into();
+        let opts = BounceOptions {
+            to_beats: Some(1.0),
+            stems: true,
+            ..Default::default()
+        };
+        let files = bounce(&p, &dir, &opts).unwrap();
+        let mix = dir.join(format!("{}.wav", crate::project::file_stem(&p.name)));
+        assert_eq!(files[0].path, mix);
+        assert!(mix.is_file());
+        assert!(files[1].path.starts_with(&dir), "{:?}", files[1].path);
+        // Not a `<folder>.wav` beside it.
+        assert!(!dir.with_extension("wav").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -152,13 +152,13 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | 808 Classic | 808, kit, electro, hiphop, classic |  |
 | 808 Trap | 808, kit, trap, hiphop, boomy | kick_decay 3, kick_tune -3 semitones, kick_level 2 dB, snare_tune 3 semitones, snare_decay 0.8, closed_hat_decay 0.6, closed_hat_tune 2 semitones, clap_level -2 dB, drive 25 % |
 | Miami Bass | 808, kit, electro, bass, boomy | kick_decay 2.5, kick_tune -5 semitones, cowbell_level -3 dB, rim_level -2 dB, drive 15 % |
-| Electro Funk | 808, kit, electro, funk, tight | kick_decay 0.6, snare_snappy 85 %, snare_decay 0.7, closed_hat_decay 0.7, cowbell_level -4 dB, open_hat_decay 0.6 |
-| Lo-fi 808 | 808, kit, lofi, dusty, warm | kick_tune -2 semitones, kick_decay 0.8, snare_tune -2 semitones, closed_hat_tune -4 semitones, open_hat_tune -4 semitones, velocity 50 %, drive 60 %, gain -9 dB |
+| Electro Funk | 808, kit, electro, funk, tight | kick_decay 0.6, snare_snappy 85 %, snare_decay 0.7, closed_hat_decay 0.7, cowbell_level -4 dB, open_hat_decay 0.6, gain -3 dB |
+| Lo-fi 808 | 808, kit, lofi, dusty, warm | kick_tune -2 semitones, kick_decay 0.8, snare_tune -2 semitones, closed_hat_tune -4 semitones, open_hat_tune -4 semitones, velocity 50 %, drive 60 %, gain -4 dB |
 | 909 House | 909, kit, house, dance, classic | model 909, clap_level 1 dB, open_hat_decay 0.8, accent 50 % |
 | 909 Techno | 909, kit, techno, dance, hard | model 909, kick_decay 0.8, kick_attack 80 %, kick_tune -1 semitones, closed_hat_decay 0.6, open_hat_decay 0.5, drive 45 %, accent 60 % |
 | Big Room 909 | 909, kit, edm, dance, boomy | model 909, kick_decay 1.6, kick_tune -2 semitones, kick_level 3 dB, clap_decay 1.5, clap_level 2 dB, crash_decay 1.5 |
-| Industrial | 909, kit, industrial, distorted, hard | model 909, kick_attack 100 %, snare_snappy 100 %, snare_tune -3 semitones, low_tom_decay 1.5, drive 100 %, gain -9 dB |
-| Tight Breaks | 808, kit, breaks, tight, funk | kick_decay 0.4, kick_tune 2 semitones, snare_decay 0.6, snare_tune 2 semitones, closed_hat_decay 0.5, low_tom_decay 0.6, mid_tom_decay 0.6, high_tom_decay 0.6 |
+| Industrial | 909, kit, industrial, distorted, hard | model 909, kick_attack 100 %, snare_snappy 100 %, snare_tune -3 semitones, low_tom_decay 1.5, drive 100 %, gain -4 dB |
+| Tight Breaks | 808, kit, breaks, tight, funk | kick_decay 0.4, kick_tune 2 semitones, snare_decay 0.6, snare_tune 2 semitones, closed_hat_decay 0.5, low_tom_decay 0.6, mid_tom_decay 0.6, high_tom_decay 0.6, gain -3 dB |
 | Wide Toms 808 | 808, kit, electro, wide, stereo | low_tom_pan -0.8, mid_tom_pan 0, high_tom_pan 0.8, low_tom_decay 1.4, mid_tom_decay 1.4, high_tom_decay 1.4, closed_hat_pan 0.55, open_hat_pan 0.55, cowbell_pan -0.6, rim_pan -0.45 |
 | 909 Garage | 909, kit, garage, house, tight | model 909, kick_decay 0.7, rim_level 2 dB, rim_pan -0.35, snare_decay 0.6, open_hat_decay 0.45, closed_hat_decay 0.8, clap_pan 0.15 |
 | Acid House 909 | 909, kit, acid, house, classic | model 909, kick_attack 70 %, kick_level 1 dB, clap_level 2 dB, open_hat_decay 0.7, crash_level -4 dB, drive 20 % |

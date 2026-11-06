@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Analysis · `crates/studio-mcp/src/tools/analysis.rs`
 
-Energy in six frequency bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k) of the master, or of one `track` (id or name) rendered alone, before the master effects. Each band has rms_db and rel_db (relative to the loudest band); `dominant` lists the bands within 6 dB of the loudest.
+Energy in six frequency bands (sub 20-60 Hz, bass 60-250, low_mid 250-500, mid 500-2k, high_mid 2k-6k, air 6k-20k) of the master, or of one `track` (id or name) rendered alone, before the master effects. Each band has rms_db, rel_db (relative to the loudest band), peak_db and crest_db (peak minus RMS: short sounds such as hats read low in RMS but high in crest, so judge brightness from both); `dominant` lists the bands within 6 dB of the loudest.
 
 ## Arguments
 
@@ -57,7 +57,9 @@ Result shape (measured numbers depend on the sound and the DSP, so they are show
 {
   "bands": [
     {
+      "crest_db": "<number>",
       "name": "sub",
+      "peak_db": "<number>",
       "rel_db": "<number>",
       "rms_db": "<number>"
     }

@@ -36,7 +36,39 @@ export function clipRect(clip: Pick<Clip, "start" | "length">, row: number, v: V
   return { x, y: rowTop(row, v) + 1, w: Math.max(2, clip.length * v.pxPerBeat), h: v.trackH - 2 };
 }
 
-export type Zone = "body" | "end";
+/** `start` / `end`: the edges (trim, resize); `gain`: an audio clip's gain line. */
+export type Zone = "body" | "start" | "end" | "gain";
+
+/** Audio clip gain range the gain line spans, in dB (`set_audio_clip` takes more; the line stops here). */
+export const GAIN_MIN_DB = -60;
+export const GAIN_MAX_DB = 12;
+/** Height of a clip's title strip (drawLanes uses the same). */
+export const clipHead = (r: Rect) => Math.min(14, r.h / 3);
+
+/** The y of an audio clip's gain line: 0 dB a sixth of the way down the body, -60 at the bottom. */
+export function gainY(r: Rect, gainDb: number): number {
+  const top = r.y + clipHead(r) + 2;
+  const h = Math.max(1, r.h - clipHead(r) - 4);
+  const t = (Math.max(GAIN_MIN_DB, Math.min(GAIN_MAX_DB, gainDb)) - GAIN_MIN_DB) / (GAIN_MAX_DB - GAIN_MIN_DB);
+  return top + (1 - t) * h;
+}
+
+/** The gain for a y on an audio clip's body (the inverse of `gainY`), rounded to 0.1 dB. */
+export function yToGain(r: Rect, y: number): number {
+  const top = r.y + clipHead(r) + 2;
+  const h = Math.max(1, r.h - clipHead(r) - 4);
+  const t = 1 - Math.max(0, Math.min(1, (y - top) / h));
+  return Math.round((GAIN_MIN_DB + t * (GAIN_MAX_DB - GAIN_MIN_DB)) * 10) / 10;
+}
+
+/** Where a start-trim drag puts a clip's start: snapped, at least a step (or a 16th) before the end. */
+export function trimStart(start: number, length: number, dBeats: number, step: number): number {
+  const end = start + length;
+  const raw = start + dBeats;
+  const s = step > 0 ? snapTo(raw, step) : raw;
+  const min = step > 0 ? step : 0.25;
+  return roundBeats(Math.max(0, Math.min(s, end - min)));
+}
 
 /** The clip under a point and which part of it (the last drawn wins, as on screen). */
 export function hitClip(
@@ -54,7 +86,10 @@ export function hitClip(
     if (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) continue;
     // The edge zone never takes more than a third of a short clip.
     const edge = Math.min(EDGE_PX, r.w / 3);
-    return { clip: c, zone: x >= r.x + r.w - edge ? "end" : "body" };
+    if (x >= r.x + r.w - edge) return { clip: c, zone: "end" };
+    if (x <= r.x + edge) return { clip: c, zone: "start" };
+    if (c.content.type === "audio" && r.h >= 30 && Math.abs(y - gainY(r, c.content.gain_db)) <= 3) return { clip: c, zone: "gain" };
+    return { clip: c, zone: "body" };
   }
   return null;
 }

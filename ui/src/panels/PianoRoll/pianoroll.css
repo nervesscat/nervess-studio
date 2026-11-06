@@ -36,3 +36,6 @@
 .pr-auto-lane.is-off .pr-auto-line { stroke: var(--dim); }
 .pr-auto-point { fill: var(--panel); stroke: var(--accent-2); stroke-width: 1.5; cursor: move; outline: none; }
 .pr-auto-point:hover, .pr-auto-point:focus-visible, .pr-auto-point.is-drag { fill: var(--accent-2); }
+/* The playhead while playing (index.tsx): glides on the compositor over the grid, clipped to it. */
+.pr-playhead-box { position: absolute; overflow: hidden; pointer-events: none; }
+.pr-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--accent); visibility: hidden; will-change: transform; }

@@ -7,6 +7,7 @@ import { applyFunction, chordPitches, ghostNotes, invertSelection, isReshape, re
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
+import { glideX } from "../../lib/frameWrite";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
@@ -274,7 +275,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         cursor,
         pressedKey,
         hoverPitch,
-        playhead: beat >= 0 && beat <= clipLength ? beat : null,
+        playhead: !playing && beat >= 0 && beat <= clipLength ? beat : null,
         layers,
       },
       palette.current,
@@ -294,21 +295,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   };
   const followRef = useRef(follow);
   followRef.current = follow;
-  // While playing, repaint only when the playhead lands on another pixel (or the view pages).
-  const viewNow = useRef(view);
-  viewNow.current = view;
-  const clipStart = useRef(clip.start);
-  clipStart.current = clip.start;
+  // While playing, the playhead is an element over the grid that glides on the compositor: the
+  // canvas is not repainted for it at all, only when the view pages along (follow) or the notes
+  // change. Stopped, the canvas draws it where the transport rests.
+  const viewNow = useRef({ view, start: clip.start, length: clipLength });
+  viewNow.current = { view, start: clip.start, length: clipLength };
+  const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!playing) return undefined;
-    let drawn = "";
     return onFrame(() => {
       followRef.current();
-      const v = viewNow.current;
-      const key = `${Math.round(g.beatToX(currentBeat() - clipStart.current, v))}|${v.scrollBeat}|${v.beatPx}`;
-      if (key === drawn) return;
-      drawn = key;
-      paintRef.current();
+      const { view: v, start, length } = viewNow.current;
+      const beat = currentBeat() - start;
+      const bpm = useStudio.getState().project?.tempo_bpm ?? 120;
+      // In the head's own box, which starts at the grid's left edge and clips at its right.
+      const x = g.beatToX(beat, v) - g.KEYS_W;
+      const end = Math.min(v.width - g.KEYS_W, g.beatToX(length, v) - g.KEYS_W);
+      glideX(head.current, beat < 0 ? -2 : x, (bpm / 60_000) * v.beatPx, end);
     }, canvas.current);
   }, [playing]);
 
@@ -880,6 +883,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}
         />
+        {playing && (
+          <div
+            className="pr-playhead-box"
+            style={{ left: g.KEYS_W, top: g.RULER_H, width: Math.max(0, view.width - g.KEYS_W), height: Math.max(0, g.gridBottom(view) - g.RULER_H) }}
+          >
+            <div className="pr-playhead" ref={head} data-testid="pianoroll-playhead" />
+          </div>
+        )}
       </div>
       <AutomationLane clip={clip} track={track} view={view} grid={grid} />
     </div>

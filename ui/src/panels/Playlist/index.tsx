@@ -31,9 +31,13 @@ import {
 import { pastePlan, pasteTarget } from "./clipboard";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
+import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
+import { fadeCommand, type FadeEdge } from "../AudioClip/geometry";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
+import { ArrangerLane } from "./ArrangerLane";
+import { ARRANGER_H } from "./arranger";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
@@ -48,6 +52,7 @@ type Gesture =
   | { kind: "resize"; grabbed: Clip; x0: number; step: number }
   | { kind: "trim"; grabbed: Clip; x0: number; step: number }
   | { kind: "gain"; grabbed: Clip; row: number }
+  | { kind: "fade"; grabbed: Clip; edge: FadeEdge }
   | { kind: "marquee"; x0: number; y0: number; additive: Id[] }
   | { kind: "seek" }
   | { kind: "loop"; anchor: number }
@@ -61,6 +66,7 @@ type Preview =
   | { kind: "resize"; dBeats: number; step: number }
   | { kind: "trim"; dBeats: number; step: number }
   | { kind: "gain"; clip: Id; gain: number }
+  | { kind: "fade"; clip: Id; edge: FadeEdge; beats: number }
   | { kind: "marquee"; rect: Rect }
   | { kind: "loop"; region: [number, number] | null }
   | { kind: "reorder"; track: Id; to: number }
@@ -101,6 +107,8 @@ export function Playlist() {
   const [follow, setFollow] = useState(true);
   const [hoverBeat, setHoverBeat] = useState<number | null>(null);
   const [hoverMarker, setHoverMarker] = useState<Id | null>(null);
+  // The clip under the pointer in the lanes: audio clips show their fade handles.
+  const [hoverClip, setHoverClip] = useState<Id | null>(null);
   // Snapshots, so cut clips (and ones changed or deleted since) paste as they were copied.
   const [clipboard, setClipboard] = useState<Clip[]>([]);
 
@@ -223,6 +231,9 @@ export function Playlist() {
     if (preview?.kind === "gain") {
       for (const d of out) if (d.clip.id === preview.clip) d.gain = preview.gain;
     }
+    if (preview?.kind === "fade") {
+      for (const d of out) if (d.clip.id === preview.clip) d.fade = { edge: preview.edge, beats: preview.beats };
+    }
     return out;
   }, [clips, rowOf, selected, preview]);
 
@@ -252,8 +263,9 @@ export function Playlist() {
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
       markers: shownMarkers,
       overview,
+      hoverClip,
     });
-  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview]);
+  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview, hoverClip]);
 
   // Paint the ruler
   useEffect(() => {
@@ -333,8 +345,17 @@ export function Playlist() {
     if (!project || e.button !== 0) return;
     const { x, y } = local(e, e.currentTarget);
     e.currentTarget.setPointerCapture(e.pointerId);
-    const hit = hitClip(clips, rowOf, x, y, view);
     const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+    // A fade handle (top corners of an audio clip) drags that fade's length.
+    const handle = hitFadeHandle(clips, rowOf, x, y, view);
+    if (handle) {
+      const c = handle.clip;
+      if (!selected.has(c.id)) select({ selectedClips: [c.id], selectedClip: c.id, selectedTrack: c.track });
+      gesture.current = { kind: "fade", grabbed: c, edge: handle.edge };
+      setPreview({ kind: "fade", clip: c.id, edge: handle.edge, beats: fadeOf(c, handle.edge) });
+      return;
+    }
+    const hit = hitClip(clips, rowOf, x, y, view);
     if (hit) {
       const c = hit.clip;
       const already = selected.has(c.id);
@@ -371,7 +392,10 @@ export function Playlist() {
     if (!g) {
       const hit = hitClip(clips, rowOf, x, y, view);
       const cursors = { end: "ew-resize", start: "w-resize", gain: "ns-resize", body: "grab" } as const;
-      e.currentTarget.style.cursor = hit ? cursors[hit.zone] : "default";
+      const onHandle = hitFadeHandle(clips, rowOf, x, y, view);
+      e.currentTarget.style.cursor = onHandle ? "col-resize" : hit ? cursors[hit.zone] : "default";
+      const over = hit?.clip.id ?? null;
+      if (over !== hoverClip) setHoverClip(over);
       return;
     }
     if (g.kind === "move") {
@@ -400,6 +424,8 @@ export function Playlist() {
       setPreview({ kind: "trim", dBeats: (x - g.x0) / view.pxPerBeat, step: g.step });
     } else if (g.kind === "gain") {
       setPreview({ kind: "gain", clip: g.grabbed.id, gain: yToGain(clipRect(g.grabbed, g.row, view), y) });
+    } else if (g.kind === "fade") {
+      setPreview({ kind: "fade", clip: g.grabbed.id, edge: g.edge, beats: fadeDrag(g.grabbed, g.edge, xToBeat(x, view)) });
     } else if (g.kind === "marquee") {
       const rect = { x: g.x0, y: g.y0, w: x - g.x0, h: y - g.y0 };
       setPreview({ kind: "marquee", rect });
@@ -462,6 +488,8 @@ export function Playlist() {
     } else if (g.kind === "gain" && p?.kind === "gain") {
       const was = g.grabbed.content.type === "audio" ? g.grabbed.content.gain_db : 0;
       if (p.gain !== was) void run({ type: "set_audio_clip", clip: g.grabbed.id, gain_db: p.gain });
+    } else if (g.kind === "fade" && p?.kind === "fade") {
+      if (p.beats !== fadeOf(g.grabbed, g.edge)) void run(fadeCommand(g.grabbed.id, g.edge, p.beats));
     } else if (g.kind === "resize" && p?.kind === "resize") {
       const cmds = sel
         .map((c) => ({ c, length: resizeLength(c.start, c.length, p.dBeats, p.step) }))
@@ -482,6 +510,20 @@ export function Playlist() {
     const t = tracks[yToRow(y, view)];
     if (!t || t.kind !== "instrument") return;
     const start = Math.max(0, snapTo(xToBeat(x, view), bar, "floor"));
+    void run({ type: "add_midi_clip", track: t.id, start, length: bar, name: null }).then((created) => {
+      const id = created[0]?.[0];
+      if (id !== undefined) select({ selectedClips: [id], selectedClip: id, selectedTrack: t.id });
+    });
+  };
+
+  /** A one-bar MIDI clip at the playhead's bar on the selected track (else the first instrument
+   * track): the keyboard's way to what double-clicking a lane does. */
+  const newClipAtPlayhead = () => {
+    if (!project) return;
+    const sel = useStudio.getState().selectedTrack;
+    const t = tracks.find((t) => t.id === sel && t.kind === "instrument") ?? tracks.find((t) => t.kind === "instrument");
+    if (!t) return;
+    const start = Math.max(0, snapTo(currentBeat(), bar, "floor"));
     void run({ type: "add_midi_clip", track: t.id, start, length: bar, name: null }).then((created) => {
       const id = created[0]?.[0];
       if (id !== undefined) select({ selectedClips: [id], selectedClip: id, selectedTrack: t.id });
@@ -910,6 +952,7 @@ export function Playlist() {
         useStudio.getState().note("loop", { enabled: true, region });
       },
     },
+    { keys: ["Insert", "N"], label: "New clip at the playhead (on the selected track)", group: "Playlist", run: newClipAtPlayhead },
     { keys: "Ctrl+E", label: "Split selected clips at the playhead", group: "Playlist", run: () => void split() },
     { keys: "F2", label: "Rename clip", group: "Playlist", run: renameClip },
     { keys: "ArrowUp", label: "Previous track", group: "Playlist", repeat: true, run: () => stepTrack(-1) },
@@ -1016,7 +1059,7 @@ export function Playlist() {
       </div>
       <div className="pl-body" ref={bodyRef} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <div className="pl-headers" style={{ width: HEADER_W }}>
-          <div className="pl-corner" style={{ height: RULER_H }}>
+          <div className="pl-corner" style={{ height: RULER_H + ARRANGER_H }}>
             <button title="Add an instrument track" onClick={() => void addTrack("instrument")}>
               + Track
             </button>
@@ -1085,6 +1128,7 @@ export function Playlist() {
               "double-click add / rename, drag move, click jump, Ctrl-click loop the section, Shift-click colour, right-click delete"
             }
           />
+          <ArrangerLane markers={markers} songEnd={songEnd(clips, null)} bar={bar} view={view} width={size.w} run={run} />
           <div className="pl-lanes" ref={wrapRef}>
             <canvas
               ref={lanesRef}
@@ -1098,7 +1142,10 @@ export function Playlist() {
               onPointerDown={onLanesDown}
               onPointerMove={onLanesMove}
               onPointerUp={(e) => void onLanesUp(e)}
-              onPointerLeave={() => setHoverBeat(null)}
+              onPointerLeave={() => {
+                setHoverBeat(null);
+                setHoverClip(null);
+              }}
               onDoubleClick={onLanesDouble}
               onContextMenu={onLanesContext}
             />

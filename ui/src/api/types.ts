@@ -15,6 +15,8 @@ export interface Project {
   markers: Marker[];
   /** Tempo changes after the start, sorted by beat; `tempo_bpm` is the tempo at the start. Absent when there are none. */
   tempo_changes?: TempoChange[];
+  /** Time signature changes after the start, sorted by beat; `time_signature` is the meter at the start. Absent when there are none. */
+  meter_changes?: MeterChange[];
   /** Automation lanes (at most one per target). Left out of the JSON when there are none. */
   automation?: AutomationLane[];
   next_id: Id;
@@ -43,6 +45,14 @@ export interface FilesCurrent {
   projects_dir?: string;
   /** Only on `GET current`: an autosave newer than the saved file, for `POST /api/files/recover`. */
   recovery?: FileEntry | null;
+}
+
+/** A demo song built into the studio (`GET /api/files/demos`, `routes/demos.rs`). */
+export interface DemoEntry {
+  /** Its folder under `demos/`; open it with `POST /api/files/demos/open {id}`. */
+  id: string;
+  name: string;
+  style: string;
 }
 
 /** A recent project or an autosave, from `/api/files/recent` and `/api/files/autosaves`. */
@@ -88,6 +98,13 @@ export interface AutosaveSettings {
 export interface TempoChange {
   beat: Beats;
   bpm: number;
+}
+
+/** From `beat` on, the meter is `numerator`/`denominator` (until the next change). */
+export interface MeterChange {
+  beat: Beats;
+  numerator: number;
+  denominator: number;
 }
 
 /** A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section. */
@@ -191,6 +208,15 @@ export interface Take {
   id: Id;
   name: string;
   content: ClipContent;
+  /** For a comp take: which take plays where (beats from the clip's start). */
+  comp?: CompSegment[];
+}
+
+/** One part of a comp (`studio_core::CompSegment`). */
+export interface CompSegment {
+  take: Id;
+  start: Beats;
+  end: Beats;
 }
 
 export type RecordMode = "overdub" | "replace";
@@ -418,6 +444,16 @@ export interface AudioInfo {
   xruns: number;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
+  /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
+  block_frames: number;
+}
+
+/** `GET /api/status/disk`: room on the drive that holds the projects folder. */
+export interface DiskInfo {
+  path: string;
+  /** Null where the platform does not say. */
+  free_bytes: number | null;
+  total_bytes: number | null;
 }
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */

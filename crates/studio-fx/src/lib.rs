@@ -53,6 +53,7 @@ pub mod ringmod;
 pub mod rotary;
 pub mod shimmer;
 pub mod spring;
+pub mod swell;
 pub mod tape;
 pub mod tape_echo;
 pub mod transient;
@@ -130,6 +131,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))
     }),
+    (&swell::INFO, |sr| Box::new(swell::Swell::new(sr))),
     (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),

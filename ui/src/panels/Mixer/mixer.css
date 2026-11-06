@@ -76,3 +76,9 @@
 .mx-words-btn:hover { color: var(--text); border-color: var(--accent-2); }
 .mx-words { flex: 1; min-width: 0; width: 100%; height: 16px; padding: 0 4px; border: 1px solid var(--accent-2); border-radius: 2px; background: var(--bg); color: var(--text); font-size: var(--fs-tiny); }
 .mx-words:focus { outline: none; }
+
+/* ---- Insert A/B ---- */
+.mx-insert-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mx-ab { flex: none; padding: 0 2px; font: 600 8px/11px var(--mono); color: var(--dim); border: 1px solid var(--line); border-radius: 2px; visibility: hidden; cursor: pointer; }
+.mx-insert:hover .mx-ab, .mx-ab.is-set { visibility: visible; }
+.mx-ab.is-b { color: var(--bg); background: var(--accent-2); border-color: var(--accent-2); }

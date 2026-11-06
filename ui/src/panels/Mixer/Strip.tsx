@@ -5,6 +5,7 @@ import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../comp
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
+import { InsertAb } from "./InsertAb";
 import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
@@ -208,7 +209,8 @@ function StripView(p: StripProps) {
                 void run({ type: "set_bypass", device: d.id, bypass: !d.bypass });
               }}
             />
-            {slotName(d, devices)}
+            <span className="mx-insert-name">{slotName(d, devices)}</span>
+            <InsertAb device={d} info={devices.find((i) => i.kind === d.kind)} />
           </div>
         ))}
         <div className="mx-insert-tools">

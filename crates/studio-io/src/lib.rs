@@ -42,7 +42,7 @@ pub use midi::{MidiInputs, MidiMessage, MidiPortInfo};
 pub use midi_out::{MidiOutputs, OutputPump};
 pub use monitor::{Decoded, MidiMonitor, MonitorPage, MonitoredMessage};
 pub use quantize::Quantize;
-pub use recorder::RecordSettings;
+pub use recorder::{MonitorMode, RecordSettings, MAX_OFFSET_MS};
 
 use std::fmt;
 

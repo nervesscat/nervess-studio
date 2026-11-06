@@ -124,7 +124,11 @@ impl ActionSink for ActionLog {
             line.push('\n');
             let len = line.len() as u64;
             if self.size > 0 && self.size + len > self.cap {
-                let _ = self.rotate();
+                // A forget may have shrunk the file under us since: rotate on its real size.
+                self.size = self.file.metadata().map_or(self.size, |m| m.len());
+                if self.size > 0 && self.size + len > self.cap {
+                    let _ = self.rotate();
+                }
             }
             // One write per entry: with append mode, a line never interleaves with another
             // writer's, and a crash cuts at most this one.
@@ -280,6 +284,30 @@ mod tests {
             .collect();
         assert_eq!(bpms, [90.0, 92.0], "the cut entry is lost, nothing else");
         assert_eq!(entries.last().unwrap().seq, 2, "the sequence continues");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_log_shrunk_under_it_rotates_on_its_real_size() {
+        let dir = std::env::temp_dir().join(format!("studio-log-shrunk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("actions.jsonl");
+        // About two and a half entries fit.
+        let mut s = Session::new(Project::default())
+            .with_sink(Box::new(ActionLog::open(&path).unwrap().with_cap(525)));
+        let h = Actor::human();
+        s.execute(&h, Source::Ui, Command::SetTempo { bpm: 90.0 })
+            .unwrap();
+        let one = std::fs::metadata(&path).unwrap().len();
+        assert!(one * 2 < 525 && one * 3 > 525, "entry size {one}");
+        s.execute(&h, Source::Ui, Command::SetTempo { bpm: 91.0 })
+            .unwrap();
+        // Emptied in place, as a forget does.
+        File::create(&path).unwrap();
+        s.execute(&h, Source::Ui, Command::SetTempo { bpm: 92.0 })
+            .unwrap();
+        assert!(!rotated_path(&path, 1).exists(), "nothing to rotate yet");
+        assert_eq!(read_all(&path).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -6,11 +6,11 @@ README about the sounds, and a small Opus preview (40 kb/s).
 
 | Demo | Style | Length | Loudness | Peak |
 | --- | --- | --- | --- | --- |
-| [synthwave-neon-drive](synthwave-neon-drive/) | synthwave, 100 bpm, A minor | 2:07 | −14.4 LUFS | −1.0 dBFS |
+| [synthwave-neon-drive](synthwave-neon-drive/) | synthwave, 100 bpm, A minor | 2:07 | −13.5 LUFS | −1.0 dBFS |
 | [chiptune-pixel-quest](chiptune-pixel-quest/) | NES / Game Boy chiptune, 150 bpm, C major | 1:40 | −12.7 LUFS | −1.0 dBFS |
 | [funk-night-shift-boogie](funk-night-shift-boogie/) | 80s funk / boogie, 112 bpm, E dorian | 1:45 | −15.0 LUFS | −1.0 dBFS |
 | [lofi-rainy-window](lofi-rainy-window/) | lo-fi beat, 82 bpm, F major | 2:11 | −14.4 LUFS | −1.0 dBFS |
-| [ambient-glass-horizon](ambient-glass-horizon/) | ambient, 70 bpm, D lydian | 2:05 | −16.7 LUFS | −1.0 dBFS |
+| [ambient-glass-horizon](ambient-glass-horizon/) | ambient, 70 bpm, D lydian | 2:05 | −15.0 LUFS | −1.0 dBFS |
 
 They double as an end-to-end regression test: `crates/studio-server/tests/demos.rs` opens each
 project, renders it, and checks it is not silent, not clipping, and has no silent stretch in any

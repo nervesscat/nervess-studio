@@ -12221,7 +12221,7 @@
       "volume_db": 0.0
     },
     "name": "Neon Drive",
-    "next_id": 1756,
+    "next_id": 1760,
     "tempo_bpm": 100.0,
     "time_signature": [
       4,
@@ -12252,10 +12252,12 @@
               "params": {
                 "delay": 3.5,
                 "depth": 0.5,
+                "division": 3.0,
                 "mix": 0.5,
                 "mode": 1.0,
                 "noise": 0.15000000596046448,
                 "rate": 0.5,
+                "sync": 0.0,
                 "tone": 9000.0,
                 "width": 1.0
               }
@@ -12305,6 +12307,13 @@
         "kind": "instrument",
         "mute": false,
         "name": "Pad",
+        "sends": [
+          {
+            "level_db": -10.0,
+            "pre_fader": false,
+            "target": 1758
+          }
+        ],
         "solo": false
       },
       {
@@ -12390,6 +12399,13 @@
         "kind": "instrument",
         "mute": false,
         "name": "Arp",
+        "sends": [
+          {
+            "level_db": -12.0,
+            "pre_fader": false,
+            "target": 1758
+          }
+        ],
         "solo": false
       },
       {
@@ -12480,6 +12496,7 @@
                 "makeup": 3.0,
                 "mix": 1.0,
                 "mode": 0.0,
+                "oversampling": 1.0,
                 "ratio": 2.0,
                 "release": 100.0,
                 "sc_hpf": 90.0,
@@ -12543,6 +12560,13 @@
         "kind": "instrument",
         "mute": false,
         "name": "Drums",
+        "sends": [
+          {
+            "level_db": -14.0,
+            "pre_fader": false,
+            "target": 1756
+          }
+        ],
         "solo": false
       },
       {
@@ -12637,6 +12661,91 @@
         "kind": "instrument",
         "mute": false,
         "name": "Lead",
+        "sends": [
+          {
+            "level_db": -8.0,
+            "pre_fader": false,
+            "target": 1758
+          }
+        ],
+        "solo": false
+      },
+      {
+        "armed": false,
+        "bus": {
+          "effects": [
+            {
+              "bypass": false,
+              "data": {},
+              "id": 1757,
+              "kind": "fx.plate",
+              "name": "Plate Reverb",
+              "params": {
+                "bandwidth": 12000.0,
+                "damping": 12000.0,
+                "decay": 1.2999999523162842,
+                "diffusion": 0.75,
+                "division": 2.0,
+                "low_cut": 250.0,
+                "mix": 0.30000001192092896,
+                "modulation": 0.30000001192092896,
+                "predelay": 5.0,
+                "size": 0.5,
+                "sync": 0.0,
+                "width": 1.0
+              }
+            }
+          ],
+          "pan": 0.0,
+          "volume_db": -4.0
+        },
+        "color": "#e57aa3",
+        "id": 1756,
+        "instrument": null,
+        "kind": "return",
+        "mute": false,
+        "name": "Plate",
+        "solo": false
+      },
+      {
+        "armed": false,
+        "bus": {
+          "effects": [
+            {
+              "bypass": false,
+              "data": {},
+              "id": 1759,
+              "kind": "fx.hall",
+              "name": "Hall",
+              "params": {
+                "bass_mult": 1.2000000476837158,
+                "crossover": 300.0,
+                "damping": 5500.0,
+                "decay": 3.5,
+                "diffusion": 0.800000011920929,
+                "division": 6.0,
+                "early": 0.30000001192092896,
+                "freeze": 0.0,
+                "mix": 0.3499999940395355,
+                "predelay": 30.0,
+                "size": 0.75,
+                "spin": 1.399999976158142,
+                "sync": 0.0,
+                "vintage": 0.800000011920929,
+                "wander": 0.699999988079071,
+                "width": 1.0
+              }
+            }
+          ],
+          "pan": 0.0,
+          "volume_db": -4.0
+        },
+        "color": "#56c2b5",
+        "id": 1758,
+        "instrument": null,
+        "kind": "return",
+        "mute": false,
+        "name": "Hall",
         "solo": false
       }
     ]

@@ -4,69 +4,69 @@
   "bands": [
    {
     "name": "sub",
-    "rel_db": -4.3,
+    "rel_db": -6.2,
     "rms_db": -28.0
    },
    {
     "name": "bass",
-    "rel_db": -7.3,
-    "rms_db": -31.0
+    "rel_db": -8.3,
+    "rms_db": -30.1
    },
    {
     "name": "low_mid",
-    "rel_db": -5.8,
-    "rms_db": -29.5
+    "rel_db": -6.0,
+    "rms_db": -27.8
    },
    {
     "name": "mid",
     "rel_db": 0.0,
-    "rms_db": -23.7
+    "rms_db": -21.8
    },
    {
     "name": "high_mid",
-    "rel_db": -10.6,
-    "rms_db": -34.3
+    "rel_db": -10.9,
+    "rms_db": -32.7
    },
    {
     "name": "air",
-    "rel_db": -22.3,
-    "rms_db": -46.0
+    "rel_db": -22.6,
+    "rms_db": -44.4
    }
   ],
   "clipped_samples": 0,
-  "loudness_lufs": -16.7,
+  "loudness_lufs": -15.0,
   "peak_db": -1.0,
-  "rms_db": -18.7,
-  "stereo_correlation": 0.5
+  "rms_db": -17.3,
+  "stereo_correlation": 0.4399999976158142
  },
  "seconds": 125.4,
  "sections": [
   {
-   "loudness_lufs": -21.4,
+   "loudness_lufs": -20.0,
    "name": "Dawn",
-   "peak_db": -9.3,
-   "rms_db": -24.2,
+   "peak_db": -8.4,
+   "rms_db": -22.8,
    "start": "1.1"
   },
   {
-   "loudness_lufs": -17.6,
+   "loudness_lufs": -15.9,
    "name": "Drift",
-   "peak_db": -1.6,
-   "rms_db": -18.8,
+   "peak_db": -1.0,
+   "rms_db": -17.6,
    "start": "9.1"
   },
   {
-   "loudness_lufs": -14.8,
+   "loudness_lufs": -13.1,
    "name": "Bloom",
    "peak_db": -1.0,
-   "rms_db": -16.9,
+   "rms_db": -15.5,
    "start": "17.1"
   },
   {
-   "loudness_lufs": -16.6,
+   "loudness_lufs": -15.0,
    "name": "Dusk",
-   "peak_db": -2.2,
-   "rms_db": -18.5,
+   "peak_db": -1.0,
+   "rms_db": -17.2,
    "start": "29.1"
   }
  ],
@@ -118,6 +118,13 @@
    "name": "Drums",
    "peak_db": -15.0,
    "rms_db": -41.1
+  },
+  {
+   "dominant": [],
+   "id": 385,
+   "name": "Hall",
+   "peak_db": -180.0,
+   "rms_db": -180.0
   }
  ]
 }

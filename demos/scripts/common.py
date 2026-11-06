@@ -33,3 +33,14 @@ def save(slug, r):
     os.makedirs(d, exist_ok=True)
     mcp.http("POST", "/api/files/save-as", {"path": os.path.join(d, slug)})
     json.dump(r, open(os.path.join(d, "analysis.json"), "w"), indent=1)
+
+def track_id(name):
+    return next(t["id"] for t in mcp.call("list_tracks")["tracks"] if t["name"] == name)
+
+def reverb_return(name, effect, preset, sends, volume_db=0.0):
+    """A return track carrying a reverb, and sends to it: sends = {track name: level_db}."""
+    r = mcp.call("create_track", name=name, kind="return", volume_db=volume_db)
+    mcp.call("add_effect", track=name, effect=effect, preset=preset)
+    ret = r["track"]
+    mcp.call("execute", commands=[{"type": "set_send", "track": track_id(t), "target": ret,
+                                    "level_db": db, "pre_fader": False} for t, db in sends.items()])

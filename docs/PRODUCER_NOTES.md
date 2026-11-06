@@ -6,20 +6,13 @@ change that fixed them.
 
 ## Open
 
-### 1. No reverb effect
-There is no `fx.reverb` or plate/spring/hall in `list_devices`; `find_devices {"query": "reverb"}`
-only finds the gate's "80s Gated Reverb" preset. Synthwave snares, ambient pads and lo-fi keys
-all want one, and the ambient demo has to fake its space with *Infinite Wash* delays and the
-ensemble. An unfinished spring reverb sits on the `fx-spring-plate` branch.
-- Repro: `find_devices {"query": "reverb"}`.
-
-### 2. The MCP cannot save, open or start a project
+### 1. The MCP cannot save, open or start a project
 Saving, opening and new projects exist only in the HTTP API (`/api/files/*`). An agent that
 speaks only MCP cannot keep its work, so the demo scripts call `POST /api/files/save-as`
 directly.
 - Repro: `tools/list` has no save/open/new tool.
 
-### 3. Copies made by `repeat` and `duplicate_clip` share one name, so names stop working
+### 2. Copies made by `repeat` and `duplicate_clip` share one name, so names stop working
 `write_drums ... repeat: 8`, `add_clip ... repeat` and `duplicate_clip` give every copy the
 original's name. After that, any name-based edit (`humanize`, `transform_notes`, `set_notes`)
 fails with `8 clips are named "Pulse" (ids 201, 208, ...); use an id`. In practice you have to
@@ -29,6 +22,19 @@ edit a clip before copying it, or go back to ids.
 - Suggestion: let the note tools take `"all clips named X"` (for example `clips: "Pulse*"` or
   `all_named: true`) so a pattern and its copies can be edited together, which is what a
   producer usually wants.
+
+### 3. Return tracks read as silent in `analyze_mix`, and sends have no MCP tool
+`create_track {"kind": "return"}` makes a reverb bus, but two things get in the way. First, no
+tool sets a send: `mix` takes no sends, so an agent has to find `set_send {track, target,
+level_db, pre_fader}` in the source and use raw `execute`. Second, `analyze_mix` measures a return
+alone, with every other track muted, which also mutes the sends feeding it. The return reads
+−180 dB, so an agent cannot tell how loud its reverb is.
+- Repro: `create_track {"name":"Hall","kind":"return"}`, add `fx.hall`,
+  `execute [{"type":"set_send","track":<pad>,"target":<hall>,"level_db":-8,"pre_fader":false}]`,
+  then `analyze_mix`. The Hall entry shows `peak_db: -180`.
+- Suggestion: `mix` entries take `sends: [{to, level_db, pre_fader}]`. `analyze_mix` measures a
+  return by what it adds to the mix: the master with and without the return muted, or the return
+  with its senders feeding it and their direct outs muted.
 
 ### 4. Preset levels vary by 20 dB
 The survey below was taken before the chip headroom fix. It played one C-major triad, then single
@@ -77,6 +83,8 @@ report a peak or crest value per band as well as RMS.
 
 ## Fixed
 
+- **No reverb.** `fx.spring`, `fx.plate` and `fx.hall` have landed. The ambient and synthwave demos
+  now use a hall (and a snare plate) on return tracks instead of faking the space with delays.
 - **Notes on block boundaries were dropped in offline renders.** At 150 bpm every on-grid note
   sits on a 256-frame block boundary. A rounding error in the block start skipped notes for long
   stretches: a 70-bar render went silent from 89 s to 101 s. Fixed in the renderer's note

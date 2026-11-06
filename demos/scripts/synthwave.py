@@ -30,6 +30,9 @@ mcp.call("add_effect", track="Arp", effect="fx.delay", preset="Ping-Pong Eighths
 mcp.call("add_effect", track="Lead", effect="fx.delay", preset="Dotted Eighth")
 mcp.call("add_effect", track="master", effect="fx.tape", preset="Master Glue")
 mcp.call("add_effect", track="master", effect="fx.limiter", preset="Streaming -1 dB")
+# space: reverb returns
+reverb_return("Plate", "fx.plate", "Snare Plate", {"Drums": -14}, volume_db=-4)
+reverb_return("Hall", "fx.hall", "Lexi Vintage", {"Pad": -10, "Lead": -8, "Arp": -12}, volume_db=-4)
 mcp.call("mix", tracks=[{"track":"Drums","volume_db":-5},{"track":"Bass","volume_db":-8},{"track":"Pad","volume_db":-9},
   {"track":"Arp","volume_db":-3,"pan":0.25},{"track":"Lead","volume_db":1,"pan":-0.05}])
 

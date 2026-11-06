@@ -9,6 +9,7 @@
 | Bass | synth.mono *Sub Bass* | roots, two bars each |
 | Bells | synth.prophet *Poly-Mod Bells*, *Infinite Wash* delay | a sparse 8-bar line, an octave up in the Bloom, softer in the Dusk |
 | Drums | synth.drums *909 House* (kick −4 dB) → fx.filter → ping-pong delay | rim and hats only, with a soft kick in the Bloom |
+| Hall (return) | fx.hall *Huge Ambience*, at −3 dB | sends from Pad (−8), Strings (−6), Bells (−4) and Drums (−12) |
 | Master | fx.tape *Subtle 30 ips* → fx.limiter *Streaming −1 dB* | |
 
-Measured: peak −1.0 dBFS, −16.7 LUFS, no clipped samples, wide (correlation 0.50). Loudness builds from −21.4 LUFS at Dawn to −14.8 LUFS in the Bloom. There is no reverb in the studio yet, so long delays and ensembles stand in for the space. Built by `../scripts/ambient.py`.
+Measured: peak −1.0 dBFS, −15.0 LUFS, no clipped samples, wide (correlation 0.44). Loudness builds from −20.0 LUFS at Dawn to −13.1 LUFS in the Bloom. The space comes from the `fx.hall` return, with the *Infinite Wash* delays and the ensemble on top. Built by `../scripts/ambient.py`.

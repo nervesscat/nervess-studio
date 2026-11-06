@@ -27,6 +27,8 @@ mcp.call("add_effect", track="Drums", effect="fx.filter")
 mcp.call("add_effect", track="Drums", effect="fx.delay", preset="Ping-Pong Eighths")
 mcp.call("add_effect", track="master", effect="fx.tape", preset="Subtle 30 ips")
 mcp.call("add_effect", track="master", effect="fx.limiter", preset="Streaming -1 dB")
+# space: reverb returns
+reverb_return("Hall", "fx.hall", "Huge Ambience", {"Pad": -8, "Strings": -6, "Bells": -4, "Drums": -12}, volume_db=-3)
 mcp.call("mix", tracks=[{"track":"Pad","volume_db":-6},{"track":"Strings","volume_db":-8},{"track":"Bass","volume_db":-6},
   {"track":"Bells","volume_db":2,"pan":0.15},{"track":"Drums","volume_db":-6,"pan":-0.1}])
 

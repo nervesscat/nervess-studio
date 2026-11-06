@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 use std::fmt::Write;
 use std::path::PathBuf;
 use studio_core::{Action, ActorKind};
+use studio_log::brief;
+use studio_log::corrections::Corrections;
 use studio_log::query::{self, Filter};
 use studio_log::Entry;
 
@@ -54,7 +56,8 @@ pub enum LogCmd {
         #[arg(long, value_enum, default_value = "md")]
         format: crate::OutFormat,
     },
-    /// The taste profile learnt from the log: devices, presets, notes, mix, what is kept.
+    /// The taste profile learnt from the log: devices, presets, notes, mix, what is kept (the
+    /// human's corrections next to the log applied).
     Taste {
         log: PathBuf,
         #[arg(long)]
@@ -62,6 +65,48 @@ pub enum LogCmd {
         #[arg(long, value_enum, default_value = "md")]
         format: crate::OutFormat,
     },
+    /// The taste as agents read it (get_taste): a line per fact with its evidence and confidence,
+    /// the human's pins and forgets applied.
+    Brief {
+        log: PathBuf,
+        /// Learn only from this project.
+        #[arg(long)]
+        project: Option<String>,
+        /// Learn only from the projects tagged with this genre.
+        #[arg(long)]
+        genre: Option<String>,
+        #[arg(long)]
+        rotated: bool,
+        #[arg(long, value_enum, default_value = "md")]
+        format: crate::OutFormat,
+    },
+    /// Why one fact of the brief holds (a key such as tempo or device:fx.delay).
+    Explain {
+        log: PathBuf,
+        key: String,
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        genre: Option<String>,
+        #[arg(long)]
+        rotated: bool,
+        #[arg(long, value_enum, default_value = "md")]
+        format: crate::OutFormat,
+    },
+}
+
+/// The profile of `entries` in the scope the human's corrections give for `project` / `genre`,
+/// as learnt (forgets not yet applied), with the corrections.
+fn learn(
+    log: &std::path::Path,
+    entries: &[Entry],
+    project: Option<&str>,
+    genre: Option<&str>,
+) -> (studio_log::taste::TasteProfile, Corrections) {
+    let c = Corrections::load(log);
+    let mut b = studio_log::taste::TasteBuilder::scoped(c.scope(project, genre));
+    b.catch_up(entries);
+    (b.profile(), c)
 }
 
 fn read(log: &std::path::Path, rotated: bool) -> Result<Vec<Entry>> {
@@ -158,10 +203,55 @@ pub fn run(cmd: LogCmd) -> Result<()> {
             format,
         } => {
             let entries = read(&log, rotated)?;
-            let profile = studio_log::taste::TasteProfile::build(&entries);
+            let (mut profile, c) = learn(&log, &entries, None, None);
+            c.apply(&mut profile);
             match format {
                 crate::OutFormat::Json => crate::print_json(&serde_json::to_value(&profile)?),
                 crate::OutFormat::Md => crate::out(&studio_log::taste_md::to_markdown(&profile)),
+            }
+        }
+        LogCmd::Brief {
+            log,
+            project,
+            genre,
+            rotated,
+            format,
+        } => {
+            let entries = read(&log, rotated)?;
+            let (p, c) = learn(&log, &entries, project.as_deref(), genre.as_deref());
+            let b = brief::brief(&p, &c);
+            match format {
+                crate::OutFormat::Json => crate::print_json(&serde_json::to_value(&b)?),
+                crate::OutFormat::Md => print!("{}", brief::to_text(&b)),
+            }
+        }
+        LogCmd::Explain {
+            log,
+            key,
+            project,
+            genre,
+            rotated,
+            format,
+        } => {
+            let entries = read(&log, rotated)?;
+            let (p, c) = learn(&log, &entries, project.as_deref(), genre.as_deref());
+            let e = brief::explain(&p, &c, key.trim());
+            match format {
+                crate::OutFormat::Json => crate::print_json(&serde_json::to_value(&e)?),
+                crate::OutFormat::Md => {
+                    let mut s = match &e.fact {
+                        Some(f) => format!("{} = {}\n", e.key, f.text),
+                        None if e.forgotten => format!("{}: forgotten\n", e.key),
+                        None => format!("{}: nothing learnt\n", e.key),
+                    };
+                    if let Some(l) = &e.learnt {
+                        let _ = writeln!(s, "- learnt: {}", l.text);
+                    }
+                    for b in &e.because {
+                        let _ = writeln!(s, "- {b}");
+                    }
+                    print!("{s}");
+                }
             }
         }
     }

@@ -1,37 +1,262 @@
 //! CLAP hosting: describing the plugins in a `.clap` file, and running one as a studio device.
+//!
+//! [`library`] loads files and keeps them loaded, [`plugin`] wraps one instance and its
+//! extensions, [`host`] is what the plugin sees of the studio, and [`processor`] turns an
+//! activated instance into an [`Instrument`] or [`Effect`]. Everything past loading works on an
+//! entry point, so the tests drive an in-process plugin instead of a file.
 
-use crate::PluginDesc;
+mod host;
+mod library;
+mod plugin;
+mod processor;
+
+#[cfg(test)]
+mod fake;
+
+use crate::{Format, PluginDesc};
+use library::Entry;
+use plugin::{text, Plugin};
+use processor::{ClapEffect, ClapInstrument, Processor};
+use std::ffi::CStr;
 use std::path::Path;
-use studio_device::{DeviceInfo, Effect, Instrument};
+use studio_device::{DeviceInfo, DeviceRole, Effect, Instrument};
 
 /// The plugins in a `.clap` file, each with its parameters (read from an instance).
 pub fn describe(path: &Path) -> Result<Vec<PluginDesc>, String> {
-    Err(format!(
-        "{}: CLAP hosting is not implemented yet",
-        path.display()
-    ))
+    describe_entry(library::load(path)?, path)
+}
+
+/// Feature → browser category, first match wins (more specific features first).
+const CATEGORIES: &[(&str, &str)] = &[
+    ("drum-machine", "Drums"),
+    ("drum", "Drums"),
+    ("sampler", "Sampler"),
+    ("synthesizer", "Synth"),
+    ("reverb", "Reverb"),
+    ("delay", "Delay"),
+    ("chorus", "Modulation"),
+    ("flanger", "Modulation"),
+    ("phaser", "Modulation"),
+    ("tremolo", "Modulation"),
+    ("equalizer", "EQ"),
+    ("filter", "Filter"),
+    ("compressor", "Dynamics"),
+    ("limiter", "Dynamics"),
+    ("expander", "Dynamics"),
+    ("gate", "Dynamics"),
+    ("transient-shaper", "Dynamics"),
+    ("distortion", "Distortion"),
+    ("pitch-shifter", "Pitch"),
+    ("pitch-correction", "Pitch"),
+    ("analyzer", "Analyzer"),
+    ("utility", "Utility"),
+    ("mastering", "Mastering"),
+];
+
+fn features(desc: &clap_sys::plugin::clap_plugin_descriptor) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut f = desc.features;
+    if f.is_null() {
+        return out;
+    }
+    // SAFETY: a null-terminated array of C strings, per the CLAP spec.
+    unsafe {
+        while !(*f).is_null() {
+            out.push(CStr::from_ptr(*f).to_string_lossy().into_owned());
+            f = f.add(1);
+        }
+    }
+    out
+}
+
+pub(crate) fn describe_entry(entry: Entry, path: &Path) -> Result<Vec<PluginDesc>, String> {
+    let factory = library::factory(entry)?;
+    let (Some(count), Some(get)) = (factory.get_plugin_count, factory.get_plugin_descriptor) else {
+        return Err("plugin factory is incomplete".into());
+    };
+    let mut out = Vec::new();
+    for i in 0..unsafe { count(factory) } {
+        // SAFETY: descriptors are static data of the plugin library.
+        let Some(d) = (unsafe { get(factory, i).as_ref() }) else {
+            continue;
+        };
+        let id = text(d.id);
+        if id.is_empty() {
+            continue;
+        }
+        let feats = features(d);
+        let has = |f: &str| feats.iter().any(|x| x == f);
+        let role = if has("instrument") {
+            DeviceRole::Instrument
+        } else if has("audio-effect") || has("analyzer") {
+            DeviceRole::Effect
+        } else {
+            // Note effects (MIDI processors) have no place in a device chain yet.
+            continue;
+        };
+        let category = CATEGORIES
+            .iter()
+            .find(|(f, _)| has(f))
+            .map(|(_, c)| c.to_string())
+            .unwrap_or_default();
+        let params = match Plugin::create(entry, &id) {
+            Ok(p) => p.params(),
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                continue;
+            }
+        };
+        out.push(PluginDesc {
+            format: Format::Clap,
+            id,
+            name: text(d.name),
+            vendor: text(d.vendor),
+            version: text(d.version),
+            role,
+            category,
+            description: text(d.description),
+            path: path.to_path_buf(),
+            params,
+        });
+    }
+    Ok(out)
+}
+
+fn processor(
+    entry: Entry,
+    desc: &PluginDesc,
+    info: &'static DeviceInfo,
+    sample_rate: f32,
+    effect: bool,
+) -> Result<Processor, String> {
+    let plugin = Plugin::create(entry, &desc.id)?;
+    Processor::new(plugin, info, sample_rate, effect).map_err(|e| format!("{}: {e}", desc.name))
+}
+
+pub(crate) fn instrument_from(
+    entry: Entry,
+    desc: &PluginDesc,
+    info: &'static DeviceInfo,
+    sample_rate: f32,
+) -> Result<Box<dyn Instrument>, String> {
+    let p = processor(entry, desc, info, sample_rate, false)?;
+    Ok(Box::new(ClapInstrument(p)))
+}
+
+pub(crate) fn effect_from(
+    entry: Entry,
+    desc: &PluginDesc,
+    info: &'static DeviceInfo,
+    sample_rate: f32,
+) -> Result<Box<dyn Effect>, String> {
+    let p = processor(entry, desc, info, sample_rate, true)?;
+    Ok(Box::new(ClapEffect(p)))
 }
 
 /// Loads, initialises and activates an instrument plugin. `info` is its registry info.
 pub fn instrument(
     desc: &PluginDesc,
-    _info: &'static DeviceInfo,
-    _sample_rate: f32,
+    info: &'static DeviceInfo,
+    sample_rate: f32,
 ) -> Result<Box<dyn Instrument>, String> {
-    Err(format!(
-        "{}: CLAP hosting is not implemented yet",
-        desc.name
-    ))
+    instrument_from(library::load(&desc.path)?, desc, info, sample_rate)
 }
 
 /// Loads, initialises and activates an effect plugin.
 pub fn effect(
     desc: &PluginDesc,
-    _info: &'static DeviceInfo,
-    _sample_rate: f32,
+    info: &'static DeviceInfo,
+    sample_rate: f32,
 ) -> Result<Box<dyn Effect>, String> {
-    Err(format!(
-        "{}: CLAP hosting is not implemented yet",
-        desc.name
-    ))
+    effect_from(library::load(&desc.path)?, desc, info, sample_rate)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::leak_info;
+    use studio_device::Unit;
+
+    fn described() -> Vec<PluginDesc> {
+        describe_entry(fake::entry(), Path::new("/fake.clap")).unwrap()
+    }
+
+    #[test]
+    fn describes_plugins_and_params() {
+        let plugins = described();
+        assert_eq!(plugins.len(), 2, "the note effect is left out");
+        let synth = &plugins[0];
+        assert_eq!(synth.id, "test.synth");
+        assert_eq!(synth.name, "Fake Synth");
+        assert_eq!(synth.vendor, "Acme");
+        assert_eq!(synth.role, DeviceRole::Instrument);
+        assert_eq!(synth.category, "Synth");
+        assert_eq!(synth.kind(), "clap:test.synth");
+        let ids: Vec<&str> = synth.params.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["3", "4"], "hidden params are left out");
+        assert_eq!(synth.params[0].name, "Level");
+        assert_eq!(synth.params[0].group, "Main");
+        assert_eq!(synth.params[1].unit, Unit::Choice);
+        assert_eq!(synth.params[1].choices, ["Sine", "Saw", "Square"]);
+
+        let gain = &plugins[1];
+        assert_eq!(gain.role, DeviceRole::Effect);
+        assert_eq!(gain.category, "Utility");
+        assert_eq!(gain.params[0].default, 1.0);
+    }
+
+    #[test]
+    fn instrument_plays_notes_and_takes_params() {
+        let desc = described().remove(0);
+        let mut synth = instrument_from(fake::entry(), &desc, leak_info(&desc), 48_000.0).unwrap();
+        let (mut l, mut r) = (vec![0.0; 300], vec![0.0; 300]);
+        synth.render(&mut l, &mut r);
+        assert!(l.iter().all(|s| *s == 0.0), "silent without notes");
+
+        synth.note_on(60, 0.8);
+        synth.render(&mut l, &mut r);
+        assert!(
+            l.iter().chain(&r).all(|s| (*s - 0.5).abs() < 1e-6),
+            "{}",
+            l[0]
+        );
+
+        // Blocks longer than the plugin's maximum are split; the latest value reaches it.
+        let (mut l, mut r) = (vec![0.0; 3000], vec![0.0; 3000]);
+        synth.set_param("3", 0.25);
+        synth.set_param("3", 0.125);
+        synth.set_param("nope", 1.0);
+        synth.render(&mut l, &mut r);
+        assert!(l.iter().all(|s| (*s - 0.125).abs() < 1e-6), "{}", l[0]);
+
+        synth.all_notes_off();
+        let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+        synth.render(&mut l, &mut r);
+        assert!(l.iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn effect_processes_in_place() {
+        let desc = described().remove(1);
+        let mut gain = effect_from(fake::entry(), &desc, leak_info(&desc), 44_100.0).unwrap();
+        let (mut l, mut r) = (vec![0.5; 128], vec![-0.25; 128]);
+        gain.set_param("10", 2.0);
+        gain.process(&mut l, &mut r);
+        assert!(l.iter().all(|s| (*s - 1.0).abs() < 1e-6));
+        assert!(r.iter().all(|s| (*s + 0.5).abs() < 1e-6));
+        assert_eq!(gain.latency(), 32);
+        gain.set_tempo(90.0);
+        gain.reset();
+    }
+
+    #[test]
+    fn unknown_plugin_ids_fail_cleanly() {
+        let mut desc = described().remove(0);
+        desc.id = "test.missing".into();
+        let info = leak_info(&desc);
+        let e = instrument_from(fake::entry(), &desc, info, 48_000.0)
+            .err()
+            .unwrap();
+        assert!(e.contains("could not create"), "{e}");
+    }
 }

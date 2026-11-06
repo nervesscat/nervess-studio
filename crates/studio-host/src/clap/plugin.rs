@@ -1,0 +1,276 @@
+//! One plugin instance: creation from a factory, the extensions the host reads, the lifecycle
+//! (init → activate → start/stop processing → deactivate → destroy).
+
+use super::host::{on_audio_thread, Host};
+use super::library::{factory, Entry};
+use crate::ParamDesc;
+use clap_sys::ext::audio_ports::{
+    clap_audio_port_info, clap_plugin_audio_ports, CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS,
+};
+use clap_sys::ext::latency::{clap_plugin_latency, CLAP_EXT_LATENCY};
+use clap_sys::ext::note_ports::{clap_note_port_info, clap_plugin_note_ports, CLAP_EXT_NOTE_PORTS};
+use clap_sys::ext::params::{
+    clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_ENUM,
+    CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
+};
+use clap_sys::id::clap_id;
+use clap_sys::plugin::clap_plugin;
+use clap_sys::process::{clap_process, clap_process_status, CLAP_PROCESS_ERROR};
+use std::ffi::{c_char, CStr, CString};
+use std::mem::MaybeUninit;
+use studio_device::Unit;
+
+/// Enum parameters with more values than this are shown as plain stepped knobs.
+const MAX_CHOICES: f64 = 64.0;
+
+/// An audio port: its channel count and whether it is the main one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Port {
+    pub channels: u32,
+    pub main: bool,
+}
+
+pub(crate) struct Plugin {
+    raw: *const clap_plugin,
+    /// What the plugin holds as its host: dropped after the plugin is destroyed (see `Drop`).
+    _host: Box<Host>,
+    active: bool,
+    processing: bool,
+}
+
+// SAFETY: a CLAP plugin may be driven from any thread as long as the main-thread / audio-thread
+// rules are kept; the device owning it is used from one thread at a time.
+unsafe impl Send for Plugin {}
+
+/// A C string field of a CLAP struct, or "" when null.
+pub(crate) fn text(p: *const c_char) -> String {
+    if p.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+    }
+}
+
+fn fixed_text(buf: &[c_char]) -> String {
+    let bytes: Vec<u8> = buf
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+impl Plugin {
+    /// Creates and initialises the plugin `id` of an entry.
+    pub fn create(entry: Entry, id: &str) -> Result<Plugin, String> {
+        let factory = factory(entry)?;
+        let create = factory
+            .create_plugin
+            .ok_or("factory has no create_plugin")?;
+        let c_id = CString::new(id).map_err(|e| e.to_string())?;
+        let host = Host::new();
+        let raw = unsafe { create(factory, host.raw(), c_id.as_ptr()) };
+        if raw.is_null() {
+            return Err(format!("the factory could not create {id}"));
+        }
+        let p = Plugin {
+            raw,
+            _host: host,
+            active: false,
+            processing: false,
+        };
+        let init = p.vtable().init.ok_or("plugin has no init")?;
+        if !unsafe { init(p.raw) } {
+            // Dropping `p` destroys it (never activated).
+            return Err(format!("{id}: init failed"));
+        }
+        Ok(p)
+    }
+
+    fn vtable(&self) -> &clap_plugin {
+        // SAFETY: valid from create until destroy in Drop.
+        unsafe { &*self.raw }
+    }
+
+    fn ext<T>(&self, id: &CStr) -> Option<&T> {
+        let get = self.vtable().get_extension?;
+        let p = unsafe { get(self.raw, id.as_ptr()) } as *const T;
+        // SAFETY: the plugin hands out a static struct of the extension's type for that id.
+        unsafe { p.as_ref() }
+    }
+
+    /// The plugin's parameters as the studio shows them: hidden and read-only ones left out.
+    pub fn params(&self) -> Vec<ParamDesc> {
+        let Some(ext) = self.ext::<clap_plugin_params>(CLAP_EXT_PARAMS) else {
+            return Vec::new();
+        };
+        let (Some(count), Some(get_info)) = (ext.count, ext.get_info) else {
+            return Vec::new();
+        };
+        let n = unsafe { count(self.raw) };
+        let mut out = Vec::with_capacity(n as usize);
+        for i in 0..n {
+            let mut info = MaybeUninit::<clap_param_info>::zeroed();
+            if !unsafe { get_info(self.raw, i, info.as_mut_ptr()) } {
+                continue;
+            }
+            let info = unsafe { info.assume_init() };
+            if info.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY) != 0 {
+                continue;
+            }
+            let stepped = info.flags & CLAP_PARAM_IS_STEPPED != 0;
+            let (min, max) = (info.min_value, info.max_value);
+            let mut unit = Unit::Generic;
+            let mut choices = Vec::new();
+            if info.flags & CLAP_PARAM_IS_BYPASS != 0 || (stepped && min == 0.0 && max == 1.0) {
+                unit = Unit::Toggle;
+            } else if stepped
+                && info.flags & CLAP_PARAM_IS_ENUM != 0
+                && min == 0.0
+                && max >= 1.0
+                && max <= MAX_CHOICES
+            {
+                unit = Unit::Choice;
+                choices = (0..=max as u32)
+                    .map(|v| {
+                        self.value_text(ext, info.id, v as f64)
+                            .unwrap_or_else(|| v.to_string())
+                    })
+                    .collect();
+            }
+            out.push(ParamDesc {
+                id: info.id.to_string(),
+                name: fixed_text(&info.name),
+                min: min as f32,
+                max: max as f32,
+                default: info.default_value as f32,
+                unit,
+                choices,
+                group: fixed_text(&info.module),
+            });
+        }
+        out
+    }
+
+    fn value_text(&self, ext: &clap_plugin_params, id: clap_id, value: f64) -> Option<String> {
+        let to_text = ext.value_to_text?;
+        let mut buf = [0 as c_char; 256];
+        unsafe { to_text(self.raw, id, value, buf.as_mut_ptr(), buf.len() as u32) }
+            .then(|| fixed_text(&buf))
+            .filter(|t| !t.is_empty())
+    }
+
+    /// The audio ports, inputs or outputs. Without the extension: stereo main ports, an input
+    /// only for effects.
+    pub fn audio_ports(&self, input: bool, effect: bool) -> Vec<Port> {
+        let Some(ext) = self.ext::<clap_plugin_audio_ports>(CLAP_EXT_AUDIO_PORTS) else {
+            return if input && !effect {
+                Vec::new()
+            } else {
+                vec![Port {
+                    channels: 2,
+                    main: true,
+                }]
+            };
+        };
+        let (Some(count), Some(get)) = (ext.count, ext.get) else {
+            return Vec::new();
+        };
+        let n = unsafe { count(self.raw, input) };
+        (0..n)
+            .filter_map(|i| {
+                let mut info = MaybeUninit::<clap_audio_port_info>::zeroed();
+                unsafe { get(self.raw, i, input, info.as_mut_ptr()) }.then(|| {
+                    let info = unsafe { info.assume_init() };
+                    Port {
+                        channels: info.channel_count,
+                        main: info.flags & CLAP_AUDIO_PORT_IS_MAIN != 0,
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// Note dialects of the first note input, or 0 when the plugin takes no notes.
+    pub fn note_dialects(&self) -> u32 {
+        let Some(ext) = self.ext::<clap_plugin_note_ports>(CLAP_EXT_NOTE_PORTS) else {
+            return 0;
+        };
+        let (Some(count), Some(get)) = (ext.count, ext.get) else {
+            return 0;
+        };
+        if unsafe { count(self.raw, true) } == 0 {
+            return 0;
+        }
+        let mut info = MaybeUninit::<clap_note_port_info>::zeroed();
+        if unsafe { get(self.raw, 0, true, info.as_mut_ptr()) } {
+            unsafe { info.assume_init() }.supported_dialects
+        } else {
+            0
+        }
+    }
+
+    pub fn latency(&self) -> u32 {
+        self.ext::<clap_plugin_latency>(CLAP_EXT_LATENCY)
+            .and_then(|l| l.get)
+            .map_or(0, |get| unsafe { get(self.raw) })
+    }
+
+    pub fn activate(&mut self, sample_rate: f64, max_frames: u32) -> Result<(), String> {
+        let activate = self.vtable().activate.ok_or("plugin has no activate")?;
+        if !unsafe { activate(self.raw, sample_rate, 1, max_frames) } {
+            return Err("activate failed".into());
+        }
+        self.active = true;
+        Ok(())
+    }
+
+    pub fn is_processing(&self) -> bool {
+        self.processing
+    }
+
+    /// Starts processing (audio thread, once before the first `process`).
+    pub fn start_processing(&mut self) -> bool {
+        let Some(start) = self.vtable().start_processing else {
+            self.processing = true;
+            return true;
+        };
+        self.processing = on_audio_thread(|| unsafe { start(self.raw) });
+        self.processing
+    }
+
+    pub fn process(&mut self, p: &clap_process) -> clap_process_status {
+        let Some(process) = self.vtable().process else {
+            return CLAP_PROCESS_ERROR;
+        };
+        on_audio_thread(|| unsafe { process(self.raw, p) })
+    }
+
+    /// Clears the plugin's buffers and voices (audio thread).
+    pub fn reset(&mut self) {
+        if let Some(reset) = self.vtable().reset {
+            on_audio_thread(|| unsafe { reset(self.raw) });
+        }
+    }
+}
+
+impl Drop for Plugin {
+    fn drop(&mut self) {
+        let v = *self.vtable();
+        unsafe {
+            if self.processing {
+                if let Some(stop) = v.stop_processing {
+                    on_audio_thread(|| stop(self.raw));
+                }
+            }
+            if self.active {
+                if let Some(deactivate) = v.deactivate {
+                    deactivate(self.raw);
+                }
+            }
+            if let Some(destroy) = v.destroy {
+                destroy(self.raw);
+            }
+        }
+    }
+}

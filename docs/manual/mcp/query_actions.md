@@ -136,6 +136,11 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "device": 66,
       "params": {
         "algorithm": 0.0,
+        "arp": 0.0,
+        "arp_gate": 0.5,
+        "arp_hold": 0.0,
+        "arp_range": 0.0,
+        "arp_rate": 3.0,
         "bend_range": 2.0,
         "detune": 12.0,
         "feedback": 0.4000000059604645,
@@ -179,11 +184,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "vib_depth": 0.0,
         "vib_rate": 5.5,
         "wheel_vib": 0.5
-      },
-      "type": "set_params"
-    },
-    "outcome": {
-      "created": []
-… (29 more lines)
+… (34 more lines)
 ```
 

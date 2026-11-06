@@ -1425,7 +1425,7 @@ fn freezing_a_track_sets_its_audio_and_undoes() {
     };
     assert!(s.execute(&me, Source::Ui, freeze(" ")).is_err());
     assert!(s
-        .execute(&me, Source::Ui, Command::UnfreezeTrack { track: t })
+        .execute(&me, Source::Ui, Command::UnfreezeTrack { track: 9999 })
         .is_err());
     s.execute(&me, Source::Ui, freeze("freeze/a.wav")).unwrap();
     assert_eq!(

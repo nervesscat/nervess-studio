@@ -141,7 +141,7 @@ pub enum Command {
         track: Id,
         source: String,
     },
-    /// Goes back to running the track's devices.
+    /// Goes back to running the track's devices (a track that is not frozen stays as it is).
     UnfreezeTrack {
         track: Id,
     },
@@ -611,14 +611,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             track_mut(p, *track)?.frozen = Some(source.clone());
         }
-        UnfreezeTrack { track } => {
-            let t = track_mut(p, *track)?;
-            if t.frozen.take().is_none() {
-                return Err(CommandError::Invalid(format!(
-                    "track {track} is not frozen"
-                )));
-            }
-        }
+        UnfreezeTrack { track } => track_mut(p, *track)?.frozen = None,
         SetMasterVolume { volume_db } => {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)

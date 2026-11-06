@@ -10,6 +10,7 @@ Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and ve
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `all_named` | boolean |  | Every clip with this name (copies share it) |
 | `clip` | integer or string | yes |  |
 | `seed` | integer |  |  |
 | `timing` | number |  |  |
@@ -20,6 +21,10 @@ Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and ve
 ```json
 {
   "properties": {
+    "all_named": {
+      "description": "Every clip with this name (copies share it)",
+      "type": "boolean"
+    },
     "clip": {
       "type": [
         "integer",

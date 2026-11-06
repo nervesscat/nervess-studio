@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.multisampler` · category Sampler
 
-Zone-based sampler for multisampled libraries. Data `sfz` = an .sfz file path; `sf2` = a SoundFont (.sf2) path with `sf2_preset` = index, bank:program or name; `folder` = a directory of WAVs auto-mapped by name (note, pp..ff or v1.. velocity layers, rr1.. round robins, rel release samples); `region.<name>` = one zone as SFZ opcodes ("sample=<path|factory:name|*sine> lokey= hikey= pitch_keycenter= lovel= hivel= ..."). Per zone: key/velocity ranges, round robin (seq_length/seq_position), random layers (lorand/hirand), loops with crossfade (loop_mode/loop_start/loop_end/loop_crossfade), release samples (trigger=release, rt_decay), choke groups (group/off_by), amp DAHDSR (ampeg_*), filter with envelope (fil_type, cutoff, resonance, fileg_*), amp/filter/pitch LFOs. Device params set the envelope and filter for zones without their own, brightness, release-sample level, round-robin mode, tune, bend range, mod-wheel vibrato and retro character. With no zones the factory piano plays.
+Zone-based sampler for multisampled libraries. Data `sfz` = an .sfz file path; `sf2` = a SoundFont (.sf2) path with `sf2_preset` = index, bank:program or name; `folder` = a directory of WAVs auto-mapped by name (note, pp..ff or v1.. velocity layers, rr1.. round robins, rel release samples); `region.<name>` = one zone as SFZ opcodes ("sample=<path|factory:name|*sine> lokey= hikey= pitch_keycenter= lovel= hivel= ..."). Per zone: key/velocity ranges, round robin (seq_length/seq_position), random layers (lorand/hirand), loops with crossfade (loop_mode/loop_start/loop_end/loop_crossfade), release samples (trigger=release, rt_decay), choke groups (group/off_by), amp DAHDSR (ampeg_*), filter with envelope (fil_type, cutoff, resonance, fileg_*), amp/filter/pitch LFOs. Device params set the envelope and filter for zones without their own, brightness, release-sample level, round-robin mode, tune, bend range, mod-wheel vibrato and retro character. With no zones the factory tone plays.
 
 ## Using it
 
@@ -67,7 +67,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 
 | Id | Name | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| `gain` | Gain | -48 – 12 | -6 | dB |
+| `gain` | Gain | -48 – 12 | -12 | dB |
 
 ## Presets (9)
 
@@ -81,6 +81,6 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Dry Staccato | short, staccato, tight, percussive | decay 0.3 s, sustain 0 %, release 0.05 s, rel_level -12 dB |
 | Bright Keys | keys, bright, open, present | bright 12 semitones, vel_sens 60 %, release 0.4 s |
 | Long Release | sustain, long, release, ambient | release 3 s, vel_sens 70 % |
-| Muted Felt | muted, felt, dark, soft, intimate | filter Low-pass, cutoff 900 Hz, resonance 10 %, vel_sens 50 %, gain -4 dB |
+| Muted Felt | muted, felt, dark, soft, intimate | filter Low-pass, cutoff 900 Hz, resonance 10 %, vel_sens 50 %, gain -10 dB |
 | MPC Grit | lofi, retro, mpc60, gritty, hip-hop | retro MPC60, decay 1.5 s, sustain 60 % |
 | Dusty 12-bit | lofi, retro, crunchy, sp-1200, dusty | retro SP-1200, bright -6 semitones, gain -8 dB |

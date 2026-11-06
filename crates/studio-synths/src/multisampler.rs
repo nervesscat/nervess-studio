@@ -87,7 +87,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::choice("interp", "Interpolation", &["Cubic", "Linear", "Drop"], 0)
             .group("Sample"),
         ParamInfo::choice("retro", "Retro", retro::LABELS, 0).group("Character"),
-        ParamInfo::new("gain", "Gain", -48.0, 12.0, -6.0, Unit::Db),
+        ParamInfo::new("gain", "Gain", -48.0, 12.0, -12.0, Unit::Db),
     ],
 };
 
@@ -130,6 +130,9 @@ struct Zone {
     stream: Option<usize>,
     /// The sample's full length in frames.
     frames: usize,
+    /// Octave mip-maps of an in-memory sample (half, quarter, ... rate, band-limited), read
+    /// when a voice plays it pitched up so it does not alias.
+    mips: Vec<SampleBuf>,
 }
 
 impl Zone {
@@ -184,6 +187,11 @@ impl Zone {
             seq_count: 0,
             stream,
             frames,
+            mips: if stream.is_none() {
+                mips(&buf)
+            } else {
+                Vec::new()
+            },
             region,
             buf,
         }
@@ -345,6 +353,8 @@ struct Voice {
     /// Control-rate values.
     cut: f32,
     lfo_gain: f32,
+    /// Which mip-map level the voice reads (0 = the sample itself).
+    mip: usize,
     /// The disk stream slot, for a streamed zone: frames past the head come from it into
     /// the window, `[win_start, win_end)` in playing order.
     slot: Option<usize>,
@@ -373,6 +383,7 @@ impl Voice {
             svf: [Svf::default(), Svf::default()],
             lfo: [0.0; 3],
             tick: 0,
+            mip: 0,
             cut: 20_000.0,
             lfo_gain: 1.0,
             slot: None,
@@ -467,7 +478,7 @@ impl Multisampler {
             round_robin: 0,
             rel_level: 1.0,
             interp: Interp::Cubic,
-            gain: db_to_gain(-6.0),
+            gain: db_to_gain(-12.0),
             retro: Retro::new(sample_rate),
             scratch: [vec![0.0; CHUNK], vec![0.0; CHUNK]],
             sf2: (String::new(), String::new()),
@@ -757,6 +768,12 @@ impl Multisampler {
                         + tune
                         + plfo / 100.0;
                     v.inc = ratio * 2f64.powf(semis as f64 / 12.0);
+                    // Pitched up, read the octave below the step so nothing folds over.
+                    v.mip = if v.inc * MIP_HEADROOM > 1.0 {
+                        ((v.inc * MIP_HEADROOM).log2().ceil() as usize).min(z.mips.len())
+                    } else {
+                        0
+                    };
                     let fenv = v.fenv.value;
                     let cents = key_cents + r.fileg_depth * fenv + tri(v.lfo[1]) * r.fillfo.1;
                     v.cut = base_cut * bright * 2f32.powf(cents / 1200.0);
@@ -827,9 +844,10 @@ impl Multisampler {
                     l = interpolate(|i| tap(i, 0), v.pos, interp);
                     rr = interpolate(|i| tap(i, 1), v.pos, interp);
                 } else {
-                    l = Sampler::read(buf_l, v.pos, false, interp);
+                    let (ml, mr, at) = mip_of(z, v.mip, v.pos);
+                    l = Sampler::read(ml, at, false, interp);
                     rr = if stereo {
-                        Sampler::read(buf_r, v.pos, false, interp)
+                        Sampler::read(mr, at, false, interp)
                     } else {
                         l
                     };
@@ -847,9 +865,10 @@ impl Multisampler {
                         if v.pos >= from {
                             let t = ((v.pos - from) / z.xfade) as f32;
                             let back = v.pos - (e - s);
-                            let bl = Sampler::read(buf_l, back, false, interp);
+                            let (ml, mr, at) = mip_of(z, v.mip, back);
+                            let bl = Sampler::read(ml, at, false, interp);
                             let br = if stereo {
-                                Sampler::read(buf_r, back, false, interp)
+                                Sampler::read(mr, at, false, interp)
                             } else {
                                 bl
                             };
@@ -948,6 +967,86 @@ impl Multisampler {
         let frames = buf.len();
         Ok((buf, frames, None))
     }
+}
+
+/// Most octaves of mip-map a sample gets.
+const MIP_LEVELS: usize = 5;
+/// Pitched up, a voice reads the mip level whose step is at most 1 / this: the top of the
+/// band then stays clear of the cubic interpolation's images.
+const MIP_HEADROOM: f64 = 1.0;
+
+/// A zone's frames at mip level `level`: its left and right channels and where `pos` (in the
+/// sample's own frames) falls in them.
+#[inline]
+fn mip_of(z: &Zone, level: usize, pos: f64) -> (&[f32], &[f32], f64) {
+    match level.checked_sub(1).and_then(|i| z.mips.get(i)) {
+        Some(m) => (&m.left, &m.right, pos / (1u32 << level) as f64),
+        None => (&z.buf.left, &z.buf.right, pos),
+    }
+}
+
+/// Low-pass (63-tap Blackman-windowed sinc, cut at 0.21 of the rate so the band above the
+/// new Nyquist is well down) and decimation by two.
+fn halve(x: &[f32]) -> Vec<f32> {
+    const N: usize = 63;
+    const C: isize = (N / 2) as isize;
+    const FC: f32 = 0.21;
+    let mut h: Vec<f32> = (0..N)
+        .map(|k| {
+            let t = k as f32 - C as f32;
+            let sinc = if t == 0.0 {
+                2.0 * FC
+            } else {
+                (std::f32::consts::TAU * FC * t).sin() / (std::f32::consts::PI * t)
+            };
+            let w = 0.42 - 0.5 * (std::f32::consts::TAU * k as f32 / (N - 1) as f32).cos()
+                + 0.08 * (2.0 * std::f32::consts::TAU * k as f32 / (N - 1) as f32).cos();
+            sinc * w
+        })
+        .collect();
+    let sum: f32 = h.iter().sum();
+    h.iter_mut().for_each(|v| *v /= sum);
+    let n = x.len() as isize;
+    (0..x.len().div_ceil(2))
+        .map(|o| {
+            let c = 2 * o as isize;
+            h.iter()
+                .enumerate()
+                .map(|(k, hk)| {
+                    let i = c + k as isize - C;
+                    if (0..n).contains(&i) {
+                        hk * x[i as usize]
+                    } else {
+                        0.0
+                    }
+                })
+                .sum()
+        })
+        .collect()
+}
+
+/// Octave mip-maps of a sample, down to a few dozen frames. Built when the zone loads.
+fn mips(buf: &SampleBuf) -> Vec<SampleBuf> {
+    let mut out: Vec<SampleBuf> = Vec::new();
+    for _ in 0..MIP_LEVELS {
+        let src = out.last().unwrap_or(buf);
+        if src.len() < 64 {
+            break;
+        }
+        let next = SampleBuf {
+            left: halve(&src.left),
+            right: if src.right.is_empty() {
+                Vec::new()
+            } else {
+                halve(&src.right)
+            },
+            rate: src.rate / 2.0,
+            file_loop: None,
+            file_root: src.file_root,
+        };
+        out.push(next);
+    }
+    out
 }
 
 /// Reads between frames with `tap(i)` giving frame `i`, as [`Sampler::read`] does.
@@ -1267,7 +1366,7 @@ static PRESETS: &[Preset] = &[
             ("cutoff", 900.0),
             ("resonance", 0.1),
             ("vel_sens", 0.5),
-            ("gain", -4.0),
+            ("gain", -10.0),
         ],
     },
     Preset {
@@ -1654,6 +1753,56 @@ mod tests {
             "{soft} {loud}"
         );
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn mip_maps_keep_high_notes_from_aliasing() {
+        // A bright saw three octaves up: read straight, its harmonics fold back below the
+        // 2093 Hz fundamental. Measured under 1.5 kHz with a steep-ish low-pass.
+        let p = std::env::temp_dir().join(format!("msamp-saw-{}.wav", std::process::id()));
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(&p, spec).unwrap();
+        for i in 0..48_000 {
+            // A band-limited saw: harmonics up to 20 kHz.
+            let ph = i as f32 * 261.6 / 48_000.0 * std::f32::consts::TAU;
+            let x: f32 = (1..77).map(|h| (ph * h as f32).sin() / h as f32).sum();
+            w.write_sample((x * 8_000.0) as i16).unwrap();
+        }
+        w.finalize().unwrap();
+        let region = format!("sample={} pitch_keycenter=60", p.display());
+        let low = |mips: bool| {
+            let mut s = with(&[("a", region.as_str())]);
+            if !mips {
+                s.zones[0].mips.clear();
+            }
+            s.note_on(96, 1.0);
+            let (l, _) = render(&mut s, 9_600);
+            // Power below 1.5 kHz in a Hann-windowed DFT of 4096 frames.
+            let x = &l[800..800 + 4_096];
+            let n = x.len() as f32;
+            (1..128)
+                .map(|bin| {
+                    let (mut re, mut im) = (0.0f32, 0.0f32);
+                    for (i, v) in x.iter().enumerate() {
+                        let w = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n).cos();
+                        let ph = std::f32::consts::TAU * bin as f32 * i as f32 / n;
+                        re += v * w * ph.cos();
+                        im -= v * w * ph.sin();
+                    }
+                    re * re + im * im
+                })
+                .sum::<f32>()
+        };
+        let s = with(&[("a", region.as_str())]);
+        assert!(s.zones[0].mips.len() >= 3);
+        let (with_mips, without) = (low(true), low(false));
+        assert!(with_mips < without * 0.1, "{with_mips} vs {without}");
+        std::fs::remove_file(p).ok();
     }
 
     #[test]

@@ -160,3 +160,11 @@ export function chainSummary(c: ChainPreset): string {
   const inst = c.instrument?.name ?? "no instrument";
   return fx ? `${inst} + ${fx} fx` : inst;
 }
+
+/**
+ * Whether Revert may undo an audition: only while the project is still at the revision the
+ * audition's apply made, so a plain undo takes back the preset and nothing else.
+ */
+export function canRevertAudition(auditioned: number | undefined, now: number | undefined): boolean {
+  return auditioned !== undefined && now !== undefined && auditioned === now;
+}

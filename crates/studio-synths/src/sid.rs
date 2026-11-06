@@ -511,6 +511,7 @@ static PRESETS: &[Preset] = &[
             ("sustain", 6.0),
             ("release", 2.0),
             ("voices", 1.0),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -528,6 +529,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 8.0),
             ("sustain", 5.0),
             ("release", 3.0),
+            ("gain", -3.0),
         ],
     },
     Preset {
@@ -650,6 +652,7 @@ static PRESETS: &[Preset] = &[
             ("decay", 6.0),
             ("sustain", 0.0),
             ("release", 6.0),
+            ("gain", 0.0),
         ],
     },
     Preset {
@@ -663,6 +666,7 @@ static PRESETS: &[Preset] = &[
             ("env_amount", 4.5),
             ("decay", 8.0),
             ("sustain", 4.0),
+            ("gain", 2.0),
         ],
     },
     Preset {

@@ -1,0 +1,971 @@
+//! [`Live`]: the studio's live input. It owns the MIDI and audio input ports, plays incoming
+//! notes on the armed tracks' instruments straight away, turns mapped controllers into commands,
+//! runs MIDI learn, and records.
+//!
+//! Live never edits the project itself: every change it wants (a mapped knob moved, a learned
+//! mapping, a finished recording) comes back as a [`Command`] for the studio to run through its
+//! session, so undo and the action log see it like any other edit. Controller moves arrive on
+//! the event channel ([`LiveEvent`]); recordings are returned by [`Live::stop_recording`].
+//!
+//! Threads: MIDI callbacks run on the backend's thread and lock Live briefly; the audio input
+//! callback never locks (it only feeds rings); the engine's live hook ([`Live::audio_hook`])
+//! runs on the audio thread and reads atomics. Do not call into Live while holding a lock its
+//! [`Clock`] or [`NoteSink`] takes.
+
+use crate::audio::{
+    self, AudioInputInfo, AudioInputs, AudioRecording, AudioStream, Input, InputChannels,
+    InputMonitor,
+};
+use crate::capture::{self, CaptureBuffer};
+use crate::hook::{live_audio, LiveAudioControl};
+use crate::learn::{self, DeviceLookup};
+use crate::metronome::ClickControl;
+use crate::midi::{MidiConnection, MidiInputs, MidiMessage, MidiPortInfo};
+use crate::recorder::{MidiRecorder, RecordSettings};
+use crate::IoError;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use studio_core::{Beats, Command, Id, MappingTarget, Project, TrackKind};
+use studio_engine::LiveHook;
+
+/// Device self-descriptions by kind.
+pub type Devices = Box<dyn Fn(&str) -> Option<&'static studio_device::DeviceInfo> + Send>;
+
+/// Plays live notes on a track's instrument now (the realtime engine's controller).
+pub trait NoteSink: Send {
+    fn note_on(&mut self, track: Id, pitch: u8, velocity: f32);
+    fn note_off(&mut self, track: Id, pitch: u8);
+}
+
+/// No sound: notes are still recorded.
+pub struct NoNotes;
+
+impl NoteSink for NoNotes {
+    fn note_on(&mut self, _: Id, _: u8, _: f32) {}
+    fn note_off(&mut self, _: Id, _: u8) {}
+}
+
+/// Where the transport is now, as precisely as the studio knows it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ClockReading {
+    pub playing: bool,
+    pub counting_in: bool,
+    pub position_beats: Beats,
+}
+
+/// The transport, read from any thread (MIDI callbacks time notes with it).
+pub trait Clock: Send + Sync {
+    fn now(&self) -> ClockReading;
+
+    /// Seconds on a monotonic clock, for timing notes played while the transport is stopped
+    /// (capture MIDI). Tests override it.
+    fn seconds(&self) -> f64 {
+        static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        EPOCH
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_secs_f64()
+    }
+}
+
+/// Something Live wants the studio to do.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LiveEvent {
+    /// A mapped controller moved: run `command` as a step of `gesture`
+    /// (`Session::execute_gesture`), so one sweep is one undo step.
+    Control { command: Command, gesture: String },
+    /// MIDI learn caught a controller: run `command` (an `AddMidiMapping`).
+    Learned { command: Command },
+    /// Incoming MIDI, for activity lights.
+    Midi { port: String, message: MidiMessage },
+    /// The status changed (a port came or went, a recording started or stopped).
+    Status,
+}
+
+/// The selected recording input.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct AudioInputChoice {
+    pub device: String,
+    pub first_channel: u16,
+    pub stereo: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordState {
+    Idle,
+    CountIn,
+    Recording,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MidiPortStatus {
+    pub id: String,
+    pub name: String,
+    pub connected: bool,
+}
+
+/// Everything the UI shows about live input.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct IoStatus {
+    /// Built with real ports (the `hardware` feature).
+    pub hardware: bool,
+    pub midi_inputs: Vec<MidiPortStatus>,
+    pub audio_inputs: Vec<AudioInputInfo>,
+    pub audio_input: Option<AudioInputChoice>,
+    pub monitoring: bool,
+    /// Linear peaks of the selected input since the last status.
+    pub input_peak: [f32; 2],
+    pub settings: RecordSettings,
+    pub state: RecordState,
+    pub record_start: Option<Beats>,
+    pub learn: Option<MappingTarget>,
+    /// Notes in the last phrase played while not recording: what `capture` would take.
+    pub capture_notes: usize,
+}
+
+/// What a started recording needs from the transport.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct RecordStart {
+    pub start: Beats,
+    /// Beats of count-in to run before playing (0 when the transport was already playing).
+    pub count_in_beats: Beats,
+    /// Whether the transport was already playing (punching in on the fly).
+    pub was_playing: bool,
+}
+
+/// A finished recording: the commands that land it, and a summary for the action log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recorded {
+    pub commands: Vec<Command>,
+    pub detail: serde_json::Value,
+}
+
+struct Recording {
+    start: Beats,
+    midi: Option<MidiRecorder>,
+    audio: Option<(AudioRecording, Vec<Id>)>,
+}
+
+struct OpenInput {
+    choice: AudioInputChoice,
+    input: Input,
+    /// Kept open while selected; dropped outside the lock.
+    #[allow(dead_code)]
+    stream: Box<dyn AudioStream>,
+}
+
+struct Inner {
+    midi: Box<dyn MidiInputs>,
+    audio: Box<dyn AudioInputs>,
+    notes: Box<dyn NoteSink>,
+    clock: Arc<dyn Clock>,
+    devices: Devices,
+    tx: Sender<LiveEvent>,
+    hardware: bool,
+    ports: Vec<MidiPortInfo>,
+    connections: Vec<(MidiPortInfo, Box<dyn MidiConnection>)>,
+    /// Ports that were connected when they went away: they connect again when they come back.
+    unplugged: Vec<String>,
+    audio_devices: Vec<AudioInputInfo>,
+    input: Option<OpenInput>,
+    /// The monitor ring of the open input, until a hook takes it.
+    pending_monitor: Option<rtrb::Consumer<f32>>,
+    hook: Option<LiveAudioControl>,
+    click: ClickControl,
+    monitoring: bool,
+    project: Arc<Project>,
+    /// The track live notes go to when none is armed (the last one the UI played on).
+    focus: Option<Id>,
+    /// Sounding notes and the tracks they went to, so the note-off follows them.
+    held: Vec<(u8, Vec<Id>)>,
+    sustain: bool,
+    sustained: Vec<u8>,
+    last_cc: HashMap<(u8, u8), u8>,
+    learn: Option<MappingTarget>,
+    settings: RecordSettings,
+    recording: Option<Recording>,
+    /// Notes played while not recording, for capture MIDI.
+    heard: CaptureBuffer,
+    recordings_dir: PathBuf,
+    peaks: [f32; 2],
+}
+
+/// The studio's live input. Cheap to clone; every clone is the same input.
+#[derive(Clone)]
+pub struct Live(Arc<Mutex<Inner>>);
+
+/// What `Live::new` needs.
+pub struct LiveConfig {
+    pub midi: Box<dyn MidiInputs>,
+    pub audio: Box<dyn AudioInputs>,
+    pub notes: Box<dyn NoteSink>,
+    pub clock: Arc<dyn Clock>,
+    /// Device self-descriptions by kind, for mapping ranges (`studio_engine::device_info`).
+    pub devices: Devices,
+    /// Where recorded WAV files go.
+    pub recordings_dir: PathBuf,
+    /// Whether the ports are real hardware.
+    pub hardware: bool,
+}
+
+impl Live {
+    /// Creates the live input and the channel its [`LiveEvent`]s arrive on.
+    pub fn new(cfg: LiveConfig) -> (Self, Receiver<LiveEvent>) {
+        let (tx, rx) = channel();
+        let live = Self(Arc::new(Mutex::new(Inner {
+            midi: cfg.midi,
+            audio: cfg.audio,
+            notes: cfg.notes,
+            clock: cfg.clock,
+            devices: cfg.devices,
+            tx,
+            hardware: cfg.hardware,
+            ports: Vec::new(),
+            connections: Vec::new(),
+            unplugged: Vec::new(),
+            audio_devices: Vec::new(),
+            input: None,
+            pending_monitor: None,
+            hook: None,
+            click: ClickControl::default(),
+            monitoring: false,
+            project: Arc::new(Project::default()),
+            focus: None,
+            held: Vec::new(),
+            sustain: false,
+            sustained: Vec::new(),
+            last_cc: HashMap::new(),
+            learn: None,
+            settings: RecordSettings::default(),
+            recording: None,
+            heard: CaptureBuffer::default(),
+            recordings_dir: cfg.recordings_dir,
+            peaks: [0.0; 2],
+        })));
+        let _ = live.rescan();
+        (live, rx)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        // A panic while holding the lock leaves plain data behind; carry on with it.
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Replaces the note sink (when the realtime engine starts or stops).
+    pub fn set_note_sink(&self, notes: Box<dyn NoteSink>) {
+        let old = {
+            let mut i = self.lock();
+            i.release_all();
+            std::mem::replace(&mut i.notes, notes)
+        };
+        drop(old);
+    }
+
+    /// Follows the project: armed tracks, mappings, metronome. Call after every change.
+    pub fn set_project(&self, project: &Project) {
+        let mut i = self.lock();
+        i.click.set(&project.metronome);
+        if let Some(target) = &i.learn {
+            if !target.exists(project) {
+                i.learn = None;
+            }
+        }
+        i.project = Arc::new(project.clone());
+    }
+
+    /// The engine's live hook (metronome, input monitoring) for an engine at `sample_rate`.
+    /// Install it with `Controller::set_hook`; a new one replaces the old one's control.
+    pub fn audio_hook(&self, sample_rate: f32) -> Box<dyn LiveHook> {
+        let mut i = self.lock();
+        let (hook, mut control) = live_audio(sample_rate, i.click.clone());
+        if let Some(ring) = i.pending_monitor.take() {
+            control.set_monitor(Some(InputMonitor::new(ring)));
+        }
+        control.set_monitor_gain(if i.monitoring { 1.0 } else { 0.0 });
+        i.hook = Some(control);
+        Box::new(hook)
+    }
+
+    /// Lists the ports again (devices plugged in or out), MIDI and audio.
+    pub fn rescan(&self) -> Result<(), IoError> {
+        self.rescan_midi()?;
+        let mut i = self.lock();
+        let audio = i.audio.devices()?;
+        i.audio_devices = audio;
+        Ok(())
+    }
+
+    /// Lists the MIDI ports again; cheap enough to call every few seconds. A connected
+    /// controller that went away is closed (its sounding notes released) and remembered; when
+    /// it comes back it is connected again, as it was.
+    pub fn rescan_midi(&self) -> Result<(), IoError> {
+        let (gone, back) = {
+            let mut i = self.lock();
+            let ports = i.midi.ports()?;
+            let listed = |id: &str| ports.iter().any(|p| p.id == id);
+            let mut gone = Vec::new();
+            let mut at = 0;
+            while at < i.connections.len() {
+                if listed(&i.connections[at].0.id) {
+                    at += 1;
+                } else {
+                    let (info, conn) = i.connections.remove(at);
+                    i.unplugged.push(info.id);
+                    gone.push(conn);
+                }
+            }
+            if !gone.is_empty() {
+                i.release_all();
+            }
+            let back: Vec<String> = i
+                .unplugged
+                .iter()
+                .filter(|id| listed(id))
+                .cloned()
+                .collect();
+            i.unplugged.retain(|id| !listed(id));
+            let changed = i.ports != ports || !gone.is_empty();
+            i.ports = ports;
+            if changed {
+                let _ = i.tx.send(LiveEvent::Status);
+            }
+            (gone, back)
+        };
+        // Closing a port can wait for its callback thread, which may be waiting for the lock.
+        drop(gone);
+        for id in back {
+            self.connect_midi(&id)?;
+        }
+        Ok(())
+    }
+
+    /// Opens MIDI input `port`; its notes and controllers start arriving.
+    pub fn connect_midi(&self, port: &str) -> Result<(), IoError> {
+        let weak: Weak<Mutex<Inner>> = Arc::downgrade(&self.0);
+        let mut i = self.lock();
+        if i.connections.iter().any(|(p, _)| p.id == port) {
+            return Ok(());
+        }
+        let info = i
+            .ports
+            .iter()
+            .find(|p| p.id == port)
+            .cloned()
+            .ok_or_else(|| IoError::NoSuchPort(port.into()))?;
+        let id = info.id.clone();
+        let conn = i.midi.connect(
+            port,
+            Box::new(move |_micros, bytes| {
+                if let Some(inner) = weak.upgrade() {
+                    if let Some(msg) = MidiMessage::parse(bytes) {
+                        Live(inner).on_midi(&id, msg);
+                    }
+                }
+            }),
+        )?;
+        i.connections.push((info, conn));
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
+    }
+
+    pub fn disconnect_midi(&self, port: &str) {
+        let conn = {
+            let mut i = self.lock();
+            i.unplugged.retain(|id| id != port);
+            let at = i.connections.iter().position(|(p, _)| p.id == port);
+            let conn = at.map(|at| i.connections.remove(at));
+            let _ = i.tx.send(LiveEvent::Status);
+            conn
+        };
+        // Closing a port can wait for its callback thread, which may be waiting for the lock.
+        drop(conn);
+    }
+
+    /// Selects (or with `None` closes) the audio input recordings and monitoring use.
+    pub fn set_audio_input(&self, choice: Option<AudioInputChoice>) -> Result<(), IoError> {
+        let old = {
+            let mut i = self.lock();
+            let old = i.input.take();
+            if let Some(c) = choice {
+                let info = i
+                    .audio_devices
+                    .iter()
+                    .find(|d| d.id == c.device)
+                    .cloned()
+                    .ok_or_else(|| IoError::NoSuchPort(c.device.clone()))?;
+                let channels = InputChannels {
+                    first: c.first_channel.min(info.channels.saturating_sub(1)),
+                    stereo: c.stereo && info.channels > 1,
+                };
+                let (mut tap, input, monitor) = audio::input(info.sample_rate, channels);
+                let stream = i
+                    .audio
+                    .open(&c.device, Box::new(move |data, ch| tap.process(data, ch)))?;
+                let mut input = input;
+                input.sample_rate = stream.sample_rate();
+                match i.hook.as_mut() {
+                    Some(h) => h.set_monitor(Some(InputMonitor::new(monitor))),
+                    None => i.pending_monitor = Some(monitor),
+                }
+                i.input = Some(OpenInput {
+                    choice: AudioInputChoice {
+                        device: c.device,
+                        first_channel: channels.first,
+                        stereo: channels.stereo,
+                    },
+                    input,
+                    stream,
+                });
+            } else if let Some(h) = i.hook.as_mut() {
+                h.set_monitor(None);
+            }
+            let _ = i.tx.send(LiveEvent::Status);
+            old
+        };
+        drop(old);
+        Ok(())
+    }
+
+    /// Hear the selected input live (through the engine's hook).
+    pub fn set_monitoring(&self, on: bool) {
+        let mut i = self.lock();
+        i.monitoring = on;
+        if let Some(h) = &i.hook {
+            h.set_monitor_gain(if on { 1.0 } else { 0.0 });
+        }
+        let _ = i.tx.send(LiveEvent::Status);
+    }
+
+    pub fn settings(&self) -> RecordSettings {
+        self.lock().settings
+    }
+
+    pub fn set_settings(&self, settings: RecordSettings) {
+        let mut i = self.lock();
+        i.settings = settings;
+        let _ = i.tx.send(LiveEvent::Status);
+    }
+
+    /// Arms MIDI learn: the next controller moved is mapped to `target`.
+    pub fn learn(&self, target: Option<MappingTarget>) -> Result<(), IoError> {
+        let mut i = self.lock();
+        if let Some(t) = &target {
+            if !t.exists(&i.project) {
+                return Err(IoError::Invalid("that target does not exist".into()));
+            }
+        }
+        i.learn = target;
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
+    }
+
+    /// A live note from the UI (the computer keyboard as piano). With `track` it plays there
+    /// (and that track becomes where notes go while none is armed).
+    pub fn note(&self, pitch: u8, velocity: f32, on: bool, track: Option<Id>) {
+        let mut i = self.lock();
+        if track.is_some() {
+            i.focus = track;
+        }
+        if on {
+            i.note_on(pitch.min(127), velocity, track);
+        } else {
+            i.note_off(pitch.min(127));
+        }
+    }
+
+    /// Releases every live note (focus lost, transport panic).
+    pub fn release_all(&self) {
+        self.lock().release_all();
+    }
+
+    /// Handles one incoming MIDI message, as a MIDI callback does.
+    pub fn on_midi(&self, port: &str, msg: MidiMessage) {
+        let mut i = self.lock();
+        let _ = i.tx.send(LiveEvent::Midi {
+            port: port.into(),
+            message: msg,
+        });
+        match msg {
+            MidiMessage::NoteOn {
+                pitch, velocity, ..
+            } => i.note_on(pitch, velocity as f32 / 127.0, None),
+            MidiMessage::NoteOff { pitch, .. } => i.note_off(pitch),
+            MidiMessage::ControlChange { channel, cc, value } => i.control(channel, cc, value),
+            _ => {}
+        }
+    }
+
+    /// Starts recording on every armed track: instrument tracks record MIDI, audio tracks the
+    /// selected audio input. The caller then starts the transport, after
+    /// [`RecordStart::count_in_beats`] of count-in.
+    pub fn start_recording(&self) -> Result<RecordStart, IoError> {
+        let mut i = self.lock();
+        if i.recording.is_some() {
+            return Err(IoError::Invalid("already recording".into()));
+        }
+        let p = i.project.clone();
+        let armed = |kind| -> Vec<Id> {
+            p.tracks
+                .iter()
+                .filter(|t| t.armed && t.kind == kind)
+                .map(|t| t.id)
+                .collect()
+        };
+        let (midi_tracks, audio_tracks) = (armed(TrackKind::Instrument), armed(TrackKind::Audio));
+        if midi_tracks.is_empty() && audio_tracks.is_empty() {
+            return Err(IoError::Invalid("arm a track to record on".into()));
+        }
+        if midi_tracks.is_empty() && i.input.is_none() {
+            return Err(IoError::Invalid(
+                "select an audio input to record audio".into(),
+            ));
+        }
+        let now = i.clock.now();
+        let was_playing = now.playing;
+        let start = now.position_beats.max(0.0);
+        let (num, den) = p.time_signature;
+        let bar = num.max(1) as f64 * 4.0 / den.max(1) as f64;
+        let count_in_beats = if !was_playing && i.settings.count_in {
+            p.metronome.count_in_bars as f64 * bar
+        } else {
+            0.0
+        };
+        let settings = i.settings;
+        let loop_region = p.loop_region;
+        let midi = (!midi_tracks.is_empty())
+            .then(|| MidiRecorder::new(midi_tracks, start, settings, loop_region));
+        let mut audio = None;
+        if !audio_tracks.is_empty() {
+            if let Some(open) = &i.input {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0);
+                let name = p
+                    .track(audio_tracks[0])
+                    .map(|t| file_stem(&t.name))
+                    .unwrap_or_default();
+                let path = i.recordings_dir.join(format!("{name}-{stamp}.wav"));
+                let rec = AudioRecording::start(
+                    &open.input,
+                    audio_tracks[0],
+                    &path,
+                    start,
+                    start - count_in_beats,
+                    p.tempo_bpm,
+                    settings,
+                    loop_region,
+                )?;
+                audio = Some((rec, audio_tracks));
+            }
+        }
+        i.recording = Some(Recording { start, midi, audio });
+        i.click.set_recording(true);
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(RecordStart {
+            start,
+            count_in_beats,
+            was_playing,
+        })
+    }
+
+    /// Call every few milliseconds while recording: writes captured audio, notices loop wraps.
+    pub fn tick(&self) -> Result<(), IoError> {
+        let mut i = self.lock();
+        let now = i.clock.now();
+        if let Some(open) = i.input.as_ref() {
+            let p = open.input.take_peaks();
+            i.peaks = [i.peaks[0].max(p[0]), i.peaks[1].max(p[1])];
+        }
+        let Inner {
+            recording, input, ..
+        } = &mut *i;
+        if let Some(rec) = recording.as_mut() {
+            if let Some(m) = rec.midi.as_mut() {
+                if !now.counting_in {
+                    m.observe(now.position_beats);
+                }
+            }
+            if let (Some((a, _)), Some(open)) = (rec.audio.as_mut(), input.as_mut()) {
+                a.drain(&mut open.input)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the ports are real hardware (worth rescanning for plugged-in devices).
+    pub fn is_hardware(&self) -> bool {
+        self.lock().hardware
+    }
+
+    /// Whether a recording is running (counting in or recording).
+    pub fn is_recording(&self) -> bool {
+        self.lock().recording.is_some()
+    }
+
+    /// Stops the recording at the transport position now and returns what it recorded (empty if
+    /// nothing was played). The caller runs the commands as one batch and stops the transport.
+    pub fn stop_recording(&self) -> Result<Recorded, IoError> {
+        let mut i = self.lock();
+        let Some(rec) = i.recording.take() else {
+            return Ok(Recorded {
+                commands: Vec::new(),
+                detail: serde_json::Value::Null,
+            });
+        };
+        i.click.set_recording(false);
+        let _ = i.tx.send(LiveEvent::Status);
+        let now = i.clock.now();
+        let end = if now.counting_in {
+            rec.start
+        } else {
+            now.position_beats
+        };
+        let mut commands = Vec::new();
+        let mut midi_detail = serde_json::Value::Null;
+        if let Some(m) = rec.midi {
+            midi_detail = serde_json::json!({
+                "tracks": m.tracks(),
+                "notes": m.note_count(),
+                "passes": m.passes(),
+            });
+            commands.extend(m.finish(end));
+        }
+        let mut audio_detail = serde_json::Value::Null;
+        if let Some((a, tracks)) = rec.audio {
+            let open = i
+                .input
+                .as_mut()
+                .ok_or_else(|| IoError::Invalid("the audio input closed".into()))?;
+            let device = open.choice.device.clone();
+            if let Some(cmd) = a.finish(&mut open.input)? {
+                if let Command::RecordAudio { source, .. } = &cmd {
+                    audio_detail = serde_json::json!({
+                        "tracks": tracks, "file": source, "input": device,
+                    });
+                }
+                for &t in &tracks {
+                    let mut c = cmd.clone();
+                    if let Command::RecordAudio { track, .. } = &mut c {
+                        *track = t;
+                    }
+                    commands.push(c);
+                }
+            }
+        }
+        let s = i.settings;
+        let detail = serde_json::json!({
+            "start": rec.start,
+            "end": end,
+            "mode": s.mode,
+            "quantize": s.quantize,
+            "punch": s.punch(),
+            "loop": i.project.loop_region,
+            "tempo_bpm": i.project.tempo_bpm,
+            "midi": midi_detail,
+            "audio": audio_detail,
+        });
+        Ok(Recorded { commands, detail })
+    }
+
+    /// Capture MIDI: turns the last phrase played while not recording into a clip, as one
+    /// `RecordMidi` per target track (run them as one batch: one undo step). The target is
+    /// `track` if given, else the armed instrument tracks, else the track last played on.
+    /// Played along with the transport, notes keep their beats; played while stopped, the
+    /// first lands on `start` (default: the playhead, on the nearest beat) and the rest follow
+    /// at the tempo. The record settings' mode and quantise apply. `Ok(None)` when nothing
+    /// was played; what is captured leaves the buffer.
+    pub fn capture(
+        &self,
+        track: Option<Id>,
+        start: Option<Beats>,
+    ) -> Result<Option<Recorded>, IoError> {
+        let mut i = self.lock();
+        if i.recording.is_some() {
+            return Err(IoError::Invalid(
+                "recording now: stop the recording first".into(),
+            ));
+        }
+        if let Some(s) = start {
+            if !(s.is_finite() && s >= 0.0) {
+                return Err(IoError::Invalid("start must be a beat >= 0".into()));
+            }
+        }
+        let tracks = match track {
+            Some(t) => match i.project.track(t) {
+                Some(tr) if tr.kind == TrackKind::Instrument => vec![t],
+                Some(tr) => {
+                    return Err(IoError::Invalid(format!(
+                        "{} is not an instrument track",
+                        tr.name
+                    )))
+                }
+                None => return Err(IoError::Invalid(format!("no track {t}"))),
+            },
+            None => i.armed_instruments(),
+        };
+        if tracks.is_empty() {
+            return Err(IoError::Invalid(
+                "arm an instrument track (or name one) to capture onto".into(),
+            ));
+        }
+        let now = i.clock.now();
+        let seconds = i.clock.seconds();
+        if i.heard.phrase_len(seconds) == 0 {
+            return Ok(None);
+        }
+        let anchor = start.unwrap_or_else(|| now.position_beats.max(0.0).round());
+        let phrase = i.heard.take_phrase(seconds, transport_beat(now));
+        let s = i.settings;
+        let Some(placed) = capture::place(&phrase, &i.project, anchor, s.quantize) else {
+            return Ok(None);
+        };
+        let _ = i.tx.send(LiveEvent::Status);
+        let commands = tracks
+            .iter()
+            .map(|&track| Command::RecordMidi {
+                track,
+                start: placed.start,
+                length: placed.length,
+                mode: s.mode,
+                takes: vec![placed.notes.clone()],
+            })
+            .collect();
+        let detail = serde_json::json!({
+            "capture": true,
+            "start": placed.start,
+            "end": placed.start + placed.length,
+            "placed": if placed.at_transport_beats { "transport_beats" } else { "tempo" },
+            "mode": s.mode,
+            "quantize": s.quantize,
+            "tempo_bpm": i.project.tempo_bpm,
+            "midi": {
+                "tracks": tracks,
+                "notes": placed.notes.len(),
+                "passes": 1,
+            },
+        });
+        Ok(Some(Recorded { commands, detail }))
+    }
+
+    /// How many notes [`Live::capture`] would take now.
+    pub fn capture_notes(&self) -> usize {
+        let i = self.lock();
+        i.heard.phrase_len(i.clock.seconds())
+    }
+
+    pub fn status(&self) -> IoStatus {
+        let mut i = self.lock();
+        let peaks = std::mem::take(&mut i.peaks);
+        let peaks = match i.input.as_ref() {
+            Some(o) => {
+                let p = o.input.take_peaks();
+                [peaks[0].max(p[0]), peaks[1].max(p[1])]
+            }
+            None => [0.0; 2],
+        };
+        let now = i.clock.now();
+        let state = match (&i.recording, now.counting_in) {
+            (None, _) => RecordState::Idle,
+            (Some(_), true) => RecordState::CountIn,
+            (Some(_), false) => RecordState::Recording,
+        };
+        IoStatus {
+            hardware: i.hardware,
+            midi_inputs: i
+                .ports
+                .iter()
+                .map(|p| MidiPortStatus {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    connected: i.connections.iter().any(|(c, _)| c.id == p.id),
+                })
+                .collect(),
+            audio_inputs: i.audio_devices.clone(),
+            audio_input: i.input.as_ref().map(|o| o.choice.clone()),
+            monitoring: i.monitoring,
+            input_peak: peaks,
+            settings: i.settings,
+            state,
+            record_start: i.recording.as_ref().map(|r| r.start),
+            learn: i.learn.clone(),
+            capture_notes: i.heard.phrase_len(i.clock.seconds()),
+        }
+    }
+}
+
+impl Inner {
+    fn lookup(&self) -> impl Fn(&str) -> Option<&'static studio_device::DeviceInfo> + '_ {
+        |k| (self.devices)(k)
+    }
+
+    fn armed_instruments(&self) -> Vec<Id> {
+        let armed: Vec<Id> = self
+            .project
+            .tracks
+            .iter()
+            .filter(|t| t.armed && t.kind == TrackKind::Instrument)
+            .map(|t| t.id)
+            .collect();
+        if !armed.is_empty() {
+            return armed;
+        }
+        self.focus
+            .filter(|f| {
+                self.project
+                    .track(*f)
+                    .is_some_and(|t| t.kind == TrackKind::Instrument)
+            })
+            .into_iter()
+            .collect()
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32, track: Option<Id>) {
+        let velocity = velocity.clamp(0.0, 1.0);
+        let tracks = match track {
+            Some(t) => vec![t],
+            None => self.armed_instruments(),
+        };
+        // A pitch already sounding ends first.
+        self.end_note(pitch);
+        self.sustained.retain(|p| *p != pitch);
+        for &t in &tracks {
+            self.notes.note_on(t, pitch, velocity);
+        }
+        self.held.push((pitch, tracks));
+        let now = self.clock.now();
+        match self.recording.as_mut() {
+            Some(r) => {
+                if let Some(m) = r.midi.as_mut() {
+                    m.note_on(pitch, velocity, now.position_beats);
+                }
+            }
+            None => {
+                let at = self.clock.seconds();
+                self.heard.note_on(pitch, velocity, at, transport_beat(now));
+            }
+        }
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        if self.sustain {
+            if self.held.iter().any(|h| h.0 == pitch) && !self.sustained.contains(&pitch) {
+                self.sustained.push(pitch);
+            }
+            return;
+        }
+        self.end_note(pitch);
+    }
+
+    fn end_note(&mut self, pitch: u8) {
+        if let Some(at) = self.held.iter().position(|h| h.0 == pitch) {
+            let (pitch, tracks) = self.held.remove(at);
+            for t in tracks {
+                self.notes.note_off(t, pitch);
+            }
+            let now = self.clock.now();
+            match self.recording.as_mut() {
+                Some(r) => {
+                    if let Some(m) = r.midi.as_mut() {
+                        m.note_off(pitch, now.position_beats);
+                    }
+                }
+                None => {
+                    let at = self.clock.seconds();
+                    self.heard.note_off(pitch, at, transport_beat(now));
+                }
+            }
+        }
+    }
+
+    fn release_all(&mut self) {
+        self.sustain = false;
+        self.sustained.clear();
+        let pitches: Vec<u8> = self.held.iter().map(|h| h.0).collect();
+        for p in pitches {
+            self.end_note(p);
+        }
+    }
+
+    fn control(&mut self, channel: u8, cc: u8, value: u8) {
+        // Channel mode messages (120..127) are not controls: never learnt or mapped. All Sound
+        // Off, All Notes Off and the mode changes (which imply it) release every live note.
+        if cc >= 120 {
+            if cc == 120 || cc >= 123 {
+                self.release_all();
+            }
+            return;
+        }
+        let last = self.last_cc.insert((channel, cc), value);
+        if let Some(target) = self.learn.take() {
+            let _ = self.tx.send(LiveEvent::Learned {
+                command: learn::learned(target, channel, cc),
+            });
+            let _ = self.tx.send(LiveEvent::Status);
+            return;
+        }
+        let project = self.project.clone();
+        let mapped: Vec<_> = project
+            .midi_mappings
+            .iter()
+            .filter(|m| learn::matches(m, channel, cc))
+            .collect();
+        if mapped.is_empty() {
+            // Unmapped sustain pedal: hold notes.
+            if cc == 64 {
+                self.sustain = value >= 64;
+                if !self.sustain {
+                    for p in std::mem::take(&mut self.sustained) {
+                        self.end_note(p);
+                    }
+                }
+            }
+            return;
+        }
+        let lookup = self.lookup();
+        let devices: DeviceLookup = &lookup;
+        let mut events = Vec::new();
+        for m in mapped {
+            if learn::is_toggle(&m.target, &project, devices) {
+                // Buttons: flip on the press only.
+                let pressed = value >= 64 && last.is_none_or(|l| l < 64);
+                if !pressed {
+                    continue;
+                }
+            }
+            if let Some(command) = learn::command_for(m, value, &project, devices) {
+                events.push(LiveEvent::Control {
+                    command,
+                    gesture: format!("midi-mapping:{}", m.id),
+                });
+            }
+        }
+        drop(lookup);
+        for e in events {
+            let _ = self.tx.send(e);
+        }
+    }
+}
+
+/// The beat a note was played at, when the transport was playing it.
+fn transport_beat(now: ClockReading) -> Option<Beats> {
+    (now.playing && !now.counting_in).then_some(now.position_beats)
+}
+
+/// A file-name-safe stem from a track name.
+fn file_stem(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    let s = s.trim_matches('-').to_lowercase();
+    if s.is_empty() {
+        "recording".into()
+    } else {
+        s.chars().take(40).collect()
+    }
+}

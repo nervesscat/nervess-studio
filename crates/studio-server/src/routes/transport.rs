@@ -3,7 +3,8 @@
 //!   `{playing, position_beats}`; `GET /api/transport` → the same.
 //! - `POST /api/audition {track, pitch, velocity?, on}`: plays (or releases) a note on a
 //!   track's instrument now, for piano keys and note previews.
-//! - `GET /api/audio` → `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`;
+//! - `GET /api/audio` → `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled,
+//!   block_frames}` (`block_frames`: frames per callback, the buffer size; 0 before it ran);
 //!   `POST /api/audio {action: "reopen", silent?}` closes the output and opens it again (the
 //!   default device as it is now, or the silent clock), keeping position and playback.
 //!
@@ -215,6 +216,7 @@ async fn get_audio(State(st): State<AppState>) -> Json<Value> {
     let mut v = serde_json::to_value(a.info()).unwrap_or(Value::Null);
     v["cpu_load"] = json!(t.cpu_load);
     v["xruns"] = json!(t.xruns);
+    v["block_frames"] = json!(a.monitor().block_frames());
     v["stalled"] = json!(stalled);
     Json(v)
 }

@@ -2229,3 +2229,254 @@ fn removing_a_track_or_device_removes_its_lanes_and_undo_restores_them() {
     assert!(s.undo(&me, Source::Ui));
     assert_eq!(s.project().automation.len(), 3);
 }
+
+#[test]
+fn duplicating_a_track_copies_its_automation() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let synth = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.basic".into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    for target in [
+        AutomationTarget::TrackVolume { track: t },
+        AutomationTarget::DeviceParam {
+            device: synth,
+            param: "cutoff".into(),
+        },
+        AutomationTarget::MasterVolume,
+    ] {
+        s.execute(
+            &me,
+            Source::Ui,
+            Command::AddAutomationLane {
+                target,
+                points: vec![pt(0.0, -3.0), pt(4.0, -9.0)],
+            },
+        )
+        .unwrap();
+    }
+    let copy = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let new_synth = s
+        .project()
+        .track(copy)
+        .unwrap()
+        .instrument
+        .as_ref()
+        .unwrap()
+        .id;
+    let p = s.project();
+    assert_eq!(p.automation.len(), 5, "the master lane is not copied");
+    let vol = p
+        .lane_for(&AutomationTarget::TrackVolume { track: copy })
+        .unwrap();
+    assert_eq!(vol.points, vec![pt(0.0, -3.0), pt(4.0, -9.0)]);
+    assert!(p
+        .lane_for(&AutomationTarget::DeviceParam {
+            device: new_synth,
+            param: "cutoff".into(),
+        })
+        .is_some());
+    let ids: std::collections::HashSet<Id> = p.automation.iter().map(|l| l.id).collect();
+    assert_eq!(ids.len(), 5);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().automation.len(), 3);
+}
+
+#[test]
+fn time_edits_move_automation_with_the_song() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let lane = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAutomationLane {
+                target: AutomationTarget::TrackPan { track: t },
+                points: vec![pt(0.0, -1.0), pt(8.0, 1.0)],
+            },
+        )
+        .unwrap()
+        .created[0];
+    let points = |s: &Session| -> Vec<(f64, f32)> {
+        s.project()
+            .automation_lane(lane)
+            .unwrap()
+            .points
+            .iter()
+            .map(|q| (q.beat, q.value))
+            .collect()
+    };
+    // Inserting 4 beats at 4 holds the value there (0) across the gap.
+    let ins = Command::InsertTime {
+        at: 4.0,
+        length: 4.0,
+    };
+    s.execute(&me, Source::Ui, ins).unwrap();
+    assert_eq!(
+        points(&s),
+        [(0.0, -1.0), (4.0, 0.0), (8.0, 0.0), (12.0, 1.0)]
+    );
+    // Removing that time again leaves the original ramp (with a point where it was cut).
+    let rem = Command::RemoveTime {
+        start: 4.0,
+        end: 8.0,
+    };
+    s.execute(&me, Source::Ui, rem).unwrap();
+    assert_eq!(points(&s), [(0.0, -1.0), (4.0, 0.0), (8.0, 1.0)]);
+    // Duplicating 0..4 plays the first half of the ramp again at 4.
+    let dup = Command::DuplicateTime {
+        start: 0.0,
+        end: 4.0,
+    };
+    s.execute(&me, Source::Ui, dup).unwrap();
+    let p = points(&s);
+    assert_eq!(p.first(), Some(&(0.0, -1.0)));
+    assert_eq!(p.last(), Some(&(12.0, 1.0)));
+    assert!(p.contains(&(4.0, -1.0)), "{p:?}");
+    assert!(p.windows(2).all(|w| w[0].0 <= w[1].0));
+    for _ in 0..3 {
+        assert!(s.undo(&me, Source::Ui));
+    }
+    assert_eq!(points(&s), [(0.0, -1.0), (8.0, 1.0)]);
+}
+
+#[test]
+fn removing_the_tempo_change_at_a_beat_that_is_not_a_number_removes_nothing() {
+    let mut p = Project::default();
+    for beat in [4.0, 8.0] {
+        apply(&mut p, &Command::AddTempoChange { beat, bpm: 100.0 }).unwrap();
+    }
+    for beat in [f64::NAN, f64::INFINITY] {
+        assert!(apply(&mut p, &Command::RemoveTempoChange { beat }).is_err());
+    }
+    assert_eq!(p.tempo_changes.len(), 2);
+}
+
+#[test]
+fn controller_lanes_set_replace_remove_split_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let clip = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let pt = |beat, value| ControlPoint { beat, value };
+    let bend = |points: Vec<ControlPoint>| Command::SetControllerLane {
+        clip,
+        controller: Controller::PitchBend,
+        points,
+    };
+    s.execute(&me, Source::Ui, bend(vec![pt(4.0, 1.0), pt(0.0, -1.0)]))
+        .unwrap();
+    let lanes = &s.project().clip(clip).unwrap().controllers;
+    assert_eq!(lanes.len(), 1);
+    assert_eq!(lanes[0].points[0], pt(0.0, -1.0), "points are sorted");
+    assert_eq!(lanes[0].value_at(2.0), 0.0);
+
+    // A second controller is its own lane; out-of-range values are refused.
+    let modw = Command::SetControllerLane {
+        clip,
+        controller: Controller::Cc { number: 1 },
+        points: vec![pt(0.0, 0.5)],
+    };
+    s.execute(&me, Source::Ui, modw).unwrap();
+    assert_eq!(s.project().clip(clip).unwrap().controllers.len(), 2);
+    assert!(s
+        .execute(&me, Source::Ui, bend(vec![pt(0.0, 2.0)]))
+        .is_err());
+
+    // Splitting keeps the curve where it was in the song.
+    let right = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip, at: 2.0 })
+        .unwrap()
+        .created[0];
+    let r = s.project().clip(right).unwrap();
+    let rb = r
+        .controllers
+        .iter()
+        .find(|l| l.controller == Controller::PitchBend)
+        .unwrap();
+    assert_eq!(rb.value_at(0.0), 0.0);
+    assert_eq!(rb.value_at(2.0), 1.0);
+    assert!(s.undo(&me, Source::Ui));
+
+    // No points removes the lane; one undo brings it back.
+    s.execute(&me, Source::Ui, bend(vec![])).unwrap();
+    let lanes = &s.project().clip(clip).unwrap().controllers;
+    assert!(lanes.iter().all(|l| l.controller != Controller::PitchBend));
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().clip(clip).unwrap().controllers.len(), 2);
+
+    // Joining the split parts puts the curve back together.
+    let right = s
+        .execute(&me, Source::Ui, Command::SplitClip { clip, at: 1.0 })
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::JoinClips {
+            clips: vec![clip, right],
+        },
+    )
+    .unwrap();
+    let c = s.project().clip(clip).unwrap();
+    let jb = c
+        .controllers
+        .iter()
+        .find(|l| l.controller == Controller::PitchBend)
+        .unwrap();
+    assert!((jb.value_at(3.0) - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn controller_lanes_round_trip_as_json() {
+    let cmd = Command::SetControllerLane {
+        clip: 3,
+        controller: Controller::Cc { number: 74 },
+        points: vec![ControlPoint {
+            beat: 1.0,
+            value: 0.25,
+        }],
+    };
+    let json = serde_json::to_string(&cmd).unwrap();
+    assert!(json.contains("\"set_controller_lane\""), "{json}");
+    assert_eq!(serde_json::from_str::<Command>(&json).unwrap(), cmd);
+    // Old projects have no lanes.
+    let clip: Clip = serde_json::from_str(
+        r#"{"id":1,"track":2,"name":"p","start":0,"length":4,"content":{"type":"midi","notes":[]}}"#,
+    )
+    .unwrap();
+    assert!(clip.controllers.is_empty());
+}

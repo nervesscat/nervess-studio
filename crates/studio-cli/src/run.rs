@@ -94,6 +94,53 @@ pub fn execute(session: &mut Session, actor: &Actor, commands: Vec<Command>) -> 
         .map_err(|e| anyhow!("{e}"))
 }
 
+/// What one command did in a `--keep-going` run.
+#[derive(Debug, serde::Serialize)]
+pub struct Each {
+    pub index: usize,
+    pub ok: bool,
+    pub created: Vec<Id>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Runs each command as its own undo step, going on past failures. A `"$N"` reference to a
+/// command that failed fails too.
+pub fn execute_each(session: &mut Session, actor: &Actor, raw: Vec<Value>) -> Vec<Each> {
+    let mut created: Vec<Vec<Id>> = Vec::new();
+    let mut out = Vec::new();
+    for (i, mut v) in raw.into_iter().enumerate() {
+        let result = substitute(&mut v, &created)
+            .and_then(|_| serde_json::from_value::<Command>(v).map_err(|e| anyhow!("{e}")))
+            .and_then(|c| {
+                session
+                    .execute(actor, Source::Script, c)
+                    .map_err(|e| anyhow!("{e}"))
+            });
+        match result {
+            Ok(o) => {
+                created.push(o.created.clone());
+                out.push(Each {
+                    index: i,
+                    ok: true,
+                    created: o.created,
+                    error: None,
+                });
+            }
+            Err(e) => {
+                created.push(Vec::new());
+                out.push(Each {
+                    index: i,
+                    ok: false,
+                    created: Vec::new(),
+                    error: Some(e.to_string()),
+                });
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +171,27 @@ mod tests {
         let raw = vec![json!({"type": "rename_track", "track": 99, "name": "x"})];
         let e = resolve(&Project::default(), raw).unwrap_err().to_string();
         assert!(e.contains("command 0"), "{e}");
+    }
+
+    #[test]
+    fn keep_going_runs_past_failures_one_step_each() {
+        let raw = vec![
+            json!({"type": "add_track", "name": "A", "kind": "instrument"}),
+            json!({"type": "rename_track", "track": 999, "name": "x"}),
+            json!({"type": "rename_track", "track": "$1", "name": "y"}),
+            json!({"type": "rename_track", "track": "$0", "name": "B"}),
+        ];
+        let mut s = Session::new(Project::default());
+        let r = execute_each(&mut s, &Actor::human(), raw);
+        let ok: Vec<bool> = r.iter().map(|e| e.ok).collect();
+        assert_eq!(ok, [true, false, false, true]);
+        assert_eq!(s.project().tracks[0].name, "B");
+        s.undo(&Actor::human(), Source::Script);
+        assert_eq!(
+            s.project().tracks[0].name,
+            "A",
+            "each command is its own step"
+        );
     }
 
     #[test]

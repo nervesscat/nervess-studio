@@ -52,7 +52,7 @@ fn a_lock_that_waits_is_caught() {
     let (held_tx, held_rx) = std::sync::mpsc::channel();
     let holder = m.clone();
     // Another thread holds the lock a while; the guarded thread's futex wait for it is trapped
-    // (and fails, so `lock` retries until the holder lets go).
+    // (and wakes at once, so `lock` retries until the holder lets go).
     let releaser = std::thread::spawn(move || {
         let g = holder.lock().unwrap();
         held_tx.send(()).unwrap();

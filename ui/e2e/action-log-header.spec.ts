@@ -15,5 +15,13 @@ for (const width of [1600, 1366]) {
       });
       expect(lines, `"${await el.innerText()}" is on one line`).toBeLessThanOrEqual(1);
     }
+    // A second row of tools makes the header taller instead of spilling over the row below.
+    const { bottom, inside } = await title.evaluate((e) => ({
+      bottom: e.getBoundingClientRect().bottom,
+      inside: Math.max(...[...e.querySelectorAll("button")].map((b) => b.getBoundingClientRect().bottom)),
+    }));
+    expect(inside, "the header holds all its tools").toBeLessThanOrEqual(bottom + 0.5);
+    const next = await title.evaluate((e) => (e.nextElementSibling as HTMLElement).getBoundingClientRect().top);
+    expect(next, "the row below starts under the header").toBeGreaterThanOrEqual(bottom - 0.5);
   });
 }

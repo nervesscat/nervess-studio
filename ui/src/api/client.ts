@@ -20,9 +20,13 @@ import type {
   PresetInfo,
   Project,
   AutosaveSettings,
+  DemoEntry,
   FileEntry,
   UnsavedWork,
+  ProjectVersion,
+  StartPageData,
   InboxRequest,
+  DiskInfo,
   ForgetPreview,
   ForgetRange,
   ForgetResult,
@@ -38,8 +42,17 @@ import type {
   SamplePeaks,
   MidiImportResult,
   ServerMessage,
+  ControllersStatus,
+  ControllerScriptChoice,
   TransportAction,
   TransportState,
+  AudioInputRequest,
+  IoStatus,
+  LiveNote,
+  MappingTarget,
+  MidiInEvent,
+  RecordSettings,
+  RecordStopResult,
 } from "./types";
 
 async function json<T>(res: Response): Promise<T> {
@@ -95,6 +108,7 @@ export const api = {
     post("/api/wheels", { track, ...wheels }).then((r) => json<{ ok: boolean }>(r)),
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
+  disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
@@ -110,6 +124,12 @@ export const api = {
     autosaves: () => fetch("/api/files/autosaves").then((r) => json<FileEntry[]>(r)),
     /** The open project's backups (versions its saves replaced), newest first. */
     backups: () => fetch("/api/files/backups").then((r) => json<FileEntry[]>(r)),
+    /** The start page: recent projects with what each holds. */
+    start: () => fetch("/api/start").then((r) => json<StartPageData>(r)),
+    /** The open project's previous versions with what each holds, newest first. */
+    versions: () => fetch("/api/files/versions").then((r) => json<ProjectVersion[]>(r)),
+    /** Opens a previous version as unsaved changes to the open file. */
+    restoreVersion: (path: string) => post("/api/files/versions/restore", { path }).then((r) => json<FileStatus>(r)),
     new: (name?: string) => post("/api/files/new", name ? { name } : {}).then((r) => json<FileStatus>(r)),
     /** Absolute, or relative to the studio's projects folder. */
     open: (path: string) => post("/api/files/open", { path }).then((r) => json<FileStatus>(r)),
@@ -128,6 +148,10 @@ export const api = {
     autosaveSettings: () => fetch("/api/files/autosave-settings").then((r) => json<AutosaveSettings>(r)),
     setAutosaveSettings: (s: Partial<AutosaveSettings>) =>
       post("/api/files/autosave-settings", s).then((r) => json<AutosaveSettings>(r)),
+    /** The demo songs built into the studio. */
+    demos: () => fetch("/api/files/demos").then((r) => json<DemoEntry[]>(r)),
+    /** Opens a demo unsaved, with no file: Save asks where to put it. */
+    openDemo: (id: string) => post("/api/files/demos/open", { id }).then((r) => json<FileStatus>(r)),
   },
   /** Adds a MIDI file's tracks and clips (one undo step). */
   importMidi: (file: Blob, opts: MidiImportOptions = {}) => {
@@ -223,6 +247,33 @@ export const api = {
     /** Deletes the range's entries from the log, rotated files included. Cannot be undone. */
     forget: (range: ForgetRange) => post("/api/log/forget", { ...range, confirm: true }).then((r) => json<ForgetResult>(r)),
   },
+  /** Live input and recording (studio-io). An older studio has no `/api/io` (404). */
+  io: {
+    status: () => fetch("/api/io").then((r) => json<IoStatus>(r)),
+    connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
+    disconnectMidi: (id: string) => post("/api/io/midi/disconnect", { id }).then((r) => json<IoStatus>(r)),
+    rescanMidi: () => post("/api/io/midi/rescan").then((r) => json<IoStatus>(r)),
+    setAudioInput: (choice: AudioInputRequest) => post("/api/io/audio-input", choice).then((r) => json<IoStatus>(r)),
+    setMonitoring: (on: boolean) => post("/api/io/monitoring", { on }).then((r) => json<IoStatus>(r)),
+    settings: (patch: Partial<RecordSettings>) => post("/api/io/settings", patch).then((r) => json<IoStatus>(r)),
+    /** Records on every armed track (after the count-in, if on); starts the transport. */
+    record: () => post("/api/io/record").then((r) => json<IoStatus>(r)),
+    /** Stops and lands the recording as one undo step. */
+    stop: () => post("/api/io/record/stop").then((r) => json<RecordStopResult>(r)),
+    /** A live note (fast path, replies `{}`). */
+    note: (note: LiveNote) => post("/api/io/note", note).then((r) => json<unknown>(r)),
+    /** Maps the next CC moved on a controller to `target` (an `add_midi_mapping` command). */
+    learn: (target: MappingTarget) => post("/api/io/learn", { target }).then((r) => json<IoStatus>(r)),
+    cancelLearn: () => post("/api/io/learn/cancel").then((r) => json<IoStatus>(r)),
+    /** Controller scripts, the shared focus, and each connected controller with what it controls. */
+    controllers: () => fetch("/api/io/controllers").then((r) => json<ControllersStatus>(r)),
+    /** Picks a port's script: an id, null for none (plain MIDI), or "auto" to detect it by name. */
+    assignController: (port: string, script: ControllerScriptChoice) =>
+      post("/api/io/controllers/assign", { port, script }).then((r) => json<ControllersStatus>(r)),
+    /** Points the controllers' knobs at a device (the UI's selection); a track alone, its first device. */
+    focus: (track: Id | null, device: Id | null) =>
+      post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
+  },
 };
 
 /** A list reply, whether it came bare or wrapped as `{ <field>: [...] }`. */
@@ -255,11 +306,63 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
   };
 }
 
+/** How many recent controller messages `midiIn.recent` keeps. */
+export const MIDI_IN_RECENT = 64;
+
+/**
+ * The last controller message (WS `midi_in`), for activity lights read from animation frames,
+ * and the most recent ones (newest last, with `performance.now()` arrival) for the test view.
+ */
+export const midiIn: { latest: MidiInEvent | null; at: number; recent: (MidiInEvent & { at: number })[] } = {
+  latest: null,
+  at: 0,
+  recent: [],
+};
+
 export interface StudioHandlers {
   project: (p: Project) => void;
   transport?: (t: TransportState) => void;
   meters?: (m: MeterFrame) => void;
+  io?: (s: IoStatus) => void;
+  midiIn?: (e: MidiInEvent) => void;
   connection?: (connected: boolean) => void;
+}
+
+/** Hands one socket message to its handler (and the meter / MIDI activity buffers). */
+export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
+  switch (msg.type) {
+    case "project":
+      handlers.project(msg.project);
+      break;
+    case "transport": {
+      const t: TransportState = { playing: msg.playing, position_beats: msg.position_beats };
+      if (typeof msg.counting_in === "boolean") t.counting_in = msg.counting_in;
+      handlers.transport?.(t);
+      break;
+    }
+    case "meters": {
+      const frame = meterFrameOf(msg);
+      meters.latest = frame;
+      meters.at = performance.now();
+      handlers.meters?.(frame);
+      break;
+    }
+    case "io": {
+      const { type, ...status } = msg;
+      handlers.io?.(status);
+      break;
+    }
+    case "midi_in": {
+      const e: MidiInEvent = { kind: msg.kind, channel: msg.channel, number: msg.number, value: msg.value };
+      if (typeof msg.port === "string") e.port = msg.port;
+      midiIn.latest = e;
+      midiIn.at = performance.now();
+      midiIn.recent.push({ ...e, at: midiIn.at });
+      if (midiIn.recent.length > MIDI_IN_RECENT) midiIn.recent.splice(0, midiIn.recent.length - MIDI_IN_RECENT);
+      handlers.midiIn?.(e);
+      break;
+    }
+  }
 }
 
 /** Live updates from the studio over /ws, reconnecting on loss. Returns an unsubscribe. */
@@ -278,21 +381,7 @@ export function subscribe(handlers: StudioHandlers): () => void {
       } catch {
         return;
       }
-      switch (msg.type) {
-        case "project":
-          handlers.project(msg.project);
-          break;
-        case "transport":
-          handlers.transport?.({ playing: msg.playing, position_beats: msg.position_beats });
-          break;
-        case "meters": {
-          const frame = meterFrameOf(msg);
-          meters.latest = frame;
-          meters.at = performance.now();
-          handlers.meters?.(frame);
-          break;
-        }
-      }
+      dispatchMessage(msg, handlers);
     };
     ws.onclose = () => {
       handlers.connection?.(false);

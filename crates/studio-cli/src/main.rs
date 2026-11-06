@@ -14,13 +14,17 @@ mod diff;
 mod doctor;
 mod flac;
 mod image;
+mod info;
 mod log;
+mod ls;
 mod play;
 mod qc;
 mod render;
 mod replay;
 mod run;
 mod stems;
+mod tags;
+mod tempo;
 mod validate;
 
 use anyhow::{bail, Context, Result};
@@ -83,14 +87,44 @@ enum Cmd {
         name: Option<String>,
         #[arg(long)]
         tempo: Option<f64>,
+        /// Start from a template: a built-in genre starter (House, Hip Hop, ...) or one saved
+        /// in the data folder (see `nervess templates`).
+        #[arg(long)]
+        template: Option<String>,
+        /// The data folder user templates are saved in.
+        #[arg(long)]
+        data: Option<PathBuf>,
         /// Replace an existing file.
         #[arg(long)]
         force: bool,
+    },
+    /// List the project templates `nervess new --template` starts from.
+    Templates {
+        /// Only this genre.
+        #[arg(long)]
+        genre: Option<String>,
+        #[arg(long)]
+        data: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
     },
     /// Summarise a project: tempo, length, tracks with their devices and clips.
     Info {
         project: PathBuf,
         #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
+    /// List the projects under a folder: tempo, length, tracks and the devices they use.
+    Ls {
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Only projects using this device kind or namespace (fx.hall, fx, clap:).
+        #[arg(long)]
+        uses: Option<String>,
+        /// How many folders down to look.
+        #[arg(long, default_value_t = 4)]
+        depth: usize,
+        #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
     /// List devices (instruments and effects), optionally matching a kind or search words.
@@ -102,6 +136,9 @@ enum Cmd {
         /// Include every parameter.
         #[arg(long)]
         params: bool,
+        /// Only the kinds, one per line (for shell scripts).
+        #[arg(long, conflicts_with = "params")]
+        kinds: bool,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -168,6 +205,19 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Estimate the tempo (BPM) of WAV/FLAC files, folders of them, or projects.
+    Tempo {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Slowest tempo considered.
+        #[arg(long, default_value_t = 70.0)]
+        min: f64,
+        /// Fastest tempo considered.
+        #[arg(long, default_value_t = 180.0)]
+        max: f64,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
     /// Draw a waveform (or --spectrogram) of a WAV, FLAC or project as a PNG.
     Image {
         input: PathBuf,
@@ -216,6 +266,9 @@ enum Cmd {
     Diff {
         a: PathBuf,
         b: PathBuf,
+        /// Only the counts: added, removed, changed.
+        #[arg(long)]
+        stat: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
@@ -273,6 +326,9 @@ enum Cmd {
     Tools {
         /// Only tools whose name or description contains this.
         query: Option<String>,
+        /// Only the names, one per line.
+        #[arg(long)]
+        names: bool,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -397,6 +453,21 @@ struct RenderArgs {
     /// Render the loop region.
     #[arg(long = "loop", conflicts_with_all = ["from", "to"])]
     loop_region: bool,
+    /// Title tag (default: the project's name).
+    #[arg(long)]
+    title: Option<String>,
+    /// Artist tag.
+    #[arg(long)]
+    artist: Option<String>,
+    /// Album tag.
+    #[arg(long)]
+    album: Option<String>,
+    /// Comment tag.
+    #[arg(long)]
+    comment: Option<String>,
+    /// Write no metadata (title, artist, BPM, software) into the files.
+    #[arg(long, conflicts_with_all = ["title", "artist", "album", "comment"])]
+    no_tags: bool,
     /// One file per marker section: `<out> NN <section>.<ext>` (with --lufs, all at the whole
     /// song's gain).
     #[arg(long, conflicts_with_all = ["from", "to", "section", "loop_region"])]
@@ -423,6 +494,10 @@ struct RunArgs {
     /// Append the actions to this action log (JSON lines).
     #[arg(long)]
     log: Option<PathBuf>,
+    /// Run each command as its own undo step and go on past failures (each one's result is
+    /// reported; exits 1 if any failed). Default: all or nothing, one undo step.
+    #[arg(long)]
+    keep_going: bool,
 }
 
 #[derive(Args)]
@@ -484,6 +559,16 @@ pub(crate) fn out(s: &str) {
 
 fn open(path: &Path) -> Result<Project> {
     Ok(studio_files::project::open(path)?)
+}
+
+/// The project `--new` starts from: empty, named after its file (as `nervess new` names it).
+fn new_project(path: &Path) -> Project {
+    let mut p = Project::default();
+    if let Some(stem) = path.file_stem() {
+        let name = stem.to_string_lossy().into_owned();
+        let _ = studio_core::apply(&mut p, &Command::SetProjectName { name });
+    }
+    p
 }
 
 fn base_dir(path: &Path) -> Option<PathBuf> {
@@ -560,6 +645,8 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             project,
             name,
             tempo,
+            template,
+            data,
             force,
         } => {
             let path = studio_files::project::with_extension(&project);
@@ -567,6 +654,15 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 bail!("{} exists (--force to replace it)", path.display());
             }
             let mut session = Session::new(Project::default());
+            if let Some(t) = &template {
+                let data = data.unwrap_or_else(studio_server::default_data_dir);
+                let mut host = call::CliHost { file: None };
+                let calls = [call::Call {
+                    tool: "new_from_template".into(),
+                    arguments: json!({ "template": t }),
+                }];
+                call::run(&mut session, Actor::human(), &data, &mut host, &calls)?;
+            }
             let name = name.unwrap_or_else(|| {
                 path.file_stem()
                     .map_or("Untitled".into(), |s| s.to_string_lossy().into_owned())
@@ -581,6 +677,56 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let saved = studio_files::project::save(&path, session.project())?;
             print_json(&json!({ "saved": saved }));
         }
+        Cmd::Templates {
+            genre,
+            data,
+            format,
+        } => {
+            let data = data.unwrap_or_else(studio_server::default_data_dir);
+            let mut session = Session::new(Project::default());
+            let mut host = call::CliHost { file: None };
+            let mut args = json!({});
+            if let Some(g) = genre {
+                args["genre"] = json!(g);
+            }
+            let calls = [call::Call {
+                tool: "list_templates".into(),
+                arguments: args,
+            }];
+            let r = call::run(&mut session, Actor::human(), &data, &mut host, &calls)?
+                .pop()
+                .unwrap_or_default();
+            match format {
+                OutFormat::Json => print_json(&r),
+                OutFormat::Md => {
+                    let mut s = String::from(
+                        "| Template | Genre | BPM | Tracks | Description |\n|---|---|---|---|---|\n",
+                    );
+                    for t in r["templates"].as_array().into_iter().flatten() {
+                        let tracks: Vec<&str> = t["tracks"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|x| x.as_str())
+                            .collect();
+                        s.push_str(&format!(
+                            "| {}{} | {} | {} | {} | {} |\n",
+                            t["name"].as_str().unwrap_or(""),
+                            if t["builtin"] == false {
+                                " (yours)"
+                            } else {
+                                ""
+                            },
+                            t["genre"].as_str().unwrap_or(""),
+                            t["tempo_bpm"],
+                            tracks.join(", "),
+                            t["description"].as_str().unwrap_or("")
+                        ));
+                    }
+                    print!("{s}");
+                }
+            }
+        }
         Cmd::Info { project, format } => {
             let p = open(&project)?;
             let v = info_json(&p);
@@ -589,13 +735,47 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 OutFormat::Md => out(&info_markdown(&p)),
             }
         }
+        Cmd::Ls {
+            dir,
+            uses,
+            depth,
+            format,
+        } => {
+            let mut rows = Vec::new();
+            let mut skipped = Vec::new();
+            for path in ls::find(&dir, depth) {
+                match open(&path) {
+                    Ok(p) => {
+                        let e = ls::entry(&path, &p);
+                        if uses.as_deref().is_none_or(|u| ls::uses(&e, u)) {
+                            rows.push(e);
+                        }
+                    }
+                    Err(e) => skipped.push((path, e.to_string())),
+                }
+            }
+            match format {
+                OutFormat::Json => print_json(&json!({
+                    "projects": rows,
+                    "unreadable": skipped.iter().map(|(p, e)| json!({"path": p, "error": e})).collect::<Vec<_>>(),
+                })),
+                OutFormat::Md => print!("{}", ls::markdown(&rows, &skipped)),
+            }
+        }
         Cmd::Devices {
             query,
             role,
             params,
+            kinds,
             format,
         } => {
             let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
+            if kinds {
+                for i in &infos {
+                    println!("{}", i.kind);
+                }
+                return Ok(0);
+            }
             match format {
                 OutFormat::Json => print_json(&devices::devices_json(&infos, params)),
                 OutFormat::Md => out(&devices::devices_markdown(&infos, params)),
@@ -735,6 +915,35 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let saved = studio_files::project::save(&out, &project)?;
             print_json(&json!({ "saved": saved, "tracks": imported }));
         }
+        Cmd::Tempo {
+            files,
+            min,
+            max,
+            format,
+        } => {
+            if !(20.0..=999.0).contains(&min) || max <= min || max > 999.0 {
+                bail!("--min and --max must be 20 to 999 BPM, min below max");
+            }
+            let mut rows = Vec::new();
+            for file in expand_audio(&files)? {
+                let audio = if is_project(&file) {
+                    let p = open(&file)?;
+                    if p.length_beats() <= 0.0 {
+                        bail!("{}: the project has no clips", file.display());
+                    }
+                    let seconds = p.beats_to_seconds(p.length_beats());
+                    render::render_audio(&p, base_dir(&file).as_deref(), 48_000, 0.0, seconds)
+                } else {
+                    analyse::read_audio(&file)?
+                };
+                rows.push(tempo::detect(&file.display().to_string(), &audio, min, max));
+            }
+            match format {
+                OutFormat::Json if rows.len() == 1 => print_json(&serde_json::to_value(&rows[0])?),
+                OutFormat::Json => print_json(&serde_json::to_value(&rows)?),
+                OutFormat::Md => print!("{}", tempo::markdown(&rows)),
+            }
+        }
         Cmd::Image {
             input,
             out,
@@ -850,9 +1059,18 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 print_json(&json!({ "saved": out, "tracks": ids }));
             }
         }
-        Cmd::Diff { a, b, format } => {
+        Cmd::Diff { a, b, stat, format } => {
             let changes = diff::diff(&open(&a)?, &open(&b)?);
+            let count = |op: &str| changes.iter().filter(|c| c.op == op).count();
             match format {
+                _ if stat => {
+                    let (add, rem, chg) = (count("added"), count("removed"), count("changed"));
+                    if format == OutFormat::Json {
+                        print_json(&json!({ "added": add, "removed": rem, "changed": chg }));
+                    } else {
+                        println!("{add} added, {rem} removed, {chg} changed");
+                    }
+                }
                 OutFormat::Json => print_json(&serde_json::to_value(&changes)?),
                 OutFormat::Md => out(&diff::markdown(&changes)),
             }
@@ -920,7 +1138,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             };
             let path = studio_files::project::with_extension(&project);
             let p = if !path.exists() && new {
-                Project::default()
+                new_project(&path)
             } else {
                 open(&path)?
             };
@@ -950,7 +1168,20 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             };
             print_json(&json!({ "saved": saved, "changed": changed, "result": result }));
         }
-        Cmd::Tools { query, format } => match format {
+        Cmd::Tools {
+            query,
+            names,
+            format,
+        } => match format {
+            _ if names => {
+                for t in call::tools_json(query.as_deref())
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    println!("{}", t["name"].as_str().unwrap_or(""));
+                }
+            }
             OutFormat::Json => print_json(&call::tools_json(query.as_deref())),
             OutFormat::Md => out(&call::tools_markdown(query.as_deref())),
         },
@@ -1119,6 +1350,14 @@ fn render_project(a: &RenderArgs, path: &Path) -> Result<serde_json::Value> {
         lufs: a.lufs,
         ceiling_db: a.ceiling,
         fixed_gain_db: None,
+        tags: (!a.no_tags).then(|| tags::Tags {
+            title: a.title.clone(),
+            artist: a.artist.clone(),
+            album: a.album.clone(),
+            comment: a.comment.clone(),
+            bpm: Some(project.tempo_bpm),
+            track_number: None,
+        }),
     };
     let base = base_dir(path);
     Ok(if a.split_sections {
@@ -1185,21 +1424,31 @@ fn cmd_run(a: RunArgs) -> Result<i32> {
     };
     let project_path = studio_files::project::with_extension(&a.project);
     let project = if !project_path.exists() && a.new {
-        Project::default()
+        new_project(&project_path)
     } else {
         open(&project_path)?
     };
     let raw = run::parse(&text)?;
     let count = raw.len();
-    let (commands, created) = run::resolve(&project, raw)?;
     let actor = a.agent.map_or_else(Actor::human, Actor::agent);
-    let mut session = Session::new(project);
+    let mut session = Session::new(project.clone());
     if let Some(log) = &a.log {
         let log = studio_log::ActionLog::open(log)
             .with_context(|| format!("opening the action log {}", log.display()))?;
         session = session.with_sink(Box::new(log));
     }
-    run::execute(&mut session, &actor, commands)?;
+    let (created, each) = if a.keep_going {
+        let each = run::execute_each(&mut session, &actor, raw);
+        let created: Vec<Vec<studio_core::Id>> = each.iter().map(|e| e.created.clone()).collect();
+        (created, Some(each))
+    } else {
+        let (commands, created) = run::resolve(&project, raw)?;
+        run::execute(&mut session, &actor, commands)?;
+        (created, None)
+    };
+    let failed = each
+        .as_ref()
+        .map_or(0, |e| e.iter().filter(|x| !x.ok).count());
     let problems = validate::validate(session.project(), base_dir(&project_path).as_deref());
     let saved = if a.dry_run {
         None
@@ -1207,15 +1456,20 @@ fn cmd_run(a: RunArgs) -> Result<i32> {
         let out = a.out.unwrap_or(project_path);
         Some(studio_files::project::save(&out, session.project())?)
     };
-    print_json(&json!({
+    let mut report = json!({
         "saved": saved,
         "commands": count,
         "created": created,
         "errors": problems.errors,
         "warnings": problems.warnings,
         "problems": problems.problems,
-    }));
-    Ok(0)
+    });
+    if let Some(each) = each {
+        report["failed"] = json!(failed);
+        report["results"] = serde_json::to_value(&each)?;
+    }
+    print_json(&report);
+    Ok((failed > 0) as i32)
 }
 
 fn cmd_midi(a: MidiArgs) -> Result<i32> {
@@ -1282,6 +1536,10 @@ fn info_json(p: &Project) -> serde_json::Value {
         "length_beats": p.length_beats(),
         "length_seconds": (p.beats_to_seconds(p.length_beats()) * 100.0).round() / 100.0,
         "markers": p.markers.iter().map(|m| json!({"beat": m.beat, "name": m.name})).collect::<Vec<_>>(),
+        "sections": info::sections(p),
+        "loop_region": p.loop_region,
+        "tempo_changes": p.tempo_changes.iter().map(|t| json!({"beat": t.beat, "bpm": t.bpm})).collect::<Vec<_>>(),
+        "totals": info::totals(p),
         "master": p.master.effects.iter().map(device_label).collect::<Vec<_>>(),
         "tracks": p.tracks.iter().map(|t| {
             let clips: Vec<_> = p.clips.iter().filter(|c| c.track == t.id).collect();
@@ -1338,5 +1596,6 @@ fn info_markdown(p: &Project) -> String {
         let fx: Vec<_> = p.master.effects.iter().map(|d| d.kind.as_str()).collect();
         s.push_str(&format!("\nMaster: {}\n", fx.join(", ")));
     }
+    s.push_str(&info::sections_markdown(p));
     s
 }

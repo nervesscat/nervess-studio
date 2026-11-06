@@ -23,6 +23,7 @@ pub mod live;
 pub mod mackie;
 pub mod metronome;
 pub mod midi;
+pub mod monitor;
 pub mod quantize;
 pub mod recorder;
 
@@ -37,6 +38,7 @@ pub use live::{
     LiveConfig, LiveEvent, NoNotes, NoteSink, RecordStart, RecordState, Recorded,
 };
 pub use midi::{MidiInputs, MidiMessage, MidiPortInfo};
+pub use monitor::{Decoded, MidiMonitor, MonitorPage, MonitoredMessage};
 pub use quantize::Quantize;
 pub use recorder::RecordSettings;
 

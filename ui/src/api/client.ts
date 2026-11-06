@@ -48,6 +48,7 @@ import type {
   TransportAction,
   TransportState,
   AudioInputRequest,
+  MidiMonitorPage,
   IoStatus,
   LiveNote,
   MappingTarget,
@@ -280,6 +281,8 @@ export const api = {
     /** Points the controllers' knobs at a device (the UI's selection); a track alone, its first device. */
     focus: (track: Id | null, device: Id | null) =>
       post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
+    /** The MIDI monitor: messages from every connected input after sequence number `since`. */
+    midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
   },
 };
 

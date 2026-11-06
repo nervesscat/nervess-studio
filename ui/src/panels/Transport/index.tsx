@@ -19,6 +19,7 @@ import { ViewMenu } from "./ViewMenu";
 import { DENOMINATORS, parseTempo, pushTap, tapBpm } from "./tap";
 import "./transport.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
+import { Icon } from "../../components/Icon";
 
 const SNAPS = SNAP_OPTIONS.map((o) => ({ value: o.id, label: o.label }));
 const DENS = DENOMINATORS.map((d) => ({ value: d, label: String(d) }));
@@ -111,7 +112,7 @@ export function TransportBar() {
           disabled={!project?.can_undo}
           onClick={() => void st().undo()}
         >
-          ↶
+          <Icon name="undo" />
         </button>
         <button
           className="tp-btn"
@@ -120,13 +121,13 @@ export function TransportBar() {
           disabled={!project?.can_redo}
           onClick={() => void st().redo()}
         >
-          ↷
+          <Icon name="redo" />
         </button>
       </div>
 
       <div className="tp-group">
-        <button className="tp-btn" title={`${tip("Go to start", "Go to start")}; ${tip("song end", "Go to the song end")}`} onClick={() => void st().seek(0)}>
-          ⏮
+        <button className="tp-btn" title={`${tip("Go to start", "Go to start")}; ${tip("song end", "Go to the song end")}`} aria-label="Go to start" onClick={() => void st().seek(0)}>
+          <Icon name="toStart" />
         </button>
         <button
           className={`tp-btn tp-play${playing ? " on" : ""}`}
@@ -134,10 +135,10 @@ export function TransportBar() {
           disabled={!connected}
           onClick={() => void st().togglePlay()}
         >
-          {playing ? "❚❚" : "▶"}
+          <Icon name={playing ? "pause" : "play"} />
         </button>
-        <button className="tp-btn" title="Stop; again: back to start" disabled={!connected} onClick={() => void st().stop()}>
-          ■
+        <button className="tp-btn" title="Stop; again: back to start" disabled={!connected} aria-label="Stop" onClick={() => void st().stop()}>
+          <Icon name="stop" size={12} />
         </button>
         <RecordButton />
         <button
@@ -145,8 +146,9 @@ export function TransportBar() {
           title={`${tip("Loop", "Loop on / off")}${loop ? `: beats ${loop[0]}–${loop[1]}` : ""}`}
           disabled={!project}
           onClick={() => void st().toggleLoop()}
+          aria-label="Loop"
         >
-          ⟲
+          <Icon name="loop" />
         </button>
       </div>
 
@@ -227,8 +229,8 @@ export function TransportBar() {
         />
         <Meter getLevel={masterLevel} height={34} width={16} title="Master level" />
       </div>
-      <button className="icon-btn tp-help" title={tip("Keyboard shortcuts", "Keyboard map")} onClick={() => st().setUi({ helpOpen: true })}>
-        ?
+      <button className="icon-btn tp-help" title={tip("Keyboard shortcuts", "Keyboard map")} aria-label="Keyboard shortcuts" onClick={() => st().setUi({ helpOpen: true })}>
+        <Icon name="help" />
       </button>
       <FileDialog />
       <SaveTemplateDialog />

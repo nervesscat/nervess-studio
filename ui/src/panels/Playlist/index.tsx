@@ -38,6 +38,7 @@ import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommand
 import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
+import { Icon } from "../../components/Icon";
 
 const RULER_H = 28 + MARKER_STRIP;
 const HEADER_W = 248;
@@ -988,14 +989,14 @@ export function Playlist() {
             ))}
           </select>
         </label>
-        <button className="icon-btn" title={tip("Zoom out", "Zoom out", "playlist")} onClick={() => zoomBy(0.8)}>
-          −
+        <button className="icon-btn" title={tip("Zoom out", "Zoom out", "playlist")} aria-label="Zoom out" onClick={() => zoomBy(0.8)}>
+          <Icon name="minus" size={12} />
         </button>
-        <button className="icon-btn" title={tip("Zoom in", "Zoom in", "playlist")} onClick={() => zoomBy(1.25)}>
-          +
+        <button className="icon-btn" title={tip("Zoom in", "Zoom in", "playlist")} aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
+          <Icon name="plus" size={12} />
         </button>
-        <button className="icon-btn" title={tip("Zoom to fit", "Zoom to fit", "playlist")} onClick={zoomFit}>
-          ⤢
+        <button className="icon-btn" title={tip("Zoom to fit", "Zoom to fit", "playlist")} aria-label="Zoom to fit" onClick={zoomFit}>
+          <Icon name="fit" size={12} />
         </button>
         <button className={follow ? "on" : ""} title={tip("Follow the playhead", "Follow playhead on / off", "playlist")} onClick={() => setFollow(!follow)}>
           Follow

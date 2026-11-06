@@ -10,6 +10,7 @@ import { shownEntries, toJson } from "./search";
 import { FORGET_PRESETS, forgetQuestion, forgetRange, type ForgetPreset } from "./privacy";
 import "./actionlog.css";
 import { tip, useShortcutTips } from "../../shortcuts/tip";
+import { Icon } from "../../components/Icon";
 
 const LIMIT = 400;
 const POLL_MS = 4000;
@@ -348,11 +349,11 @@ export function ActionLog() {
               Forget…
             </button>
           )}
-          <button className="alog-btn" title={tip("Undo", "Undo")} disabled={project?.can_undo === false} onClick={() => void undo()}>
-            ↶
+          <button className="alog-btn" title={tip("Undo", "Undo")} disabled={project?.can_undo === false} aria-label="Undo" onClick={() => void undo()}>
+            <Icon name="undo" size={12} />
           </button>
-          <button className="alog-btn" title={tip("Redo", "Redo")} disabled={project?.can_redo === false} onClick={() => void redo()}>
-            ↷
+          <button className="alog-btn" title={tip("Redo", "Redo")} disabled={project?.can_redo === false} aria-label="Redo" onClick={() => void redo()}>
+            <Icon name="redo" size={12} />
           </button>
           {view === "log" && (
             <button
@@ -362,7 +363,7 @@ export function ActionLog() {
               disabled={!list.length}
               onClick={(e) => exportShown(e.shiftKey)}
             >
-              ⇩
+              <Icon name="download" size={12} />
             </button>
           )}
           {view === "log" && <span className="alog-count">{list.length}</span>}

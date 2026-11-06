@@ -115,6 +115,9 @@ curl -X POST localhost:7340/api/server/log-level -H 'content-type: application/j
      -d '{"level": "debug"}'
 ```
 
+On Linux and macOS, `kill -HUP <pid>` re-reads the config file and applies its `log.level`
+at once; other changed keys are logged as waiting for the next start.
+
 At `debug` every HTTP request is logged with its status and duration. `GET /api/health`
 answers `{"ok": true, ...}` without the token, for a supervisor or load balancer. `GET /api/server`
 shows the version, address, uptime, config file, folders and the level in effect.

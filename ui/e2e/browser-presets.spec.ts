@@ -29,8 +29,12 @@ test("browser presets: search, double-click adds, applies in place, drag onto a 
   await search.fill(p1.name);
   await expect(presetRow(p1.name)).toBeVisible();
   await presetRow(p1.name).dblclick();
-  let p = await expectProject(request, (p) => p.tracks[0].instrument?.kind === "synth.organ", "organ on A");
-  expect(matches(p.tracks[0].instrument!.params, p1.params), `${p1.name}'s values`).toBe(true);
+  // (The device and its preset's values may land as two updates: wait for both.)
+  let p = await expectProject(
+    request,
+    (p) => p.tracks[0].instrument?.kind === "synth.organ" && matches(p.tracks[0].instrument.params, p1.params),
+    `an organ with ${p1.name}'s values on A`,
+  );
   const organId = p.tracks[0].instrument!.id;
 
   // With the organ selected in the rack, another organ preset applies to it in place.
@@ -47,7 +51,9 @@ test("browser presets: search, double-click adds, applies in place, drag onto a 
   await search.fill(p3.name);
   const { lanes, position } = await lanesAt(page, 2, 1);
   await presetRow(p3.name).dragTo(lanes, { targetPosition: position });
-  p = await expectProject(request, (p) => p.tracks.find((t) => t.id === b.id)!.instrument?.kind === "synth.organ", "organ on B");
-  expect(matches(p.tracks.find((t) => t.id === b.id)!.instrument!.params, p3.params), `${p3.name}'s values on B`).toBe(true);
+  p = await expectProject(request, (p) => {
+    const i = p.tracks.find((t) => t.id === b.id)!.instrument;
+    return i?.kind === "synth.organ" && matches(i.params, p3.params);
+  }, `an organ with ${p3.name}'s values on B`);
   expect((await project(request)).tracks.find((t) => t.id === a.id)!.instrument!.id).toBe(organId);
 });

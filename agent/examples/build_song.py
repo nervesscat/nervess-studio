@@ -116,8 +116,10 @@ def main() -> int:
     studio.call("add_effect", {"track": "Lead", "effect": "delay",
                                "params": {"Division": "1/8.", "Feedback": 0.3, "Mix": "20%"}})
     studio.call("add_effect", {"track": "Pad", "effect": "hall"})
-    studio.call("add_effect", {"track": "master", "effect": "fx.limiter",
-                               "params": {"Ceiling": "-1dB"}})
+    # One limiter on the master, also when the script runs again on the same project.
+    if not any("fx.limiter" in str(e) for e in studio.call("get_mix")["master"]["effects"]):
+        studio.call("add_effect", {"track": "master", "effect": "fx.limiter",
+                                   "params": {"Ceiling": "-1dB"}})
     levels = {"Drums": -6.0, "Bass": -9.0, "Pad": -15.0, "Arp": -16.0, "Lead": -11.0}
     pans = {"Pad": -0.15, "Arp": 0.3, "Lead": 0.05}
     master_db = 0.0

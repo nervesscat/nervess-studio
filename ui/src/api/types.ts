@@ -13,6 +13,8 @@ export interface Project {
   loop_region: [Beats, Beats] | null;
   /** Arrangement markers, sorted by beat; each starts a section that runs to the next. */
   markers: Marker[];
+  /** Tempo changes after the start, sorted by beat; `tempo_bpm` is the tempo at the start. Absent when there are none. */
+  tempo_changes?: TempoChange[];
   next_id: Id;
   revision?: number;
   can_undo?: boolean;
@@ -44,6 +46,12 @@ export interface FileEntry {
   name: string;
   /** Unix time in seconds. */
   at: number;
+}
+
+/** From `beat` on, the tempo is `bpm` (until the next change). */
+export interface TempoChange {
+  beat: Beats;
+  bpm: number;
 }
 
 /** A named point in the arrangement ("Intro", "Drop"): a locator and the start of a section. */

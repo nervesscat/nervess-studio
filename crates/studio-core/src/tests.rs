@@ -717,3 +717,57 @@ fn audio_clip_settings_change_and_undo() {
     let content: ClipContent = serde_json::from_str(json).unwrap();
     assert!(matches!(content, ClipContent::Audio { fade_in_beats, .. } if fade_in_beats == 0.0));
 }
+
+#[test]
+fn tempo_changes_shape_time_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    // 120 bpm for 4 beats (2 s), then 60 bpm (1 s per beat).
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddTempoChange {
+            beat: 4.0,
+            bpm: 60.0,
+        },
+    )
+    .unwrap();
+    let p = s.project();
+    assert_eq!(p.tempo_at(3.9), 120.0);
+    assert_eq!(p.tempo_at(4.0), 60.0);
+    assert_eq!(p.next_tempo_change(0.0), Some(4.0));
+    assert_eq!(p.next_tempo_change(4.0), None);
+    assert!((p.beats_to_seconds(6.0) - 4.0).abs() < 1e-12);
+    assert!((p.seconds_to_beats(4.0) - 6.0).abs() < 1e-12);
+    assert!((p.seconds_to_beats(1.0) - 2.0).abs() < 1e-12);
+    for bad in [(0.0, 100.0), (-1.0, 100.0), (f64::NAN, 100.0), (2.0, 5.0)] {
+        let cmd = Command::AddTempoChange {
+            beat: bad.0,
+            bpm: bad.1,
+        };
+        assert!(s.execute(&me, Source::Ui, cmd).is_err(), "{bad:?}");
+    }
+    // Same beat replaces; changes stay sorted.
+    for (beat, bpm) in [(8.0, 90.0), (2.0, 100.0), (8.0, 140.0)] {
+        s.execute(&me, Source::Ui, Command::AddTempoChange { beat, bpm })
+            .unwrap();
+    }
+    let beats: Vec<(f64, f64)> = s
+        .project()
+        .tempo_changes
+        .iter()
+        .map(|c| (c.beat, c.bpm))
+        .collect();
+    assert_eq!(beats, [(2.0, 100.0), (4.0, 60.0), (8.0, 140.0)]);
+    s.execute(&me, Source::Ui, Command::RemoveTempoChange { beat: 4.0 })
+        .unwrap();
+    assert!(s
+        .execute(&me, Source::Ui, Command::RemoveTempoChange { beat: 4.0 })
+        .is_err());
+    assert_eq!(s.project().tempo_at(5.0), 100.0);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project().tempo_at(5.0), 60.0);
+    // Projects saved before tempo changes existed still load, and save without them.
+    let json = serde_json::to_string(&Project::default()).unwrap();
+    assert!(!json.contains("tempo_changes"));
+}

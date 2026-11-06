@@ -3,6 +3,7 @@
 
 use studio_device::{DeviceInfo, Effect};
 
+pub mod amp;
 pub mod bitcrush;
 pub mod channel_strip;
 pub mod chorus;
@@ -28,6 +29,7 @@ pub mod spring;
 pub mod tape;
 pub mod transient;
 pub mod utility;
+pub mod vibrato;
 pub mod vintage_eq;
 
 /// Every built-in effect: its info and a constructor taking the sample rate.
@@ -52,6 +54,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&lofi::INFO, |sr| Box::new(lofi::LoFi::new(sr))),
     (&limiter::INFO, |sr| Box::new(limiter::Limiter::new(sr))),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
+    (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
     (&transient::INFO, |sr| {
         Box::new(transient::Transient::new(sr))
@@ -59,6 +62,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),
     (&exciter::INFO, |sr| Box::new(exciter::Exciter::new(sr))),
+    (&amp::INFO, |sr| Box::new(amp::Amp::new(sr))),
     (&multiband::INFO, |sr| {
         Box::new(multiband::Multiband::new(sr))
     }),

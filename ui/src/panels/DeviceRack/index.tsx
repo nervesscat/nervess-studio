@@ -120,7 +120,7 @@ export function DeviceRack() {
           <option value="master">Master</option>
         </select>
         {chain && <span className="rack-chip" style={{ background: chain.color }} />}
-        {chain && <ChainMacros track={chain.track} />}
+        {chain && (master || selectedTrack !== null) && <ChainMacros track={chain.track} />}
       </div>
       {!chain ? (
         <div className="muted">Select a track (or Master) to see its devices.</div>

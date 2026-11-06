@@ -157,6 +157,33 @@ impl AudioClipPlan {
     }
 }
 
+/// A frozen track's audio: played from the start of the arrangement, at its own speed.
+pub struct FrozenPlan {
+    pub sample: Arc<Stereo>,
+}
+
+impl FrozenPlan {
+    /// Writes (not adds) the audio for the block that starts `seconds` into the arrangement
+    /// into `left`/`right`, silence outside the file. Does not allocate.
+    pub fn render(&self, seconds: f64, out_rate: f64, left: &mut [f32], right: &mut [f32]) {
+        let rate = self.sample.sample_rate as f64;
+        let (sl, sr) = (&self.sample.left, &self.sample.right);
+        let last = sl.len().saturating_sub(1);
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let pos = (seconds + i as f64 / out_rate) * rate;
+            if pos < 0.0 || pos as usize >= last {
+                (*l, *r) = (0.0, 0.0);
+                continue;
+            }
+            let idx = pos as usize;
+            let frac = (pos - idx as f64) as f32;
+            let (a, b) = (idx.saturating_sub(1), (idx + 2).min(last));
+            *l = hermite(sl[a], sl[idx], sl[idx + 1], sl[b], frac);
+            *r = hermite(sr[a], sr[idx], sr[idx + 1], sr[b], frac);
+        }
+    }
+}
+
 /// 4-point, 3rd-order Hermite interpolation between `x0` and `x1` at `t` in 0..1.
 #[inline]
 fn hermite(xm1: f32, x0: f32, x1: f32, x2: f32, t: f32) -> f32 {

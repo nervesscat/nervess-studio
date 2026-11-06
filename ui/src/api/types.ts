@@ -79,6 +79,8 @@ export interface Track {
   armed: boolean;
   /** The group track this one sits in (absent: none). */
   group?: Id | null;
+  /** Set while the track is frozen: the pre-rendered audio it plays instead of its devices. */
+  frozen?: string;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
 }
@@ -384,3 +386,34 @@ export type ServerMessage =
   | { type: "project"; project: Project }
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame);
+
+/** An adjective of `studio-semantic` (`GET /api/adjectives`). */
+export type AdjectiveId =
+  | "brighter" | "darker" | "warmer" | "punchier" | "wider" | "more_space" | "dirtier" | "softer";
+
+export interface AdjectiveInfo {
+  id: AdjectiveId;
+  label: string;
+  description: string;
+  /** With `?device=`: whether it would move anything on that device now. */
+  available?: boolean;
+}
+
+/** One parameter an adjective moved (`studio_semantic::Change`). */
+export interface ParamChange {
+  param: string;
+  name: string;
+  unit: Unit;
+  from: number;
+  to: number;
+}
+
+/** What `POST /api/adjective` acts on. */
+export type AdjectiveTarget = { device: Id } | { track: Id } | { master: true };
+
+export interface AdjectiveResult {
+  adjective: AdjectiveId;
+  /** Every device's changes. */
+  changes: ParamChange[];
+  devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
+}

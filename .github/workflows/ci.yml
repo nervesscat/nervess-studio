@@ -202,6 +202,12 @@ jobs:
         env:
           NERVESS_TEST_PLUGIN_DIR: ${{ runner.temp }}/test-plugins
           NERVESS_TEST_EXPECT: clap:Gain,vst3:Gain,clap:Sine Test Tone,vst3:Sine Test Tone
+      # Editor windows (feature `editor`): real X11 windows under Xvfb, and the Win32 code must
+      # at least compile.
+      - run: sudo apt-get install -y -qq xvfb
+      - run: xvfb-run -a cargo test -p studio-host --features editor
+      - run: rustup target add x86_64-pc-windows-msvc
+      - run: cargo check -p studio-host --features editor --target x86_64-pc-windows-msvc
 
   # Ready PRs from this repo merge themselves once every check that ran is green.
   automerge:

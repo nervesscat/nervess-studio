@@ -1,3 +1,5 @@
+import { noteMenu, type NoteActions } from "./menus";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { noteEventThrottled, onFrame } from "../../components";
@@ -302,8 +304,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   const addNotes = async (specs: NoteSpec[]) => {
     if (!specs.length) return;
+    const before = selected;
     const created = await run({ type: "add_notes", clip: clip.id, notes: specs });
-    if (created[0]?.length) setSelected(new Set(created[0]));
+    // The new notes become the selection, unless the selection changed while the reply was on
+    // its way (Ctrl+A right after Ctrl+D): a late reply must not undo what was chosen since.
+    if (created[0]?.length) setSelected((s) => (s === before ? new Set(created[0]) : s));
   };
 
   const updateNotes = (before: Note[], after: Note[]) => {
@@ -397,6 +402,21 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
   };
 
+  // The note menu calls the latest actions, so they see the selection it made.
+  const menuActions = useRef<NoteActions>(null!);
+  menuActions.current = {
+    remove: () => removeNotes([...selected]),
+    duplicate,
+    copy: () => void copy(),
+    cut: () => copy() && removeNotes([...selected]),
+    paste,
+    selectAll: () => setSelected(new Set(notes.map((n) => n.id))),
+    transpose,
+    quantise: doQuantise,
+    apply: runFunction,
+    velocity: (v) => inspect("velocity", v),
+  };
+
   const zoom = (f: number) =>
     setView((v) => {
       const half = (v.width - g.KEYS_W) / 2;
@@ -480,6 +500,13 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
     const hit = g.hitNote(shown, x, y, view);
     if (e.button === 2) {
+      // Shift+right-click: the note menu (on the note's selection, or the empty grid's menu).
+      if (e.shiftKey) {
+        const inSel = !!hit && selected.has(hit.note.id);
+        if (hit && !inSel) setSelected(new Set([hit.note.id]));
+        const count = !hit ? 0 : inSel ? selected.size : 1;
+        return openContextMenu(e.clientX, e.clientY, noteMenu(count, clipboard.length > 0, () => menuActions.current));
+      }
       if (hit) removeNotes(selected.has(hit.note.id) ? [...selected] : [hit.note.id]);
       return;
     }
@@ -720,6 +747,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           data-key-h={view.keyH}
           data-scroll-beat={view.scrollBeat}
           data-top-pitch={view.topPitch}
+          data-note-count={notes.length}
+          data-selected-count={selected.size}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

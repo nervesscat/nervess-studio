@@ -1,12 +1,14 @@
 //! Generative music tools on [`studio_music`]: euclidean rhythms, melodies in a key and contour,
-//! and melodic transforms (pitch retrograde, chromatic and diatonic inversion).
+//! and melodic transforms (retrograde, inversion, augmentation, sequences, variations).
 
-use crate::notation::{self, format_notes, length_arg};
+use crate::notation::{self, format_notes, length_arg, specs};
+use crate::plan::{reply, Plan};
 use crate::theory::scale::Key;
-use crate::tools::music::{bpb_of, drum_kit, key_arg, place, rewrite, spans, total, writer_schema};
-use crate::{args, pitch, Ctx, Tool};
+use crate::tools::music::{bpb_of, drum_kit, key_arg, place, spans, total, writer_schema};
+use crate::tools::notes::{grow, midi_notes};
+use crate::{args, pitch, resolve, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::NoteSpec;
+use studio_core::{Command, NoteSpec};
 use studio_music::melody::{self, ChordSpan, Contour, CONTOURS};
 use studio_music::{euclid, transform, Scale};
 
@@ -61,12 +63,18 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "melodic_transform",
-            description: "Rework a clip's line in one undoable step. `mode`: retrograde (the pitches backwards over the same rhythm; to mirror the notes in time use transform_notes' reverse), invert (mirror each pitch around `axis`, chromatically: a major third up becomes a major third down), invert_diatonic (mirror in `key`'s scale steps, so the result stays in key: in C major around C4, E4 becomes A3). `axis` is a note name or MIDI pitch, default the clip's first note. Examples: {\"clip\":3,\"mode\":\"retrograde\"}; {\"clip\":3,\"mode\":\"invert_diatonic\",\"key\":\"A minor\",\"axis\":\"A4\"}.",
+            description: "Rework a clip's line in one undoable step (the clip grows if the line does). `mode`: retrograde (the pitches backwards over the same rhythm; to mirror the notes in time use transform_notes' reverse); invert (mirror each pitch around `axis`, chromatically: a major third up becomes a major third down); invert_diatonic (mirror in `key`'s scale steps, so it stays in key: in C major around C4, E4 becomes A3); augment / diminish (time stretched by `factor` from the first note, default 2 / 0.5); sequence (the line plus `repeats` copies (default 3), each `period` later (default the line's length rounded up to a beat) and `steps` scale steps further (default -1, a falling sequence)); vary (a seeded variation: neighbour and passing tones, dropped offbeats; `amount` 0..1, default 0.4; `seed`; first and last notes kept). `axis` is a note name or MIDI pitch, default the clip's first note. Examples: {\"clip\":3,\"mode\":\"retrograde\"}; {\"clip\":3,\"mode\":\"invert_diatonic\",\"key\":\"A minor\",\"axis\":\"A4\"}; {\"clip\":3,\"mode\":\"sequence\",\"key\":\"C\",\"steps\":1,\"repeats\":2,\"period\":\"1 bar\"}; {\"clip\":3,\"mode\":\"vary\",\"amount\":0.6,\"seed\":2}.",
             input_schema: || json!({ "type": "object", "properties": {
                 "clip": { "type": ["integer", "string"] },
-                "mode": { "type": "string", "enum": ["retrograde", "invert", "invert_diatonic"] },
+                "mode": { "type": "string", "enum": MODES },
                 "axis": { "type": ["string", "integer"] },
-                "key": { "type": "string", "description": "For invert_diatonic; default C major" },
+                "key": { "type": "string", "description": "For invert_diatonic, sequence and vary; default C major" },
+                "factor": { "type": "number", "description": "augment / diminish" },
+                "steps": { "type": "integer", "description": "sequence: scale steps per repeat" },
+                "repeats": { "type": "integer", "minimum": 1, "maximum": 16 },
+                "period": { "type": ["number", "string"], "description": "sequence: beats or \"1 bar\"" },
+                "amount": { "type": "number" },
+                "seed": { "type": "integer" },
             }, "required": ["clip", "mode"] }),
             call: melodic_transform,
         },
@@ -254,38 +262,75 @@ fn write_melody(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
+const MODES: &[&str] = &[
+    "retrograde",
+    "invert",
+    "invert_diatonic",
+    "augment",
+    "diminish",
+    "sequence",
+    "vary",
+];
+
 fn melodic_transform(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mode = args::str(a, "mode")?.to_string();
     let axis = pitch_arg(a, "axis")?;
-    let key = key_arg(a)?;
-    let mut out = rewrite(ctx, a, |notes| {
-        let first = || {
-            notes
-                .iter()
-                .min_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)))
-                .map(|n| n.pitch)
-                .unwrap_or(60)
-        };
-        match mode.as_str() {
-            "retrograde" => {
-                transform::retrograde_pitches(notes);
-                Ok(())
-            }
-            "invert" => {
-                let ax = axis.unwrap_or_else(first);
-                transform::invert_chromatic(notes, ax)
-            }
-            "invert_diatonic" => {
-                let ax = axis.unwrap_or_else(first);
-                transform::invert_diatonic(notes, &scale_of(&key), ax)
-            }
-            m => Err(format!(
-                "unknown mode `{m}`: retrograde, invert or invert_diatonic"
-            )),
+    let scale = scale_of(&key_arg(a)?);
+    let bpb = bpb_of(ctx);
+    let p = ctx.session.project();
+    let clip = resolve::clip_arg(p, a, "clip")?;
+    let mut notes = specs(midi_notes(p, clip)?);
+    if notes.is_empty() {
+        return Err("the clip has no notes".into());
+    }
+    let first = notes
+        .iter()
+        .min_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)))
+        .cloned()
+        .unwrap();
+    match mode.as_str() {
+        "retrograde" => transform::retrograde_pitches(&mut notes),
+        "invert" => transform::invert_chromatic(&mut notes, axis.unwrap_or(first.pitch))?,
+        "invert_diatonic" => {
+            transform::invert_diatonic(&mut notes, &scale, axis.unwrap_or(first.pitch))?
         }
+        "augment" | "diminish" => {
+            let default = if mode == "augment" { 2.0 } else { 0.5 };
+            transform::augment(&mut notes, args::f64_or(a, "factor", default)?, first.start)?
+        }
+        "sequence" => {
+            let end = notes.iter().map(|n| n.start + n.length).fold(0.0, f64::max);
+            let period = length_arg(a, "period", bpb)?
+                .unwrap_or_else(|| (end - first.start).ceil().max(1.0));
+            let repeats = int_in(a, "repeats", 3, 1, 16)? as usize;
+            let steps = int_in(a, "steps", -1, -14, 14)? as i32;
+            notes = transform::sequence(&notes, &scale, steps, repeats, period)?;
+        }
+        "vary" => {
+            let amount = args::in_range("amount", args::f64_or(a, "amount", 0.4)?, 0.0, 1.0)?;
+            let seed = args::opt_u64(a, "seed")?.unwrap_or(ctx.session.revision());
+            notes = transform::vary(&notes, &scale, amount, seed);
+        }
+        m => return Err(format!("unknown mode `{m}`: one of {}", MODES.join(", "))),
+    }
+    let end = notes.iter().map(|n| n.start + n.length).fold(0.0, f64::max);
+    let mut plan = Plan::new(ctx);
+    plan.push(Command::SetNotes {
+        clip,
+        notes: notes.clone(),
     })?;
-    out["mode"] = json!(mode);
-    Ok(out)
+    let grown = grow(&mut plan, clip, end)?;
+    plan.commit(ctx)?;
+    let mut out = json!({
+        "clip": clip,
+        "mode": mode,
+        "notes": notes.len(),
+        "text": format_notes(&notes),
+    });
+    if let Some(l) = grown {
+        out["clip_length"] = json!(l);
+    }
+    Ok(reply(ctx, out))
 }
 
 #[cfg(test)]
@@ -393,6 +438,52 @@ mod tests {
             .call(
                 "melodic_transform",
                 json!({ "clip": clip, "mode": "shuffle" })
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn augments_sequences_and_varies() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "basic" }),
+        );
+        let v = s.ok(
+            "add_clip",
+            json!({ "track": "Lead", "notes": "C4:1/8 E4 D4" }),
+        );
+        let clip = v["clip"].as_u64().unwrap();
+        let q = s.ok(
+            "melodic_transform",
+            json!({ "clip": clip, "mode": "sequence", "key": "C", "steps": 1, "repeats": 3, "period": "1 bar" }),
+        );
+        assert_eq!(q["notes"], 12);
+        let t = q["text"].as_str().unwrap();
+        assert!(
+            t.contains("F4") && t.contains("G4") && !t.contains('#'),
+            "{t}"
+        );
+        let a = s.ok(
+            "melodic_transform",
+            json!({ "clip": clip, "mode": "augment" }),
+        );
+        assert_eq!(
+            a["clip_length"], 28.0,
+            "13.5 beats doubled, up to whole bars"
+        );
+        s.ok("undo", json!({}));
+        let back = s.ok("get_notes", json!({ "clip": clip }));
+        assert_eq!(back["text"], q["text"]);
+        let v1 = s.ok(
+            "melodic_transform",
+            json!({ "clip": clip, "mode": "vary", "amount": 1.0, "seed": 4 }),
+        );
+        assert_ne!(v1["text"], q["text"]);
+        assert!(s
+            .call(
+                "melodic_transform",
+                json!({ "clip": clip, "mode": "augment", "factor": 0 })
             )
             .is_err());
     }

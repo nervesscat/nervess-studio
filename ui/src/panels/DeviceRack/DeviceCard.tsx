@@ -1,3 +1,5 @@
+import { deviceMenu } from "./menus";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id } from "../../api/types";
 import { DevicePicker, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
@@ -5,6 +7,7 @@ import { useStudio } from "../../store";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
+import { MacroStrip } from "./MacroStrip";
 import { type AbState, abCopyAToB, abSwitch, emptyAb, groupParams, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
@@ -114,6 +117,12 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
           e.dataTransfer.effectAllowed = "move";
         }}
         title={info?.description}
+        onContextMenu={(e) => {
+          if ((e.target as HTMLElement).closest("select, input")) return;
+          e.preventDefault();
+          const ctx = { device, info, isEffect, index, count, presets, current };
+          openContextMenu(e.clientX, e.clientY, deviceMenu(ctx, { run: (...c) => void run(...c), applyPreset, moveTo }));
+        }}
       >
         <Toggle
           on={!device.bypass}
@@ -229,6 +238,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
           ✕
         </button>
       </div>
+      {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
         <div className="rack-card-body">
           {info && info.params.length === 0 && Object.keys(device.data ?? {}).length === 0 && <div className="muted">No parameters.</div>}

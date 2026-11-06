@@ -23,6 +23,7 @@ pub mod notes;
 pub mod plugins;
 pub mod presets;
 pub mod project;
+pub mod recording;
 pub mod reference;
 pub mod render;
 pub mod resonance;
@@ -65,6 +66,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
+    v.extend(recording::tools());
     v.extend(analysis::tools());
     v.extend(master_chain::tools());
     v.extend(reference::tools());

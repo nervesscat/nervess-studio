@@ -1,0 +1,401 @@
+//! Third-party plugin hosting: CLAP and VST3 plugins as studio instruments and effects.
+//!
+//! [`scan`] finds plugin files on the search paths and describes the plugins in them, keeping a
+//! cached list so only files that changed are loaded again. Every plugin becomes a device kind,
+//! `clap:<plugin id>` or `vst3:<class id>`, with a [`DeviceInfo`] built from its [`PluginDesc`]
+//! (leaked once per kind: the device traits hand out `&'static` infos and the set of plugins is
+//! only known at run time). [`create_instrument`] / [`create_effect`] load and activate one; the
+//! per-format work lives in [`clap`] and [`vst3`].
+
+pub mod clap;
+pub mod scan;
+pub mod vst3;
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock, RwLock};
+use studio_device::{DeviceInfo, DeviceRole, Effect, Instrument, ParamInfo, Unit};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    Clap,
+    Vst3,
+}
+
+impl Format {
+    pub const ALL: [Format; 2] = [Format::Clap, Format::Vst3];
+
+    /// The kind prefix, before the `:`.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Format::Clap => "clap",
+            Format::Vst3 => "vst3",
+        }
+    }
+
+    /// File (CLAP) or bundle (VST3) extension, without the dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::Clap => "clap",
+            Format::Vst3 => "vst3",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Format::Clap => "CLAP",
+            Format::Vst3 => "VST3",
+        }
+    }
+}
+
+/// Splits a hosted device kind into its format and plugin id:
+/// `clap:org.surge-synth-team.surge-xt` → `(Clap, "org.surge-synth-team.surge-xt")`.
+pub fn parse_kind(kind: &str) -> Option<(Format, &str)> {
+    let (prefix, id) = kind.split_once(':')?;
+    let format = Format::ALL.into_iter().find(|f| f.prefix() == prefix)?;
+    (!id.is_empty()).then_some((format, id))
+}
+
+pub fn is_hosted_kind(kind: &str) -> bool {
+    parse_kind(kind).is_some()
+}
+
+/// One parameter of a plugin, as read at scan time. Values are in the units of `unit`: CLAP
+/// plain values, VST3 normalised 0..1 unless the plugin gives a step count.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParamDesc {
+    /// The plugin's parameter id as a decimal string (CLAP `clap_id`, VST3 `ParamID`): stable
+    /// across versions of a plugin, so it is what projects save.
+    pub id: String,
+    pub name: String,
+    pub min: f32,
+    pub max: f32,
+    pub default: f32,
+    pub unit: Unit,
+    #[serde(default)]
+    pub choices: Vec<String>,
+    /// The plugin's module/unit path, e.g. "Osc 1".
+    #[serde(default)]
+    pub group: String,
+}
+
+/// A plugin found by the scanner: enough to list it in the browser and load it again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginDesc {
+    pub format: Format,
+    /// CLAP plugin id, or VST3 class id (32 hex digits).
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub vendor: String,
+    #[serde(default)]
+    pub version: String,
+    pub role: DeviceRole,
+    /// Browser category from the plugin's features / subcategories, e.g. "Synth", "Reverb".
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub description: String,
+    /// The `.clap` file or `.vst3` bundle it lives in.
+    pub path: PathBuf,
+    #[serde(default)]
+    pub params: Vec<ParamDesc>,
+}
+
+impl PluginDesc {
+    pub fn kind(&self) -> String {
+        format!("{}:{}", self.format.prefix(), self.id)
+    }
+}
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+/// Builds the device info of a plugin and leaks it. The registry calls it once per kind (again
+/// only when a rescan changes the description), so the leak is bounded by the plugins installed.
+pub fn leak_info(d: &PluginDesc) -> &'static DeviceInfo {
+    let params: Vec<ParamInfo> = d
+        .params
+        .iter()
+        .map(|p| {
+            let choices: Vec<&'static str> = p.choices.iter().map(|c| leak(c)).collect();
+            ParamInfo {
+                id: leak(&p.id),
+                name: leak(&p.name),
+                min: p.min,
+                max: p.max,
+                default: p.default.clamp(p.min.min(p.max), p.max.max(p.min)),
+                unit: p.unit,
+                choices: Box::leak(choices.into_boxed_slice()),
+                group: leak(&p.group),
+            }
+        })
+        .collect();
+    let description = if d.description.is_empty() {
+        let by = if d.vendor.is_empty() {
+            String::new()
+        } else {
+            format!(" by {}", d.vendor)
+        };
+        format!("{} plugin{by}.", d.format.label())
+    } else {
+        d.description.clone()
+    };
+    let category = if d.category.is_empty() {
+        d.format.label()
+    } else {
+        &d.category
+    };
+    Box::leak(Box::new(DeviceInfo {
+        kind: leak(&d.kind()),
+        name: leak(&d.name),
+        role: d.role,
+        category: leak(category),
+        description: leak(&description),
+        params: Box::leak(params.into_boxed_slice()),
+    }))
+}
+
+struct Entry {
+    desc: PluginDesc,
+    info: &'static DeviceInfo,
+}
+
+static REGISTRY: OnceLock<RwLock<Vec<Entry>>> = OnceLock::new();
+/// Kinds that failed to load, so the engine's syncs do not retry them until a rescan.
+static FAILED: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+
+/// Set to anything to skip plugin scanning entirely (tests, safe mode after a plugin crash).
+pub const NO_PLUGINS_ENV: &str = "NERVESS_STUDIO_NO_PLUGINS";
+
+fn registry() -> &'static RwLock<Vec<Entry>> {
+    REGISTRY.get_or_init(|| {
+        // Unit tests fill the registry themselves and never touch the machine's plugins.
+        let plugins = if cfg!(test) || std::env::var_os(NO_PLUGINS_ENV).is_some() {
+            Vec::new()
+        } else {
+            scan::load_or_scan()
+        };
+        RwLock::new(entries(plugins, &[]))
+    })
+}
+
+fn failed() -> &'static Mutex<HashMap<String, String>> {
+    FAILED.get_or_init(Default::default)
+}
+
+/// Pairs descriptions with infos, reusing the old info of an unchanged plugin.
+fn entries(plugins: Vec<PluginDesc>, old: &[Entry]) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::with_capacity(plugins.len());
+    for desc in plugins {
+        let kind = desc.kind();
+        if out.iter().any(|e| e.info.kind == kind) {
+            continue;
+        }
+        let info = match old.iter().find(|e| e.desc == desc) {
+            Some(e) => e.info,
+            None => leak_info(&desc),
+        };
+        out.push(Entry { desc, info });
+    }
+    out
+}
+
+/// Every hosted plugin known (from the cache, scanning on first use).
+pub fn plugins() -> Vec<PluginDesc> {
+    let r = registry().read().unwrap();
+    r.iter().map(|e| e.desc.clone()).collect()
+}
+
+/// Device infos of every hosted plugin, for the engine's device list.
+pub fn infos() -> Vec<&'static DeviceInfo> {
+    let r = registry().read().unwrap();
+    r.iter().map(|e| e.info).collect()
+}
+
+pub fn info(kind: &str) -> Option<&'static DeviceInfo> {
+    lookup(kind).map(|(_, info)| info)
+}
+
+pub fn plugin(kind: &str) -> Option<PluginDesc> {
+    lookup(kind).map(|(desc, _)| desc)
+}
+
+fn lookup(kind: &str) -> Option<(PluginDesc, &'static DeviceInfo)> {
+    parse_kind(kind)?;
+    let r = registry().read().unwrap();
+    r.iter()
+        .find(|e| e.info.kind == kind)
+        .map(|e| (e.desc.clone(), e.info))
+}
+
+/// Replaces the registry's plugins (keeping infos of unchanged ones) and forgets load failures.
+pub fn set_plugins(plugins: Vec<PluginDesc>) {
+    let mut r = registry().write().unwrap();
+    let old = std::mem::take(&mut *r);
+    *r = entries(plugins, &old);
+    failed().lock().unwrap().clear();
+}
+
+/// Scans the search paths again (loading only files that changed), updates the cache and the
+/// registry, and returns the plugins found.
+pub fn rescan() -> Vec<PluginDesc> {
+    let plugins = scan::load_or_scan();
+    set_plugins(plugins.clone());
+    plugins
+}
+
+/// Why a hosted kind failed to load, if it did since the last rescan.
+pub fn load_error(kind: &str) -> Option<String> {
+    failed().lock().unwrap().get(kind).cloned()
+}
+
+fn create<T>(
+    kind: &str,
+    role: DeviceRole,
+    make: impl FnOnce(&PluginDesc, &'static DeviceInfo) -> Result<T, String>,
+) -> Result<T, String> {
+    let (format, _) = parse_kind(kind).ok_or_else(|| format!("{kind} is not a plugin kind"))?;
+    if let Some(e) = load_error(kind) {
+        return Err(e);
+    }
+    let result = match lookup(kind) {
+        None => Err(format!("{} plugin {kind} is not installed", format.label())),
+        Some((desc, _)) if desc.role != role => Err(format!(
+            "{} is an {}, not an {}",
+            desc.name,
+            role_name(desc.role),
+            role_name(role)
+        )),
+        Some((desc, info)) => make(&desc, info),
+    };
+    if let Err(e) = &result {
+        failed().lock().unwrap().insert(kind.to_string(), e.clone());
+    }
+    result
+}
+
+fn role_name(r: DeviceRole) -> &'static str {
+    match r {
+        DeviceRole::Instrument => "instrument",
+        DeviceRole::Effect => "effect",
+    }
+}
+
+/// Loads and activates a hosted instrument. Allocates and may block (it loads a library): call it
+/// off the audio thread, as the engine's `sync` does.
+pub fn create_instrument(kind: &str, sample_rate: f32) -> Result<Box<dyn Instrument>, String> {
+    create(kind, DeviceRole::Instrument, |desc, info| {
+        match desc.format {
+            Format::Clap => clap::instrument(desc, info, sample_rate),
+            Format::Vst3 => vst3::instrument(desc, info, sample_rate),
+        }
+    })
+}
+
+/// Loads and activates a hosted effect (see [`create_instrument`]).
+pub fn create_effect(kind: &str, sample_rate: f32) -> Result<Box<dyn Effect>, String> {
+    create(kind, DeviceRole::Effect, |desc, info| match desc.format {
+        Format::Clap => clap::effect(desc, info, sample_rate),
+        Format::Vst3 => vst3::effect(desc, info, sample_rate),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn desc(format: Format, id: &str, role: DeviceRole) -> PluginDesc {
+        PluginDesc {
+            format,
+            id: id.into(),
+            name: format!("Test {id}"),
+            vendor: "Acme".into(),
+            version: "1.0".into(),
+            role,
+            category: String::new(),
+            description: String::new(),
+            path: PathBuf::from("/nowhere"),
+            params: vec![
+                ParamDesc {
+                    id: "7".into(),
+                    name: "Cutoff".into(),
+                    min: 20.0,
+                    max: 20000.0,
+                    default: 99999.0,
+                    unit: Unit::Generic,
+                    choices: vec![],
+                    group: "Filter".into(),
+                },
+                ParamDesc {
+                    id: "8".into(),
+                    name: "Mode".into(),
+                    min: 0.0,
+                    max: 2.0,
+                    default: 1.0,
+                    unit: Unit::Choice,
+                    choices: vec!["LP".into(), "BP".into(), "HP".into()],
+                    group: String::new(),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn parses_kinds() {
+        assert_eq!(
+            parse_kind("clap:com.acme.synth"),
+            Some((Format::Clap, "com.acme.synth"))
+        );
+        assert_eq!(
+            parse_kind("vst3:0123456789ABCDEF0123456789ABCDEF"),
+            Some((Format::Vst3, "0123456789ABCDEF0123456789ABCDEF"))
+        );
+        assert_eq!(parse_kind("synth.basic"), None);
+        assert_eq!(parse_kind("clap:"), None);
+        assert_eq!(parse_kind("au:x"), None);
+    }
+
+    #[test]
+    fn info_mirrors_the_description() {
+        let d = desc(Format::Clap, "com.acme.synth", DeviceRole::Instrument);
+        let info = leak_info(&d);
+        assert_eq!(info.kind, "clap:com.acme.synth");
+        assert_eq!(info.name, "Test com.acme.synth");
+        assert_eq!(info.category, "CLAP");
+        assert_eq!(info.description, "CLAP plugin by Acme.");
+        assert_eq!(info.params.len(), 2);
+        assert_eq!(info.params[0].id, "7");
+        assert_eq!(info.params[0].group, "Filter");
+        // Out-of-range defaults are clamped so the UI's knobs stay sane.
+        assert_eq!(info.params[0].default, 20000.0);
+        assert_eq!(info.params[1].choices, &["LP", "BP", "HP"]);
+    }
+
+    #[test]
+    fn registry_reuses_infos_and_rejects_wrong_roles() {
+        let synth = desc(Format::Clap, "com.acme.synth", DeviceRole::Instrument);
+        let fx = desc(Format::Vst3, "ABCDEF", DeviceRole::Effect);
+        set_plugins(vec![synth.clone(), fx.clone(), synth.clone()]);
+        assert_eq!(plugins().len(), 2, "duplicate kinds are dropped");
+        let a = info("clap:com.acme.synth").unwrap();
+        set_plugins(vec![synth, fx]);
+        let b = info("clap:com.acme.synth").unwrap();
+        assert!(std::ptr::eq(a, b), "an unchanged plugin keeps its info");
+
+        let e = create_effect("clap:com.acme.synth", 48_000.0)
+            .err()
+            .unwrap();
+        assert!(e.contains("not an effect"), "{e}");
+        let e = create_instrument("clap:not.installed", 48_000.0)
+            .err()
+            .unwrap();
+        assert!(e.contains("not installed"), "{e}");
+        assert!(load_error("clap:not.installed").is_some());
+        assert!(create_instrument("synth.basic", 48_000.0).is_err());
+    }
+}

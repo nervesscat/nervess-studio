@@ -384,7 +384,7 @@ impl Processor {
                     counting_in,
                     position_beats: block_start,
                     beats_per_frame: bpf,
-                    tempo_bpm: self.renderer.project().tempo_bpm,
+                    tempo_bpm: self.renderer.project().tempo_at(block_start.max(0.0)),
                     beats_per_bar: num.max(1) as f64 * 4.0 / den.max(1) as f64,
                 };
                 hook.process(&info, l, r, cl, cr);

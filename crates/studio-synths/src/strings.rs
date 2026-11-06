@@ -1,0 +1,442 @@
+//! String machine in the spirit of the ARP Solina, Elka Rhapsody and Roland RS-505: fully
+//! polyphonic divide-down-style saws (violin 8' + 4', viola 8' pulse, bass 16'), an
+//! attack/release envelope per key, a brightness low-pass with a body formant, and the
+//! three-line BBD ensemble that makes it sing.
+
+use studio_device::{
+    db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
+};
+use studio_dsp::ensemble::EnsembleRates;
+use studio_dsp::{Adsr, Ensemble, PolyBlepOsc, Svf, Waveform};
+
+pub static INFO: DeviceInfo = DeviceInfo {
+    kind: "synth.strings",
+    name: "Strings",
+    role: DeviceRole::Instrument,
+    category: "Analog",
+    description: "70s string machine (Solina / RS-505 style): violin, viola and bass registers \
+                  through a lush three-line BBD ensemble. Oxygene pads, disco strings.",
+    params: &[
+        ParamInfo::new("violin", "Violin", 0.0, 1.0, 0.8, Unit::Normal).group("Registers"),
+        ParamInfo::new("viola", "Viola", 0.0, 1.0, 0.5, Unit::Normal).group("Registers"),
+        ParamInfo::new("bass", "Bass 16'", 0.0, 1.0, 0.0, Unit::Normal).group("Registers"),
+        ParamInfo::new("brightness", "Brightness", 0.0, 1.0, 0.6, Unit::Normal).group("Tone"),
+        ParamInfo::new("formant", "Body", 0.0, 1.0, 0.3, Unit::Normal).group("Tone"),
+        ParamInfo::new("attack", "Attack", 0.001, 5.0, 0.15, Unit::Seconds).group("Envelope"),
+        ParamInfo::new("release", "Release", 0.01, 10.0, 0.8, Unit::Seconds).group("Envelope"),
+        ParamInfo::new("vel_sens", "Velocity", 0.0, 1.0, 0.0, Unit::Normal).group("Envelope"),
+        ParamInfo::choice("ens_mode", "Ensemble", &["Off", "Solina", "RS"], 1).group("Ensemble"),
+        ParamInfo::new("ens_depth", "Depth", 0.0, 1.0, 0.7, Unit::Normal).group("Ensemble"),
+        ParamInfo::new("ens_speed", "Slow / Fast", 0.0, 1.0, 0.5, Unit::Normal).group("Ensemble"),
+        ParamInfo::new("width", "Width", 0.0, 1.0, 0.8, Unit::Normal).group("Ensemble"),
+        ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+    ],
+};
+
+const VOICES: usize = 16;
+const CHUNK: usize = 64;
+/// Scales the register mix so one key peaks around 0.3.
+const MIX: f32 = 0.22;
+
+struct Voice {
+    pitch: u8,
+    velocity: f32,
+    age: u64,
+    held: bool,
+    saw8: PolyBlepOsc,
+    saw4: PolyBlepOsc,
+    pulse8: PolyBlepOsc,
+    saw16: PolyBlepOsc,
+    env: Adsr,
+}
+
+pub struct Strings {
+    sr: f32,
+    voices: Vec<Voice>,
+    clock: u64,
+    violin: f32,
+    viola: f32,
+    bass: f32,
+    formant: f32,
+    attack: f32,
+    release: f32,
+    vel_sens: f32,
+    ens_on: bool,
+    ens_depth: f32,
+    ens_speed: f32,
+    width: f32,
+    gain: f32,
+    tone: Svf,
+    body: Svf,
+    ensemble: Ensemble,
+}
+
+impl Strings {
+    pub fn new(sample_rate: f32) -> Self {
+        let voices = (0..VOICES)
+            .map(|_| Voice {
+                pitch: 0,
+                velocity: 0.0,
+                age: 0,
+                held: false,
+                saw8: PolyBlepOsc::new(Waveform::Saw),
+                saw4: PolyBlepOsc::new(Waveform::Saw),
+                pulse8: PolyBlepOsc::new(Waveform::Square),
+                saw16: PolyBlepOsc::new(Waveform::Saw),
+                env: Adsr::default(),
+            })
+            .collect();
+        let mut body = Svf::default();
+        body.set(1_100.0, 0.5, sample_rate);
+        let mut s = Self {
+            sr: sample_rate,
+            voices,
+            clock: 0,
+            violin: 0.8,
+            viola: 0.5,
+            bass: 0.0,
+            formant: 0.3,
+            attack: 0.15,
+            release: 0.8,
+            vel_sens: 0.0,
+            ens_on: true,
+            ens_depth: 0.7,
+            ens_speed: 0.5,
+            width: 0.8,
+            gain: 1.0,
+            tone: Svf::default(),
+            body,
+            ensemble: Ensemble::new(sample_rate),
+        };
+        for p in INFO.params {
+            s.set_param(p.id, p.default);
+        }
+        s
+    }
+
+    fn update_envs(&mut self) {
+        for v in &mut self.voices {
+            v.env.set(self.attack, 0.01, 1.0, self.release, self.sr);
+        }
+    }
+}
+
+impl Instrument for Strings {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "violin" => self.violin = value,
+            "viola" => self.viola = value,
+            "bass" => self.bass = value,
+            "brightness" => {
+                let hz = 800.0 * (value.clamp(0.0, 1.0) * 4.0).exp2();
+                self.tone.set(hz, 0.15, self.sr);
+            }
+            "formant" => self.formant = value,
+            "attack" => {
+                self.attack = value;
+                self.update_envs();
+            }
+            "release" => {
+                self.release = value;
+                self.update_envs();
+            }
+            "vel_sens" => self.vel_sens = value,
+            "ens_mode" => {
+                let mode = value.round() as i32;
+                self.ens_on = mode != 0;
+                self.ensemble.set_rates(if mode == 2 {
+                    EnsembleRates::RS
+                } else {
+                    EnsembleRates::SOLINA
+                });
+            }
+            "ens_depth" => self.ens_depth = value,
+            "ens_speed" => self.ens_speed = value,
+            "width" => self.width = value,
+            "gain" => self.gain = db_to_gain(value),
+            _ => return,
+        }
+        if matches!(id, "ens_depth" | "ens_speed" | "width") {
+            self.ensemble
+                .set(self.ens_depth, self.ens_speed, self.width);
+        }
+    }
+
+    fn note_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        let i = self
+            .voices
+            .iter()
+            .position(|v| v.pitch == pitch && v.env.is_active())
+            .or_else(|| self.voices.iter().position(|v| !v.env.is_active()))
+            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        let sr = self.sr;
+        let v = &mut self.voices[i];
+        let hz = midi_to_hz(pitch as f32);
+        // Divide-down: every register is an exact octave of the same top-octave clock.
+        v.saw8.set_freq(hz, sr);
+        v.saw4.set_freq(hz * 2.0, sr);
+        v.pulse8.set_freq(hz, sr);
+        v.saw16.set_freq(hz * 0.5, sr);
+        v.pitch = pitch;
+        v.velocity = velocity.clamp(0.0, 1.0);
+        v.age = self.clock;
+        v.held = true;
+        v.env.gate_on();
+    }
+
+    fn note_off(&mut self, pitch: u8) {
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.pitch == pitch && v.held)
+        {
+            v.held = false;
+            v.env.gate_off();
+        }
+    }
+
+    fn all_notes_off(&mut self) {
+        for v in &mut self.voices {
+            v.held = false;
+            v.env.gate_off();
+        }
+    }
+
+    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        let (violin, viola, bass) = (self.violin, self.viola, self.bass);
+        let mut start = 0;
+        while start < n {
+            let len = (n - start).min(CHUNK);
+            let mut buf = [0.0f32; CHUNK];
+            let mut any = false;
+            for v in self.voices.iter_mut().filter(|v| v.env.is_active()) {
+                any = true;
+                let amp = (1.0 - self.vel_sens * (1.0 - v.velocity)) * MIX;
+                for out in buf.iter_mut().take(len) {
+                    let x = violin * (v.saw8.next() + 0.6 * v.saw4.next())
+                        + viola * 0.8 * v.pulse8.next()
+                        + bass * v.saw16.next();
+                    *out += x * v.env.next() * amp;
+                }
+            }
+            if any || self.ens_on {
+                for (i, &x) in buf.iter().take(len).enumerate() {
+                    let t = self.tone.process(x).low;
+                    let y = t + self.formant * self.body.process(t).band;
+                    let (l, r) = if self.ens_on {
+                        self.ensemble.process(y)
+                    } else {
+                        (y, y)
+                    };
+                    left[start + i] += l * self.gain;
+                    right[start + i] += r * self.gain;
+                }
+            }
+            start += len;
+        }
+    }
+}
+
+static PRESETS: &[Preset] = &[
+    Preset {
+        name: "Oxygene Strings",
+        tags: &["strings", "70s", "pad", "classic", "lush"],
+        params: &[
+            ("violin", 0.8),
+            ("viola", 0.6),
+            ("brightness", 0.55),
+            ("attack", 0.3),
+            ("release", 1.2),
+            ("ens_depth", 0.8),
+        ],
+    },
+    Preset {
+        name: "ARP Ensemble",
+        tags: &["strings", "70s", "warm", "classic"],
+        params: &[
+            ("violin", 0.7),
+            ("viola", 0.7),
+            ("bass", 0.3),
+            ("brightness", 0.5),
+            ("formant", 0.4),
+            ("attack", 0.2),
+            ("release", 0.9),
+        ],
+    },
+    Preset {
+        name: "Cello Section",
+        tags: &["strings", "cello", "dark", "low"],
+        params: &[
+            ("violin", 0.0),
+            ("viola", 0.6),
+            ("bass", 1.0),
+            ("brightness", 0.35),
+            ("formant", 0.5),
+            ("attack", 0.25),
+            ("release", 0.7),
+            ("ens_depth", 0.6),
+            ("width", 0.6),
+        ],
+    },
+    Preset {
+        name: "Slow Swell",
+        tags: &["strings", "pad", "swell", "ambient"],
+        params: &[
+            ("violin", 0.8),
+            ("viola", 0.5),
+            ("brightness", 0.5),
+            ("attack", 2.5),
+            ("release", 3.0),
+            ("ens_depth", 0.9),
+            ("ens_speed", 0.3),
+        ],
+    },
+    Preset {
+        name: "Bright Violins",
+        tags: &["strings", "bright", "violin", "lead"],
+        params: &[
+            ("violin", 1.0),
+            ("viola", 0.2),
+            ("brightness", 0.85),
+            ("formant", 0.5),
+            ("attack", 0.12),
+            ("release", 0.6),
+            ("ens_speed", 0.6),
+        ],
+    },
+    Preset {
+        name: "Dark 70s Strings",
+        tags: &["strings", "70s", "dark", "warm", "lofi"],
+        params: &[
+            ("violin", 0.6),
+            ("viola", 0.8),
+            ("bass", 0.2),
+            ("brightness", 0.25),
+            ("formant", 0.2),
+            ("attack", 0.35),
+            ("release", 1.0),
+            ("ens_depth", 0.85),
+        ],
+    },
+    Preset {
+        name: "Disco Strings",
+        tags: &["strings", "disco", "70s", "bright", "stab"],
+        params: &[
+            ("violin", 1.0),
+            ("viola", 0.4),
+            ("brightness", 0.75),
+            ("attack", 0.02),
+            ("release", 0.4),
+            ("ens_mode", 2.0),
+            ("ens_depth", 0.6),
+            ("ens_speed", 0.7),
+            ("vel_sens", 0.3),
+        ],
+    },
+    Preset {
+        name: "Wide Ensemble Pad",
+        tags: &["pad", "wide", "lush", "80s"],
+        params: &[
+            ("violin", 0.7),
+            ("viola", 0.7),
+            ("bass", 0.2),
+            ("brightness", 0.6),
+            ("attack", 0.8),
+            ("release", 2.0),
+            ("ens_mode", 2.0),
+            ("ens_depth", 1.0),
+            ("ens_speed", 0.4),
+            ("width", 1.0),
+        ],
+    },
+    Preset {
+        name: "Dry Divide-Down",
+        tags: &["strings", "dry", "organ", "raw"],
+        params: &[
+            ("violin", 0.8),
+            ("viola", 0.4),
+            ("brightness", 0.6),
+            ("attack", 0.05),
+            ("release", 0.4),
+            ("ens_mode", 0.0),
+        ],
+    },
+    Preset {
+        name: "Vox Strings",
+        tags: &["choir", "pad", "vocal", "soft"],
+        params: &[
+            ("violin", 0.3),
+            ("viola", 1.0),
+            ("brightness", 0.4),
+            ("formant", 0.9),
+            ("attack", 0.6),
+            ("release", 1.5),
+            ("ens_mode", 2.0),
+            ("ens_depth", 0.8),
+            ("ens_speed", 0.2),
+        ],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0f32, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn a_note_makes_stereo_sound_and_release_ends_it() {
+        let mut s = Strings::new(48_000.0);
+        s.note_on(60, 1.0);
+        let (mut l, mut r) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+        s.render(&mut l, &mut r);
+        let p = peak(&l).max(peak(&r));
+        assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+        assert!(p > 0.1 && p < 0.8, "peak {p}");
+        assert!(
+            l.iter().zip(&r).any(|(a, b)| (a - b).abs() > 0.01),
+            "ensemble is stereo"
+        );
+        s.note_off(60);
+        for _ in 0..8 {
+            l.fill(0.0);
+            r.fill(0.0);
+            s.render(&mut l, &mut r);
+        }
+        assert!(peak(&l) < 1e-3 && peak(&r) < 1e-3);
+    }
+
+    #[test]
+    fn presets_are_valid_and_a_chord_stays_in_range() {
+        assert!((8..=16).contains(&PRESETS.len()));
+        for preset in PRESETS {
+            let mut s = Strings::new(48_000.0);
+            for &(id, value) in preset.params {
+                let p = INFO.params.iter().find(|p| p.id == id);
+                let p = p.unwrap_or_else(|| panic!("{}: unknown param {id}", preset.name));
+                assert!(value >= p.min && value <= p.max, "{}: {id}", preset.name);
+                s.set_param(id, value);
+            }
+            for pitch in [48, 55, 60, 64, 67, 72] {
+                s.note_on(pitch, 1.0);
+            }
+            let (mut l, mut r) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+            s.render(&mut l, &mut r);
+            let p = peak(&l).max(peak(&r));
+            assert!(l.iter().chain(&r).all(|x| x.is_finite()), "{}", preset.name);
+            assert!(p > 0.01 && p < 2.5, "{}: peak {p}", preset.name);
+        }
+    }
+}

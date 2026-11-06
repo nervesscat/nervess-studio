@@ -1,5 +1,7 @@
 //! Three-band compressor: Linkwitz-Riley crossovers, then a compressor per band. Controls
-//! the low end without dulling the top, tames harsh mids, glues a master band by band.
+//! the low end without dulling the top, tames harsh mids, glues a master band by band. Keyed
+//! from another track, the key is split by the same crossovers and each band listens to its
+//! own part of it: a kick ducks only the bass's low band.
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::crossover::Crossover3;
@@ -199,6 +201,8 @@ pub struct Multiband {
     output: f32,
     mix: f32,
     xover: [Crossover3; 2],
+    /// The sidechain key's crossovers, tuned like `xover`.
+    key_xover: [Crossover3; 2],
 }
 
 impl Multiband {
@@ -211,11 +215,43 @@ impl Multiband {
             output: 1.0,
             mix: 1.0,
             xover: [Crossover3::default(); 2],
+            key_xover: [Crossover3::default(); 2],
         };
         for p in INFO.params {
             m.set_param(p.id, p.default);
         }
         m
+    }
+}
+
+impl Multiband {
+    /// The compressor, each band detecting on its band of `key` when given (a sidechain) or
+    /// of the input.
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
+        let (out, mix) = (self.output, self.mix);
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let bl = self.xover[0].process(*l);
+            let br = self.xover[1].process(*r);
+            let (kl, kr) = match key {
+                Some((a, b)) => (
+                    self.key_xover[0].process(a.get(i).copied().unwrap_or(0.0)),
+                    self.key_xover[1].process(b.get(i).copied().unwrap_or(0.0)),
+                ),
+                None => (bl, br),
+            };
+            let (mut yl, mut yr) = (0.0, 0.0);
+            for (k, band) in self.bands.iter_mut().enumerate() {
+                // Stereo-linked per band.
+                let g = band.gain(kl[k].abs().max(kr[k].abs()));
+                yl += bl[k] * g;
+                yr += br[k] * g;
+            }
+            // The dry path is the bands summed untouched: the crossovers' allpass, so a
+            // parallel blend does not comb against the phase-shifted wet signal.
+            let (dl, dr) = (bl[0] + bl[1] + bl[2], br[0] + br[1] + br[2]);
+            *l = dl + (yl * out - dl) * mix;
+            *r = dr + (yr * out - dr) * mix;
+        }
     }
 }
 
@@ -249,33 +285,34 @@ impl Effect for Multiband {
             }
             _ => return,
         }
-        for x in &mut self.xover {
+        for x in self.xover.iter_mut().chain(self.key_xover.iter_mut()) {
             x.set(self.low_freq, self.high_freq, self.sr);
         }
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let (out, mix) = (self.output, self.mix);
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let bl = self.xover[0].process(*l);
-            let br = self.xover[1].process(*r);
-            let (mut yl, mut yr) = (0.0, 0.0);
-            for (k, band) in self.bands.iter_mut().enumerate() {
-                // Stereo-linked per band.
-                let g = band.gain(bl[k].abs().max(br[k].abs()));
-                yl += bl[k] * g;
-                yr += br[k] * g;
-            }
-            // The dry path is the bands summed untouched: the crossovers' allpass, so a
-            // parallel blend does not comb against the phase-shifted wet signal.
-            let (dl, dr) = (bl[0] + bl[1] + bl[2], br[0] + br[1] + br[2]);
-            *l = dl + (yl * out - dl) * mix;
-            *r = dr + (yr * out - dr) * mix;
-        }
+        self.run(left, right, None);
+    }
+
+    fn accepts_sidechain(&self) -> bool {
+        true
+    }
+
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.run(left, right, Some((key_left, key_right)));
     }
 
     fn reset(&mut self) {
-        self.xover.iter_mut().for_each(Crossover3::reset);
+        self.xover
+            .iter_mut()
+            .chain(self.key_xover.iter_mut())
+            .for_each(Crossover3::reset);
         for b in &mut self.bands {
             b.red = 0.0;
         }
@@ -327,6 +364,39 @@ mod tests {
         m.set_param("mix", 1.0);
         m.set_param("hi_gain", 6.0);
         assert!((change_db(&mut m, 8000.0, 0.1) - 6.0).abs() < 0.3);
+    }
+
+    #[test]
+    fn a_low_key_ducks_only_the_low_band() {
+        let mut m = Multiband::new(SR);
+        assert!(m.accepts_sidechain());
+        for p in ["lo_", "mid_", "hi_"] {
+            m.set_param(&format!("{p}threshold"), -30.0);
+            m.set_param(&format!("{p}ratio"), 8.0);
+        }
+        let n = 24_000;
+        let tone = |f: f32, amp: f32| -> Vec<f32> {
+            (0..n)
+                .map(|i| amp * (studio_dsp::TAU * f * i as f32 / SR).sin())
+                .collect()
+        };
+        // Quiet program (under every threshold) with a bass note and a hi-hat-ish tone.
+        let change = |m: &mut Multiband, f: f32, key: &[f32]| {
+            let x = tone(f, 0.02);
+            let (mut l, mut r) = (x.clone(), x.clone());
+            m.reset();
+            m.process_sidechain(&mut l, &mut r, key, key);
+            let e = |v: &[f32]| v[n / 2..].iter().map(|s| s * s).sum::<f32>();
+            10.0 * (e(&l) / e(&x)).log10()
+        };
+        let kick = tone(50.0, 0.9);
+        assert!(change(&mut m, 60.0, &kick) < -15.0, "low band ducks");
+        assert!(
+            change(&mut m, 6000.0, &kick).abs() < 0.2,
+            "high band untouched"
+        );
+        let silent = vec![0.0; n];
+        assert!(change(&mut m, 60.0, &silent).abs() < 0.2);
     }
 
     #[test]

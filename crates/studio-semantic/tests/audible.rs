@@ -248,7 +248,7 @@ fn wider_widens_a_stereo_signal_through_every_effect_that_answers_to_it() {
             fx.set_tempo(120.0);
             let n = 24_000;
             let (mut seed1, mut seed2) = (1u32, 7u32);
-            let mut noise = |s: &mut u32| {
+            let noise = |s: &mut u32| {
                 *s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 (*s >> 9) as f32 / (1u32 << 23) as f32 * 2.0 - 1.0
             };

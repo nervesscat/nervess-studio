@@ -128,9 +128,11 @@ fn processor(
     info: &'static DeviceInfo,
     sample_rate: f32,
     effect: bool,
+    tag: u64,
 ) -> Result<Processor, String> {
     let plugin = Plugin::create(entry, &desc.id)?;
-    Processor::new(plugin, info, sample_rate, effect).map_err(|e| format!("{}: {e}", desc.name))
+    Processor::new(plugin, info, sample_rate, effect, tag)
+        .map_err(|e| format!("{}: {e}", desc.name))
 }
 
 pub(crate) fn instrument_from(
@@ -138,8 +140,9 @@ pub(crate) fn instrument_from(
     desc: &PluginDesc,
     info: &'static DeviceInfo,
     sample_rate: f32,
+    tag: u64,
 ) -> Result<Box<dyn Instrument>, String> {
-    let p = processor(entry, desc, info, sample_rate, false)?;
+    let p = processor(entry, desc, info, sample_rate, false, tag)?;
     Ok(Box::new(ClapInstrument(p)))
 }
 
@@ -148,8 +151,9 @@ pub(crate) fn effect_from(
     desc: &PluginDesc,
     info: &'static DeviceInfo,
     sample_rate: f32,
+    tag: u64,
 ) -> Result<Box<dyn Effect>, String> {
-    let p = processor(entry, desc, info, sample_rate, true)?;
+    let p = processor(entry, desc, info, sample_rate, true, tag)?;
     Ok(Box::new(ClapEffect(p)))
 }
 
@@ -158,8 +162,9 @@ pub fn instrument(
     desc: &PluginDesc,
     info: &'static DeviceInfo,
     sample_rate: f32,
+    tag: u64,
 ) -> Result<Box<dyn Instrument>, String> {
-    instrument_from(library::load(&desc.path)?, desc, info, sample_rate)
+    instrument_from(library::load(&desc.path)?, desc, info, sample_rate, tag)
 }
 
 /// Loads, initialises and activates an effect plugin.
@@ -167,8 +172,9 @@ pub fn effect(
     desc: &PluginDesc,
     info: &'static DeviceInfo,
     sample_rate: f32,
+    tag: u64,
 ) -> Result<Box<dyn Effect>, String> {
-    effect_from(library::load(&desc.path)?, desc, info, sample_rate)
+    effect_from(library::load(&desc.path)?, desc, info, sample_rate, tag)
 }
 
 #[cfg(test)]
@@ -208,7 +214,8 @@ mod tests {
     #[test]
     fn instrument_plays_notes_and_takes_params() {
         let desc = described().remove(0);
-        let mut synth = instrument_from(fake::entry(), &desc, leak_info(&desc), 48_000.0).unwrap();
+        let mut synth =
+            instrument_from(fake::entry(), &desc, leak_info(&desc), 48_000.0, 0).unwrap();
         let (mut l, mut r) = (vec![0.0; 300], vec![0.0; 300]);
         synth.render(&mut l, &mut r);
         assert!(l.iter().all(|s| *s == 0.0), "silent without notes");
@@ -240,7 +247,7 @@ mod tests {
         use crate::state::STATE_KEY;
         let desc = described().remove(0);
         let info = leak_info(&desc);
-        let mut a = instrument_from(fake::entry(), &desc, info, 48_000.0).unwrap();
+        let mut a = instrument_from(fake::entry(), &desc, info, 48_000.0, 0).unwrap();
         a.set_param("3", 0.25);
         let (mut l, mut r) = (vec![0.0; 32], vec![0.0; 32]);
         a.render(&mut l, &mut r);
@@ -255,7 +262,7 @@ mod tests {
         a.set_data(STATE_KEY, &data[0].1);
         assert!(a.take_data().is_empty());
 
-        let mut b = instrument_from(fake::entry(), &desc, info, 48_000.0).unwrap();
+        let mut b = instrument_from(fake::entry(), &desc, info, 48_000.0, 0).unwrap();
         b.set_data(STATE_KEY, &data[0].1);
         assert!(
             b.take_data().is_empty(),
@@ -270,7 +277,7 @@ mod tests {
     #[test]
     fn effect_processes_in_place() {
         let desc = described().remove(1);
-        let mut gain = effect_from(fake::entry(), &desc, leak_info(&desc), 44_100.0).unwrap();
+        let mut gain = effect_from(fake::entry(), &desc, leak_info(&desc), 44_100.0, 0).unwrap();
         let (mut l, mut r) = (vec![0.5; 128], vec![-0.25; 128]);
         gain.set_param("10", 2.0);
         gain.process(&mut l, &mut r);
@@ -282,11 +289,73 @@ mod tests {
     }
 
     #[test]
+    fn editor_edits_callbacks_and_restarts_go_through_the_control_side() {
+        use crate::live::{self, ParamEdit, TEST_LOCK};
+        use std::sync::atomic::Ordering;
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tag = 0xC1A9;
+        let desc = described().remove(1);
+        let mut gain = effect_from(fake::entry(), &desc, leak_info(&desc), 48_000.0, tag).unwrap();
+        let mine = || live::running().into_iter().find(|r| r.tag == tag);
+        assert_eq!(mine().unwrap().kind, "clap:test.gain");
+        let (mut l, mut r) = (vec![0.5; 64], vec![0.5; 64]);
+
+        // An edit in the plugin's editor is reported once, in studio units; its callback runs
+        // on the next idle.
+        gain.set_param("10", fake::EDIT_IN_EDITOR as f32);
+        gain.process(&mut l, &mut r);
+        let edits: Vec<ParamEdit> = live::take_param_edits()
+            .into_iter()
+            .filter(|e| e.tag == tag)
+            .collect();
+        assert_eq!(
+            edits,
+            [ParamEdit {
+                tag,
+                kind: "clap:test.gain".into(),
+                param: "10".into(),
+                value: 2.0
+            }]
+        );
+        assert!(live::take_param_edits().iter().all(|e| e.tag != tag));
+        let calls = fake::MAIN_THREAD_CALLS.load(Ordering::Relaxed);
+        live::idle();
+        assert!(fake::MAIN_THREAD_CALLS.load(Ordering::Relaxed) > calls);
+
+        // A latency change: the device parks (passing audio through untouched), the control
+        // side reactivates the plugin, and the new latency is reported.
+        gain.set_param("10", fake::CHANGE_LATENCY as f32);
+        gain.process(&mut l, &mut r);
+        assert_eq!(gain.latency(), 32);
+        live::idle();
+        let (mut l, mut r) = (vec![0.25; 64], vec![0.25; 64]);
+        gain.process(&mut l, &mut r);
+        assert!(l.iter().all(|s| *s == 0.25), "parked: untouched");
+        live::idle();
+        assert_eq!(gain.latency(), 64);
+        assert_eq!(mine().unwrap().latency, 64);
+        gain.process(&mut l, &mut r);
+        assert!(l.iter().all(|s| (*s - 0.5).abs() < 1e-6), "{}", l[0]);
+
+        // States: reported when new, then only when they change.
+        let states: Vec<_> = live::take_states()
+            .into_iter()
+            .filter(|s| s.0 == tag)
+            .collect();
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0].1, crate::state::STATE_KEY);
+        assert!(live::take_states().iter().all(|s| s.0 != tag));
+
+        drop(gain);
+        assert!(mine().is_none(), "dropping the device unregisters it");
+    }
+
+    #[test]
     fn unknown_plugin_ids_fail_cleanly() {
         let mut desc = described().remove(0);
         desc.id = "test.missing".into();
         let info = leak_info(&desc);
-        let e = instrument_from(fake::entry(), &desc, info, 48_000.0)
+        let e = instrument_from(fake::entry(), &desc, info, 48_000.0, 0)
             .err()
             .unwrap();
         assert!(e.contains("could not create"), "{e}");

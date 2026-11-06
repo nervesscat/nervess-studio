@@ -2,9 +2,11 @@
 //! handler, memory streams for state, and the event and parameter-change lists handed to
 //! `process`. The lists are preallocated: nothing here allocates on the audio thread.
 
+use crate::live::Shared;
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use vst3::Steinberg::Vst::{
     Event, IComponentHandler, IComponentHandlerTrait, IEventList, IEventListTrait,
     IHostApplication, IHostApplicationTrait, IParamValueQueue, IParamValueQueueTrait,
@@ -73,7 +75,14 @@ impl IHostApplicationTrait for HostApp {
 #[derive(Default)]
 pub(crate) struct Handler {
     pub restart: AtomicBool,
+    /// The running device's shared state, once there is one (not while scanning).
+    pub shared: OnceLock<Arc<Shared>>,
 }
+
+/// Restart reasons that need the component deactivated and activated again.
+const RESTART_FLAGS: int32 = vst3::Steinberg::Vst::RestartFlags_::kReloadComponent
+    | vst3::Steinberg::Vst::RestartFlags_::kIoChanged
+    | vst3::Steinberg::Vst::RestartFlags_::kLatencyChanged;
 
 impl Class for Handler {
     type Interfaces = (IComponentHandler,);
@@ -83,14 +92,20 @@ impl IComponentHandlerTrait for Handler {
     unsafe fn beginEdit(&self, _id: ParamID) -> tresult {
         kResultOk
     }
-    unsafe fn performEdit(&self, _id: ParamID, _value: ParamValue) -> tresult {
+    unsafe fn performEdit(&self, id: ParamID, value: ParamValue) -> tresult {
+        // The edit reaches the controller only: the processor gets it in its next block.
+        if let Some(s) = self.shared.get() {
+            s.edits.record(id, value, true);
+        }
         kResultOk
     }
     unsafe fn endEdit(&self, _id: ParamID) -> tresult {
         kResultOk
     }
-    unsafe fn restartComponent(&self, _flags: int32) -> tresult {
-        self.restart.store(true, Ordering::Relaxed);
+    unsafe fn restartComponent(&self, flags: int32) -> tresult {
+        if flags & RESTART_FLAGS != 0 {
+            self.restart.store(true, Ordering::Release);
+        }
         kResultOk
     }
 }

@@ -6,6 +6,9 @@ action, human or agent, is logged, so agents can learn the human's taste.
 
 - Studio: `cargo run -p studio-server` → http://127.0.0.1:7340 (MCP at `/mcp`, or `--stdio`)
 - UI: `cd ui && pnpm install && pnpm dev`
+- Command line: `cargo install --path crates/studio-cli` gives `nervess`: render (WAV/FLAC,
+  stems, sections, loudness targets), run commands or MCP tools on project files, analyse,
+  convert, validate, diff, replay the action log ([all commands](crates/studio-cli/README.md))
 - One file: `(cd ui && pnpm build) && cargo build --release -p studio-server --features embed-ui`
   gives `target/release/nervess-studio` with the UI inside, to copy anywhere and run.
 
@@ -47,4 +50,5 @@ action, human or agent, is logged, so agents can learn the human's taste.
 - [Instruments and effects](docs/manual/devices/README.md): every parameter and preset, generated from the code
 - [MCP reference](docs/manual/mcp/README.md): every tool with its schema and an example, generated from the server
 - [User manual](docs/manual/README.md), [agent guide](docs/agents/README.md), [developer guide](docs/developer/README.md)
+- [The `nervess` command line](crates/studio-cli/README.md)
 - [Architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md)

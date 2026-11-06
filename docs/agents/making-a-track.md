@@ -221,7 +221,7 @@ of the chain, as one undo step:
 { "name": "apply_adjective", "arguments": { "device": "Bass", "adjective": "warmer" } }
 { "name": "apply_adjective", "arguments": { "track": "Pad", "adjective": "a bit darker and much wider" } }
 { "name": "apply_adjective", "arguments": { "track": "Lead", "adjective": "more space", "dry_run": true } }
-{ "name": "list_adjectives", "arguments": { "device": "Pad/Plate Reverb" } }
+{ "name": "list_adjectives", "arguments": { "device": "Pad/BBD Chorus" } }
 ```
 
 The words are brighter, darker, warmer, punchier, wider, more_space, dirtier and softer, with

@@ -1810,6 +1810,94 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.dimension",
+        &[
+            (Brighter, &[mul("tone", 1.25, 4000.0, 16_000.0)]),
+            (Darker, &[mul("tone", 0.8, 3000.0, 16_000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("low_cut", 0.75, 20.0, 500.0),
+                    mul("tone", 0.9, 3000.0, 16_000.0),
+                ],
+            ),
+            (
+                Wider,
+                &[add("mix", 0.12, 0.0, 0.9), steps("mode", 1.0, 0.0, 3.0)],
+            ),
+            (MoreSpace, &[add("mix", 0.1, 0.0, 0.9)]),
+            (Softer, &[add("mix", -0.1, 0.1, 1.0)]),
+        ],
+    ),
+    (
+        "fx.expander",
+        &[
+            (
+                Punchier,
+                &[
+                    add("threshold", 3.0, -60.0, -10.0),
+                    mul("ratio", 1.3, 1.5, 6.0),
+                    mul("release", 0.75, 20.0, 2000.0),
+                ],
+            ),
+            (
+                Softer,
+                &[add("range", -8.0, 6.0, 60.0), add("knee", 4.0, 0.0, 24.0)],
+            ),
+            (
+                MoreSpace,
+                &[
+                    mul("release", 1.5, 20.0, 800.0),
+                    add("range", -6.0, 6.0, 60.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.freeze",
+        &[
+            (Wider, &[add("spread", 0.2, 0.0, 1.0)]),
+            (
+                MoreSpace,
+                &[add("mix", 0.1, 0.0, 0.8), mul("size", 1.3, 40.0, 500.0)],
+            ),
+            (
+                Dirtier,
+                &[
+                    mul("spray", 1.5, 20.0, 600.0),
+                    add("density", -0.1, 0.1, 1.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("density", 0.15, 0.0, 1.0),
+                    mul("size", 1.3, 40.0, 500.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.freqshift",
+        &[
+            (Brighter, &[mul("tone", 1.3, 3000.0, 20_000.0)]),
+            (Darker, &[mul("tone", 0.7, 2000.0, 20_000.0)]),
+            (Wider, &[add("spread", 0.2, 0.0, 1.0)]),
+            (MoreSpace, &[add("feedback", 0.1, -0.95, 0.7)]),
+            (
+                Dirtier,
+                &[mul("feedback", 1.3, -0.9, 0.9), add("mix", 0.1, 0.0, 1.0)],
+            ),
+            (
+                Softer,
+                &[
+                    add("mix", -0.15, 0.1, 1.0),
+                    mul("feedback", 0.7, -0.95, 0.95),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.hall",
         &[
             (Brighter, &[mul("damping", 1.4, 2000.0, 18_000.0)]),

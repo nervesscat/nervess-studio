@@ -107,10 +107,10 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   },
   {
     "category": "Drums",
-    "description": "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. Per-sound tune, decay, level, pan and choke group (a pad cuts the others sounding in its group; the hats share group 1).",
+    "description": "Synthesised 808/909-style drum kit on General MIDI drum notes: kick 36, rim 37, snare 38/40, clap 39, hats 42/44/46, toms 41-50, crash 49/57, cowbell 56. With Accent up, notes at velocity 100 and over are louder and punchier, like the machines' accent step. Per-sound tune, decay, level, pan and choke group (a pad cuts the others sounding in its group; the hats share group 1).",
     "kind": "synth.drums",
     "name": "Drum Machine",
-    "presets": 15,
+    "presets": 18,
     "role": "instrument"
   },
   {

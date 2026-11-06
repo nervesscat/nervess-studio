@@ -1530,3 +1530,106 @@ fn duplicate_clip_onto_another_track_is_one_undo_step() {
         serde_json::from_str(r#"{"type":"duplicate_clip","clip":1,"start":null}"#).unwrap();
     assert!(matches!(cmd, Command::DuplicateClip { track: None, .. }));
 }
+
+#[test]
+fn effects_move_between_chains_and_undo_restores() {
+    let mut s = session();
+    let me = Actor::human();
+    let a = add_synth_track(&mut s);
+    let b = add_synth_track(&mut s);
+    let run = |s: &mut Session, c: Command| s.execute(&me, Source::Ui, c);
+    let add = |s: &mut Session, track| {
+        run(
+            s,
+            Command::AddEffect {
+                track,
+                kind: "fx.compressor".into(),
+                name: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0]
+    };
+    let comp = add(&mut s, Some(a));
+    let other = add(&mut s, Some(b));
+    run(
+        &mut s,
+        Command::SetParam {
+            device: comp,
+            param: "threshold".into(),
+            value: -20.0,
+        },
+    )
+    .unwrap();
+    run(
+        &mut s,
+        Command::SetBypass {
+            device: comp,
+            bypass: true,
+        },
+    )
+    .unwrap();
+    run(
+        &mut s,
+        Command::SetSidechain {
+            device: comp,
+            source: Some(b),
+        },
+    )
+    .unwrap();
+    let before = s.project().clone();
+    let chain = |s: &Session, t: Id| -> Vec<Id> {
+        s.project()
+            .track(t)
+            .unwrap()
+            .bus
+            .effects
+            .iter()
+            .map(|d| d.id)
+            .collect()
+    };
+    let mv = |track, index| Command::MoveEffectToTrack {
+        device: comp,
+        track,
+        index,
+    };
+    // To the front of b's chain: same id, params and bypass; a key from b itself is let go.
+    run(&mut s, mv(Some(b), 0)).unwrap();
+    assert_eq!(chain(&s, a), Vec::<Id>::new());
+    assert_eq!(chain(&s, b), vec![comp, other]);
+    let d = s.project().device(comp).unwrap();
+    assert_eq!(d.params.get("threshold"), Some(&-20.0));
+    assert!(d.bypass);
+    assert_eq!(d.sidechain, None);
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+    // An index past the end clamps; the master is `None`.
+    run(&mut s, mv(None, 99)).unwrap();
+    assert_eq!(s.project().master.effects.last().unwrap().id, comp);
+    assert_eq!(s.project().device(comp).unwrap().sidechain, Some(b));
+    // Unknown device or track, and instruments, are refused.
+    assert!(run(&mut s, mv(Some(9999), 0)).is_err());
+    let missing = Command::MoveEffectToTrack {
+        device: 9999,
+        track: Some(a),
+        index: 0,
+    };
+    assert!(run(&mut s, missing).is_err());
+    let inst = run(
+        &mut s,
+        Command::SetInstrument {
+            track: a,
+            kind: "synth.basic".into(),
+            name: None,
+        },
+    )
+    .unwrap()
+    .created[0];
+    let on_inst = Command::MoveEffectToTrack {
+        device: inst,
+        track: Some(b),
+        index: 0,
+    };
+    assert!(run(&mut s, on_inst).is_err());
+}

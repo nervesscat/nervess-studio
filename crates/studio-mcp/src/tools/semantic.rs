@@ -13,13 +13,15 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "apply_adjective",
-            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it. `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: \"a bit warmer and much wider\", \"less dirty\". `dry_run: true` only reports. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.",
+            description: "Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like \"airy\", \"fatter\", \"roomier\", \"gritty\", \"gentler\" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or \"master\") it moves every enabled device on it. `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: \"a bit warmer and much wider\", \"less dirty\". `dry_run: true` only reports. `listen: true` also renders the track alone before and after (from its first clip, `seconds` long, default 4) and reports the measured change: level, brightness (high-frequency share), stereo width, tail and each band in dB; it works with `dry_run` too, so you can hear a word before using it. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.",
             input_schema: || json!({ "type": "object", "properties": {
                 "track": { "type": ["integer", "string"], "description": "Track id or name, or \"master\": every enabled device on it" },
                 "device": { "type": ["integer", "string"], "description": "Device id, or a path: \"Bass\" (its instrument), \"Bass/Reverb\", \"master/Limiter\"" },
                 "adjective": { "type": "string", "description": "brighter, darker, warmer, punchier, wider, more_space, dirtier or softer; or a phrase: \"a bit brighter and much wider\", \"less wide\"" },
                 "amount": { "type": "number", "minimum": -3, "maximum": 3, "description": "Step size, default 1" },
                 "dry_run": { "type": "boolean" },
+                "listen": { "type": "boolean", "description": "Render the track alone before and after (from its first clip) and report what changed audibly" },
+                "seconds": { "type": "number", "minimum": 1, "maximum": 16, "description": "How long to listen, default 4" },
             }, "required": ["adjective"] }),
             call: apply_adjective,
         },
@@ -31,6 +33,14 @@ pub fn tools() -> Vec<Tool> {
                 "kind": { "type": "string" },
             } }),
             call: list_adjectives,
+        },
+        Tool {
+            name: "macro_taste",
+            description: "How the human uses the sound macros, from the action log: per adjective, how often they applied it, how often they kept it (did not undo it next), their usual amount, and the device kinds they used it on. Optional `kind` narrows to one device kind. Use it to pick the words and amounts they like.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "kind": { "type": "string", "description": "Only macros applied to this device kind" },
+            } }),
+            call: macro_taste,
         },
     ]
 }
@@ -133,15 +143,14 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             untouched.push(json!({ "device": id, "name": d.name, "kind": d.kind }));
             continue;
         }
-        if !dry_run {
-            plan.push(Command::SetParams {
-                device: id,
-                params: changes
-                    .iter()
-                    .map(|c| (c.param.to_string(), c.to))
-                    .collect(),
-            })?;
-        }
+        // Pushed even on a dry run: the scratch project is what `listen` renders after.
+        plan.push(Command::SetParams {
+            device: id,
+            params: changes
+                .iter()
+                .map(|c| (c.param.to_string(), c.to))
+                .collect(),
+        })?;
         let mut entry = json!({
             "device": id,
             "name": d.name,
@@ -159,8 +168,24 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         }
         changed.push(entry);
     }
-    if !dry_run {
+    let heard = if args::bool_or(a, "listen", false)? {
+        let seconds = args::in_range("seconds", args::f64_or(a, "seconds", 4.0)?, 1.0, 16.0)?;
+        listen(p, plan.project(), &ids_for_listen(p, a)?, seconds)
+    } else {
+        None
+    };
+    if !dry_run && !plan.is_empty() {
         plan.commit(ctx)?;
+        let actor = ctx.actor.clone();
+        let kinds: Vec<&Value> = changed.iter().map(|c| &c["kind"]).collect();
+        let detail = json!({
+            "adjective": adjective.id(),
+            "phrase": args::str(a, "adjective")?,
+            "amount": f32_num(steps[0].1),
+            "kinds": kinds,
+        });
+        ctx.session
+            .note_event(&actor, studio_core::Source::Mcp, "macro", detail);
     }
     let mut out = if steps.len() == 1 {
         json!({ "adjective": adjective.id(), "amount": f32_num(steps[0].1) })
@@ -176,6 +201,9 @@ fn apply_adjective(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     }
     if !untouched.is_empty() {
         out["unchanged"] = json!(untouched);
+    }
+    if let Some(h) = heard {
+        out["heard"] = h;
     }
     if changed.is_empty() {
         let at = track.unwrap_or_else(|| "the track".into());
@@ -223,6 +251,197 @@ fn list_adjectives(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         })
         .collect();
     Ok(json!(list))
+}
+
+/// The track to listen to: the one named, or the one holding the device (`None`: the master).
+fn ids_for_listen(p: &Project, a: &Value) -> Result<Option<Id>, String> {
+    if args::has(a, "device") {
+        let id = resolve::device_arg(p, a, "device")?;
+        return Ok(resolve::locate(p, id).and_then(|l| l.track.map(|t| t.id)));
+    }
+    let v = &a["track"];
+    if v.as_str()
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("master"))
+        && !p
+            .tracks
+            .iter()
+            .any(|t| t.name.eq_ignore_ascii_case("master"))
+    {
+        return Ok(None);
+    }
+    resolve::track(p, v).map(Some)
+}
+
+/// `p` with only `track` (and the groups it sits in) audible; the whole mix for the master.
+fn alone(p: &Project, track: Option<Id>) -> Project {
+    let Some(track) = track else {
+        return p.clone();
+    };
+    let mut keep = vec![track];
+    let mut at = p.track(track).and_then(|t| t.group);
+    while let Some(g) = at {
+        if keep.contains(&g) {
+            break;
+        }
+        keep.push(g);
+        at = p.track(g).and_then(|t| t.group);
+    }
+    let mut p = p.clone();
+    for t in &mut p.tracks {
+        t.solo = false;
+        t.mute = !keep.contains(&t.id);
+    }
+    p
+}
+
+/// High-frequency share in dB: energy of the first difference over energy.
+fn brightness_db(a: &studio_engine::Stereo) -> f64 {
+    let (mut e, mut d) = (0f64, 0f64);
+    for ch in [&a.left, &a.right] {
+        for w in ch.windows(2) {
+            e += (w[1] as f64).powi(2);
+            d += ((w[1] - w[0]) as f64).powi(2);
+        }
+    }
+    if e < 1e-12 {
+        f64::NEG_INFINITY
+    } else {
+        10.0 * (d / e).log10()
+    }
+}
+
+/// Side over mid energy in dB (higher is wider).
+fn width_db(a: &studio_engine::Stereo) -> f64 {
+    let (mut m, mut s) = (0f64, 0f64);
+    for (&l, &r) in a.left.iter().zip(&a.right) {
+        m += ((l + r) as f64).powi(2);
+        s += ((l - r) as f64).powi(2);
+    }
+    if m < 1e-12 {
+        f64::NEG_INFINITY
+    } else {
+        10.0 * (s.max(1e-12) / m).log10()
+    }
+}
+
+/// Renders before and after and says what changed.
+fn listen(before: &Project, after: &Project, track: &Option<Id>, seconds: f64) -> Option<Value> {
+    use studio_engine::analysis::{analyze, spectrum_bands, to_db};
+    let sr = super::render::SAMPLE_RATE;
+    let from = track
+        .and_then(|t| {
+            before
+                .clips
+                .iter()
+                .filter(|c| c.track == t)
+                .map(|c| c.start)
+                .min_by(|a, b| a.total_cmp(b))
+        })
+        .unwrap_or(0.0);
+    let b = studio_engine::render(&alone(before, *track), sr, from, Some(seconds));
+    let a = studio_engine::render(&alone(after, *track), sr, from, Some(seconds));
+    let (ab, aa) = (analyze(&b), analyze(&a));
+    if ab.rms_db < -90.0 && aa.rms_db < -90.0 {
+        return Some(
+            json!({ "silent": true, "note": "the track is silent here: add notes or clips to hear it" }),
+        );
+    }
+    let r = |x: f64| (x * 10.0).round() / 10.0;
+    let tail = |s: &studio_engine::Stereo| {
+        let n = s.left.len();
+        let from = n * 3 / 4;
+        let e: f32 = s.left[from..]
+            .iter()
+            .chain(&s.right[from..])
+            .map(|v| v * v)
+            .sum();
+        to_db((e / ((n - from).max(1) * 2) as f32).sqrt()) as f64
+    };
+    let bands: Vec<Value> = spectrum_bands(&b)
+        .iter()
+        .zip(spectrum_bands(&a).iter())
+        .map(|(x, y)| json!({ "band": x.name, "change_db": r((y.rms_db - x.rms_db) as f64) }))
+        .collect();
+    let finite = |x: f64| {
+        if x.is_finite() {
+            json!(r(x))
+        } else {
+            Value::Null
+        }
+    };
+    Some(json!({
+        "from_beats": from,
+        "seconds": seconds,
+        "level_change_db": r((aa.rms_db - ab.rms_db) as f64),
+        "brightness_change_db": finite(brightness_db(&a) - brightness_db(&b)),
+        "width_change_db": finite(width_db(&a) - width_db(&b)),
+        "tail_change_db": finite(tail(&a) - tail(&b)),
+        "bands": bands,
+    }))
+}
+
+#[derive(Default)]
+struct MacroUse {
+    applied: u32,
+    undone: u32,
+    amounts: Vec<f64>,
+    kinds: std::collections::BTreeMap<String, u32>,
+}
+
+fn macro_taste(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    use studio_core::{Action, ActorKind};
+    let only = args::opt_str(a, "kind")?;
+    let entries = crate::tools::taste::log_entries(ctx);
+    let mut by: std::collections::BTreeMap<&'static str, MacroUse> = Default::default();
+    for (i, e) in entries.iter().enumerate() {
+        if e.actor.kind != ActorKind::Human {
+            continue;
+        }
+        let Action::Event { what, detail } = &e.action else {
+            continue;
+        };
+        if what != "macro" {
+            continue;
+        }
+        let Some(adj) = detail["adjective"].as_str().and_then(Adjective::parse) else {
+            continue;
+        };
+        let kind = detail["kind"].as_str().map(str::to_string);
+        if only.is_some_and(|k| kind.as_deref() != Some(k)) {
+            continue;
+        }
+        let u = by.entry(adj.id()).or_default();
+        u.applied += 1;
+        u.amounts.push(detail["amount"].as_f64().unwrap_or(1.0));
+        if let Some(k) = kind {
+            *u.kinds.entry(k).or_default() += 1;
+        }
+        // Undone when the human's next action is an undo.
+        let next = entries[i + 1..]
+            .iter()
+            .find(|n| n.actor.kind == ActorKind::Human);
+        if next.is_some_and(|n| matches!(n.action, Action::Undo)) {
+            u.undone += 1;
+        }
+    }
+    let list: Vec<Value> = by
+        .into_iter()
+        .map(|(adj, mut u)| {
+            u.amounts.sort_by(|x, y| x.total_cmp(y));
+            let median = u.amounts.get(u.amounts.len() / 2).copied().unwrap_or(1.0);
+            let mut kinds: Vec<_> = u.kinds.into_iter().collect();
+            kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
+            json!({
+                "adjective": adj,
+                "applied": u.applied,
+                "kept": u.applied - u.undone,
+                "undone": u.undone,
+                "usual_amount": median,
+                "kinds": kinds.into_iter().take(5).map(|(k, n)| json!({ "kind": k, "times": n })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    Ok(json!({ "macros": list }))
 }
 
 #[cfg(test)]
@@ -352,6 +571,81 @@ mod tests {
             json!({ "track": "Pad", "adjective": "wider", "amount": 3 }),
         );
         assert_eq!(v["changed"][0]["at_limit"], json!(["wider"]), "{v}");
+    }
+
+    #[test]
+    fn macro_taste_counts_what_the_human_keeps() {
+        use studio_core::{Actor, Session, Source};
+        let dir =
+            std::env::temp_dir().join(format!("studio-mcp-macro-taste-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = studio_log::ActionLog::open(dir.join("actions.jsonl")).unwrap();
+        let mut session = Session::new(studio_core::Project::default()).with_sink(Box::new(log));
+        let h = Actor::human();
+        let ev = |adj: &str, amount: f64| json!({ "device": 1, "kind": "synth.poly", "adjective": adj, "amount": amount });
+        session.note_event(&h, Source::Ui, "macro", ev("warmer", 0.5));
+        session.note_event(&h, Source::Ui, "macro", ev("warmer", 0.5));
+        session
+            .execute(
+                &h,
+                Source::Ui,
+                studio_core::Command::SetTempo { bpm: 100.0 },
+            )
+            .unwrap();
+        session.note_event(&h, Source::Ui, "macro", ev("brighter", 1.0));
+        assert!(session.undo(&h, Source::Ui));
+        session.note_event(&Actor::agent("x"), Source::Mcp, "macro", ev("dirtier", 1.0));
+        let mut ctx = crate::Ctx::new(&mut session, Actor::agent("test"), dir.clone());
+        let v = super::macro_taste(&mut ctx, &json!({})).unwrap();
+        let m = v["macros"].as_array().unwrap();
+        assert_eq!(m.len(), 2, "agents' macros are not the human's taste: {v}");
+        let warm = m.iter().find(|x| x["adjective"] == "warmer").unwrap();
+        assert_eq!(warm["applied"], 2);
+        assert_eq!(warm["kept"], 2);
+        assert_eq!(warm["usual_amount"], json!(0.5));
+        assert_eq!(warm["kinds"][0]["kind"], "synth.poly");
+        let bright = m.iter().find(|x| x["adjective"] == "brighter").unwrap();
+        assert_eq!(bright["undone"], 1);
+        let none = super::macro_taste(&mut ctx, &json!({ "kind": "fx.delay" })).unwrap();
+        assert!(none["macros"].as_array().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn listen_reports_what_changed_audibly() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "synth.basic" }),
+        );
+        s.ok(
+            "add_clip",
+            json!({ "track": "Lead", "start": 0, "length": 4, "notes": "A3:2 C4:2" }),
+        );
+        let v = s.ok(
+            "apply_adjective",
+            json!({ "track": "Lead", "adjective": "much brighter", "dry_run": true, "listen": true, "seconds": 2 }),
+        );
+        let heard = &v["heard"];
+        assert!(heard["brightness_change_db"].as_f64().unwrap() > 1.0, "{v}");
+        let d = s.ok(
+            "apply_adjective",
+            json!({ "track": "Lead", "adjective": "darker", "listen": true, "seconds": 2 }),
+        );
+        assert!(
+            d["heard"]["brightness_change_db"].as_f64().unwrap() < -0.5,
+            "{d}"
+        );
+        // Nothing playing: it says so.
+        s.ok(
+            "create_track",
+            json!({ "name": "Empty", "instrument": "synth.basic" }),
+        );
+        let e = s.ok(
+            "apply_adjective",
+            json!({ "track": "Empty", "adjective": "brighter", "dry_run": true, "listen": true, "seconds": 1 }),
+        );
+        assert_eq!(e["heard"]["silent"], true, "{e}");
     }
 
     #[test]

@@ -133,7 +133,9 @@ def main() -> int:
             f"{lufs:.1f} LUFS, {clipped} clipped samples")
         fix: dict = {"tracks": []}
         for t in studio.call("analyze_mix").get("tracks", []):
-            if t["name"] in levels and t["rms_db"] < -40:  # lost in the mix
+            # Lost in the mix: judged by peak, since a part that plays a few bars has a low
+            # whole-song RMS however loud it is.
+            if t["name"] in levels and t["peak_db"] < -30:
                 levels[t["name"]] += 3.0
                 fix["tracks"].append({"track": t["name"], "volume_db": levels[t["name"]]})
         # Towards the target loudness, but never past the peak ceiling: the master fader comes

@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (100)
+## Tools (101)
 
 ### Project, commands, undo
 
@@ -149,6 +149,7 @@ Sent with `initialize`; what an agent reads first:
 | [`set_tempo_map`](set_tempo_map.md) | Lay out the tempo map in one undoable step. |
 | [`apply_adjective`](apply_adjective.md) | Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). |
 | [`list_adjectives`](list_adjectives.md) | The words apply_adjective understands, each with what it does. |
+| [`macro_taste`](macro_taste.md) | How the human uses the sound macros, from the action log: per adjective, how often they applied it, how often they kept it (did not undo it next), their usual amount, and the device kinds they used it on. |
 | [`load_dx_sysex`](load_dx_sysex.md) | Read a Yamaha DX7 SysEx file (.syx: a 32-voice cartridge bank or a single voice). |
 | [`list_plugins`](list_plugins.md) | Installed CLAP and VST3 plugins: kind (for create_track / add_effect), name, vendor, version, format, role, category, file and parameter count. |
 | [`rescan_plugins`](rescan_plugins.md) | Scan the plugin folders again (after installing or removing a plugin). |

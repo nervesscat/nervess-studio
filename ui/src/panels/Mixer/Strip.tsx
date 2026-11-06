@@ -3,7 +3,7 @@ import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id, Send } from "../../api/types";
 import { Fader, Meter, PanKnob, Toggle } from "../../components";
 import { useStudio } from "../../store";
-import { clickMode, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
+import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
@@ -70,11 +70,19 @@ export function Strip(p: StripProps) {
     }, 250);
   };
 
-  const moveInsert = (dragged: Id, index: number) => {
-    const from = p.bus.effects.findIndex((d) => d.id === dragged);
-    if (from < 0) return;
-    const to = from < index ? index - 1 : index;
-    if (to !== from) void run({ type: "move_effect", device: dragged, index: to });
+  /** An insert dropped into this strip's chain at `index`: moved here, or copied with Alt. */
+  const dropInsert = (dragged: Id, index: number, copy: boolean) => {
+    const project = useStudio.getState().project;
+    if (!project) return;
+    const cmds = insertDropCommands(project, dragged, p.track, index, copy);
+    if (cmds.length > 0) void run(...cmds);
+  };
+  const overInsert = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes(INSERT_TYPE)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = e.altKey ? "copy" : "move";
+    return true;
   };
 
   return (
@@ -139,7 +147,17 @@ export function Strip(p: StripProps) {
         </div>
       )}
 
-      <div className="mx-inserts">
+      <div
+        className="mx-inserts"
+        onDragOver={overInsert}
+        onDrop={(e) => {
+          const dragged = Number(e.dataTransfer.getData(INSERT_TYPE));
+          if (!dragged) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dropInsert(dragged, p.bus.effects.length, e.altKey);
+        }}
+      >
         {p.instrument && (
           <div
             className={`mx-insert is-instrument${selectedDevice === p.instrument.id ? " is-selected" : ""}`}
@@ -154,7 +172,7 @@ export function Strip(p: StripProps) {
             key={d.id}
             draggable
             className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
-            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder, right-click to remove`}
+            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click to remove`}
             onClick={() => openDevice(d.id)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -163,20 +181,16 @@ export function Strip(p: StripProps) {
             onDragStart={(e) => {
               e.stopPropagation();
               e.dataTransfer.setData(INSERT_TYPE, String(d.id));
-              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.effectAllowed = "copyMove";
             }}
-            onDragOver={(e) => {
-              if (!e.dataTransfer.types.includes(INSERT_TYPE)) return;
-              e.preventDefault();
-              e.stopPropagation();
-            }}
+            onDragOver={overInsert}
             onDrop={(e) => {
               const dragged = Number(e.dataTransfer.getData(INSERT_TYPE));
               if (!dragged) return;
               e.preventDefault();
               e.stopPropagation();
               const r = e.currentTarget.getBoundingClientRect();
-              moveInsert(dragged, e.clientY > r.top + r.height / 2 ? i + 1 : i);
+              dropInsert(dragged, e.clientY > r.top + r.height / 2 ? i + 1 : i, e.altKey);
             }}
           >
             <span

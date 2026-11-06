@@ -10,6 +10,7 @@ mod gui;
 mod host;
 mod library;
 mod plugin;
+pub mod pool;
 mod processor;
 
 #[cfg(test)]

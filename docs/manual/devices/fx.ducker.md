@@ -55,5 +55,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Eighth Note Chop | chop, tempo, rhythmic, trance | mode Tempo, division 1/8, depth -60 dB, attack 1 ms, hold 40 ms, release 60 ms, curve 10 % |
 | Gentle Breathing | subtle, bus, glue, tempo | mode Tempo, division 1/4, depth -4 dB, attack 8 ms, hold 0 ms, release 400 ms, curve 80 %, mix 80 % |
 | Voice Over Duck | dialogue, podcast, music bed, sidechain, slow | mode Key, threshold -36 dB, depth -12 dB, attack 40 ms, hold 400 ms, release 1500 ms, curve 90 % |
-| Half Bar Swell | swell, tempo, ambient, pad | mode Tempo, division 1/2, depth -36 dB, attack 5 ms, hold 0 ms, release 1200 ms, curve 100 % |
+| Half Bar Swell | swell, tempo, ambient, pad | mode Tempo, division 1/2, depth -30 dB, attack 5 ms, hold 0 ms, release 600 ms, curve 100 % |
 | Triplet Stutter | stutter, tempo, rhythmic, triplet | mode Tempo, division 1/8 T, depth -48 dB, attack 0.5 ms, hold 25 ms, release 40 ms, curve 20 % |

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import type { Id } from "../../api/types";
+import type { AdjectiveTarget, Id } from "../../api/types";
+import { useStudio } from "../../store";
 import { noteEvent } from "../../components";
 import { summarizeResult } from "../DeviceRack/macros";
 
@@ -19,7 +20,9 @@ export function Words({ track, name }: { track: Id | null; name: string }) {
     return () => clearTimeout(t);
   }, [status]);
 
-  const target = track === null ? ({ master: true } as const) : { track };
+  // A group's words reach the tracks inside it as well as its own bus.
+  const isGroup = useStudio((s) => (track === null ? false : s.project?.tracks.find((t) => t.id === track)?.kind === "group"));
+  const target: AdjectiveTarget = track === null ? { master: true } : isGroup ? { track, children: true } : { track };
   const apply = (phrase: string) =>
     api
       .adjective(target, phrase)

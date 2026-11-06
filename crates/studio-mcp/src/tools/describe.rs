@@ -187,6 +187,13 @@ fn track_block(out: &mut String, p: &Project, t: &Track, bars: usize, full: bool
     if !t.bus.effects.is_empty() {
         out.push_str(&format!("effects: {}\n", chain(&t.bus.effects)));
     }
+    let words = super::semantic::track_words(t);
+    if !words.is_empty() {
+        out.push_str(&format!(
+            "sound: {} (apply_adjective changes it)\n",
+            words.join(", ")
+        ));
+    }
     out.push_str(&format!(
         "mix: {} dB, pan {}\n",
         num(t.bus.volume_db as f64),

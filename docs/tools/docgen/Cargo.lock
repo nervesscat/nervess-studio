@@ -219,6 +219,7 @@ dependencies = [
  "serde_json",
  "studio-core",
  "studio-device",
+ "studio-dsp",
  "studio-engine",
  "studio-files",
  "studio-fx",

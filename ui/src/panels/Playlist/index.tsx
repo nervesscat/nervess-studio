@@ -8,7 +8,8 @@ import { isSampleDrag, placeSample, readSamplePayload } from "../Browser/samples
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
-import { drawLanes, drawRuler, LOOP_STRIP, type ClipDraw, type OverviewBar } from "./draw";
+import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
+import { takeEntries, takeMenu } from "./takes";
 import {
   beatToX,
   clipsInRect,
@@ -16,6 +17,9 @@ import {
   loopFrom,
   moveDelta,
   resizeLength,
+  trimStart,
+  yToGain,
+  clipRect,
   songEnd,
   TRACK_H,
   xToBeat,
@@ -27,7 +31,7 @@ import {
 import { pastePlan, pasteTarget } from "./clipboard";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
-import { openContextMenu } from "../../overlays/ContextMenu";
+import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
@@ -42,6 +46,8 @@ const TAIL_BARS = 32;
 type Gesture =
   | { kind: "move"; grabbed: Clip; x0: number; y0: number; copy: boolean; moved: boolean; toggle: boolean }
   | { kind: "resize"; grabbed: Clip; x0: number; step: number }
+  | { kind: "trim"; grabbed: Clip; x0: number; step: number }
+  | { kind: "gain"; grabbed: Clip; row: number }
   | { kind: "marquee"; x0: number; y0: number; additive: Id[] }
   | { kind: "seek" }
   | { kind: "loop"; anchor: number }
@@ -53,6 +59,8 @@ type Gesture =
 type Preview =
   | { kind: "move"; dBeats: number; dRows: number; copy: boolean }
   | { kind: "resize"; dBeats: number; step: number }
+  | { kind: "trim"; dBeats: number; step: number }
+  | { kind: "gain"; clip: Id; gain: number }
   | { kind: "marquee"; rect: Rect }
   | { kind: "loop"; region: [number, number] | null }
   | { kind: "reorder"; track: Id; to: number }
@@ -207,7 +215,13 @@ export function Playlist() {
         out.push({ ...base, start: c.start + preview.dBeats, row: row + preview.dRows });
       } else if (preview.kind === "resize") {
         out.push({ ...base, length: resizeLength(c.start, c.length, preview.dBeats, preview.step) });
+      } else if (preview.kind === "trim") {
+        const start = trimStart(c.start, c.length, preview.dBeats, preview.step);
+        out.push({ ...base, start, length: c.start + c.length - start, shift: start - c.start });
       } else out.push(base);
+    }
+    if (preview?.kind === "gain") {
+      for (const d of out) if (d.clip.id === preview.clip) d.gain = preview.gain;
     }
     return out;
   }, [clips, rowOf, selected, preview]);
@@ -328,7 +342,14 @@ export function Playlist() {
         const ids = multi ? [...selectedClips, c.id] : [c.id];
         select({ selectedClips: ids, selectedClip: c.id, selectedTrack: c.track });
       } else select({ selectedClip: c.id, selectedTrack: c.track });
-      if (hit.zone === "end") {
+      if (hit.zone === "start") {
+        const step = stepFor(e.altKey);
+        gesture.current = { kind: "trim", grabbed: c, x0: x, step };
+        setPreview({ kind: "trim", dBeats: 0, step });
+      } else if (hit.zone === "gain" && c.content.type === "audio") {
+        gesture.current = { kind: "gain", grabbed: c, row: rowOf(c.track) };
+        setPreview({ kind: "gain", clip: c.id, gain: c.content.gain_db });
+      } else if (hit.zone === "end") {
         const step = stepFor(e.altKey);
         gesture.current = { kind: "resize", grabbed: c, x0: x, step };
         setPreview({ kind: "resize", dBeats: 0, step });
@@ -349,7 +370,8 @@ export function Playlist() {
     const g = gesture.current;
     if (!g) {
       const hit = hitClip(clips, rowOf, x, y, view);
-      e.currentTarget.style.cursor = hit ? (hit.zone === "end" ? "ew-resize" : "grab") : "default";
+      const cursors = { end: "ew-resize", start: "w-resize", gain: "ns-resize", body: "grab" } as const;
+      e.currentTarget.style.cursor = hit ? cursors[hit.zone] : "default";
       return;
     }
     if (g.kind === "move") {
@@ -373,6 +395,11 @@ export function Playlist() {
     } else if (g.kind === "resize") {
       g.step = stepFor(e.altKey);
       setPreview({ kind: "resize", dBeats: (x - g.x0) / view.pxPerBeat, step: g.step });
+    } else if (g.kind === "trim") {
+      g.step = stepFor(e.altKey);
+      setPreview({ kind: "trim", dBeats: (x - g.x0) / view.pxPerBeat, step: g.step });
+    } else if (g.kind === "gain") {
+      setPreview({ kind: "gain", clip: g.grabbed.id, gain: yToGain(clipRect(g.grabbed, g.row, view), y) });
     } else if (g.kind === "marquee") {
       const rect = { x: g.x0, y: g.y0, w: x - g.x0, h: y - g.y0 };
       setPreview({ kind: "marquee", rect });
@@ -426,6 +453,15 @@ export function Playlist() {
           ),
         );
       }
+    } else if (g.kind === "trim" && p?.kind === "trim") {
+      const cmds = sel
+        .map((c) => ({ c, start: trimStart(c.start, c.length, p.dBeats, p.step) }))
+        .filter(({ c, start }) => start !== c.start)
+        .map(({ c, start }): Command => ({ type: "trim_clip_start", clip: c.id, start }));
+      if (cmds.length) void run(...cmds);
+    } else if (g.kind === "gain" && p?.kind === "gain") {
+      const was = g.grabbed.content.type === "audio" ? g.grabbed.content.gain_db : 0;
+      if (p.gain !== was) void run({ type: "set_audio_clip", clip: g.grabbed.id, gain_db: p.gain });
     } else if (g.kind === "resize" && p?.kind === "resize") {
       const cmds = sel
         .map((c) => ({ c, length: resizeLength(c.start, c.length, p.dBeats, p.step) }))
@@ -471,9 +507,13 @@ export function Playlist() {
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
       };
-      return openContextMenu(e.clientX, e.clientY, clipMenu(hit.clip, targets, currentBeat(), bar, deps));
+      const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
+      return openContextMenu(e.clientX, e.clientY, takeBadge(hit.clip) ? [...takeEntries(hit.clip), SEPARATOR, ...menu] : menu);
     }
-    void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
+    const remove = () => void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
+    // A clip with takes (a loop recording) gets a menu: pick the take that plays, or delete one.
+    if (takeBadge(hit.clip)) return openContextMenu(e.clientX, e.clientY, takeMenu(hit.clip, ids.length, remove));
+    remove();
   };
 
   // ---- Ruler gestures: click seeks, the top strip draws / moves / resizes the loop region ----

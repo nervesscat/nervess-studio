@@ -611,6 +611,8 @@ impl Syncer {
                 })
                 .chain(project.tracks.iter().filter_map(|t| t.frozen.as_deref())),
         );
+        self.samples
+            .retain_stretched(project.clips.iter().map(|c| c.id));
         let sr = self.sample_rate;
 
         let mut mirror = HashMap::with_capacity(inst_devices.len());

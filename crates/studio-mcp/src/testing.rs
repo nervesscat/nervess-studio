@@ -34,6 +34,7 @@ impl Studio {
             session: &mut self.session,
             actor: Actor::agent("test"),
             data_dir: self.data_dir.clone(),
+            files: None,
         };
         handle(
             &mut ctx,
@@ -115,6 +116,7 @@ fn a_plan_is_one_undo_step_with_known_ids() {
         session: &mut s.session,
         actor: Actor::agent("test"),
         data_dir: s.data_dir.clone(),
+        files: None,
     };
     let mut plan = Plan::new(&ctx);
     let t = plan

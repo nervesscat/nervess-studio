@@ -8,6 +8,7 @@
 //! autosaves it first, so nothing is lost. Saving is not an edit: it is logged as an event.
 
 use super::error;
+use crate::project_files;
 use crate::state::{AppState, Studio};
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -16,8 +17,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
-use studio_core::{Actor, Project, Source};
+use std::path::PathBuf;
+use studio_core::{Actor, Source};
 use studio_files::project as files;
 
 pub fn router() -> Router<AppState> {
@@ -32,25 +33,12 @@ pub fn router() -> Router<AppState> {
         .route("/api/files/save-as", post(post_save_as))
 }
 
-/// A path from a request: absolute as given, relative inside `<data>/projects`.
-pub fn resolve(data_dir: &Path, path: &str) -> PathBuf {
-    let p = PathBuf::from(path.trim());
-    if p.is_absolute() {
-        p
-    } else {
-        data_dir.join("projects").join(p)
-    }
-}
+pub use crate::project_files::resolve;
 
 /// Autosaves the open project if it has unsaved changes (before it is replaced, at shutdown).
 pub fn autosave_if_dirty(s: &mut Studio) {
-    if !s.dirty() || s.autosaved_revision == s.session.revision() {
-        return;
-    }
-    match files::autosave(&s.data_dir, s.path.as_deref(), s.session.project()) {
-        Ok(_) => s.autosaved_revision = s.session.revision(),
-        Err(e) => eprintln!("autosave failed: {e}"),
-    }
+    let (session, mut files) = s.files();
+    files.autosave_if_dirty(session);
 }
 
 /// Autosaves every minute while the project has unsaved changes.
@@ -114,15 +102,11 @@ struct NewBody {
 
 async fn post_new(State(st): State<AppState>, body: Option<Json<NewBody>>) -> Json<Value> {
     let body = body.map(|Json(b)| b).unwrap_or_default();
-    let mut project = Project::default();
-    if let Some(name) = body.name.filter(|n| !n.trim().is_empty()) {
-        project.name = name.trim().into();
-    }
+    let project = project_files::new_project(body.name.as_deref());
     let status = {
         let mut s = st.studio.lock().unwrap();
-        autosave_if_dirty(&mut s);
-        s.load(project, None, &Actor::human(), Source::Ui);
-        s.file_json()
+        let (session, mut files) = s.files();
+        files.replace(session, project, None, &Actor::human(), Source::Ui)
     };
     st.changed();
     Json(status)
@@ -135,7 +119,7 @@ struct PathBody {
 
 async fn post_open(State(st): State<AppState>, Json(body): Json<PathBody>) -> Response {
     let data_dir = st.studio.lock().unwrap().data_dir.clone();
-    let path = resolve(&data_dir, &body.path);
+    let path = project_files::resolve_existing(&data_dir, &body.path);
     let opened = {
         let path = path.clone();
         tokio::task::spawn_blocking(move || files::open(&path)).await
@@ -147,13 +131,8 @@ async fn post_open(State(st): State<AppState>, Json(body): Json<PathBody>) -> Re
     };
     let status = {
         let mut s = st.studio.lock().unwrap();
-        autosave_if_dirty(&mut s);
-        let name = project.name.clone();
-        s.load(project, Some(path.clone()), &Actor::human(), Source::Ui);
-        if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
-            eprintln!("recent projects: {e}");
-        }
-        s.file_json()
+        let (session, mut files) = s.files();
+        files.replace(session, project, Some(path), &Actor::human(), Source::Ui)
     };
     st.changed();
     Json(status).into_response()
@@ -216,19 +195,8 @@ async fn save_to(st: &AppState, path: PathBuf) -> Response {
     };
     let status = {
         let mut s = st.studio.lock().unwrap();
-        s.path = Some(path.clone());
-        // Edits made while writing keep the project dirty.
-        s.saved_revision = revision;
-        if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
-            eprintln!("recent projects: {e}");
-        }
-        s.session.note_event(
-            &Actor::human(),
-            Source::Ui,
-            "project_saved",
-            json!({ "path": path }),
-        );
-        s.file_json()
+        let (session, mut files) = s.files();
+        files.saved(session, path, revision, &name, &Actor::human(), Source::Ui)
     };
     st.changed();
     Json(status).into_response()
@@ -247,6 +215,7 @@ fn status_of(e: &studio_files::Error) -> StatusCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn relative_paths_go_in_the_projects_folder() {

@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod clips;
 pub mod describe;
 pub mod devices;
+pub mod files;
 pub mod hints;
 pub mod log;
 pub mod mixer;
@@ -19,6 +20,7 @@ use crate::Tool;
 pub fn all() -> Vec<Tool> {
     let mut v = Vec::new();
     v.extend(project::tools());
+    v.extend(files::tools());
     v.extend(describe::tools());
     v.extend(tracks::tools());
     v.extend(clips::tools());

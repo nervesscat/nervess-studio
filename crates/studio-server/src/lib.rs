@@ -5,6 +5,7 @@
 //!
 //! The `nervess-studio` binary and the desktop shell both start it with [`start`].
 
+pub mod project_files;
 pub mod routes;
 pub mod state;
 pub mod stdio;

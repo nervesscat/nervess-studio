@@ -32,6 +32,33 @@ pub struct Ctx<'a> {
     pub actor: Actor,
     /// Where renders and the action log live.
     pub data_dir: PathBuf,
+    /// The project's file (save, open, new), when the host keeps one; `None` otherwise.
+    pub files: Option<&'a mut dyn ProjectFiles>,
+}
+
+/// The host's project file: what the file tools call. Each method gets the session (held by
+/// [`Ctx`] beside it) and answers the file status `{path, name, dirty, revision}` (or, for
+/// `recent`, `[{path, name, at}]`). Relative paths resolve inside `<data>/projects`, and the
+/// `.nervess` extension is added when a path has none. Replacing a project with unsaved changes
+/// autosaves it first.
+pub trait ProjectFiles {
+    fn status(&self, session: &Session) -> Value;
+    /// Replaces the project with an empty one, optionally named.
+    fn new_project(
+        &mut self,
+        session: &mut Session,
+        actor: &Actor,
+        name: Option<&str>,
+    ) -> Result<Value, String>;
+    fn open(&mut self, session: &mut Session, actor: &Actor, path: &str) -> Result<Value, String>;
+    /// Saves to `path` (save as) or, without one, to the current file (an error if it has none).
+    fn save(
+        &mut self,
+        session: &mut Session,
+        actor: &Actor,
+        path: Option<&str>,
+    ) -> Result<Value, String>;
+    fn recent(&self) -> Value;
 }
 
 pub type ToolFn = fn(&mut Ctx, &Value) -> Result<Value, String>;

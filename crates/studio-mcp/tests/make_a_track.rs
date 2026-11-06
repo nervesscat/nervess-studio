@@ -39,6 +39,7 @@ impl Client {
             session: &mut self.session,
             actor: self.actor.clone(),
             data_dir: self.data_dir.clone(),
+            files: None,
         };
         let reply = handle(&mut ctx, &msg);
         self.actor = ctx.actor;

@@ -7,4 +7,7 @@ changes, render_and_analyze gives levels, clipping and the loudness over time, a
 loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you \
 take is logged next to the human's; read_actions shows what the human did, so you can follow their taste. \
 The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and \
-studio://guide/theory list the note text syntax and every scale, progression and drum genre.";
+studio://guide/theory list the note text syntax and every scale, progression and drum genre. \
+The project's file: project_file (path, unsaved changes), save_project (a path saves as; relative paths go in \
+the projects folder, .nervess is added), open_project, new_project and list_recent_projects; opening or \
+starting a project autosaves unsaved work first.";

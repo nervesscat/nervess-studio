@@ -459,6 +459,7 @@ mod tests {
             session: &mut session,
             actor: Actor::agent("test"),
             data_dir: dir.clone(),
+            files: None,
         };
         let undos = query_actions(&mut ctx, &json!({ "actions": ["undo"] })).unwrap();
         assert_eq!(undos.as_array().unwrap().len(), 1);
@@ -511,6 +512,7 @@ mod tests {
             session: &mut session,
             actor: Actor::agent("claude"),
             data_dir: dir.clone(),
+            files: None,
         };
         let said = json!({ "text": "too washy", "about": "fx.reverb", "sentiment": "dislike" });
         log_feedback(&mut ctx, &said).unwrap();
@@ -552,6 +554,7 @@ mod tests {
             session: &mut session,
             actor: Actor::agent("test"),
             data_dir: dir.clone(),
+            files: None,
         };
         assert_eq!(logging(&mut ctx, &json!({})).unwrap()["paused"], false);
         assert_eq!(

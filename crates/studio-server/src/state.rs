@@ -43,23 +43,13 @@ impl Studio {
     /// Replaces the project (new, open) and logs `project_loaded` with the full project, so the
     /// action log can always be replayed from a known state.
     pub fn load(&mut self, project: Project, path: Option<PathBuf>, actor: &Actor, source: Source) {
-        self.session.load(project);
-        self.path = path;
-        self.saved_revision = self.session.revision();
-        self.autosaved_revision = self.saved_revision;
-        let detail = json!({ "project": self.session.project(), "path": self.path });
-        self.session
-            .note_event(actor, source, "project_loaded", detail);
+        let (session, mut files) = self.files();
+        files.load(session, project, path, actor, source);
     }
 
     /// `{path, name, dirty, revision}`: the file status the UI shows in its title bar.
     pub fn file_json(&self) -> Value {
-        json!({
-            "path": self.path,
-            "name": self.session.project().name,
-            "dirty": self.dirty(),
-            "revision": self.session.revision(),
-        })
+        crate::project_files::status(&self.session, self.path.as_deref(), self.saved_revision)
     }
 
     /// The project as the UI receives it: the model plus revision and undo state.

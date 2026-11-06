@@ -233,3 +233,111 @@ async fn render_from_far_before_the_start_answers() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(a["seconds"], 2.0, "the empty project plus its tail: {a}");
 }
+
+/// Calls an MCP tool over `/mcp`: `Ok(structuredContent)`, or `Err(error text)`.
+async fn mcp(app: &Router, tool: &str, args: Value) -> Result<Value, String> {
+    let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": tool, "arguments": args } });
+    let (s, reply) = call(app, "POST", "/mcp", Some(msg)).await;
+    assert_eq!(s, StatusCode::OK, "{reply}");
+    let r = &reply["result"];
+    if r["isError"] == json!(true) {
+        Err(r["content"][0]["text"].as_str().unwrap_or("").to_string())
+    } else {
+        Ok(r["structuredContent"].clone())
+    }
+}
+
+#[tokio::test]
+async fn mcp_saves_opens_and_reports_the_file() {
+    let (app, dir) = studio("mcp-files");
+    let add = json!({ "commands": [{ "type": "add_track", "name": "Bass", "kind": "instrument", "color": null, "index": null }] });
+    mcp(&app, "execute", add).await.unwrap();
+    let st = mcp(&app, "project_file", json!({})).await.unwrap();
+    assert_eq!(
+        (st["dirty"].clone(), st["path"].clone()),
+        (json!(true), Value::Null)
+    );
+    let e = mcp(&app, "save_project", json!({})).await.unwrap_err();
+    assert!(e.contains("no file yet"), "{e}");
+
+    let saved = mcp(&app, "save_project", json!({ "path": "groove" }))
+        .await
+        .unwrap();
+    let path = dir.join("projects").join("groove.nervess");
+    assert_eq!(
+        (saved["path"].clone(), saved["dirty"].clone()),
+        (json!(path), json!(false))
+    );
+    assert!(path.is_file());
+    // The HTTP API sees the same file state.
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(
+        (cur["path"].clone(), cur["dirty"].clone()),
+        (json!(path), json!(false))
+    );
+
+    // Saving again goes to the current file.
+    let tempo = json!({ "commands": [{ "type": "set_tempo", "bpm": 100.0 }] });
+    mcp(&app, "execute", tempo).await.unwrap();
+    assert_eq!(
+        mcp(&app, "project_file", json!({})).await.unwrap()["dirty"],
+        true
+    );
+    let again = mcp(&app, "save_project", json!({})).await.unwrap();
+    assert_eq!(
+        (again["path"].clone(), again["dirty"].clone()),
+        (json!(path), json!(false))
+    );
+
+    mcp(&app, "new_project", json!({})).await.unwrap();
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(p["tracks"], json!([]));
+    // The extension is added when the path has none.
+    let opened = mcp(&app, "open_project", json!({ "path": "groove" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        (opened["path"].clone(), opened["dirty"].clone()),
+        (json!(path), json!(false))
+    );
+    let (_, p) = call(&app, "GET", "/api/project", None).await;
+    assert_eq!(
+        (p["tracks"][0]["name"].clone(), p["tempo_bpm"].clone()),
+        (json!("Bass"), json!(100.0))
+    );
+    assert!(mcp(&app, "open_project", json!({ "path": "nope" }))
+        .await
+        .is_err());
+
+    let recent = mcp(&app, "list_recent_projects", json!({})).await.unwrap();
+    assert_eq!(recent.as_array().unwrap().len(), 1);
+
+    let events = logged_events(&dir);
+    assert_eq!(events.iter().filter(|e| *e == "project_saved").count(), 2);
+    assert_eq!(events.iter().filter(|e| *e == "project_loaded").count(), 2);
+}
+
+#[tokio::test]
+async fn mcp_new_project_autosaves_unsaved_changes() {
+    let (app, dir) = studio("mcp-new");
+    let tempo = json!({ "commands": [{ "type": "set_tempo", "bpm": 133.0 }] });
+    mcp(&app, "execute", tempo).await.unwrap();
+    let fresh = mcp(&app, "new_project", json!({ "name": "Sketch" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            fresh["name"].clone(),
+            fresh["dirty"].clone(),
+            fresh["path"].clone()
+        ),
+        (json!("Sketch"), json!(false), Value::Null)
+    );
+    let autosaves = studio_files::project::autosaves(&dir);
+    assert_eq!(autosaves.len(), 1, "the unsaved project was autosaved");
+    let kept = studio_files::project::open(&autosaves[0].path).unwrap();
+    assert_eq!(kept.tempo_bpm, 133.0);
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert_eq!(cur["name"], "Sketch");
+}

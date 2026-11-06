@@ -28,13 +28,20 @@ where
         let Ok(msg) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        let mut ctx = studio_mcp::Ctx {
-            session: &mut studio.session,
-            actor: actor.clone(),
-            data_dir: studio.data_dir.clone(),
+        // The context borrows the studio (not `Send`): it ends before the next await.
+        let reply = {
+            let data_dir = studio.data_dir.clone();
+            let (session, mut files) = studio.files();
+            let mut ctx = studio_mcp::Ctx {
+                session,
+                actor: actor.clone(),
+                data_dir,
+                files: Some(&mut files),
+            };
+            let reply = studio_mcp::handle(&mut ctx, &msg);
+            actor = ctx.actor;
+            reply
         };
-        let reply = studio_mcp::handle(&mut ctx, &msg);
-        actor = ctx.actor;
         if let Some(r) = reply {
             out.write_all(format!("{r}\n").as_bytes()).await?;
             out.flush().await?;

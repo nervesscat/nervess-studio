@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Clip, Command, Id, Marker } from "../../api/types";
 import { onFrame } from "../../components";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { importFiles, isFileDrag } from "../../lib/files";
+import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks";
 import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -24,6 +25,7 @@ import {
 } from "./geometry";
 import { canSplit, splitPlan } from "./edit";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
+import { SongOverview } from "./SongOverview";
 import { TrackHeader } from "./TrackHeader";
 import "./playlist.css";
 
@@ -75,6 +77,8 @@ export function Playlist() {
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const snap = useStudio((s) => s.ui.snap);
   const setUi = useStudio((s) => s.setUi);
+  // Canvases repaint with the new colours when the theme changes.
+  const theme = useStudio((s) => s.ui.theme);
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
 
@@ -115,6 +119,9 @@ export function Playlist() {
   const tracks = project?.tracks ?? [];
   const clips = project?.clips ?? [];
   const sig = project?.time_signature ?? [4, 4];
+  const bpm = project?.tempo_bpm ?? 120;
+  // Repaint when an audio clip's peaks arrive.
+  const peaksVersion = useSyncExternalStore(subscribePeaks, peaksVersionNow);
   const bar = beatsPerBar(sig);
   const loop = project?.loop_region ?? null;
   const markers = useMemo(() => project?.markers ?? [], [project?.markers]);
@@ -183,8 +190,9 @@ export function Playlist() {
     const c = lanesRef.current;
     if (!c || size.w === 0) return;
     const dpr = window.devicePixelRatio || 1;
-    c.width = Math.round(size.w * dpr);
-    c.height = Math.round(size.h * dpr);
+    // Resizing reallocates the canvas: only when the size changes (drawLanes paints it all).
+    if (c.width !== Math.round(size.w * dpr)) c.width = Math.round(size.w * dpr);
+    if (c.height !== Math.round(size.h * dpr)) c.height = Math.round(size.h * dpr);
     const ctx = c.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -193,6 +201,7 @@ export function Playlist() {
       height: size.h,
       view,
       sig,
+      bpm,
       tracks,
       clips: drawn,
       selected,
@@ -202,15 +211,15 @@ export function Playlist() {
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
       markers: shownMarkers,
     });
-  }, [drawn, size, view, sig, tracks, selected, selectedTrack, loop, preview, shownMarkers]);
+  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme]);
 
   // Paint the ruler
   useEffect(() => {
     const c = rulerRef.current;
     if (!c || size.w === 0) return;
     const dpr = window.devicePixelRatio || 1;
-    c.width = Math.round(size.w * dpr);
-    c.height = Math.round(RULER_H * dpr);
+    if (c.width !== Math.round(size.w * dpr)) c.width = Math.round(size.w * dpr);
+    if (c.height !== Math.round(RULER_H * dpr)) c.height = Math.round(RULER_H * dpr);
     const ctx = c.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -225,7 +234,7 @@ export function Playlist() {
       activeMarker: preview?.kind === "marker" ? preview.id : hoverMarker,
       section: hoverBeat !== null ? (sectionAt(markers, hoverBeat, songEnd(clips, loop))?.region ?? null) : null,
     });
-  }, [size.w, view, sig, loop, preview, hoverBeat, shownMarkers, hoverMarker, markers, clips]);
+  }, [size.w, view, sig, loop, preview, hoverBeat, shownMarkers, hoverMarker, markers, clips, theme]);
 
   // Playhead (moved every frame without a React render) and follow
   useEffect(
@@ -685,7 +694,10 @@ export function Playlist() {
     const t = tracks.find((x) => x.id === selectedTrack);
     if (!t) return;
     if (field === "mute") void run({ type: "set_track_mute", track: t.id, mute: !t.mute });
-    else void run({ type: "set_track_solo", track: t.id, solo: !t.solo });
+    else {
+      void run({ type: "set_track_solo", track: t.id, solo: !t.solo });
+      if (!t.solo) useStudio.getState().note("solo_listen", { track: t.id });
+    }
   };
 
   const zoomBy = (f: number) => setView((v) => clampView(zoomAt(v, f, size.w / 2)));
@@ -777,24 +789,6 @@ export function Playlist() {
       </div>
     );
   }
-
-  const thumbW = size.w > 0 ? Math.min(size.w, Math.max(24, (size.w / Math.max(1, contentW)) * size.w)) : 0;
-  const thumbX = maxX > 0 ? (view.scrollX / maxX) * (size.w - thumbW) : 0;
-
-  const onScrollbarDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const startX = e.clientX;
-    const s0 = view.scrollX;
-    const el = e.currentTarget;
-    el.setPointerCapture(e.pointerId);
-    const ratio = maxX / Math.max(1, size.w - thumbW);
-    const onMove = (ev: PointerEvent) => setView((v) => clampView({ ...v, scrollX: s0 + (ev.clientX - startX) * ratio }));
-    const onUp = () => {
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-    };
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
-  };
 
   return (
     <div className="panel pl" tabIndex={0}>
@@ -918,9 +912,19 @@ export function Playlist() {
               onContextMenu={onLanesContext}
             />
           </div>
-          <div className="pl-hscroll" onPointerDown={onScrollbarDown}>
-            <div className="pl-hscroll-thumb" style={{ width: thumbW, transform: `translateX(${thumbX}px)` }} />
-          </div>
+          <SongOverview
+            width={size.w}
+            beats={contentW / view.pxPerBeat}
+            scrollX={view.scrollX}
+            viewW={size.w}
+            pxPerBeat={view.pxPerBeat}
+            tracks={tracks}
+            clips={clips}
+            markers={markers}
+            loop={loop}
+            onScroll={(scrollX) => setView((v) => clampView({ ...v, scrollX }))}
+            onFit={zoomFit}
+          />
           <div className="pl-playhead" ref={playheadRef} />
         </div>
       </div>

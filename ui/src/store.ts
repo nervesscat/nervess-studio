@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api } from "./api/client";
 import type { Beats, Command, DeviceInfoWithPresets, Id, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
+import { isThemeId, type ThemeId } from "./layout/theme";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack";
 
@@ -21,6 +22,8 @@ export interface UiState {
   metronome: boolean;
   /** The shortcut cheat sheet. */
   helpOpen: boolean;
+  /** Colour theme (layout/theme.ts). */
+  theme: ThemeId;
 }
 
 export const DEFAULT_UI: UiState = {
@@ -34,6 +37,7 @@ export const DEFAULT_UI: UiState = {
   snap: "auto",
   metronome: false,
   helpOpen: false,
+  theme: "graphite",
 };
 
 const UI_KEY = "nervess.ui.v1";
@@ -41,7 +45,10 @@ const UI_KEY = "nervess.ui.v1";
 function loadUi(): UiState {
   try {
     const raw = globalThis.localStorage?.getItem(UI_KEY);
-    if (raw) return { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
+    if (raw) {
+      const ui: UiState = { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
+      return isThemeId(ui.theme) ? ui : { ...ui, theme: DEFAULT_UI.theme };
+    }
   } catch {
     /* no storage (tests, private mode) */
   }
@@ -57,6 +64,10 @@ function saveUi(ui: UiState) {
 }
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+/** A burst of seeks (held Ctrl+Arrow, typing positions) logs once, where it landed. */
+export const SEEK_LOG_MS = 400;
+let seekTimer: ReturnType<typeof setTimeout> | undefined;
 
 export interface Transport extends TransportState {
   /** now() of the last report, to extrapolate the playhead between reports. */
@@ -107,6 +118,8 @@ export interface StudioState {
   /** Switches the loop region off, or back on (the last one, else the first 4 bars). */
   toggleLoop: () => Promise<void>;
   toggleRecord: () => void;
+  /** Metronome on / off (logged: listening with or without a click). */
+  toggleMetronome: () => void;
 
   // Layout
   setUi: (patch: Partial<UiState>) => void;
@@ -207,22 +220,22 @@ export const useStudio = create<StudioState>((set, get) => {
     },
 
     setTransport: (t) => set((s) => ({ transport: { ...s.transport, ...t, at: now() } })),
+    // Play and stop are logged by the studio when the transport really changes, not here.
     play: () => {
-      get().note("play", { from_beats: get().transport.position_beats });
       set((s) => ({ transport: { ...s.transport, playing: true, at: now() } }));
       return transportCall("play");
     },
     stop: () => {
       const s = get();
       const back = !s.transport.playing;
-      if (!back) s.note("stop", { at_beats: currentBeat() });
       set({ transport: { ...s.transport, playing: false, at: now(), ...(back ? { position_beats: 0 } : {}) } });
       return back ? transportCall("seek", 0) : transportCall("stop");
     },
     togglePlay: () => (get().transport.playing ? get().stop() : get().play()),
     seek: (beats) => {
       const b = Math.max(0, beats);
-      get().note("seek", { beats: b });
+      clearTimeout(seekTimer);
+      seekTimer = setTimeout(() => get().note("seek", { beats: b }), SEEK_LOG_MS);
       set((s) => ({ transport: { ...s.transport, position_beats: b, at: now() } }));
       return transportCall("seek", b);
     },
@@ -255,6 +268,11 @@ export const useStudio = create<StudioState>((set, get) => {
       }
     },
     toggleRecord: () => set((s) => ({ transport: { ...s.transport, recording: !s.transport.recording } })),
+    toggleMetronome: () => {
+      const enabled = !get().ui.metronome;
+      get().setUi({ metronome: enabled });
+      get().note("metronome", { enabled });
+    },
 
     setUi: (patch) => {
       const ui = { ...get().ui, ...patch };

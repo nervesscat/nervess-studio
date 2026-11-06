@@ -21,7 +21,7 @@ pub(crate) mod testing;
 
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use studio_core::{Actor, Session};
+use studio_core::{Actor, Beats, Project, Session};
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
@@ -32,6 +32,58 @@ pub struct Ctx<'a> {
     pub actor: Actor,
     /// Where renders and the action log live.
     pub data_dir: PathBuf,
+    /// The studio around the session (transport, the open file), when there is one. `None` in
+    /// tests and offline tools: the transport tools then answer an error.
+    pub host: Option<&'a mut dyn Host>,
+}
+
+impl<'a> Ctx<'a> {
+    /// A context with no host.
+    pub fn new(session: &'a mut Session, actor: Actor, data_dir: PathBuf) -> Self {
+        Self {
+            session,
+            actor,
+            data_dir,
+            host: None,
+        }
+    }
+}
+
+/// What the transport tools ask the studio to do.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TransportAction {
+    Status,
+    Play,
+    Stop,
+    /// Move the playhead to this beat (playing or not).
+    Seek(Beats),
+}
+
+/// Where the transport is after a [`TransportAction`].
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct TransportStatus {
+    pub playing: bool,
+    pub position_beats: Beats,
+}
+
+/// The studio that hosts the MCP server: implemented by `studio-server`, so the tools can drive
+/// what lives outside the [`Session`]. The project is passed in because the session is borrowed
+/// by the [`Ctx`] next to the host.
+pub trait Host {
+    /// Play, stop, seek or read the transport.
+    fn transport(
+        &mut self,
+        project: &Project,
+        action: TransportAction,
+    ) -> Result<TransportStatus, String>;
+
+    /// The file the project was opened from or last saved to.
+    fn project_file(&self) -> Option<PathBuf> {
+        None
+    }
+
+    /// The project now belongs to `path` (or to no file), saved at `revision`.
+    fn set_project_file(&mut self, _path: Option<PathBuf>, _revision: u64) {}
 }
 
 pub type ToolFn = fn(&mut Ctx, &Value) -> Result<Value, String>;

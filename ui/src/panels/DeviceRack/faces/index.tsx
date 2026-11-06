@@ -1,3 +1,4 @@
+import { DrumFace } from "./DrumFace";
 import { FmFace } from "./FmFace";
 import { PanelFace } from "./PanelFace";
 import { faceFor } from "./detect";
@@ -11,5 +12,7 @@ export type { FaceProps } from "./types";
 export function DeviceFace(props: FaceProps) {
   const f = faceFor(props.info);
   if (!f) return null;
-  return f.face === "fm" ? <FmFace {...props} /> : <PanelFace {...props} theme={f.theme} />;
+  if (f.face === "fm") return <FmFace {...props} />;
+  if (f.face === "drums") return <DrumFace {...props} pads={f.pads} />;
+  return <PanelFace {...props} theme={f.theme} />;
 }

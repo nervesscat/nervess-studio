@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "nervess-studio": {
+      "command": "nervess-studio",
+      "args": ["--stdio"]
+    }
+  }
+}

@@ -93,14 +93,14 @@ fn make_a_track(args: &Value) -> Result<String, String> {
     Ok(format!(
         "Make a complete {genre}{mood} track of {bars} bars in nervess-studio, using only its MCP tools.
 
-1. Orient: describe_project (and read_actions or taste_profile if the human has worked here, so the result fits their taste). Set the tempo to {tempo} with execute (SetTempo) if it differs.
+1. Orient: describe_project (and read_actions or taste_profile if the human has worked here, so the result fits their taste). Set the name and the tempo ({tempo}) with set_song.
 2. Pick sounds: find_devices / list_presets for drums, bass, chords and lead instruments; prefer presets that suit {genre}{mood}.
 3. Write the parts, each with create_track (instrument + preset) then a writer, in {key}:
-   - Drums: {drums}, {bars} bars, fills at phrase ends.
+   - Drums: {drums}, a 4-bar loop with a fill on its last bar.
    - Chords: progression_info to choose a progression, then write_chords with a rhythm that suits the genre.
    - Bass: write_bassline over the same progression, a style that locks with the kick.
    - Lead / hook: write_arpeggio, or a melody with add_notes in compact note text, kept in key (fit_to_scale if unsure).
-   Vary the arrangement: not every part plays every bar (an intro, a build, a full section, an ending). humanize what should not sound robotic.
+   Write each part as a loop of 1 to 4 bars first, then lay out the {bars} bars with arrange: sections such as intro, build, main, ending, where not every part plays every section. humanize what should not sound robotic.
 4. Mix: set volumes and pans with mix (drums and bass centred, chords and lead spread), an effect or two where they help (reverb or delay on the lead, a limiter on the master).
 5. Check without ears: render_and_analyze (peak below -1 dBFS, no clipped samples, loudness about -14 LUFS), analyze_mix (every track audible, no band dominating), describe_project (the arrangement reads as intended). Fix and re-check until it is right.
 6. Report the key, tempo, progression, sounds, structure by bar, and the final loudness and peak. Everything you did is undoable."

@@ -5,10 +5,12 @@
 //! `clap:<plugin id>` or `vst3:<class id>`, with a [`DeviceInfo`] built from its [`PluginDesc`]
 //! (leaked once per kind: the device traits hand out `&'static` infos and the set of plugins is
 //! only known at run time). [`create_instrument`] / [`create_effect`] load and activate one; the
-//! per-format work lives in [`clap`] and [`vst3`].
+//! per-format work lives in [`clap`] and [`vst3`]. Files are described in a scanner subprocess
+//! ([`scanner`]); one that crashes it is blocked ([`blocked`], [`unblock_file`]).
 
 pub mod clap;
 pub mod scan;
+pub mod scanner;
 pub mod state;
 pub mod vst3;
 
@@ -248,6 +250,25 @@ pub fn rescan() -> Vec<PluginDesc> {
     let plugins = scan::load_or_scan();
     set_plugins(plugins.clone());
     plugins
+}
+
+/// Plugin files the studio will not load: blocked by the user, or crashed the scanner.
+pub fn blocked() -> Vec<scan::Blocked> {
+    scan::load_cache().blocked()
+}
+
+/// Blocks a plugin file or bundle (its plugins disappear from the device list) and rescans.
+pub fn block_file(path: &std::path::Path) -> Vec<PluginDesc> {
+    scan::edit_cache(|c| c.block(path));
+    rescan()
+}
+
+/// Lifts a block so the file is scanned again (in the scanner, so a plugin that still crashes
+/// is blocked again), and rescans. Returns whether the file was blocked.
+pub fn unblock_file(path: &std::path::Path) -> bool {
+    let was = scan::edit_cache(|c| c.unblock(path));
+    rescan();
+    was
 }
 
 /// Why a hosted kind failed to load, if it did since the last rescan.

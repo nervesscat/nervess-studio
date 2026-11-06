@@ -11,7 +11,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Glide, OtaLowpass, Vco};
+use studio_dsp::{Adsr, DcBlocker, Glide, OtaLowpass, Vco};
 
 const WAVES: &[&str] = &["Triangle", "Saw", "Pulse", "PWM"];
 const FEET: &[&str] = &["16'", "8'", "4'", "2'"];
@@ -174,6 +174,8 @@ pub struct MonoPoly {
     stack: [(u8, f32); STACK],
     held: usize,
     arp: Arp,
+    /// The output coupling: pulse waves off 50% duty carry an offset.
+    dc: DcBlocker,
 }
 
 impl MonoPoly {
@@ -196,6 +198,7 @@ impl MonoPoly {
         };
         let mut s = Self {
             sr: sample_rate,
+            dc: DcBlocker::new(5.0, sample_rate),
             lanes: [lane(), lane(), lane(), lane()],
             clock: 0,
             rng: 0x4D0E_9017,
@@ -574,7 +577,7 @@ impl MonoPoly {
                 let x = wave * self.levels[i] * LANE_MIX;
                 sum += lane.filter.process(x) * lane.aenv.next() * vel;
             }
-            let y = sum * out;
+            let y = self.dc.process(sum * out);
             *l += y;
             *r += y;
         }

@@ -807,6 +807,15 @@ impl Renderer {
         self.master_level
     }
 
+    /// Effects turning their signal down right now, with how far (dB): the gain-reduction
+    /// meters. Does not allocate.
+    pub fn reductions(&self) -> impl Iterator<Item = (Id, f32)> + '_ {
+        self.effects
+            .iter()
+            .map(|(id, fx)| (*id, fx.gain_reduction_db()))
+            .filter(|(_, db)| *db > 0.0)
+    }
+
     /// Renders `left.len()` frames (at most [`BLOCK`]) starting at `start_beats`, adding the mix
     /// into `left`/`right`, at the tempo at `start_beats`. Does not allocate. Size blocks with
     /// [`tempo_span`] so none crosses a tempo change.

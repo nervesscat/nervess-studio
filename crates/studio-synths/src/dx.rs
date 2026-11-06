@@ -155,7 +155,7 @@ const ALGOS: [Algo; 32] = [
 
 const VOICES: usize = 16;
 const CONTROL: usize = 16;
-const OUT: f32 = 0.3;
+const OUT: f32 = 0.2;
 /// Pitch modulation sensitivity 0..7 as semitones of swing at full depth.
 const PMS: [f32; 8] = [0.0, 0.08, 0.16, 0.27, 0.5, 0.9, 2.0, 4.0];
 /// Amplitude modulation sensitivity 0..3 as dB of dip at full depth.
@@ -584,7 +584,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Tine Piano",
         &["keys", "epiano", "80s", "dx", "classic"],
-        [("algorithm", 4.0), ("feedback", 6.0)],
+        [("algorithm", 4.0), ("feedback", 6.0), ("gain", -1.5)],
         [
             (
                 1,
@@ -651,7 +651,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Rubber Bass",
         &["bass", "80s", "dx", "punchy"],
-        [("algorithm", 0.0), ("feedback", 5.0)],
+        [("algorithm", 0.0), ("feedback", 5.0), ("gain", 0.0)],
         [
             (
                 1,
@@ -718,7 +718,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Bright Brass",
         &["brass", "80s", "dx", "bright", "stab"],
-        [("algorithm", 21.0), ("feedback", 7.0)],
+        [("algorithm", 21.0), ("feedback", 7.0), ("gain", -5.0)],
         [
             (
                 1,
@@ -789,7 +789,8 @@ static PRESETS: &[Preset] = &[
             ("algorithm", 1.0),
             ("feedback", 4.0),
             ("lfo_speed", 30.0),
-            ("lfo_pmd", 6.0)
+            ("lfo_pmd", 6.0),
+            ("gain", -2.5)
         ],
         [
             (
@@ -857,7 +858,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Tubular Bells",
         &["bell", "chime", "dx", "long"],
-        [("algorithm", 4.0)],
+        [("algorithm", 4.0), ("gain", -2.0)],
         [
             (
                 1,
@@ -924,7 +925,7 @@ static PRESETS: &[Preset] = &[
     dx_preset!(
         "Marimba",
         &["mallet", "percussive", "dx", "wood"],
-        [("algorithm", 4.0)],
+        [("algorithm", 4.0), ("gain", 3.0)],
         [
             (
                 1,
@@ -1505,7 +1506,7 @@ mod tests {
             s.render(&mut l, &mut r);
             let p = peak(&l);
             assert!(l.iter().all(|x| x.is_finite()), "{}", preset.name);
-            assert!(p > 0.01 && p < 2.5, "{}: peak {p}", preset.name);
+            assert!(p > 0.05 && p < 1.0, "{}: peak {p}", preset.name);
         }
     }
 

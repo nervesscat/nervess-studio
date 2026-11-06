@@ -19,6 +19,7 @@ pub mod fake;
 pub mod hardware;
 pub mod hook;
 pub mod hui;
+pub mod input_route;
 pub mod learn;
 pub mod live;
 pub mod mackie;

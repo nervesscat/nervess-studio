@@ -212,6 +212,7 @@ mod tests {
     #[test]
     fn consolidate_copies_into_the_project_folder_and_unused_files_go() {
         let mut s = Studio::new();
+        s.host = Some(crate::testing::FakeHost::default());
         let outside = s.data_dir.join("outside");
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("loop.wav"), b"RIFF").unwrap();

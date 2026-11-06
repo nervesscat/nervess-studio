@@ -40,6 +40,7 @@ pub mod resonance;
 pub mod samples;
 pub mod sections;
 pub mod semantic;
+pub mod sidechain;
 pub mod slicing;
 pub mod snapshots;
 pub mod stereomap;
@@ -84,6 +85,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(gainstage::tools());
     v.extend(phase::tools());
     v.extend(placement::tools());
+    v.extend(sidechain::tools());
     v.extend(render::tools());
     v.extend(files::tools());
     v.extend(recovery::tools());

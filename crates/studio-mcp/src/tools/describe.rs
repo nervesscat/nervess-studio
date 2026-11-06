@@ -6,7 +6,7 @@ use crate::theory::chord::{Chord, QUALITIES};
 use crate::theory::scale::detect_key;
 use crate::{args, catalog, pitch, resolve, Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::{Beats, ClipContent, Device, Id, Note, Project, Track};
+use studio_core::{Beats, ClipContent, Device, Id, Note, Project, Track, TrackKind};
 
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
@@ -69,6 +69,24 @@ pub fn describe(p: &Project, full: bool, only: Option<Id>) -> String {
         out.push_str(&format!(", key ≈ {key}"));
     }
     out.push('\n');
+    if !p.tempo_changes.is_empty() {
+        let shown: Vec<String> = p
+            .tempo_changes
+            .iter()
+            .take(8)
+            .map(|c| format!("{} → {}", format_position(c.beat, bpb), num(c.bpm)))
+            .collect();
+        let more = p.tempo_changes.len().saturating_sub(shown.len());
+        out.push_str(&format!(
+            "Tempo changes: {}{}\n",
+            shown.join(", "),
+            if more > 0 {
+                format!(" and {more} more (get_tempo_map)")
+            } else {
+                String::new()
+            }
+        ));
+    }
     if let Some((a, b)) = p.loop_region {
         out.push_str(&format!(
             "Loop: {} to {}\n",
@@ -142,12 +160,39 @@ fn track_block(out: &mut String, p: &Project, t: &Track, bars: usize, full: bool
             format!(" [{}]", flags.join(", "))
         }
     ));
-    match &t.instrument {
-        Some(d) => out.push_str(&format!("instrument: {}\n", device_line(d))),
-        None => out.push_str("instrument: none (audio track)\n"),
+    match (&t.instrument, t.kind) {
+        (Some(d), _) => out.push_str(&format!("instrument: {}\n", device_line(d))),
+        (None, TrackKind::Group) => {
+            let members: Vec<&str> = p
+                .tracks
+                .iter()
+                .filter(|m| m.group == Some(t.id))
+                .map(|m| m.name.as_str())
+                .collect();
+            out.push_str(&format!(
+                "group bus of: {}\n",
+                if members.is_empty() {
+                    "no tracks".to_string()
+                } else {
+                    members.join(", ")
+                }
+            ));
+        }
+        (None, TrackKind::Return) => out.push_str("return bus (plays what tracks send it)\n"),
+        (None, _) => out.push_str("instrument: none (audio track)\n"),
+    }
+    if let Some(g) = t.group.and_then(|g| p.track(g)) {
+        out.push_str(&format!("in group: {} (id {})\n", g.name, g.id));
     }
     if !t.bus.effects.is_empty() {
         out.push_str(&format!("effects: {}\n", chain(&t.bus.effects)));
+    }
+    let words = super::semantic::track_words(t);
+    if !words.is_empty() {
+        out.push_str(&format!(
+            "sound: {} (apply_adjective changes it)\n",
+            words.join(", ")
+        ));
     }
     out.push_str(&format!(
         "mix: {} dB, pan {}\n",
@@ -326,7 +371,7 @@ fn pan_text(pan: f32) -> String {
     }
 }
 
-fn is_drums(t: &Track) -> bool {
+pub(crate) fn is_drums(t: &Track) -> bool {
     t.instrument.as_ref().is_some_and(|d| {
         let k = d.kind.to_ascii_lowercase();
         k.contains("drum") || k.contains("808") || k.contains("909") || k.contains("perc")

@@ -3,12 +3,14 @@ import type { Command, Id, Project } from "../../api/types";
 import { Toggle } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
-import { dropIndex, isAudible, muteCommands, soloCommands, splitReturns } from "./helpers";
+import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
 import { Strip } from "./Strip";
 import "./mixer.css";
 
-/** Space the strip uses above and below the fader (name, inserts, pan, buttons, peak, readout). */
-const STRIP_CHROME = 214;
+/** Space the strip uses above and below the fader (colour, name, inserts, pan, buttons, peak, the
+ * gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
+ * wrong the strips no longer fit the panel and it scrolls. */
+const STRIP_CHROME = 226;
 /** The sends box, when there are returns to send to. */
 const SENDS_H = 66;
 
@@ -35,7 +37,11 @@ export function Mixer() {
   const note = useStudio((s) => s.note);
   const select = useStudio((s) => s.select);
   const [body, height] = useHeight<HTMLDivElement>();
-  const [narrow, setNarrow] = useState(false);
+  const [narrow, setNarrowState] = useState(loadNarrow);
+  const setNarrow = (on: boolean) => {
+    setNarrowState(on);
+    saveNarrow(on);
+  };
   const [peakReset, setPeakReset] = useState(0);
   const split = splitReturns(project?.tracks ?? []);
   const returnList = split.returns.map((r) => ({ id: r.id, name: r.name }));
@@ -43,8 +49,8 @@ export function Mixer() {
 
   const anySolo = !!project?.tracks.some((t) => t.solo);
 
-  const solo = (p: Project, track: Id, exclusive: boolean) => {
-    const cmds = soloCommands(p, track, exclusive);
+  const solo = (p: Project, track: Id, mode: ClickMode) => {
+    const cmds = soloCommands(p, track, mode);
     void run(...cmds);
     // Soloing a track on is listening to it: a taste signal.
     if (cmds.some((c) => c.track === track && c.solo === true)) note("solo_listen", { track });
@@ -70,8 +76,8 @@ export function Mixer() {
 
   const shortcuts: Shortcut[] = (
     [
-      { keys: "M", label: "Mute the selected track", run: () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, false)) },
-      { keys: "S", label: "Solo the selected track", run: () => project && selectedTrack !== null && solo(project, selectedTrack, false) },
+      { keys: "M", label: "Mute the selected track", run: () => project && selectedTrack !== null && void run(...muteCommands(project, selectedTrack, "single")) },
+      { keys: "S", label: "Solo the selected track", run: () => project && selectedTrack !== null && solo(project, selectedTrack, "single") },
       { keys: "ArrowLeft", label: "Previous track", repeat: true, run: () => step(-1) },
       { keys: "ArrowRight", label: "Next track", repeat: true, run: () => step(1) },
     ] as Shortcut[]
@@ -91,7 +97,7 @@ export function Mixer() {
           + Return
         </button>
         <span className="mx-fill" />
-        <Toggle on={narrow} onChange={setNarrow} label="Narrow" wide title="Narrow strips" />
+        <Toggle on={narrow} onChange={setNarrow} label="Narrow" wide title="Narrow strips (remembered)" />
         <button className="mx-head-btn" title="Reset every peak readout" onClick={() => setPeakReset((n) => n + 1)}>
           Reset peaks
         </button>
@@ -124,8 +130,8 @@ export function Mixer() {
                   narrow={narrow}
                   faderHeight={faderHeight}
                   peakReset={peakReset}
-                  onMute={(ex) => void run(...muteCommands(project, t.id, ex))}
-                  onSolo={(ex) => solo(project, t.id, ex)}
+                  onMute={(mode) => void run(...muteCommands(project, t.id, mode))}
+                  onSolo={(mode) => solo(project, t.id, mode)}
                   onDropStrip={(dragged, after) => {
                     const index = dropIndex(
                       project.tracks.map((x) => x.id),

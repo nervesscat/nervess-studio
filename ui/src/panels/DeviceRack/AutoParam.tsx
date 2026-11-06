@@ -11,6 +11,8 @@ export interface AutoParamProps {
   info: DeviceInfo;
   param: ParamInfo;
   size?: number;
+  /** Where the human usually leaves it (a tick on the knob; U jumps there). */
+  usual?: number;
 }
 
 /**
@@ -18,7 +20,7 @@ export interface AutoParamProps {
  * lane moves the control; with "write" armed, a move during playback is recorded into the lane
  * (one command on release) instead of setting the device's own value.
  */
-export function AutoParam({ device, info, param: p, size }: AutoParamProps) {
+export function AutoParam({ device, info, param: p, size, usual }: AutoParamProps) {
   const run = useStudio((s) => s.run);
   const lane = useStudio((s) => (s.project ? laneOf(s.project, { type: "device_param", device: device.id, param: p.id }) : null));
   const armed = useAutomationWrite((s) => s.armed);
@@ -49,5 +51,5 @@ export function AutoParam({ device, info, param: p, size }: AutoParamProps) {
       ? `${p.name}: write is armed, a move during playback records a lane`
       : undefined;
 
-  return <ParamControl param={p} value={shown} size={size} automated={automated} title={title} onChange={sample} onCommit={commit} />;
+  return <ParamControl param={p} value={shown} size={size} automated={automated} title={title} usual={usual} onChange={sample} onCommit={commit} />;
 }

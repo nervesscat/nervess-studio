@@ -464,6 +464,16 @@ impl ChannelStrip {
 }
 
 impl Effect for ChannelStrip {
+    fn gain_reduction_db(&self) -> f32 {
+        // Compressor and gate together: what the dynamics section takes off.
+        let red = self.comp_red + self.gate_red;
+        if red.is_finite() {
+            red.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }

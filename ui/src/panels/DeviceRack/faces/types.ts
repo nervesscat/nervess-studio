@@ -11,6 +11,8 @@ export interface FaceProps {
   set: (p: ParamInfo, value: number) => void;
   /** Several params as one `set_params` (one undo step). */
   setMany: (values: Record<string, number>) => void;
+  /** Where the human usually leaves a param, when the taste profile knows. */
+  usual?: (p: ParamInfo) => number | undefined;
   /**
    * The rack's control for a knob param (live automation, write mode). Faces that show knobs use
    * it when given, a plain `ParamControl` otherwise.

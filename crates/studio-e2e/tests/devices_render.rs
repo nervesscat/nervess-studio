@@ -31,8 +31,10 @@ const SILENCE: f32 = 1e-4;
 /// not required to stay silent on silence, only to stay finite and in range.
 const NOISY: &[(&str, &str)] = &[
     ("fx.chorus", "BBD noise floor (the `noise` parameter)"),
+    ("fx.console", "desk noise floor (the `noise` parameter)"),
     ("fx.lofi", "hiss, hum and crackle"),
     ("fx.tape", "tape hiss"),
+    ("fx.tape_echo", "tape hiss (the `hiss` parameter)"),
 ];
 
 fn noisy(kind: &str) -> bool {

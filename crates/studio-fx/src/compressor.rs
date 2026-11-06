@@ -31,6 +31,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("knee", "Knee", 0.0, 24.0, 6.0, Unit::Db).group("Compressor"),
         ParamInfo::new("link", "Stereo Link", 0.0, 1.0, 1.0, Unit::Toggle).group("Sidechain"),
         ParamInfo::new("sc_hpf", "SC High-Pass", 20.0, 500.0, 20.0, Unit::Hz).group("Sidechain"),
+        ParamInfo::new("sc_listen", "SC Listen", 0.0, 1.0, 0.0, Unit::Toggle).group("Sidechain"),
         ParamInfo::new("makeup", "Makeup", 0.0, 24.0, 0.0, Unit::Db).group("Output"),
         ParamInfo::new("auto_makeup", "Auto Makeup", 0.0, 1.0, 0.0, Unit::Toggle).group("Output"),
         ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Output"),
@@ -211,6 +212,8 @@ pub struct Compressor {
     mix: f32,
     link: bool,
     sc_hpf: f32,
+    /// Output the filtered key the detector hears instead of the audio, to tune the filter.
+    listen: bool,
     // Derived.
     ball: Ballistics,
     makeup: f32,
@@ -241,6 +244,7 @@ impl Compressor {
             mix: 1.0,
             link: true,
             sc_hpf: 20.0,
+            listen: false,
             ball: Ballistics::default(),
             makeup: 1.0,
             saturation: 0.0,
@@ -322,8 +326,8 @@ impl Compressor {
                 None if self.fet => (self.fb[0], self.fb[1]),
                 None => (*l, *r),
             };
-            let kl = self.sc[0].process(dl).high.abs();
-            let kr = self.sc[1].process(dr).high.abs();
+            let (hl, hr) = (self.sc[0].process(dl).high, self.sc[1].process(dr).high);
+            let (kl, kr) = (hl.abs(), hr.abs());
             let (gl, gr) = if self.link {
                 let g = self.det[0].gain(&b, kl.max(kr));
                 (g, g)
@@ -349,6 +353,9 @@ impl Compressor {
             };
             *l = dl + (wl * makeup - dl) * mix;
             *r = dr + (wr * makeup - dr) * mix;
+            if self.listen {
+                (*l, *r) = (hl, hr);
+            }
         }
     }
 }
@@ -371,6 +378,10 @@ impl Effect for Compressor {
             "mix" => self.mix = value.clamp(0.0, 1.0),
             "link" => self.link = value >= 0.5,
             "sc_hpf" => self.sc_hpf = value.clamp(20.0, 500.0),
+            "sc_listen" => {
+                self.listen = value >= 0.5;
+                return;
+            }
             "oversampling" => {
                 let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
                 self.os.iter_mut().for_each(|o| o.set_factor(f));
@@ -387,6 +398,15 @@ impl Effect for Compressor {
 
     fn accepts_sidechain(&self) -> bool {
         true
+    }
+
+    fn gain_reduction_db(&self) -> f32 {
+        let red = self.det[0].red.max(self.det[1].red);
+        if red.is_finite() {
+            red.max(0.0)
+        } else {
+            0.0
+        }
     }
 
     fn process_sidechain(
@@ -448,10 +468,13 @@ mod tests {
         c.set_param("knee", 0.0);
         c.set_param("attack", 1.0);
         c.set_param("release", 200.0);
-        // 12 dB over at ratio 4 -> 9 dB of reduction.
+        // 12 dB over at ratio 4 -> 9 dB of reduction, and the meter says so.
         let gr = change_db(&mut c, db_to_lin(-8.0));
         assert!((gr + 9.0).abs() < 1.0, "{gr}");
+        let meter = c.gain_reduction_db();
+        assert!((meter - 9.0).abs() < 1.5, "{meter}");
         assert!(change_db(&mut c, db_to_lin(-30.0)).abs() < 0.1);
+        assert!(c.gain_reduction_db() < 0.1);
         // FET all buttons on a hot signal: heavy reduction, finite, bounded.
         c.set_param("mode", 1.0);
         c.set_param("ratio", 20.0);
@@ -514,6 +537,38 @@ mod tests {
             let duck = lin_to_db(pk(&l)) - lin_to_db(quiet);
             assert!(duck < -15.0, "mode {mode} lat {lat}: {duck}");
         }
+    }
+
+    #[test]
+    fn sc_listen_plays_the_filtered_key() {
+        let wave = |f: f32, n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|i| 0.5 * (studio_dsp::TAU * f * i as f32 / SR).sin())
+                .collect()
+        };
+        let tail_peak = |v: &[f32]| v[4800..].iter().fold(0f32, |m, x| m.max(x.abs()));
+        let listened = |f: f32| {
+            let mut c = Compressor::new(SR);
+            c.set_param("sc_hpf", 500.0);
+            c.set_param("sc_listen", 1.0);
+            let (mut l, mut r) = (wave(f, 9600), wave(f, 9600));
+            c.process(&mut l, &mut r);
+            tail_peak(&l)
+        };
+        // The high-passed key: lows are filtered out, highs pass at their level, uncompressed.
+        assert!(listened(50.0) < 0.06, "{}", listened(50.0));
+        assert!(
+            (listened(5000.0) - 0.5).abs() < 0.03,
+            "{}",
+            listened(5000.0)
+        );
+        // With a sidechain, it is the key that is heard, not the input.
+        let mut c = Compressor::new(SR);
+        c.set_param("sc_listen", 1.0);
+        let key = wave(1000.0, 9600);
+        let (mut l, mut r) = (vec![0.0; 9600], vec![0.0; 9600]);
+        c.process_sidechain(&mut l, &mut r, &key, &key);
+        assert!((tail_peak(&l) - 0.5).abs() < 0.03);
     }
 
     #[test]

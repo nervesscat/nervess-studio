@@ -35,6 +35,8 @@ fn binary(path: &Path) -> PathBuf {
     if !path.is_dir() {
         return path.to_path_buf();
     }
+    // Windows bundles name the binary after the bundle itself (`x.vst3/Contents/x86_64-win/x.vst3`).
+    #[cfg(not(windows))]
     let stem = path.file_stem().unwrap_or_default();
     let contents = path.join("Contents");
     #[cfg(target_os = "linux")]
@@ -49,6 +51,7 @@ fn binary(path: &Path) -> PathBuf {
     }
     #[cfg(windows)]
     {
+        // Windows bundles keep the binary under the bundle's own file name.
         let arch = if cfg!(target_arch = "aarch64") {
             "arm64-win"
         } else {
@@ -76,8 +79,8 @@ pub(crate) fn load(path: &Path) -> Result<Factory, String> {
     }
     let bin = binary(path);
     // SAFETY: loading a plugin runs its initialisers; that is what hosting a plugin means.
-    let lib =
-        unsafe { libloading::Library::new(&bin) }.map_err(|e| format!("{}: {e}", bin.display()))?;
+    let lib = unsafe { crate::clap::open_library(&bin) }
+        .map_err(|e| format!("{}: {e}", bin.display()))?;
     let get_factory: GetFactory = unsafe {
         *lib.get::<GetFactory>(b"GetPluginFactory\0")
             .map_err(|e| format!("not a VST3 module: {e}"))?

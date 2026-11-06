@@ -261,6 +261,18 @@ impl Effect for Vibrato {
         self.update();
     }
 
+    /// Synced, the LFO is locked to the song: a cycle starts on every division from the top,
+    /// wherever playback starts or loops.
+    fn set_position(&mut self, beats: f64) {
+        if self.mode == 0
+            && self.sync
+            && (0.05..=30.0).contains(&(self.bpm / 60.0 / DIVISION_BEATS[self.division]))
+        {
+            let cycles = beats / DIVISION_BEATS[self.division] as f64;
+            self.lfo.set_phase(cycles.rem_euclid(1.0) as f32);
+        }
+    }
+
     fn latency(&self) -> usize {
         self.centre
     }

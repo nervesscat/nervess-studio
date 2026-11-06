@@ -9,6 +9,8 @@ mod host;
 mod library;
 mod plugin;
 mod processor;
+#[cfg(feature = "editor")]
+mod view;
 
 #[cfg(test)]
 mod fake;
@@ -126,10 +128,11 @@ fn processor(
     desc: &PluginDesc,
     info: &'static DeviceInfo,
     sample_rate: f32,
+    tag: u64,
 ) -> Result<Processor, String> {
     let cid = parse_cid(&desc.id).ok_or_else(|| format!("{} is not a VST3 class id", desc.id))?;
     let plugin = Plugin::create(factory, &cid).map_err(|e| format!("{}: {e}", desc.name))?;
-    Processor::new(plugin, info, sample_rate).map_err(|e| format!("{}: {e}", desc.name))
+    Processor::new(plugin, info, sample_rate, tag).map_err(|e| format!("{}: {e}", desc.name))
 }
 
 pub(crate) fn instrument_from(
@@ -137,8 +140,9 @@ pub(crate) fn instrument_from(
     desc: &PluginDesc,
     info: &'static DeviceInfo,
     sample_rate: f32,
+    tag: u64,
 ) -> Result<Box<dyn Instrument>, String> {
-    let p = processor(factory, desc, info, sample_rate)?;
+    let p = processor(factory, desc, info, sample_rate, tag)?;
     Ok(Box::new(Vst3Instrument(p)))
 }
 
@@ -147,8 +151,9 @@ pub(crate) fn effect_from(
     desc: &PluginDesc,
     info: &'static DeviceInfo,
     sample_rate: f32,
+    tag: u64,
 ) -> Result<Box<dyn Effect>, String> {
-    let p = processor(factory, desc, info, sample_rate)?;
+    let p = processor(factory, desc, info, sample_rate, tag)?;
     Ok(Box::new(Vst3Effect(p)))
 }
 
@@ -157,8 +162,9 @@ pub fn instrument(
     desc: &PluginDesc,
     info: &'static DeviceInfo,
     sample_rate: f32,
+    tag: u64,
 ) -> Result<Box<dyn Instrument>, String> {
-    instrument_from(library::load(&desc.path)?, desc, info, sample_rate)
+    instrument_from(library::load(&desc.path)?, desc, info, sample_rate, tag)
 }
 
 /// Loads, initialises and activates an effect plugin.
@@ -166,8 +172,9 @@ pub fn effect(
     desc: &PluginDesc,
     info: &'static DeviceInfo,
     sample_rate: f32,
+    tag: u64,
 ) -> Result<Box<dyn Effect>, String> {
-    effect_from(library::load(&desc.path)?, desc, info, sample_rate)
+    effect_from(library::load(&desc.path)?, desc, info, sample_rate, tag)
 }
 
 #[cfg(test)]
@@ -219,10 +226,11 @@ mod tests {
     fn instrument_plays_notes_and_takes_params() {
         let desc = described().remove(0);
         let mut synth =
-            instrument_from(fake::factory(), &desc, leak_info(&desc), 48_000.0).unwrap();
+            instrument_from(fake::factory(), &desc, leak_info(&desc), 48_000.0, 0).unwrap();
         let (mut l, mut r) = (vec![0.0; 300], vec![0.0; 300]);
         synth.render(&mut l, &mut r);
         assert!(l.iter().all(|s| *s == 0.0), "silent without notes");
+        assert_eq!(synth.latency(), 16, "instruments report their latency too");
 
         synth.note_on(60, 0.8);
         synth.render(&mut l, &mut r);
@@ -253,7 +261,7 @@ mod tests {
         use crate::state::STATE_KEY;
         let desc = described().remove(0);
         let info = leak_info(&desc);
-        let mut a = instrument_from(fake::factory(), &desc, info, 48_000.0).unwrap();
+        let mut a = instrument_from(fake::factory(), &desc, info, 48_000.0, 0).unwrap();
         a.set_param("3", 0.25);
         let (mut l, mut r) = (vec![0.0; 32], vec![0.0; 32]);
         a.render(&mut l, &mut r);
@@ -268,7 +276,7 @@ mod tests {
         a.set_data(STATE_KEY, &data[0].1);
         assert!(a.take_data().is_empty());
 
-        let mut b = instrument_from(fake::factory(), &desc, info, 48_000.0).unwrap();
+        let mut b = instrument_from(fake::factory(), &desc, info, 48_000.0, 0).unwrap();
         b.set_data(STATE_KEY, &data[0].1);
         assert!(
             b.take_data().is_empty(),
@@ -283,7 +291,7 @@ mod tests {
     #[test]
     fn effect_processes_in_place() {
         let desc = described().remove(1);
-        let mut gain = effect_from(fake::factory(), &desc, leak_info(&desc), 44_100.0).unwrap();
+        let mut gain = effect_from(fake::factory(), &desc, leak_info(&desc), 44_100.0, 0).unwrap();
         let (mut l, mut r) = (vec![0.5; 128], vec![-0.25; 128]);
         gain.set_param("10", 1.0);
         gain.process(&mut l, &mut r);
@@ -302,15 +310,95 @@ mod tests {
     }
 
     #[test]
+    fn editor_edits_reach_the_processor_and_the_control_side() {
+        use crate::live::{self, TEST_LOCK};
+        use vst3::Steinberg::Vst::IComponentHandlerTrait;
+        let _serial = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tag = 0x5713;
+        let desc = described().remove(1);
+        let p = processor(fake::factory(), &desc, leak_info(&desc), 48_000.0, tag).unwrap();
+        // The user turns the gain to the top in the plugin's editor: the controller tells the
+        // host, which hands it to the processor in the next block.
+        unsafe { p.handler().performEdit(10, 1.0) };
+        let mut gain: Box<dyn Effect> = Box::new(Vst3Effect(p));
+        let (mut l, mut r) = (vec![0.5; 64], vec![0.5; 64]);
+        gain.process(&mut l, &mut r);
+        assert!(l.iter().all(|s| (*s - 1.0).abs() < 1e-6), "{}", l[0]);
+        let edits: Vec<_> = live::take_param_edits()
+            .into_iter()
+            .filter(|e| e.tag == tag)
+            .collect();
+        assert_eq!(edits.len(), 1);
+        assert_eq!((edits[0].param.as_str(), edits[0].value), ("10", 1.0));
+
+        // A change the processor makes itself is reported too.
+        gain.set_param("10", 0.75);
+        gain.process(&mut l, &mut r);
+        let edits: Vec<_> = live::take_param_edits()
+            .into_iter()
+            .filter(|e| e.tag == tag)
+            .collect();
+        assert_eq!(edits.len(), 1);
+        assert_eq!((edits[0].param.as_str(), edits[0].value), ("10", 0.25));
+
+        let states: Vec<_> = live::take_states()
+            .into_iter()
+            .filter(|s| s.0 == tag)
+            .collect();
+        assert_eq!(states.len(), 1);
+        #[cfg(feature = "editor")]
+        {
+            // The fake makes no view: no editor, and opening one fails cleanly.
+            assert!(!live::has_editor(tag));
+            assert!(live::open_editor(tag).is_err());
+            assert!(!live::editor_open(tag));
+        }
+        drop(gain);
+        assert!(live::running().iter().all(|r| r.tag != tag));
+    }
+
+    #[test]
+    fn a_restart_request_reactivates_the_component() {
+        use crate::live;
+        use vst3::Steinberg::Vst::{IComponentHandlerTrait, RestartFlags_};
+        let desc = described().remove(1);
+        let p = processor(fake::factory(), &desc, leak_info(&desc), 48_000.0, 0x5714).unwrap();
+        unsafe {
+            // Parameter value changes need no restart; a latency change does.
+            p.handler()
+                .restartComponent(RestartFlags_::kParamValuesChanged);
+            assert!(!p
+                .handler()
+                .restart
+                .load(std::sync::atomic::Ordering::Relaxed));
+            p.handler().restartComponent(RestartFlags_::kLatencyChanged);
+        }
+        let mut gain: Box<dyn Effect> = Box::new(Vst3Effect(p));
+        live::idle();
+        let (mut l, mut r) = (vec![0.5; 64], vec![0.5; 64]);
+        gain.process(&mut l, &mut r);
+        assert!(l.iter().all(|s| *s == 0.5), "parked: untouched");
+        live::idle();
+        gain.set_param("10", 1.0);
+        gain.process(&mut l, &mut r);
+        assert!(
+            l.iter().all(|s| (*s - 1.0).abs() < 1e-6),
+            "processing again after the restart: {}",
+            l[0]
+        );
+        assert_eq!(gain.latency(), 32);
+    }
+
+    #[test]
     fn bad_class_ids_fail_cleanly() {
         let mut desc = described().remove(0);
         desc.id = "00".repeat(16);
         let info = leak_info(&desc);
-        let e = instrument_from(fake::factory(), &desc, info, 48_000.0)
+        let e = instrument_from(fake::factory(), &desc, info, 48_000.0, 0)
             .err()
             .unwrap();
         assert!(e.contains("could not create"), "{e}");
         desc.id = "nope".into();
-        assert!(instrument_from(fake::factory(), &desc, info, 48_000.0).is_err());
+        assert!(instrument_from(fake::factory(), &desc, info, 48_000.0, 0).is_err());
     }
 }

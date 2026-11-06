@@ -4,6 +4,7 @@ import { DevicePicker, noteEvent, Toggle } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useAutomationWrite } from "../../automation/live";
 import { useStudio } from "../../store";
+import { ChainMacros } from "./ChainMacros";
 import { DeviceCard } from "./DeviceCard";
 import { chainOf, ownerOf } from "./helpers";
 import { bypassCommand, moveCommand, neighbour, presetStep, selectedIn } from "./keys";
@@ -120,6 +121,7 @@ export function DeviceRack() {
           <option value="master">Master</option>
         </select>
         {chain && <span className="rack-chip" style={{ background: chain.color }} />}
+        {chain && (master || selectedTrack !== null) && <ChainMacros track={chain.track} />}
         <span className="rack-spacer" />
         <WriteToggle />
       </div>

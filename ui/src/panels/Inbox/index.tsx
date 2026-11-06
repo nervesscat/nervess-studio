@@ -1,0 +1,109 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../../api/client";
+import type { InboxRequest } from "../../api/types";
+import { Select } from "../../components";
+import { useStudio } from "../../store";
+import { ordered } from "./order";
+import { newlyHandled, replyText } from "../../overlays/inboxReplies";
+import { toast } from "../../overlays/toasts";
+import "./inbox.css";
+
+const POLL_MS = 3000;
+
+/** Requests to agents: the human posts them here, agents answer over MCP (`inbox`, `inbox_done`). */
+export function Inbox() {
+  const project = useStudio((s) => s.project);
+  const setError = useStudio((s) => s.setError);
+  const [list, setList] = useState<InboxRequest[]>([]);
+  const [text, setText] = useState("");
+  const [track, setTrack] = useState<number>(-1);
+  const inflight = useRef(false);
+  const last = useRef<InboxRequest[] | null>(null);
+
+  const refresh = useRef(() => {});
+  refresh.current = () => {
+    if (inflight.current) return;
+    inflight.current = true;
+    api.inbox
+      .list()
+      .then((l) => {
+        const next = Array.isArray(l) ? l : [];
+        // An agent answered: say so, wherever the human is looking.
+        for (const r of newlyHandled(last.current, next)) toast(replyText(r), "success");
+        last.current = next;
+        setList(next);
+      })
+      .catch(() => {})
+      .finally(() => {
+        inflight.current = false;
+      });
+  };
+  useEffect(() => {
+    refresh.current();
+    const t = setInterval(() => document.visibilityState !== "hidden" && refresh.current(), POLL_MS);
+    return () => clearInterval(t);
+  }, []);
+
+  const tracks = project?.tracks ?? [];
+  const trackName = (id?: number) => tracks.find((t) => t.id === id)?.name;
+  const rows = useMemo(() => ordered(list), [list]);
+  const open = list.filter((r) => !r.handled).length;
+
+  const send = () => {
+    const t = text.trim();
+    if (!t) return;
+    api.inbox
+      .post(t, tracks.some((x) => x.id === track) ? track : undefined)
+      .then(() => {
+        setText("");
+        refresh.current();
+      })
+      .catch((e: Error) => setError(e.message));
+  };
+
+  return (
+    <div className="panel inbox">
+      <div className="panel-title">
+        <span>Agent inbox</span>
+        <span className={`inbox-count${open ? " is-open" : ""}`} title="Open requests">
+          {open} open
+        </span>
+      </div>
+      <div className="inbox-form">
+        <input
+          className="inbox-text"
+          placeholder="Ask an agent… (Enter)"
+          value={text}
+          maxLength={2000}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") send();
+            if (e.key === "Escape") setText("");
+          }}
+        />
+        <Select
+          value={track}
+          title="The track it is about"
+          options={[{ value: -1, label: "Any track" }, ...tracks.map((t) => ({ value: t.id, label: t.name }))]}
+          onChange={setTrack}
+        />
+      </div>
+      <div className="inbox-list">
+        {rows.map((r) => (
+          <div key={r.id} className={`inbox-row${r.handled ? " is-done" : ""}`} title={`#${r.id} · ${new Date(r.at_ms).toLocaleString()}`}>
+            <span className="inbox-meta">
+              #{r.id}
+              {r.track !== undefined && ` ${trackName(r.track) ?? `track ${r.track}`}`}
+            </span>
+            {r.text}
+            {r.handled && (
+              <span className="inbox-reply">
+                <b>{r.handled.by}</b> {r.handled.reply}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

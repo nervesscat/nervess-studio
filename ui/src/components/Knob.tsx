@@ -28,6 +28,8 @@ export interface KnobProps {
   title?: string;
   onChange?: (value: number) => void;
   onCommit: (value: number) => void;
+  /** Where the human usually leaves this control (a tick on the ring; U jumps there). */
+  usual?: number;
 }
 
 const START = -135;
@@ -77,11 +79,14 @@ export function Knob(props: KnobProps) {
   const angle = START + n * SWEEP;
   const [hx, hy] = polar(c, r - 4, angle);
   const text = props.format ? props.format(shown) : formatValue(shown, unit, choices);
+  const usual = props.usual !== undefined && Number.isFinite(props.usual) ? Math.min(max, Math.max(min, props.usual)) : undefined;
+  const usualText = usual !== undefined ? (props.format ? props.format(usual) : formatValue(usual, unit, choices)) : "";
+  const [ux, uy] = usual !== undefined ? polar(c, r, START + toNorm(usual, p) * SWEEP) : [0, 0];
 
   return (
     <div
       className={`w-knob${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}${props.automated ? " is-automated" : ""}`}
-      title={props.title ?? (label ? `${label}: ${text}` : text)}
+      title={(props.title ?? (label ? `${label}: ${text}` : text)) + (usual !== undefined ? ` (you usually: ${usualText}; U to go there)` : "")}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
     >
@@ -110,6 +115,12 @@ export function Knob(props: KnobProps) {
             setTyping(text);
             return;
           }
+          if ((e.key === "u" || e.key === "U") && usual !== undefined && !disabled && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            props.onCommit(usual);
+            return;
+          }
           bind.onKeyDown(e);
         }}
       >
@@ -117,6 +128,7 @@ export function Knob(props: KnobProps) {
         <path className="w-knob-track" d={arc(c, r, START, START + SWEEP)} />
         <path className="w-knob-value" d={arc(c, r, START + zero * SWEEP, angle)} />
         <line className="w-knob-hand" x1={c} y1={c} x2={hx} y2={hy} />
+        {usual !== undefined && <circle className="w-knob-usual" cx={ux} cy={uy} r={1.8} />}
       </svg>
       {typing !== null ? (
         <input

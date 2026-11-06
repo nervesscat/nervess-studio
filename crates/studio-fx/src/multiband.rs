@@ -149,6 +149,56 @@ static PRESETS: &[Preset] = &[
             ("hi_ratio", 2.0),
         ],
     },
+    Preset {
+        name: "Transparent Master",
+        tags: &["master", "transparent", "subtle"],
+        params: &[
+            ("lo_threshold", -14.0),
+            ("lo_ratio", 1.5),
+            ("lo_attack", 40.0),
+            ("lo_release", 250.0),
+            ("mid_threshold", -12.0),
+            ("mid_ratio", 1.3),
+            ("hi_threshold", -14.0),
+            ("hi_ratio", 1.5),
+            ("hi_attack", 10.0),
+            ("hi_release", 120.0),
+            ("output", 0.5),
+        ],
+    },
+    Preset {
+        name: "Synth Bus Tighten",
+        tags: &["synth", "bus", "glue"],
+        params: &[
+            ("low_freq", 180.0),
+            ("high_freq", 6000.0),
+            ("lo_threshold", -22.0),
+            ("lo_ratio", 3.0),
+            ("lo_attack", 15.0),
+            ("mid_threshold", -18.0),
+            ("mid_ratio", 2.0),
+            ("mid_attack", 8.0),
+            ("mid_release", 100.0),
+            ("hi_threshold", -24.0),
+            ("hi_ratio", 3.0),
+            ("hi_attack", 2.0),
+            ("hi_gain", -1.0),
+            ("output", 1.0),
+        ],
+    },
+    Preset {
+        name: "Warm Dark Master",
+        tags: &["master", "warm", "dark"],
+        params: &[
+            ("lo_gain", 1.5),
+            ("mid_ratio", 1.5),
+            ("hi_threshold", -30.0),
+            ("hi_ratio", 3.0),
+            ("hi_attack", 3.0),
+            ("hi_gain", -3.0),
+            ("output", 1.0),
+        ],
+    },
 ];
 
 #[derive(Clone, Copy)]
@@ -284,6 +334,16 @@ impl Multiband {
 }
 
 impl Effect for Multiband {
+    fn gain_reduction_db(&self) -> f32 {
+        // The band working hardest.
+        let red = self.bands.iter().fold(0.0f32, |m, b| m.max(b.red));
+        if red.is_finite() {
+            red
+        } else {
+            0.0
+        }
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }
@@ -464,7 +524,7 @@ mod tests {
 
     #[test]
     fn presets_use_real_params_in_range() {
-        assert!((6..=12).contains(&PRESETS.len()));
+        assert!((6..=32).contains(&PRESETS.len()));
         for p in PRESETS {
             for (id, v) in p.params {
                 let info = INFO.params.iter().find(|i| i.id == *id).expect(id);

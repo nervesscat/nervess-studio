@@ -4,10 +4,12 @@
 //! osc A pulse width and the filter), Wheel-Mod (LFO / noise into pitch, PW, filter), glide,
 //! unison and a vintage control for per-voice drift.
 
+use crate::arp::{self, Arp};
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, Glide, OtaLowpass, Vco};
+use studio_dsp::{Adsr, DcBlocker, Glide, OtaLowpass, Vco};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.prophet",
@@ -83,6 +85,12 @@ pub static INFO: DeviceInfo = DeviceInfo {
         )
         .group("Performance"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
+        arp::MODE,
+        arp::RANGE,
+        arp::RATE,
+        arp::GATE,
+        arp::HOLD,
     ],
 };
 
@@ -90,6 +98,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
 const VEL_FILTER_OCT: f32 = 3.0;
 const VOICES: usize = 10;
 const CONTROL: usize = 4;
+/// The arpeggiator steps once per sub-block of at most this many samples.
+const ARP_BLOCK: usize = 16;
 const STACK: usize = 16;
 const MIX: f32 = 0.4;
 const OUT: f32 = 0.4;
@@ -117,6 +127,8 @@ struct Voice {
 
 pub struct Prophet {
     sr: f32,
+    /// Output coupling: pulse waves off 50% duty carry an offset.
+    dc: DcBlocker,
     voices: Vec<Voice>,
     clock: u64,
     rng: u32,
@@ -159,9 +171,12 @@ pub struct Prophet {
     /// Softer notes close the filter by up to `VEL_FILTER_OCT` octaves; full velocity is as set.
     vel_filter: f32,
     gain: f32,
+    /// Bend, and the mod wheel, which adds to the Wheel-Mod amount.
+    wheels: Wheels,
 
     stack: [u8; STACK],
     held: usize,
+    arp: Arp,
 }
 
 impl Prophet {
@@ -188,6 +203,7 @@ impl Prophet {
             .collect();
         let mut s = Self {
             sr: sample_rate,
+            dc: DcBlocker::new(5.0, sample_rate),
             voices,
             clock: 0,
             rng: 0x51A3_C0DE,
@@ -228,12 +244,16 @@ impl Prophet {
             vel_sens: 0.0,
             vel_filter: 0.0,
             gain: 1.0,
+            wheels: Wheels::new(sample_rate),
             stack: [0; STACK],
             held: 0,
+            arp: Arp::new(),
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
         }
+        // The wheel drives the Wheel-Mod section here rather than a vibrato of its own.
+        s.wheels.set_param("wheel_vib", 0.0);
         s
     }
 
@@ -287,6 +307,71 @@ impl Prophet {
         if let Some(i) = self.stack[..self.held].iter().position(|&p| p == pitch) {
             self.stack.copy_within(i + 1..self.held, i);
             self.held -= 1;
+        }
+    }
+
+    fn voice_on(&mut self, pitch: u8, velocity: f32) {
+        self.clock += 1;
+        if self.unison {
+            self.remove(pitch);
+            if self.held == STACK {
+                self.stack.copy_within(1.., 0);
+                self.held -= 1;
+            }
+            self.stack[self.held] = pitch;
+            self.held += 1;
+            for i in 0..VOICES {
+                self.voices[i].age = self.clock;
+                self.start_voice(i, pitch, velocity, true);
+            }
+            return;
+        }
+        let i = self
+            .voices
+            .iter()
+            .position(|v| v.pitch == pitch && v.aenv.is_active())
+            .or_else(|| self.voices.iter().position(|v| !v.aenv.is_active()))
+            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        self.voices[i].age = self.clock;
+        self.start_voice(i, pitch, velocity, true);
+    }
+
+    fn voice_off(&mut self, pitch: u8) {
+        if self.unison {
+            self.remove(pitch);
+            if self.held > 0 {
+                // Fall back to the last key still held, without retriggering.
+                let note = self.stack[self.held - 1];
+                for i in 0..VOICES {
+                    let vel = self.voices[i].velocity;
+                    self.start_voice(i, note, vel, false);
+                }
+                return;
+            }
+            for v in &mut self.voices {
+                v.held = false;
+                v.fenv.gate_off();
+                v.aenv.gate_off();
+            }
+            return;
+        }
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| v.pitch == pitch && v.held)
+        {
+            v.held = false;
+            v.fenv.gate_off();
+            v.aenv.gate_off();
+        }
+    }
+
+    fn release_voices(&mut self) {
+        self.held = 0;
+        for v in &mut self.voices {
+            v.held = false;
+            v.fenv.gate_off();
+            v.aenv.gate_off();
         }
     }
 
@@ -369,7 +454,17 @@ impl Instrument for Prophet {
             "vel_sens" => self.vel_sens = value,
             "vel_filter" => self.vel_filter = value,
             "gain" => self.gain = db_to_gain(value),
-            _ => return,
+            "bend_range" => {
+                self.wheels.set_param(id, value);
+            }
+            _ => {
+                let was = self.arp.enabled();
+                if self.arp.set_param(id, value) && !was && self.arp.enabled() {
+                    // Notes played straight on the voices give way to the arpeggio.
+                    self.release_voices();
+                }
+                return;
+            }
         }
         if id.starts_with("f_") || id.starts_with("amp_") {
             self.update_envs();
@@ -387,71 +482,57 @@ impl Instrument for Prophet {
     }
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
-        self.clock += 1;
-        if self.unison {
-            self.remove(pitch);
-            if self.held == STACK {
-                self.stack.copy_within(1.., 0);
-                self.held -= 1;
-            }
-            self.stack[self.held] = pitch;
-            self.held += 1;
-            for i in 0..VOICES {
-                self.voices[i].age = self.clock;
-                self.start_voice(i, pitch, velocity, true);
-            }
-            return;
+        self.arp.key_on(pitch, velocity);
+        if !self.arp.enabled() {
+            self.voice_on(pitch, velocity);
         }
-        let i = self
-            .voices
-            .iter()
-            .position(|v| v.pitch == pitch && v.aenv.is_active())
-            .or_else(|| self.voices.iter().position(|v| !v.aenv.is_active()))
-            .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
-        self.voices[i].age = self.clock;
-        self.start_voice(i, pitch, velocity, true);
     }
 
     fn note_off(&mut self, pitch: u8) {
-        if self.unison {
-            self.remove(pitch);
-            if self.held > 0 {
-                // Fall back to the last key still held, without retriggering.
-                let note = self.stack[self.held - 1];
-                for i in 0..VOICES {
-                    let vel = self.voices[i].velocity;
-                    self.start_voice(i, note, vel, false);
-                }
-                return;
-            }
-            for v in &mut self.voices {
-                v.held = false;
-                v.fenv.gate_off();
-                v.aenv.gate_off();
-            }
-            return;
-        }
-        for v in self
-            .voices
-            .iter_mut()
-            .filter(|v| v.pitch == pitch && v.held)
-        {
-            v.held = false;
-            v.fenv.gate_off();
-            v.aenv.gate_off();
+        self.arp.key_off(pitch);
+        if !self.arp.enabled() {
+            self.voice_off(pitch);
         }
     }
 
     fn all_notes_off(&mut self) {
-        self.held = 0;
-        for v in &mut self.voices {
-            v.held = false;
-            v.fenv.gate_off();
-            v.aenv.gate_off();
-        }
+        self.arp.clear();
+        self.release_voices();
+    }
+
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
+    fn set_tempo(&mut self, bpm: f32) {
+        self.arp.set_tempo(bpm);
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len().min(right.len());
+        let mut start = 0;
+        while start < n {
+            let len = (n - start).min(ARP_BLOCK);
+            let step = self.arp.step(len, self.sr);
+            if let Some(pitch) = step.off {
+                self.voice_off(pitch);
+            }
+            if let Some((pitch, velocity)) = step.on {
+                self.voice_on(pitch, velocity);
+            }
+            let end = start + len;
+            self.render_block(&mut left[start..end], &mut right[start..end]);
+            start = end;
+        }
+    }
+}
+
+impl Prophet {
+    fn render_block(&mut self, left: &mut [f32], right: &mut [f32]) {
         let sr = self.sr;
         let b_count = self.b_waves.iter().filter(|&&w| w).count().max(1) as f32;
         let b_norm = 1.0 / b_count.sqrt();
@@ -486,14 +567,16 @@ impl Instrument for Prophet {
                 _ => 1.0 - 4.0 * (p - 0.5).abs(),
             };
             let noise = self.noise();
-            let wm = self.wm_amount * ((1.0 - self.wm_mix) * lfo + self.wm_mix * noise);
+            let bend = self.wheels.tick();
+            let wm_amount = (self.wm_amount + self.wheels.wheel()).min(1.0);
+            let wm = wm_amount * ((1.0 - self.wm_mix) * lfo + self.wm_mix * noise);
 
             let mut sum = 0.0;
             for v in self.voices.iter_mut() {
                 if !v.aenv.is_active() {
                     continue;
                 }
-                let pitch = v.glide.next() + v.drift + v.spread;
+                let pitch = v.glide.next() + v.drift + v.spread + bend;
                 let fenv = v.fenv_value;
                 if v.counter == 0 {
                     let b_base = if self.b_kbd { pitch } else { 60.0 };
@@ -561,7 +644,7 @@ impl Instrument for Prophet {
                 let vel = 1.0 - self.vel_sens * (1.0 - v.velocity);
                 sum += v.filter.process(mix) * v.aenv.next() * vel;
             }
-            let y = sum * out;
+            let y = self.dc.process(sum) * out;
             *l += y;
             *r += y;
         }
@@ -709,6 +792,7 @@ static PRESETS: &[Preset] = &[
             ("amp_release", 0.15),
             ("vel_sens", 0.5),
             ("vel_filter", 0.6),
+            ("gain", 4.0),
         ],
     },
     Preset {
@@ -787,6 +871,7 @@ static PRESETS: &[Preset] = &[
             ("amp_decay", 1.0),
             ("amp_sustain", 0.0),
             ("amp_release", 0.8),
+            ("gain", 4.0),
         ],
     },
     Preset {
@@ -806,6 +891,105 @@ static PRESETS: &[Preset] = &[
             ("amp_sustain", 0.0),
             ("amp_release", 0.2),
             ("vel_filter", 0.4),
+            ("gain", 6.5),
+        ],
+    },
+    Preset {
+        name: "Sync Sweep",
+        tags: &["lead", "80s", "aggressive"],
+        params: &[
+            ("a_sync", 1.0),
+            ("b_fine", 0.0),
+            ("pm_fenv", 0.7),
+            ("pm_freq_a", 1.0),
+            ("cutoff", 4_000.0),
+            ("resonance", 0.15),
+            ("env_amt", 0.1),
+            ("f_attack", 0.5),
+            ("f_decay", 1.0),
+            ("f_sustain", 0.3),
+            ("glide", 0.04),
+            ("gain", -0.5),
+        ],
+    },
+    Preset {
+        name: "Pulse Keys",
+        tags: &["keys", "80s", "warm"],
+        params: &[
+            ("vel_sens", 0.4),
+            ("a_saw", 0.0),
+            ("a_pulse", 1.0),
+            ("a_pw", 0.5),
+            ("b_level", 0.5),
+            ("b_saw", 0.0),
+            ("b_pulse", 1.0),
+            ("b_pw", 0.5),
+            ("b_fine", 7.0),
+            ("cutoff", 1_500.0),
+            ("env_amt", 0.4),
+            ("f_decay", 0.6),
+            ("f_sustain", 0.2),
+            ("amp_decay", 1.2),
+            ("amp_sustain", 0.3),
+            ("amp_release", 0.4),
+            ("gain", 0.5),
+        ],
+    },
+    Preset {
+        name: "Wide Unison Lead",
+        tags: &["lead", "wide", "mono", "bright"],
+        params: &[
+            ("unison", 1.0),
+            ("unison_detune", 0.45),
+            ("b_level", 0.8),
+            ("cutoff", 2_800.0),
+            ("resonance", 0.2),
+            ("env_amt", 0.3),
+            ("f_decay", 0.8),
+            ("f_sustain", 0.5),
+            ("glide", 0.05),
+            ("gain", 3.5),
+        ],
+    },
+    Preset {
+        name: "Warm Analog Pad",
+        tags: &["pad", "warm", "vintage", "80s"],
+        params: &[
+            ("b_level", 0.8),
+            ("b_fine", 10.0),
+            ("cutoff", 900.0),
+            ("env_amt", 0.25),
+            ("f_attack", 1.2),
+            ("f_decay", 2.0),
+            ("f_sustain", 0.7),
+            ("f_release", 1.5),
+            ("amp_attack", 0.8),
+            ("amp_sustain", 1.0),
+            ("amp_release", 1.5),
+            ("vintage", 0.6),
+            ("gain", 0.0),
+        ],
+    },
+    Preset {
+        name: "Triangle Sub Bass",
+        tags: &["bass", "dark", "clean"],
+        params: &[
+            ("a_saw", 0.0),
+            ("a_pulse", 1.0),
+            ("a_pw", 0.5),
+            ("a_freq", -12.0),
+            ("b_saw", 0.0),
+            ("b_tri", 1.0),
+            ("b_level", 0.6),
+            ("b_freq", -12.0),
+            ("b_fine", 3.0),
+            ("cutoff", 500.0),
+            ("env_amt", 0.4),
+            ("f_decay", 0.25),
+            ("f_sustain", 0.2),
+            ("amp_sustain", 1.0),
+            ("amp_release", 0.1),
+            ("gain", -3.5),
         ],
     },
 ];
@@ -876,8 +1060,15 @@ mod tests {
     }
 
     #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Prophet::new(48_000.0);
+        s.set_param("vintage", 0.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
+    }
+
+    #[test]
     fn presets_are_valid_and_a_chord_stays_in_range() {
-        assert!((10..=16).contains(&PRESETS.len()));
+        assert!((10..=32).contains(&PRESETS.len()));
         for preset in PRESETS {
             let mut s = Prophet::new(48_000.0);
             for &(id, value) in preset.params {
@@ -895,5 +1086,47 @@ mod tests {
             assert!(l.iter().all(|x| x.is_finite()), "{}", preset.name);
             assert!(p > 0.03 && p < 1.0, "{}: peak {p}", preset.name);
         }
+    }
+
+    #[test]
+    fn the_arpeggiator_plays_held_keys_one_at_a_time_and_stops_on_release() {
+        let mut s = Prophet::new(48_000.0);
+        s.set_param("arp", 1.0);
+        s.set_param("amp_release", 0.01);
+        s.set_tempo(120.0);
+        for p in [60, 64, 67] {
+            s.note_on(p, 1.0);
+        }
+        let render = |s: &mut Prophet, frames: usize| {
+            let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+            s.render(&mut l, &mut r);
+            l
+        };
+        // 1/16 at 120 bpm = 6000 samples: within each step only that step's key is held.
+        let mut held = Vec::new();
+        for _ in 0..6 {
+            let l = render(&mut s, 6_000);
+            assert!(peak(&l) > 0.01 && peak(&l) < 1.0);
+            let keys: Vec<u8> = s
+                .voices
+                .iter()
+                .filter(|v| v.held)
+                .map(|v| v.pitch)
+                .collect();
+            assert!(keys.len() <= 1, "{keys:?}");
+            held.extend(keys);
+        }
+        assert!(held.is_empty() || held.iter().all(|p| [60, 64, 67].contains(p)));
+        for p in [60, 64, 67] {
+            s.note_off(p);
+        }
+        render(&mut s, 4_800);
+        assert_eq!(s.voices.iter().filter(|v| v.aenv.is_active()).count(), 0);
+        // Switched off, notes play straight on the voices again.
+        s.set_param("arp", 0.0);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        render(&mut s, 480);
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 2);
     }
 }

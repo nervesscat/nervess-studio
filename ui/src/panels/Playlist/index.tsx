@@ -903,6 +903,12 @@ export function Playlist() {
             <canvas
               ref={lanesRef}
               style={{ width: size.w, height: size.h }}
+              // The view, for tests that click at beat / track coordinates.
+              data-testid="playlist-lanes"
+              data-px-per-beat={view.pxPerBeat}
+              data-scroll-x={view.scrollX}
+              data-scroll-y={view.scrollY}
+              data-track-h={view.trackH}
               onPointerDown={onLanesDown}
               onPointerMove={onLanesMove}
               onPointerUp={(e) => void onLanesUp(e)}

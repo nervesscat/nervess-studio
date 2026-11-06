@@ -69,6 +69,8 @@ export function Strip(p: StripProps) {
   return (
     <div
       className={`mx-strip${p.selected ? " is-selected" : ""}${p.silent ? " is-silent" : ""}${isMaster ? " is-master" : ""}${p.narrow ? " is-narrow" : ""}${drop ? ` drop-${drop}` : ""}`}
+      data-testid="mixer-strip"
+      data-track-id={key}
       onPointerDown={() => !isMaster && !p.selected && pick()}
       onDragOver={(e) => {
         if (isMaster || !e.dataTransfer.types.includes(STRIP_TYPE)) return;
@@ -184,7 +186,7 @@ export function Strip(p: StripProps) {
         {isMaster ? (
           <div className="mx-pan-spacer" />
         ) : (
-          <PanKnob value={p.bus.pan} onCommit={(pan) => p.track !== null && void run({ type: "set_track_pan", track: p.track, pan })} />
+          <PanKnob value={p.bus.pan} ariaLabel={`${p.name} pan`} onCommit={(pan) => p.track !== null && void run({ type: "set_track_pan", track: p.track, pan })} />
         )}
       </div>
 

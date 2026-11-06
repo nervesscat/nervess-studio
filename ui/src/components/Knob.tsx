@@ -12,6 +12,8 @@ export interface KnobProps {
   unit: Unit;
   choices?: readonly string[];
   label?: string;
+  /** The accessible name when it differs from the visible label (or there is none). */
+  ariaLabel?: string;
   /** Diameter in px (default 34). */
   size?: number;
   /** Arc from the centre value instead of from the minimum (default: when min < 0 < max). */
@@ -86,7 +88,7 @@ export function Knob(props: KnobProps) {
         height={size}
         tabIndex={disabled ? -1 : 0}
         role="slider"
-        aria-label={label}
+        aria-label={props.ariaLabel ?? label}
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={shown}

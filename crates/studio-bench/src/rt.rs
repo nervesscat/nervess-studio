@@ -312,10 +312,18 @@ mod sys {
         if COUNTING.try_with(|c| c.get()).unwrap_or(false) {
             record(nr);
         }
-        // The call does not run: it returns -ENOSYS.
+        // The call does not run: it returns -ENOSYS. A futex wait instead returns -EAGAIN, a
+        // spurious wake-up every lock retries on: glibc aborts on ENOSYS from a wait, and the
+        // filter stays on the thread after `disarm`, so a contended lock in its exit (glibc's
+        // arena teardown) would end in an abort whose own calls are trapped, a hang.
+        let err = if nr as libc::c_long == libc::SYS_futex {
+            libc::EAGAIN
+        } else {
+            libc::ENOSYS
+        };
         let uc = ctx as *mut libc::ucontext_t;
         unsafe {
-            (*uc).uc_mcontext.gregs[libc::REG_RAX as usize] = -(libc::ENOSYS as i64);
+            (*uc).uc_mcontext.gregs[libc::REG_RAX as usize] = -(err as i64);
         }
     }
 

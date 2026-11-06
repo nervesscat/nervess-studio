@@ -23,6 +23,7 @@ mod replay;
 mod run;
 mod stems;
 mod tags;
+mod tempo;
 mod validate;
 
 use anyhow::{bail, Context, Result};
@@ -85,9 +86,26 @@ enum Cmd {
         name: Option<String>,
         #[arg(long)]
         tempo: Option<f64>,
+        /// Start from a template: a built-in genre starter (House, Hip Hop, ...) or one saved
+        /// in the data folder (see `nervess templates`).
+        #[arg(long)]
+        template: Option<String>,
+        /// The data folder user templates are saved in.
+        #[arg(long)]
+        data: Option<PathBuf>,
         /// Replace an existing file.
         #[arg(long)]
         force: bool,
+    },
+    /// List the project templates `nervess new --template` starts from.
+    Templates {
+        /// Only this genre.
+        #[arg(long)]
+        genre: Option<String>,
+        #[arg(long)]
+        data: Option<PathBuf>,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
     },
     /// Summarise a project: tempo, length, tracks with their devices and clips.
     Info {
@@ -186,6 +204,19 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Estimate the tempo (BPM) of WAV/FLAC files, folders of them, or projects.
+    Tempo {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Slowest tempo considered.
+        #[arg(long, default_value_t = 70.0)]
+        min: f64,
+        /// Fastest tempo considered.
+        #[arg(long, default_value_t = 180.0)]
+        max: f64,
+        #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
     /// Draw a waveform (or --spectrogram) of a WAV, FLAC or project as a PNG.
     Image {
         input: PathBuf,
@@ -234,6 +265,9 @@ enum Cmd {
     Diff {
         a: PathBuf,
         b: PathBuf,
+        /// Only the counts: added, removed, changed.
+        #[arg(long)]
+        stat: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
@@ -291,6 +325,9 @@ enum Cmd {
     Tools {
         /// Only tools whose name or description contains this.
         query: Option<String>,
+        /// Only the names, one per line.
+        #[arg(long)]
+        names: bool,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -607,6 +644,8 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             project,
             name,
             tempo,
+            template,
+            data,
             force,
         } => {
             let path = studio_files::project::with_extension(&project);
@@ -614,6 +653,15 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 bail!("{} exists (--force to replace it)", path.display());
             }
             let mut session = Session::new(Project::default());
+            if let Some(t) = &template {
+                let data = data.unwrap_or_else(studio_server::default_data_dir);
+                let mut host = call::CliHost { file: None };
+                let calls = [call::Call {
+                    tool: "new_from_template".into(),
+                    arguments: json!({ "template": t }),
+                }];
+                call::run(&mut session, Actor::human(), &data, &mut host, &calls)?;
+            }
             let name = name.unwrap_or_else(|| {
                 path.file_stem()
                     .map_or("Untitled".into(), |s| s.to_string_lossy().into_owned())
@@ -627,6 +675,56 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             let saved = studio_files::project::save(&path, session.project())?;
             print_json(&json!({ "saved": saved }));
+        }
+        Cmd::Templates {
+            genre,
+            data,
+            format,
+        } => {
+            let data = data.unwrap_or_else(studio_server::default_data_dir);
+            let mut session = Session::new(Project::default());
+            let mut host = call::CliHost { file: None };
+            let mut args = json!({});
+            if let Some(g) = genre {
+                args["genre"] = json!(g);
+            }
+            let calls = [call::Call {
+                tool: "list_templates".into(),
+                arguments: args,
+            }];
+            let r = call::run(&mut session, Actor::human(), &data, &mut host, &calls)?
+                .pop()
+                .unwrap_or_default();
+            match format {
+                OutFormat::Json => print_json(&r),
+                OutFormat::Md => {
+                    let mut s = String::from(
+                        "| Template | Genre | BPM | Tracks | Description |\n|---|---|---|---|---|\n",
+                    );
+                    for t in r["templates"].as_array().into_iter().flatten() {
+                        let tracks: Vec<&str> = t["tracks"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|x| x.as_str())
+                            .collect();
+                        s.push_str(&format!(
+                            "| {}{} | {} | {} | {} | {} |\n",
+                            t["name"].as_str().unwrap_or(""),
+                            if t["builtin"] == false {
+                                " (yours)"
+                            } else {
+                                ""
+                            },
+                            t["genre"].as_str().unwrap_or(""),
+                            t["tempo_bpm"],
+                            tracks.join(", "),
+                            t["description"].as_str().unwrap_or("")
+                        ));
+                    }
+                    print!("{s}");
+                }
+            }
         }
         Cmd::Info { project, format } => {
             let p = open(&project)?;
@@ -816,6 +914,35 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let saved = studio_files::project::save(&out, &project)?;
             print_json(&json!({ "saved": saved, "tracks": imported }));
         }
+        Cmd::Tempo {
+            files,
+            min,
+            max,
+            format,
+        } => {
+            if !(20.0..=999.0).contains(&min) || max <= min || max > 999.0 {
+                bail!("--min and --max must be 20 to 999 BPM, min below max");
+            }
+            let mut rows = Vec::new();
+            for file in expand_audio(&files)? {
+                let audio = if is_project(&file) {
+                    let p = open(&file)?;
+                    if p.length_beats() <= 0.0 {
+                        bail!("{}: the project has no clips", file.display());
+                    }
+                    let seconds = p.beats_to_seconds(p.length_beats());
+                    render::render_audio(&p, base_dir(&file).as_deref(), 48_000, 0.0, seconds)
+                } else {
+                    analyse::read_audio(&file)?
+                };
+                rows.push(tempo::detect(&file.display().to_string(), &audio, min, max));
+            }
+            match format {
+                OutFormat::Json if rows.len() == 1 => print_json(&serde_json::to_value(&rows[0])?),
+                OutFormat::Json => print_json(&serde_json::to_value(&rows)?),
+                OutFormat::Md => print!("{}", tempo::markdown(&rows)),
+            }
+        }
         Cmd::Image {
             input,
             out,
@@ -931,9 +1058,18 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 print_json(&json!({ "saved": out, "tracks": ids }));
             }
         }
-        Cmd::Diff { a, b, format } => {
+        Cmd::Diff { a, b, stat, format } => {
             let changes = diff::diff(&open(&a)?, &open(&b)?);
+            let count = |op: &str| changes.iter().filter(|c| c.op == op).count();
             match format {
+                _ if stat => {
+                    let (add, rem, chg) = (count("added"), count("removed"), count("changed"));
+                    if format == OutFormat::Json {
+                        print_json(&json!({ "added": add, "removed": rem, "changed": chg }));
+                    } else {
+                        println!("{add} added, {rem} removed, {chg} changed");
+                    }
+                }
                 OutFormat::Json => print_json(&serde_json::to_value(&changes)?),
                 OutFormat::Md => out(&diff::markdown(&changes)),
             }
@@ -1031,7 +1167,20 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             };
             print_json(&json!({ "saved": saved, "changed": changed, "result": result }));
         }
-        Cmd::Tools { query, format } => match format {
+        Cmd::Tools {
+            query,
+            names,
+            format,
+        } => match format {
+            _ if names => {
+                for t in call::tools_json(query.as_deref())
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    println!("{}", t["name"].as_str().unwrap_or(""));
+                }
+            }
             OutFormat::Json => print_json(&call::tools_json(query.as_deref())),
             OutFormat::Md => out(&call::tools_markdown(query.as_deref())),
         },

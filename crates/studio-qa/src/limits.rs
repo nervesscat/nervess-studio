@@ -117,6 +117,9 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.obx", "aliasing"),
     ("synth.odyssey", "aliasing"),
     // Instrument envelopes click on note off, note on or voice steal.
+    ("synth.proone", "release click"),
+    ("synth.proone", "attack click"),
+    ("synth.proone", "steal click"),
     ("synth.monopoly", "release click"),
     ("synth.monopoly", "steal click"),
     ("synth.organ", "steal click"),
@@ -142,16 +145,6 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.monopoly", "attack time"),
     ("synth.poly", "attack time"),
     ("synth.taurus", "attack time"),
-    ("synth.taurus", "attack time"),
-    // Dynamics: output, makeup and threshold gains step per block.
-    ("fx.compressor", "zipper"),
-    ("fx.opto", "zipper"),
-    ("fx.expander", "zipper"),
-    ("fx.limiter", "zipper"),
-    ("fx.master_limiter", "zipper"),
-    ("fx.transient", "zipper"),
-    ("fx.channel_strip", "zipper"),
-    ("fx.glue", "zipper"),
     // EQ: band and output gains step per block.
     ("fx.eq", "zipper"),
     ("fx.dynamic_eq", "zipper"),

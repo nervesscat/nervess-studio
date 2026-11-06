@@ -33,6 +33,17 @@ pub enum Command {
         numerator: u8,
         denominator: u8,
     },
+    /// Sets the meter from `beat` on (until the next change); replaces a change at that beat.
+    /// The meter at the start is [`Command::SetTimeSignature`].
+    AddMeterChange {
+        beat: Beats,
+        numerator: u8,
+        denominator: u8,
+    },
+    /// Removes the meter change at `beat`.
+    RemoveMeterChange {
+        beat: Beats,
+    },
     SetLoopRegion {
         region: Option<(Beats, Beats)>,
     },
@@ -392,6 +403,13 @@ pub enum Command {
         clip: Id,
         take: Id,
     },
+    /// Comps a clip's takes: each segment (beats from the clip's start) plays the take it names.
+    /// A MIDI clip gets (or rewrites) a "Comp" take and plays it; an audio clip is cut into one
+    /// clip per segment, each keeping all the takes. See `comp.rs`.
+    CompTakes {
+        clip: Id,
+        segments: Vec<CompSegment>,
+    },
     /// Maps a controller CC to a target (MIDI learn). A mapping for the same CC and channel is
     /// replaced. `min`/`max`: the part of the target's range swept, 0..1 (default 0 and 1).
     AddMidiMapping {
@@ -520,6 +538,7 @@ const TRACK_COLORS: &[&str] = &[
 
 /// Applies a command to the project. On error the project is left unchanged.
 pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
+    check_json(cmd)?;
     let out = apply_edit(p, cmd)?;
     crate::links::follow(p, cmd, &out);
     Ok(out)
@@ -560,6 +579,8 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             );
         }
         RemoveTempoChange { beat } => {
+            // A NaN beat would match no change in `retain` below and so remove all of them.
+            check_beat(*beat)?;
             let before = p.tempo_changes.len();
             p.tempo_changes.retain(|c| (c.beat - beat).abs() > 1e-9);
             if p.tempo_changes.len() == before {
@@ -576,6 +597,39 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 return Err(CommandError::Invalid("bad time signature".into()));
             }
             p.time_signature = (*numerator, *denominator);
+        }
+        AddMeterChange {
+            beat,
+            numerator,
+            denominator,
+        } => {
+            if *numerator == 0 || !denominator.is_power_of_two() {
+                return Err(CommandError::Invalid("bad time signature".into()));
+            }
+            if !(beat.is_finite() && *beat > 0.0) {
+                return Err(CommandError::Invalid(format!(
+                    "meter change at beat {beat}: must be after 0 (use set_time_signature for the start)"
+                )));
+            }
+            p.meter_changes.retain(|c| (c.beat - beat).abs() > 1e-9);
+            let i = p.meter_changes.partition_point(|c| c.beat < *beat);
+            p.meter_changes.insert(
+                i,
+                MeterChange {
+                    beat: *beat,
+                    numerator: *numerator,
+                    denominator: *denominator,
+                },
+            );
+        }
+        RemoveMeterChange { beat } => {
+            let before = p.meter_changes.len();
+            p.meter_changes.retain(|c| (c.beat - beat).abs() > 1e-9);
+            if p.meter_changes.len() == before {
+                return Err(CommandError::Invalid(format!(
+                    "no meter change at beat {beat}"
+                )));
+            }
         }
         SetLoopRegion { region } => {
             if let Some((a, b)) = region {
@@ -1518,6 +1572,9 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         SelectTake { clip, take } => live::select_take(p, *clip, *take)?,
         RemoveTake { clip, take } => live::remove_take(p, *clip, *take)?,
+        CompTakes { clip, segments } => {
+            crate::comp::comp_takes(p, *clip, segments, &mut out.created)?
+        }
         AddMidiMapping {
             channel,
             cc,
@@ -1578,8 +1635,9 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             l.points.insert(at, new.remove(0));
         }
         RemoveAutomationPoints { lane, from, to } => {
-            if from.is_nan() || to.is_nan() {
-                return Err(CommandError::Invalid("beats must be numbers".into()));
+            // Finite, so the command can be logged and sent as JSON (which has no infinity).
+            if !from.is_finite() || !to.is_finite() {
+                return Err(CommandError::Invalid("beats must be finite numbers".into()));
             }
             lane_mut(p, *lane)?
                 .points
@@ -1998,6 +2056,11 @@ fn insert_time(p: &mut Project, at: Beats, d: Beats) {
             c.beat += d;
         }
     }
+    for c in &mut p.meter_changes {
+        if c.beat >= at {
+            c.beat += d;
+        }
+    }
     if let Some((a, b)) = &mut p.loop_region {
         if *a >= at {
             *a += d;
@@ -2142,6 +2205,12 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         }
     }
     tempo_from(p, a, after);
+    p.meter_changes.retain(|c| c.beat < a || c.beat >= b);
+    for c in &mut p.meter_changes {
+        if c.beat >= b {
+            c.beat -= d;
+        }
+    }
     p.markers.retain(|m| m.beat < a || m.beat >= b);
     for m in &mut p.markers {
         if m.beat >= b {
@@ -2185,6 +2254,22 @@ fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
         )));
     }
     Ok(())
+}
+
+/// A command must survive JSON exactly: the action log, the MCP and the HTTP API carry commands
+/// as JSON, which has no NaN or infinity (they are written as `null`). One holding such a number
+/// would apply here but could not be logged, replayed or sent, so it is refused whatever it is.
+fn check_json(cmd: &Command) -> Result<(), CommandError> {
+    let back = serde_json::to_value(cmd)
+        .ok()
+        .and_then(|v| serde_json::from_value::<Command>(v).ok());
+    if back.as_ref() == Some(cmd) {
+        Ok(())
+    } else {
+        Err(CommandError::Invalid(
+            "numbers must be finite (not NaN or infinity)".into(),
+        ))
+    }
 }
 
 fn check_beat(beat: Beats) -> Result<(), CommandError> {

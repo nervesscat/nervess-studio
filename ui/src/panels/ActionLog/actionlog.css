@@ -1,4 +1,4 @@
-.alog-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; row-gap: 2px; height: auto; min-height: var(--tab-h); }
+.panel-title.alog-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; row-gap: 2px; height: auto; min-height: var(--tab-h); }
 /* A narrow sidebar puts the tools on a second row rather than breaking their words. */
 .alog-title button, .alog-paused, .alog-count { white-space: nowrap; }
 .alog-count { font: 10px var(--mono); color: var(--muted); letter-spacing: 0; }

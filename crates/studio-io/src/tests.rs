@@ -13,11 +13,16 @@ use studio_core::{
 struct FakeClock {
     pos: AtomicU64,
     playing: std::sync::atomic::AtomicBool,
+    secs: AtomicU64,
 }
 
 impl FakeClock {
     fn at(&self, beats: f64) {
         self.pos.store(beats.to_bits(), Relaxed);
+    }
+
+    fn time(&self, seconds: f64) {
+        self.secs.store(seconds.to_bits(), Relaxed);
     }
 }
 
@@ -29,6 +34,10 @@ impl Clock for FakeClock {
             counting_in: p < 0.0,
             position_beats: p,
         }
+    }
+
+    fn seconds(&self) -> f64 {
+        f64::from_bits(self.secs.load(Relaxed))
     }
 }
 
@@ -406,4 +415,61 @@ fn an_audio_track_records_the_selected_input_to_a_wav_clip() {
         .collect();
     assert!(s.iter().all(|x| *x == 0.5), "channel 1 recorded");
     let _ = std::fs::remove_file(file);
+}
+
+#[test]
+fn capture_lands_the_last_phrase_played_while_not_recording_as_one_undo_step() {
+    let mut r = rig();
+    let k = r.keys;
+    assert!(
+        r.live.capture(None, None).is_err(),
+        "nothing armed, no focus"
+    );
+    assert_eq!(r.live.capture(Some(k), None), Ok(None), "nothing played");
+    assert!(r.live.capture(Some(r.vox), None).is_err());
+    r.arm(k, true);
+    // An old phrase, then a gap, then the one to capture; transport stopped at beat 5.2.
+    r.clock.at(5.2);
+    let mut play = |pitch, on: f64, off: f64| {
+        r.clock.time(on);
+        r.live.note(pitch, 0.8, true, None);
+        r.clock.time(off);
+        r.live.note(pitch, 0.0, false, None);
+    };
+    play(48, 0.0, 0.2);
+    play(60, 10.0, 10.5);
+    play(64, 10.5, 11.0);
+    r.clock.time(20.0);
+    assert_eq!(r.live.status().capture_notes, 2);
+    let cap = r.live.capture(None, None).unwrap().unwrap();
+    assert_eq!(cap.detail["midi"]["notes"], 2);
+    assert_eq!(r.live.status().capture_notes, 1, "the older phrase is next");
+    let me = Actor::human();
+    r.session
+        .execute_batch(&me, Source::Ui, cap.commands)
+        .unwrap();
+    let clip = &r.session.project().clips[0];
+    assert_eq!((clip.track, clip.start), (k, 4.0));
+    let ClipContent::Midi { notes } = &clip.content else {
+        panic!()
+    };
+    // The first note on the playhead's nearest beat (5), the next half a second later.
+    let bps = r.session.project().tempo_bpm / 60.0;
+    assert_eq!(notes[0].pitch, 60);
+    assert!((notes[0].start - 1.0).abs() < 1e-9);
+    assert!((notes[1].start - (1.0 + 0.5 * bps)).abs() < 1e-9);
+    r.session.undo(&me, Source::Ui);
+    assert!(r.session.project().clips.is_empty());
+
+    // While recording, notes go to the recording, not the capture buffer.
+    r.live.set_project(r.session.project());
+    r.live.capture(None, None).unwrap();
+    assert_eq!(r.live.status().capture_notes, 0);
+    r.clock.at(0.0);
+    r.live.start_recording().unwrap();
+    r.live.note(60, 0.8, true, None);
+    r.live.note(60, 0.0, false, None);
+    assert!(r.live.capture(None, None).is_err());
+    r.live.stop_recording().unwrap();
+    assert_eq!(r.live.status().capture_notes, 0);
 }

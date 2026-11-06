@@ -24,12 +24,12 @@ fn modified(path: &Path) -> Option<SystemTime> {
 /// not stop cleanly.
 pub fn begin_session(data_dir: &Path) {
     match studio_files::recovery::begin_session(data_dir) {
-        Ok(Some(prev)) => eprintln!(
+        Ok(Some(prev)) => tracing::warn!(
             "the last session (pid {}) did not stop cleanly: its unsaved work is at /api/files/unsaved",
             prev.pid
         ),
         Ok(None) => {}
-        Err(e) => eprintln!("session marker: {e}"),
+        Err(e) => tracing::warn!("session marker: {e}"),
     }
 }
 
@@ -88,8 +88,8 @@ pub async fn run(st: AppState) {
                 let mut s = st.studio.lock().unwrap();
                 s.autosaved_revision = revision;
             }
-            Ok(Err(e)) => eprintln!("autosave failed: {e}"),
-            Err(e) => eprintln!("autosave failed: {e}"),
+            Ok(Err(e)) => tracing::error!("autosave failed: {e}"),
+            Err(e) => tracing::error!("autosave failed: {e}"),
         }
     }
 }

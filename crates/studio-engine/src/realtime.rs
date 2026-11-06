@@ -63,6 +63,8 @@ struct Shared {
     counting_in: AtomicBool,
     position: AtomicU64,
     cpu_load: AtomicU32,
+    /// How far what is heard trails the transport (delay compensation), in frames.
+    latency: AtomicU32,
     /// The highest unsmoothed load of a callback since the last reset.
     peak_load: AtomicU32,
     /// Callbacks that took longer than the audio they made lasts.
@@ -129,6 +131,9 @@ pub struct TransportState {
     pub cpu_load: f32,
     /// Buffer under/overruns the output reported.
     pub xruns: u64,
+    /// How far what is heard trails the transport, in frames: the delay compensation the
+    /// devices' latency needs (see [`Renderer::output_latency`]).
+    pub latency_frames: u32,
 }
 
 /// A read-only view of the engine's transport and meters, cheap to clone into other threads.
@@ -143,6 +148,7 @@ impl Monitor {
             position_beats: f64::from_bits(self.0.position.load(Relaxed)),
             cpu_load: f32::from_bits(self.0.cpu_load.load(Relaxed)),
             xruns: self.0.xruns.load(Relaxed),
+            latency_frames: self.0.latency.load(Relaxed),
         }
     }
 
@@ -250,6 +256,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         counting_in: AtomicBool::new(false),
         position: AtomicU64::new(0f64.to_bits()),
         cpu_load: AtomicU32::new(0),
+        latency: AtomicU32::new(0),
         peak_load: AtomicU32::new(0),
         overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
@@ -633,6 +640,8 @@ impl Processor {
         self.shared
             .block_frames
             .store(u32::try_from(frames).unwrap_or(u32::MAX), Relaxed);
+        let latency = self.renderer.output_latency().min(u32::MAX as usize) as u32;
+        self.shared.latency.store(latency, Relaxed);
     }
 
     fn receive(&mut self) {

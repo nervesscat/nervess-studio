@@ -33,4 +33,8 @@ describe("transport CPU gauge", () => {
     expect(silent).toContain("reopening");
     expect(describeAudio(null, 0)).toContain("not reachable");
   });
+  it("says how much delay compensation holds the audio back", () => {
+    expect(describeAudio({ ...info, latency_frames: 96 }, 0)).toContain("Delay compensation: 2.0 ms (96 samples)");
+    expect(describeAudio({ ...info, latency_frames: 0 }, 0)).not.toContain("Delay compensation");
+  });
 });

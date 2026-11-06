@@ -152,6 +152,8 @@ export interface Clip {
   /** Passes of a loop recording; `content` is the working copy of `active_take`. */
   takes?: Take[];
   active_take?: Id;
+  /** Link group: clips with the same link share their content (an edit to one edits all). */
+  link?: Id;
 }
 
 export interface Take {

@@ -42,6 +42,10 @@ pub struct BounceOptions {
     pub master_fx: bool,
     /// Scale each file so its peak sits at this level (dBFS).
     pub normalize_db: Option<f32>,
+    /// Where audio clips' relative sample paths resolve (the project's folder). Set by the
+    /// caller, not by a request.
+    #[serde(skip)]
+    pub sample_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for BounceOptions {
@@ -57,6 +61,7 @@ impl Default for BounceOptions {
             tracks: None,
             master_fx: true,
             normalize_db: None,
+            sample_dir: None,
         }
     }
 }
@@ -104,9 +109,16 @@ pub fn bounce(project: &Project, path: &Path, opts: &BounceOptions) -> Result<Ve
         path.to_path_buf()
     };
 
+    // A fresh syncer per render (it prepares the renderer incrementally), resolving relative
+    // sample paths in the sample dir.
+    let render = |p: &Project| {
+        let mut syncer = studio_engine::Syncer::new(opts.sample_rate as f32);
+        syncer.samples().set_base_dir(opts.sample_dir.clone());
+        studio_engine::render_with(&mut syncer, p, from, Some(seconds))
+    };
     let mut out = Vec::new();
     if opts.mix {
-        let audio = studio_engine::render(project, opts.sample_rate, from, Some(seconds));
+        let audio = render(project);
         out.push(write(&path, audio, None, &project.name, opts)?);
     }
     if opts.stems {
@@ -132,7 +144,7 @@ pub fn bounce(project: &Project, path: &Path, opts: &BounceOptions) -> Result<Ve
             if !opts.master_fx {
                 solo.master.effects.iter_mut().for_each(|d| d.bypass = true);
             }
-            let audio = studio_engine::render(&solo, opts.sample_rate, from, Some(seconds));
+            let audio = render(&solo);
             let file = dir.join(format!(
                 "{:02} {}.wav",
                 i + 1,
@@ -288,6 +300,62 @@ mod tests {
             apply(&mut p, &Command::AddNotes { clip, notes }).unwrap();
         }
         p
+    }
+
+    #[test]
+    fn relative_sample_paths_resolve_in_the_sample_dir() {
+        let dir = std::env::temp_dir().join(format!("studio-bounce-rel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("loops")).unwrap();
+        let wave: Vec<f32> = (0..24_000)
+            .map(|i| if (i / 40) % 2 == 0 { 0.5 } else { -0.5 })
+            .collect();
+        let sample = Stereo {
+            sample_rate: 48_000,
+            left: wave.clone(),
+            right: wave,
+        };
+        write_wav(
+            &dir.join("loops").join("sq.wav"),
+            &sample,
+            BitDepth::Float32,
+        )
+        .unwrap();
+        let mut p = Project::default();
+        apply(
+            &mut p,
+            &Command::AddTrack {
+                name: "Loop".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap();
+        let track = p.tracks[0].id;
+        apply(
+            &mut p,
+            &Command::AddAudioClip {
+                track,
+                start: 0.0,
+                length: 1.0,
+                source: "loops/sq.wav".into(),
+                name: None,
+            },
+        )
+        .unwrap();
+        let mut opts = BounceOptions {
+            to_beats: Some(1.0),
+            ..Default::default()
+        };
+        let silent = bounce(&p, &dir.join("a.wav"), &opts).unwrap();
+        assert!(
+            silent[0].analysis.peak_db < -90.0,
+            "no sample dir: not found"
+        );
+        opts.sample_dir = Some(dir.clone());
+        let heard = bounce(&p, &dir.join("b.wav"), &opts).unwrap();
+        assert!(heard[0].analysis.peak_db > -12.0, "{:?}", heard[0].analysis);
     }
 
     #[test]

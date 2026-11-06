@@ -29,6 +29,7 @@ describe("macro strip", () => {
     const info = { id: "brighter" as const, label: "Brighter", description: "More top end.", available: true, steps_left: 1 };
     expect(macroTitle(info, true)).toContain("(1 more step)");
     expect(macroTitle({ ...info, steps_left: 8 }, true)).not.toContain("more step");
+    expect(macroTitle({ ...info, position: 0.42 }, true)).toContain("Now at 42% of its range");
   });
 });
 

@@ -3,7 +3,7 @@ import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
 import { noteEventThrottled, onFrame } from "../../components";
-import { applyFunction, chordPitches, ghostNotes, invertSelection, selectPitch, velocityRamp, type NoteFunction } from "./tools";
+import { applyFunction, chordPitches, ghostNotes, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteFunction } from "./tools";
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -366,7 +366,24 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
 
   const runFunction = (fn: NoteFunction) => {
     const targets = selected.size ? selectedNotes() : shown;
-    if (targets.length) updateNotes(targets, applyFunction(fn, targets, { root: prefs.root, scale: prefs.scale, grid }));
+    if (!targets.length) return;
+    if (isReshape(fn)) return void runReshape(targets, fn);
+    updateNotes(targets, applyFunction(fn, targets, { root: prefs.root, scale: prefs.scale, grid }));
+  };
+
+  /** Glue / Chop: updates, removals and additions in one run call (one undo step). */
+  const runReshape = async (targets: Note[], fn: "Glue" | "Chop") => {
+    const edit = reshape(fn, targets, grid);
+    const cmds = g.noteUpdates(clip.id, targets, edit.update);
+    if (edit.remove.length) cmds.push({ type: "remove_notes", clip: clip.id, notes: edit.remove });
+    if (edit.add.length) cmds.push({ type: "add_notes", clip: clip.id, notes: edit.add });
+    if (!cmds.length) return;
+    const before = selected;
+    const created = await run(...cmds);
+    // Keep the edited notes selected (the glued-away ones are gone, the new pieces join).
+    const keep = targets.map((n) => n.id).filter((id) => !edit.remove.includes(id));
+    const added = edit.add.length ? (created[created.length - 1] ?? []) : [];
+    if (before.size) setSelected((s) => (s === before ? new Set([...keep, ...added]) : s));
   };
 
   /** The inspector edits the selection: pitch and start move it, length and velocity set it. */
@@ -439,6 +456,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Ctrl+D", label: "Duplicate after the selection", run: duplicate },
       { keys: "Q", label: "Quantise starts", run: () => doQuantise(false) },
       { keys: "Shift+Q", label: "Quantise starts and ends", run: () => doQuantise(true) },
+      { keys: "G", label: "Glue touching notes of the same pitch", run: () => runFunction("Glue") },
+      { keys: "Ctrl+E", label: "Chop notes into grid-length pieces", run: () => runFunction("Chop") },
       { keys: "ArrowUp", label: "Transpose up (a scale step when locked)", repeat: true, run: () => step(1) },
       { keys: "ArrowDown", label: "Transpose down (a scale step when locked)", repeat: true, run: () => step(-1) },
       { keys: "Shift+ArrowUp", label: "Octave up", repeat: true, run: () => transpose(12) },

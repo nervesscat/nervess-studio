@@ -340,3 +340,101 @@ async fn mcp_transport_tools_drive_the_studio_transport() {
     assert_eq!(t["playing"], false);
     assert_eq!(logged_events(&dir), ["play", "stop"]);
 }
+
+#[tokio::test]
+async fn pause_resume_and_forget_the_log() {
+    let (app, dir) = studio("privacy");
+    let (_, v) = call(&app, "GET", "/api/log/privacy", None).await;
+    assert_eq!(v["paused"], false);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/log/privacy",
+        Some(json!({ "paused": true })),
+    )
+    .await;
+    assert_eq!((s, v["paused"].clone()), (StatusCode::OK, json!(true)));
+    let tempo = json!({ "commands": [{ "type": "set_tempo", "bpm": 101.0 }] });
+    call(&app, "POST", "/api/commands", Some(tempo)).await;
+    call(
+        &app,
+        "POST",
+        "/api/log/privacy",
+        Some(json!({ "paused": false })),
+    )
+    .await;
+    assert_eq!(logged_events(&dir), ["logging_paused", "logging_resumed"]);
+    let commands = |dir: &std::path::Path| {
+        studio_log::read_all(&dir.join("actions.jsonl"))
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e.action, studio_core::Action::Command { .. }))
+            .count()
+    };
+    assert_eq!(commands(&dir), 0, "nothing logged while paused");
+
+    let (_, v) = call(
+        &app,
+        "POST",
+        "/api/log/forget",
+        Some(json!({ "since_ms": 0 })),
+    )
+    .await;
+    assert_eq!(
+        (v["preview"].clone(), v["entries"].clone()),
+        (json!(true), json!(2))
+    );
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/log/forget",
+        Some(json!({ "since_ms": 5, "until_ms": 1 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let all = json!({ "since_ms": 0, "confirm": true });
+    let (_, v) = call(&app, "POST", "/api/log/forget", Some(all)).await;
+    assert_eq!(v["forgotten"]["entries"], 2);
+    assert_eq!(logged_events(&dir), ["log_forgotten"]);
+}
+
+#[tokio::test]
+async fn malformed_requests_answer_json_errors() {
+    let (app, _) = studio("json-errors");
+    let raw = |method: &'static str, uri: &'static str, body: &'static str| {
+        let app = app.clone();
+        async move {
+            let req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body))
+                .unwrap();
+            let resp = app.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let allow = resp.headers().get(header::ALLOW).cloned();
+            let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let v: Value = serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| panic!("{uri}: not JSON: {}", String::from_utf8_lossy(&bytes)));
+            (status, v["error"].as_str().unwrap_or("").to_string(), allow)
+        }
+    };
+    // Not JSON at all.
+    let (s, e, _) = raw("POST", "/api/commands", "{not json").await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(!e.is_empty());
+    // JSON, but not the shape the route takes.
+    let (s, e, _) = raw("POST", "/api/commands", r#"{"commandz": []}"#).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(e.contains("commands"), "{e}");
+    // A route that does not exist, and a method a route does not take.
+    let (s, e, _) = raw("GET", "/api/nothing-here", "").await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert!(e.contains("/api/nothing-here"), "{e}");
+    let (s, e, allow) = raw("DELETE", "/api/project", "").await;
+    assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED, "{e}");
+    assert!(allow.is_some(), "Allow is kept");
+    // Errors the routes write themselves are untouched.
+    let (s, e, _) = raw("POST", "/api/files/save", "").await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+}

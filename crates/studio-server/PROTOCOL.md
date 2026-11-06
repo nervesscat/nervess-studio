@@ -13,6 +13,9 @@ Things that are not edits but say something about taste (play, stop, auditions, 
 saves) are logged as events. Errors answer `{error: "..."}` with a 4xx/5xx status:
 400 malformed request, 404 missing file or track, 409 conflict (save without a path),
 422 a command or file the studio rejects.
+That holds for every failure under `/api`, including bodies that are not JSON (400) or not
+the route's shape (422), unknown routes (404), methods a route does not take (405, with
+`Allow`), bodies over the size limit (413) and a handler that fails unexpectedly (500).
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 
@@ -88,3 +91,8 @@ it back on later requests so the action log names the agent (its `clientInfo.nam
 Notifications answer 202. `tools/list` lists the tools; `tools/call` answers
 `{content: [{type: "text", text}], structuredContent}`, with `isError: true` for a failed call.
 The same tools run over stdin/stdout with `nervess-studio --stdio`.
+Inside the studio (HTTP and stdio) the transport tools (`play`, `stop`, `seek`,
+`transport_status`) and the live tools drive the running engine: `get_meters` reads the
+meters (peak and RMS in dBFS per track and master, and whether the master clipped since the
+last call), `audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear
+(HTTP only: over stdio there is no audio output). Both are logged as the agent's events.

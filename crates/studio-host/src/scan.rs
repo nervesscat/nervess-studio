@@ -453,18 +453,38 @@ mod tests {
     #[test]
     fn finds_files_and_bundles_and_skips_the_rest() {
         let d = temp_dir("find");
-        std::fs::create_dir_all(d.join("Vendor/Sub")).unwrap();
+        std::fs::create_dir_all(d.join("Vendor").join("Sub")).unwrap();
         std::fs::write(d.join("a.clap"), b"").unwrap();
-        std::fs::write(d.join("Vendor/Sub/b.CLAP"), b"").unwrap();
+        std::fs::write(d.join("Vendor").join("Sub").join("b.CLAP"), b"").unwrap();
         std::fs::write(d.join("notes.txt"), b"").unwrap();
-        std::fs::create_dir_all(d.join("Vendor/C.vst3/Contents/x86_64-linux")).unwrap();
-        std::fs::write(d.join("Vendor/C.vst3/Contents/x86_64-linux/C.so"), b"").unwrap();
+        std::fs::create_dir_all(
+            d.join("Vendor")
+                .join("C.vst3")
+                .join("Contents")
+                .join("x86_64-linux"),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("Vendor")
+                .join("C.vst3")
+                .join("Contents")
+                .join("x86_64-linux")
+                .join("C.so"),
+            b"",
+        )
+        .unwrap();
 
         let clap = find_plugin_files(Format::Clap, &[d.clone(), d.join("missing")]);
-        assert_eq!(clap, vec![d.join("Vendor/Sub/b.CLAP"), d.join("a.clap")]);
+        assert_eq!(
+            clap,
+            vec![
+                d.join("Vendor").join("Sub").join("b.CLAP"),
+                d.join("a.clap")
+            ]
+        );
         // The bundle is found and not walked into.
         let vst3 = find_plugin_files(Format::Vst3, &[d.clone()]);
-        assert_eq!(vst3, vec![d.join("Vendor/C.vst3")]);
+        assert_eq!(vst3, vec![d.join("Vendor").join("C.vst3")]);
         assert!(find_plugin_files(Format::Clap, &[]).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -489,7 +509,7 @@ mod tests {
         assert_eq!(first.errors().count(), 1);
 
         // Round trip through disk, then rescan: nothing is loaded again.
-        let file = d.join("cache/plugins.json");
+        let file = d.join("cache").join("plugins.json");
         first.save(&file).unwrap();
         let loaded = Cache::load(&file);
         assert_eq!(loaded, first);
@@ -610,5 +630,12 @@ mod tests {
         }
         #[cfg(target_os = "linux")]
         assert!(paths.contains(&PathBuf::from("/usr/lib/clap")));
+        #[cfg(windows)]
+        if let Some(common) = std::env::var_os("COMMONPROGRAMFILES") {
+            assert!(paths.contains(&PathBuf::from(common).join("CLAP")));
+            let vst3 = search_paths(Format::Vst3);
+            let common = std::env::var_os("COMMONPROGRAMFILES").unwrap();
+            assert!(vst3.contains(&PathBuf::from(common).join("VST3")));
+        }
     }
 }

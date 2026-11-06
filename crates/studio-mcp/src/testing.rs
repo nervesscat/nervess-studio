@@ -20,6 +20,8 @@ pub struct Studio {
 pub struct FakeHost {
     pub status: Option<crate::TransportStatus>,
     pub file: Option<(Option<PathBuf>, u64)>,
+    /// Every audition asked for: (track, pitches, velocity, seconds).
+    pub auditions: Vec<(u64, Vec<u8>, f32, f64)>,
 }
 
 impl crate::Host for FakeHost {
@@ -49,6 +51,32 @@ impl crate::Host for FakeHost {
 
     fn set_project_file(&mut self, path: Option<PathBuf>, revision: u64) {
         self.file = Some((path, revision));
+    }
+
+    /// Every track of the project at -6 dB peak, plus one the project does not have.
+    fn meters(&mut self) -> Result<crate::LiveMeters, String> {
+        let l = crate::MeterLevel {
+            peak_db: Some(-6.0),
+            rms_db: Some(-12.04),
+        };
+        Ok(crate::LiveMeters {
+            playing: self.status.is_some_and(|s| s.playing),
+            tracks: vec![(1, l), (2, l), (9999, l)],
+            master: l,
+            clipped: false,
+        })
+    }
+
+    fn audition(
+        &mut self,
+        track: u64,
+        pitches: &[u8],
+        velocity: f32,
+        seconds: f64,
+    ) -> Result<(), String> {
+        self.auditions
+            .push((track, pitches.to_vec(), velocity, seconds));
+        Ok(())
     }
 }
 

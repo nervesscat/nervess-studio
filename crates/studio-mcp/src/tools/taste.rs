@@ -5,9 +5,10 @@
 use crate::{Ctx, Tool};
 use serde_json::{json, Value};
 use studio_core::Source;
-use studio_log::privacy::{self, FORGOTTEN_EVENT, PAUSED_EVENT, RESUMED_EVENT};
+use studio_log::privacy;
 use studio_log::query::{self, kind_matches, Filter, DEFAULT_SESSION_GAP_MS};
 use studio_log::replay::Replay;
+use studio_log::suggest::{self, Request};
 use studio_log::taste::{agent_edit_fates, Fate, Feedback, TasteProfile};
 use studio_log::{taste_md, Entry};
 
@@ -152,6 +153,21 @@ pub fn tools() -> Vec<Tool> {
                 })
             },
             call: replay_log,
+        },
+        Tool {
+            name: "suggest_from_taste",
+            description: "Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature and key for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.",
+            input_schema: || {
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "role": { "type": "string", "description": "The part: bass, lead, pad, drums, keys, chords, arp, fx..." },
+                        "kind": { "type": "string", "description": "A device kind to set up, e.g. synth.mono" },
+                        "format": { "type": "string", "enum": ["markdown", "json"], "description": "Default markdown" }
+                    }
+                })
+            },
+            call: suggest_from_taste,
         },
     ]
 }
@@ -310,29 +326,21 @@ fn log_feedback(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 
 fn logging(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let path = log_path(ctx);
-    let actor = ctx.actor.clone();
-    match args
+    let paused = match args
         .get("action")
         .and_then(Value::as_str)
         .unwrap_or("status")
     {
-        "status" => {}
-        "pause" if !privacy::is_paused(&path) => {
-            ctx.session
-                .note_event(&actor, Source::Mcp, PAUSED_EVENT, json!({}));
-            privacy::pause(&path).map_err(|e| e.to_string())?;
+        "status" => privacy::is_paused(&path),
+        "pause" | "resume" => {
+            let pause = args["action"] == "pause";
+            let actor = ctx.actor.clone();
+            privacy::set_paused(ctx.session, &actor, Source::Mcp, &path, pause)
+                .map_err(|e| e.to_string())?
         }
-        "resume" if privacy::is_paused(&path) => {
-            privacy::resume(&path).map_err(|e| e.to_string())?;
-            // The project changed unlogged while paused: give the replay a fresh start.
-            let detail = json!({ "project": ctx.session.project() });
-            ctx.session
-                .note_event(&actor, Source::Mcp, RESUMED_EVENT, detail);
-        }
-        "pause" | "resume" => {}
         other => return Err(format!("action: status, pause or resume, not {other}")),
-    }
-    Ok(json!({ "paused": privacy::is_paused(&path) }))
+    };
+    Ok(json!({ "paused": paused }))
 }
 
 fn forget_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -353,32 +361,16 @@ fn forget_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
-        let found = privacy::in_range(&path, since, until);
-        let mut whats: std::collections::BTreeMap<&str, usize> = Default::default();
-        for e in &found {
-            *whats.entry(query::action_name(&e.action)).or_default() += 1;
-        }
-        return Ok(json!({
-            "preview": true,
-            "entries": found.len(),
-            "by_action": whats,
-            "first_seq": found.first().map(|e| e.seq),
-            "last_seq": found.last().map(|e| e.seq),
-            "note": "Nothing deleted. Call again with confirm: true to delete these entries.",
-        }));
+        let mut v = serde_json::to_value(privacy::preview(&path, since, until))
+            .map_err(|e| e.to_string())?;
+        v["preview"] = json!(true);
+        v["note"] =
+            json!("Nothing deleted. Call again with confirm: true to delete these entries.");
+        return Ok(v);
     }
-    let gone = privacy::forget(&path, since, until).map_err(|e| e.to_string())?;
-    // A saved profile may hold what was forgotten.
-    let _ = std::fs::remove_file(ctx.data_dir.join("taste.md"));
     let actor = ctx.actor.clone();
-    let detail = json!({
-        "since_ms": since,
-        "until_ms": until,
-        "entries": gone.entries,
-        "project": ctx.session.project(),
-    });
-    ctx.session
-        .note_event(&actor, Source::Mcp, FORGOTTEN_EVENT, detail);
+    let gone = privacy::forget_for(ctx.session, &actor, Source::Mcp, &path, since, until)
+        .map_err(|e| e.to_string())?;
     Ok(json!({ "forgotten": gone }))
 }
 
@@ -431,6 +423,25 @@ fn replay_log(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         out["project"] = serde_json::to_value(p).map_err(|e| e.to_string())?;
     }
     Ok(out)
+}
+
+fn suggest_from_taste(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let s = |k: &str| args.get(k).and_then(Value::as_str).map(str::to_owned);
+    let req = Request {
+        role: s("role"),
+        kind: s("kind"),
+    };
+    let profile = TasteProfile::build(&log_entries(ctx));
+    let found = suggest::suggest(&profile, &req);
+    match args
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or("markdown")
+    {
+        "json" => serde_json::to_value(&found).map_err(|e| e.to_string()),
+        "markdown" => Ok(json!(suggest::to_markdown(&found))),
+        other => Err(format!("format: markdown or json, not {other}")),
+    }
 }
 
 #[cfg(test)]
@@ -528,6 +539,23 @@ mod tests {
         assert!(dir.join("taste.md").exists());
         let full = taste_profile(&mut ctx, &json!({ "format": "json" })).unwrap();
         assert_eq!(full["agents"][0]["reverted"], 1);
+
+        let pad = suggest_from_taste(&mut ctx, &json!({ "role": "pad" })).unwrap();
+        let pad = pad.as_str().unwrap();
+        assert!(pad.starts_with("# Suggestions for a pad part"), "{pad}");
+        assert!(
+            !pad.contains("too washy"),
+            "feedback on the reverb is not about pads: {pad}"
+        );
+        let fx = suggest_from_taste(&mut ctx, &json!({ "kind": "fx.reverb", "format": "json" }))
+            .unwrap();
+        assert_eq!(fx["device"]["kind"], "fx.reverb");
+        assert!(fx["avoid"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["what"] == "fx.reverb"));
+        assert!(suggest_from_taste(&mut ctx, &json!({ "format": "xml" })).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 

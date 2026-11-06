@@ -7,6 +7,7 @@
 //! carrier. Output levels follow the DX curve (about 0.75 dB per 1/99th), so a modulator at
 //! 0.6-0.75 gives the gentle bark of an e-piano and 0.9+ the clang of a bell.
 
+use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
@@ -75,6 +76,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("detune", "Detune", 0.0, 50.0, 12.0, Unit::Cents).group("Unison"),
         ParamInfo::new("spread", "Spread", 0.0, 1.0, 0.7, Unit::Normal).group("Unison"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, 0.0, Unit::Db),
+        wheels::BEND_RANGE,
+        wheels::WHEEL_VIB,
     ),
 };
 
@@ -184,6 +187,9 @@ pub struct Fm4 {
     /// Total unison detune, lowest to highest voice, in cents.
     uni_detune: f32,
     uni_spread: f32,
+    /// Bend, and the mod wheel, which deepens the vibrato by up to `wheel_vib` semitones.
+    wheels: Wheels,
+    wheel_vib: f32,
 }
 
 impl Fm4 {
@@ -216,6 +222,8 @@ impl Fm4 {
             unison: 1,
             uni_detune: 12.0,
             uni_spread: 0.7,
+            wheels: Wheels::new(sample_rate / CONTROL as f32),
+            wheel_vib: 0.0,
         };
         for p in INFO.params {
             s.set_param(p.id, p.default);
@@ -286,7 +294,11 @@ impl Instrument for Fm4 {
             "unison" => self.unison = (value.round().max(1.0) as usize).min(MAX_UNISON),
             "detune" => self.uni_detune = value.clamp(0.0, 50.0),
             "spread" => self.uni_spread = value.clamp(0.0, 1.0),
-            _ => {}
+            // The wheel deepens this synth's own vibrato, so `Wheels` keeps no vibrato.
+            "wheel_vib" => self.wheel_vib = value,
+            _ => {
+                self.wheels.set_param(id, value);
+            }
         }
     }
 
@@ -388,6 +400,14 @@ impl Instrument for Fm4 {
         }
     }
 
+    fn pitch_bend(&mut self, bend: f32) {
+        self.wheels.set_bend(bend);
+    }
+
+    fn mod_wheel(&mut self, amount: f32) {
+        self.wheels.set_wheel(amount);
+    }
+
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len().min(right.len());
         let algo = ALGOS[self.algo];
@@ -396,7 +416,9 @@ impl Instrument for Fm4 {
         let mut start = 0;
         while start < n {
             let len = (n - start).min(CONTROL);
-            let vib = self.vib.next() * self.vib_depth;
+            let bend = self.wheels.tick();
+            let depth = self.vib_depth + self.wheels.wheel() * self.wheel_vib;
+            let vib = self.vib.next() * depth + bend;
             let mut buf_l = [0.0f32; CONTROL];
             let mut buf_r = [0.0f32; CONTROL];
             for v in self.voices.iter_mut() {
@@ -860,6 +882,12 @@ mod tests {
             s.render(&mut l, &mut r);
         }
         assert!(peak(&l) < 1e-3);
+    }
+
+    #[test]
+    fn wheels_bend_the_pitch_and_stay_in_range() {
+        let mut s = Fm4::new(48_000.0);
+        crate::wheels::test_util::check_wheels(&mut s, 57, 0.8);
     }
 
     #[test]

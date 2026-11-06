@@ -5,6 +5,7 @@
 //! audio thread. Offline rendering ([`render`]) and the realtime output drive the same renderer.
 
 pub mod analysis;
+pub mod loudness;
 pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;
@@ -14,7 +15,7 @@ pub mod renderer;
 pub mod samples;
 pub mod wav;
 
-pub use meters::{MeterFrame, MeterLevels, Meters};
+pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};
 pub use realtime::{BlockInfo, Controller, LiveHook, Monitor, Processor, TransportState};

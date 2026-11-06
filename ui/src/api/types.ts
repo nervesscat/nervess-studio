@@ -1678,6 +1678,8 @@ export interface BrowserEntry {
   tags: string[];
   /** The user's own tags (studio-library `Entry::user_tags`). */
   user_tags?: string[];
+  /** From GET /api/browser/similar: how unlike the sample asked about (0 = alike). */
+  distance?: number;
   category: string;
   favourite: boolean;
 }

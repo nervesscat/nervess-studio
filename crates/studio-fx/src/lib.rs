@@ -22,6 +22,7 @@ pub mod lofi;
 pub mod multiband;
 pub mod phaser;
 pub mod plate;
+pub mod ringmod;
 pub mod rotary;
 pub mod spring;
 pub mod tape;
@@ -63,6 +64,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&hall::INFO, |sr| Box::new(hall::Hall::new(sr))),
     (&spring::INFO, |sr| Box::new(spring::SpringReverb::new(sr))),
     (&plate::INFO, |sr| Box::new(plate::PlateReverb::new(sr))),
+    (&ringmod::INFO, |sr| Box::new(ringmod::RingMod::new(sr))),
     (&channel_strip::INFO, |sr| {
         Box::new(channel_strip::ChannelStrip::new(sr))
     }),

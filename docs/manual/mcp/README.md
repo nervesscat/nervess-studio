@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, and spectrum the bands of one track. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (135)
+## Tools (136)
 
 ### Project, commands, undo
 
@@ -91,6 +91,12 @@ Sent with `initialize`; what an agent reads first:
 | --- | --- |
 | [`get_mix`](get_mix.md) | The mixer at a glance: each track's volume_db, pan, mute, solo and effect chain (name, kind, bypass), whether it is audible (solo and mute applied), and the master's volume and chain. |
 | [`mix`](mix.md) | Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind "return"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first. |
+
+### Gain staging
+
+| Tool | What it does |
+| --- | --- |
+| [`gain_stage`](gain_stage.md) | Gain-stage the tracks in ONE undo step: measure what each instrument or audio track sends into its effect chain (rendered alone with its effects bypassed), and set a "Gain Trim" (fx.utility, first on the chain; reused if there) so it reaches `target_db` (default -18 dBFS RMS, or peak with `measure: "peak"`, e.g. |
 
 ### Rendering
 

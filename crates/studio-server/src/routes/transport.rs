@@ -64,6 +64,11 @@ async fn post_transport(State(st): State<AppState>, Json(body): Json<TransportBo
         }
         st.broadcast(&st.io.status_msg());
     }
+    // A panic also forgets live input's held and pedalled notes, so the next key press starts
+    // clean. Before the audio lock: releasing plays note-offs through it.
+    if matches!(body.action, TransportAction::Panic) {
+        st.io.live.release_all();
+    }
     let (before, after) = {
         let mut a = st.audio.lock().unwrap();
         let before = a.is_playing();

@@ -4,6 +4,7 @@
 import type { ActionEntry, Command, Device, DeviceInfo, Id, Project } from "../../api/types";
 import { formatDb, formatPan, formatValue } from "../../components/scale";
 import { haystack, matchesQuery } from "./search";
+import { sameStep } from "../../overlays/UndoHistory/history";
 
 export interface Context {
   project: Project | null;
@@ -325,6 +326,12 @@ function describeEvent(what: string, detail: unknown, ctx: Context): string {
       const n = num(d.entries);
       return n !== undefined ? `Forgot ${plural(n, "action")}` : "Forgot some actions";
     }
+    case "agent_accepted":
+    case "agent_rejected": {
+      const n = num(d.edits);
+      const whose = str(d.agent) ? `${str(d.agent)}'s` : "an agent's";
+      return `${what === "agent_accepted" ? "Accepted" : "Rejected"} ${whose} ${n !== undefined ? plural(n, "edit") : "edits"}`;
+    }
     case "session_start":
       return "Session started";
     case "session_end":
@@ -476,7 +483,7 @@ export function stats(entries: readonly ActionEntry[]): Stats {
   for (const e of entries) {
     if (e.action === "command") {
       out.edits[e.actor.name] = (out.edits[e.actor.name] ?? 0) + 1;
-      const continues = last && last.actor.name === e.actor.name && last.actor.kind === e.actor.kind && last.source === e.source && last.at_ms === e.at_ms;
+      const continues = last !== null && sameStep(last, e);
       if (!continues) {
         undo.push(e);
         redo.length = 0;

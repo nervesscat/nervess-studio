@@ -1,0 +1,195 @@
+// The agent panel's pure logic: the action log's agent entries grouped into turns, and which
+// turn is the pending proposal the human can accept or reject (undo).
+
+import type { ActionEntry } from "../../api/types";
+import { GAP_EVENTS, RESET_EVENTS, undoStack } from "../../overlays/UndoHistory/history";
+import { describe, type Context } from "../ActionLog/describe";
+
+/** A quiet spell this long ends an agent's turn even when nobody else acted in between. */
+export const TURN_GAP_MS = 3 * 60_000;
+
+export interface Item {
+  entry: ActionEntry;
+  /** One line in words (the action log's own description). */
+  line: string;
+  /** The command type, event name or "undo"/"redo": what the agent asked the studio for. */
+  tool: string;
+  /** For an edit: whether it is applied now (on the undo stack). null for anything else. */
+  applied: boolean | null;
+}
+
+export interface Turn {
+  /** The seq of its oldest entry: stable while the turn grows. */
+  id: number;
+  agent: string;
+  /** How the agent reached the studio ("mcp", "api"...), from its newest entry. */
+  source: ActionEntry["source"];
+  /** Newest first. */
+  items: Item[];
+  firstMs: number;
+  lastMs: number;
+  /** The seq of its newest entry. */
+  lastSeq: number;
+  /** Edits it made (commands the studio ran). */
+  edits: number;
+  /** Of those, how many are applied now. */
+  applied: number;
+}
+
+/** What the studio was asked for, in its own vocabulary. */
+export function toolOf(e: ActionEntry): string {
+  switch (e.action) {
+    case "command":
+    case "rejected":
+      return e.command?.type ?? e.action;
+    case "event":
+      return e.what ?? "event";
+    default:
+      return e.action;
+  }
+}
+
+/**
+ * Whether a human entry ends the agent's turn: anything that changes the project or its history
+ * does; listening (play, stop, seek, audition...) does not.
+ */
+function breaksTurn(e: ActionEntry): boolean {
+  if (e.action !== "event") return true;
+  const what = e.what ?? "";
+  return RESET_EVENTS.includes(what) || GAP_EVENTS.includes(what);
+}
+
+/** Agent entries grouped into turns (consecutive actions of one agent), newest turn first. */
+export function turns(entries: readonly ActionEntry[], ctx: Context, gapMs = TURN_GAP_MS): Turn[] {
+  const sorted = [...entries].sort((a, b) => a.seq - b.seq);
+  const applied = appliedSeqs(sorted);
+  const out: Turn[] = [];
+  let open: Turn | null = null;
+  for (const e of sorted) {
+    if (e.actor.kind !== "agent") {
+      if (breaksTurn(e)) open = null;
+      continue;
+    }
+    if (!open || open.agent !== e.actor.name || e.at_ms - open.lastMs > gapMs) {
+      open = { id: e.seq, agent: e.actor.name, source: e.source, items: [], firstMs: e.at_ms, lastMs: e.at_ms, lastSeq: e.seq, edits: 0, applied: 0 };
+      out.push(open);
+    }
+    const isEdit = e.action === "command";
+    const on = isEdit ? applied.has(e.seq) : null;
+    open.items.unshift({ entry: e, line: describe(e, ctx), tool: toolOf(e), applied: on });
+    open.lastMs = e.at_ms;
+    open.lastSeq = e.seq;
+    open.source = e.source;
+    if (isEdit) open.edits++;
+    if (on) open.applied++;
+  }
+  return out.reverse();
+}
+
+function appliedSeqs(entries: readonly ActionEntry[]): Set<number> {
+  const s = new Set<number>();
+  for (const step of undoStack(entries).done) for (const e of step.entries) s.add(e.seq);
+  return s;
+}
+
+/**
+ * Where a turn stands with the human:
+ * - `pending`: its newest edits are on top of the undo stack and not yet accepted: the proposal.
+ * - `accepted`: on top of the stack, and the human accepted all of it.
+ * - `blocked`: some of it is applied, but someone else's edits sit on top of it.
+ * - `undone`: it made edits, none of which is applied any more.
+ * - `none`: it made no edits (it only listened, analysed or rendered).
+ */
+export type TurnState = "pending" | "accepted" | "blocked" | "undone" | "none";
+
+export interface Review {
+  state: TurnState;
+  /** Undo steps a reject takes back (pending only). */
+  steps: number;
+  /** Edits in those steps. */
+  edits: number;
+  /** The newest seq a reject or accept covers. */
+  lastSeq: number;
+  /** Why reject is off (or what it does), for a tooltip. */
+  reason: string;
+}
+
+/**
+ * Each turn's review state, keyed by turn id. `reviewed` is the newest seq the human has
+ * accepted: edits up to it are kept and never part of a proposal again.
+ */
+export function review(entries: readonly ActionEntry[], list: readonly Turn[], reviewed: number): Map<number, Review> {
+  const stack = undoStack(entries);
+  const turnOf = new Map<number, number>();
+  for (const t of list) for (const it of t.items) turnOf.set(it.entry.seq, t.id);
+  /** Step index → the turn it belongs to, or "human" / "other". */
+  const ownerOf = (i: number): number | "human" | "other" => {
+    const e = stack.done[i].entries[0];
+    if (e.actor.kind === "human") return "human";
+    return turnOf.get(e.seq) ?? "other";
+  };
+  const out = new Map<number, Review>();
+  for (const t of list) {
+    const base = { steps: 0, edits: 0, lastSeq: t.lastSeq };
+    if (t.edits === 0) {
+      out.set(t.id, { ...base, state: "none", reason: "This turn made no edits" });
+      continue;
+    }
+    let lo = -1;
+    stack.done.forEach((_, i) => {
+      if (lo < 0 && ownerOf(i) === t.id) lo = i;
+    });
+    if (lo < 0) {
+      out.set(t.id, { ...base, state: "undone", reason: "None of this turn's edits is applied any more" });
+      continue;
+    }
+    let reason = "";
+    for (let i = lo; i < stack.done.length && !reason; i++) {
+      const o = ownerOf(i);
+      if (o === "human") reason = "You edited after this turn: rejecting it would undo your edits too (the action log can undo back to it)";
+      else if (o !== t.id) reason = "A newer agent turn is on top of the undo stack: reject or accept that one first";
+    }
+    if (reason) {
+      out.set(t.id, { ...base, state: "blocked", reason });
+      continue;
+    }
+    // On top of the stack: the steps after what the human already accepted are the proposal.
+    let steps = 0;
+    let edits = 0;
+    for (let i = stack.done.length - 1; i >= lo; i--) {
+      const step = stack.done[i].entries;
+      if (Math.max(...step.map((e) => e.seq)) <= reviewed) break;
+      steps++;
+      edits += step.length;
+    }
+    out.set(
+      t.id,
+      steps
+        ? { ...base, state: "pending", steps, edits, reason: `Undo ${plural(steps, "step")} (${plural(edits, "edit")}) this agent just made` }
+        : { ...base, state: "accepted", reason: "You accepted these edits" },
+    );
+  }
+  return out;
+}
+
+/** The turn waiting for the human's verdict, if any (there is at most one). */
+export function pendingTurn(list: readonly Turn[], reviews: ReadonlyMap<number, Review>): Turn | undefined {
+  return list.find((t) => reviews.get(t.id)?.state === "pending");
+}
+
+/** The detail of an `agent_accepted` / `agent_rejected` event: what the verdict covered. */
+export function verdictDetail(t: Turn, r: Review): Record<string, unknown> {
+  const applied = t.items.filter((i) => i.applied);
+  const covered = applied.slice(0, r.edits || applied.length);
+  return {
+    agent: t.agent,
+    turn: t.id,
+    steps: r.steps,
+    edits: covered.length,
+    first_seq: covered.length ? covered[covered.length - 1].entry.seq : t.id,
+    last_seq: r.lastSeq,
+    commands: [...new Set(covered.map((i) => i.tool))],
+  };
+}
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

@@ -1,7 +1,9 @@
 //! HTTP routes, one module per area. Each module exposes `router()`; add one line in [`app`].
 
+pub mod audio_tools;
 pub mod bounce;
 pub mod controllers;
+pub mod dawproject;
 pub mod demos;
 pub mod errors;
 pub mod files;
@@ -45,7 +47,9 @@ pub fn app(state: AppState) -> Router {
         .merge(io::router())
         .merge(controllers::router())
         .merge(midi::router())
+        .merge(dawproject::router())
         .merge(bounce::router())
+        .merge(audio_tools::router())
         .merge(samples::router())
         .merge(presets::router())
         .merge(peaks::router())

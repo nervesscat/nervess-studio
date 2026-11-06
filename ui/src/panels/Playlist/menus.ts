@@ -5,6 +5,7 @@ import type { Clip, Command, Track } from "../../api/types";
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { snapTo } from "../../lib/time";
 import { canSplit } from "./edit";
+import { audioToolItems, type RunAudioTool } from "./audioToolMenu";
 import { DEFAULT_PROPS, FADE_CURVES, propsCommand, type PropsChange } from "../AudioClip/geometry";
 
 export interface TrackMenuDeps {
@@ -116,6 +117,8 @@ export interface ClipMenuDeps {
   cut: () => void;
   /** Deletes clips the playlist's way (closing the gaps in ripple mode); default: remove them. */
   remove?: (ids: number[]) => void;
+  /** Runs a server-side audio tool (slicing, consolidate, bounce); without it those items are left out. */
+  audioTool?: RunAudioTool;
 }
 
 /**
@@ -168,6 +171,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
     SEPARATOR,
     ...audioItems(clip, audio, d),
+    ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool) : []),
     SEPARATOR,
     {
       label: many ? `Delete ${targets.length} clips` : "Delete",

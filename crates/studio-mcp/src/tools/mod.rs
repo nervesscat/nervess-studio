@@ -2,6 +2,7 @@
 
 pub mod analysis;
 pub mod arrange;
+pub mod audio;
 pub mod audio_clips;
 pub mod automation;
 pub mod clips;
@@ -17,6 +18,7 @@ pub mod groups;
 pub mod hints;
 pub mod inbox;
 pub mod inputs;
+pub mod interchange;
 pub mod links;
 pub mod live;
 pub mod log;
@@ -38,6 +40,7 @@ pub mod project;
 pub mod recording;
 pub mod recovery;
 pub mod reference;
+pub mod refmatch;
 pub mod render;
 pub mod resonance;
 pub mod samples;
@@ -96,9 +99,11 @@ pub fn all() -> Vec<Tool> {
     v.extend(files::tools());
     v.extend(recovery::tools());
     v.extend(versions::tools());
+    v.extend(interchange::tools());
     v.extend(samples::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
+    v.extend(audio::tools());
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(inputs::tools());
@@ -109,6 +114,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(reference::tools());
     v.extend(resonance::tools());
     v.extend(mixfix::tools());
+    v.extend(refmatch::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
     v.extend(log::tools());

@@ -123,3 +123,36 @@
 .fx-pad-path { font: 9px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fx-pad-knobs { display: flex; flex-wrap: wrap; gap: 4px 2px; align-items: end; }
 .fx-pad-knobs .w-param-label { max-width: 46px; }
+
+/* ---- Zone map: keys across, velocity up, the selected zone's fields beside it ---- */
+.fx-zones-face { flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.fx-zones-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 100%; overflow-x: auto; }
+.fx-zones-bar { display: flex; align-items: center; gap: 8px; min-height: 18px; font-size: var(--fs-tiny); color: var(--muted); }
+.fx-zones-count { font: 600 10px var(--mono); color: var(--text); }
+.fx-zones-source { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.fx-zones-hint { margin-left: auto; }
+.fx-zones-map { flex: none; border: 1px solid var(--line-2); border-radius: 2px; background: var(--bg); }
+.fx-zones-map.is-over { border-color: var(--accent-2); }
+.fx-zones-svg { display: block; }
+.fx-zones-octave { stroke: var(--line); stroke-width: 1; }
+.fx-zone { cursor: pointer; }
+.fx-zone rect { fill: color-mix(in srgb, var(--accent) 28%, transparent); stroke: var(--accent); stroke-width: 1; }
+.fx-zone:hover rect { fill: color-mix(in srgb, var(--accent) 42%, transparent); }
+.fx-zone.is-selected rect { fill: color-mix(in srgb, var(--accent-2) 40%, transparent); stroke: var(--text-bright); }
+.fx-zone-root { stroke: var(--text-bright); stroke-width: 1.5; pointer-events: none; }
+.fx-zone text { fill: var(--text); font: 600 9px var(--font); pointer-events: none; }
+.fx-zones-drop { fill: color-mix(in srgb, var(--accent-2) 55%, transparent); pointer-events: none; }
+.fx-zones-key { fill: var(--panel-3); }
+.fx-zones-key.is-black { fill: var(--line-2); }
+.fx-zones-key.is-in { fill: var(--accent-2); }
+.fx-zones-octaves { position: relative; height: 11px; font: 8px var(--mono); color: var(--muted); }
+.fx-zones-octaves span { position: absolute; top: 0; }
+.fx-zone-edit { display: flex; flex-direction: column; gap: 4px; min-width: 200px; max-width: 320px; }
+.fx-zone-edit .fx-panel-name, .fx-zones-group .fx-panel-name { display: flex; align-items: center; gap: 4px; margin: 0; padding: 2px 0; }
+.fx-zone-edit .fx-pad-clear { margin-left: auto; }
+.fx-zone-fields { display: grid; grid-template-columns: repeat(4, auto); gap: 3px 6px; justify-content: start; }
+.fx-zone-field { display: flex; flex-direction: column; gap: 1px; font-size: 9px; color: var(--muted); }
+.fx-zones-params { display: flex; flex-wrap: wrap; gap: 0; flex-basis: 100%; }
+.fx-zones-group { display: flex; flex-direction: column; gap: 3px; padding: 0 7px; border-right: 1px solid var(--line); }
+.fx-zones-group:first-child { padding-left: 0; }
+.fx-zones-group:last-child { border-right: 0; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Track } from "../../api/types";
-import { clickMode, dropIndex, isAudible, levelFrom, muteCommands, peakText, soloCommands } from "./helpers";
+import { clickMode, dropIndex, isAudible, isClip, levelFrom, loadNarrow, meterTicks, muteCommands, NARROW_KEY, peakText, saveNarrow, soloCommands, tickLabel } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -99,5 +99,34 @@ describe("sends", () => {
     const s = splitReturns([t(1, "instrument"), t(2, "return"), t(3, "audio")]);
     expect(s.tracks.map((x: { id: number }) => x.id)).toEqual([1, 3]);
     expect(s.returns.map((x: { id: number }) => x.id)).toEqual([2]);
+  });
+
+  it("places meter ticks top-down on the meter's own scale", () => {
+    const ticks = meterTicks(104);
+    expect(ticks[0]).toEqual({ db: 6, y: 4 });
+    expect(ticks[ticks.length - 1]).toEqual({ db: -60, y: 104 });
+    expect(ticks.every((t, i) => i === 0 || t.y > ticks[i - 1].y)).toBe(true);
+    expect(meterTicks(104, [0])[0].y).toBe(Math.round(4 + (6 / 66) * 100));
+    expect(tickLabel(6)).toBe("+6");
+    expect(tickLabel(-12)).toBe("-12");
+  });
+
+  it("calls a clip only over full scale", () => {
+    expect(isClip(null)).toBe(false);
+    expect(isClip([1, 1])).toBe(false);
+    expect(isClip([0.5, 1.02])).toBe(true);
+  });
+
+  it("remembers narrow strips and survives broken storage", () => {
+    const m = new Map<string, string>();
+    const s = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    expect(loadNarrow(s)).toBe(false);
+    saveNarrow(true, s);
+    expect(m.get(NARROW_KEY)).toBe("1");
+    expect(loadNarrow(s)).toBe(true);
+    const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+    expect(loadNarrow(broken)).toBe(false);
+    expect(() => saveNarrow(true, broken)).not.toThrow();
+    expect(loadNarrow(undefined)).toBe(false);
   });
 });

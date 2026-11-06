@@ -1,6 +1,7 @@
 //! HTTP routes, one module per area. Each module exposes `router()`; add one line in [`app`].
 
 pub mod bounce;
+pub mod demos;
 pub mod errors;
 pub mod files;
 pub mod inbox;
@@ -32,6 +33,7 @@ pub fn app(state: AppState) -> Router {
         .merge(transport::router())
         .merge(log::router())
         .merge(files::router())
+        .merge(demos::router())
         .merge(recovery::router())
         .merge(io::router())
         .merge(midi::router())

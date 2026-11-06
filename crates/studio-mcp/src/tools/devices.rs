@@ -1,6 +1,7 @@
 //! Instruments and effects: find them, read and set their parameters by name with range checks,
 //! load presets, add, remove, bypass and reorder effects.
 
+use crate::notation::f32_num;
 use crate::plan::{reply, Plan};
 use crate::resolve::{self, Slot};
 use crate::tools::tracks::{note_preset, Loaded};
@@ -137,7 +138,15 @@ fn list_devices(_: &mut Ctx, a: &Value) -> Result<Value, String> {
         .map(|i| {
             let mut v = brief(i);
             if !short {
-                v["params"] = serde_json::to_value(i.params).unwrap_or_default();
+                let mut params = serde_json::to_value(i.params).unwrap_or_default();
+                for p in params.as_array_mut().into_iter().flatten() {
+                    for k in ["min", "max", "default"] {
+                        if let Some(x) = p.get(k).and_then(Value::as_f64) {
+                            p[k] = json!(f32_num(x as f32));
+                        }
+                    }
+                }
+                v["params"] = params;
             }
             v
         })
@@ -255,10 +264,10 @@ fn get_device(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             let mut v = json!({
                 "id": pi.id,
                 "name": pi.name,
-                "value": value,
-                "default": pi.default,
-                "min": pi.min,
-                "max": pi.max,
+                "value": f32_num(value),
+                "default": f32_num(pi.default),
+                "min": f32_num(pi.min),
+                "max": f32_num(pi.max),
                 "unit": unit_name(pi.unit),
             });
             if !pi.group.is_empty() {
@@ -339,6 +348,14 @@ pub fn param_value(p: &ParamInfo, v: &Value) -> Result<f32, String> {
             let t = s.trim().to_ascii_lowercase();
             if p.unit == Unit::Choice {
                 if let Some(i) = p.choices.iter().position(|c| c.eq_ignore_ascii_case(&t)) {
+                    return Ok(i as f32);
+                }
+                // Numbered labels ("5: 2>1 + 4>3"): the number alone picks its label.
+                if let Some(i) = p
+                    .choices
+                    .iter()
+                    .position(|c| c.split_once(':').is_some_and(|(n, _)| n.trim() == t))
+                {
                     return Ok(i as f32);
                 }
                 let starts: Vec<usize> = (0..p.choices.len())
@@ -433,7 +450,8 @@ fn set_params(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         params: params.clone(),
     })?;
     plan.commit(ctx)?;
-    Ok(reply(ctx, json!({ "device": id, "set": params })))
+    let set: BTreeMap<&String, f64> = params.iter().map(|(k, &v)| (k, f32_num(v))).collect();
+    Ok(reply(ctx, json!({ "device": id, "set": set })))
 }
 
 fn push_preset(
@@ -566,6 +584,38 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn numbered_choice_labels_take_their_number() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Keys", "instrument": "synth.dx" }),
+        );
+        let algo =
+            |s: &Studio| s.project().tracks[0].instrument.as_ref().unwrap().params["algorithm"];
+        // "1" is algorithm 1, not the second label, though "10: ..." to "19: ..." start with it too.
+        s.ok(
+            "set_params",
+            json!({ "device": "Keys", "params": { "algorithm": "1" } }),
+        );
+        assert_eq!(algo(&s), 0.0);
+        s.ok(
+            "set_params",
+            json!({ "device": "Keys", "params": { "algorithm": "32" } }),
+        );
+        assert_eq!(algo(&s), 31.0);
+        s.ok(
+            "set_params",
+            json!({ "device": "Keys", "params": { "algorithm": "5: 2>1 + 4>3 + 6>5" } }),
+        );
+        assert_eq!(algo(&s), 4.0);
+        s.ok(
+            "set_params",
+            json!({ "device": "Keys", "params": { "algorithm": 2 } }),
+        );
+        assert_eq!(algo(&s), 2.0);
+    }
+
+    #[test]
     fn params_by_name_with_ranges_and_presets() {
         let mut s = Studio::new();
         s.ok(
@@ -589,7 +639,30 @@ mod tests {
             json!({ "device": "Lead", "params": { &id: "100%" } }),
         );
         let dev = s.project().tracks[0].instrument.as_ref().unwrap();
-        assert_eq!(dev.params[&id] as f64, max);
+        assert_eq!(crate::notation::f32_num(dev.params[&id]), max);
+        // Values echo without f32 noise (0.2, not 0.20000000298023224).
+        let p = params
+            .iter()
+            .find(|p| {
+                p["unit"] != "choice"
+                    && p["min"].as_f64() <= Some(0.2)
+                    && p["max"].as_f64() >= Some(0.2)
+            })
+            .expect("a parameter that takes 0.2");
+        let pid = p["id"].as_str().unwrap();
+        let v = s.ok(
+            "set_params",
+            json!({ "device": "Lead", "params": { pid: 0.2 } }),
+        );
+        assert_eq!(v["set"][pid].to_string(), "0.2");
+        let d = s.ok("get_device", json!({ "device": "Lead" }));
+        let got = d["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|q| q["id"] == pid)
+            .unwrap();
+        assert_eq!(got["value"].to_string(), "0.2");
         assert!(s
             .call(
                 "set_params",

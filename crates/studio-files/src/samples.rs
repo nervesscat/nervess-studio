@@ -65,8 +65,24 @@ pub fn import(data_dir: &Path, name: &str, bytes: &[u8]) -> Result<SampleInfo> {
 }
 
 /// Imports a WAV file from disk (copied, so the project keeps working if the original moves).
+/// A sample already in `<data>/samples` is used where it is.
 pub fn import_file(data_dir: &Path, path: &Path) -> Result<SampleInfo> {
     let bytes = std::fs::read(path).map_err(io_err(path))?;
+    let stored = data_dir.join("samples");
+    if path.parent().is_some_and(|d| d == stored) {
+        let (sample_rate, channels, bits_per_sample, seconds) =
+            probe(&bytes).map_err(|reason| Error::Invalid {
+                path: path.to_path_buf(),
+                reason: format!("not a WAV file we can read ({reason})"),
+            })?;
+        return Ok(SampleInfo {
+            path: path.to_path_buf(),
+            seconds,
+            sample_rate,
+            channels,
+            bits_per_sample,
+        });
+    }
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -146,6 +162,59 @@ pub fn peaks(path: &Path, per_second: u32) -> Result<Peaks> {
     Ok(out)
 }
 
+/// A stored sample as the browser lists it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SampleEntry {
+    /// The name it was imported under (the file name without its content hash).
+    pub name: String,
+    #[serde(flatten)]
+    pub info: SampleInfo,
+}
+
+/// Every sample in `<data>/samples`, by name; files that are not readable WAVs are skipped.
+/// Reads headers only.
+pub fn list(data_dir: &Path) -> Vec<SampleEntry> {
+    let Ok(dir) = std::fs::read_dir(data_dir.join("samples")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<SampleEntry> = dir
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
+        .filter_map(|path| {
+            let r = hound::WavReader::open(&path).ok()?;
+            let spec = r.spec();
+            if spec.sample_rate == 0 || spec.channels == 0 {
+                return None;
+            }
+            let stem = path.file_stem()?.to_string_lossy().into_owned();
+            // `<name>-<16 hex digits>` as `import` names them; anything else keeps its stem.
+            let name = match stem.rsplit_once('-') {
+                Some((n, h)) if h.len() == 16 && h.chars().all(|c| c.is_ascii_hexdigit()) => {
+                    n.to_string()
+                }
+                _ => stem,
+            };
+            Some(SampleEntry {
+                name,
+                info: SampleInfo {
+                    seconds: r.duration() as f64 / spec.sample_rate as f64,
+                    sample_rate: spec.sample_rate,
+                    channels: spec.channels,
+                    bits_per_sample: spec.bits_per_sample,
+                    path,
+                },
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then(a.info.path.cmp(&b.info.path))
+    });
+    out
+}
+
 /// 64-bit FNV-1a: a stable content hash for file names (not for security).
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
@@ -196,6 +265,23 @@ mod tests {
             peaks(&dir.join("nope.wav"), 100),
             Err(Error::Io { .. })
         ));
+    }
+
+    #[test]
+    fn lists_stored_samples_by_name() {
+        let dir = std::env::temp_dir().join(format!("studio-sample-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(list(&dir).is_empty(), "no samples folder yet");
+        import(&dir, "snare.wav", &wav(4_410)).unwrap();
+        import(&dir, "Kick.wav", &wav(44_100)).unwrap();
+        std::fs::write(dir.join("samples").join("broken.wav"), b"nope").unwrap();
+        let l = list(&dir);
+        assert_eq!(
+            l.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["Kick", "snare"]
+        );
+        assert!((l[0].info.seconds - 1.0).abs() < 1e-9);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -52,10 +52,11 @@ Workstreams run in parallel; each owns its folders (see `CLAUDE.md`). Tick items
 - [x] Project files: save/open/new, autosave, recent projects
 - [x] MIDI file import/export
 - [ ] Transport and metering over the socket (transport position landed; meters are silent)
-- [ ] Serve the built UI; desktop shell (Tauri) (serving the UI landed)
+- [x] Serve the built UI; desktop shell (Tauri)
+- [x] Desktop bundles: Linux AppImage/.deb, Windows .msi/NSIS, tagged releases
 
 ## UI (professional, dense)
-- [ ] Transport bar: play/stop/loop, tempo, time signature, position, undo/redo, CPU (all but CPU)
+- [x] Transport bar: play/stop/loop, tempo, time signature, position, undo/redo, CPU
 - [x] Playlist: tracks, clips, drag/resize/duplicate, zoom, snap, loop region
 - [x] Piano roll: draw, move, resize, velocity, snap, scale highlight, preview notes
 - [x] Device rack: knobs generated from parameters, presets, bypass, reorder

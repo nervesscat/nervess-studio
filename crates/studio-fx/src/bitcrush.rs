@@ -1,7 +1,7 @@
 //! Bit depth and sample-rate reduction: the sound of early samplers and game consoles.
 //! The reference for how an effect is written.
 
-use studio_device::{DeviceInfo, DeviceRole, Effect, ParamInfo, Unit};
+use studio_device::{DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "fx.bitcrush",
@@ -15,6 +15,59 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal),
     ],
 };
+
+static PRESETS: &[Preset] = &[
+    Preset {
+        name: "8-Bit Console",
+        tags: &["chiptune", "lofi", "synth"],
+        params: &[("bits", 8.0), ("rate", 16_000.0), ("mix", 1.0)],
+    },
+    Preset {
+        name: "NES Crunch",
+        tags: &["chiptune", "aggressive", "synth"],
+        params: &[("bits", 4.0), ("rate", 11_025.0), ("mix", 1.0)],
+    },
+    Preset {
+        name: "12-Bit Drum Sampler",
+        tags: &["drums", "vintage", "80s", "lofi"],
+        params: &[("bits", 12.0), ("rate", 26_040.0), ("mix", 1.0)],
+    },
+    Preset {
+        name: "Drum Bus Grit",
+        tags: &["drums", "bus", "lofi"],
+        params: &[("bits", 10.0), ("rate", 18_000.0), ("mix", 0.5)],
+    },
+    Preset {
+        name: "Telephone Crush",
+        tags: &["vocal", "lofi", "dark", "fx"],
+        params: &[("bits", 6.0), ("rate", 6000.0), ("mix", 1.0)],
+    },
+    Preset {
+        name: "Gentle Dust",
+        tags: &["subtle", "lofi", "warm", "mix"],
+        params: &[("bits", 12.0), ("rate", 32_000.0), ("mix", 0.35)],
+    },
+    Preset {
+        name: "Total Destroyer",
+        tags: &["aggressive", "fx", "lofi"],
+        params: &[("bits", 3.0), ("rate", 2500.0), ("mix", 1.0)],
+    },
+    Preset {
+        name: "Parallel Fizz",
+        tags: &["bright", "aggressive", "drums", "bus"],
+        params: &[("bits", 5.0), ("rate", 48_000.0), ("mix", 0.4)],
+    },
+    Preset {
+        name: "Aliased Bass",
+        tags: &["bass", "dark", "aggressive"],
+        params: &[("bits", 7.0), ("rate", 4000.0), ("mix", 0.6)],
+    },
+    Preset {
+        name: "Handheld Voice",
+        tags: &["chiptune", "vocal", "lofi"],
+        params: &[("bits", 4.0), ("rate", 8192.0), ("mix", 1.0)],
+    },
+];
 
 pub struct Bitcrush {
     sr: f32,
@@ -72,5 +125,25 @@ impl Effect for Bitcrush {
     fn reset(&mut self) {
         self.phase = 1.0;
         self.hold = (0.0, 0.0);
+    }
+
+    fn presets(&self) -> &'static [Preset] {
+        PRESETS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_use_real_params_in_range() {
+        assert!((6..=32).contains(&PRESETS.len()));
+        for p in PRESETS {
+            for (id, v) in p.params {
+                let info = INFO.params.iter().find(|i| i.id == *id).expect(id);
+                assert!((info.min..=info.max).contains(v), "{} {id}", p.name);
+            }
+        }
     }
 }

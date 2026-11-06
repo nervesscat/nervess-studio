@@ -63,8 +63,9 @@ export interface Marker {
   color: string;
 }
 
-/** `return`: an effect bus with no clips or instrument that other tracks send to. */
-export type TrackKind = "instrument" | "audio" | "return";
+/** `return`: an effect bus other tracks send to. `group`: a folder track; the tracks in it mix
+ * through its bus. Neither holds clips. */
+export type TrackKind = "instrument" | "audio" | "return" | "group";
 
 export interface Track {
   id: Id;
@@ -76,6 +77,8 @@ export interface Track {
   mute: boolean;
   solo: boolean;
   armed: boolean;
+  /** The group track this one sits in (absent: none). */
+  group?: Id | null;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
 }
@@ -221,6 +224,8 @@ export interface AudioInfo {
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** Playing, but the device stopped calling back (it is being reopened). */
+  stalled: boolean;
 }
 
 /** Peak levels per channel, linear (1.0 = 0 dBFS). */
@@ -289,6 +294,12 @@ export interface SamplePeaks {
   frames_per_bucket: number;
   min: number[];
   max: number[];
+}
+
+/** A stored sample as GET /api/samples lists it (studio-files `SampleEntry`). */
+export interface SampleEntry extends SampleInfo {
+  /** The name it was imported under. */
+  name: string;
 }
 
 /** POST /api/export/wav body (studio-files `BounceOptions` + path). */

@@ -70,6 +70,13 @@ pub enum Command {
     RemoveTrack {
         track: Id,
     },
+    /// Copies a track right below itself: its instrument and effects (settings and all), its
+    /// clips and notes, its mixer settings and sends, under "<name> 2" (or the name given).
+    /// Creates the new track's id first, then its devices' and clips' ids.
+    DuplicateTrack {
+        track: Id,
+        name: Option<String>,
+    },
     RenameTrack {
         track: Id,
         name: String,
@@ -81,6 +88,18 @@ pub enum Command {
     MoveTrack {
         track: Id,
         index: usize,
+    },
+    /// Puts a track into a group track (`None`: out of any group). A group cannot go inside
+    /// itself or one of its own tracks.
+    SetTrackGroup {
+        track: Id,
+        group: Option<Id>,
+    },
+    /// Makes a new group track where the first of `tracks` is and puts them all into it (they
+    /// keep their order). Without a name it is called "Group <n>". Creates the group's id.
+    GroupTracks {
+        tracks: Vec<Id>,
+        name: Option<String>,
     },
     SetTrackVolume {
         track: Id,
@@ -202,6 +221,26 @@ pub enum Command {
     },
     RemoveClip {
         clip: Id,
+    },
+
+    // Arrangement time: whole stretches of the song, across every track
+    /// Opens a gap of `length` beats at `at`: clips, markers and the loop region from there on
+    /// move later; a clip across `at` is cut in two around the gap.
+    InsertTime {
+        at: Beats,
+        length: Beats,
+    },
+    /// Takes out `start..end`: what lies inside goes (clips are cut at the edges), and
+    /// everything after moves earlier to close the gap.
+    RemoveTime {
+        start: Beats,
+        end: Beats,
+    },
+    /// Repeats `start..end` right after itself: a gap is opened at `end` and the clips and
+    /// markers inside the stretch are copied into it.
+    DuplicateTime {
+        start: Beats,
+        end: Beats,
     },
 
     // Notes
@@ -391,6 +430,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 solo: false,
                 armed: false,
                 sends: Vec::new(),
+                group: None,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -398,7 +438,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         RemoveTrack { track } => {
             let i = track_index(p, *track)?;
-            p.tracks.remove(i);
+            let removed = p.tracks.remove(i);
             p.clips.retain(|c| c.track != *track);
             // Effects keyed from the removed track go back to their own input.
             let chains = p.tracks.iter_mut().map(|t| &mut t.bus.effects);
@@ -409,7 +449,47 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             for t in &mut p.tracks {
                 t.sends.retain(|s| s.target != *track);
+                // The tracks of a removed group move up into its own group.
+                if t.group == Some(*track) {
+                    t.group = removed.group;
+                }
             }
+        }
+        DuplicateTrack { track, name } => {
+            let i = track_index(p, *track)?;
+            let mut copy = p.tracks[i].clone();
+            copy.id = p.alloc_id();
+            out.created.push(copy.id);
+            copy.name = name.clone().unwrap_or_else(|| copy_name(p, &copy.name));
+            // A return's sends are none, and a track never sends to itself, so sends copy as is.
+            copy.solo = false;
+            copy.armed = false;
+            if let Some(d) = &mut copy.instrument {
+                d.id = p.alloc_id();
+                out.created.push(d.id);
+            }
+            for d in &mut copy.bus.effects {
+                d.id = p.alloc_id();
+                out.created.push(d.id);
+            }
+            let clips: Vec<Clip> = p
+                .clips
+                .iter()
+                .filter(|c| c.track == *track)
+                .cloned()
+                .collect();
+            for mut c in clips {
+                c.id = p.alloc_id();
+                c.track = copy.id;
+                if let ClipContent::Midi { notes } = &mut c.content {
+                    for n in notes.iter_mut() {
+                        n.id = p.alloc_id();
+                    }
+                }
+                out.created.push(c.id);
+                p.clips.push(c);
+            }
+            p.tracks.insert(i + 1, copy);
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
         SetTrackColor { track, color } => track_mut(p, *track)?.color = color.clone(),
@@ -418,6 +498,78 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let t = p.tracks.remove(i);
             let at = (*index).min(p.tracks.len());
             p.tracks.insert(at, t);
+        }
+        SetTrackGroup { track, group } => {
+            track_index(p, *track)?;
+            if let Some(g) = group {
+                check_group(p, *track, *g)?;
+            }
+            track_mut(p, *track)?.group = *group;
+        }
+        GroupTracks { tracks, name } => {
+            if tracks.is_empty() {
+                return Err(CommandError::Invalid("no tracks to group".into()));
+            }
+            for t in tracks {
+                track_index(p, *t)?;
+            }
+            // The listed tracks not inside another listed one go into the group (a listed group
+            // takes its own tracks along). The group sits where the first of them sat, in that
+            // track's own group.
+            let tops: Vec<Id> = tracks
+                .iter()
+                .copied()
+                .filter(|t| p.track(*t).is_some_and(|x| x.kind != TrackKind::Return))
+                .filter(|t| !p.ancestors(*t).iter().any(|a| tracks.contains(a)))
+                .collect();
+            if tops.is_empty() {
+                return Err(CommandError::Invalid(
+                    "return tracks cannot be grouped".into(),
+                ));
+            }
+            let at = tops
+                .iter()
+                .filter_map(|t| p.tracks.iter().position(|x| x.id == *t))
+                .min()
+                .unwrap_or(0);
+            let outer = p.tracks[at].group;
+            let id = p.alloc_id();
+            let n = p
+                .tracks
+                .iter()
+                .filter(|t| t.kind == TrackKind::Group)
+                .count()
+                + 1;
+            let group = Track {
+                id,
+                name: name.clone().unwrap_or_else(|| format!("Group {n}")),
+                kind: TrackKind::Group,
+                color: TRACK_COLORS[p.tracks.len() % TRACK_COLORS.len()].into(),
+                instrument: None,
+                bus: Bus::default(),
+                mute: false,
+                solo: false,
+                armed: false,
+                group: outer,
+                sends: Vec::new(),
+            };
+            for t in &tops {
+                track_mut(p, *t)?.group = Some(id);
+            }
+            // Members follow the group, in their order, so the arrangement reads as a folder.
+            let mut members: Vec<Track> = Vec::new();
+            let mut rest: Vec<Track> = Vec::new();
+            for (i, t) in std::mem::take(&mut p.tracks).into_iter().enumerate() {
+                if i >= at && tops.contains(&t.id) {
+                    members.push(t);
+                } else {
+                    rest.push(t);
+                }
+            }
+            let at = at.min(rest.len());
+            rest.splice(at..at, std::iter::once(group).chain(members));
+            p.tracks = rest;
+            out.created.push(id);
         }
         SetTrackVolume { track, volume_db } => {
             check_finite(*volume_db)?;
@@ -474,7 +626,7 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             let t = track_mut(p, *track)?;
             if t.kind != TrackKind::Instrument {
                 return Err(CommandError::Invalid(
-                    "audio tracks have no instrument".into(),
+                    "only instrument tracks have an instrument".into(),
                 ));
             }
             let id = p.alloc_id();
@@ -683,6 +835,62 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             p.clips.push(copy);
             out.created.push(id);
         }
+        InsertTime { at, length } => {
+            check_time(*at, *length)?;
+            insert_time(p, *at, *length);
+        }
+        RemoveTime { start, end } => {
+            check_time(*start, end - start)?;
+            remove_time(p, *start, *end);
+        }
+        DuplicateTime { start, end } => {
+            check_time(*start, end - start)?;
+            check_time(*end, end - start)?;
+            let (a, b) = (*start, *end);
+            let d = b - a;
+            let copies: Vec<Clip> = p
+                .clips
+                .iter()
+                .filter(|c| c.start < b && c.start + c.length > a)
+                .cloned()
+                .collect();
+            let marks: Vec<Marker> = p
+                .markers
+                .iter()
+                .filter(|m| m.beat >= a && m.beat < b)
+                .cloned()
+                .collect();
+            let tempos: Vec<TempoChange> = p
+                .tempo_changes
+                .iter()
+                .filter(|c| c.beat > a && c.beat < b)
+                .cloned()
+                .collect();
+            let (at_start, at_end) = (p.tempo_at(a), p.tempo_at(b));
+            insert_time(p, b, d);
+            // The copy plays at the tempos the original did, then the song carries on as before.
+            tempo_from(p, b + d, at_end);
+            tempo_from(p, b, at_start);
+            for c in tempos {
+                tempo_from(p, c.beat + d, c.bpm);
+            }
+            tempo_from(p, b + d, at_end);
+            for c in &copies {
+                let mut part = slice(p, c, c.start.max(a), (c.start + c.length).min(b), None);
+                part.start += d;
+                out.created.push(part.id);
+                p.clips.push(part);
+            }
+            for m in marks {
+                let id = p.alloc_id();
+                p.markers.push(Marker {
+                    id,
+                    beat: m.beat + d,
+                    ..m
+                });
+            }
+            sort_markers(p);
+        }
         RemoveClip { clip } => {
             let before = p.clips.len();
             p.clips.retain(|c| c.id != *clip);
@@ -794,6 +1002,18 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     Ok(out)
 }
 
+/// "Bass" → "Bass 2", "Bass 2" → "Bass 3", skipping names already taken.
+fn copy_name(p: &Project, name: &str) -> String {
+    let base = match name.rsplit_once(' ') {
+        Some((b, n)) if !b.is_empty() && n.parse::<u32>().is_ok() => b,
+        _ => name,
+    };
+    (2..)
+        .map(|n| format!("{base} {n}"))
+        .find(|c| p.tracks.iter().all(|t| &t.name != c))
+        .unwrap_or_else(|| format!("{base} copy"))
+}
+
 fn new_device(id: Id, kind: &str, name: &Option<String>) -> Device {
     Device {
         id,
@@ -821,6 +1041,27 @@ fn track_index(p: &Project, id: Id) -> Result<usize, CommandError> {
         .iter()
         .position(|t| t.id == id)
         .ok_or(CommandError::NoTrack(id))
+}
+
+/// Checks that `group` is a group track that `track` can go into (not itself or inside it).
+fn check_group(p: &Project, track: Id, group: Id) -> Result<(), CommandError> {
+    let g = p.track(group).ok_or(CommandError::NoTrack(group))?;
+    if g.kind != TrackKind::Group {
+        return Err(CommandError::Invalid(format!(
+            "track {group} is not a group"
+        )));
+    }
+    if p.track(track).is_some_and(|t| t.kind == TrackKind::Return) {
+        return Err(CommandError::Invalid(
+            "return tracks go straight to the master, not into a group".into(),
+        ));
+    }
+    if group == track || p.ancestors(group).contains(&track) {
+        return Err(CommandError::Invalid(
+            "a group cannot go inside itself".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn track_mut(p: &mut Project, id: Id) -> Result<&mut Track, CommandError> {
@@ -852,6 +1093,184 @@ fn marker_mut(p: &mut Project, id: Id) -> Result<&mut Marker, CommandError> {
 /// Markers stay in time order; equal beats keep their order (stable sort).
 fn sort_markers(p: &mut Project) {
     p.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+}
+
+/// Clips closer than this to a cut are not cut (no sliver clips from rounding).
+const CUT_EPS: Beats = 1e-6;
+
+/// The part of `c` between song beats `from` and `to` as a clip of its own (the same id if
+/// given, else a new one): MIDI keeps the notes starting inside, shortened to the end; audio
+/// starts that much later in its sample.
+fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> Clip {
+    let id = id.unwrap_or_else(|| p.alloc_id());
+    let cut = from - c.start;
+    let length = to - from;
+    let content = match &c.content {
+        ClipContent::Midi { notes } => {
+            let mut kept = Vec::new();
+            for n in notes {
+                if n.start < cut - CUT_EPS || n.start >= cut + length - CUT_EPS {
+                    continue;
+                }
+                let start = (n.start - cut).max(0.0);
+                kept.push(Note {
+                    id: p.alloc_id(),
+                    start,
+                    length: n.length.min(length - start),
+                    ..n.clone()
+                });
+            }
+            ClipContent::Midi { notes: kept }
+        }
+        ClipContent::Audio {
+            source,
+            offset_seconds,
+            gain_db,
+            fade_in_beats,
+            fade_out_beats,
+        } => ClipContent::Audio {
+            source: source.clone(),
+            offset_seconds: offset_seconds + p.beats_to_seconds(from) - p.beats_to_seconds(c.start),
+            gain_db: *gain_db,
+            // A fade stays with the part that keeps the clip's edge it belongs to.
+            fade_in_beats: if cut <= CUT_EPS {
+                fade_in_beats.min(length)
+            } else {
+                0.0
+            },
+            fade_out_beats: if to >= c.start + c.length - CUT_EPS {
+                fade_out_beats.min(length)
+            } else {
+                0.0
+            },
+        },
+    };
+    Clip {
+        id,
+        start: from,
+        length,
+        content,
+        ..c.clone()
+    }
+}
+
+fn insert_time(p: &mut Project, at: Beats, d: Beats) {
+    let clips = std::mem::take(&mut p.clips);
+    for c in clips {
+        let end = c.start + c.length;
+        if c.start >= at - CUT_EPS {
+            p.clips.push(Clip {
+                start: c.start + d,
+                ..c
+            });
+        } else if end <= at + CUT_EPS {
+            p.clips.push(c);
+        } else {
+            let left = slice(p, &c, c.start, at, Some(c.id));
+            let mut right = slice(p, &c, at, end, None);
+            right.start += d;
+            p.clips.push(left);
+            p.clips.push(right);
+        }
+    }
+    for m in &mut p.markers {
+        if m.beat >= at {
+            m.beat += d;
+        }
+    }
+    for c in &mut p.tempo_changes {
+        if c.beat >= at {
+            c.beat += d;
+        }
+    }
+    if let Some((a, b)) = &mut p.loop_region {
+        if *a >= at {
+            *a += d;
+        }
+        if *b > at {
+            *b += d;
+        }
+    }
+}
+
+fn remove_time(p: &mut Project, a: Beats, b: Beats) {
+    let d = b - a;
+    let clips = std::mem::take(&mut p.clips);
+    for c in clips {
+        let end = c.start + c.length;
+        if end <= a + CUT_EPS {
+            p.clips.push(c);
+        } else if c.start >= b - CUT_EPS {
+            p.clips.push(Clip {
+                start: c.start - d,
+                ..c
+            });
+        } else {
+            // Cut at the edges: what was before `a` keeps the id, what was after `b` closes up.
+            let mut id = Some(c.id);
+            if c.start < a - CUT_EPS {
+                let left = slice(p, &c, c.start, a, id.take());
+                p.clips.push(left);
+            }
+            if end > b + CUT_EPS {
+                let mut right = slice(p, &c, b, end, id.take());
+                right.start = a;
+                p.clips.push(right);
+            }
+        }
+    }
+    // What follows keeps its tempo: the tempo in force at `b` now starts at `a`.
+    let after = p.tempo_at(b);
+    p.tempo_changes.retain(|c| c.beat < a || c.beat > b);
+    for c in &mut p.tempo_changes {
+        if c.beat > b {
+            c.beat -= d;
+        }
+    }
+    tempo_from(p, a, after);
+    p.markers.retain(|m| m.beat < a || m.beat >= b);
+    for m in &mut p.markers {
+        if m.beat >= b {
+            m.beat -= d;
+        }
+    }
+    if let Some((s, e)) = p.loop_region {
+        let map = |x: Beats| if x >= b { x - d } else { x.min(a) };
+        let (s, e) = (map(s), map(e));
+        p.loop_region = (e > s).then_some((s, e));
+    }
+}
+
+/// Makes the tempo from `beat` on (until the next change) `bpm`, adding a change if needed.
+fn tempo_from(p: &mut Project, beat: Beats, bpm: f64) {
+    if beat <= CUT_EPS {
+        p.tempo_bpm = bpm;
+    } else if p.tempo_at(beat) != bpm {
+        p.tempo_changes.retain(|c| c.beat != beat);
+        let i = p.tempo_changes.partition_point(|c| c.beat < beat);
+        p.tempo_changes.insert(i, TempoChange { beat, bpm });
+    }
+    // A change to the tempo already in force says nothing.
+    let mut last = p.tempo_bpm;
+    p.tempo_changes.retain(|c| {
+        let keep = c.bpm != last;
+        last = c.bpm;
+        keep
+    });
+}
+
+/// Longest song a time edit works on, in beats: far past any real song, and small enough that
+/// moving by it keeps every beat distinct in f64.
+const MAX_SONG_BEATS: Beats = 1e7;
+
+fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
+    check_span(start, length)?;
+    if start + length > MAX_SONG_BEATS {
+        return Err(CommandError::Invalid(format!(
+            "time edits stay within {MAX_SONG_BEATS} beats"
+        )));
+    }
+    Ok(())
 }
 
 fn check_beat(beat: Beats) -> Result<(), CommandError> {

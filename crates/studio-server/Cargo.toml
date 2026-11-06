@@ -19,6 +19,7 @@ serde_json.workspace = true
 anyhow.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "io-std", "io-util", "time", "fs", "signal"] }
 axum = { version = "0.8", features = ["ws"] }
+futures-util = "0.3"
 
 [features]
 default = ["audio"]
@@ -34,4 +35,3 @@ path = "src/main.rs"
 tower = { version = "0.5", features = ["util"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 tokio-tungstenite = "0.29"
-futures-util = "0.3"

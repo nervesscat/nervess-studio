@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { THEMES } from "./theme";
 import { addDevice, defaultTarget } from "../lib/devices";
 import { SNAP_OPTIONS } from "../lib/time";
 import { formatCombo, listShortcuts } from "../shortcuts";
@@ -70,6 +71,9 @@ export function CommandPalette() {
     }
     for (const m of markers ?? []) {
       out.push({ id: `mk:${m.id}`, label: `Go to marker: ${m.name}`, group: "Markers", run: () => void st().seek(m.beat) });
+    }
+    for (const t of THEMES) {
+      out.push({ id: `theme:${t.id}`, label: `Theme: ${t.name}`, group: t.description, run: () => st().setUi({ theme: t.id }) });
     }
     for (const o of SNAP_OPTIONS) {
       out.push({ id: `snap:${o.id}`, label: `Snap: ${o.label}`, group: "Snap", run: () => st().setUi({ snap: o.id }) });

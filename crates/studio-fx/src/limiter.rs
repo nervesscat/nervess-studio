@@ -86,6 +86,37 @@ static PRESETS: &[Preset] = &[
             ("lookahead", 1.0),
         ],
     },
+    Preset {
+        name: "Vintage Soft Master",
+        tags: &["master", "warm", "vintage"],
+        params: &[
+            ("mode", 1.0),
+            ("input", 2.0),
+            ("ceiling", -0.5),
+            ("release", 200.0),
+        ],
+    },
+    Preset {
+        name: "Vocal Peak Control",
+        tags: &["vocal", "transparent", "clean"],
+        params: &[
+            ("input", 3.0),
+            ("ceiling", -6.0),
+            ("release", 80.0),
+            ("lookahead", 2.0),
+        ],
+    },
+    Preset {
+        name: "Wide Bus Limit",
+        tags: &["bus", "wide", "loud"],
+        params: &[
+            ("input", 4.0),
+            ("ceiling", -1.0),
+            ("release", 50.0),
+            ("lookahead", 1.0),
+            ("link", 0.0),
+        ],
+    },
 ];
 
 /// Sliding-window minimum (monotonic deque in fixed arrays).
@@ -378,7 +409,7 @@ mod tests {
 
     #[test]
     fn presets_use_real_params_in_range() {
-        assert!((6..=12).contains(&PRESETS.len()));
+        assert!((6..=32).contains(&PRESETS.len()));
         for p in PRESETS {
             for (id, v) in p.params {
                 let info = INFO.params.iter().find(|i| i.id == *id).expect(id);

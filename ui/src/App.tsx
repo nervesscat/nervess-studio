@@ -1,9 +1,11 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { api, subscribe } from "./api/client";
 import { useStudio } from "./store";
+import { applyTheme } from "./layout/theme";
 import { Shell } from "./layout/Shell";
 import { globalShortcuts } from "./shortcuts/global";
 import { installShortcuts, registerShortcuts } from "./shortcuts";
+import { installDesktopMenu } from "./desktop";
 import { TransportBar } from "./panels/Transport";
 import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
@@ -11,6 +13,8 @@ import { PianoRoll } from "./panels/PianoRoll";
 import { Mixer } from "./panels/Mixer";
 import { DeviceRack } from "./panels/DeviceRack";
 import { ActionLog } from "./panels/ActionLog";
+import { UndoHistory } from "./overlays/UndoHistory";
+import { ContextMenuHost } from "./overlays/ContextMenu";
 
 /** The studio window: transport on top, browser left, arrangement centre, editors below, log right. */
 export function App() {
@@ -27,12 +31,18 @@ export function App() {
     });
     const uninstall = installShortcuts();
     const unregister = registerShortcuts("global", globalShortcuts());
+    const uninstallMenu = installDesktopMenu(globalShortcuts);
     return () => {
+      uninstallMenu();
       unsubscribe();
       uninstall();
       unregister();
     };
   }, []);
+
+  const theme = useStudio((s) => s.ui.theme);
+  // Before any panel's paint effect, so canvases read the new colours.
+  useLayoutEffect(() => applyTheme(theme), [theme]);
 
   // The window title: project name and an unsaved-changes mark.
   const title = useStudio((s) => (s.project ? `${s.project.file?.dirty ? "● " : ""}${s.project.name} — nervess studio` : "nervess studio"));
@@ -56,6 +66,8 @@ export function App() {
         editors={{ pianoroll: <PianoRoll />, mixer: <Mixer />, rack: <DeviceRack /> }}
         log={<ActionLog />}
       />
+      <UndoHistory />
+      <ContextMenuHost />
       {error && (
         <div className="toast-error" onClick={() => setError(null)}>
           {error}

@@ -1,0 +1,31 @@
+/* Device views: curves and graphs above a device's controls. */
+.dv-strip { display: flex; gap: 8px; padding: 2px 0 6px; overflow-x: auto; }
+.dv-row { display: flex; gap: 8px; align-items: stretch; }
+.dv-graph { display: block; flex: none; overflow: visible; touch-action: none; user-select: none; }
+.dv-bg { fill: var(--bg); stroke: var(--line); }
+.dv-grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
+.dv-grid.is-major { stroke: var(--line-2); }
+.dv-grid.is-zero { stroke: var(--dim); stroke-dasharray: 2 2; }
+.dv-axis { fill: var(--dim); font: 8px var(--mono); pointer-events: none; }
+.dv-curve { fill: none; stroke: var(--dv-curve, var(--accent)); stroke-width: 1.6; stroke-linejoin: round; pointer-events: none; }
+.dv-fill { fill: color-mix(in srgb, var(--dv-curve, var(--accent)) 14%, transparent); pointer-events: none; }
+.dv-band-curve { fill: none; stroke: var(--accent-2); stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
+.dv-handle { cursor: move; outline: none; }
+.dv-handle circle { fill: var(--panel-2); stroke: var(--dv-curve, var(--accent)); stroke-width: 1.5; }
+.dv-handle text { fill: var(--text); font: 600 7px var(--mono); text-anchor: middle; pointer-events: none; }
+.dv-handle:hover circle, .dv-handle:focus-visible circle { fill: var(--dv-curve, var(--accent)); }
+.dv-handle:hover text, .dv-handle:focus-visible text { fill: var(--bg); }
+.dv-handle.is-cut circle { stroke: var(--accent-2); }
+.dv-handle.is-off circle { stroke: var(--dim); stroke-dasharray: 2 1.5; }
+.dv-handle.is-off text { fill: var(--dim); }
+.dv-thresh { stroke: var(--accent-2); stroke-width: 1; stroke-dasharray: 3 2; }
+.dv-knee { fill: color-mix(in srgb, var(--accent-2) 10%, transparent); }
+
+/* Gain reduction at three input levels. */
+.dv-gr { display: flex; flex-direction: column; gap: 3px; min-width: 104px; font: 9px var(--mono); color: var(--muted); }
+.dv-gr-title { font: 600 9px var(--font); text-transform: uppercase; letter-spacing: .1em; }
+.dv-gr-row { display: grid; grid-template-columns: 22px 1fr 30px; gap: 4px; align-items: center; }
+.dv-gr-bar { position: relative; height: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 1px; overflow: hidden; }
+.dv-gr-bar > span { position: absolute; right: 0; top: 0; bottom: 0; background: var(--warn); }
+.dv-gr-val { text-align: right; color: var(--text); }
+.dv-gr-foot { margin-top: auto; color: var(--dim); }

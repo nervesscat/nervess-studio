@@ -29,6 +29,13 @@ use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::CLAP_VERSION;
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr::{self, null};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// `on_main_thread` calls, over all fake instances.
+pub(crate) static MAIN_THREAD_CALLS: AtomicUsize = AtomicUsize::new(0);
+/// Gain values that make the fake gain act as if its editor did something (see `process`).
+pub(crate) const EDIT_IN_EDITOR: f64 = 3.5;
+pub(crate) const CHANGE_LATENCY: f64 = 3.25;
 
 pub(crate) fn entry() -> Entry {
     &ENTRY
@@ -115,6 +122,7 @@ struct Fake {
     level: f64,
     gain: f64,
     held: i32,
+    latency: u32,
     active: bool,
     processing: bool,
 }
@@ -153,6 +161,7 @@ unsafe extern "C" fn create_plugin(
         level: 0.5,
         gain: 1.0,
         held: 0,
+        latency: 32,
         active: false,
         processing: false,
     }));
@@ -200,7 +209,10 @@ unsafe extern "C" fn stop_processing(p: *const clap_plugin) {
 unsafe extern "C" fn reset(p: *const clap_plugin) {
     fake(p).held = 0;
 }
-unsafe extern "C" fn on_main_thread(_: *const clap_plugin) {}
+unsafe extern "C" fn on_main_thread(p: *const clap_plugin) {
+    assert!(!on_audio_thread(fake(p)));
+    MAIN_THREAD_CALLS.fetch_add(1, Ordering::Relaxed);
+}
 
 unsafe extern "C" fn process(
     p: *const clap_plugin,
@@ -222,6 +234,20 @@ unsafe extern "C" fn process(
                 let pv = &*(e as *const clap_event_param_value);
                 match pv.param_id {
                     3 => f.level = pv.value,
+                    10 if pv.value == EDIT_IN_EDITOR => {
+                        // As if the user turned the gain to 2 in the editor: the plugin tells
+                        // the host, and asks for a main-thread callback.
+                        f.gain = 2.0;
+                        let out = &*pr.out_events;
+                        let mut ev = *pv;
+                        ev.value = 2.0;
+                        out.try_push.unwrap()(out, &ev.header);
+                        (*f.host).request_callback.unwrap()(f.host);
+                    }
+                    10 if pv.value == CHANGE_LATENCY => {
+                        f.latency = 64;
+                        (*f.host).request_restart.unwrap()(f.host);
+                    }
                     10 => f.gain = pv.value,
                     _ => {}
                 }
@@ -360,8 +386,8 @@ static AUDIO_PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports {
     get: Some(ports_get),
 };
 
-unsafe extern "C" fn latency(_: *const clap_plugin) -> u32 {
-    32
+unsafe extern "C" fn latency(p: *const clap_plugin) -> u32 {
+    fake(p).latency
 }
 static LATENCY: clap_plugin_latency = clap_plugin_latency { get: Some(latency) };
 

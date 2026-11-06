@@ -12,6 +12,7 @@ import type {
   BounceResult,
   MidiImportOptions,
   AudioImportOptions,
+  SampleEntry,
   SampleInfo,
   SamplePeaks,
   MidiImportResult,
@@ -61,6 +62,8 @@ export const api = {
   audition: (track: number, pitch: number, on: boolean, velocity = 0.8) =>
     post("/api/audition", { track, pitch, on, velocity }).then((r) => json<{ ok: boolean }>(r)),
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
+  /** Reopens the audio output (a new default device, or the silent clock). */
+  reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
@@ -105,6 +108,11 @@ export const api = {
     if (perSecond !== undefined) q.set("per_second", String(perSecond));
     return fetch(`/api/samples/peaks?${q}`).then((r) => json<SamplePeaks>(r));
   },
+  /** The samples stored in the studio's data folder, by name. */
+  samples: () => fetch("/api/samples").then((r) => json<SampleEntry[]>(r)),
+  /** Places a stored (or any readable) WAV as an audio clip: on `track`, or a new audio track. */
+  placeSample: (path: string, opts: AudioImportOptions = {}) =>
+    post("/api/import/audio", { path, ...opts }).then((r) => json<SampleInfo>(r)),
   /** The project (or some tracks) as a MIDI file. */
   exportMidi: async (tracks?: number[]): Promise<Blob> => {
     const r = await post("/api/export/midi", tracks ? { tracks } : {});

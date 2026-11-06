@@ -114,6 +114,41 @@ static PRESETS: &[Preset] = &[
             ("hysteresis", 1.0),
         ],
     },
+    Preset {
+        name: "Hat Spill Cut",
+        tags: &["drums", "bright", "clean"],
+        params: &[
+            ("threshold", -28.0),
+            ("attack", 0.05),
+            ("hold", 10.0),
+            ("release", 40.0),
+            ("key_hpf", 1500.0),
+        ],
+    },
+    Preset {
+        name: "Bass DI Cleanup",
+        tags: &["bass", "clean", "subtle"],
+        params: &[
+            ("threshold", -48.0),
+            ("range", -24.0),
+            ("attack", 3.0),
+            ("hold", 60.0),
+            ("release", 200.0),
+            ("key_lpf", 400.0),
+        ],
+    },
+    Preset {
+        name: "Stutter Gate",
+        tags: &["fx", "synth", "aggressive"],
+        params: &[
+            ("threshold", -14.0),
+            ("range", -60.0),
+            ("attack", 0.2),
+            ("hold", 0.0),
+            ("release", 8.0),
+            ("hysteresis", 0.0),
+        ],
+    },
 ];
 
 pub struct Gate {
@@ -185,32 +220,19 @@ impl Gate {
     }
 }
 
-impl Effect for Gate {
-    fn info(&self) -> &'static DeviceInfo {
-        &INFO
-    }
-
-    fn set_param(&mut self, id: &str, value: f32) {
-        match id {
-            "threshold" => self.threshold = value.clamp(-80.0, 0.0),
-            "range" => self.range = value.clamp(-80.0, 0.0),
-            "attack" => self.attack = value.clamp(0.01, 50.0),
-            "hold" => self.hold_ms = value.clamp(0.0, 500.0),
-            "release" => self.release = value.clamp(5.0, 2000.0),
-            "hysteresis" => self.hysteresis = value.clamp(0.0, 12.0),
-            "key_hpf" => self.key_hpf = value.clamp(20.0, 2000.0),
-            "key_lpf" => self.key_lpf = value.clamp(100.0, 20_000.0),
-            "mix" => self.mix = value.clamp(0.0, 1.0),
-            _ => return,
-        }
-        self.update();
-    }
-
-    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+impl Gate {
+    /// The gate, detecting on `key` when given (a sidechain) or on the input.
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
         let close_at = self.threshold - self.hysteresis;
         let filter_key = self.key_hpf > 20.5 || self.key_lpf < 19_999.0;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let (mut kl, mut kr) = (*l, *r);
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let (mut kl, mut kr) = match key {
+                Some((a, b)) => (
+                    a.get(i).copied().unwrap_or(0.0),
+                    b.get(i).copied().unwrap_or(0.0),
+                ),
+                None => (*l, *r),
+            };
             if filter_key {
                 kl = self.lpf[0].process(self.hpf[0].process(kl).high).low;
                 kr = self.lpf[1].process(self.hpf[1].process(kr).high).low;
@@ -236,6 +258,46 @@ impl Effect for Gate {
             *l *= g;
             *r *= g;
         }
+    }
+}
+
+impl Effect for Gate {
+    fn info(&self) -> &'static DeviceInfo {
+        &INFO
+    }
+
+    fn set_param(&mut self, id: &str, value: f32) {
+        match id {
+            "threshold" => self.threshold = value.clamp(-80.0, 0.0),
+            "range" => self.range = value.clamp(-80.0, 0.0),
+            "attack" => self.attack = value.clamp(0.01, 50.0),
+            "hold" => self.hold_ms = value.clamp(0.0, 500.0),
+            "release" => self.release = value.clamp(5.0, 2000.0),
+            "hysteresis" => self.hysteresis = value.clamp(0.0, 12.0),
+            "key_hpf" => self.key_hpf = value.clamp(20.0, 2000.0),
+            "key_lpf" => self.key_lpf = value.clamp(100.0, 20_000.0),
+            "mix" => self.mix = value.clamp(0.0, 1.0),
+            _ => return,
+        }
+        self.update();
+    }
+
+    fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.run(left, right, None);
+    }
+
+    fn accepts_sidechain(&self) -> bool {
+        true
+    }
+
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.run(left, right, Some((key_left, key_right)));
     }
 
     fn reset(&mut self) {
@@ -293,8 +355,31 @@ mod tests {
     }
 
     #[test]
+    fn external_key_opens_and_closes_the_gate() {
+        let mut g = Gate::new(SR);
+        assert!(g.accepts_sidechain());
+        g.set_param("threshold", -30.0);
+        g.set_param("range", -60.0);
+        // A loud input stays shut while the key is silent...
+        g.reset();
+        let silent = vec![0.0; 9600];
+        let (mut l, mut r) = (sine(0.5, 9600), sine(0.5, 9600));
+        g.process_sidechain(&mut l, &mut r, &silent, &silent);
+        assert!(
+            peak(&l[4800..]) < 0.5 * db_to_gain(-55.0),
+            "{}",
+            peak(&l[4800..])
+        );
+        // ...and a quiet input passes while the key is loud.
+        let key = sine(0.5, 9600);
+        let (mut l, mut r) = (sine(0.01, 9600), sine(0.01, 9600));
+        g.process_sidechain(&mut l, &mut r, &key, &key);
+        assert!((peak(&l[4800..]) - 0.01).abs() < 0.001);
+    }
+
+    #[test]
     fn presets_use_real_params_in_range() {
-        assert!((6..=12).contains(&PRESETS.len()));
+        assert!((6..=32).contains(&PRESETS.len()));
         for p in PRESETS {
             for (id, v) in p.params {
                 let info = INFO.params.iter().find(|i| i.id == *id).expect(id);

@@ -1,0 +1,146 @@
+{
+ "bar_seconds": 2.93,
+ "master": {
+  "bands": [
+   {
+    "name": "sub",
+    "rel_db": 0.0,
+    "rms_db": -20.9
+   },
+   {
+    "name": "bass",
+    "rel_db": -2.3,
+    "rms_db": -23.2
+   },
+   {
+    "name": "low_mid",
+    "rel_db": -7.6,
+    "rms_db": -28.5
+   },
+   {
+    "name": "mid",
+    "rel_db": -6.0,
+    "rms_db": -26.9
+   },
+   {
+    "name": "high_mid",
+    "rel_db": -24.6,
+    "rms_db": -45.5
+   },
+   {
+    "name": "air",
+    "rel_db": -22.2,
+    "rms_db": -43.1
+   }
+  ],
+  "clipped_samples": 0,
+  "loudness_lufs": -15.2,
+  "peak_db": -1.0,
+  "rms_db": -15.6,
+  "stereo_correlation": 0.949999988079071
+ },
+ "seconds": 130.8,
+ "sections": [
+  {
+   "loudness_lufs": -22.7,
+   "name": "Intro",
+   "peak_db": -9.8,
+   "rms_db": -26.5,
+   "start": "1.1"
+  },
+  {
+   "loudness_lufs": -15.6,
+   "name": "A",
+   "peak_db": -1.0,
+   "rms_db": -14.8,
+   "start": "5.1"
+  },
+  {
+   "loudness_lufs": -13.4,
+   "name": "B",
+   "peak_db": -1.0,
+   "rms_db": -13.6,
+   "start": "13.1"
+  },
+  {
+   "loudness_lufs": -15.7,
+   "name": "A2",
+   "peak_db": -1.0,
+   "rms_db": -15.0,
+   "start": "21.1"
+  },
+  {
+   "loudness_lufs": -21.7,
+   "name": "Break",
+   "peak_db": -5.7,
+   "rms_db": -24.2,
+   "start": "29.1"
+  },
+  {
+   "loudness_lufs": -13.4,
+   "name": "B2",
+   "peak_db": -1.0,
+   "rms_db": -13.7,
+   "start": "33.1"
+  },
+  {
+   "loudness_lufs": -22.1,
+   "name": "Outro",
+   "peak_db": -9.3,
+   "rms_db": -25.1,
+   "start": "41.1"
+  }
+ ],
+ "tracks": [
+  {
+   "dominant": [
+    "mid",
+    "low_mid"
+   ],
+   "id": 8,
+   "name": "Keys",
+   "peak_db": -9.2,
+   "rms_db": -26.5
+  },
+  {
+   "dominant": [
+    "sub",
+    "bass"
+   ],
+   "id": 461,
+   "name": "Drums",
+   "peak_db": -4.1,
+   "rms_db": -19.4
+  },
+  {
+   "dominant": [
+    "sub",
+    "bass"
+   ],
+   "id": 983,
+   "name": "Bass",
+   "peak_db": -2.5,
+   "rms_db": -19.5
+  },
+  {
+   "dominant": [
+    "mid",
+    "low_mid"
+   ],
+   "id": 1121,
+   "name": "Flute",
+   "peak_db": -10.2,
+   "rms_db": -23.9
+  },
+  {
+   "dominant": [
+    "mid",
+    "low_mid"
+   ],
+   "id": 1215,
+   "name": "Pad",
+   "peak_db": -12.7,
+   "rms_db": -36.1
+  }
+ ]
+}

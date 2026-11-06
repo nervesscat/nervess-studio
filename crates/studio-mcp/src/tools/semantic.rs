@@ -25,7 +25,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "list_adjectives",
-            description: "The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now.",
+            description: "The words apply_adjective understands, each with what it does. With a `device` (id or path) or a device `kind`, also which parameters each one would move on it, from where they are now, and `steps_left`: how many more whole steps would still change something (0 at the end of its range; counted up to 8).",
             input_schema: || json!({ "type": "object", "properties": {
                 "device": { "type": ["integer", "string"] },
                 "kind": { "type": "string" },
@@ -217,6 +217,7 @@ fn list_adjectives(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 let pl = studio_semantic::plan(info, params, adj, 1.0);
                 v["mapping"] = json!(source_name(pl.source));
                 v["changes"] = changes_json(&pl.changes);
+                v["steps_left"] = json!(studio_semantic::steps_left(info, params, adj, 8));
             }
             v
         })
@@ -381,5 +382,6 @@ mod tests {
             .find(|a| a["adjective"] == "more_space")
             .unwrap();
         assert!(!space["changes"].as_array().unwrap().is_empty());
+        assert!(space["steps_left"].as_u64().unwrap() >= 2);
     }
 }

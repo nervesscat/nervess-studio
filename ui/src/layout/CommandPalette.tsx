@@ -6,6 +6,7 @@ import { formatCombo, listShortcuts } from "../shortcuts";
 import { useStudio } from "../store";
 import { focusArea } from "./focus";
 import { fuzzyFilter } from "./fuzzy";
+import { devicePresetEntries, selectedPresetEntries, trackEntries, type PaletteEntry } from "../commands/paletteEntries";
 
 interface Entry {
   id: string;
@@ -22,6 +23,9 @@ export function CommandPalette() {
   const devices = useStudio((s) => s.devices);
   const tracks = useStudio((s) => s.project?.tracks);
   const markers = useStudio((s) => s.project?.markers);
+  const project = useStudio((s) => s.project);
+  const selectedTrack = useStudio((s) => s.selectedTrack);
+  const selectedDevice = useStudio((s) => s.selectedDevice);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -50,6 +54,9 @@ export function CommandPalette() {
         run: () => def.run(new KeyboardEvent("keydown")),
       });
     }
+    const act = (e: PaletteEntry): Entry => ({ id: e.id, label: e.label, group: e.group, run: () => void runAct(e) });
+    out.push(...selectedPresetEntries(project, devices, selectedDevice).map(act));
+    out.push(...trackEntries(project, selectedTrack).map(act));
     for (const d of devices) {
       out.push({
         id: `dev:${d.kind}`,
@@ -78,8 +85,10 @@ export function CommandPalette() {
     for (const o of SNAP_OPTIONS) {
       out.push({ id: `snap:${o.id}`, label: `Snap: ${o.label}`, group: "Snap", run: () => st().setUi({ snap: o.id }) });
     }
+    // Last: there are many, and an empty query should show the actions first.
+    out.push(...devicePresetEntries(devices).map(act));
     return out;
-  }, [open, devices, tracks, markers]);
+  }, [open, devices, tracks, markers, project, selectedTrack, selectedDevice]);
 
   const shown = useMemo(() => fuzzyFilter(entries, query, (e) => `${e.label} ${e.group}`), [entries, query]);
   const cur = Math.min(index, Math.max(0, shown.length - 1));
@@ -137,4 +146,21 @@ export function CommandPalette() {
       </div>
     </div>
   );
+}
+
+/** Runs a palette entry's action through the studio's commands. */
+async function runAct(e: PaletteEntry) {
+  const st = useStudio.getState();
+  const a = e.act;
+  if (a.do === "addDevice") {
+    await addDevice({ kind: a.kind, role: a.role, preset: a.preset }, defaultTarget(a.role));
+    return;
+  }
+  const created = await st.run(...a.commands);
+  if (a.taste && created.length) st.note(a.taste.what, a.taste.detail);
+  const id = created[0]?.[0];
+  if (a.selectCreated === "track" && id !== undefined) {
+    st.select({ selectedTrack: id });
+    focusArea("playlist");
+  }
 }

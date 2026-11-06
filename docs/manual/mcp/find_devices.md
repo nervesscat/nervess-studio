@@ -58,6 +58,21 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 {
   "devices": [
     {
+      "category": "Additive",
+      "description": "K5 / Fairlight-style additive synth: up to 64 sine partials per voice from a spectrum shape, edited by tilt, odd/even, stretch, eight harmonic-group levels and a formant hump with LFO; high partials can decay faster and an attack spectrum morphs into the sustain one. Bells, choirs, glass, organs.",
+      "kind": "synth.additive",
+      "matching_presets": [
+        "Fairlight Choir",
+        "Additive Strings",
+        "Upper Harmonics",
+        "Ooh Pad"
+      ],
+      "name": "Additive",
+      "presets": 14,
+      "role": "instrument",
+      "score": 8
+    },
+    {
       "category": "Sampler",
       "description": "Amiga/ProTracker-style 8-bit sampler: data `sample` = a WAV path (else built-in chip loops), played by period with no interpolation on 4 or 8 hard-panned channels, 6-bit volume, A500 and LED filters, tracker arpeggio, portamento, vibrato, volume slide and sample offset.",
       "kind": "synth.amiga",
@@ -100,21 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "Huge Unison Brass"
       ],
       "name": "Poly",
-      "presets": 16,
-      "role": "instrument",
-      "score": 8
-    },
-    {
-      "category": "Analog",
-      "description": "Prophet-5-style 10-voice poly: two VCOs with sync, Poly-Mod (filter env and osc B into osc A and the filter), 4-pole filter, unison. Brass, sync leads, bells, pads.",
-      "kind": "synth.prophet",
-      "matching_presets": [
-        "Soft Pad",
-        "Analog Strings",
-        "Vintage Keys"
-      ],
-      "name": "Prophet",
-      "presets": 12,
-… (107 more lines)
+… (122 more lines)
 ```
 

@@ -17,6 +17,9 @@ use studio_core::Id;
 /// Tracks the meters can show; tracks past this are not metered.
 pub const MAX_TRACKS: usize = 256;
 
+/// Effects whose gain reduction the meters carry at once; past this they are not metered.
+pub const MAX_REDUCTIONS: usize = 64;
+
 /// Seconds for a meter to fall by 20 dB.
 const FALL_SECONDS: f32 = 0.6;
 
@@ -113,6 +116,13 @@ struct TrackSlot {
     level: AtomicLevel,
 }
 
+/// One effect's gain reduction (dB, as f32 bits).
+#[derive(Default)]
+struct ReductionSlot {
+    id: AtomicU64,
+    db: AtomicU32,
+}
+
 /// Per-track and master meters, plus a clip indicator and the stereo/spectrum analysis of the
 /// master.
 pub struct Meters {
@@ -120,6 +130,8 @@ pub struct Meters {
     analysis: AtomicAnalysis,
     tracks: Box<[TrackSlot]>,
     count: AtomicUsize,
+    reductions: Box<[ReductionSlot]>,
+    reduction_count: AtomicUsize,
     clipped: AtomicBool,
 }
 
@@ -130,6 +142,10 @@ impl Default for Meters {
             analysis: AtomicAnalysis::default(),
             tracks: (0..MAX_TRACKS).map(|_| TrackSlot::default()).collect(),
             count: AtomicUsize::new(0),
+            reductions: (0..MAX_REDUCTIONS)
+                .map(|_| ReductionSlot::default())
+                .collect(),
+            reduction_count: AtomicUsize::new(0),
             clipped: AtomicBool::new(false),
         }
     }
@@ -144,6 +160,10 @@ pub struct MeterFrame {
     /// RMS (left, right) of the master.
     pub master_rms: [f32; 2],
     pub master_analysis: MasterAnalysis,
+    /// Gain reduction (dB, > 0) of the effects turning their signal down, by device id;
+    /// effects not reducing are left out.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub reduction: BTreeMap<Id, f32>,
 }
 
 /// The highest peak of a meter since the last [`Meters::reset_held`], linear per channel.
@@ -220,6 +240,17 @@ impl Meters {
         self.analysis.publish(analysis);
     }
 
+    /// Audio thread: publishes the effects' gain reduction for this block. Does not allocate.
+    pub(crate) fn publish_reductions(&self, reductions: impl Iterator<Item = (Id, f32)>) {
+        let mut n = 0;
+        for (slot, (id, db)) in self.reductions.iter().zip(reductions) {
+            slot.id.store(id, Relaxed);
+            slot.db.store(db.to_bits(), Relaxed);
+            n += 1;
+        }
+        self.reduction_count.store(n, Relaxed);
+    }
+
     /// Audio thread: lets every meter fall (transport stopped, nothing rendered).
     pub(crate) fn clear(&self) {
         for slot in self.tracks.iter() {
@@ -227,6 +258,7 @@ impl Meters {
         }
         self.master.clear();
         self.analysis.publish(&MasterAnalysis::default());
+        self.reduction_count.store(0, Relaxed);
     }
 
     /// Peaks, plus the master's RMS and analysis, as streamed to the UI.
@@ -241,6 +273,10 @@ impl Meters {
             master: master.peak,
             master_rms: master.rms,
             master_analysis: self.analysis.read(),
+            reduction: self.reductions[..self.reduction_count.load(Relaxed).min(MAX_REDUCTIONS)]
+                .iter()
+                .map(|s| (s.id.load(Relaxed), f32::from_bits(s.db.load(Relaxed))))
+                .collect(),
         }
     }
 
@@ -297,6 +333,21 @@ impl Meters {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gain_reduction_is_carried_per_device_and_cleared_on_stop() {
+        let m = Meters::default();
+        assert!(m.frame().reduction.is_empty());
+        m.publish_reductions([(3, 4.5), (9, 0.5)].into_iter());
+        let f = m.frame();
+        assert_eq!(f.reduction.get(&3), Some(&4.5));
+        assert_eq!(f.reduction.len(), 2);
+        // A later block with fewer reducing effects drops the others.
+        m.publish_reductions([(9, 1.0)].into_iter());
+        assert_eq!(m.frame().reduction.keys().copied().collect::<Vec<_>>(), [9]);
+        m.clear();
+        assert!(m.frame().reduction.is_empty());
+    }
 
     #[test]
     fn meters_hold_peaks_and_fall() {

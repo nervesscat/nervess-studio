@@ -547,6 +547,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         33 => DuplicateClip {
             clip,
             start: opt(s.some[1], b0),
+            track: None,
         },
         34 => RemoveClip { clip },
         35 => AddNotes { clip, notes },
@@ -962,6 +963,7 @@ fn furnished() -> Project {
         DuplicateClip {
             clip,
             start: Some(8.0),
+            track: None,
         },
     );
     run(

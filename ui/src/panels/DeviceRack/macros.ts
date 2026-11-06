@@ -32,7 +32,9 @@ export function describeChanges(changes: ParamChange[], params: readonly ParamIn
 
 /** The tooltip of a macro button. */
 export function macroTitle(info: AdjectiveInfo | undefined, available: boolean): string {
-  const what = info ? `${info.label}: ${info.description}` : "";
+  const left = info?.steps_left;
+  const room = available && left !== undefined ? (left >= 8 ? "" : ` (${left} more step${left === 1 ? "" : "s"})`) : "";
+  const what = info ? `${info.label}: ${info.description}${room}` : "";
   const how = available ? "Click: a step · Shift: a nudge · Alt: the other way" : "Nothing on this device answers to it";
   return what ? `${what}\n${how}` : how;
 }

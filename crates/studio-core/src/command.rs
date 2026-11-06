@@ -235,6 +235,9 @@ pub enum Command {
     DuplicateClip {
         clip: Id,
         start: Option<Beats>,
+        /// The track the copy goes on (one of the clip's kind); `None`: the clip's own track.
+        /// A copy-drag onto another track is then one command, so one undo step.
+        track: Option<Id>,
     },
     RemoveClip {
         clip: Id,
@@ -837,16 +840,9 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         MoveClip { clip, start, track } => {
             check_span(*start, clip_mut(p, *clip)?.length)?;
             if let Some(t) = track {
-                let kind = track_mut(p, *t)?.kind;
-                let c = clip_mut(p, *clip)?;
-                let clip_kind = match c.content {
-                    ClipContent::Midi { .. } => TrackKind::Instrument,
-                    ClipContent::Audio { .. } => TrackKind::Audio,
-                };
-                if kind != clip_kind {
-                    return Err(CommandError::Invalid("clip does not fit that track".into()));
-                }
-                c.track = *t;
+                let c = clip_mut(p, *clip)?.clone();
+                check_fits(p, &c, *t)?;
+                clip_mut(p, *clip)?.track = *t;
             }
             clip_mut(p, *clip)?.start = *start;
         }
@@ -884,14 +880,18 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             c.length = end - start;
         }
         RenameClip { clip, name } => clip_mut(p, *clip)?.name = name.clone(),
-        DuplicateClip { clip, start } => {
+        DuplicateClip { clip, start, track } => {
             let src = clip_mut(p, *clip)?.clone();
             let at = start.unwrap_or(src.start + src.length);
             check_span(at, src.length)?;
+            if let Some(t) = track {
+                check_fits(p, &src, *t)?;
+            }
             let id = p.alloc_id();
             let mut copy = src.clone();
             copy.id = id;
             copy.start = at;
+            copy.track = track.unwrap_or(src.track);
             if let ClipContent::Midi { notes } = &mut copy.content {
                 for n in notes.iter_mut() {
                     n.id = p.alloc_id();
@@ -1426,6 +1426,19 @@ fn check_span(start: Beats, length: Beats) -> Result<(), CommandError> {
             "start must be >= 0 and length > 0".into(),
         ))
     }
+}
+
+/// A clip may only go on a track of its kind: MIDI on instrument tracks, audio on audio tracks.
+fn check_fits(p: &mut Project, clip: &Clip, track: Id) -> Result<(), CommandError> {
+    let kind = track_mut(p, track)?.kind;
+    let clip_kind = match clip.content {
+        ClipContent::Midi { .. } => TrackKind::Instrument,
+        ClipContent::Audio { .. } => TrackKind::Audio,
+    };
+    if kind != clip_kind {
+        return Err(CommandError::Invalid("clip does not fit that track".into()));
+    }
+    Ok(())
 }
 
 fn validate_notes(notes: &[NoteSpec]) -> Result<(), CommandError> {

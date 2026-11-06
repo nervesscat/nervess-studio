@@ -1704,6 +1704,88 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.additive",
+        &[
+            (
+                Brighter,
+                &[
+                    add("brightness", 0.2, -1.0, 0.9),
+                    add("hi_decay", -0.1, 0.0, 1.0),
+                ],
+            ),
+            (
+                Darker,
+                &[
+                    add("brightness", -0.2, -0.9, 1.0),
+                    add("hi_decay", 0.1, 0.0, 0.9),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    add("brightness", -0.1, -0.8, 1.0),
+                    add("odd_even", -0.15, -0.7, 1.0),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("attack", 0.4, 0.001, 10.0),
+                    add("atk_amount", 0.15, 0.0, 0.9),
+                    add("velocity", 0.1, 0.0, 1.0),
+                ],
+            ),
+            (Wider, &[add("spread", 0.2, 0.0, 1.0)]),
+            (MoreSpace, &[mul("release", 1.5, 0.1, 5.0)]),
+            (
+                Dirtier,
+                &[
+                    add("stretch", 0.15, 0.0, 0.7),
+                    add("odd_even", 0.2, -1.0, 0.8),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("attack", 3.0, 0.01, 1.0),
+                    add("brightness", -0.1, -0.8, 1.0),
+                    add("atk_amount", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.gated_verb",
+        &[
+            (Brighter, &[mul("tone", 1.3, 2000.0, 16_000.0)]),
+            (Darker, &[mul("tone", 0.75, 1500.0, 16_000.0)]),
+            (Warmer, &[mul("tone", 0.85, 2000.0, 16_000.0)]),
+            (
+                Punchier,
+                &[
+                    add("threshold", 4.0, -50.0, -10.0),
+                    mul("release", 0.7, 5.0, 500.0),
+                ],
+            ),
+            (Wider, &[add("width", 0.2, 0.0, 1.0)]),
+            (
+                MoreSpace,
+                &[
+                    add("mix", 0.08, 0.0, 0.6),
+                    mul("hold", 1.3, 50.0, 800.0),
+                    add("size", 0.1, 0.0, 1.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("release", 1.6, 5.0, 300.0),
+                    add("mix", -0.05, 0.05, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.hall",
         &[
             (Brighter, &[mul("damping", 1.4, 2000.0, 18_000.0)]),

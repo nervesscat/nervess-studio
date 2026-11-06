@@ -26,6 +26,9 @@ describe("macro strip", () => {
     expect(s).toContain("Width");
     expect(describeChanges([])).toBe("nothing to move");
     expect(macroTitle(undefined, false)).toContain("Nothing");
+    const info = { id: "brighter" as const, label: "Brighter", description: "More top end.", available: true, steps_left: 1 };
+    expect(macroTitle(info, true)).toContain("(1 more step)");
+    expect(macroTitle({ ...info, steps_left: 8 }, true)).not.toContain("more step");
   });
 });
 

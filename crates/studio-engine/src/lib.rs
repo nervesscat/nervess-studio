@@ -20,7 +20,9 @@ pub use master_analysis::{Analyzer, MasterAnalysis};
 pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};
-pub use realtime::{BlockInfo, Controller, LiveHook, Monitor, Processor, TransportState};
+pub use realtime::{
+    BlockInfo, Controller, LiveHook, Monitor, MonitorControls, Processor, TransportState, DIM_DB,
+};
 pub use renderer::{tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK};
 pub use samples::SampleCache;
 use studio_core::Project;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, Note, Project } from "../../api/types";
-import { chordPitches, foldToScale, ghostNotes, humanise, legato, reverse } from "./tools";
+import { chordPitches, foldToScale, ghostNotes, humanise, invertSelection, legato, reverse, selectPitch, velocityRamp } from "./tools";
 
 const note = (id: number, pitch: number, start: number, length: number): Note => ({ id, pitch, start, length, velocity: 0.5 });
 
@@ -35,5 +35,36 @@ describe("note functions", () => {
     const elsewhere = { ...other, id: 3, track: 2 };
     const project = { clips: [clip, other, elsewhere] } as unknown as Project;
     expect(ghostNotes(project, clip)).toEqual([{ ...note(9, 50, 1, 1) }]);
+  });
+});
+
+describe("selection and velocity ramps", () => {
+  const ns = [note(1, 60, 0, 1), note(2, 62, 1, 1), note(3, 60, 2, 1), note(4, 64, 4, 1)];
+
+  it("selects a pitch's notes, keeping a base", () => {
+    expect([...selectPitch(ns, 60)]).toEqual([1, 3]);
+    expect([...selectPitch(ns, 60, new Set([4]))].sort()).toEqual([1, 3, 4]);
+  });
+
+  it("inverts the selection", () => {
+    expect([...invertSelection(ns, new Set([1, 4]))]).toEqual([2, 3]);
+  });
+
+  it("ramps crossed notes along the line, either direction, inside 0.01..1", () => {
+    expect(velocityRamp(ns, 0, 0.2, 2, 1).map((n) => [n.id, n.velocity])).toEqual([
+      [1, 0.2],
+      [2, 0.6],
+      [3, 1],
+    ]);
+    expect(velocityRamp(ns, 2, 1, 0, 0.2).map((n) => n.velocity)).toEqual([0.2, 0.6, 1]);
+    expect(velocityRamp(ns, 0, -1, 4, 2).map((n) => n.velocity)).toEqual([0.01, 0.01, 1]);
+  });
+
+  it("ramps only the selection when there is one, skipping unchanged notes", () => {
+    expect(velocityRamp(ns, 0, 0.5, 4, 0.9, new Set([2, 4])).map((n) => [n.id, n.velocity])).toEqual([
+      [2, 0.6],
+      [4, 0.9],
+    ]);
+    expect(velocityRamp(ns, 0, 0.5, 4, 0.5)).toEqual([]);
   });
 });

@@ -21,6 +21,10 @@ import type {
   Project,
   FileEntry,
   InboxRequest,
+  ForgetPreview,
+  ForgetRange,
+  ForgetResult,
+  LogPrivacy,
   FileStatus,
   Id,
   BounceOptions,
@@ -188,6 +192,16 @@ export const api = {
     delete: (name: string) => post("/api/templates/delete", { name }).then((r) => json<unknown>(r)),
     /** Replaces the open project with a new one from the template. */
     new: (name: string) => post("/api/templates/new", { name }).then((r) => json<FileStatus>(r)),
+  },
+  /** The human's privacy controls for the action log. */
+  log: {
+    privacy: () => fetch("/api/log/privacy").then((r) => json<LogPrivacy>(r)),
+    /** Pauses (nothing is logged, not even feedback) or resumes logging. */
+    setPaused: (paused: boolean) => post("/api/log/privacy", { paused }).then((r) => json<LogPrivacy>(r)),
+    /** What `forget` would delete, without deleting it. */
+    forgetPreview: (range: ForgetRange) => post("/api/log/forget", range).then((r) => json<ForgetPreview>(r)),
+    /** Deletes the range's entries from the log, rotated files included. Cannot be undone. */
+    forget: (range: ForgetRange) => post("/api/log/forget", { ...range, confirm: true }).then((r) => json<ForgetResult>(r)),
   },
 };
 

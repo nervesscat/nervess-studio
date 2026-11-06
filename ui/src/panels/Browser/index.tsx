@@ -118,6 +118,7 @@ export function Browser() {
         <input
           type="search"
           placeholder="Search devices and presets"
+          aria-label="Search devices and presets"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {

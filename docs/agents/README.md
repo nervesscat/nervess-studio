@@ -24,6 +24,9 @@ carries an `mcp-session-id` header: send it back on every later request, so the 
 records your edits under the name you gave in `clientInfo.name` (without it you are logged as
 `mcp`). The port is `--port` (default 7340); the server listens on 127.0.0.1 only.
 
+For Claude Code there is a ready plugin in [`agent/claude/`](../../agent/claude/) (an `.mcp.json` and a
+skill that teaches the workflow): `claude --plugin-dir agent/claude`.
+
 A typical client entry (the exact shape depends on your MCP client):
 
 ```json
@@ -70,8 +73,14 @@ Resources (`resources/read`):
 | --- | --- |
 | `studio://project` | The whole project as JSON, with its `revision` (same as `get_project`) |
 | `studio://devices` | Every instrument and effect with its parameters (same as `list_devices`) |
+| `studio://project/summary` | The project as readable markdown (same as `describe_project`) |
+| `studio://taste` | The human's taste profile as markdown (same as `taste_profile`) |
+| `studio://actions/recent` | The human's last 50 actions, oldest first (same as `read_actions` with `actor: "human"`) |
+| `studio://guide/notation`, `studio://guide/theory` | Note text and step grids; every scale, chord, progression, rhythm and drum genre |
 
-Prompts: `prompts/list` returns none yet.
+Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_check`
+(target_lufs, fix), `continue_track` (section), `remix_this` (style, keep, tempo) and
+`sound_design` (sound, track).
 
 ## The tools at a glance
 
@@ -86,6 +95,7 @@ Prompts: `prompts/list` returns none yet.
 | Mixer | `get_mix`, `mix` |
 | Listening | `render_and_analyze`, `analyze_mix`, `spectrum` |
 | Taste | `read_actions`, `query_actions`, `list_sessions`, `taste_profile`, `taste_for_device`, `recent_feedback`, `log_feedback` |
+| Inbox | `inbox`, `inbox_done` |
 
 There is no dedicated tempo tool: set the tempo with
 `execute {"commands": [{"type": "set_tempo", "bpm": 92}]}`. The same goes for the time signature,
@@ -95,6 +105,15 @@ the `execute` description lists with their fields.
 `undo` and `redo` act on the session's single history, the human's edits included: `undo` takes
 back the last change *whoever* made it. Check `read_actions` (or the `revision` your last edit
 returned) before undoing if the human may have edited since.
+
+## The agent inbox
+
+The human can post requests to agents from the UI's *Agent inbox* panel ("make the bass darker",
+"add a breakdown at bar 33"), optionally about one track. `inbox` lists the open ones
+(`include_handled` for the rest); do what one asks, then `inbox_done {id, reply}` with a short
+reply, which the UI shows next to the request. Requests and replies are taste events in the
+action log (`agent_request`, `agent_request_handled`), so the inbox survives restarts; while logging is paused
+nothing can be posted or marked handled.
 
 ## Naming things
 

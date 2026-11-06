@@ -5,6 +5,8 @@
 //! audio thread. Offline rendering ([`render`]) and the realtime output drive the same renderer.
 
 pub mod analysis;
+pub mod loudness;
+pub mod master_analysis;
 pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;
@@ -14,7 +16,8 @@ pub mod renderer;
 pub mod samples;
 pub mod wav;
 
-pub use meters::{MeterFrame, MeterLevels, Meters};
+pub use master_analysis::{Analyzer, MasterAnalysis};
+pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};
 pub use realtime::{BlockInfo, Controller, LiveHook, Monitor, Processor, TransportState};
@@ -115,15 +118,43 @@ pub fn render_with(
         let (n, bpf) = tempo_span(project, beats, BLOCK.min(total - pos), sample_rate as f64);
         let (l, rr) = (&mut out.left[pos..pos + n], &mut out.right[pos..pos + n]);
         r.render_block(beats, l, rr);
+        if mute_if_non_finite(l, rr) {
+            // A device blew up: keep NaNs out of the file and let the devices start afresh.
+            r.panic();
+        }
         pos += n;
         beats += n as f64 * bpf;
     }
     out
 }
 
+/// Silences a block holding a NaN or an infinity; returns whether it did.
+fn mute_if_non_finite(left: &mut [f32], right: &mut [f32]) -> bool {
+    let finite = |x: &[f32]| x.iter().all(|v| v.is_finite());
+    if finite(left) && finite(right) {
+        return false;
+    }
+    left.fill(0.0);
+    right.fill(0.0);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_non_finite_block_is_muted() {
+        let (mut l, mut r) = (vec![0.5f32; 8], vec![0.25f32; 8]);
+        assert!(!mute_if_non_finite(&mut l, &mut r));
+        assert_eq!((l[0], r[0]), (0.5, 0.25));
+        r[5] = f32::NEG_INFINITY;
+        assert!(mute_if_non_finite(&mut l, &mut r));
+        assert!(l.iter().chain(&r).all(|x| *x == 0.0));
+        l[2] = f32::NAN;
+        assert!(mute_if_non_finite(&mut l, &mut r));
+        assert_eq!(l[2], 0.0);
+    }
     use studio_core::{Actor, Command, Id, NoteSpec, Session, Source, TrackKind};
 
     #[test]

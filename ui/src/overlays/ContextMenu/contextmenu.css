@@ -1,0 +1,14 @@
+/* Context menu: floats over everything, styled like the file menu. */
+.cm-root { position: fixed; inset: 0 auto auto 0; z-index: 80; }
+.cm-panel { position: fixed; min-width: 180px; max-width: 320px; max-height: calc(100vh - 8px); overflow-y: auto; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 4px; padding: 4px 0; box-shadow: 0 8px 28px rgba(0,0,0,.5); font-size: var(--fs); user-select: none; }
+.cm-item { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 6px; height: 24px; padding: 0 12px 0 6px; cursor: default; white-space: nowrap; }
+.cm-item.is-active { background: var(--accent-2); color: #fff; }
+.cm-item.is-danger { color: var(--danger); }
+.cm-item.is-danger.is-active { background: var(--danger); color: #fff; }
+.cm-item.is-disabled { color: var(--dim); }
+.cm-check { color: var(--accent); font-size: var(--fs-small); text-align: center; }
+.cm-item.is-active .cm-check { color: #fff; }
+.cm-label { overflow: hidden; text-overflow: ellipsis; }
+.cm-keys { color: var(--muted); font: var(--fs-tiny) var(--mono); padding-left: 16px; }
+.cm-item.is-active .cm-keys { color: #fff; }
+.cm-sep { border-top: 1px solid var(--line); margin: 4px 0; }

@@ -23,6 +23,7 @@ studio-engine = { path = "crates/studio-engine" }
 studio-log = { path = "crates/studio-log" }
 studio-mcp = { path = "crates/studio-mcp" }
 studio-files = { path = "crates/studio-files" }
+studio-music = { path = "crates/studio-music" }
 studio-host = { path = "crates/studio-host" }
 
 # Light debug builds: this project is built on a slow laptop.

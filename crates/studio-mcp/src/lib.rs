@@ -21,7 +21,7 @@ pub(crate) mod testing;
 
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use studio_core::{Actor, Session};
+use studio_core::{Actor, Beats, Project, Session};
 
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
@@ -32,6 +32,92 @@ pub struct Ctx<'a> {
     pub actor: Actor,
     /// Where renders and the action log live.
     pub data_dir: PathBuf,
+    /// The studio around the session (transport, the open file), when there is one. `None` in
+    /// tests and offline tools: the transport tools then answer an error.
+    pub host: Option<&'a mut dyn Host>,
+}
+
+impl<'a> Ctx<'a> {
+    /// A context with no host.
+    pub fn new(session: &'a mut Session, actor: Actor, data_dir: PathBuf) -> Self {
+        Self {
+            session,
+            actor,
+            data_dir,
+            host: None,
+        }
+    }
+}
+
+/// What the transport tools ask the studio to do.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TransportAction {
+    Status,
+    Play,
+    Stop,
+    /// Move the playhead to this beat (playing or not).
+    Seek(Beats),
+}
+
+/// Where the transport is after a [`TransportAction`].
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct TransportStatus {
+    pub playing: bool,
+    pub position_beats: Beats,
+}
+
+/// The studio that hosts the MCP server: implemented by `studio-server`, so the tools can drive
+/// what lives outside the [`Session`]. The project is passed in because the session is borrowed
+/// by the [`Ctx`] next to the host.
+pub trait Host {
+    /// Play, stop, seek or read the transport.
+    fn transport(
+        &mut self,
+        project: &Project,
+        action: TransportAction,
+    ) -> Result<TransportStatus, String>;
+
+    /// The file the project was opened from or last saved to.
+    fn project_file(&self) -> Option<PathBuf> {
+        None
+    }
+
+    /// The project now belongs to `path` (or to no file), saved at `revision`.
+    fn set_project_file(&mut self, _path: Option<PathBuf>, _revision: u64) {}
+
+    /// The realtime engine's meters right now; reading them clears the master's clip flag.
+    fn meters(&mut self) -> Result<LiveMeters, String> {
+        Err("no live meters here: this MCP server is not running inside the studio".into())
+    }
+
+    /// Plays `pitches` on `track`'s instrument now, released after `seconds`. The tool has
+    /// checked the arguments and that the track has an instrument.
+    fn audition(
+        &mut self,
+        _track: studio_core::Id,
+        _pitches: &[u8],
+        _velocity: f32,
+        _seconds: f64,
+    ) -> Result<(), String> {
+        Err("no audio output here: auditions need the studio's realtime engine".into())
+    }
+}
+
+/// One meter: peak and RMS in dBFS, `None` while silent.
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize)]
+pub struct MeterLevel {
+    pub peak_db: Option<f64>,
+    pub rms_db: Option<f64>,
+}
+
+/// The realtime engine's meters, as [`Host::meters`] reads them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LiveMeters {
+    pub playing: bool,
+    pub tracks: Vec<(studio_core::Id, MeterLevel)>,
+    pub master: MeterLevel,
+    /// Whether the master went over full scale since the last read.
+    pub clipped: bool,
 }
 
 pub type ToolFn = fn(&mut Ctx, &Value) -> Result<Value, String>;

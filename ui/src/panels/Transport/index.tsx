@@ -5,6 +5,7 @@ import { Knob, Meter, NumberDrag, Select } from "../../components";
 import { SNAP_OPTIONS, type SnapId } from "../../lib/time";
 import { formatCombo, GLOBAL, useShortcuts } from "../../shortcuts";
 import { useStudio } from "../../store";
+import { CpuMeter } from "./Cpu";
 import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
 import { FileMenu } from "./FileMenu";
@@ -195,7 +196,7 @@ export function TransportBar() {
       <div className="tp-group">
         <div className="tp-field" title="Snap grid (Alt while dragging bypasses it)">
           <span className="tp-unit">SNAP</span>
-          <Select<SnapId> value={snap} options={SNAPS} width={78} onChange={(s) => st().setUi({ snap: s })} />
+          <Select<SnapId> value={snap} options={SNAPS} width={96} onChange={(s) => st().setUi({ snap: s })} />
         </div>
         <button className={`tp-btn${metronome ? " on" : ""}`} title={`Metronome (${formatCombo("Ctrl+M")})`} onClick={() => st().toggleMetronome()}>
           ♩
@@ -203,6 +204,10 @@ export function TransportBar() {
       </div>
 
       <span className="tp-fill" />
+
+      <div className="tp-group">
+        <CpuMeter />
+      </div>
 
       <div className="tp-group tp-master">
         <span className="tp-unit">MASTER</span>

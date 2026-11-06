@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matches, parseCombo, isTextTarget } from "./keys";
+import { formatCombo, matches, parseCombo, isTextTarget } from "./keys";
 import { _registrations, registerShortcuts, resolve } from "./registry";
 
 const ev = (key: string, mods: Partial<{ ctrl: boolean; shift: boolean; alt: boolean; code: string; repeat: boolean }> = {}) => ({
@@ -53,5 +53,14 @@ describe("registry", () => {
     offA();
     offB();
     expect(_registrations()).toHaveLength(0);
+  });
+});
+
+describe("the plus key", () => {
+  it("parses, matches and formats a bare + (the playlist's zoom in)", () => {
+    expect(parseCombo("+")).toEqual({ key: "+", ctrl: false, shift: false, alt: false });
+    expect(parseCombo("Ctrl++").key).toBe("+");
+    expect(matches(parseCombo("+"), { key: "+", ctrlKey: false, metaKey: false, altKey: false, shiftKey: true })).toBe(true);
+    expect(formatCombo("+")).toBe("+");
   });
 });

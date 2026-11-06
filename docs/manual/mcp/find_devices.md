@@ -105,16 +105,16 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     },
     {
       "category": "Sampler",
-      "description": "WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = \"root lo hi [vel_lo vel_hi] path\", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide.",
+      "description": "WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = \"root lo hi [vel_lo vel_hi] path\", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character.",
       "kind": "synth.sampler",
       "matching_presets": [
-        "Soft Pad Loop"
+        "Soft Pad Loop",
+        "Factory Strings",
+        "Warm Pad",
+        "Choir Aah",
+        "MPC60 Strings"
       ],
       "name": "Sampler",
-      "presets": 13,
-      "role": "instrument",
-      "score": 8
-    },
-… (62 more lines)
+… (66 more lines)
 ```
 

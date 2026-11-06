@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.sampler` · category Sampler
 
-WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide.
+WAV multisample player: data `sample` = a WAV path (root key from Root), `zone.<name>` = "root lo hi [vel_lo vel_hi] path", or `folder` = a directory of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in factory sample plays. Retro: SP-1200, MPC60 or 8-bit character.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (31)
+## Parameters (33)
 
 ### Sample
 
@@ -30,6 +30,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `start` | Start | 0–100 % | 0 % | % (0..1) |
 | `reverse` | Reverse | off / on | off | on/off |
 | `one_shot` | One Shot | off / on | off | on/off |
+| `builtin` | Built-in | 0 Tone · 1 Piano · 2 Strings · 3 Organ · 4 Pad · 5 Vox · 6 Bell · 7 Pluck · 8 Sub · 9 Brass | Tone | choice |
 
 ### Loop
 
@@ -82,7 +83,13 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `gain` | Gain | -48 – 12 | -6 | dB |
 
-## Presets (13)
+### Character
+
+| Id | Name | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| `retro` | Retro | 0 Off · 1 SP-1200 · 2 MPC60 · 3 8-bit | Off | choice |
+
+## Presets (25)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -101,3 +108,15 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Telephone | telephone, band-pass, thin, lofi, radio | filter Band-pass, cutoff 1400 Hz, resonance 45 %, interp Linear, gain 0 dB |
 | Airy Highs | air, high-pass, thin, shimmer, bright | filter High-pass, cutoff 1200 Hz, resonance 20 %, loop_mode Forward, crossfade 20 %, attack 0.3 s, release 1.2 s, tune 12 semitones |
 | Sustained Loop | loop, sustain, strings, organ, file-loop | loop_mode From file, attack 0.05 s, release 0.6 s, vel_sens 30 % |
+| Factory Piano | keys, piano, acoustic, factory, dynamic | builtin Piano, decay 4 s, sustain 0 %, release 0.4 s, vel_sens 80 %, filter Low-pass, cutoff 2500 Hz, vel_cutoff 60 %, key_follow 50 % |
+| Factory Strings | strings, ensemble, pad, factory, warm | builtin Strings, loop_mode From file, attack 0.35 s, release 1 s, filter Low-pass, cutoff 5000 Hz, vel_sens 30 % |
+| Drawbar Organ | organ, drawbar, keys, factory, gospel | builtin Organ, loop_mode From file, release 0.05 s, vel_sens 0 % |
+| Warm Pad | pad, warm, soft, factory, ambient | builtin Pad, loop_mode From file, attack 1 s, release 2 s, filter Low-pass, cutoff 2000 Hz, f_attack 1.5 s, f_sustain 60 %, env_amt 12 semitones |
+| Choir Aah | choir, vox, vocal, pad, factory | builtin Vox, loop_mode From file, attack 0.3 s, release 1 s, vel_sens 30 % |
+| Glass Bell | bell, fm, glass, factory, bright | builtin Bell, release 1.5 s, vel_sens 70 % |
+| Nylon Pluck | pluck, guitar, nylon, factory, short | builtin Pluck, release 0.4 s, vel_sens 70 %, filter Low-pass, cutoff 4000 Hz, vel_cutoff 50 % |
+| Sub Bass | bass, sub, mono, factory, deep | builtin Sub, loop_mode From file, voices Legato, glide 0.05 s, tune -24 semitones, release 0.08 s, gain -3 dB |
+| Brass Section | brass, stab, horns, factory, bright | builtin Brass, loop_mode From file, attack 0.04 s, release 0.25 s, filter Low-pass, cutoff 900 Hz, env_amt 30 semitones, f_attack 0.05 s, f_decay 0.4 s, f_sustain 50 %, vel_cutoff 50 % |
+| SP-1200 Keys | retro, sp-1200, lofi, hip-hop, keys, gritty | builtin Piano, retro SP-1200, decay 3 s, sustain 0 %, release 0.3 s, vel_sens 60 % |
+| MPC60 Strings | retro, mpc60, strings, boom-bap, warm | builtin Strings, retro MPC60, loop_mode From file, attack 0.2 s, release 0.8 s, filter Low-pass, cutoff 6000 Hz |
+| 8-bit Choir | retro, 8-bit, choir, 80s, lofi | builtin Vox, retro 8-bit, loop_mode From file, attack 0.15 s, release 0.8 s |

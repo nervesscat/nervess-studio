@@ -199,3 +199,43 @@ fn commands_round_trip_as_json() {
     let back: Command = serde_json::from_str(&json).unwrap();
     assert_eq!(back, c);
 }
+
+#[test]
+fn device_data_sets_removes_and_undoes() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let dev = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.sampler".into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let set = |value: &str| Command::SetDeviceData {
+        device: dev,
+        key: "sample".into(),
+        value: value.into(),
+    };
+    s.execute(&me, Source::Ui, set("/tmp/kick.wav")).unwrap();
+    assert_eq!(
+        s.project().device(dev).unwrap().data["sample"],
+        "/tmp/kick.wav"
+    );
+    s.execute(&me, Source::Ui, set("")).unwrap();
+    assert!(s.project().device(dev).unwrap().data.is_empty());
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(
+        s.project().device(dev).unwrap().data["sample"],
+        "/tmp/kick.wav"
+    );
+    // Projects saved before `data` existed still load.
+    let json = r#"{"id":1,"kind":"synth.basic","name":"Basic","params":{},"bypass":false}"#;
+    let d: Device = serde_json::from_str(json).unwrap();
+    assert!(d.data.is_empty());
+}

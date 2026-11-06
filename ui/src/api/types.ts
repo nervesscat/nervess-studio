@@ -42,6 +42,8 @@ export interface Device {
   kind: string;
   name: string;
   params: Record<string, number>;
+  /** String values that are not numbers, e.g. a sampler's "sample" path. */
+  data: Record<string, string>;
   bypass: boolean;
 }
 

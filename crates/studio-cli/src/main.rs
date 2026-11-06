@@ -1422,6 +1422,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let exe = std::env::current_exe()
                 .ok()
                 .and_then(|p| std::fs::canonicalize(p).ok())
+                .map(studio_files::paths::plain)
                 .map_or_else(|| "nervess".to_string(), |p| p.display().to_string());
             let mut args = vec!["mcp".to_string()];
             if no_audio {

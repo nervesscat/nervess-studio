@@ -271,7 +271,7 @@ fn open_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
                 first.display()
             )
         })?;
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
+    let path = studio_files::paths::canonical(&path);
     let project = doc::open(&path).map_err(|e| e.to_string())?;
     let name = project.name.clone();
     let previous = load(ctx, project, Some(&path))?;

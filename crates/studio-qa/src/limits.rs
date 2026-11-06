@@ -20,6 +20,10 @@ pub const MIN_MONO_LOSS_DB: f32 = -6.0;
 pub const MAX_ZIPPER_DB: f32 = 6.0;
 /// An effect at its defaults keeps -18 dBFS programme within this many dB.
 pub const MAX_EFFECT_GAIN_DB: f32 = 6.0;
+/// Aliasing of a 3.5 kHz sine at -6 dBFS through a nonlinear effect at its defaults, dB.
+pub const MAX_FX_ALIASING_DB: f32 = -60.0;
+/// The same with its drive-like parameters at 3/4 of their range: a stress test.
+pub const MAX_FX_ALIASING_DRIVEN_DB: f32 = -40.0;
 /// A reverb tail's strongest narrow peak over its local median, dB: above this it rings.
 pub const MAX_RINGING_DB: f32 = 20.0;
 /// Measured amp attack (to 90 %) over the nominal time.
@@ -98,6 +102,18 @@ pub const ZIPPER_EXEMPT: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Effects excused from the aliasing limits: (kind, why).
+pub const FX_ALIASING_EXEMPT: &[(&str, &str)] = &[
+    (
+        "fx.bitcrush",
+        "by design: sample-rate reduction without a filter is aliasing, and that is the sound",
+    ),
+    (
+        "fx.lofi",
+        "by design: its sample-rate reduction aliases on purpose",
+    ),
+];
+
 /// Effects excused from the default gain window: (kind, why).
 pub const GAIN_EXEMPT: &[(&str, &str)] = &[
     (
@@ -132,6 +148,10 @@ pub const OPEN: &[(&str, &str)] = &[
     ("fx.ringmod", "zipper"),
     // Plate size jumps its delay lines.
     ("fx.plate", "zipper"),
+    // Saturators alias when driven hard: the clipper needs more oversampling or ADAA.
+    ("fx.drive", "driven aliasing"),
+    ("fx.exciter", "driven aliasing"),
+    ("fx.channel_strip", "driven aliasing"),
 ];
 
 pub fn exempt<'a>(list: &'a [(&str, &str)], kind: &str) -> Option<&'a str> {

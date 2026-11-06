@@ -265,6 +265,9 @@ pub struct EffectBench {
     pub ringing_db: Option<f32>,
     /// Subnormal output samples in 6 s after an impulse without the flush-to-zero guard.
     pub subnormals: usize,
+    /// For effects with nonlinear stages: aliasing of a 3.5 kHz sine at defaults and driven
+    /// (drive-like parameters at 3/4), dB re harmonics ([`crate::fx_alias`]).
+    pub aliasing: Option<(f32, f32)>,
 }
 
 const ZIP_LEN: usize = 28_800;
@@ -369,9 +372,13 @@ pub fn bench_effect(kind: &'static str) -> EffectBench {
         sub += subnormals(l) + subnormals(r);
     }
 
+    let aliasing = crate::fx_alias::NONLINEAR
+        .contains(&info.category)
+        .then(|| crate::fx_alias::effect_aliasing(kind));
     EffectBench {
         kind,
         category: info.category,
+        aliasing,
         zipper,
         gain_db,
         dc_db: to_db(dc).max(-120.0),
@@ -511,6 +518,20 @@ pub fn effect_failures(b: &EffectBench) -> Vec<Failure> {
                 b.correlation, b.mono_loss_db
             ),
         );
+    }
+    if let (Some((a, d)), None) = (b.aliasing, exempt(FX_ALIASING_EXEMPT, b.kind)) {
+        if a > MAX_FX_ALIASING_DB {
+            fail(
+                "aliasing",
+                format!("3.5 kHz sine at defaults: {a:.1} dB > {MAX_FX_ALIASING_DB} dB"),
+            );
+        }
+        if d > MAX_FX_ALIASING_DRIVEN_DB {
+            fail(
+                "driven aliasing",
+                format!("3.5 kHz sine driven: {d:.1} dB > {MAX_FX_ALIASING_DRIVEN_DB} dB"),
+            );
+        }
     }
     if let Some(r) = b.ringing_db {
         if r > MAX_RINGING_DB {

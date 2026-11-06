@@ -12,6 +12,7 @@ Bench measurements of every built-in instrument and effect at its defaults, gene
 | Stereo | correlation ≥ -0.2, mono sum ≥ -6 dB | L/R correlation and the mono sum's level re the louder channel, for the chord or for mono pink noise in. |
 | Envelope timing | attack 0.5-2.0×, release 0.25-1.00× nominal | Amp attack set to 100 ms (time to 90 % of the held level), release to 300 ms (time to -40 dB; the shared envelope's release time runs to -80 dB, so exact is 0.5×). |
 | Zipper | ≤ 6 dB | Each continuous parameter swept min → max over 300 ms in 64-sample automation steps on a 110 Hz sine: the output's peak second difference re the larger of the two held ends (floor 0.01). |
+| Effect aliasing | ≤ -60 dB at defaults, ≤ -40 dB driven | Effects with nonlinear stages: a 3517 Hz sine at -6 dBFS, at defaults and with drive-like parameters at 3/4 of their range; off-grid power at 48 kHz minus that at 192 kHz, re harmonics. |
 | Effect gain | ±6 dB | -18 dBFS RMS pink noise through the effect at its defaults. |
 | Reverb ringing | ≤ 20 dB | Impulse tail 0.3-1.0 s: the strongest narrow spectral peak (200 Hz-8 kHz) over its ±1/3-octave median. Dense tails read 10-15 dB; metallic ones 25+. |
 
@@ -53,65 +54,65 @@ Off-grid columns are dB re harmonics (lower is cleaner); clicks are dB over the 
 
 Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse with the flush-to-zero guard **off**, as a plugin host without it would see. The engine always runs devices under the guard, which makes them zero (and the CPU cost of a decaying tail flat).
 
-| Effect | Category | Worst zipper (param) | Gain dB | DC dBFS | Corr. | Mono dB | Ringing dB | Subnormals | Verdict |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `fx.bitcrush` | Lo-fi | 0.0 (`mix`) | +0.0 | -92.6 | 1.00 | 0.0 | — | 0 | pass (excused check) |
-| `fx.beat_repeat` | Glitch | 0.0 (`offset`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.ce1` | Modulation | -0.0 (`rate`) | -4.3 | -81.2 | 0.18 | -2.7 | — | 252473 | pass |
-| `fx.chorus` | Modulation | 1.6 (`mix`) | -2.5 | -71.7 | 0.84 | -0.4 | — | 0 | pass |
-| `fx.delay` | Delay | 0.0 (`time`) | -2.5 | — | 1.00 | 0.0 | — | 278652 | pass |
-| `fx.shimmer` | Reverb | 1.0 (`mix`) | -3.5 | -87.7 | 0.89 | -0.3 | 10.3 | 0 | pass |
-| `fx.doubler` | Modulation | 0.6 (`spread`) | +1.5 | -84.1 | 0.87 | -0.4 | — | 43 | pass |
-| `fx.drive` | Distortion | 8.3 (`output`) | -0.8 | — | 1.00 | 0.0 | — | 454276 | open: zipper |
-| `fx.dimension` | Modulation | 0.2 (`width`) | +0.0 | -84.7 | 0.85 | -0.4 | — | 1796 | pass |
-| `fx.ensemble` | Modulation | 2.5 (`delay`) | -3.1 | -71.7 | 0.79 | -0.5 | — | 48 | pass |
-| `fx.flanger` | Modulation | 3.5 (`stereo`) | +0.3 | -73.3 | 0.80 | -1.0 | — | 271159 | pass |
-| `fx.phaser` | Modulation | 1.7 (`feedback`) | +0.2 | -70.6 | 0.94 | -0.2 | — | 565374 | pass |
-| `fx.pitch` | Pitch | 0.0 (`window`) | +0.2 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.univibe` | Modulation | 2.0 (`speed`) | -2.0 | -86.5 | 1.00 | 0.0 | — | 566722 | pass |
-| `fx.rotary` | Modulation | 0.1 (`spread`) | -1.4 | -78.5 | 0.71 | -1.5 | — | 330162 | pass |
-| `fx.compressor` | Dynamics | 11.7 (`makeup`) | -1.7 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.ducker` | Dynamics | 0.0 (`threshold`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.opto` | Dynamics | 7.4 (`gain`) | +3.4 | — | 1.00 | 0.0 | — | 421396 | open: zipper |
-| `fx.gate` | Dynamics | 0.0 (`key_hpf`) | -0.0 | — | 1.00 | 0.0 | — | 0 | pass (excused check) |
-| `fx.expander` | Dynamics | 19.2 (`output`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.eq` | EQ | 12.5 (`output`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.dynamic_eq` | EQ | 12.5 (`output`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.pro_eq` | EQ | 0.0 (`b1_freq`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.vintage_eq` | EQ | 12.2 (`output`) | -1.0 | — | 1.00 | 0.0 | — | 422640 | open: zipper |
-| `fx.ms_eq` | EQ | 1.6 (`m_hs_gain`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.lofi` | Lo-fi | 0.0 (`wow`) | -2.1 | -70.8 | 1.00 | -0.0 | — | 0 | pass |
-| `fx.clipper` | Dynamics | 2.3 (`output`) | -0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.limiter` | Dynamics | 6.7 (`input`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.master_limiter` | Mastering | 6.3 (`input`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.utility` | Utility | 0.0 (`pan`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.imager` | Utility | 0.4 (`high_freq`) | +0.0 | — | 1.00 | 0.0 | — | 566836 | pass |
-| `fx.vibrato` | Modulation | 1.6 (`stereo`) | -0.0 | -83.4 | 1.00 | 0.0 | — | 0 | pass |
-| `fx.filter` | Filter | 4.2 (`drive`) | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
-| `fx.ladder` | Filter | 5.3 (`output`) | -6.7 | — | 1.00 | 0.0 | — | 572570 | pass (excused check) |
-| `fx.comb_filter` | Filter | 2.1 (`feedback`) | -1.1 | — | 1.00 | 0.0 | — | 412822 | pass (excused check) |
-| `fx.filter_seq` | Filter | 0.4 (`cutoff`) | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
-| `fx.transient` | Dynamics | 12.5 (`output`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.tremolo` | Modulation | 1.6 (`stereo`) | -2.8 | -77.5 | 1.00 | 0.0 | — | 0 | pass |
-| `fx.deesser` | Dynamics | 0.0 (`freq`) | -0.4 | — | 1.00 | 0.0 | — | 116 | pass |
-| `fx.tape` | Saturation | 9.5 (`output`) | +2.3 | -84.8 | 1.00 | -0.0 | — | 0 | open: zipper |
-| `fx.tape_echo` | Delay | 0.8 (`mix`) | -3.2 | -86.2 | 0.98 | -0.1 | — | 0 | pass |
-| `fx.exciter` | Enhancer | 8.3 (`output`) | +0.2 | — | 1.00 | 0.0 | — | 26220 | open: zipper |
-| `fx.amp` | Distortion | 11.0 (`output`) | -0.1 | -116.9 | 1.00 | 0.0 | — | 461916 | open: zipper |
-| `fx.multiband` | Dynamics | 5.6 (`output`) | -0.5 | — | 1.00 | 0.0 | — | 566840 | pass |
-| `fx.hall` | Reverb | 1.8 (`decay`) | -1.0 | -57.3 | 0.77 | -3.0 | 10.1 | 89 | pass |
-| `fx.freeze` | Granular | 2.6 (`density`) | -2.0 | -66.8 | 0.98 | -0.1 | — | 0 | pass |
-| `fx.spring` | Reverb | 2.1 (`mix`) | -1.2 | -92.0 | 0.79 | -0.6 | 9.7 | 0 | pass |
-| `fx.plate` | Reverb | 13.8 (`size`) | -2.4 | -91.3 | 0.94 | -0.1 | 12.7 | 0 | open: zipper |
-| `fx.ringmod` | Modulation | 9.7 (`drive`) | -3.1 | — | 1.00 | 0.0 | — | 516002 | open: zipper |
-| `fx.channel_strip` | Channel | 19.0 (`output`) | -0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.gated_verb` | Reverb | 2.0 (`mix`) | +3.6 | -49.5 | 0.46 | -5.1 | 18.5 | 44665 | pass |
-| `fx.glue` | Dynamics | 13.2 (`makeup`) | -0.9 | — | 1.00 | 0.0 | — | 331496 | open: zipper |
-| `fx.console` | Saturation | 6.3 (`output`) | -0.9 | -106.2 | 1.00 | 0.0 | — | 418894 | open: zipper |
-| `fx.vocoder` | Modulation | 4.2 (`output`) | -10.5 | -61.6 | 1.00 | 0.0 | — | 109286 | pass (excused check) |
-| `fx.widener` | Utility | 1.7 (`balance`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.freqshift` | Modulation | 0.2 (`tone`) | -0.0 | -68.0 | 1.00 | 0.0 | — | 446466 | pass |
-| `fx.formant` | Filter | 1.7 (`drive`) | -7.5 | — | 1.00 | 0.0 | — | 547852 | pass (excused check) |
+| Effect | Category | Worst zipper (param) | Aliasing / driven dB | Gain dB | DC dBFS | Corr. | Mono dB | Ringing dB | Subnormals | Verdict |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `fx.bitcrush` | Lo-fi | 0.0 (`mix`) | -11.8 / -11.8 | +0.0 | -92.9 | 1.00 | 0.0 | — | 0 | pass (excused check) |
+| `fx.beat_repeat` | Glitch | 0.0 (`offset`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.ce1` | Modulation | -0.0 (`rate`) | — | -4.3 | -81.2 | 0.18 | -2.7 | — | 252473 | pass |
+| `fx.chorus` | Modulation | 1.6 (`mix`) | — | -2.5 | -71.7 | 0.84 | -0.4 | — | 0 | pass |
+| `fx.delay` | Delay | 0.0 (`time`) | — | -2.5 | — | 1.00 | 0.0 | — | 278652 | pass |
+| `fx.shimmer` | Reverb | 1.0 (`mix`) | — | -3.5 | -87.7 | 0.89 | -0.3 | 10.3 | 0 | pass |
+| `fx.doubler` | Modulation | 0.6 (`spread`) | — | +1.5 | -84.1 | 0.87 | -0.4 | — | 43 | pass |
+| `fx.drive` | Distortion | 8.3 (`output`) | — / -26.2 | -0.8 | — | 1.00 | 0.0 | — | 454276 | open: zipper, driven aliasing |
+| `fx.dimension` | Modulation | 0.2 (`width`) | — | +0.0 | -84.7 | 0.85 | -0.4 | — | 1796 | pass |
+| `fx.ensemble` | Modulation | 2.5 (`delay`) | — | -3.1 | -71.7 | 0.79 | -0.5 | — | 48 | pass |
+| `fx.flanger` | Modulation | 3.5 (`stereo`) | — | +0.3 | -73.3 | 0.80 | -1.0 | — | 271159 | pass |
+| `fx.phaser` | Modulation | 1.7 (`feedback`) | — | +0.2 | -70.6 | 0.94 | -0.2 | — | 565374 | pass |
+| `fx.pitch` | Pitch | 0.0 (`window`) | — | +0.2 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.univibe` | Modulation | 2.0 (`speed`) | — | -2.0 | -86.5 | 1.00 | 0.0 | — | 566722 | pass |
+| `fx.rotary` | Modulation | 0.1 (`spread`) | — | -1.4 | -78.5 | 0.71 | -1.5 | — | 330162 | pass |
+| `fx.compressor` | Dynamics | 11.7 (`makeup`) | -96.7 / -96.7 | -1.7 | — | 1.00 | 0.0 | — | 0 | open: zipper |
+| `fx.ducker` | Dynamics | 0.0 (`threshold`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.opto` | Dynamics | 7.7 (`gain`) | — / -61.6 | +3.4 | — | 1.00 | 0.0 | — | 421396 | open: zipper |
+| `fx.gate` | Dynamics | 0.0 (`key_hpf`) | — / — | -0.0 | — | 1.00 | 0.0 | — | 0 | pass (excused check) |
+| `fx.expander` | Dynamics | 19.2 (`output`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
+| `fx.eq` | EQ | 12.5 (`output`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
+| `fx.dynamic_eq` | EQ | 12.5 (`output`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
+| `fx.pro_eq` | EQ | 0.0 (`b1_freq`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.vintage_eq` | EQ | 12.2 (`output`) | — | -1.0 | — | 1.00 | 0.0 | — | 422640 | open: zipper |
+| `fx.ms_eq` | EQ | 1.6 (`m_hs_gain`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.lofi` | Lo-fi | 0.0 (`wow`) | — / — | -2.1 | -70.8 | 1.00 | -0.0 | — | 0 | pass (excused check) |
+| `fx.clipper` | Dynamics | 2.3 (`output`) | — / — | -0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.limiter` | Dynamics | 6.7 (`input`) | — / -109.4 | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
+| `fx.master_limiter` | Mastering | 6.3 (`input`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
+| `fx.utility` | Utility | 0.0 (`pan`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.imager` | Utility | 0.4 (`high_freq`) | — | +0.0 | — | 1.00 | 0.0 | — | 566836 | pass |
+| `fx.vibrato` | Modulation | 1.6 (`stereo`) | — | -0.0 | -83.4 | 1.00 | 0.0 | — | 0 | pass |
+| `fx.filter` | Filter | 4.2 (`drive`) | — / -103.0 | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
+| `fx.ladder` | Filter | 5.3 (`output`) | — / -48.2 | -6.7 | — | 1.00 | 0.0 | — | 572570 | pass (excused check) |
+| `fx.comb_filter` | Filter | 2.1 (`feedback`) | — / — | -1.1 | — | 1.00 | 0.0 | — | 412822 | pass (excused check) |
+| `fx.filter_seq` | Filter | 0.4 (`cutoff`) | — / — | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
+| `fx.transient` | Dynamics | 12.5 (`output`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
+| `fx.tremolo` | Modulation | 1.6 (`stereo`) | — | -2.8 | -77.5 | 1.00 | 0.0 | — | 0 | pass |
+| `fx.deesser` | Dynamics | 0.0 (`threshold`) | — / — | -0.4 | — | 1.00 | 0.0 | — | 116 | pass |
+| `fx.tape` | Saturation | 9.6 (`output`) | — / — | +2.3 | -87.3 | 1.00 | -0.0 | — | 0 | open: zipper |
+| `fx.tape_echo` | Delay | 0.8 (`mix`) | — | -3.2 | -86.2 | 0.98 | -0.1 | — | 0 | pass |
+| `fx.exciter` | Enhancer | 8.3 (`output`) | -81.9 / -39.0 | +0.2 | — | 1.00 | 0.0 | — | 26220 | open: zipper, driven aliasing |
+| `fx.amp` | Distortion | 11.0 (`output`) | — / -58.1 | -0.1 | -112.2 | 1.00 | 0.0 | — | 461916 | open: zipper |
+| `fx.multiband` | Dynamics | 5.7 (`output`) | — / — | -0.5 | — | 1.00 | 0.0 | — | 566840 | pass |
+| `fx.hall` | Reverb | 1.8 (`decay`) | — | -1.0 | -57.3 | 0.77 | -3.0 | 10.1 | 89 | pass |
+| `fx.freeze` | Granular | 2.6 (`density`) | — | -2.0 | -66.8 | 0.98 | -0.1 | — | 0 | pass |
+| `fx.spring` | Reverb | 2.1 (`mix`) | — | -1.2 | -92.0 | 0.79 | -0.6 | 9.7 | 0 | pass |
+| `fx.plate` | Reverb | 13.8 (`size`) | — | -2.4 | -91.3 | 0.94 | -0.1 | 12.7 | 0 | open: zipper |
+| `fx.ringmod` | Modulation | 9.7 (`drive`) | — | -3.1 | — | 1.00 | 0.0 | — | 516002 | open: zipper |
+| `fx.channel_strip` | Channel | 19.0 (`output`) | — / -29.8 | -0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper, driven aliasing |
+| `fx.gated_verb` | Reverb | 2.0 (`mix`) | — | +3.6 | -49.5 | 0.46 | -5.1 | 18.5 | 44665 | pass |
+| `fx.glue` | Dynamics | 13.2 (`makeup`) | -100.2 / -101.5 | -0.9 | — | 1.00 | 0.0 | — | 331496 | open: zipper |
+| `fx.console` | Saturation | 6.3 (`output`) | — / — | -0.9 | -102.2 | 1.00 | 0.0 | — | 418894 | open: zipper |
+| `fx.vocoder` | Modulation | 4.2 (`output`) | — | -10.5 | -61.6 | 1.00 | 0.0 | — | 109286 | pass (excused check) |
+| `fx.widener` | Utility | 1.7 (`balance`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.freqshift` | Modulation | 0.2 (`tone`) | — | -0.0 | -68.0 | 1.00 | 0.0 | — | 446466 | pass |
+| `fx.formant` | Filter | 1.7 (`drive`) | — / -53.2 | -7.5 | — | 1.00 | 0.0 | — | 547852 | pass (excused check) |
 
 ## Against the hardware
 
@@ -193,6 +194,8 @@ Pitch of a held key with the detune and drift knobs at zero (the strongest of it
 - `fx.gate` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated
 - `fx.limiter` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated
 - `fx.master_limiter` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated
+- `fx.bitcrush` aliasing: by design: sample-rate reduction without a filter is aliasing, and that is the sound
+- `fx.lofi` aliasing: by design: its sample-rate reduction aliases on purpose
 - `fx.vocoder` gain: needs a carrier: with programme alone it passes only what its own carrier lets through
 - Filter effects gain: at their defaults they remove part of the spectrum on purpose
 - `synth.organ` clicks are measured with `click` = 0 (that click is the instrument's character)
@@ -233,26 +236,29 @@ Pitch of a held key with the detune and drift knobs at zero (the strongest of it
 | `synth.additive` | steal click | 22.9 dB > 6 dB |
 | `synth.cz` | steal click | 12.8 dB > 6 dB |
 | `fx.drive` | zipper | `output` sweep 8.3 dB > 6 dB |
+| `fx.drive` | driven aliasing | 3.5 kHz sine driven: -26.2 dB > -40 dB |
 | `fx.compressor` | zipper | `makeup` sweep 11.7 dB > 6 dB |
-| `fx.opto` | zipper | `gain` sweep 7.4 dB > 6 dB |
+| `fx.opto` | zipper | `gain` sweep 7.7 dB > 6 dB |
 | `fx.expander` | zipper | `lookahead` sweep 6.3 dB > 6 dB |
 | `fx.expander` | zipper | `output` sweep 19.2 dB > 6 dB |
-| `fx.eq` | zipper | `b4_gain` sweep 11.1 dB > 6 dB |
+| `fx.eq` | zipper | `b4_gain` sweep 11.2 dB > 6 dB |
 | `fx.eq` | zipper | `output` sweep 12.5 dB > 6 dB |
-| `fx.dynamic_eq` | zipper | `b4_gain` sweep 11.1 dB > 6 dB |
+| `fx.dynamic_eq` | zipper | `b4_gain` sweep 11.2 dB > 6 dB |
 | `fx.dynamic_eq` | zipper | `output` sweep 12.5 dB > 6 dB |
 | `fx.vintage_eq` | zipper | `output` sweep 12.2 dB > 6 dB |
 | `fx.limiter` | zipper | `input` sweep 6.7 dB > 6 dB |
 | `fx.master_limiter` | zipper | `input` sweep 6.3 dB > 6 dB |
 | `fx.transient` | zipper | `output` sweep 12.5 dB > 6 dB |
-| `fx.tape` | zipper | `output` sweep 9.5 dB > 6 dB |
+| `fx.tape` | zipper | `output` sweep 9.6 dB > 6 dB |
 | `fx.exciter` | zipper | `output` sweep 8.3 dB > 6 dB |
+| `fx.exciter` | driven aliasing | 3.5 kHz sine driven: -39.0 dB > -40 dB |
 | `fx.amp` | zipper | `output` sweep 11.0 dB > 6 dB |
 | `fx.plate` | zipper | `size` sweep 13.8 dB > 6 dB |
 | `fx.ringmod` | zipper | `drive` sweep 9.7 dB > 6 dB |
-| `fx.channel_strip` | zipper | `input` sweep 18.1 dB > 6 dB |
+| `fx.channel_strip` | zipper | `input` sweep 18.2 dB > 6 dB |
 | `fx.channel_strip` | zipper | `hf_gain` sweep 8.5 dB > 6 dB |
 | `fx.channel_strip` | zipper | `comp_threshold` sweep 12.3 dB > 6 dB |
 | `fx.channel_strip` | zipper | `output` sweep 19.0 dB > 6 dB |
+| `fx.channel_strip` | driven aliasing | 3.5 kHz sine driven: -29.8 dB > -40 dB |
 | `fx.glue` | zipper | `makeup` sweep 13.2 dB > 6 dB |
 | `fx.console` | zipper | `output` sweep 6.3 dB > 6 dB |

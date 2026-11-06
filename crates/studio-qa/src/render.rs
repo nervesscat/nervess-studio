@@ -138,7 +138,11 @@ pub fn process_effect(
 /// A sine of `hz` at `amp`, the same in both channels.
 pub fn sine(hz: f32, amp: f32, frames: usize, sr: f32) -> Stereo {
     let l: Vec<f32> = (0..frames)
-        .map(|i| amp * (2.0 * std::f32::consts::PI * hz * i as f32 / sr).sin())
+        .map(|i| {
+            // In f64: an f32 phase loses precision over a second and reads as noise.
+            let ph = (hz as f64 * i as f64 / sr as f64).fract();
+            amp * (std::f64::consts::TAU * ph).sin() as f32
+        })
         .collect();
     Stereo { r: l.clone(), l }
 }

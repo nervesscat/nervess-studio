@@ -64,6 +64,7 @@ fn main() {
         ("Stereo", format!("correlation ≥ {MIN_CORRELATION}, mono sum ≥ {MIN_MONO_LOSS_DB} dB"), "L/R correlation and the mono sum's level re the louder channel, for the chord or for mono pink noise in."),
         ("Envelope timing", format!("attack {:.1}-{:.1}×, release {:.2}-{:.2}× nominal", ATTACK_RATIO.0, ATTACK_RATIO.1, RELEASE_RATIO.0, RELEASE_RATIO.1), "Amp attack set to 100 ms (time to 90 % of the held level), release to 300 ms (time to -40 dB; the shared envelope's release time runs to -80 dB, so exact is 0.5×)."),
         ("Zipper", format!("≤ {MAX_ZIPPER_DB} dB"), "Each continuous parameter swept min → max over 300 ms in 64-sample automation steps on a 110 Hz sine: the output's peak second difference re the larger of the two held ends (floor 0.01)."),
+        ("Effect aliasing", format!("≤ {MAX_FX_ALIASING_DB} dB at defaults, ≤ {MAX_FX_ALIASING_DRIVEN_DB} dB driven"), "Effects with nonlinear stages: a 3517 Hz sine at -6 dBFS, at defaults and with drive-like parameters at 3/4 of their range; off-grid power at 48 kHz minus that at 192 kHz, re harmonics."),
         ("Effect gain", format!("±{MAX_EFFECT_GAIN_DB} dB"), "-18 dBFS RMS pink noise through the effect at its defaults."),
         ("Reverb ringing", format!("≤ {MAX_RINGING_DB} dB"), "Impulse tail 0.3-1.0 s: the strongest narrow spectral peak (200 Hz-8 kHz) over its ±1/3-octave median. Dense tails read 10-15 dB; metallic ones 25+."),
     ];
@@ -148,15 +149,16 @@ fn main() {
          flat).\n"
     )
     .unwrap();
-    writeln!(w, "| Effect | Category | Worst zipper (param) | Gain dB | DC dBFS | Corr. | Mono dB | Ringing dB | Subnormals | Verdict |").unwrap();
+    writeln!(w, "| Effect | Category | Worst zipper (param) | Aliasing / driven dB | Gain dB | DC dBFS | Corr. | Mono dB | Ringing dB | Subnormals | Verdict |").unwrap();
     writeln!(
         w,
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"
     )
     .unwrap();
     for b in &fx {
         let fails = effect_failures(b);
         let excused = exempt(GAIN_EXEMPT, b.kind).is_some()
+            || exempt(FX_ALIASING_EXEMPT, b.kind).is_some()
             || GAIN_EXEMPT_CATEGORIES.contains(&b.category)
             || b.zipper
                 .iter()
@@ -166,10 +168,12 @@ fn main() {
             .map_or("—".into(), |(p, z)| format!("{z:.1} (`{p}`)"));
         writeln!(
             w,
-            "| `{}` | {} | {} | {:+.1} | {} | {:.2} | {:.1} | {} | {} | {} |",
+            "| `{}` | {} | {} | {} | {:+.1} | {} | {:.2} | {:.1} | {} | {} | {} |",
             b.kind,
             b.category,
             zip,
+            b.aliasing
+                .map_or("—".into(), |(a, d)| format!("{} / {}", db(a), db(d))),
             b.gain_db,
             db(b.dc_db),
             b.correlation,
@@ -278,6 +282,9 @@ fn main() {
     }
     for (k, p, why) in ZIPPER_EXEMPT {
         writeln!(w, "- `{k}` `{p}` zipper: {why}").unwrap();
+    }
+    for (k, why) in FX_ALIASING_EXEMPT {
+        writeln!(w, "- `{k}` aliasing: {why}").unwrap();
     }
     for (k, why) in GAIN_EXEMPT {
         writeln!(w, "- `{k}` gain: {why}").unwrap();

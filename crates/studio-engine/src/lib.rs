@@ -11,6 +11,7 @@ pub mod meters;
 #[cfg(feature = "realtime")]
 pub mod output;
 pub mod pdc;
+mod pool;
 pub mod realtime;
 pub mod renderer;
 pub mod samples;
@@ -21,7 +22,9 @@ pub use meters::{HeldPeak, HeldPeaks, MeterFrame, MeterLevels, Meters};
 #[cfg(feature = "realtime")]
 pub use output::{AudioEngine, EngineError, OutputInfo};
 pub use realtime::{BlockInfo, Controller, LiveHook, Monitor, Processor, TransportState};
-pub use renderer::{tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK};
+pub use renderer::{
+    default_threads, tempo_span, Garbage, Level, Prepared, Renderer, Syncer, BLOCK,
+};
 pub use samples::SampleCache;
 use studio_core::Project;
 use studio_device::DeviceInfo;
@@ -136,6 +139,7 @@ pub fn render_with(
     let total = (seconds * sample_rate as f64).round() as usize;
     let mut r = Renderer::new(syncer.sample_rate());
     drop(r.apply(syncer.prepare(project)));
+    r.set_threads(default_threads());
     let mut out = Stereo {
         sample_rate,
         left: vec![0.0; total],

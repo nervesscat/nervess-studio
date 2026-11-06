@@ -174,8 +174,10 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         pending: VecDeque::new(),
         shared: shared.clone(),
     };
+    let mut renderer = Renderer::new(sample_rate);
+    renderer.set_realtime_threads(crate::renderer::default_threads());
     let processor = Processor {
-        renderer: Renderer::new(sample_rate),
+        renderer,
         rx,
         garbage: gtx,
         old_hooks: htx,

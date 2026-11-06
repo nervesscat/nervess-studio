@@ -10,7 +10,7 @@ Sent with `initialize`; what an agent reads first:
 
 > nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; set_clip_gain_envelope draws clip gain over time; trim_audio_clip trims to zero crossings and slips; detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; consolidate_clips and bounce_selection print audio to new files. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (165)
+## Tools (167)
 
 ### Project, commands, undo
 
@@ -115,6 +115,13 @@ Sent with `initialize`; what an agent reads first:
 | Tool | What it does |
 | --- | --- |
 | [`place_in_stereo`](place_in_stereo.md) | Pan the tracks into a balanced stereo picture in ONE undo step, and explain each move. |
+
+### Sidechains and ducking
+
+| Tool | What it does |
+| --- | --- |
+| [`set_sidechain`](set_sidechain.md) | Key an effect (`device`: id or path like "Bass/Compressor") from another track's signal (`source`: track id or name; taken after its effects, before its fader), or back to its own input with `source: null`. |
+| [`duck`](duck.md) | Duck `track` under `key` (e.g. |
 
 ### Rendering
 

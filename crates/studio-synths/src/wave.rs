@@ -81,6 +81,16 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("sustain", "Sustain", 0.0, 1.0, 0.8, Unit::Normal).group("Amp"),
         ParamInfo::new("release", "Release", 0.0, 10.0, 0.4, Unit::Seconds).group("Amp"),
         ParamInfo::new("velocity", "Velocity", 0.0, 1.0, 0.6, Unit::Normal).group("Amp"),
+        ParamInfo::new(
+            "vel_position",
+            "Vel > Position",
+            -1.0,
+            1.0,
+            0.0,
+            Unit::Generic,
+        )
+        .group("Wave"),
+        ParamInfo::new("spread", "Stereo Spread", 0.0, 1.0, 0.0, Unit::Normal).group("Amp"),
         ParamInfo::new("gain", "Gain", -48.0, 12.0, -10.0, Unit::Db),
     ],
 };
@@ -168,6 +178,10 @@ const CHUNK: usize = 32;
 struct Voice {
     pitch: u8,
     vel: f32,
+    /// The note's raw velocity 0..1, for velocity to wave position.
+    touch: f32,
+    /// -1 (left) .. 1 (right), given at note on.
+    pan: f32,
     age: u64,
     phase: [f32; 2],
     amp: Adsr,
@@ -197,9 +211,14 @@ pub struct Wave {
     mod_adsr: [f32; 4],
     amp_adsr: [f32; 4],
     vel_sens: f32,
+    vel_position: f32,
+    spread: f32,
     gain: f32,
     clock: u64,
 }
+
+/// Pan slots handed out to successive notes, so a chord fans out across the field.
+const PAN_SLOTS: [f32; 8] = [-1.0, 1.0, -0.5, 0.5, -0.75, 0.75, -0.25, 0.25];
 
 impl Wave {
     pub fn new(sample_rate: f32) -> Self {
@@ -207,6 +226,8 @@ impl Wave {
             .map(|_| Voice {
                 pitch: 0,
                 vel: 0.0,
+                touch: 0.0,
+                pan: 0.0,
                 age: 0,
                 phase: [0.0; 2],
                 amp: Adsr::default(),
@@ -236,6 +257,8 @@ impl Wave {
             mod_adsr: [0.01, 0.8, 0.3, 0.5],
             amp_adsr: [0.005, 0.5, 0.8, 0.4],
             vel_sens: 0.6,
+            vel_position: 0.0,
+            spread: 0.0,
             gain: studio_device::db_to_gain(-10.0),
             clock: 0,
         };
@@ -302,6 +325,8 @@ impl Instrument for Wave {
             "sustain" => self.amp_adsr[2] = value,
             "release" => self.amp_adsr[3] = value,
             "velocity" => self.vel_sens = value.clamp(0.0, 1.0),
+            "vel_position" => self.vel_position = value,
+            "spread" => self.spread = value.clamp(0.0, 1.0),
             "gain" => self.gain = studio_device::db_to_gain(value),
             _ => return,
         }
@@ -318,6 +343,8 @@ impl Instrument for Wave {
         let v = &mut self.voices[i];
         v.pitch = pitch;
         v.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
+        v.touch = velocity.clamp(0.0, 1.0);
+        v.pan = PAN_SLOTS[(self.clock % PAN_SLOTS.len() as u64) as usize];
         v.age = self.clock;
         if !v.amp.is_active() {
             v.phase = [0.0, 0.25];
@@ -354,7 +381,13 @@ impl Instrument for Wave {
             let lfo = self.lfo.1 * 0.5 * (TAU * self.lfo_phase).sin();
             for v in voices.iter_mut().filter(|v| v.amp.is_active()) {
                 // Control rate: the wave position and filter move once per chunk.
-                let pos = self.position + self.env_position * v.mod_value + lfo;
+                let pos = self.position
+                    + self.env_position * v.mod_value
+                    + self.vel_position * v.touch
+                    + lfo;
+                // Balance, not a pan law: at zero spread both sides stay at unity as before.
+                let pan = v.pan * self.spread;
+                let (gl, gr) = ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0));
                 let hz1 = midi_to_hz(v.pitch as f32);
                 let hz2 = midi_to_hz(v.pitch as f32 + semi2 + detune2 / 100.0);
                 let (inc1, inc2) = (hz1 / sr, hz2 / sr);
@@ -383,8 +416,8 @@ impl Instrument for Wave {
                         v.filter.process(x).low
                     };
                     let s = y * v.amp.next() * v.vel * self.gain;
-                    *l += s;
-                    *r += s;
+                    *l += s * gl;
+                    *r += s * gr;
                 }
             }
         }
@@ -412,6 +445,7 @@ static PRESETS: &[Preset] = &[
             ("attack", 0.8),
             ("release", 1.5),
             ("cutoff", 6_000.0),
+            ("spread", 0.7),
         ],
     },
     Preset {
@@ -428,6 +462,7 @@ static PRESETS: &[Preset] = &[
             ("release", 1.5),
             ("osc2_mix", 0.4),
             ("osc2_semi", 12.0),
+            ("spread", 0.5),
         ],
     },
     Preset {
@@ -595,6 +630,8 @@ static PRESETS: &[Preset] = &[
             ("filter_mode", 1.0),
             ("cutoff", 2_500.0),
             ("env_filter", 2.0),
+            ("vel_position", 0.3),
+            ("spread", 0.4),
             ("decay", 1.8),
             ("sustain", 0.0),
             ("release", 1.0),
@@ -660,6 +697,31 @@ mod tests {
             let p = peak(&mut s, 2);
             assert!(p > 0.01 && p < 2.0, "{} peak {p}", preset.name);
         }
+    }
+
+    #[test]
+    fn spread_fans_a_chord_out_and_velocity_moves_the_wave() {
+        let render = |spread: f32, vel_position: f32, vel: f32| {
+            let mut s = Wave::new(48_000.0);
+            s.set_param("spread", spread);
+            s.set_param("vel_position", vel_position);
+            s.note_on(60, vel);
+            s.note_on(67, vel);
+            let (mut l, mut r) = (vec![0.0; 4800], vec![0.0; 4800]);
+            s.render(&mut l, &mut r);
+            (l, r)
+        };
+        let diff = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f32>();
+        let (l, r) = render(0.0, 0.0, 1.0);
+        assert_eq!(l, r, "no spread stays mono");
+        let (l2, r2) = render(1.0, 0.0, 1.0);
+        assert!(diff(&l2, &r2) > 1.0, "full spread separates the channels");
+        assert!(l2.iter().map(|x| x.abs()).fold(0.0, f32::max) > 0.01);
+        let (soft, _) = render(0.0, 1.0, 0.2);
+        let (hard, _) = render(0.0, 1.0, 1.0);
+        let gain = 1.0 / (0.4 + 0.6 * 0.2);
+        let soft: Vec<f32> = soft.iter().map(|x| x * gain).collect();
+        assert!(diff(&soft, &hard) > 1.0, "velocity moves the wave position");
     }
 
     #[test]

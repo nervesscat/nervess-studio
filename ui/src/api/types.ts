@@ -481,6 +481,9 @@ export interface MeterFrame {
   loudness?: LoudnessReadout | null;
   /** Gain reduction (dB, > 0) by device id, while effects turn their signal down. */
   reduction?: Record<string, number>;
+  /** Each track's share of the audio deadline (1.0 = all of it) by track id; tracks costing
+   * under 0.01% are left out. */
+  dsp?: Record<string, number>;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */

@@ -489,6 +489,16 @@ pub fn meters_msg(monitor: &Monitor) -> (Value, bool) {
             .collect();
         msg["reduction"] = Value::Object(reduction);
     }
+    if !frame.dsp.is_empty() {
+        // Each track's share of the audio deadline (1.0 = all of it), for the mixer's DSP
+        // readouts.
+        let dsp: serde_json::Map<String, Value> = frame
+            .dsp
+            .iter()
+            .map(|(id, d)| (id.to_string(), json!((d * 10_000.0).round() / 10_000.0)))
+            .collect();
+        msg["dsp"] = Value::Object(dsp);
+    }
     (msg, any)
 }
 

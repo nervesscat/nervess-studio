@@ -756,6 +756,9 @@ pub struct Renderer {
     automation: Automation,
     /// Leave out tracks that cannot change the output (see [`Renderer::skip_unheard`]).
     skip_unheard: bool,
+    /// Time every track's rendering, not just when choosing a parallel order: a realtime
+    /// engine shows each track's share of the deadline ([`Renderer::track_costs`]).
+    measure_costs: bool,
 }
 
 /// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
@@ -796,6 +799,7 @@ impl Renderer {
             effect_tempo: f64::NAN,
             pool: None,
             skip_unheard: false,
+            measure_costs: false,
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             automation: Automation::default(),
@@ -822,6 +826,15 @@ impl Renderer {
     /// workers run at the callback's priority.
     pub fn set_realtime_threads(&mut self, threads: usize) {
         self.make_pool(threads, true);
+        self.measure_costs = true;
+    }
+
+    /// What each track's instrument, clips and effects cost to render, in ns per block
+    /// (smoothed), in the order of [`Renderer::track_levels`]. Measured when rendering in
+    /// parallel and always on a realtime renderer; 0 for tracks rendered in the ordered pass
+    /// (returns, groups, frozen and sidechained tracks). Does not allocate.
+    pub fn track_costs(&self) -> impl Iterator<Item = (Id, f32)> + '_ {
+        self.tracks.iter().map(|t| (t.id, t.cost))
     }
 
     fn make_pool(&mut self, threads: usize, realtime: bool) {
@@ -1183,7 +1196,7 @@ impl Renderer {
             project: &project,
             tracks: self.tracks.as_mut_ptr(),
             order: &self.jobs[..n],
-            timed: parallel,
+            timed: parallel || self.measure_costs,
             sleep_after,
             skip_unheard: self.skip_unheard,
             start,

@@ -283,6 +283,7 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
     master_analysis: msg.master_analysis,
     loudness: msg.loudness,
     reduction: msg.reduction,
+    dsp: msg.dsp,
   };
 }
 

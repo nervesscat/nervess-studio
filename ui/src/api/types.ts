@@ -252,6 +252,8 @@ export interface Analysis {
   clipped_samples: number;
   rms_envelope_db: number[];
   stereo_correlation: number;
+  /** Integrated loudness (BS.1770, gated); null when silent. */
+  loudness_lufs: number | null;
 }
 
 export interface BounceResult {

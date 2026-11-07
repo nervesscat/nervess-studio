@@ -13,6 +13,7 @@ mod ffi;
 mod processor;
 pub mod ttl;
 mod urid;
+pub mod user_presets;
 mod worker;
 
 use crate::{Format, ParamDesc, PluginDesc, PresetDesc};
@@ -235,6 +236,18 @@ impl PluginSpec {
             .filter(|(_, p)| !p.side)
             .map(|(i, _)| i);
         [main.next(), main.next()]
+    }
+
+    /// Sidechain inputs (left, then right if there is one), as positions among the audio
+    /// inputs: inputs marked as sidechains or named so, that are not main inputs.
+    pub fn sidechain(&self) -> Vec<usize> {
+        let main = self.main_audio(true);
+        self.audio(true)
+            .enumerate()
+            .filter(|(i, p)| p.side && !main.contains(&Some(*i)))
+            .map(|(i, _)| i)
+            .take(2)
+            .collect()
     }
 
     pub fn audio(&self, input: bool) -> impl Iterator<Item = &PortSpec> {
@@ -564,10 +577,29 @@ pub fn describe(bundle: &Path) -> Result<Vec<PluginDesc>, String> {
     Ok(out)
 }
 
+/// Bundles read for instantiation, by path, with the bundle's modification time: big bundles
+/// (lsp-plugins holds 32 MB of Turtle) take a second to read, and every new device needs its
+/// plugin's ports.
+static SPECS: std::sync::Mutex<Vec<(PathBuf, u64, std::sync::Arc<Vec<PluginSpec>>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn bundle_specs(bundle: &Path) -> Result<std::sync::Arc<Vec<PluginSpec>>, String> {
+    let modified = crate::scan::modified_ms(bundle);
+    let mut cache = SPECS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, _, s)) = cache.iter().find(|(p, m, _)| p == bundle && *m == modified) {
+        return Ok(s.clone());
+    }
+    let s = std::sync::Arc::new(specs(bundle)?);
+    cache.retain(|(p, _, _)| p != bundle);
+    cache.push((bundle.to_path_buf(), modified, s.clone()));
+    Ok(s)
+}
+
 fn find_spec(desc: &PluginDesc) -> Result<PluginSpec, String> {
-    specs(&desc.path)?
-        .into_iter()
+    bundle_specs(&desc.path)?
+        .iter()
         .find(|s| s.uri == desc.id)
+        .cloned()
         .ok_or_else(|| format!("{} is no longer in {}", desc.id, desc.path.display()))
 }
 
@@ -742,6 +774,21 @@ mod tests {
             port(2, "in_l", true, Some("left")),
         ];
         assert_eq!(s.main_audio(true), [Some(2), Some(1)]);
+    }
+
+    #[test]
+    fn instantiation_reads_a_bundle_once_until_it_changes() {
+        let d = bundle("cache");
+        let a = bundle_specs(&d).unwrap();
+        let b = bundle_specs(&d).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&a, &b), "read once");
+        // A change to the bundle (a newer file) reads it again.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let text = std::fs::read_to_string(d.join("synth.ttl")).unwrap();
+        std::fs::write(d.join("synth.ttl"), text.replace("Test Synth", "Renamed")).unwrap();
+        let c = bundle_specs(&d).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&a, &c));
+        assert!(c.iter().any(|s| s.name == "Renamed"));
     }
 
     #[test]

@@ -18,7 +18,8 @@ import { Toolbar } from "./Toolbar";
 import { DEFAULT_SENSITIVITY, transientRequest } from "./transients";
 import { useTransients } from "./useTransients";
 import { runAudioTool } from "../../lib/audioTools";
-import { clipPeak, normalizeGain } from "./wave";
+import { DEFAULT_THRESHOLD_DB, stripRequest, tidyThreshold } from "./silence";
+import { clipPeak, clipRms, normalizeGainFor } from "./wave";
 import "../PianoRoll/pianoroll.css";
 import "./audioclip.css";
 
@@ -63,6 +64,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const [hot, setHot] = useState<Scene["hot"]>(null);
   const [showHits, setShowHits] = useState(false);
   const [sensitivity, setSensitivity] = useState(DEFAULT_SENSITIVITY);
+  const [thresholdDb, setThresholdDb] = useState(DEFAULT_THRESHOLD_DB);
   const hits = useTransients(clip, showHits && !!a, sensitivity, bpm);
 
   // A landed edit (or anyone else's) replaces the preview.
@@ -84,10 +86,19 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
 
   // Normalize, approximated from the coarse peaks.
   const coarse = a ? peaksFor(a.source, PEAK_LEVELS[0], PEAK_LEVELS) : null;
-  const normGain = useMemo(
-    () => normalizeGain(props.normalize, props.normalize_peak_db, coarse && coarse !== "failed" ? clipPeak(coarse, { ...wave, secondsPerPx: 1 }) : 0),
-    [props.normalize, props.normalize_peak_db, coarse, offset, clipSeconds, props.reversed, props.reverse_anchor],
-  );
+  const normalizeMode = props.normalize_mode ?? "peak";
+  const loudnessDb = props.normalize_loudness_db ?? g.DEFAULT_PROPS.normalize_loudness_db!;
+  const normGain = useMemo(() => {
+    const ok = coarse && coarse !== "failed";
+    const span = { ...wave, secondsPerPx: 1 };
+    return normalizeGainFor(props.normalize, {
+      mode: normalizeMode,
+      peakDb: props.normalize_peak_db,
+      loudnessDb,
+      peak: ok ? clipPeak(coarse, span) : 0,
+      rms: ok && normalizeMode !== "peak" ? clipRms(coarse, span) : 0,
+    });
+  }, [props.normalize, props.normalize_peak_db, normalizeMode, loudnessDb, coarse, offset, clipSeconds, props.reversed, props.reverse_anchor]);
 
   // ---- Size, first fit ----
   useLayoutEffect(() => {
@@ -204,6 +215,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   };
   const slice = () => void runAudioTool("slice_clip", transientRequest(clip.id, sensitivity));
   const toSampler = () => void runAudioTool("slice_to_sampler", transientRequest(clip.id, sensitivity));
+  const stripSilence = () => void runAudioTool("strip_silence", stripRequest(clip.id, thresholdDb));
   const fit = () => setView((v) => g.fitView(clip.length, v.width, v.height));
   const zoom = (f: number) => setView((v) => g.zoomAt(v, f, v.width / 2, clip.length));
 
@@ -373,6 +385,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         reversed={props.reversed}
         normalize={props.normalize}
         normalizePeakDb={props.normalize_peak_db}
+        normalizeMode={normalizeMode}
+        normalizeLoudnessDb={loudnessDb}
         removeDc={props.remove_dc}
         onProps={setProps}
         points={envelope.length}
@@ -388,6 +402,9 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         hitCount={hits ? hits.length : null}
         onSlice={slice}
         onToSampler={toSampler}
+        thresholdDb={thresholdDb}
+        onThreshold={(v) => setThresholdDb(tidyThreshold(v))}
+        onStripSilence={stripSilence}
       />
       <div className="pr-canvas-wrap" ref={wrap}>
         <canvas

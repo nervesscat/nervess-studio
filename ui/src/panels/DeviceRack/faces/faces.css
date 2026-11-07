@@ -128,7 +128,7 @@
 .fx-zones-face { flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .fx-zones-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 100%; overflow-x: auto; }
 .fx-zones-bar { display: flex; align-items: center; gap: 8px; min-height: 18px; font-size: var(--fs-tiny); color: var(--muted); }
-.fx-zones-count { font: 600 10px var(--mono); color: var(--text); }
+.fx-zones-count { font: 600 var(--fs-tiny) var(--mono); color: var(--text); }
 .fx-zones-source { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
 .fx-zones-hint { margin-left: auto; }
 .fx-zones-map { flex: none; border: 1px solid var(--line-2); border-radius: 2px; background: var(--bg); }
@@ -140,12 +140,12 @@
 .fx-zone:hover rect { fill: color-mix(in srgb, var(--accent) 42%, transparent); }
 .fx-zone.is-selected rect { fill: color-mix(in srgb, var(--accent-2) 40%, transparent); stroke: var(--text-bright); }
 .fx-zone-root { stroke: var(--text-bright); stroke-width: 1.5; pointer-events: none; }
-.fx-zone text { fill: var(--text); font: 600 9px var(--font); pointer-events: none; }
+.fx-zone text { fill: var(--text); font: 600 var(--fs-micro) var(--font); pointer-events: none; }
 .fx-zones-drop { fill: color-mix(in srgb, var(--accent-2) 55%, transparent); pointer-events: none; }
 .fx-zones-key { fill: var(--panel-3); }
 .fx-zones-key.is-black { fill: var(--line-2); }
 .fx-zones-key.is-in { fill: var(--accent-2); }
-.fx-zones-octaves { position: relative; height: 11px; font: 8px var(--mono); color: var(--muted); }
+.fx-zones-octaves { position: relative; height: 11px; font: var(--fs-nano) var(--mono); color: var(--muted); }
 .fx-zones-octaves span { position: absolute; top: 0; }
 .fx-zone-edit { display: flex; flex-direction: column; gap: 4px; min-width: 200px; max-width: 320px; }
 .fx-zone-edit .fx-panel-name, .fx-zones-group .fx-panel-name { display: flex; align-items: center; gap: 4px; margin: 0; padding: 2px 0; }
@@ -156,3 +156,10 @@
 .fx-zones-group { display: flex; flex-direction: column; gap: 3px; padding: 0 7px; border-right: 1px solid var(--line); }
 .fx-zones-group:first-child { padding-left: 0; }
 .fx-zones-group:last-child { border-right: 0; }
+
+/* ---- A drum machine's own patterns: the step grid over its pattern data ---- */
+.fx-pattern { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fx-pattern-len { flex-direction: row; align-items: center; gap: 4px; }
+.fx-pattern-grid .fx-drums-pad { justify-content: space-between; width: 120px; }
+.fx-pattern-pad { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-tiny) var(--font); color: var(--text); }
+.fx-pattern-grid .fx-pad-note { font: var(--fs-micro) var(--mono); color: var(--muted); }

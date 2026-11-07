@@ -1,5 +1,7 @@
 import type {
+  TrackPreset,
   ActionEntry,
+  Beats,
   Analysis,
   ChainPreset,
   FavKey,
@@ -23,6 +25,7 @@ import type {
   AutosaveSettings,
   DemoEntry,
   FileEntry,
+  FolderListing,
   UnsavedWork,
   ProjectVersion,
   StartPageData,
@@ -31,6 +34,7 @@ import type {
   ForgetPreview,
   ForgetRange,
   ForgetResult,
+  History,
   LogPrivacy,
   FileStatus,
   Id,
@@ -54,7 +58,7 @@ import type {
   MappingTarget,
   MidiInEvent,
   RecordSettings,
-  RecordStopResult, MidiOutputs } from "./types";
+  RecordStopResult, MidiOutputs, InputRoute } from "./types";
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
@@ -84,8 +88,14 @@ export const api = {
   /** Runs commands as one undo step. */
   execute: (commands: Command[]) =>
     post("/api/commands", { commands }).then((r) => json<{ outcomes: { created: number[] }[] }>(r)),
+  /** Runs one of the studio's music tools (the MCP's) on the project as the human: one undo step. */
+  music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  /** The labelled undo history and where the session stands in it. */
+  history: () => fetch("/api/history").then((r) => json<History>(r)),
+  /** Undoes or redoes until `position` steps of the history are applied. */
+  historyJump: (position: number) => post("/api/history/jump", { position }).then((r) => json<History>(r)),
   adjectives: (device?: Id) =>
     fetch(device === undefined ? "/api/adjectives" : `/api/adjectives?device=${device}`).then((r) => json<AdjectiveInfo[]>(r)),
   /** A device, a track's chain or the master's; `adjective` may be a phrase ("a bit warmer and wider"). */
@@ -118,6 +128,10 @@ export const api = {
   },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
   files: {
+    /** A folder's subfolders and projects (default: the studio's projects folder). */
+    browse: (dir?: string) =>
+      fetch(`/api/files/browse${dir ? `?dir=${encodeURIComponent(dir)}` : ""}`).then((r) => json<FolderListing>(r)),
+    makeFolder: (path: string) => post("/api/files/folder", { path }).then((r) => json<FolderListing>(r)),
     current: () => fetch("/api/files/current").then((r) => json<FileStatus>(r)),
     recent: () => fetch("/api/files/recent").then((r) => json<FileEntry[]>(r)),
     /** Takes a project off the recent list (the file stays), or clears the list without a path. */
@@ -138,6 +152,10 @@ export const api = {
     /** Saves to the project's file; fails (409) while it has none: use `saveAs`. */
     save: () => post("/api/files/save").then((r) => json<FileStatus>(r)),
     saveAs: (path: string) => post("/api/files/save-as", { path }).then((r) => json<FileStatus>(r)),
+    /** Writes the project to another file and stays on the open one. */
+    saveCopy: (path: string) => post("/api/files/save-copy", { path }).then((r) => json<{ path: string }>(r)),
+    /** Opens the project's file again, dropping the unsaved changes (autosaved first). */
+    revert: () => post("/api/files/revert").then((r) => json<FileStatus>(r)),
     /** Autosaves newer than their file, and whether the last session crashed. */
     unsaved: () => fetch("/api/files/unsaved").then((r) => json<UnsavedWork>(r)),
     /** Opens an autosave as unsaved changes to the file it came from. */
@@ -234,6 +252,16 @@ export const api = {
     /** Replaces the track's instrument and effects with the chain's (one undo step). */
     apply: (track: Id, name: string) => post("/api/chains/apply", { track, name }).then((r) => json<unknown>(r)),
   },
+  /** Whole tracks the user saved: chain, mixer, sends and, as a template, clips. */
+  trackPresets: {
+    list: () => fetch("/api/track-presets").then((r) => json<{ presets: TrackPreset[] }>(r)).then((v) => v.presets),
+    save: (body: { track: Id; name: string; keep_clips?: boolean; tags?: string[]; category?: string; overwrite?: boolean }) =>
+      post("/api/track-presets", body).then((r) => json<TrackPreset>(r)),
+    delete: (name: string) => post("/api/track-presets/delete", { name }).then((r) => json<unknown>(r)),
+    /** Adds a new track from a preset at `index` (one undo step); its clips from beat `at`. */
+    add: (name: string, index?: number, at = 0) =>
+      post("/api/track-presets/add", { name, index, at }).then((r) => json<{ track: Id }>(r)),
+  },
   /** Project templates, built in and the user's. */
   templates: {
     list: () =>
@@ -260,7 +288,11 @@ export const api = {
     status: () => fetch("/api/io").then((r) => json<IoStatus>(r)),
     /** The MIDI outputs an external instrument can play, and those in use. */
     midiOutputs: () => fetch("/api/io/midi/outputs").then((r) => json<MidiOutputs>(r)),
+    /** Sends MIDI clock to an output port, or stops (`null`). */
+    setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
+    /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */
+    setInputRoute: (id: string, route: Partial<InputRoute>) => post("/api/io/midi/route", { id, route }).then((r) => json<IoStatus>(r)),
     disconnectMidi: (id: string) => post("/api/io/midi/disconnect", { id }).then((r) => json<IoStatus>(r)),
     rescanMidi: () => post("/api/io/midi/rescan").then((r) => json<IoStatus>(r)),
     setAudioInput: (choice: AudioInputRequest) => post("/api/io/audio-input", choice).then((r) => json<IoStatus>(r)),
@@ -285,6 +317,10 @@ export const api = {
       post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
     /** The MIDI monitor: messages from every connected input after sequence number `since`. */
     midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
+    /** Step input on (`clip`) or off (`clip: null`); absent fields keep their value. */
+    step: (body: { clip: Id | null; cursor?: Beats; step?: Beats; gate?: number }) => post("/api/io/step", body).then((r) => json<IoStatus>(r)),
+    /** Moves the step cursor: 1 = a rest, -1 = back a step. */
+    stepAdvance: (steps: number) => post("/api/io/step/advance", { steps }).then((r) => json<IoStatus>(r)),
   },
 };
 
@@ -315,6 +351,7 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
     master_analysis: msg.master_analysis,
     loudness: msg.loudness,
     reduction: msg.reduction,
+    dsp: msg.dsp,
   };
 }
 

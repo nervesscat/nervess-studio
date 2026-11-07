@@ -93,6 +93,12 @@ pub trait Host {
     /// the UI opens a file.
     fn project_loaded(&mut self) {}
 
+    /// The live input's record settings (mode, quantize, punch, count-in, input monitoring,
+    /// latency compensation) after changing the fields of `patch` (an object; `{}` reads them).
+    fn record_settings(&mut self, _patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        Err("no live input here: this MCP server is not running inside the studio".into())
+    }
+
     /// The realtime engine's meters right now; reading them clears the master's clip flag.
     fn meters(&mut self) -> Result<LiveMeters, String> {
         Err("no live meters here: this MCP server is not running inside the studio".into())
@@ -130,6 +136,18 @@ pub trait Host {
     /// How many notes a capture would take now, when the studio has live input.
     fn capture_notes(&mut self) -> Option<usize> {
         None
+    }
+
+    /// The human's live inputs as the studio sees them (MIDI and audio inputs, what is
+    /// connected, record settings, whether a recording runs), or `None` without live input.
+    fn live_inputs(&self) -> Option<Value> {
+        None
+    }
+
+    /// MIDI hardware: `what` is "outputs" (the output ports), "clock_out" ({port}),
+    /// "input_route" ({id, channels, block, channel, transpose, thru}) or "monitor" ({since}).
+    fn midi_io(&mut self, _what: &str, _args: &Value) -> Result<Value, String> {
+        Err("MIDI hardware is only available inside the studio".into())
     }
 }
 

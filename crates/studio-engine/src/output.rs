@@ -218,6 +218,14 @@ fn build<T: SizedSample + FromSample<f32>>(
             move |e: cpal::Error| {
                 if e.kind() == cpal::ErrorKind::Xrun {
                     monitor.count_xrun();
+                } else if matches!(
+                    e.kind(),
+                    cpal::ErrorKind::DeviceNotAvailable
+                        | cpal::ErrorKind::HostUnavailable
+                        | cpal::ErrorKind::StreamInvalidated
+                ) {
+                    eprintln!("audio output: the device went away ({e})");
+                    monitor.mark_device_lost();
                 } else {
                     eprintln!("audio output: {e}");
                 }

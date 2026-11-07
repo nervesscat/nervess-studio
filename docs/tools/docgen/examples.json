@@ -40,6 +40,8 @@
   { "tool": "mix", "arguments": { "tracks": [ { "track": "Drums", "volume_db": -2 }, { "track": "Sub", "volume_db": -6, "pan": 0 } ], "master_volume_db": -1 } },
   { "tool": "undo" },
   { "tool": "redo" },
+  { "tool": "undo_history" },
+  { "tool": "jump_history", "arguments": { "position": 1000 } },
   { "tool": "render_and_analyze", "arguments": { "seconds": 2, "envelope": "1s" }, "volatile": true },
   { "tool": "analyze_mix", "arguments": { "seconds": 2 }, "volatile": true },
   { "tool": "spectrum", "arguments": { "track": "Bass", "seconds": 2 }, "volatile": true },
@@ -60,5 +62,12 @@
   { "tool": "recent_feedback", "arguments": { "limit": 5 } },
   { "tool": "replay_log", "arguments": { "until_seq": 3 } },
   { "tool": "forget_actions", "arguments": { "since_ms": 1767225600000 } },
-  { "tool": "remove_track", "arguments": { "track": "Arp" } }
+  { "tool": "remove_track", "arguments": { "track": "Arp" } },
+  { "tool": "create_track", "shown": false, "arguments": { "name": "Beat", "instrument": "synth.drummachine" } },
+  { "tool": "program_pattern", "arguments": { "device": "Beat", "pattern": "A", "swing": 56, "steps": { "kick": "x...x...x...x...", "snare": "....X.......X...", "closed_hat": "x.x.x.x.x.x.x.x5", "open_hat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, { "flam": true, "prob": 50 }] } } },
+  { "tool": "program_pattern", "arguments": { "device": "Beat", "pattern": "B", "text": "length=16 swing=56; 1:x..x..x...x..x..; 3:....X.......X..f; 4:............x..." } },
+  { "tool": "set_pattern_chain", "arguments": { "device": "Beat", "chain": "A*3 B" } },
+  { "tool": "load_kit", "arguments": { "device": "Beat", "pads": { "kick": "factory:boom", "snare": "909 Snare", "closed_hat": "909 Closed Hat" } } },
+  { "tool": "pattern_to_clip", "arguments": { "device": "Beat", "pattern": "A", "repeats": 2, "keep_sequencer": true } },
+  { "tool": "clip_to_pattern", "arguments": { "clip": "Pattern A", "pattern": "C", "length": 16 } }
 ]

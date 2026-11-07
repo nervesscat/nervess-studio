@@ -110,7 +110,7 @@ pub fn tools() -> Vec<Tool> {
 /// The data directory, absolute.
 /// Where audio clips' relative sample paths resolve: next to the open project's file, else in
 /// `<data>/projects`, as the studio's engine resolves them.
-fn sample_dir(ctx: &Ctx) -> PathBuf {
+pub(crate) fn sample_dir(ctx: &Ctx) -> PathBuf {
     ctx.host
         .as_ref()
         .and_then(|h| h.project_file())
@@ -138,7 +138,7 @@ fn resolve_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
 }
 
 /// A project path argument: like [`resolve_path`], but a bare file name goes in `projects/`.
-fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
     let bare = Path::new(p.trim()).components().count() == 1 && !Path::new(p.trim()).is_absolute();
     if bare {
         Ok(projects_dir(ctx).join(p.trim()))
@@ -271,7 +271,7 @@ fn open_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
                 first.display()
             )
         })?;
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
+    let path = studio_files::paths::canonical(&path);
     let project = doc::open(&path).map_err(|e| e.to_string())?;
     let name = project.name.clone();
     let previous = load(ctx, project, Some(&path))?;

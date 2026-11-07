@@ -25,6 +25,70 @@ macro_rules! filter_brighter {
 static TABLES: &[(&str, Table)] = &[
     // ---- instruments ----
     (
+        "synth.alphajuno",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("env_amt", 0.08, 0.0, 0.8)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 20_000.0),
+                    add("env_amt", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 20_000.0),
+                    set_if("sub", 0.0, 1.0),
+                    add("sub_level", 0.15, 0.0, 0.7),
+                    add("drift", 0.1, 0.0, 0.6),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("t1", 0.4, 0.001, 10.0),
+                    mul("t2", 0.75, 0.05, 10.0),
+                    add("env_amt", 0.15, 0.0, 0.8),
+                    add("vel_sens", 0.15, 0.0, 0.8),
+                ],
+            ),
+            (
+                Wider,
+                &[
+                    steps("unison", 1.0, 1.0, 6.0),
+                    mul("detune", 1.3, 8.0, 40.0),
+                    add("spread", 0.2, 0.0, 1.0),
+                    set_if("chorus", 0.0, 1.0),
+                ],
+            ),
+            (
+                MoreSpace,
+                &[mul("t4", 1.5, 0.1, 4.0), set_if("chorus", 0.0, 1.0)],
+            ),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("noise", 0.05, 0.0, 0.3),
+                    add("drift", 0.1, 0.0, 0.7),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("t1", 3.0, 0.01, 1.0),
+                    mul("t4", 1.5, 0.1, 3.0),
+                    mul("cutoff", 0.8, 400.0, 20_000.0),
+                    add("env_amt", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "synth.basic",
         &[
             (
@@ -242,6 +306,54 @@ static TABLES: &[(&str, Table)] = &[
                     mul("f_attack", 3.0, 0.01, 1.0),
                     mul("cutoff", 0.8, 300.0, 20_000.0),
                     add("drive", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "synth.jupiter",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("env_amt", 0.08, 0.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("env_amt", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("slop", 0.15, 0.0, 0.7),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("e2_attack", 0.4, 0.001, 10.0),
+                    mul("e1_decay", 0.75, 0.05, 10.0),
+                    add("env_amt", 0.15, 0.0, 0.85),
+                ],
+            ),
+            (Wider, &[add("spread", 0.3, 0.0, 1.0)]),
+            (MoreSpace, &[mul("e2_release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("cross_mod", 0.1, 0.0, 0.5),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("e2_attack", 3.0, 0.01, 1.0),
+                    mul("e2_release", 1.5, 0.1, 3.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
                 ],
             ),
         ],
@@ -896,6 +1008,53 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.polysix",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("eg_int", 0.08, 0.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("eg_int", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("sub_level", 0.15, 0.0, 0.7),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("attack", 0.4, 0.001, 10.0),
+                    mul("decay", 0.75, 0.05, 10.0),
+                    add("eg_int", 0.15, 0.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("noise", 0.05, 0.0, 0.3),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("attack", 3.0, 0.01, 1.0),
+                    mul("release", 1.5, 0.1, 3.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "synth.gameboy",
         &[
             (
@@ -1083,6 +1242,53 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.proone",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("env_amt", 0.08, 0.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("env_amt", -0.08, 0.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("b_level", 0.15, 0.0, 0.8),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("amp_attack", 0.4, 0.001, 10.0),
+                    mul("f_decay", 0.75, 0.05, 10.0),
+                    add("env_amt", 0.15, 0.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("amp_release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("resonance", 0.15, 0.0, 0.8),
+                    add("noise", 0.05, 0.0, 0.3),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    mul("amp_attack", 3.0, 0.01, 1.0),
+                    mul("amp_release", 1.5, 0.1, 3.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.chorus",
         &[
             (Brighter, &[mul("tone", 1.3, 3000.0, 16_000.0)]),
@@ -1220,6 +1426,49 @@ static TABLES: &[(&str, Table)] = &[
                 &[
                     add("mix", -0.08, 0.05, 1.0),
                     mul("high_cut", 0.85, 2000.0, 20_000.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "synth.sem",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("env_amt", 0.08, -1.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("env_amt", -0.08, -1.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("v2_level", 0.15, 0.0, 0.9),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("e2_attack", 0.4, 0.001, 10.0),
+                    mul("e1_decay", 0.75, 0.05, 10.0),
+                    add("env_amt", 0.15, -1.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("e2_decay", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[add("resonance", 0.15, 0.0, 0.8), add("fm", 0.1, 0.0, 0.5)],
+            ),
+            (
+                Softer,
+                &[
+                    mul("e2_attack", 3.0, 0.01, 1.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
                 ],
             ),
         ],
@@ -2603,6 +2852,41 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "fx.dual_filter",
+        &[
+            (
+                Brighter,
+                &[mul("a_cutoff", 1.5, 300.0, 18_000.0).when("a_mode", 0.0)],
+            ),
+            (
+                Darker,
+                &[mul("a_cutoff", 0.66, 150.0, 20_000.0).when("a_mode", 0.0)],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("a_cutoff", 0.85, 300.0, 20_000.0).when("a_mode", 0.0),
+                    mul("b_cutoff", 0.8, 20.0, 2000.0).when("b_mode", 1.0),
+                ],
+            ),
+            (Punchier, &[add("env_a", 0.5, -4.0, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("a_resonance", 0.1, 0.0, 0.85),
+                    add("b_resonance", 0.1, 0.0, 0.85),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("a_resonance", -0.1, 0.0, 1.0),
+                    add("b_resonance", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "fx.hall",
         &[
             (Brighter, &[mul("damping", 1.4, 2000.0, 18_000.0)]),
@@ -2636,6 +2920,36 @@ static TABLES: &[(&str, Table)] = &[
                 &[
                     add("diffusion", 0.1, 0.0, 1.0),
                     add("early", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "fx.ms20",
+        &[
+            (Brighter, &[mul("lp_cutoff", 1.6, 200.0, 18_000.0)]),
+            (Darker, &[mul("lp_cutoff", 0.62, 150.0, 20_000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("lp_cutoff", 0.85, 300.0, 20_000.0),
+                    set_if("model", 0.0, 1.0),
+                ],
+            ),
+            (Punchier, &[add("env_amount", 0.5, -4.0, 4.0)]),
+            (
+                Dirtier,
+                &[
+                    add("drive", 6.0, 0.0, 24.0),
+                    add("lp_peak", 0.1, 0.0, 0.9),
+                    set_if("model", 1.0, 0.0),
+                ],
+            ),
+            (
+                Softer,
+                &[
+                    add("lp_peak", -0.1, 0.0, 1.0),
+                    add("drive", -3.0, 0.0, 24.0),
                 ],
             ),
         ],
@@ -2772,7 +3086,13 @@ static TABLES: &[(&str, Table)] = &[
 const FM: &[&str] = &["synth.fm4", "synth.dx"];
 
 /// Devices whose moves are computed from their state (FM algorithms, pads, enabled bands).
-const COMPUTED: &[&str] = &["synth.fm4", "synth.dx", "synth.drumsampler", "fx.pro_eq"];
+const COMPUTED: &[&str] = &[
+    "synth.fm4",
+    "synth.dx",
+    "synth.drumsampler",
+    "synth.drummachine",
+    "fx.pro_eq",
+];
 
 /// Whether `kind` has a table (and so never uses the generic mapping).
 pub fn has_table(kind: &str) -> bool {
@@ -2795,6 +3115,7 @@ pub fn moves(
 ) -> Option<Vec<Move>> {
     match info.kind {
         "synth.drumsampler" => return crate::computed::drumsampler(info, values, adjective),
+        "synth.drummachine" => return crate::computed::drummachine(info, values, adjective),
         "fx.pro_eq" => return crate::computed::pro_eq(info, values, adjective),
         k if FM.contains(&k) => return fm_moves(info, values, adjective),
         _ => {}

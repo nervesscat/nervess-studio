@@ -305,6 +305,8 @@ export const api = {
     /** The MIDI outputs an external instrument can play, and those in use. */
     midiOutputs: () => fetch("/api/io/midi/outputs").then((r) => json<MidiOutputs>(r)),
     /** Sends MIDI clock to an output port, or stops (`null`). */
+    /** Follows the clock and transport of a MIDI input (an external master), or stops (`null`). */
+    setClockIn: (port: string | null) => post("/api/io/midi/clock-in", { port }).then((r) => json<IoStatus>(r)),
     setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */

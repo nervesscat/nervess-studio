@@ -8,6 +8,7 @@ pub mod additive;
 pub mod alphajuno;
 pub mod amiga;
 pub mod arp;
+pub mod automap;
 pub mod basic;
 pub mod chip;
 pub(crate) mod chipseq;
@@ -28,6 +29,7 @@ pub mod matrix;
 pub mod memorymoog;
 pub mod mono;
 pub mod monopoly;
+pub mod multisampler;
 pub mod obx;
 pub mod odyssey;
 pub mod organ;
@@ -37,8 +39,13 @@ pub mod proone;
 pub mod prophet;
 pub mod retro;
 pub mod sampler;
+pub mod sem;
+pub mod sf2;
+pub mod sfz;
 pub mod sh101;
 pub mod sid;
+pub mod slicer;
+pub mod stream;
 pub mod strings;
 pub mod taurus;
 pub mod vector;
@@ -77,6 +84,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&sh101::INFO, |sr| Box::new(sh101::Sh101::new(sr))),
     (&wave::INFO, |sr| Box::new(wave::Wave::new(sr))),
     (&vector::INFO, |sr| Box::new(vector::Vector::new(sr))),
+    (&sem::INFO, |sr| Box::new(sem::Sem::new(sr))),
     (&gameboy::INFO, |sr| Box::new(gameboy::Gameboy::new(sr))),
     (&jx8p::INFO, |sr| Box::new(jx8p::Jx8p::new(sr))),
     (&amiga::INFO, |sr| Box::new(amiga::Amiga::new(sr))),
@@ -91,6 +99,10 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     }),
     (&additive::INFO, |sr| Box::new(additive::Additive::new(sr))),
     (&cz::INFO, |sr| Box::new(cz::Cz::new(sr))),
+    (&slicer::INFO, |sr| Box::new(slicer::Slicer::new(sr))),
+    (&multisampler::INFO, |sr| {
+        Box::new(multisampler::Multisampler::new(sr))
+    }),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

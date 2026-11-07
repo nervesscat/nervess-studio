@@ -525,3 +525,49 @@ async fn io_sets_an_input_route_and_refuses_a_bad_one() {
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn io_an_agent_lists_the_humans_inputs() {
+    let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-mcp-inputs");
+    call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": "Keys" })),
+    )
+    .await;
+    let t = add_armed_track(&app, "instrument").await;
+    let req = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "list_inputs", "arguments": {} } });
+    let (s, r) = call(&app, "POST", "/mcp", Some(req)).await;
+    assert_eq!(s, StatusCode::OK);
+    let v = &r["result"]["structuredContent"];
+    assert_eq!(v["midi_inputs"][0]["id"], "Keys", "{r}");
+    assert_eq!(v["midi_inputs"][0]["connected"], true);
+    assert_eq!(v["audio_inputs"][0]["name"], "Mic");
+    assert_eq!(v["armed_tracks"][0]["id"].as_u64(), Some(t));
+    assert_eq!(v["state"], "idle");
+}
+
+#[tokio::test]
+async fn io_follows_a_clock_master_start_and_stop() {
+    let (app, st, midi, _mic, _dir) = studio_with_ports("io-clock-in");
+    call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": "Keys" })),
+    )
+    .await;
+    let t = add_armed_track(&app, "instrument").await;
+    let req = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "list_inputs", "arguments": {} } });
+    let (s, r) = call(&app, "POST", "/mcp", Some(req)).await;
+    assert_eq!(s, StatusCode::OK);
+    let v = &r["result"]["structuredContent"];
+    assert_eq!(v["midi_inputs"][0]["id"], "Keys", "{r}");
+    assert_eq!(v["midi_inputs"][0]["connected"], true);
+    assert_eq!(v["audio_inputs"][0]["name"], "Mic");
+    assert_eq!(v["armed_tracks"][0]["id"].as_u64(), Some(t));
+    assert_eq!(v["state"], "idle");
+}

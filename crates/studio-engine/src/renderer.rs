@@ -900,6 +900,10 @@ pub struct Renderer {
     master_level: Level,
     /// The master gain last applied (see [`TrackState::gain`]).
     master_gain: Option<f32>,
+    /// The master chain's step bridge (see [`TrackState::offset`]).
+    master_last: [f32; 2],
+    master_offset: [f32; 2],
+    master_declick: bool,
     /// Per-sample coefficient of the [`GAIN_GLIDE_SECONDS`] glide.
     glide: f32,
     /// Per-sample step of the [`MUTE_FADE_SECONDS`] fade.
@@ -917,7 +921,24 @@ pub struct Renderer {
     automation: Automation,
     /// Leave out tracks that cannot change the output (see [`Renderer::skip_unheard`]).
     skip_unheard: bool,
+    /// The pool serves a realtime callback: fan out only when the block's work needs it (see
+    /// [`FAN_OUT_SHARE`]).
+    realtime_pool: bool,
+    /// The last block fanned out to the workers (the hysteresis of [`FAN_OUT_SHARE`]).
+    fanned_out: bool,
+    /// Time every track's rendering, not just when choosing a parallel order: a realtime
+    /// engine shows each track's share of the deadline ([`Renderer::track_costs`]).
+    measure_costs: bool,
 }
+
+/// Live, the tracks fan out to the workers only once rendering them in turn would take this
+/// share of the block's real time, and go back to the audio thread alone below
+/// [`FAN_IN_SHARE`]. Below it, a block finishes far ahead of its deadline anyway, and waking
+/// the workers every callback (an unpark and a spin each) is what costs: 2-3 % of a core for a
+/// light song with four threads. Offline renders always fan out, for throughput.
+pub const FAN_OUT_SHARE: f64 = 0.3;
+/// See [`FAN_OUT_SHARE`].
+pub const FAN_IN_SHARE: f64 = 0.2;
 
 /// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
 /// of that span: a block never crosses a tempo change, so tempo changes land sample-exactly.
@@ -954,6 +975,9 @@ impl Renderer {
             sidechains: Sidechains::default(),
             master_level: Level::default(),
             master_gain: None,
+            master_last: [0.0; 2],
+            master_offset: [0.0; 2],
+            master_declick: false,
             glide: 1.0 - (-1.0 / (GAIN_GLIDE_SECONDS * sample_rate.max(1.0))).exp(),
             fade_step: 1.0 / (MUTE_FADE_SECONDS * sample_rate.max(1.0)),
             declick_decay: (-1.0 / (DECLICK_SECONDS * sample_rate.max(1.0))).exp(),
@@ -961,6 +985,9 @@ impl Renderer {
             effect_tempo: f64::NAN,
             pool: None,
             skip_unheard: false,
+            realtime_pool: false,
+            fanned_out: false,
+            measure_costs: false,
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             automation: Automation::default(),
@@ -987,11 +1014,28 @@ impl Renderer {
     /// workers run at the callback's priority.
     pub fn set_realtime_threads(&mut self, threads: usize) {
         self.make_pool(threads, true);
+        self.measure_costs = true;
+    }
+
+    /// What each track's instrument, clips and effects cost to render, in ns per block
+    /// (smoothed), in the order of [`Renderer::track_levels`]. Measured when rendering in
+    /// parallel and always on a realtime renderer; 0 for tracks rendered in the ordered pass
+    /// (returns, groups, frozen and sidechained tracks). Does not allocate.
+    pub fn track_costs(&self) -> impl Iterator<Item = (Id, f32)> + '_ {
+        self.tracks.iter().map(|t| (t.id, t.cost))
     }
 
     fn make_pool(&mut self, threads: usize, realtime: bool) {
         let workers = threads.saturating_sub(1);
         self.pool = (workers > 0).then(|| Pool::new(workers, realtime));
+        self.realtime_pool = realtime;
+        self.fanned_out = false;
+    }
+
+    /// Whether the last block's tracks rendered on the workers too (live, only heavy blocks
+    /// do; see [`FAN_OUT_SHARE`]).
+    pub fn fanned_out(&self) -> bool {
+        self.fanned_out
     }
 
     /// Threads tracks render on (see [`Renderer::set_threads`]).
@@ -1108,6 +1152,22 @@ impl Renderer {
                 }
             }
         }
+        // (Only once it has played: the first snapshot has nothing to bridge from.)
+        self.master_declick |= self.master_gain.is_some()
+            && !self
+                .project
+                .master
+                .effects
+                .iter()
+                .filter(|d| !d.bypass)
+                .map(|d| d.id)
+                .eq(p
+                    .project
+                    .master
+                    .effects
+                    .iter()
+                    .filter(|d| !d.bypass)
+                    .map(|d| d.id));
         let garbage = Garbage {
             project: std::mem::replace(&mut self.project, p.project),
             instruments: std::mem::replace(&mut self.instruments, p.instruments),
@@ -1331,8 +1391,25 @@ impl Renderer {
                     .is_some_and(|t| !t.asleep(sleep_after))
             })
             .count();
-        // A block where at most one track has work does not wake the workers.
-        let parallel = self.pool.is_some() && awake > 1 && n <= MAX_TASKS;
+        // A block where at most one track has work does not wake the workers, and live,
+        // neither does one whose tracks fit easily in the block's time in turn.
+        let mut parallel = self.pool.is_some() && awake > 1 && n <= MAX_TASKS;
+        if parallel && self.realtime_pool {
+            let work: f64 = self.jobs[..n]
+                .iter()
+                .filter_map(|&i| self.tracks.get(i as usize))
+                .filter(|t| !t.asleep(sleep_after))
+                .map(|t| t.cost as f64)
+                .sum();
+            let budget = frames as f64 / self.sample_rate as f64 * 1e9;
+            let share = if self.fanned_out {
+                FAN_IN_SHARE
+            } else {
+                FAN_OUT_SHARE
+            };
+            parallel = work > share * budget;
+        }
+        self.fanned_out = parallel;
         if parallel {
             let tracks = &self.tracks;
             self.jobs[..n].sort_unstable_by(|&a, &b| {
@@ -1343,7 +1420,7 @@ impl Renderer {
             project: &project,
             tracks: self.tracks.as_mut_ptr(),
             order: &self.jobs[..n],
-            timed: parallel,
+            timed: self.pool.is_some() || self.measure_costs,
             sleep_after,
             skip_unheard: self.skip_unheard,
             start,
@@ -1389,6 +1466,7 @@ impl Renderer {
                 let (rl, rr) = (&mut rl[..frames], &mut rr[..frames]);
                 crate::strip::apply_input(&track.bus, rl, rr);
                 run_chain(&track.bus.effects, &mut self.effects, sc, rl, rr);
+                bridge_step(state, self.declick_decay, rl, rr);
                 store_key(&mut sc.keys, key, rl, rr);
                 let on = !track.mute && (!solo_return || track.solo);
                 let active = on || state.heard > 0.0;
@@ -1554,6 +1632,14 @@ impl Renderer {
 
         let (ml, mr) = (&mut left[..frames], &mut right[..frames]);
         run_chain(&project.master.effects, &mut self.effects, sc, ml, mr);
+        bridge(
+            &mut self.master_last,
+            &mut self.master_offset,
+            &mut self.master_declick,
+            self.declick_decay,
+            ml,
+            mr,
+        );
         let master = |beat: Option<f64>| {
             let vol = beat.and_then(|b| self.automation.master_volume(b));
             db_to_gain(vol.unwrap_or(project.master.volume_db))
@@ -1576,7 +1662,8 @@ struct TrackJob<'a> {
     tracks: *mut TrackState,
     /// Task `i` renders track `order[i]`.
     order: &'a [u32],
-    /// Measure each track's cost (only worth it when there is an order to choose).
+    /// Measure each track's cost: for the order workers take tracks in, and live, for whether
+    /// to wake them at all.
     timed: bool,
     sleep_after: u32,
     skip_unheard: bool,
@@ -2053,24 +2140,44 @@ fn same_chain(a: &Project, b: &Project, track: Id) -> bool {
 /// Bridges a step in a track's own output where its chain changed (see
 /// [`TrackState::offset`]), and remembers the block's last frame.
 fn bridge_step(state: &mut TrackState, decay: f32, l: &mut [f32], r: &mut [f32]) {
+    bridge(
+        &mut state.last,
+        &mut state.offset,
+        &mut state.declick,
+        decay,
+        l,
+        r,
+    );
+}
+
+/// The step bridge itself: on `pending`, the offset takes the block from `last` to where it
+/// starts; the offset decays by `decay` a sample, and `last` keeps the block's last frame.
+fn bridge(
+    last: &mut [f32; 2],
+    offset: &mut [f32; 2],
+    pending: &mut bool,
+    decay: f32,
+    l: &mut [f32],
+    r: &mut [f32],
+) {
     let (Some(&l0), Some(&r0)) = (l.first(), r.first()) else {
         return;
     };
-    if std::mem::take(&mut state.declick) {
-        state.offset = [state.last[0] - l0, state.last[1] - r0];
+    if std::mem::take(pending) {
+        *offset = [last[0] - l0, last[1] - r0];
     }
-    if state.offset != [0.0; 2] {
+    if *offset != [0.0; 2] {
         for (x, y) in l.iter_mut().zip(r.iter_mut()) {
-            *x += state.offset[0];
-            *y += state.offset[1];
-            state.offset[0] *= decay;
-            state.offset[1] *= decay;
+            *x += offset[0];
+            *y += offset[1];
+            offset[0] *= decay;
+            offset[1] *= decay;
         }
-        if state.offset[0].abs() < 1e-7 && state.offset[1].abs() < 1e-7 {
-            state.offset = [0.0; 2];
+        if offset[0].abs() < 1e-7 && offset[1].abs() < 1e-7 {
+            *offset = [0.0; 2];
         }
     }
-    state.last = [l[l.len() - 1], r[r.len() - 1]];
+    *last = [l[l.len() - 1], r[r.len() - 1]];
 }
 
 /// Fades the block in or out (`on`), linearly by `step` a sample, from where `heard` was.
@@ -2548,6 +2655,72 @@ mod tests {
             out.extend_from_slice(&l);
         }
         (out, r)
+    }
+
+    /// Two copies of [`held_note`]'s track, so a block has two tracks with work.
+    fn two_held_notes() -> Session {
+        let (mut s, t, _) = held_note();
+        run(
+            &mut s,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        );
+        s
+    }
+
+    fn blocks(r: &mut Renderer, s: &Session, from: usize, count: usize) -> Vec<f32> {
+        let bpf = s.project().tempo_bpm / 60.0 / 48_000.0;
+        let mut out = Vec::new();
+        for b in from..from + count {
+            let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+            r.render_block((b * BLOCK) as f64 * bpf, &mut l, &mut rr);
+            out.extend_from_slice(&l);
+        }
+        out
+    }
+
+    #[test]
+    fn live_light_blocks_stay_on_the_audio_thread_and_heavy_ones_fan_out() {
+        let s = two_held_notes();
+        let budget = BLOCK as f32 / 48_000.0 * 1e9;
+        let mut live = Renderer::new(48_000.0);
+        live.set_realtime_threads(2);
+        drop(live.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let mut offline = Renderer::new(48_000.0);
+        offline.set_threads(2);
+        drop(offline.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let mut serial = Renderer::new(48_000.0);
+        drop(serial.apply(Syncer::new(48_000.0).prepare(s.project())));
+
+        // Two basic synths are far below the threshold: live renders them in turn.
+        let a = blocks(&mut live, &s, 0, 20);
+        assert!(!live.fanned_out());
+        let b = blocks(&mut offline, &s, 0, 20);
+        assert!(offline.fanned_out(), "offline always fans out");
+        // Tracks that cost most of the block (as measured) fan out, with hysteresis.
+        let heavy = |r: &mut Renderer, share: f32| {
+            for t in &mut r.tracks {
+                t.cost = share * budget / 2.0;
+            }
+        };
+        heavy(&mut live, 0.6);
+        blocks(&mut live, &s, 20, 1);
+        assert!(live.fanned_out());
+        heavy(&mut live, (FAN_OUT_SHARE + FAN_IN_SHARE) as f32 / 2.0);
+        blocks(&mut live, &s, 21, 1);
+        assert!(
+            live.fanned_out(),
+            "between the thresholds it stays fanned out"
+        );
+        // The cost is measured again every block: two basic synths fall back to serial.
+        blocks(&mut live, &s, 22, 40);
+        assert!(!live.fanned_out());
+        // Whoever renders, the output is the same.
+        let c = blocks(&mut serial, &s, 0, 20);
+        assert_eq!(a, c);
+        assert_eq!(b, c);
     }
 
     fn peak(x: &[f32]) -> f32 {

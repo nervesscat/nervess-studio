@@ -38,6 +38,7 @@ test("a volume change re-renders a handful of components, not every panel", asyn
     };
   });
   expect((await request.post("/api/files/open", { data: { path: DEMO } })).ok()).toBe(true);
+  await page.addInitScript(() => localStorage.setItem("nervess.welcome.seen", "1"));
   await page.goto("/");
   await expect(page.getByTestId("track-header")).toHaveCount(6);
   // Every editor tab mounted once (they stay mounted, hidden), so all of them could re-render.

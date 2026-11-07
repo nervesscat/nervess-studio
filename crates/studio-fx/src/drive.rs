@@ -4,7 +4,10 @@
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::oversample::Oversampler;
-use studio_dsp::saturate::{foldback, fuzz, hard_clip, soft_clip, tanh_fast, tube};
+use studio_dsp::saturate::{
+    foldback, foldback_prim, fuzz, hard_clip, hard_clip_prim, soft_clip, soft_clip_prim, tanh_fast,
+    tanh_fast_prim, tube,
+};
 use studio_dsp::{OnePole, Smoother, Svf};
 
 const MODES: &[&str] = &["Overdrive", "Distortion", "Fuzz", "Tube", "Fold"];
@@ -145,50 +148,6 @@ fn shape(mode: Mode, bias: f32, x: f32) -> f32 {
         Mode::Fuzz => fuzz(x, bias),
         Mode::Tube => tube(x, 0.1 + 0.5 * bias),
         Mode::Fold => foldback(0.7 * x + bias),
-    }
-}
-
-/// Antiderivative of [`tanh_fast`] (its rational part, then the flat ±1 past |x| = 3).
-#[inline]
-fn tanh_fast_prim(x: f64) -> f64 {
-    let a = x.abs();
-    if a <= 3.0 {
-        // x(27 + x²)/(27 + 9x²) = x/9 + (8/3)·x/(x² + 3)
-        x * x / 18.0 + 4.0 / 3.0 * (x * x + 3.0).ln()
-    } else {
-        // Continuous at 3: 9/18 + (4/3)·ln 12.
-        0.5 + 4.0 / 3.0 * 12f64.ln() + (a - 3.0)
-    }
-}
-
-#[inline]
-fn hard_clip_prim(x: f64) -> f64 {
-    let a = x.abs();
-    if a <= 1.0 {
-        0.5 * x * x
-    } else {
-        a - 0.5
-    }
-}
-
-#[inline]
-fn soft_clip_prim(x: f64) -> f64 {
-    let a = x.abs();
-    if a <= 1.0 {
-        0.75 * x * x - 0.125 * x * x * x * x
-    } else {
-        a - 0.375
-    }
-}
-
-/// Antiderivative of [`foldback`]: the triangle's integral is periodic over its period of 4.
-#[inline]
-fn foldback_prim(x: f64) -> f64 {
-    let p = (x + 1.0).rem_euclid(4.0);
-    if p <= 2.0 {
-        0.5 * p * p - p
-    } else {
-        3.0 * (p - 2.0) - 0.5 * (p * p - 4.0)
     }
 }
 

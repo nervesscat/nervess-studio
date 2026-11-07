@@ -90,7 +90,7 @@ packaging and releases:
 
 - [Instruments and effects](docs/manual/devices/README.md): every parameter and preset, generated from the code
 - [MCP reference](docs/manual/mcp/README.md): every tool with its schema and an example, generated from the server
-- [Getting started](docs/manual/getting-started.md): install, first run, a first sound
+- [Getting started](docs/manual/getting-started.md): install, first run, a first sound; [troubleshooting](docs/manual/troubleshooting.md) when something does not work
 - [User manual](docs/manual/README.md), [agent guide](docs/agents/README.md), [developer guide](docs/developer/README.md)
 - [The `nervess` command line](crates/studio-cli/README.md)
 - [Architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md)

@@ -268,6 +268,12 @@ export function describeCommand(c: Command, ctx: Context): string {
       };
       return what[str(t.op) ?? ""] ?? `Transformed ${which} of ${clip()}`;
     }
+    case "clear_range":
+      return `Cleared ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} on ${plural(((f.tracks ?? []) as unknown[]).length, "track")}`;
+    case "remove_range":
+      return `Ripple-deleted ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} on ${plural(((f.tracks ?? []) as unknown[]).length, "track")}`;
+    case "copy_range":
+      return `Copied ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} of ${plural(((f.tracks ?? []) as unknown[]).length, "track")} to ${where(num(f.to) ?? 0, ctx)}`;
     case "insert_time":
       return `Inserted ${span(num(f.length) ?? 0, ctx)} at ${where(num(f.at) ?? 0, ctx)}`;
     case "remove_time":

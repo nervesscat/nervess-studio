@@ -137,6 +137,19 @@ pub trait Host {
     fn capture_notes(&mut self) -> Option<usize> {
         None
     }
+
+    /// The human's live inputs as the studio sees them (MIDI and audio inputs, what is
+    /// connected, record settings, whether a recording runs), or `None` without live input.
+    fn live_inputs(&self) -> Option<Value> {
+        None
+    }
+
+    /// MIDI hardware: `what` is "outputs" (the output ports), "clock_out" ({port}), "clock_in"
+    /// ({port}),
+    /// "input_route" ({id, channels, block, channel, transpose, thru}) or "monitor" ({since}).
+    fn midi_io(&mut self, _what: &str, _args: &Value) -> Result<Value, String> {
+        Err("MIDI hardware is only available inside the studio".into())
+    }
 }
 
 /// What [`Host::capture_midi`] returns: `RecordMidi` commands and the `recording` event detail.

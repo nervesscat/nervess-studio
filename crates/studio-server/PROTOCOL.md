@@ -85,7 +85,7 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/files/current` | `{path, name, dirty, revision, projects_dir, recovery}`; `recovery` is a newer autosave of this project or null |
+| `GET /api/files/current` | `{path, name, dirty, revision, autosaved_at, projects_dir, recovery}` (`autosaved_at`: unix seconds of the last autosave of the unsaved changes, or null); `recovery` is a newer autosave of this project or null |
 | `GET /api/files/recent`, `GET /api/files/autosaves` | `[{path, name, at}]`, newest first |
 | `POST /api/files/recent/forget {path?}` | the recent list after taking `path` off it (the file stays), or after clearing it without `path` |
 | `GET /api/files/backups` | the open project's backups, `[{path, name, at}]` newest first: each save keeps the version it replaces in `Backup/` next to the file (the last 10); open one with `POST /api/files/open` |
@@ -107,6 +107,17 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `POST /api/files/save-copy {path}` | writes the project to another file, leaving the open file and the unsaved mark as they were; `{path}`; 409 for the project's own file |
 | `POST /api/files/revert` | opens the project's file again, dropping the changes since the last save (autosaved first); the file status; 409 while it has no file |
 | `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
+
+## Audio files (media)
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/media` | `{base, files, missing}`: every audio file the clips and frozen tracks play, `[{source, path, exists, bytes, uses, tracks}]`, the folder relative sources resolve in and how many are missing |
+| `POST /api/media/search {folders?}` | looks for the missing files by name (or the same stem with another audio extension) in `folders` and below (default: the project's folder and the one above, `<data>/projects`, `<data>/samples`, `~/Music`); `{folders, found: [{source, candidates}]}` |
+| `POST /api/media/consolidate {dry_run?}` | copies every audio file from outside the project's folder into `<folder>/Audio` (distinct names) and relinks the clips to the copies, one undo step; `{copies, in_pool, missing, bytes, applied}`; 409 while the project has no file |
+| `GET /api/media/unused` | `[{path, bytes}]`: files in the project's `Audio/` that neither it nor any kept version plays |
+| `POST /api/media/unused/remove {paths}` | deletes those files (only those); `{freed}` bytes |
+| `POST /api/media/relink {links: [{from, to}]}` | points every clip playing `from` at the file `to` (relative to the project's folder when inside it), one undo step; like `GET` |
 
 ## Import and export
 

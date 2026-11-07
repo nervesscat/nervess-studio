@@ -2244,6 +2244,7 @@ dependencies = [
  "studio-dsp",
  "studio-engine",
  "studio-fx",
+ "studio-io",
  "studio-synths",
 ]
 
@@ -2330,10 +2331,13 @@ dependencies = [
 name = "studio-engine"
 version = "0.1.0"
 dependencies = [
+ "claxon",
  "cpal",
  "hound",
+ "libc",
  "rtrb",
  "serde",
+ "serde_json",
  "studio-core",
  "studio-device",
  "studio-dsp",
@@ -2359,6 +2363,7 @@ dependencies = [
 name = "studio-files"
 version = "0.1.0"
 dependencies = [
+ "claxon",
  "hound",
  "midly",
  "roxmltree",
@@ -2412,6 +2417,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-library"
+version = "0.1.0"
+dependencies = [
+ "hound",
+ "serde",
+ "serde_json",
+ "studio-core",
+ "studio-device",
+ "studio-engine",
+ "studio-files",
+ "studio-fx",
+ "studio-synths",
+]
+
+[[package]]
 name = "studio-log"
 version = "0.1.0"
 dependencies = [
@@ -2437,6 +2457,7 @@ dependencies = [
  "studio-files",
  "studio-fx",
  "studio-host",
+ "studio-library",
  "studio-log",
  "studio-music",
  "studio-semantic",
@@ -2478,6 +2499,7 @@ dependencies = [
  "anyhow",
  "axum",
  "futures-util",
+ "hound",
  "include_dir",
  "reqwest",
  "rustix",
@@ -2490,6 +2512,7 @@ dependencies = [
  "studio-fx",
  "studio-host",
  "studio-io",
+ "studio-library",
  "studio-log",
  "studio-mcp",
  "studio-semantic",
@@ -2508,6 +2531,7 @@ dependencies = [
 name = "studio-synths"
 version = "0.1.0"
 dependencies = [
+ "claxon",
  "hound",
  "studio-device",
  "studio-dsp",

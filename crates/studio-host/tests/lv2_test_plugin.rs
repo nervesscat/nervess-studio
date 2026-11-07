@@ -214,3 +214,48 @@ fn state_carries_the_transposition_to_a_new_instance() {
     let f = frequency(&l);
     assert!((f - 880.0).abs() <= 3.0, "an octave up: {f}");
 }
+
+#[test]
+fn user_presets_save_and_come_back_as_device_presets() {
+    let _s = serial();
+    let dir = std::env::temp_dir().join(format!("nervess-lv2-user-{}", std::process::id()));
+    std::env::set_var(lv2::user_presets::USER_DIR_ENV, &dir);
+    let d = find("urn:nervess:test:lv2:gain");
+    let path = lv2::user_presets::save_preset(
+        &d,
+        "My \"quiet\" one",
+        &[
+            ("gain".into(), 0.25),
+            ("polarity".into(), 1.0),
+            ("nope".into(), 3.0),
+        ],
+    )
+    .unwrap();
+    assert!(
+        path.ends_with("Test_LV2_Gain_My__quiet__one.preset.lv2"),
+        "{}",
+        path.display()
+    );
+    let user = lv2::user_presets::presets_for(&d);
+    assert_eq!(user.len(), 1);
+    assert_eq!(user[0].name, "My \"quiet\" one");
+    assert_eq!(
+        user[0].params,
+        [("gain".to_string(), 0.25), ("polarity".to_string(), 1.0)],
+        "saved as the scale point, read back as the choice"
+    );
+
+    // The registry merges them with the bundle's own.
+    studio_host::set_plugins(vec![d.clone()]);
+    let names: Vec<&str> = studio_host::presets(&d.kind())
+        .iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, ["Loud, inverted", "My \"quiet\" one"]);
+    lv2::user_presets::save_preset(&d, "Another", &[("gain".into(), 2.0)]).unwrap();
+    studio_host::refresh_presets();
+    assert_eq!(studio_host::presets(&d.kind()).len(), 3);
+    studio_host::set_plugins(vec![]);
+    std::env::remove_var(lv2::user_presets::USER_DIR_ENV);
+    let _ = std::fs::remove_dir_all(&dir);
+}

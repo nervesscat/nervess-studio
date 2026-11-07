@@ -25,13 +25,14 @@ use crate::metronome::ClickControl;
 use crate::midi::{MidiConnection, MidiInputs, MidiMessage, MidiPortInfo};
 use crate::monitor::{MidiMonitor, MonitorPage};
 use crate::recorder::{MidiRecorder, MonitorMode, RecordSettings, MAX_PRE_ROLL_BARS};
+use crate::step::{StepInput, Stepper};
 use crate::IoError;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use studio_core::{Beats, Command, Id, MappingTarget, Project, TrackKind};
+use studio_core::{Beats, ClipContent, Command, Id, MappingTarget, Project, TrackKind};
 use studio_engine::LiveHook;
 
 /// Device self-descriptions by kind.
@@ -82,12 +83,29 @@ pub enum LiveEvent {
     Control { command: Command, gesture: String },
     /// MIDI learn caught a controller: run `command` (an `AddMidiMapping`).
     Learned { command: Command },
+    /// Step input wrote a note or chord: run `command` (an `AddNotes`).
+    Step { command: Command },
     /// Incoming MIDI, for activity lights.
     Midi { port: String, message: MidiMessage },
     /// A controller's transport or editing button: the studio carries it out.
     Transport(TransportAction),
     /// The status changed (a port came or went, a recording started or stopped).
     Status,
+    /// The clock master started, stopped or moved its locator; `bpm` is its tempo as heard
+    /// (once known). The studio's transport follows.
+    Sync {
+        event: crate::sync::ClockEvent,
+        bpm: Option<f64>,
+    },
+}
+
+/// The clock master the studio follows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ClockInStatus {
+    pub port: String,
+    pub running: bool,
+    pub bpm: Option<f64>,
+    pub beat: f64,
 }
 
 /// The selected recording input.
@@ -130,10 +148,14 @@ pub struct IoStatus {
     pub state: RecordState,
     pub record_start: Option<Beats>,
     pub learn: Option<MappingTarget>,
+    /// Step input, while on: the clip, the cursor and the step.
+    pub step_input: Option<StepInput>,
     /// Notes in the last phrase played while not recording: what `capture` would take.
     pub capture_notes: usize,
     /// The MIDI output the studio sends its clock to.
     pub clock_out: Option<String>,
+    /// The MIDI input the studio follows as clock master, and what it hears from it.
+    pub clock_in: Option<ClockInStatus>,
 }
 
 /// One connected controller.
@@ -206,6 +228,9 @@ struct Inner {
     hook: Option<LiveAudioControl>,
     /// The MIDI output that gets the studio's clock, if any.
     clock_port: Option<String>,
+    /// The MIDI input whose clock the transport follows, if any.
+    clock_in: Option<String>,
+    follower: crate::sync::ClockFollower,
     click: ClickControl,
     monitoring: bool,
     project: Arc<Project>,
@@ -223,6 +248,7 @@ struct Inner {
     /// Scripts chosen by hand, by port id (`None`: no script, plain MIDI).
     assigned: HashMap<String, Option<String>>,
     surface_focus: controllers::Focus,
+    step: Option<Stepper>,
     settings: RecordSettings,
     recording: Option<Recording>,
     /// Notes played while not recording, for capture MIDI.
@@ -275,6 +301,8 @@ impl Live {
             pending_monitor: None,
             hook: None,
             clock_port: None,
+            clock_in: None,
+            follower: crate::sync::ClockFollower::new(),
             click: ClickControl::default(),
             monitoring: false,
             project: Arc::new(Project::default()),
@@ -288,6 +316,7 @@ impl Live {
             surfaces: HashMap::new(),
             assigned: HashMap::new(),
             surface_focus: controllers::Focus::default(),
+            step: None,
             settings: RecordSettings::default(),
             recording: None,
             heard: CaptureBuffer::default(),
@@ -327,6 +356,11 @@ impl Live {
         }
         i.surface_focus.follow(project);
         // The monitoring mode follows the armed tracks on the next `tick`.
+        if let Some(s) = &i.step {
+            if project.clip(s.input.clip).is_none() {
+                i.step = None;
+            }
+        }
         i.project = Arc::new(project.clone());
     }
 
@@ -342,6 +376,15 @@ impl Live {
         control.clock.set_port(i.clock_port.as_deref());
         i.hook = Some(control);
         Box::new(hook)
+    }
+
+    /// Follows the MIDI clock, Start / Stop / Continue and Song Position from input `port` (a
+    /// drum machine or sequencer as master), or stops following (`None`).
+    pub fn set_clock_in(&self, port: Option<String>) {
+        let mut i = self.lock();
+        i.follower = crate::sync::ClockFollower::new();
+        i.clock_in = port;
+        let _ = i.tx.send(LiveEvent::Status);
     }
 
     /// Sends MIDI clock (and Start / Stop / Song Position) to the output port `port`, or stops
@@ -424,9 +467,9 @@ impl Live {
         let slot = i.monitor.port_index(&id);
         let conn = i.midi.connect(
             port,
-            Box::new(move |_micros, bytes| {
+            Box::new(move |micros, bytes| {
                 if let Some(inner) = weak.upgrade() {
-                    Live(inner).on_midi_bytes(&id, slot, bytes);
+                    Live(inner).on_midi_bytes(&id, slot, micros, bytes);
                 }
             }),
         )?;
@@ -518,6 +561,43 @@ impl Live {
             i.follow_monitoring();
         }
         let _ = i.tx.send(LiveEvent::Status);
+    }
+
+    /// Turns step input on (notes and chords played while not recording land in `clip`, a MIDI
+    /// clip, at the cursor, which then moves on by a step) or off with `None`.
+    pub fn set_step_input(&self, input: Option<StepInput>) -> Result<(), IoError> {
+        let mut i = self.lock();
+        if let Some(s) = &input {
+            if !s.valid() {
+                return Err(IoError::Invalid(
+                    "step input needs a cursor >= 0, a step > 0 and a gate in 0..4".into(),
+                ));
+            }
+            let midi = i
+                .project
+                .clip(s.clip)
+                .is_some_and(|c| matches!(c.content, ClipContent::Midi { .. }));
+            if !midi {
+                return Err(IoError::Invalid(
+                    "step input writes into a MIDI clip".into(),
+                ));
+            }
+        }
+        i.step = input.map(Stepper::new);
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
+    }
+
+    /// Moves the step input cursor by `steps` (1 = a rest, -1 = back a step).
+    pub fn step_advance(&self, steps: i32) -> Result<(), IoError> {
+        let mut i = self.lock();
+        let s = i
+            .step
+            .as_mut()
+            .ok_or_else(|| IoError::Invalid("step input is off".into()))?;
+        s.advance(steps);
+        let _ = i.tx.send(LiveEvent::Status);
+        Ok(())
     }
 
     /// Arms MIDI learn: the next controller moved is mapped to `target`.
@@ -629,8 +709,23 @@ impl Live {
 
     /// What a port's callback does with its bytes: keeps them for the monitor (`slot` from
     /// `MidiMonitor::port_index`) and acts on what parses, under one lock.
-    fn on_midi_bytes(&self, port: &str, slot: u16, bytes: &[u8]) {
+    fn on_midi_bytes(&self, port: &str, slot: u16, micros: u64, bytes: &[u8]) {
         let mut i = self.lock();
+        let status = bytes.first().copied().unwrap_or(0);
+        // Clock and transport messages: to the clock follower when this port is the master;
+        // otherwise they play nothing. Clock ticks (24 a beat) stay out of the monitor.
+        if matches!(status, 0xf8 | 0xfa | 0xfb | 0xfc | 0xf2) {
+            if status != 0xf8 {
+                i.monitor.record(slot, bytes);
+            }
+            if i.clock_in.as_deref() == Some(port) {
+                if let Some(event) = i.follower.feed(micros, bytes) {
+                    let bpm = i.follower.bpm_display();
+                    let _ = i.tx.send(LiveEvent::Sync { event, bpm });
+                }
+            }
+            return;
+        }
         // The monitor shows what arrived; the route decides what plays.
         i.monitor.record(slot, bytes);
         let mut buf = [0u8; 3];
@@ -991,8 +1086,15 @@ impl Live {
             state,
             record_start: i.recording.as_ref().map(|r| r.start),
             learn: i.learn.clone(),
+            step_input: i.step.as_ref().map(|s| s.input),
             capture_notes: i.heard.phrase_len(i.clock.seconds()),
             clock_out: i.clock_port.clone(),
+            clock_in: i.clock_in.clone().map(|port| ClockInStatus {
+                port,
+                running: i.follower.running(),
+                bpm: i.follower.bpm_display(),
+                beat: i.follower.beat(),
+            }),
         }
     }
 }
@@ -1169,6 +1271,11 @@ impl Inner {
             self.notes.note_on(t, pitch, velocity);
         }
         self.held.push((pitch, tracks));
+        if self.recording.is_none() {
+            if let Some(s) = self.step.as_mut() {
+                s.note_on(pitch, velocity);
+            }
+        }
         let now = self.clock.now();
         let played = self.played_at_beat(now.position_beats);
         match self.recording.as_mut() {
@@ -1185,6 +1292,11 @@ impl Inner {
     }
 
     fn note_off(&mut self, pitch: u8) {
+        // Step input follows the keys, not the pedal.
+        if let Some(command) = self.step.as_mut().and_then(|s| s.note_off(pitch)) {
+            let _ = self.tx.send(LiveEvent::Step { command });
+            let _ = self.tx.send(LiveEvent::Status);
+        }
         if self.sustain {
             if self.held.iter().any(|h| h.0 == pitch) && !self.sustained.contains(&pitch) {
                 self.sustained.push(pitch);

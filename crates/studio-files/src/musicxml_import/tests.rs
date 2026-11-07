@@ -15,7 +15,7 @@ const SCORE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   <part id="P1">
     <!-- A pickup of one quarter. -->
     <measure number="0" implicit="yes">
-      <attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
+      <attributes><divisions>2</divisions><key><fifths>-4</fifths><mode>minor</mode></key><time><beats>3</beats><beat-type>4</beat-type></time></attributes>
       <direction><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>96</per-minute></metronome></direction-type><sound tempo="96"/></direction>
       <direction><direction-type><dynamics><f/></dynamics></direction-type></direction>
       <note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type></note>
@@ -93,6 +93,7 @@ fn reads_a_score() {
     run_all(&mut p, &import);
     assert_eq!(p.name, "Little Tune");
     assert_eq!(p.time_signature, (3, 4));
+    assert_eq!(p.info.key, "F minor");
     assert_eq!(p.tempo_bpm, 96.0);
     // The pickup is one beat, so bar 2 starts at beat 4.
     assert_eq!(p.tempo_changes.len(), 1);

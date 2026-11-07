@@ -2,7 +2,7 @@
 //! Sibelius, Dorico or Finale becomes instrument tracks with MIDI clips, one track and one clip
 //! per part. Pitches, durations, chords, voices (`backup`/`forward`), ties (merged into one
 //! note), dynamics (as velocity) and grace notes (skipped) are read; the first time signature
-//! and tempo (`<sound tempo>`) set the project's, later tempo marks become tempo changes, and
+//! and tempo (`<sound tempo>`) set the project's, the first key signature its key, later tempo marks become tempo changes, and
 //! rehearsal marks become markers (into an empty project, or with `whole_project`). Only
 //! `score-partwise` is read (what every notation program writes).
 //!
@@ -147,12 +147,31 @@ fn dynamic_velocity(d: roxmltree::Node) -> Option<f32> {
     })
 }
 
+/// A key signature's name: `<fifths>` (sharps positive, flats negative) and `<mode>`.
+fn key_name(k: roxmltree::Node) -> Option<String> {
+    const MAJOR: [&str; 15] = [
+        "Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#",
+    ];
+    const MINOR: [&str; 15] = [
+        "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#", "G#", "D#", "A#",
+    ];
+    let fifths = num_of(k, "fifths")? as i32;
+    let i = usize::try_from(fifths + 7).ok().filter(|i| *i < 15)?;
+    Some(match text_of(k, "mode").as_deref() {
+        Some("minor") => format!("{} minor", MINOR[i]),
+        Some("major") | None => format!("{} major", MAJOR[i]),
+        Some(_) => return None,
+    })
+}
+
 /// One part, read: notes in absolute beats, and the score-wide marks it carries.
 #[derive(Default)]
 struct PartIn {
     name: String,
     notes: Vec<NoteSpec>,
     time_sig: Option<(u8, u8)>,
+    /// The first key signature, as people write it ("F minor").
+    key: Option<String>,
     tempi: Vec<(f64, f64)>,
     marks: Vec<(f64, String)>,
     grace: usize,
@@ -178,6 +197,9 @@ fn read_part(part: roxmltree::Node, name: String) -> PartIn {
                 "attributes" => {
                     if let Some(d) = num_of(e, "divisions").filter(|d| *d > 0.0) {
                         divisions = d;
+                    }
+                    if let Some(k) = child(e, "key").filter(|_| out.key.is_none()) {
+                        out.key = key_name(k);
                     }
                     if let Some(t) = child(e, "time") {
                         let beats = text_of(t, "beats").and_then(|b| {
@@ -386,6 +408,18 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
     if whole {
         if let Some(name) = &title {
             run(&mut scratch, Command::SetProjectName { name: name.clone() })?;
+        }
+        if let Some(key) = parts.iter().find_map(|p| p.key.clone()) {
+            run(
+                &mut scratch,
+                Command::SetProjectInfo {
+                    artist: None,
+                    genre: None,
+                    key: Some(key),
+                    notes: None,
+                    tags: None,
+                },
+            )?;
         }
         if let Some((n, d)) = parts.iter().find_map(|p| p.time_sig) {
             run(

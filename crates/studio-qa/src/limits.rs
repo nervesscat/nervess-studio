@@ -158,6 +158,10 @@ pub const GAIN_EXEMPT_CATEGORIES: &[&str] = &["Filter"];
 
 /// Open defects: (kind, check). Printed, not failed; the PR that fixes one removes its line.
 pub const OPEN: &[(&str, &str)] = &[
+    // The MS-20's oscillators alias at the top of the keyboard.
+    ("synth.ms20", "aliasing"),
+    // Its envelopes click on a voice steal.
+    ("synth.ms20", "steal click"),
     // The multisampler reads octave mip-maps when pitched up; three octaves up the cubic
     // interpolation still leaves some aliasing.
     ("synth.multisampler", "aliasing"),

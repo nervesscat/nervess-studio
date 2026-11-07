@@ -178,6 +178,12 @@ fn gain_scales_and_its_latency_change_restarts_it() {
         fx.process(&mut l, &mut r);
     }
     assert_eq!(fx.latency(), 100);
+    let tails: Vec<Option<usize>> = live::running()
+        .into_iter()
+        .filter(|r| r.kind == "clap:nervess.test.gain")
+        .map(|r| r.tail)
+        .collect();
+    assert_eq!(tails, [Some(100)], "the delay rings on for its length");
     let mut l: Vec<f32> = (0..512).map(|i| if i == 0 { 1.0 } else { 0.0 }).collect();
     let mut r = l.clone();
     fx.process(&mut l, &mut r);
@@ -202,4 +208,95 @@ fn state_restores_into_a_new_instance() {
     let (mut l, mut r) = (vec![0.0; 4800], vec![0.0; 4800]);
     b.render(&mut l, &mut r);
     assert!((peak(&l) - 0.25).abs() < 0.01, "{}", peak(&l));
+}
+
+#[test]
+fn voices_render_on_the_host_thread_pool_and_sum_like_serial_ones() {
+    let _s = serial();
+    let keys = [48u8, 55, 60, 64, 67, 72];
+    // Each note alone (one voice: rendered without the pool), summed.
+    let mut want = vec![0.0f32; 2048];
+    for k in keys {
+        let mut synth = sine();
+        synth.note_on(k, 0.5);
+        let (mut l, mut r) = (vec![0.0; 2048], vec![0.0; 2048]);
+        synth.render(&mut l, &mut r);
+        for (w, s) in want.iter_mut().zip(&l) {
+            *w += s;
+        }
+    }
+    let before = clap::pool::tasks_run().0;
+    let mut synth = sine();
+    for k in keys {
+        synth.note_on(k, 0.5);
+    }
+    let (mut l, mut r) = (vec![0.0; 2048], vec![0.0; 2048]);
+    synth.render(&mut l, &mut r);
+    let ran = clap::pool::tasks_run().0 - before;
+    // 2048 frames = two process calls of 1024, six voices each.
+    assert!(ran >= 12, "{ran} pool tasks");
+    for (i, (a, b)) in l.iter().zip(&want).enumerate() {
+        assert!((a - b).abs() < 1e-5, "frame {i}: {a} vs {b}");
+    }
+}
+
+#[test]
+fn pitch_wheel_and_mod_wheel_reach_the_plugin_as_midi() {
+    let _s = serial();
+    let mut synth = sine();
+    synth.note_on(69, 1.0);
+    synth.pitch_bend(1.0);
+    let (mut l, mut r) = (vec![0.0; 48_000], vec![0.0; 48_000]);
+    synth.render(&mut l, &mut r);
+    let f = frequency(&l, 48_000.0);
+    let want = 440.0 * 2f32.powf(2.0 / 12.0);
+    assert!((f - want).abs() <= 2.0, "a full bend is +2 semitones: {f}");
+
+    synth.pitch_bend(0.0);
+    let (mut plain, mut r) = (vec![0.0; 9600], vec![0.0; 9600]);
+    synth.render(&mut plain, &mut r);
+    synth.mod_wheel(1.0);
+    let (mut vib, mut r) = (vec![0.0; 9600], vec![0.0; 9600]);
+    synth.render(&mut vib, &mut r);
+    // Vibrato moves the zero crossings around; the average pitch stays.
+    let f = frequency(&vib, 48_000.0);
+    assert!((f - 440.0).abs() <= 6.0, "{f}");
+    let differs = plain
+        .iter()
+        .zip(&vib)
+        .filter(|(a, b)| (*a - *b).abs() > 0.05)
+        .count();
+    assert!(differs > 1000, "the mod wheel adds vibrato ({differs})");
+}
+
+#[test]
+fn values_a_plugin_changes_itself_come_back_as_edits() {
+    let _s = serial();
+    let mut a = sine();
+    a.set_param("10", 0.25);
+    a.set_param("11", -3.0);
+    let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+    a.render(&mut l, &mut r);
+    let state = a.take_data().remove(0);
+
+    // Loading the state makes the plugin rescan its values; the control side reports the
+    // ones that changed, in studio units, under the device's tag.
+    let d = find("nervess.test.sine");
+    let tag = 0x5E7;
+    let mut b = clap::instrument(&d, leak_info(&d), 48_000.0, tag).unwrap();
+    live::take_param_edits();
+    b.set_data(&state.0, &state.1);
+    live::idle();
+    let mut edits: Vec<(String, f32)> = live::take_param_edits()
+        .into_iter()
+        .filter(|e| e.tag == tag)
+        .map(|e| (e.param, e.value))
+        .collect();
+    edits.sort_by(|x, y| x.0.cmp(&y.0));
+    assert_eq!(edits, [("10".to_string(), 0.25), ("11".to_string(), -3.0)]);
+    live::idle();
+    assert!(
+        live::take_param_edits().iter().all(|e| e.tag != tag),
+        "reported once"
+    );
 }

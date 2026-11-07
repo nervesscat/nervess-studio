@@ -13,6 +13,8 @@ studio-fx.workspace = true
 studio-log.workspace = true
 studio-mcp.workspace = true
 studio-files.workspace = true
+studio-library.workspace = true
+hound = "3"
 studio-host = { workspace = true, features = ["editor"] }
 studio-semantic.workspace = true
 studio-io.workspace = true
@@ -23,9 +25,19 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 axum = { version = "0.8", features = ["ws"] }
 futures-util = "0.3"
 include_dir = { version = "0.7", optional = true }
+toml = "0.8"
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+
+[target.'cfg(unix)'.dependencies]
+# Free space on the projects drive (the status bar), without unsafe code.
+rustix = { version = "1", features = ["fs"] }
 
 [features]
-default = ["audio"]
+# `hardware` is on by default: without it no build a human runs (make dev, the desktop app, the
+# release binaries) could hear a MIDI keyboard or record a microphone.
+default = ["audio", "hardware"]
 # Play on the default audio device (cpal; ALSA headers on Linux). Without it, or without a
 # device, the engine runs on a silent clock.
 audio = ["studio-engine/realtime"]
@@ -43,3 +55,6 @@ path = "src/main.rs"
 tower = { version = "0.5", features = ["util"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 tokio-tungstenite = "0.29"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Console"] }

@@ -49,41 +49,13 @@ pub fn autosave_if_dirty(s: &mut Studio) {
     if !s.dirty() || s.autosaved_revision == s.session.revision() {
         return;
     }
-    match files::autosave(&s.data_dir, s.path.as_deref(), s.session.project()) {
-        Ok(_) => s.autosaved_revision = s.session.revision(),
-        Err(e) => eprintln!("autosave failed: {e}"),
-    }
-}
-
-/// Autosaves every minute while the project has unsaved changes.
-pub async fn autosave_loop(st: AppState) {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
-    tick.tick().await;
-    loop {
-        tick.tick().await;
-        let job = {
-            let s = st.studio.lock().unwrap();
-            (s.dirty() && s.autosaved_revision != s.session.revision()).then(|| {
-                (
-                    s.data_dir.clone(),
-                    s.path.clone(),
-                    s.session.project().clone(),
-                    s.session.revision(),
-                )
-            })
-        };
-        let Some((data_dir, path, project, revision)) = job else {
-            continue;
-        };
-        let written = tokio::task::spawn_blocking(move || {
-            files::autosave(&data_dir, path.as_deref(), &project)
-        })
-        .await;
-        match written {
-            Ok(Ok(_)) => st.studio.lock().unwrap().autosaved_revision = revision,
-            Ok(Err(e)) => eprintln!("autosave failed: {e}"),
-            Err(e) => eprintln!("autosave failed: {e}"),
+    let to = s.autosave_target();
+    match files::autosave_at(&to, s.path.as_deref(), s.session.project()) {
+        Ok(_) => {
+            let r = s.session.revision();
+            s.mark_autosaved(r);
         }
+        Err(e) => tracing::error!("autosave failed: {e}"),
     }
 }
 
@@ -179,7 +151,7 @@ async fn post_open(State(st): State<AppState>, Json(body): Json<PathBody>) -> Re
         let name = project.name.clone();
         s.load(project, Some(path.clone()), &Actor::human(), Source::Ui);
         if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
-            eprintln!("recent projects: {e}");
+            tracing::warn!("recent projects: {e}");
         }
         s.file_json()
     };
@@ -227,7 +199,31 @@ async fn post_save_as(State(st): State<AppState>, Json(body): Json<PathBody>) ->
         return error(StatusCode::BAD_REQUEST, "path is empty");
     }
     let data_dir = st.studio.lock().unwrap().data_dir.clone();
-    save_to(&st, resolve(&data_dir, &body.path)).await
+    let path = resolve(&data_dir, &body.path);
+    if name_after_file(&st, &path) {
+        st.changed();
+    }
+    save_to(&st, path).await
+}
+
+/// A project still called "Untitled" takes the name it is saved under ("My Song.nervess" →
+/// "My Song"), so the title bar and the export's file name follow, as in other DAWs. A project
+/// the human or an agent named keeps its name. The rename is a command (one undo step).
+fn name_after_file(st: &AppState, path: &Path) -> bool {
+    let Some(stem) = files::with_extension(path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().trim().to_string())
+    else {
+        return false;
+    };
+    let mut s = st.studio.lock().unwrap();
+    if stem.is_empty() || s.session.project().name != Project::default().name {
+        return false;
+    }
+    let rename = studio_core::Command::SetProjectName { name: stem };
+    s.session
+        .execute(&Actor::human(), Source::Ui, rename)
+        .is_ok()
 }
 
 async fn save_to(st: &AppState, path: PathBuf) -> Response {
@@ -251,11 +247,16 @@ async fn save_to(st: &AppState, path: PathBuf) -> Response {
     };
     let status = {
         let mut s = st.studio.lock().unwrap();
+        // Saved: the autosave it had while untitled is saved work now.
+        if let Some(auto) = s.untitled_autosave.take() {
+            let _ = studio_files::recovery::discard(&s.data_dir, &auto);
+        }
         s.path = Some(path.clone());
         // Edits made while writing keep the project dirty.
         s.saved_revision = revision;
+        s.autosaved_at = None;
         if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
-            eprintln!("recent projects: {e}");
+            tracing::warn!("recent projects: {e}");
         }
         s.session.note_event(
             &Actor::human(),

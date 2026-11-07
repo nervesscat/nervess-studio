@@ -8,7 +8,7 @@
 //! and the resonance frequency is capped below Nyquist, both per note.
 
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
-use studio_dsp::{math, Adsr, Rng, TAU};
+use studio_dsp::{math, Adsr, Rng, StealFade, TAU};
 
 const WAVES: [&str; 8] = [
     "Saw",
@@ -136,6 +136,8 @@ fn dco(wave: usize, x: f32, d: f32, smin: f32, kmax: f32) -> f32 {
 }
 
 const VOICES: usize = 8;
+/// Spare slots where stolen voices fade out (see [`StealFade`]).
+const TAILS: usize = 2;
 const CHUNK: usize = 32;
 
 struct Voice {
@@ -147,11 +149,32 @@ struct Voice {
     dcw: [Adsr; 2],
     dca: [Adsr; 2],
     dc: (f32, f32),
+    /// Fading out after being stolen (only in a tail slot).
+    fade: StealFade,
 }
 
 impl Voice {
     fn active(&self) -> bool {
         self.dca[0].is_active() || self.dca[1].is_active()
+    }
+
+    /// Silent, envelopes and phases from zero.
+    fn reset(&mut self) {
+        for e in self.dcw.iter_mut().chain(self.dca.iter_mut()) {
+            e.reset();
+        }
+        self.phase = [0.0; 2];
+        self.dc = (0.0, 0.0);
+        self.fade.clear();
+    }
+
+    /// Which tail slot a newly stolen voice takes: a silent one, else the one furthest faded.
+    fn tail_rank(&self) -> f32 {
+        if self.active() {
+            self.fade.progress()
+        } else {
+            2.0
+        }
     }
 }
 
@@ -185,7 +208,7 @@ pub struct Cz {
 
 impl Cz {
     pub fn new(sample_rate: f32) -> Self {
-        let voices = (0..VOICES)
+        let voices = (0..VOICES + TAILS)
             .map(|_| Voice {
                 pitch: 0,
                 vel: 0.0,
@@ -195,6 +218,7 @@ impl Cz {
                 dcw: Default::default(),
                 dca: Default::default(),
                 dc: (0.0, 0.0),
+                fade: StealFade::default(),
             })
             .collect();
         let line = |wave, dcw, dcw_env| Line {
@@ -292,15 +316,26 @@ impl Instrument for Cz {
 
     fn note_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
-        let i = self
-            .voices
+        let i = self.voices[..VOICES]
             .iter()
             .position(|v| !v.active())
             .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        if self.voices[i].active() {
+            // Stealing: the old note fades out in a tail slot (a free one, else the one
+            // furthest along) and this note starts afresh where it was.
+            let t = (VOICES..VOICES + TAILS)
+                .max_by(|&a, &b| {
+                    self.voices[a]
+                        .tail_rank()
+                        .total_cmp(&self.voices[b].tail_rank())
+                })
+                .unwrap_or(VOICES);
+            self.voices.swap(i, t);
+            self.voices[t].fade.start(self.sr);
+        }
         let v = &mut self.voices[i];
-        if !v.active() {
-            v.phase = [0.0; 2];
-            v.dc = (0.0, 0.0);
+        if !v.active() || v.fade.is_fading() {
+            v.reset();
         }
         v.pitch = pitch;
         v.vel = velocity.clamp(0.0, 1.0);
@@ -379,9 +414,12 @@ impl Instrument for Cz {
                     }
                     let y = x - v.dc.0 + pole * v.dc.1;
                     v.dc = (x, y);
-                    let s = y * amp;
+                    let s = y * amp * v.fade.next();
                     *l += s;
                     *r += s;
+                }
+                if v.fade.is_done() {
+                    v.reset();
                 }
             }
         }
@@ -628,6 +666,25 @@ static PRESETS: &[Preset] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stolen_voice_fades_out_while_the_new_note_starts_afresh() {
+        let mut s = Cz::new(48_000.0);
+        for p in 0..VOICES as u8 {
+            s.note_on(48 + p, 0.8);
+        }
+        let (mut l, mut r) = (vec![0.0; 4_800], vec![0.0; 4_800]);
+        s.render(&mut l, &mut r);
+        s.note_on(70, 0.8);
+        let tail = (VOICES..VOICES + TAILS)
+            .find(|&t| s.voices[t].fade.is_fading())
+            .expect("a fading tail");
+        assert_eq!((s.voices[tail].pitch, s.voices[0].pitch), (48, 70));
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        s.render(&mut l, &mut r);
+        assert!(!s.voices[tail].active(), "gone after 10 ms");
+        assert!(s.voices[..VOICES].iter().all(|v| v.active()));
+    }
 
     #[test]
     fn every_preset_sounds_finite_and_under_full_scale() {

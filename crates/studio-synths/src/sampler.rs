@@ -16,7 +16,7 @@
 //!
 //! Zones from `zone.*` and `folder` win over `sample`; with neither, the factory sample picked
 //! by the `builtin` param plays, so the instrument (and its presets) sound with no files. The
-//! `retro` param gives the output an SP-1200, MPC60 or 8-bit sampler's character.
+//! `retro` param gives the output an SP-1200, MPC60, 8-bit, S950 or Mirage sampler's character.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -25,7 +25,7 @@ use crate::factory::{self, Kind};
 use crate::retro::{self, Retro};
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
-use studio_dsp::{Adsr, Glide, Svf};
+use studio_dsp::{Adsr, Glide, StealFade, Svf};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.sampler",
@@ -38,7 +38,7 @@ pub static INFO: DeviceInfo = DeviceInfo {
                   of note-named WAVs. Loops (forward, ping-pong, the file's own) with crossfade, \
                   reverse, one-shot, amp and filter envelopes, mono/legato glide. Any path may \
                   be `factory:<name>` (piano, strings, kick, ...); with no sample, the Built-in \
-                  factory sample plays. Retro: SP-1200, MPC60 or 8-bit character. Overlaps: zones \
+                  factory sample plays. Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character. Overlaps: zones \
                   that cover the same key and velocity layer, take turns (round robin) or \
                   alternate at random. Pitch Env: a decaying pitch offset per note (drum drops, \
                   zaps); Vel > Start: soft notes start later in the sample, skipping the attack.",
@@ -100,6 +100,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
 };
 
 const VOICES: usize = 16;
+/// Spare slots where stolen and retriggered voices fade out (see [`StealFade`]).
+const TAILS: usize = 2;
 /// Pitch and filter modulation are updated every this many samples.
 const CONTROL: usize = 32;
 /// The largest WAV file accepted.
@@ -127,9 +129,64 @@ impl SampleBuf {
     }
 }
 
+/// True for the audio files samplers, kits and audio clips read: `.wav` and `.flac`.
+pub fn is_audio_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav") || e.eq_ignore_ascii_case("flac"))
+}
+
+/// Reads a FLAC file (any bit depth; channels past the second are dropped).
+pub fn load_flac(path: &Path) -> Result<SampleBuf, String> {
+    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if size > MAX_BYTES {
+        return Err(format!(
+            "{} is larger than {MAX_BYTES} bytes",
+            path.display()
+        ));
+    }
+    let mut r = claxon::FlacReader::open(path).map_err(|e| e.to_string())?;
+    let info = r.streaminfo();
+    if info.sample_rate == 0 || info.channels == 0 {
+        return Err("no audio".into());
+    }
+    let ch = info.channels as usize;
+    let scale = 1.0 / (1u64 << (info.bits_per_sample.clamp(1, 32) - 1)) as f32;
+    let frames = info.samples.unwrap_or(0) as usize;
+    let mut buf = SampleBuf {
+        left: Vec::with_capacity(frames),
+        right: Vec::with_capacity(if ch > 1 { frames } else { 0 }),
+        rate: info.sample_rate as f32,
+        ..Default::default()
+    };
+    for (i, s) in r.samples().enumerate() {
+        let v = s.map_err(|e| e.to_string())? as f32 * scale;
+        match i % ch {
+            0 => buf.left.push(v),
+            1 => buf.right.push(v),
+            _ => {}
+        }
+    }
+    if buf.left.is_empty() {
+        return Err("no audio".into());
+    }
+    buf.right.truncate(buf.left.len());
+    if ch > 1 && buf.right.len() < buf.left.len() {
+        buf.left.truncate(buf.right.len());
+    }
+    Ok(buf)
+}
+
 /// Reads a WAV file (8/16/24/32-bit integer or 32-bit float, any channel count; channels past
-/// the second are dropped) and its `smpl` chunk's root key and first loop, if any.
+/// the second are dropped) and its `smpl` chunk's root key and first loop, if any. A `.flac`
+/// file is read by [`load_flac`].
 pub fn load_wav(path: &Path) -> Result<SampleBuf, String> {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("flac"))
+    {
+        return load_flac(path);
+    }
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_BYTES {
         return Err(format!(
@@ -257,7 +314,7 @@ fn parse_note(t: &str) -> Option<u8> {
     (0..=127).contains(&n).then_some(n as u8)
 }
 
-/// Loads a sample from a WAV path or a `factory:<name>`.
+/// Loads a sample from a WAV or FLAC path or a `factory:<name>`.
 pub fn load_source(value: &str) -> Result<Arc<SampleBuf>, String> {
     match factory::parse(value) {
         Some(name) => factory::get(name).ok_or_else(|| format!("no factory sample {name:?}")),
@@ -352,6 +409,17 @@ struct Voice {
     penv: f32,
     svf: [Svf; 2],
     tick: usize,
+    /// Fading out after being stolen (only in a tail slot).
+    fade: StealFade,
+}
+
+/// Which tail slot a newly stolen voice takes: a silent one, else the one furthest faded.
+fn tail_rank(v: &Voice) -> f32 {
+    if v.active {
+        v.fade.progress()
+    } else {
+        2.0
+    }
 }
 
 impl Voice {
@@ -372,6 +440,7 @@ impl Voice {
             svf: [Svf::default(), Svf::default()],
             tick: 0,
             penv: 0.0,
+            fade: StealFade::default(),
         }
     }
 }
@@ -449,7 +518,7 @@ impl Sampler {
                 gain: 1.0,
                 pan: (1.0, 1.0),
             }],
-            voices: (0..VOICES).map(|_| Voice::new()).collect(),
+            voices: (0..VOICES + TAILS).map(|_| Voice::new()).collect(),
             clock: 0,
             held: [0; 16],
             held_len: 0,
@@ -631,9 +700,7 @@ impl Sampler {
         let mut found: Vec<(u8, std::path::PathBuf)> = Vec::new();
         for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
-            let is_wav = path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+            let is_wav = is_audio_file(&path);
             let note = path
                 .file_stem()
                 .and_then(|s| s.to_str())
@@ -719,12 +786,26 @@ impl Sampler {
         // Up to a quarter of the sample later for the softest notes.
         let at = (self.start + self.vel_start * (1.0 - velocity) * 0.25).min(0.99);
         let pos = at as f64 * (len - 1.0).max(0.0);
-        let v = &mut self.voices[i];
-        let from = if v.active {
-            v.pitch.value()
+        let from = if self.voices[i].active {
+            self.voices[i].pitch.value()
         } else {
             note as f32
         };
+        if self.voices[i].active {
+            // Stealing or retriggering a sounding voice: restarting it in place would jump
+            // the playback position under a held level. It fades out in a tail slot (a free
+            // one, else the one furthest along) and this note starts afresh where it was.
+            let t = (VOICES..VOICES + TAILS)
+                .max_by(|&a, &b| tail_rank(&self.voices[a]).total_cmp(&tail_rank(&self.voices[b])))
+                .unwrap_or(VOICES);
+            self.voices.swap(i, t);
+            self.voices[t].fade.start(self.sr);
+            let v = &mut self.voices[i];
+            v.amp.reset();
+            v.fenv.reset();
+        }
+        let v = &mut self.voices[i];
+        v.fade.clear();
         v.active = true;
         v.held = true;
         v.note = note;
@@ -748,7 +829,7 @@ impl Sampler {
     }
 
     fn free_voice(&self) -> usize {
-        self.voices
+        self.voices[..VOICES]
             .iter()
             .position(|v| !v.active)
             .unwrap_or_else(|| {
@@ -816,7 +897,7 @@ impl Sampler {
         let gain = self.gain;
         let (pl, pr) = self.pan;
         let penv_k = (-(CONTROL as f32) / (self.pitch_decay * self.sr)).exp();
-        for vi in 0..VOICES {
+        for vi in 0..self.voices.len() {
             if !self.voices[vi].active {
                 continue;
             }
@@ -890,7 +971,7 @@ impl Sampler {
                         _ => (a.high, b.high),
                     };
                 }
-                let amp = v.amp.next() * vel_gain * gain * zgain;
+                let amp = v.amp.next() * v.fade.next() * vel_gain * gain * zgain;
                 left[j] += l * amp * pl;
                 right[j] += r * amp * pr;
 
@@ -912,9 +993,12 @@ impl Sampler {
                     }
                     None => {}
                 }
-                if v.pos >= len || !v.amp.is_active() {
+                if v.pos >= len || !v.amp.is_active() || v.fade.is_done() {
                     v.active = false;
                     v.held = false;
+                    v.amp.reset();
+                    v.fenv.reset();
+                    v.fade.clear();
                     break;
                 }
             }
@@ -1036,7 +1120,6 @@ impl Instrument for Sampler {
                 let (zones, n) = self.pick_zones(pitch, vel);
                 for &z in &zones[..n] {
                     let i = self.free_voice();
-                    self.voices[i].active = false;
                     self.start_voice(i, pitch, z, velocity);
                 }
             }
@@ -1486,6 +1569,28 @@ static PRESETS: &[Preset] = &[
             ("release", 0.8),
         ],
     },
+    Preset {
+        name: "S950 Strings",
+        tags: &["retro", "s950", "strings", "house", "smooth"],
+        params: &[
+            ("builtin", 2.0),
+            ("retro", 4.0),
+            ("loop_mode", 3.0),
+            ("attack", 0.25),
+            ("release", 1.0),
+        ],
+    },
+    Preset {
+        name: "Mirage Keys",
+        tags: &["retro", "mirage", "keys", "80s", "grainy"],
+        params: &[
+            ("builtin", 1.0),
+            ("retro", 5.0),
+            ("decay", 2.5),
+            ("sustain", 0.2),
+            ("release", 0.4),
+        ],
+    },
 ];
 
 #[cfg(test)]
@@ -1544,6 +1649,27 @@ mod tests {
         render(&mut s, 24_000);
         let (l, _) = render(&mut s, 1_000);
         assert_eq!(peak(&l), 0.0);
+    }
+
+    #[test]
+    fn a_mono_retrigger_crossfades_instead_of_jumping_back_to_the_start() {
+        let mut s = Sampler::new(48_000.0);
+        s.set_param("voices", 1.0);
+        s.note_on(48, 0.8);
+        render(&mut s, 4_800);
+        s.note_on(50, 0.8);
+        // The old note fades out in a tail slot while the new one starts from silence.
+        let tail = (VOICES..VOICES + TAILS)
+            .find(|&t| s.voices[t].active && s.voices[t].fade.is_fading())
+            .expect("a fading tail");
+        assert_eq!((s.voices[tail].note, s.voices[0].note), (48, 50));
+        let (l, _) = render(&mut s, 480);
+        let step = l
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(step < 0.05, "{step}");
+        assert!(!s.voices[tail].active && s.voices[0].active);
     }
 
     #[test]

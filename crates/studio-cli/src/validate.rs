@@ -337,6 +337,7 @@ mod tests {
             active_take: None,
             link: None,
             controllers: Vec::new(),
+            envelopes: Vec::new(),
         });
         clip.track = 999;
         p.clips.push(clip);

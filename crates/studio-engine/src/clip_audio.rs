@@ -108,6 +108,7 @@ mod tests {
             active_take: None,
             link: None,
             controllers: Vec::new(),
+            envelopes: Vec::new(),
         };
         project.clips.push(clip.clone());
         let mut cache = SampleCache::new();

@@ -7,6 +7,7 @@
 pub mod analysis;
 mod automation;
 pub mod clip_audio;
+mod clip_envelopes;
 pub mod crossfade;
 pub mod loudness;
 pub mod master_analysis;

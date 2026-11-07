@@ -10,6 +10,7 @@
 //! - [`Renderer::render_block`] renders from the current snapshot with preallocated buffers.
 
 use crate::automation::{Automation, AUTOMATION_STEP};
+use crate::clip_envelopes::ClipEnvelopes;
 use crate::pdc::{DelayLine, MAX_COMPENSATION};
 use crate::pool::{Pool, Tasks, MAX_TASKS};
 use crate::samples::{AudioClipPlan, FrozenPlan, SampleCache};
@@ -491,6 +492,7 @@ pub struct Prepared {
     /// Room for the order the leaf tracks render in, one entry per instrument or audio track.
     jobs: Vec<u32>,
     automation: Automation,
+    clip_envelopes: ClipEnvelopes,
 }
 
 impl Prepared {
@@ -514,6 +516,7 @@ pub struct Garbage {
     sidechains: Sidechains,
     jobs: Vec<u32>,
     automation: Automation,
+    clip_envelopes: ClipEnvelopes,
 }
 
 /// The control side of the sync: remembers what the renderer holds, so each update only creates
@@ -586,6 +589,7 @@ impl Syncer {
                 .filter(|&i| renders_early(&project.tracks[i as usize]))
                 .collect(),
             automation: Automation::default(),
+            clip_envelopes: ClipEnvelopes::default(),
         };
         for &i in &p.jobs {
             p.tracks[i as usize].early = true;
@@ -724,12 +728,14 @@ impl Syncer {
             );
         }
         self.effects = mirror;
-        p.automation = Automation::plan(project, |id| {
+        let info = |id| {
             self.instruments
                 .get(&id)
                 .or_else(|| self.effects.get(&id))
                 .map(|m| m.info)
-        });
+        };
+        p.automation = Automation::plan(project, info);
+        p.clip_envelopes = ClipEnvelopes::plan(project, info);
         p
     }
 }
@@ -825,6 +831,7 @@ pub struct Renderer {
     events: Vec<Event>,
     scratch: [Vec<f32>; 2],
     automation: Automation,
+    clip_envelopes: ClipEnvelopes,
     /// Leave out tracks that cannot change the output (see [`Renderer::skip_unheard`]).
     skip_unheard: bool,
     /// Time every track's rendering, not just when choosing a parallel order: a realtime
@@ -881,6 +888,7 @@ impl Renderer {
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             automation: Automation::default(),
+            clip_envelopes: ClipEnvelopes::default(),
         }
     }
 
@@ -980,6 +988,32 @@ impl Renderer {
                     e.set_param(param, v);
                 }
             });
+        // Params a clip envelope let go of go back to their own value, and their lane (if any)
+        // sets them again on the next block.
+        let (project, insts, fxs) = (&p.project, &mut p.instruments, &mut p.effects);
+        let automation = &mut p.automation;
+        p.clip_envelopes
+            .take_over(&mut self.clip_envelopes, |device, param| {
+                automation.touched(device, param);
+                let Some(d) = project.device(device) else {
+                    return;
+                };
+                let own = |info: &DeviceInfo| {
+                    d.params.get(param).copied().or_else(|| {
+                        let p = info.params.iter().find(|p| p.id == param);
+                        p.map(|p| p.default)
+                    })
+                };
+                if let Some(i) = insts.get_mut(&device) {
+                    if let Some(v) = own(i.info()) {
+                        i.set_param(param, v);
+                    }
+                } else if let Some(e) = fxs.get_mut(&device) {
+                    if let Some(v) = own(e.info()) {
+                        e.set_param(param, v);
+                    }
+                }
+            });
         for c in &p.params {
             if let Some(d) = p.instruments.get_mut(&c.device) {
                 d.set_param(c.param, c.value);
@@ -1042,6 +1076,7 @@ impl Renderer {
             sidechains: std::mem::replace(&mut self.sidechains, p.sidechains),
             jobs: std::mem::replace(&mut self.jobs, p.jobs),
             automation: std::mem::replace(&mut self.automation, p.automation),
+            clip_envelopes: std::mem::replace(&mut self.clip_envelopes, p.clip_envelopes),
         };
         self.link_lanes();
         garbage
@@ -1161,7 +1196,9 @@ impl Renderer {
         let tempo = self.project.tempo_at(start_beats);
         let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
         let end = start_beats + frames as f64 * beats_per_frame;
-        if frames <= AUTOMATION_STEP || !self.automation.devices_move(start_beats, end) {
+        let moving = self.automation.devices_move(start_beats, end)
+            || self.clip_envelopes.devices_move(start_beats, end);
+        if frames <= AUTOMATION_STEP || !moving {
             self.render(Some(start_beats), 0, left, right);
             return;
         }
@@ -1290,6 +1327,16 @@ impl Renderer {
                 e.set_param(param, v);
             }
         });
+        // Clip envelopes on top of the lanes.
+        let (insts, fxs) = (&mut self.instruments, &mut self.effects);
+        self.clip_envelopes
+            .apply_devices(start, &self.automation, |device, param, v| {
+                if let Some(i) = insts.get_mut(&device) {
+                    i.set_param(param, v);
+                } else if let Some(e) = fxs.get_mut(&device) {
+                    e.set_param(param, v);
+                }
+            });
 
         for g in &mut self.tracks {
             for ch in &mut g.input {
@@ -1382,7 +1429,7 @@ impl Renderer {
                 let on = !track.mute && (!solo_return || track.solo);
                 if on || state.heard > 0.0 {
                     crate::strip::apply_width(track.bus.width, rl, rr);
-                    let mut fader = self.automation.fader(
+                    let fader = self.automation.fader(
                         Some(ti),
                         track.bus.volume_db,
                         track.bus.pan,
@@ -1391,6 +1438,9 @@ impl Renderer {
                         beats_per_frame,
                         frames,
                     );
+                    let mut fader =
+                        self.clip_envelopes
+                            .fader(fader, Some(ti), start, beats_per_frame, frames);
                     apply_fader(&mut fader, &mut state.gain, self.glide, rl, rr);
                     fade_heard(&mut state.heard, on, self.fade_step, rl, rr);
                     for i in 0..frames {
@@ -1494,7 +1544,7 @@ impl Renderer {
             let fading = state.heard > 0.0;
             if audible || sending || fading {
                 crate::strip::apply_width(track.bus.width, &mut tl[..frames], &mut tr[..frames]);
-                let mut fader = self.automation.fader(
+                let fader = self.automation.fader(
                     Some(ti),
                     track.bus.volume_db,
                     track.bus.pan,
@@ -1503,6 +1553,9 @@ impl Renderer {
                     beats_per_frame,
                     frames,
                 );
+                let mut fader =
+                    self.clip_envelopes
+                        .fader(fader, Some(ti), start, beats_per_frame, frames);
                 apply_fader(
                     &mut fader,
                     &mut state.gain,
@@ -1993,7 +2046,7 @@ fn add_sends(
 /// a glide from the gains last applied (`gain`) to the fader's, so a fader or pan edit made while
 /// playing ramps instead of stepping. Leaves `gain` at the last frame's gains.
 fn apply_fader(
-    fader: &mut crate::automation::Fader,
+    fader: &mut crate::clip_envelopes::ClipFader,
     gain: &mut Option<(f32, f32)>,
     glide: f32,
     l: &mut [f32],

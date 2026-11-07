@@ -96,6 +96,7 @@ pub(crate) fn sync_from(p: &mut Project, clip: Id) {
         c.content = new;
         c.controllers = controllers.clone();
     }
+    crate::envelopes::sync_links(p, clip);
 }
 
 /// Whether two contents are the same pattern: equal but for their notes' ids.
@@ -137,6 +138,9 @@ pub(crate) fn follow(p: &mut Project, cmd: &Command, out: &Outcome) {
         | SelectTake { clip, .. }
         | RemoveTake { clip, .. }
         | CompTakes { clip, .. } => sync_from(p, *clip),
+        SetClipEnvelope { clip, .. } | RemoveClipEnvelope { clip, .. } => {
+            crate::envelopes::sync_links(p, *clip)
+        }
         RecordMidi {
             track,
             start,

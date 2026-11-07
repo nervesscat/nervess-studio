@@ -37,7 +37,7 @@ fn db(v: f32) -> String {
 
 /// Benches one device and prints its figures and failures; exits 1 if it misses a limit.
 fn one(kind: &str) -> ! {
-    let mut fails = Vec::new();
+    let fails;
     if studio_qa::instrument_kinds().contains(&kind) {
         let b = bench_instrument(
             studio_qa::instrument_kinds()

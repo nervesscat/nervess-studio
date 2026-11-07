@@ -193,7 +193,7 @@ fn foldback_prim(x: f64) -> f64 {
 }
 
 /// Antiderivative of [`shape`] in `x`, for first-order antiderivative antialiasing; `None`
-/// for Fuzz, whose gate has no closed form (it runs plain).
+/// for Fuzz, whose gate has no closed form (its clipper alone is averaged, [`fuzz_adaa`]).
 #[inline]
 fn shape_prim(mode: Mode, bias: f32, x: f64) -> Option<f64> {
     let bias = bias as f64;
@@ -216,12 +216,57 @@ fn shape_prim(mode: Mode, bias: f32, x: f64) -> Option<f64> {
     })
 }
 
+/// The clipping stage of [`fuzz`] after its gate: a hard clip of `2u` above zero, a softer
+/// `-0.8 tanh(-1.2u)` below.
+#[inline]
+fn fuzz_clip(u: f64) -> f64 {
+    if u >= 0.0 {
+        (2.0 * u).clamp(-1.0, 1.0)
+    } else {
+        -0.8 * tanh_fast((-1.2 * u) as f32) as f64
+    }
+}
+
+/// Antiderivative of [`fuzz_clip`], zero at zero.
+#[inline]
+fn fuzz_clip_prim(u: f64) -> f64 {
+    if u >= 0.0 {
+        0.5 * hard_clip_prim(2.0 * u)
+    } else {
+        0.8 / 1.2 * (tanh_fast_prim(-1.2 * u) - tanh_fast_prim(0.0))
+    }
+}
+
+/// Fuzz with ADAA on its clipper: the gate ahead of it is smooth, so the gated signal `u` is
+/// computed plainly and the clip is averaged over the segment from the previous `u` (kept in
+/// `prev`; the gate is recomputed with the current setting from it).
+#[inline]
+fn fuzz_adaa(x: f32, gate: f32, prev: &mut Option<f64>) -> f32 {
+    let g = 0.02 + 0.2 * gate.clamp(0.0, 1.0) as f64;
+    let gated = |x: f64| x * x.abs() / (x.abs() + g);
+    let xd = x as f64;
+    let u = gated(xd);
+    let Some(x1) = prev.replace(xd) else {
+        return fuzz_clip(u) as f32;
+    };
+    let u1 = gated(x1);
+    let du = u - u1;
+    if du.abs() < 1e-4 {
+        fuzz_clip(0.5 * (u + u1)) as f32
+    } else {
+        ((fuzz_clip_prim(u) - fuzz_clip_prim(u1)) / du) as f32
+    }
+}
+
 /// First-order ADAA: the mean of the shaper over the segment from the previous input to this
 /// one, `(F(x) - F(x1)) / (x - x1)`. A hard edge then comes out band-limited to first order,
 /// which on top of the oversampler takes heavy drive's fold-back down by tens of dB. Near
 /// equal inputs it falls back to the shaper at the midpoint.
 #[inline]
 fn shape_adaa(mode: Mode, bias: f32, x: f32, prev: &mut Option<f64>) -> f32 {
+    if mode == Mode::Fuzz {
+        return fuzz_adaa(x, bias, prev);
+    }
     let xd = x as f64;
     let (Some(f), Some(x1)) = (shape_prim(mode, bias, xd), *prev) else {
         // Fuzz, or the first sample after a reset: nothing to average over.
@@ -407,6 +452,23 @@ mod tests {
     use super::*;
 
     const SR: f32 = 48_000.0;
+
+    #[test]
+    fn fuzz_clip_is_the_fuzz_after_its_gate_and_its_antiderivative_matches() {
+        for gate in [0.0f32, 0.5, 1.0] {
+            let g = 0.02 + 0.2 * gate as f64;
+            let mut x = -6.0f64;
+            while x < 6.0 {
+                let u = x * x.abs() / (x.abs() + g);
+                let want = fuzz(x as f32, gate) as f64;
+                assert!((fuzz_clip(u) - want).abs() < 1e-5, "{x}");
+                let h = 1e-4;
+                let d = (fuzz_clip_prim(u + h) - fuzz_clip_prim(u - h)) / (2.0 * h);
+                assert!((d - fuzz_clip(u)).abs() < 2e-3, "{u}: {d}");
+                x += 0.0173;
+            }
+        }
+    }
 
     #[test]
     fn antiderivatives_differentiate_back_to_the_shapes() {

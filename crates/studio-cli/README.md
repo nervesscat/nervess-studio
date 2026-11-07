@@ -7,6 +7,7 @@ failure exits with 1.
 | Command | What it does |
 |---|---|
 | `nervess new song.nervess [--name N] [--tempo 128] [--template House]` | A project file: empty, or from a built-in genre starter or a saved template. |
+| `nervess recover [--save N [-o file]] [--discard N] [--data DIR]` | The unsaved work a studio left (after a crash, or a quit without saving): lists it; `--save` writes one to its file (or `-o`), `--discard` deletes one. For when the studio itself will not start. |
 | `nervess templates [--genre G]` | The templates `new --template` starts from. |
 | `nervess run song.nervess cmds.json [--new] [--dry-run] [-o out] [--agent name] [--log actions.jsonl]` | Runs `studio_core::Command`s (a JSON array, `{"commands": [...]}`, one command, or JSON lines; `-` reads stdin) as one undo step, then saves. `"$N"` is the first id command `N` created, `"$N.M"` its `M`th. A failing command fails the whole run and saves nothing; `--keep-going` runs each as its own step instead, reports each result and exits 1 if any failed. |
 | `nervess render song.nervess [more.nervess ...] [-o mix.flac \| --out-dir renders/] [--watch] [--lufs -14 [--ceiling -1]] [--section Chorus \| --loop \| --split-sections] [--bits 16\|24\|32f] [--rate 48000] [--from B] [--to B] [--tail S] [--stems] [--no-mix] [--track Bass] [--stems-dry-master] [--normalize -1]` | Mix and stems to WAV or FLAC (by extension or `--format`). Stems go to `<out> stems/NN <track>.<ext>`. |

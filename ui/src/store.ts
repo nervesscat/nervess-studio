@@ -4,6 +4,7 @@ import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Pr
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
+import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers" | "midimon";
 
@@ -27,6 +28,8 @@ export interface UiState {
   theme: ThemeId;
   /** Group tracks folded shut in the playlist. */
   collapsedGroups: Id[];
+  /** The workspace showing (layout/workspaces.ts); each keeps its own layout, per project. */
+  workspace: WorkspaceId;
 }
 
 export const DEFAULT_UI: UiState = {
@@ -42,6 +45,7 @@ export const DEFAULT_UI: UiState = {
   helpOpen: false,
   theme: "graphite",
   collapsedGroups: [],
+  workspace: "arrange",
 };
 
 const UI_KEY = "nervess.ui.v1";
@@ -51,6 +55,7 @@ function loadUi(): UiState {
     const raw = globalThis.localStorage?.getItem(UI_KEY);
     if (raw) {
       const ui: UiState = { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
+      if (!isWorkspaceId(ui.workspace)) ui.workspace = DEFAULT_UI.workspace;
       return isThemeId(ui.theme) ? ui : { ...ui, theme: DEFAULT_UI.theme };
     }
   } catch {

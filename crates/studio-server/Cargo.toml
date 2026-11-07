@@ -24,6 +24,9 @@ axum = { version = "0.8", features = ["ws"] }
 futures-util = "0.3"
 include_dir = { version = "0.7", optional = true }
 toml = "0.8"
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
 
 [target.'cfg(unix)'.dependencies]
 # Free space on the projects drive (the status bar), without unsafe code.

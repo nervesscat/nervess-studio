@@ -19,7 +19,7 @@ import { DEFAULT_SENSITIVITY, transientRequest } from "./transients";
 import { useTransients } from "./useTransients";
 import { runAudioTool } from "../../lib/audioTools";
 import { DEFAULT_THRESHOLD_DB, stripRequest, tidyThreshold } from "./silence";
-import { clipPeak, normalizeGain } from "./wave";
+import { clipPeak, clipRms, normalizeGainFor } from "./wave";
 import "../PianoRoll/pianoroll.css";
 import "./audioclip.css";
 
@@ -86,10 +86,19 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
 
   // Normalize, approximated from the coarse peaks.
   const coarse = a ? peaksFor(a.source, PEAK_LEVELS[0], PEAK_LEVELS) : null;
-  const normGain = useMemo(
-    () => normalizeGain(props.normalize, props.normalize_peak_db, coarse && coarse !== "failed" ? clipPeak(coarse, { ...wave, secondsPerPx: 1 }) : 0),
-    [props.normalize, props.normalize_peak_db, coarse, offset, clipSeconds, props.reversed, props.reverse_anchor],
-  );
+  const normalizeMode = props.normalize_mode ?? "peak";
+  const loudnessDb = props.normalize_loudness_db ?? g.DEFAULT_PROPS.normalize_loudness_db!;
+  const normGain = useMemo(() => {
+    const ok = coarse && coarse !== "failed";
+    const span = { ...wave, secondsPerPx: 1 };
+    return normalizeGainFor(props.normalize, {
+      mode: normalizeMode,
+      peakDb: props.normalize_peak_db,
+      loudnessDb,
+      peak: ok ? clipPeak(coarse, span) : 0,
+      rms: ok && normalizeMode !== "peak" ? clipRms(coarse, span) : 0,
+    });
+  }, [props.normalize, props.normalize_peak_db, normalizeMode, loudnessDb, coarse, offset, clipSeconds, props.reversed, props.reverse_anchor]);
 
   // ---- Size, first fit ----
   useLayoutEffect(() => {
@@ -376,6 +385,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         reversed={props.reversed}
         normalize={props.normalize}
         normalizePeakDb={props.normalize_peak_db}
+        normalizeMode={normalizeMode}
+        normalizeLoudnessDb={loudnessDb}
         removeDc={props.remove_dc}
         onProps={setProps}
         points={envelope.length}

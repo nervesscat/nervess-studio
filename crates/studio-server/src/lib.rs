@@ -10,7 +10,9 @@ pub mod autosave;
 pub mod config;
 pub mod console_events;
 pub mod io;
+pub mod logging;
 pub mod plugins;
+pub mod reconnect;
 pub mod routes;
 pub mod security;
 pub mod state;
@@ -63,6 +65,10 @@ pub struct Options {
     pub allowed_origins: Vec<String>,
     /// The largest request body accepted, in MB (`--max-body-mb`).
     pub max_body_mb: u64,
+    /// The server log's level (`--log-level`): error, warn, info, debug or trace.
+    pub log_level: String,
+    /// Where the rotating log files go (`--log-dir`); `None` is `logs` in the data dir.
+    pub log_dir: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -88,6 +94,8 @@ impl Default for Options {
                 .filter(|t| !t.is_empty()),
             allowed_origins: Vec::new(),
             max_body_mb: 64,
+            log_level: "info".into(),
+            log_dir: None,
         }
     }
 }
@@ -116,6 +124,13 @@ impl Options {
         o.apply_config(&cfg);
         o.apply_args(args);
         Ok(o)
+    }
+
+    /// Where the rotating log files go: `log_dir`, else `logs` in the data dir.
+    pub fn log_dir(&self) -> PathBuf {
+        self.log_dir
+            .clone()
+            .unwrap_or_else(|| logging::default_dir(&self.data))
     }
 
     /// Takes every key the config file sets.
@@ -154,12 +169,19 @@ impl Options {
         if let Some(mb) = c.max_body_mb {
             self.max_body_mb = mb;
         }
+        if let Some(l) = &c.log.level {
+            self.log_level = l.clone();
+        }
+        if c.log.dir.is_some() {
+            self.log_dir = c.log.dir.clone();
+        }
     }
 
     /// `--port <n>`, `--bind <ip>`, `--data <dir>`, `--project <file>`, `--ui <dir>`,
     /// `--stdio`, `--no-audio`, `--audio-device <name>`, `--buffer-size <frames>`,
     /// `--plugin-path <dir>` (repeatable), `--autosave <secs>` (0: off), `--no-autosave`,
-    /// `--token <secret>`, `--allow-origin <origin>` (repeatable), `--max-body-mb <n>`.
+    /// `--token <secret>`, `--allow-origin <origin>` (repeatable), `--max-body-mb <n>`,
+    /// `--log-level <level>`, `--log-dir <dir>`.
     /// `--config <file>` is read by [`Options::load`]; here it is skipped. No config file.
     pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
         let mut a = Self::default();
@@ -195,6 +217,12 @@ impl Options {
                         .unwrap_or(a.autosave_secs)
                 }
                 "--no-autosave" => a.autosave_secs = 0,
+                "--log-level" => {
+                    if let Some(l) = it.next() {
+                        a.log_level = l;
+                    }
+                }
+                "--log-dir" => a.log_dir = it.next().map(PathBuf::from),
                 "--token" => a.auth_token = it.next().filter(|t| !t.is_empty()),
                 "--allow-origin" => a.allowed_origins.extend(it.next()),
                 "--max-body-mb" => {
@@ -279,7 +307,7 @@ pub fn open_studio(opts: &Options) -> anyhow::Result<Studio> {
         let name = project.name.clone();
         studio.load(project, Some(path.clone()), &Actor::human(), Source::Api);
         if let Err(e) = studio_files::project::add_recent(&opts.data, path, &name) {
-            eprintln!("recent projects: {e}");
+            tracing::warn!("recent projects: {e}");
         }
     }
     let detail = json!({
@@ -364,8 +392,9 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         background.push(tokio::spawn(autosave::run(state.clone())));
     }
     background.push(tokio::spawn(io::run(state.clone())));
+    let app = routes::app(state.clone()).layer(axum::middleware::from_fn(logging::log_requests));
     let app = security::layer(
-        routes::app(state.clone()),
+        app,
         security::Policy {
             token: opts.auth_token.clone(),
             allowed_origins: opts.allowed_origins.clone(),
@@ -381,7 +410,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
             })
             .await
     });
-    eprintln!(
+    tracing::info!(
         "nervess-studio on http://{addr} (MCP at /mcp, data in {}, audio {}, UI {})",
         opts.data.display(),
         output.as_deref().unwrap_or("silent"),
@@ -392,7 +421,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
         },
     );
     if opts.auth_token.is_some() {
-        eprintln!(
+        tracing::info!(
             "auth token required: open http://{addr}/?token=<token> once in a browser, \
              MCP clients send Authorization: Bearer <token>"
         );

@@ -60,7 +60,8 @@ packaging and releases:
   [device reference](docs/manual/devices/README.md) is generated from the code, so it always
   lists exactly what is there.
 - Presets for every device, tagged for search.
-- CLAP and VST3 plugin hosting: scan, load, process, parameters, saved state, editor windows.
+- CLAP, VST3 and LV2 plugin hosting: scan, load, process, parameters, saved state, editor
+  windows (CLAP, VST3), presets (LV2 bundles and user presets), optionally out of process.
 
 **Editing**
 - Playlist with tracks, groups, clips, markers, sections and a loop region; piano roll with
@@ -89,7 +90,7 @@ packaging and releases:
 
 - [Instruments and effects](docs/manual/devices/README.md): every parameter and preset, generated from the code
 - [MCP reference](docs/manual/mcp/README.md): every tool with its schema and an example, generated from the server
-- [Getting started](docs/manual/getting-started.md): install, first run, a first sound
+- [Getting started](docs/manual/getting-started.md): install, first run, a first sound; [troubleshooting](docs/manual/troubleshooting.md) when something does not work
 - [User manual](docs/manual/README.md), [agent guide](docs/agents/README.md), [developer guide](docs/developer/README.md)
 - [The `nervess` command line](crates/studio-cli/README.md)
 - [Architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md)

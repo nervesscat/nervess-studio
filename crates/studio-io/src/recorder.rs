@@ -33,6 +33,9 @@ pub struct RecordSettings {
     /// (the song, not a click), and keeps only what is played from the point on. Replaces the
     /// count-in when set.
     pub pre_roll_bars: u32,
+    /// Cycle merge: a MIDI loop recording adds each pass to the ones before (building a drum
+    /// loop pass by pass) instead of keeping each pass as a take.
+    pub loop_merge: bool,
 }
 
 /// Pre-roll is at most this many bars.
@@ -66,6 +69,7 @@ impl Default for RecordSettings {
             audio_offset_ms: 0.0,
             midi_offset_ms: 0.0,
             pre_roll_bars: 0,
+            loop_merge: false,
         }
     }
 }
@@ -104,6 +108,7 @@ impl RecordSettings {
                     s.punch = p;
                 }
                 "count_in" => s.count_in = take(k, v)?,
+                "loop_merge" => s.loop_merge = take(k, v)?,
                 "pre_roll_bars" => {
                     let bars: u32 = take(k, v)?;
                     if bars > MAX_PRE_ROLL_BARS {
@@ -341,6 +346,14 @@ impl MidiRecorder {
             })
             .filter(|t| !t.is_empty())
             .collect();
+        // Cycle merge: every pass adds up into one.
+        let takes = if self.settings.loop_merge && takes.len() > 1 {
+            let mut all: Vec<NoteSpec> = takes.into_iter().flatten().collect();
+            all.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
+            vec![all]
+        } else {
+            takes
+        };
         if takes.is_empty() {
             return Vec::new();
         }
@@ -409,6 +422,38 @@ mod tests {
         assert!((t[0][1].length - 0.5).abs() < 1e-9);
         assert_eq!(t[1].len(), 1);
         assert_eq!(t[1][0].pitch, 64);
+    }
+
+    #[test]
+    fn cycle_merge_adds_the_loop_passes_into_one() {
+        let settings = RecordSettings {
+            loop_merge: true,
+            ..RecordSettings::default()
+        };
+        let mut r = MidiRecorder::new(vec![1], 0.0, settings, Some((0.0, 4.0)));
+        r.note_on(36, 1.0, 0.0); // kick on the first pass
+        r.note_off(36, 0.25);
+        r.observe(3.9);
+        r.note_on(38, 1.0, 1.0); // snare on the second
+        r.note_off(38, 1.25);
+        r.observe(3.9);
+        r.note_on(42, 1.0, 0.5); // hat on the third
+        r.note_off(42, 0.75);
+        let cmds = r.finish(1.0);
+        let (start, length, t) = takes(&cmds);
+        assert_eq!(
+            (start, length, t.len()),
+            (0.0, 4.0, 1),
+            "one take: the passes merged"
+        );
+        let n: Vec<_> = t[0].iter().map(|n| (n.pitch, n.start)).collect();
+        assert_eq!(n, vec![(36, 0.0), (42, 0.5), (38, 1.0)]);
+        assert!(
+            RecordSettings::default()
+                .patched(&serde_json::json!({ "loop_merge": true }))
+                .unwrap()
+                .loop_merge
+        );
     }
 
     #[test]

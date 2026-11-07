@@ -8,6 +8,8 @@
 
 mod analyse;
 mod call;
+mod collect;
+mod compare;
 mod convert;
 mod devices;
 mod diff;
@@ -22,6 +24,7 @@ mod per_track;
 mod play;
 mod qc;
 mod recordings;
+mod recover;
 mod render;
 mod replay;
 mod run;
@@ -100,6 +103,24 @@ enum Cmd {
         /// Replace an existing file.
         #[arg(long)]
         force: bool,
+    },
+    /// The unsaved work a studio left in its data dir (after a crash, or a quit without
+    /// saving): list it, save one to a project file (`--save N [-o file]`), or discard one.
+    Recover {
+        /// The studio's data dir (default: the platform's).
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// Save unsaved work N (as listed) to its file, or to `-o`.
+        #[arg(long, conflicts_with = "discard")]
+        save: Option<usize>,
+        /// Where `--save` writes (default: the file it belongs to, else <data>/projects).
+        #[arg(short, long, requires = "save")]
+        out: Option<PathBuf>,
+        /// Delete unsaved work N.
+        #[arg(long)]
+        discard: Option<usize>,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
     },
     /// List the project templates `nervess new --template` starts from.
     Templates {
@@ -241,6 +262,14 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
+    /// Compare two WAV/FLAC files or projects: loudness, peaks, range, width and tonal balance,
+    /// B against A (a change, or a mix against a reference).
+    Compare {
+        a: PathBuf,
+        b: PathBuf,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
     /// Draw a waveform (or --spectrogram) of a WAV, FLAC or project as a PNG.
     Image {
         input: PathBuf,
@@ -294,6 +323,20 @@ enum Cmd {
         stat: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
+    },
+    /// Copy a project and every audio file it plays into one folder (files in samples/, clips
+    /// relinked), so it opens anywhere.
+    Collect {
+        project: PathBuf,
+        /// The folder to create.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Collect what is there and leave missing files as they were.
+        #[arg(long)]
+        allow_missing: bool,
+        /// Write into a folder that is not empty.
+        #[arg(long)]
+        force: bool,
     },
     /// Rebuild a project from an action log (up to a point) and save it.
     Replay {
@@ -374,6 +417,13 @@ enum Cmd {
         /// Warnings fail too.
         #[arg(long)]
         strict: bool,
+        /// Repair what commands can (parameters out of range, clips on missing tracks, sends
+        /// to non-returns) as one undo step, save, then validate again. One project only.
+        #[arg(long)]
+        fix: bool,
+        /// With --fix: save here instead of over the project.
+        #[arg(short, long, requires = "fix")]
+        out: Option<PathBuf>,
     },
     /// Run the studio server: the UI's HTTP API, live updates and MCP over HTTP (the same as
     /// `nervess-studio`).
@@ -719,6 +769,26 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let saved = studio_files::project::save(&path, session.project())?;
             print_json(&json!({ "saved": saved }));
         }
+        Cmd::Recover {
+            data,
+            save,
+            out,
+            discard,
+            format,
+        } => {
+            let data = data.unwrap_or_else(studio_server::default_data_dir);
+            if let Some(n) = save {
+                print_json(&recover::save(&data, n, out)?);
+            } else if let Some(n) = discard {
+                print_json(&recover::discard(&data, n)?);
+            } else {
+                let v = recover::list(&data);
+                match format {
+                    OutFormat::Json => print_json(&v),
+                    OutFormat::Md => print!("{}", recover::markdown(&v)),
+                }
+            }
+        }
         Cmd::Templates {
             genre,
             data,
@@ -1039,6 +1109,26 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 OutFormat::Md => print!("{}", tempo::markdown(&rows)),
             }
         }
+        Cmd::Compare { a, b, format } => {
+            let load = |f: &PathBuf| -> Result<analyse::Report> {
+                let audio = if is_project(f) {
+                    let p = open(f)?;
+                    if p.length_beats() <= 0.0 {
+                        bail!("{}: the project has no clips", f.display());
+                    }
+                    let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
+                    render::render_audio(&p, base_dir(f).as_deref(), 48_000, 0.0, seconds)
+                } else {
+                    analyse::read_audio(f)?
+                };
+                analyse::analyse(&f.display().to_string(), &audio)
+            };
+            let v = compare::compare(&load(&a)?, &load(&b)?);
+            match format {
+                OutFormat::Json => print_json(&v),
+                OutFormat::Md => print!("{}", compare::markdown(&v)),
+            }
+        }
         Cmd::Image {
             input,
             out,
@@ -1175,6 +1265,20 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             }
             return Ok(!changes.is_empty() as i32);
         }
+        Cmd::Collect {
+            project,
+            out,
+            allow_missing,
+            force,
+        } => {
+            let not_empty = std::fs::read_dir(&out).is_ok_and(|mut d| d.next().is_some());
+            if not_empty && !force {
+                bail!("{} is not empty (--force to write into it)", out.display());
+            }
+            let p = open(&project)?;
+            let done = collect::collect(&p, &project, &out, allow_missing)?;
+            print_json(&serde_json::to_value(&done)?);
+        }
         Cmd::Replay {
             log,
             out,
@@ -1307,7 +1411,50 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             projects,
             format,
             strict,
+            fix,
+            out: fix_out,
         } => {
+            if fix {
+                if projects.len() != 1 {
+                    bail!("--fix takes one project");
+                }
+                let path = &projects[0];
+                let p = open(path)?;
+                let fixes = validate::fixes(&p);
+                let mut session = Session::new(p);
+                let what: Vec<String> = fixes.iter().map(|(_, w)| w.clone()).collect();
+                if !fixes.is_empty() {
+                    session
+                        .execute_batch(
+                            &Actor::human(),
+                            Source::Script,
+                            fixes.into_iter().map(|(c, _)| c).collect(),
+                        )
+                        .map_err(|e| anyhow::anyhow!("{e}"))?;
+                }
+                let saved = if what.is_empty() {
+                    None
+                } else {
+                    Some(studio_files::project::save(
+                        fix_out.as_ref().unwrap_or(path),
+                        session.project(),
+                    )?)
+                };
+                let v = validate::validate(session.project(), base_dir(path).as_deref());
+                let failed = !v.ok || (strict && v.warnings > 0);
+                match format {
+                    OutFormat::Json => print_json(&json!({
+                        "file": path, "fixed": what, "saved": saved, "validation": v,
+                    })),
+                    OutFormat::Md => {
+                        for w in &what {
+                            println!("fixed: {w}");
+                        }
+                        print!("{}", validate::markdown(&path.display().to_string(), &v));
+                    }
+                }
+                return Ok(failed as i32);
+            }
             let mut failed = false;
             let mut all = Vec::new();
             for path in &projects {
@@ -1393,6 +1540,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let exe = std::env::current_exe()
                 .ok()
                 .and_then(|p| std::fs::canonicalize(p).ok())
+                .map(studio_files::paths::plain)
                 .map_or_else(|| "nervess".to_string(), |p| p.display().to_string());
             let mut args = vec!["mcp".to_string()];
             if no_audio {

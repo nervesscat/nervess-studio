@@ -97,6 +97,11 @@ pub const ENVELOPE_EXEMPT: &[(&str, &str)] = &[
         "synth.amiga",
         "by design: the Paula volume register is 6-bit, so the release floor comes early",
     ),
+    (
+        "synth.slicer",
+        "not measurable here: the bench times C4, and the default loop's slices sit on notes \
+         36..43, so C4 is silent (its attack and release are tested in the slicer's own tests)",
+    ),
 ];
 
 /// Effects excused from the zipper limit for one parameter: (kind, param, why).
@@ -153,11 +158,9 @@ pub const GAIN_EXEMPT_CATEGORIES: &[&str] = &["Filter"];
 
 /// Open defects: (kind, check). Printed, not failed; the PR that fixes one removes its line.
 pub const OPEN: &[(&str, &str)] = &[
-    // Instrument envelopes click on note off, note on or voice steal.
-    // Amp attack slower than its knob says.
-    // Ring modulator drive.
-    // Plate size jumps its delay lines.
-    // Reverb tails shorter than their Decay knob.
+    // The multisampler reads octave mip-maps when pitched up; three octaves up the cubic
+    // interpolation still leaves some aliasing.
+    ("synth.multisampler", "aliasing"),
 ];
 
 pub fn exempt<'a>(list: &'a [(&str, &str)], kind: &str) -> Option<&'a str> {

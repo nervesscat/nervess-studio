@@ -3086,7 +3086,13 @@ static TABLES: &[(&str, Table)] = &[
 const FM: &[&str] = &["synth.fm4", "synth.dx"];
 
 /// Devices whose moves are computed from their state (FM algorithms, pads, enabled bands).
-const COMPUTED: &[&str] = &["synth.fm4", "synth.dx", "synth.drumsampler", "fx.pro_eq"];
+const COMPUTED: &[&str] = &[
+    "synth.fm4",
+    "synth.dx",
+    "synth.drumsampler",
+    "synth.drummachine",
+    "fx.pro_eq",
+];
 
 /// Whether `kind` has a table (and so never uses the generic mapping).
 pub fn has_table(kind: &str) -> bool {
@@ -3109,6 +3115,7 @@ pub fn moves(
 ) -> Option<Vec<Move>> {
     match info.kind {
         "synth.drumsampler" => return crate::computed::drumsampler(info, values, adjective),
+        "synth.drummachine" => return crate::computed::drummachine(info, values, adjective),
         "fx.pro_eq" => return crate::computed::pro_eq(info, values, adjective),
         k if FM.contains(&k) => return fm_moves(info, values, adjective),
         _ => {}

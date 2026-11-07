@@ -2693,6 +2693,75 @@ fn duplicating_a_group_copies_the_tracks_inside_it() {
 }
 
 #[test]
+fn relink_audio_repoints_every_clip_of_a_file_in_one_undo_step() {
+    let mut s = Session::new(Project::default());
+    let h = Actor::human();
+    let t = s
+        .execute(
+            &h,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Loops".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    for (start, source) in [
+        (0.0, "/old/break.wav"),
+        (4.0, "/old/break.wav"),
+        (8.0, "pad.wav"),
+    ] {
+        s.execute(
+            &h,
+            Source::Ui,
+            Command::AddAudioClip {
+                track: t,
+                start,
+                length: 4.0,
+                source: source.into(),
+                name: None,
+            },
+        )
+        .unwrap();
+    }
+    let relink = |from: &str, to: &str| Command::RelinkAudio {
+        from: from.into(),
+        to: to.into(),
+    };
+    s.execute(
+        &h,
+        Source::Ui,
+        relink("/old/break.wav", "samples/break.wav"),
+    )
+    .unwrap();
+    let sources: Vec<String> = s
+        .project()
+        .clips
+        .iter()
+        .filter_map(|c| match &c.content {
+            ClipContent::Audio { source, .. } => Some(source.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sources,
+        ["samples/break.wav", "samples/break.wav", "pad.wav"]
+    );
+    assert!(s
+        .execute(&h, Source::Ui, relink("missing.wav", "x.wav"))
+        .is_err());
+    assert!(s.execute(&h, Source::Ui, relink("pad.wav", " ")).is_err());
+    s.undo(&h, Source::Ui);
+    assert!(s.project().clips.iter().take(2).all(|c| matches!(
+        &c.content,
+        ClipContent::Audio { source, .. } if source == "/old/break.wav"
+    )));
+}
+
+#[test]
 fn automation_points_keep_their_shape_and_linear_is_left_out_of_the_json() {
     let mut s = session();
     let t = add_synth_track(&mut s);

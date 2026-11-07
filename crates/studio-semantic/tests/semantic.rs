@@ -399,6 +399,24 @@ fn computed_devices_follow_their_state() {
     let ds = info("synth.drumsampler");
     let p = plan(ds, &empty, Adjective::Wider, 1.0);
     assert!(p.changes.len() >= 8, "{p:?}");
+    // Drum machine: darker closes only the low-pass filters that are on, and tunes down.
+    let dm = info("synth.drummachine");
+    let mut lp = BTreeMap::new();
+    lp.insert("p3_filter".to_string(), 1.0);
+    let p = plan(dm, &lp, Adjective::Darker, 1.0);
+    assert!(
+        p.changes
+            .iter()
+            .any(|c| c.param == "p3_cutoff" && c.to < c.from),
+        "{p:?}"
+    );
+    assert!(!p.changes.iter().any(|c| c.param == "p1_cutoff"), "{p:?}");
+    assert!(
+        p.changes
+            .iter()
+            .any(|c| c.param == "p7_tune" && c.to < c.from),
+        "{p:?}"
+    );
     // A negative fine detune widens further negative.
     let v = plan(info("synth.vector"), &empty, Adjective::Wider, 1.0);
     let d = v.changes.iter().find(|c| c.param == "d_fine").unwrap();

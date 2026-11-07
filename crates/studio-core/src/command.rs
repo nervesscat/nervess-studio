@@ -503,6 +503,33 @@ pub enum Command {
         lane: Id,
         enabled: bool,
     },
+    /// One recorded pass (touch, latch or write) over `from <= beat <= to`: the target's lane
+    /// (made if it has none) gets `points` in place of the points it had there. Where the lane
+    /// had points, it stays continuous at both edges: hold points carry the old value at `from`
+    /// and `to` unless the pass already starts / ends there on it. `points` must lie within
+    /// `from..=to`. With `thin`, the written points are first thinned with that tolerance (see
+    /// [`Command::ThinAutomation`]).
+    WriteAutomation {
+        target: AutomationTarget,
+        from: Beats,
+        to: Beats,
+        points: Vec<AutomationPoint>,
+        #[serde(default)]
+        thin: Option<f32>,
+    },
+    /// Simplifies a lane's points with `from <= beat <= to` (unbounded where `None`), keeping
+    /// every point more than `tolerance` off the line through the points kept. `tolerance` is a
+    /// fraction of the target's range (volumes over -60..24 dB, pan -1..1, device params the
+    /// span of the lane's own values: see [`crate::automation`]). The first and last point of
+    /// the span, both points of a step and the ends of shaped segments always stay.
+    ThinAutomation {
+        lane: Id,
+        #[serde(default)]
+        from: Option<Beats>,
+        #[serde(default)]
+        to: Option<Beats>,
+        tolerance: f32,
+    },
     /// Sets a channel's automation mode: a track's, or with `track: None` the master's.
     SetAutomationMode {
         #[serde(default)]
@@ -1712,18 +1739,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         RemoveMidiMapping { mapping } => live::remove_mapping(p, *mapping)?,
         SetMetronome { metronome } => live::set_metronome(p, metronome)?,
         AddAutomationLane { target, points } => {
-            match target {
-                AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
-                    track_index(p, *track)?;
-                }
-                AutomationTarget::MasterVolume => {}
-                AutomationTarget::DeviceParam { device, param } => {
-                    device_mut(p, *device)?;
-                    if param.is_empty() {
-                        return Err(CommandError::Invalid("no parameter given".into()));
-                    }
-                }
-            }
+            check_target(p, target)?;
             if p.lane_for(target).is_some() {
                 return Err(CommandError::Invalid(
                     "that target already has an automation lane".into(),
@@ -1763,6 +1779,67 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 .retain(|q| q.beat < *from || q.beat > *to);
         }
         SetAutomationEnabled { lane, enabled } => lane_mut(p, *lane)?.enabled = *enabled,
+        WriteAutomation {
+            target,
+            from,
+            to,
+            points,
+            thin,
+        } => {
+            check_beat(*from)?;
+            check_beat(*to)?;
+            if to < from {
+                return Err(CommandError::Invalid("a pass ends after it starts".into()));
+            }
+            let mut written = automation_points(target, points)?;
+            if written.iter().any(|q| q.beat < *from || q.beat > *to) {
+                return Err(CommandError::Invalid(
+                    "written points must lie within from..to".into(),
+                ));
+            }
+            if let Some(t) = thin {
+                check_tolerance(*t)?;
+                written = crate::automation::thin(target, &written, *t, &written);
+            }
+            match p.automation.iter_mut().find(|l| &l.target == target) {
+                Some(l) => l.points = crate::automation::write_pass(&l.points, *from, *to, written),
+                None => {
+                    check_target(p, target)?;
+                    if written.is_empty() {
+                        return Err(CommandError::Invalid("a new lane needs points".into()));
+                    }
+                    let id = p.alloc_id();
+                    p.automation.push(AutomationLane {
+                        id,
+                        target: target.clone(),
+                        points: written,
+                        enabled: true,
+                    });
+                    out.created.push(id);
+                }
+            }
+        }
+        ThinAutomation {
+            lane,
+            from,
+            to,
+            tolerance,
+        } => {
+            check_tolerance(*tolerance)?;
+            if from.is_some_and(f64::is_nan) || to.is_some_and(f64::is_nan) {
+                return Err(CommandError::Invalid("beats must be numbers".into()));
+            }
+            let l = lane_mut(p, *lane)?;
+            let a = from.map_or(0, |b| l.points.partition_point(|q| q.beat < b));
+            let b = to.map_or(l.points.len(), |b| {
+                l.points.partition_point(|q| q.beat <= b)
+            });
+            if a < b {
+                let thinned =
+                    crate::automation::thin(&l.target, &l.points[a..b], *tolerance, &l.points);
+                l.points.splice(a..b, thinned);
+            }
+        }
         SetAutomationMode { track, mode } => match track {
             Some(t) => track_mut(p, *t)?.automation_mode = *mode,
             None => p.master_automation_mode = *mode,
@@ -2051,6 +2128,31 @@ fn join_audio(p: &Project, parts: &[Clip]) -> Result<ClipContent, CommandError> 
             ..props.clone()
         },
     })
+}
+
+/// Checks that an automation target's track or device exists.
+fn check_target(p: &mut Project, target: &AutomationTarget) -> Result<(), CommandError> {
+    match target {
+        AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => {
+            track_index(p, *track)?;
+        }
+        AutomationTarget::MasterVolume => {}
+        AutomationTarget::DeviceParam { device, param } => {
+            device_mut(p, *device)?;
+            if param.is_empty() {
+                return Err(CommandError::Invalid("no parameter given".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_tolerance(t: f32) -> Result<(), CommandError> {
+    if t.is_finite() && t >= 0.0 {
+        Ok(())
+    } else {
+        Err(CommandError::Invalid("tolerance must be >= 0".into()))
+    }
 }
 
 fn lane_mut(p: &mut Project, id: Id) -> Result<&mut AutomationLane, CommandError> {

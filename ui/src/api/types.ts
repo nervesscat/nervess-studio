@@ -455,6 +455,13 @@ export type AutomationCommand =
   /** Removes the points with from <= beat <= to. */
   | { type: "remove_automation_points"; lane: Id; from: Beats; to: Beats }
   | { type: "set_automation_enabled"; lane: Id; enabled: boolean }
+  /** One recorded pass over from <= beat <= to: replaces the lane's points there by `points`
+   * (all within from..to), making the lane if the target has none and holding the old value
+   * at both edges so it stays continuous. `thin`: thin the written points with that tolerance. */
+  | { type: "write_automation"; target: AutomationTarget; from: Beats; to: Beats; points: AutomationPoint[]; thin?: number | null }
+  /** Simplifies the points in from..to (absent: unbounded). `tolerance` is a fraction of the
+   * target's range (volumes -60..24 dB, pan -1..1, device params the lane's own value span). */
+  | { type: "thin_automation"; lane: Id; from?: Beats | null; to?: Beats | null; tolerance: number }
   /** A track's mode, or the master's with `track` null or absent. */
   | { type: "set_automation_mode"; track?: Id | null; mode: AutomationMode };
 

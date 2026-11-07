@@ -5,6 +5,7 @@
 //! log for free. No audio code lives here.
 
 pub mod audio_clip;
+pub mod automation;
 pub mod command;
 pub mod comp;
 pub mod controllers;

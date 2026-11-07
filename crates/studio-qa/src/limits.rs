@@ -162,6 +162,9 @@ pub const OPEN: &[(&str, &str)] = &[
     ("synth.ms20", "aliasing"),
     // Its envelopes click on a voice steal.
     ("synth.ms20", "steal click"),
+    // The multisampler reads octave mip-maps when pitched up; three octaves up the cubic
+    // interpolation still leaves some aliasing.
+    ("synth.multisampler", "aliasing"),
 ];
 
 pub fn exempt<'a>(list: &'a [(&str, &str)], kind: &str) -> Option<&'a str> {

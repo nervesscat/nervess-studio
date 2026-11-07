@@ -35,6 +35,7 @@ pub mod meter_map;
 pub mod midi_io;
 pub mod mixer;
 pub mod mixfix;
+pub mod multisample;
 pub mod music;
 pub mod music_gen;
 pub mod music_groove;
@@ -131,6 +132,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(samples::tools());
     v.extend(browser::tools());
     v.extend(drums::tools());
+    v.extend(multisample::tools());
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(audio::tools());

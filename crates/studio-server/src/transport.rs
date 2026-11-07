@@ -59,6 +59,8 @@ pub struct AudioInfo {
     pub channels: u16,
     /// Why there is no device, when there is none.
     pub fallback: Option<String>,
+    /// How the audio thread is scheduled (realtime or not, and how); `None` on the silent clock.
+    pub realtime: Option<studio_engine::rt::RealtimeStatus>,
 }
 
 /// Sample rate of the silent clock.
@@ -176,6 +178,12 @@ impl Audio {
         };
         let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
         let i = engine.info().clone();
+        if i.realtime.via == "none" {
+            eprintln!(
+                "audio output: the audio thread runs at {} (see nervess doctor)",
+                i.realtime.describe()
+            );
+        }
         let monitor = engine.monitor();
         Ok(Self::with(
             Output::Device(engine),
@@ -185,6 +193,7 @@ impl Audio {
                 sample_rate: i.sample_rate,
                 channels: i.channels,
                 fallback: None,
+                realtime: Some(i.realtime),
             },
         ))
     }
@@ -205,6 +214,7 @@ impl Audio {
                 sample_rate: CLOCK_RATE,
                 channels: 2,
                 fallback: Some(fallback),
+                realtime: None,
             },
         )
     }

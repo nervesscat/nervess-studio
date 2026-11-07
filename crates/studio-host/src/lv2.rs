@@ -237,6 +237,18 @@ impl PluginSpec {
         [main.next(), main.next()]
     }
 
+    /// Sidechain inputs (left, then right if there is one), as positions among the audio
+    /// inputs: inputs marked as sidechains or named so, that are not main inputs.
+    pub fn sidechain(&self) -> Vec<usize> {
+        let main = self.main_audio(true);
+        self.audio(true)
+            .enumerate()
+            .filter(|(i, p)| p.side && !main.contains(&Some(*i)))
+            .map(|(i, _)| i)
+            .take(2)
+            .collect()
+    }
+
     pub fn audio(&self, input: bool) -> impl Iterator<Item = &PortSpec> {
         self.ports
             .iter()

@@ -34,7 +34,6 @@ export interface MenuActions {
   addTrack: (kind: "instrument" | "audio" | "return" | "group") => void;
   deleteTrack: () => void;
   openDocs: () => void;
-  connectAgent: () => void;
   openRecent: (path: string) => void;
   exportMidi: () => void;
   /** File's sheets with no key: save as template, unsaved work and autosave. */
@@ -45,6 +44,8 @@ export interface MenuActions {
   projectInfo: () => void;
   saveCopy: () => void;
   revert: () => void;
+  /** Help → Show welcome screen again (where the welcome overlay is mounted). */
+  showWelcome?: () => void;
 }
 
 export interface TopMenu {
@@ -231,9 +232,10 @@ export function buildMenus(
       items: list([
         sc("Keyboard map", { label: "Keyboard map" }),
         sc("Command palette", { label: "Find any action…" }),
+        actions.showWelcome && { label: "Show welcome screen again", run: actions.showWelcome },
         SEPARATOR,
         "Ask the agent…",
-        { label: "Connect an agent (MCP)…", run: actions.connectAgent },
+        sc("Connect an agent…", { label: "Connect an agent (MCP)…" }),
         { label: "Documentation", run: actions.openDocs },
       ]),
     },

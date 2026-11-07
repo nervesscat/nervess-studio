@@ -214,6 +214,10 @@ impl studio_mcp::Host for Host<'_> {
     fn capture_notes(&mut self) -> Option<usize> {
         Some(self.st.io.live.capture_notes())
     }
+
+    fn live_inputs(&self) -> Option<Value> {
+        serde_json::to_value(self.st.io.live.status()).ok()
+    }
 }
 
 /// Applies an MCP transport action to the studio's transport.

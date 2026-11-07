@@ -137,6 +137,12 @@ pub trait Host {
     fn capture_notes(&mut self) -> Option<usize> {
         None
     }
+
+    /// The human's live inputs as the studio sees them (MIDI and audio inputs, what is
+    /// connected, record settings, whether a recording runs), or `None` without live input.
+    fn live_inputs(&self) -> Option<Value> {
+        None
+    }
 }
 
 /// What [`Host::capture_midi`] returns: `RecordMidi` commands and the `recording` event detail.

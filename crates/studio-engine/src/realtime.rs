@@ -577,6 +577,10 @@ impl Processor {
                     Meters::fall(n, sr as f32)
                 },
             );
+            self.shared.meters.publish_costs(
+                self.renderer.track_costs(),
+                n as f32 * 1e9 / sr.max(1.0) as f32,
+            );
             let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
             self.shared.meters.publish_analysis(&analysis);
             let dst = &mut out[done * channels..(done + n) * channels];
@@ -882,6 +886,19 @@ mod tests {
         fn cue_channel(&self) -> Option<usize> {
             Some(2)
         }
+    }
+
+    #[test]
+    fn a_playing_track_reports_its_share_of_the_deadline() {
+        let (s, t) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.play();
+        pump(&mut p, 0.25);
+        let dsp = c.monitor().meters().dsp();
+        let share = dsp.get(&t).copied().unwrap_or(0.0);
+        assert!(share > 0.0 && share < 1.0, "{dsp:?}");
+        assert!(c.monitor().meters().frame().dsp.contains_key(&t));
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub mod dawproject;
 pub mod demos;
 pub mod errors;
 pub mod files;
+pub mod history;
 pub mod inbox;
 pub mod io;
 pub mod log;
@@ -42,6 +43,7 @@ use serde_json::json;
 pub fn app(state: AppState) -> Router {
     Router::new()
         .merge(project::router())
+        .merge(history::router())
         .merge(transport::router())
         .merge(log::router())
         .merge(files::router())

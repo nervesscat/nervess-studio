@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { download, fileSafe } from "../../lib/files";
 import { toast } from "../../overlays/toasts";
+import { showWelcome } from "../../overlays/Welcome/seen";
 import { formatCombo, listShortcuts, onShortcutsChange } from "../../shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
@@ -46,11 +47,6 @@ const actions: MenuActions = {
     if (track && window.confirm(`Remove track "${track.name}" and its clips?`)) void s.run({ type: "remove_track", track: track.id });
   },
   openDocs: () => void window.open(DOCS, "_blank", "noopener"),
-  connectAgent: () => {
-    const url = `${location.origin}/mcp`;
-    void navigator.clipboard?.writeText(url).catch(() => {});
-    toast(`MCP endpoint ${url} copied: add it to your agent's MCP servers`, "info");
-  },
   openRecent: (path) => void api.files.open(path).catch(fail),
   saveTemplate: () => st().setDialog("saveTemplate"),
   unsavedWork: () => st().setDialog("unsaved"),
@@ -74,6 +70,7 @@ const actions: MenuActions = {
     if (p.file.dirty && !window.confirm(`Drop the changes since "${p.name}" was last saved? (They are autosaved first.)`)) return;
     await api.files.revert().catch(fail);
   },
+  showWelcome,
   exportMidi: async () => {
     try {
       download(await api.exportMidi(), `${fileSafe(st().project?.name ?? "")}.mid`);

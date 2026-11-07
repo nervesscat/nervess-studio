@@ -962,6 +962,14 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                         reverse_anchor: None,
                         normalize: s.some[3].then_some(!s.flag),
                         normalize_peak_db: s.some[0].then_some(s.level),
+                        normalize_mode: s.some[1].then(|| {
+                            [
+                                studio_core::NormalizeMode::Peak,
+                                studio_core::NormalizeMode::Rms,
+                                studio_core::NormalizeMode::Lufs,
+                            ][s.index % 3]
+                        }),
+                        normalize_loudness_db: s.some[2].then_some(s.level),
                         remove_dc: s.some[1].then_some(s.flag),
                     },
                 }

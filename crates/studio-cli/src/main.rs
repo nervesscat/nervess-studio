@@ -18,6 +18,7 @@ mod info;
 mod interchange;
 mod log;
 mod ls;
+mod per_track;
 mod play;
 mod qc;
 mod recordings;
@@ -198,6 +199,9 @@ enum Cmd {
         /// Add the short-term loudness once a second.
         #[arg(long)]
         envelope: bool,
+        /// For a project: measure each track alone too (loudness against the mix).
+        #[arg(long)]
+        tracks: bool,
     },
     /// Convert an audio file between WAV and FLAC, bit depths and sample rates, or a project
     /// between .nervess and .dawproject (Bitwig, Studio One, Cubase), or to .mid.
@@ -491,7 +495,7 @@ struct RenderArgs {
     /// Title tag (default: the project's name).
     #[arg(long)]
     title: Option<String>,
-    /// Artist tag.
+    /// Artist tag (default: the project info's artist).
     #[arg(long)]
     artist: Option<String>,
     /// Album tag.
@@ -865,6 +869,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             no_clip,
             sections,
             envelope,
+            tracks,
         } => {
             let spec = qc::Spec {
                 lufs,
@@ -875,6 +880,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let files = expand_audio(&files)?;
             let mut rows = Vec::new();
             let mut extras = Vec::new();
+            let mut per_tracks = Vec::new();
             for file in &files {
                 let mut section_list = Vec::new();
                 let audio = if is_project(file) {
@@ -895,8 +901,26 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                         }
                     }
                     let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
-                    render::render_audio(&p, base_dir(file).as_deref(), rate, 0.0, seconds)
+                    let audio =
+                        render::render_audio(&p, base_dir(file).as_deref(), rate, 0.0, seconds);
+                    if tracks {
+                        let mix = studio_engine::analysis::loudness_lufs(&audio);
+                        per_tracks.push(Some(per_track::measure(
+                            &p,
+                            base_dir(file).as_deref(),
+                            rate,
+                            seconds,
+                            mix,
+                        )));
+                    } else {
+                        per_tracks.push(None);
+                    }
+                    audio
                 } else {
+                    per_tracks.push(None);
+                    if tracks {
+                        bail!("--tracks needs a project file: {} is audio", file.display());
+                    }
                     if sections {
                         bail!(
                             "--sections needs a project file: {} is audio",
@@ -917,8 +941,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => {
                     let mut out: Vec<serde_json::Value> = Vec::new();
-                    for ((r, checks), (secs, env)) in rows.iter().zip(&extras) {
+                    for (((r, checks), (secs, env)), per) in
+                        rows.iter().zip(&extras).zip(&per_tracks)
+                    {
                         let mut v = serde_json::to_value(r)?;
+                        if let Some(per) = per {
+                            v["tracks"] = serde_json::to_value(per)?;
+                        }
                         if let Some(secs) = secs {
                             v["sections"] = serde_json::to_value(secs)?;
                         }
@@ -941,6 +970,9 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                     out(&analyse::markdown(&rows[0].0));
                     if let Some(secs) = &extras[0].0 {
                         out(&analyse::sections_markdown(secs));
+                    }
+                    if let Some(per) = &per_tracks[0] {
+                        print!("{}", per_track::markdown(per));
                     }
                     if let Some(env) = &extras[0].1 {
                         let line: Vec<String> = env
@@ -1328,6 +1360,9 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             if no_audio {
                 opts.audio = studio_server::transport::AudioMode::Silent;
             }
+            // The server logs (where it listens, warnings) through tracing, as the studio
+            // binary does: to stderr and the rotating file in the data folder.
+            let _log = studio_server::logging::init(&opts.log_level, Some(&opts.log_dir()));
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?
@@ -1456,7 +1491,11 @@ fn render_project(a: &RenderArgs, path: &Path) -> Result<serde_json::Value> {
         fixed_gain_db: None,
         tags: (!a.no_tags).then(|| tags::Tags {
             title: a.title.clone(),
-            artist: a.artist.clone(),
+            // The project's own credits when the command line names none.
+            artist: a
+                .artist
+                .clone()
+                .or_else(|| Some(project.info.artist.clone()).filter(|s| !s.trim().is_empty())),
             album: a.album.clone(),
             comment: a.comment.clone(),
             bpm: Some(project.tempo_bpm),

@@ -1,6 +1,7 @@
 import type {
   TrackPreset,
   ActionEntry,
+  Beats,
   Analysis,
   ChainPreset,
   FavKey,
@@ -33,6 +34,7 @@ import type {
   ForgetPreview,
   ForgetRange,
   ForgetResult,
+  History,
   LogPrivacy,
   FileStatus,
   Id,
@@ -56,7 +58,7 @@ import type {
   MappingTarget,
   MidiInEvent,
   RecordSettings,
-  RecordStopResult, MidiOutputs } from "./types";
+  RecordStopResult, MidiOutputs, InputRoute } from "./types";
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
@@ -90,6 +92,10 @@ export const api = {
   music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  /** The labelled undo history and where the session stands in it. */
+  history: () => fetch("/api/history").then((r) => json<History>(r)),
+  /** Undoes or redoes until `position` steps of the history are applied. */
+  historyJump: (position: number) => post("/api/history/jump", { position }).then((r) => json<History>(r)),
   adjectives: (device?: Id) =>
     fetch(device === undefined ? "/api/adjectives" : `/api/adjectives?device=${device}`).then((r) => json<AdjectiveInfo[]>(r)),
   /** A device, a track's chain or the master's; `adjective` may be a phrase ("a bit warmer and wider"). */
@@ -285,6 +291,8 @@ export const api = {
     /** Sends MIDI clock to an output port, or stops (`null`). */
     setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
+    /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */
+    setInputRoute: (id: string, route: Partial<InputRoute>) => post("/api/io/midi/route", { id, route }).then((r) => json<IoStatus>(r)),
     disconnectMidi: (id: string) => post("/api/io/midi/disconnect", { id }).then((r) => json<IoStatus>(r)),
     rescanMidi: () => post("/api/io/midi/rescan").then((r) => json<IoStatus>(r)),
     setAudioInput: (choice: AudioInputRequest) => post("/api/io/audio-input", choice).then((r) => json<IoStatus>(r)),
@@ -309,6 +317,10 @@ export const api = {
       post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
     /** The MIDI monitor: messages from every connected input after sequence number `since`. */
     midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
+    /** Step input on (`clip`) or off (`clip: null`); absent fields keep their value. */
+    step: (body: { clip: Id | null; cursor?: Beats; step?: Beats; gate?: number }) => post("/api/io/step", body).then((r) => json<IoStatus>(r)),
+    /** Moves the step cursor: 1 = a rest, -1 = back a step. */
+    stepAdvance: (steps: number) => post("/api/io/step/advance", { steps }).then((r) => json<IoStatus>(r)),
   },
 };
 
@@ -339,6 +351,7 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
     master_analysis: msg.master_analysis,
     loudness: msg.loudness,
     reduction: msg.reduction,
+    dsp: msg.dsp,
   };
 }
 

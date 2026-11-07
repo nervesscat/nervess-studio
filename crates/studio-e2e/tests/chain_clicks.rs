@@ -1,5 +1,6 @@
 //! Changes to an effect chain and transport moves made while playing, measured for clicks: a
-//! bypass, adding and removing an effect, a seek, a loop wrap. A steady tone plays through
+//! bypass (on a track, a return or the master), adding and removing an effect, a seek, a loop
+//! wrap. A steady tone plays through
 //! the realtime engine; the largest sample-to-sample step after the change must stay near the
 //! steps the tone itself makes (see `edit_clicks.rs` for the mixer's edits).
 
@@ -9,13 +10,17 @@ use studio_engine::{Controller, Processor};
 
 const SR: f32 = 48_000.0;
 const FRAMES: usize = 256;
-const CLICK_RATIO: f32 = 3.0;
+/// A step this many times the tone's own largest step is a click (with the bridge, none of these
+/// goes past 1x).
+const CLICK_RATIO: f32 = 2.0;
 
 struct Rig {
     s: Session,
     me: Actor,
     track: Id,
     drive: Id,
+    master_drive: Id,
+    return_drive: Id,
 }
 
 impl Rig {
@@ -32,6 +37,8 @@ fn rig() -> Rig {
         me: Actor::agent("chain-clicks"),
         track: 0,
         drive: 0,
+        master_drive: 0,
+        return_drive: 0,
     };
     let t = r.run(Command::AddTrack {
         name: "T".into(),
@@ -92,8 +99,42 @@ fn rig() -> Rig {
         param: "drive".into(),
         value: 6.0,
     });
+    // The same drive on the master, and on a return the track sends to.
+    let master_drive = r.run(Command::AddEffect {
+        track: None,
+        kind: "fx.drive".into(),
+        name: None,
+        index: None,
+    })[0];
+    let ret = r.run(Command::AddTrack {
+        name: "Return".into(),
+        kind: TrackKind::Return,
+        color: None,
+        index: None,
+    })[0];
+    let return_drive = r.run(Command::AddEffect {
+        track: Some(ret),
+        kind: "fx.drive".into(),
+        name: None,
+        index: None,
+    })[0];
+    r.run(Command::SetSend {
+        track: t,
+        target: ret,
+        level_db: -3.0,
+        pre_fader: false,
+    });
+    for d in [master_drive, return_drive] {
+        r.run(Command::SetParam {
+            device: d,
+            param: "drive".into(),
+            value: 6.0,
+        });
+    }
     r.track = t;
     r.drive = drive;
+    r.master_drive = master_drive;
+    r.return_drive = return_drive;
     r
 }
 
@@ -136,6 +177,28 @@ fn changes() -> Vec<(&'static str, Change)> {
             "bypass the drive",
             Box::new(|r, c| {
                 let device = r.drive;
+                r.run(Command::SetBypass {
+                    device,
+                    bypass: true,
+                });
+                c.set_project(r.s.project());
+            }),
+        ),
+        (
+            "bypass the master's drive",
+            Box::new(|r, c| {
+                let device = r.master_drive;
+                r.run(Command::SetBypass {
+                    device,
+                    bypass: true,
+                });
+                c.set_project(r.s.project());
+            }),
+        ),
+        (
+            "bypass the return's drive",
+            Box::new(|r, c| {
+                let device = r.return_drive;
                 r.run(Command::SetBypass {
                     device,
                     bypass: true,

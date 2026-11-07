@@ -68,7 +68,11 @@ struct Shared {
     /// Callbacks that took longer than the audio they made lasts.
     overloads: AtomicU64,
     xruns: AtomicU64,
+    /// The output said its device went away (unplugged, taken, the sound server restarted).
+    device_lost: AtomicBool,
     non_finite: AtomicU64,
+    /// Frames the output asked for in its last callback (its buffer size; 0 before the first).
+    block_frames: AtomicU32,
     /// The [`MonitorControls`] in effect, as bits (mono, dim, cut).
     monitoring: AtomicU32,
     meters: Meters,
@@ -148,6 +152,11 @@ impl Monitor {
         &self.0.meters
     }
 
+    /// Frames per callback the output last asked for: its buffer size, 0 before it ran.
+    pub fn block_frames(&self) -> u32 {
+        self.0.block_frames.load(Relaxed)
+    }
+
     /// The highest load of a single callback since [`Monitor::reset_dsp_peak`] (1.0 = it took
     /// as long as the audio it made lasts), for the peak mark on a DSP meter.
     pub fn dsp_peak_load(&self) -> f32 {
@@ -176,6 +185,16 @@ impl Monitor {
     /// a count that keeps rising points at a device that keeps blowing up.
     pub fn non_finite_blocks(&self) -> u64 {
         self.0.non_finite.load(Relaxed)
+    }
+
+    /// The output's device went away: it will not call back again, so it must be reopened.
+    pub fn device_lost(&self) -> bool {
+        self.0.device_lost.load(Relaxed)
+    }
+
+    /// For the output's error callback: the device is gone.
+    pub fn mark_device_lost(&self) {
+        self.0.device_lost.store(true, Relaxed);
     }
 
     /// For the output's error callback.
@@ -246,7 +265,9 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         peak_load: AtomicU32::new(0),
         overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
+        device_lost: AtomicBool::new(false),
         non_finite: AtomicU64::new(0),
+        block_frames: AtomicU32::new(0),
         monitoring: AtomicU32::new(0),
         meters: Meters::default(),
     });
@@ -262,8 +283,10 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     };
     // Edits never wait on a sample file: it is decoded on the cache's own thread.
     *controller.syncer.samples() = crate::SampleCache::background();
+    let mut renderer = Renderer::new(sample_rate);
+    renderer.set_realtime_threads(crate::renderer::default_threads());
     let processor = Processor {
-        renderer: Renderer::new(sample_rate),
+        renderer,
         rx,
         garbage: gtx,
         old_hooks: htx,
@@ -473,6 +496,8 @@ impl Processor {
     /// Fills an interleaved output buffer of `channels` channels (left, right, then silence; a
     /// mono output gets the sum).
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
+        // Devices that play hardware (an external instrument) send from here and only here.
+        studio_device::midi_out::set_live_thread(true);
         let t0 = Instant::now();
         self.receive();
         let channels = channels.max(1);
@@ -565,6 +590,10 @@ impl Processor {
                     Meters::fall(n, sr as f32)
                 },
             );
+            self.shared.meters.publish_costs(
+                self.renderer.track_costs(),
+                n as f32 * 1e9 / sr.max(1.0) as f32,
+            );
             let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
             self.shared.meters.publish_analysis(&analysis);
             let dst = &mut out[done * channels..(done + n) * channels];
@@ -618,6 +647,9 @@ impl Processor {
             .position
             .store((self.position - self.pre_roll).to_bits(), Relaxed);
         self.shared.cpu_load.store(self.cpu_load.to_bits(), Relaxed);
+        self.shared
+            .block_frames
+            .store(u32::try_from(frames).unwrap_or(u32::MAX), Relaxed);
     }
 
     fn receive(&mut self) {
@@ -870,6 +902,19 @@ mod tests {
     }
 
     #[test]
+    fn a_playing_track_reports_its_share_of_the_deadline() {
+        let (s, t) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.play();
+        pump(&mut p, 0.25);
+        let dsp = c.monitor().meters().dsp();
+        let share = dsp.get(&t).copied().unwrap_or(0.0);
+        assert!(share > 0.0 && share < 1.0, "{dsp:?}");
+        assert!(c.monitor().meters().frame().dsp.contains_key(&t));
+    }
+
+    #[test]
     fn monitor_controls_change_the_speakers_but_not_the_meters_or_cue() {
         let (s, _) = project();
         let (mut c, mut p) = channel(48_000.0);
@@ -934,6 +979,20 @@ mod tests {
     }
 
     #[test]
+    fn the_monitor_reports_the_outputs_block_size() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        assert_eq!(c.monitor().block_frames(), 0);
+        let mut buf = vec![0f32; 2 * 128];
+        p.process(&mut buf, 2);
+        assert_eq!(c.monitor().block_frames(), 128);
+        let mut buf = vec![0f32; 2 * 512];
+        p.process(&mut buf, 2);
+        assert_eq!(c.monitor().block_frames(), 512);
+    }
+
+    #[test]
     fn a_callback_past_its_deadline_counts_as_an_overload() {
         let (s, _) = project();
         let (mut c, mut p) = channel(48_000.0);
@@ -987,6 +1046,8 @@ mod tests {
             },
         );
         c.set_project(s.project());
+        // The mute fades out over a few milliseconds (no click), then it is silent.
+        pump(&mut p, 0.02);
         assert_eq!(pump(&mut p, 0.05), 0.0, "muted");
         // Far more updates than the ring holds: they queue, and arrive in order.
         for i in 0..(RING * 2) {

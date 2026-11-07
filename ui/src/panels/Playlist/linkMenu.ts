@@ -1,0 +1,58 @@
+// Linked clips in the clip menu: copies that share one pattern (`link_clips`), and making one
+// unique again (`make_clip_unique`). A duplicate of a linked clip is linked too. Pure.
+
+import type { Clip, Command } from "../../api/types";
+import type { MenuEntry } from "../../overlays/ContextMenu";
+
+/**
+ * The commands for `n` linked copies of `clip`, end to end every `span` beats after it, as one
+ * batch: the first copy gets the project's next id (commands allocate ids in order), is linked
+ * with the clip, and every later copy of the now linked clip is linked too.
+ */
+export function duplicateLinked(clip: Clip, n: number, span: number, nextId: number): Command[] {
+  const dup = (i: number): Command => ({ type: "duplicate_clip", clip: clip.id, start: clip.start + span * i, track: null });
+  const cmds: Command[] = [dup(1)];
+  if (clip.link === undefined) cmds.push({ type: "link_clips", clips: [clip.id, nextId] });
+  for (let i = 2; i <= n; i++) cmds.push(dup(i));
+  return cmds;
+}
+
+/** The menu items for linking the menu's clips, duplicating linked, or making them unique. */
+export function linkItems(
+  clip: Clip,
+  targets: readonly Clip[],
+  span: number,
+  nextId: number | undefined,
+  run: (...cmds: Command[]) => void,
+  ask: (label: string, value: string) => string | null,
+): MenuEntry[] {
+  const out: MenuEntry[] = [];
+  const many = targets.length > 1;
+  if (!many && nextId !== undefined) {
+    out.push({ label: "Duplicate linked", run: () => run(...duplicateLinked(clip, 1, span, nextId)) });
+    out.push({
+      label: "Duplicate linked N times…",
+      run: () => {
+        const n = Number(ask("How many linked copies?", "4"));
+        if (Number.isInteger(n) && n >= 1 && n <= 256) run(...duplicateLinked(clip, n, span, nextId));
+      },
+    });
+  }
+  if (many) {
+    const kinds = new Set(targets.map((c) => c.content.type));
+    out.push({
+      label: `Link ${targets.length} clips`,
+      disabled: kinds.size > 1,
+      // The clicked clip's content wins: it goes first.
+      run: () => run({ type: "link_clips", clips: [clip.id, ...targets.filter((c) => c.id !== clip.id).map((c) => c.id)] }),
+    });
+  }
+  const linked = targets.filter((c) => c.link !== undefined);
+  if (linked.length) {
+    out.push({
+      label: linked.length > 1 ? `Make ${linked.length} clips unique` : "Make unique",
+      run: () => run(...linked.map((c): Command => ({ type: "make_clip_unique", clip: c.id }))),
+    });
+  }
+  return out;
+}

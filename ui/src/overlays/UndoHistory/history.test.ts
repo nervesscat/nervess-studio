@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionEntry } from "../../api/types";
-import { historyRows, undoStack } from "./history";
+import { fromHistory, historyRows, undoStack } from "./history";
 
 let seq = 0;
 function entry(action: ActionEntry["action"], extra: Partial<ActionEntry> = {}): ActionEntry {
@@ -70,6 +70,17 @@ describe("undoStack", () => {
     ]);
     expect(names(s.done)).toEqual(["a+b", "c", "e"]);
   });
+
+  it("follows `joins` when the log records it, whatever the times", () => {
+    const s = undoStack([
+      ev("project_loaded"),
+      cmd("a", { at_ms: 1, joins: false }),
+      cmd("b", { at_ms: 2, joins: true }),
+      cmd("c", { at_ms: 2, joins: false }),
+      cmd("d", { at_ms: 2, joins: false }),
+    ]);
+    expect(names(s.done)).toEqual(["a+b", "c", "d"]);
+  });
 });
 
 describe("historyRows", () => {
@@ -84,5 +95,33 @@ describe("historyRows", () => {
     ]);
     expect(names([rows[0].step!, rows[1].step!])).toEqual(["c", "b"]);
     expect(historyRows(undoStack([])).map((r) => r.state)).toEqual(["current"]);
+  });
+});
+
+describe("fromHistory", () => {
+  it("splits the session's steps at its position, keeping labels and counts", () => {
+    const step = (label: string, n: number) => ({
+      label,
+      actor: { kind: "human" as const, name: "human" },
+      source: "ui" as const,
+      at_ms: 5,
+      commands: Array.from({ length: n }, () => ({ type: "set_project_name", name: label }) as ActionEntry["command"] & object),
+      count: n,
+      named: label === "Named",
+    });
+    const s = fromHistory({ position: 2, steps: [step("a", 1), step("Named", 3), step("c", 1), step("d", 1)], truncated: false, revision: 9 });
+    expect(names(s.done)).toEqual(["a", "Named+Named+Named"]);
+    expect(names(s.undone)).toEqual(["d", "c"]);
+    expect(s.done[1]).toMatchObject({ label: "Named", named: true, count: 3 });
+    expect(s.fromLoad).toBe(true);
+    const rows = historyRows(s);
+    expect(rows.map((r) => [r.position, r.state])).toEqual([
+      [4, "undone"],
+      [3, "undone"],
+      [2, "current"],
+      [1, "done"],
+      [0, "base"],
+    ]);
+    expect(fromHistory({ position: 0, steps: [], truncated: true, revision: 0 }).fromLoad).toBe(false);
   });
 });

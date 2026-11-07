@@ -35,6 +35,9 @@ pub struct Ctx<'a> {
     /// The studio around the session (transport, the open file), when there is one. `None` in
     /// tests and offline tools: the transport tools then answer an error.
     pub host: Option<&'a mut dyn Host>,
+    /// Where the edits come from in the action log: the MCP, or the UI when the studio runs a
+    /// tool for the human (the audio clip actions).
+    pub source: studio_core::Source,
 }
 
 impl<'a> Ctx<'a> {
@@ -45,6 +48,7 @@ impl<'a> Ctx<'a> {
             actor,
             data_dir,
             host: None,
+            source: studio_core::Source::Mcp,
         }
     }
 }
@@ -89,9 +93,21 @@ pub trait Host {
     /// the UI opens a file.
     fn project_loaded(&mut self) {}
 
+    /// The live input's record settings (mode, quantize, punch, count-in, input monitoring,
+    /// latency compensation) after changing the fields of `patch` (an object; `{}` reads them).
+    fn record_settings(&mut self, _patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        Err("no live input here: this MCP server is not running inside the studio".into())
+    }
+
     /// The realtime engine's meters right now; reading them clears the master's clip flag.
     fn meters(&mut self) -> Result<LiveMeters, String> {
         Err("no live meters here: this MCP server is not running inside the studio".into())
+    }
+
+    /// The audio output as `GET /api/audio` reports it: device, sample rate, DSP load, dropouts,
+    /// and whatever else the studio measures (latency, realtime scheduling).
+    fn audio_status(&mut self) -> Result<Value, String> {
+        Err("no audio output here: this MCP server is not running inside the studio".into())
     }
 
     /// Plays `pitches` on `track`'s instrument now, released after `seconds`. The tool has
@@ -105,6 +121,41 @@ pub trait Host {
     ) -> Result<(), String> {
         Err("no audio output here: auditions need the studio's realtime engine".into())
     }
+
+    /// Capture MIDI: the commands that land the last phrase the human played while not
+    /// recording (on `track`, else the armed instrument tracks), with a summary for the log;
+    /// `None` when nothing was played. The tool runs the commands as one batch.
+    fn capture_midi(
+        &mut self,
+        _track: Option<studio_core::Id>,
+        _start: Option<Beats>,
+    ) -> Result<Option<CapturedMidi>, String> {
+        Err("no live input here: capture needs the studio's live input".into())
+    }
+
+    /// How many notes a capture would take now, when the studio has live input.
+    fn capture_notes(&mut self) -> Option<usize> {
+        None
+    }
+
+    /// The human's live inputs as the studio sees them (MIDI and audio inputs, what is
+    /// connected, record settings, whether a recording runs), or `None` without live input.
+    fn live_inputs(&self) -> Option<Value> {
+        None
+    }
+
+    /// MIDI hardware: `what` is "outputs" (the output ports), "clock_out" ({port}),
+    /// "input_route" ({id, channels, block, channel, transpose, thru}) or "monitor" ({since}).
+    fn midi_io(&mut self, _what: &str, _args: &Value) -> Result<Value, String> {
+        Err("MIDI hardware is only available inside the studio".into())
+    }
+}
+
+/// What [`Host::capture_midi`] returns: `RecordMidi` commands and the `recording` event detail.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CapturedMidi {
+    pub commands: Vec<studio_core::Command>,
+    pub detail: Value,
 }
 
 /// One meter: peak and RMS in dBFS, `None` while silent.
@@ -141,7 +192,29 @@ pub struct Tool {
 /// poison it and take every later request down with it. Edits stay atomic either way (a batch
 /// only replaces the project once every command applied).
 pub fn handle(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
+    if let Some(reply) = invalid_request(msg) {
+        return Some(reply);
+    }
     guarded(msg, || dispatch(ctx, msg))
+}
+
+/// JSON-RPC's Invalid Request (-32600) for a message that is not a request object: a batch
+/// (an array, which MCP no longer takes), a bare value, or an id without a method. Without it
+/// these went unanswered, and a client waited for its reply forever.
+fn invalid_request(msg: &Value) -> Option<Value> {
+    let (id, why) = match msg {
+        Value::Object(m) if m.get("method").is_some_and(Value::is_string) => return None,
+        // A reply to a request of ours, or a notification without a method: nothing to answer.
+        Value::Object(m) if !m.contains_key("id") => return None,
+        Value::Object(m) if m.contains_key("result") || m.contains_key("error") => return None,
+        Value::Object(m) => (m["id"].clone(), "a request needs a method"),
+        Value::Array(_) => (Value::Null, "batches are not supported: send one message"),
+        _ => (Value::Null, "a message is a JSON object"),
+    };
+    Some(json!({ "jsonrpc": "2.0", "id": id, "error": {
+        "code": -32600,
+        "message": format!("Invalid Request: {why}"),
+    } }))
 }
 
 /// Runs `f`, turning a panic into a JSON-RPC internal error for `msg`'s id.
@@ -305,5 +378,27 @@ mod guard_tests {
         let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
         assert_eq!(guarded(&note, || panic!("{}", 1)), None);
         assert_eq!(guarded(&msg, || Some(json!(1))), Some(json!(1)));
+    }
+
+    #[test]
+    fn a_message_that_is_not_a_request_answers_invalid_request() {
+        let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+        for (msg, id) in [
+            (json!([ping]), Value::Null),
+            (json!(42), Value::Null),
+            (json!("ping"), Value::Null),
+            (json!({ "jsonrpc": "2.0", "id": 9 }), json!(9)),
+            (json!({ "jsonrpc": "2.0", "id": 3, "method": 5 }), json!(3)),
+        ] {
+            let reply = invalid_request(&msg).unwrap_or_else(|| panic!("{msg}"));
+            assert_eq!(reply["error"]["code"], -32600, "{msg}");
+            assert_eq!(reply["id"], id, "{msg}");
+        }
+        // Requests, notifications and replies to the server's own requests pass.
+        let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+        let answer = json!({ "jsonrpc": "2.0", "id": 4, "result": {} });
+        for msg in [ping, note, answer] {
+            assert_eq!(invalid_request(&msg), None, "{msg}");
+        }
     }
 }

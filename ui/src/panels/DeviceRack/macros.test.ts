@@ -48,6 +48,8 @@ describe("chain macros", () => {
     expect(s).toContain("Mix");
     expect(s).toContain("(2 devices)");
     expect(s).toContain("end of its range");
+    const sendOnly = summarizeResult({ adjective: "more_space", changes: [], devices: [], sends: [{ to: "Hall", from_db: -12, to_db: -10 }] });
+    expect(sendOnly).toBe("Send to Hall −12 → −10 dB");
   });
 });
 

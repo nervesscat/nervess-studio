@@ -1,6 +1,7 @@
 //! Live input and recording: MIDI from hardware controllers played on the armed tracks, MIDI and
 //! audio recording (overdub/replace, count-in, loop takes, punch in/out, quantise-on-record),
-//! the metronome, and MIDI learn.
+//! capture MIDI (the last phrase played while not recording, kept after the fact), the
+//! metronome, and MIDI learn.
 //!
 //! - [`live::Live`] is the hub the studio holds. It never edits the project: what it wants done
 //!   comes back as `studio_core::Command`s for the session.
@@ -10,28 +11,43 @@
 //!   live hook: metronome and monitoring). Neither allocates, locks or blocks.
 
 pub mod audio;
+pub mod capture;
+pub mod clock_out;
+pub mod controllers;
 pub mod fake;
 #[cfg(feature = "hardware")]
 pub mod hardware;
 pub mod hook;
+pub mod hui;
+pub mod input_route;
 pub mod learn;
 pub mod live;
+pub mod mackie;
 pub mod metronome;
 pub mod midi;
+pub mod midi_out;
+pub mod monitor;
 pub mod quantize;
 pub mod recorder;
+pub mod step;
+pub mod sync;
 
+#[cfg(test)]
+mod controller_tests;
 #[cfg(test)]
 mod tests;
 
 pub use audio::{AudioInputInfo, AudioInputs, InputChannels};
 pub use live::{
-    AudioInputChoice, Clock, ClockReading, IoStatus, Live, LiveConfig, LiveEvent, NoNotes,
-    NoteSink, RecordStart, RecordState, Recorded,
+    AudioInputChoice, Clock, ClockReading, ControllerStatus, ControllersStatus, IoStatus, Live,
+    LiveConfig, LiveEvent, NoNotes, NoteSink, RecordStart, RecordState, Recorded,
 };
 pub use midi::{MidiInputs, MidiMessage, MidiPortInfo};
+pub use midi_out::{MidiOutputs, OutputPump};
+pub use monitor::{Decoded, MidiMonitor, MonitorPage, MonitoredMessage};
 pub use quantize::Quantize;
-pub use recorder::RecordSettings;
+pub use recorder::{MonitorMode, RecordSettings, MAX_OFFSET_MS, MAX_PRE_ROLL_BARS};
+pub use step::StepInput;
 
 use std::fmt;
 
@@ -67,5 +83,17 @@ pub fn system_ports() -> (Box<dyn MidiInputs>, Box<dyn AudioInputs>, bool) {
     #[cfg(not(feature = "hardware"))]
     {
         (Box::new(midi::NoMidi), Box::new(audio::NoAudio), false)
+    }
+}
+
+/// The MIDI outputs this build has: midir with the `hardware` feature, none without.
+pub fn system_outputs() -> Box<dyn MidiOutputs> {
+    #[cfg(feature = "hardware")]
+    {
+        Box::new(hardware::MidirOutputs)
+    }
+    #[cfg(not(feature = "hardware"))]
+    {
+        Box::new(midi_out::NoMidiOut)
     }
 }

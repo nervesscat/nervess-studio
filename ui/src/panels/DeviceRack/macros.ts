@@ -42,10 +42,11 @@ export function macroTitle(info: AdjectiveInfo | undefined, available: boolean):
 
 /** A chain-wide result in one line: "Cutoff 2.00 kHz → 3.20 kHz, Mix 30% → 38% (2 devices)". */
 export function summarizeResult(r: AdjectiveResult): string {
-  if (!r.changes.length) return "Nothing in this chain answers to that; add a device that does";
+  const sends = (r.sends ?? []).map((s) => `Send to ${s.to} ${fmtDb(s.from_db)} → ${fmtDb(s.to_db)} dB`).join(", ");
+  if (!r.changes.length) return sends || "Nothing in this chain answers to that; add a device that does";
   const limit = r.devices.some((d) => d.at_limit.length) ? " · at the end of its range" : "";
   const n = r.devices.length;
-  return `${describeChanges(r.changes)}${n > 1 ? ` (${n} devices)` : ""}${limit}`;
+  return `${describeChanges(r.changes)}${n > 1 ? ` (${n} devices)` : ""}${sends ? `, ${sends}` : ""}${limit}`;
 }
 
 /** Pixels of vertical drag per step. */
@@ -89,4 +90,8 @@ export function clickPosition(clientX: number, left: number, width: number): num
   if (width <= 0) return 0;
   const t = Math.max(0, Math.min(1, (clientX - left) / width));
   return Math.round(t * 20) / 20;
+}
+
+function fmtDb(db: number): string {
+  return (Math.round(db * 10) / 10).toString().replace("-", "−");
 }

@@ -73,6 +73,90 @@ pub fn drumsampler(
     Some(out)
 }
 
+/// `synth.drummachine`: 16 pads, each a factory sample or an 808/909 voice (`p<n>_source`),
+/// with tune, decay, an optional filter (`p<n>_filter`: 0 off, 1 low-pass, 2 high-pass, 3
+/// band-pass), pan, level and velocity. Filter moves only touch pads whose filter is on.
+pub fn drummachine(
+    info: &'static DeviceInfo,
+    values: &dyn Fn(&str) -> f32,
+    adjective: Adjective,
+) -> Option<Vec<Move>> {
+    // Sources: factory 0 Kick, 1 Snare, 3 Closed Hat, 4 Open Hat, 10 Crash, 11 Ride, 12 Shaker,
+    // 15 808 Boom; then 808 (16..27) and 909 (27..38) voices in synth.drums order: kick,
+    // snare, clap, rim, closed hat, open hat, toms, cowbell, crash.
+    let voice = |s: u32| (s >= 16).then(|| (s - 16) % 11);
+    let metal = |s: u32| matches!(s, 3 | 4 | 10 | 11 | 12) || matches!(voice(s), Some(4 | 5 | 10));
+    let kick = |s: u32| matches!(s, 0 | 15) || voice(s) == Some(0);
+    let snare = |s: u32| s == 1 || voice(s) == Some(1);
+    let mut out = Vec::new();
+    for pad in 1..=16 {
+        let p = |name: &str| pid(info, &format!("p{pad}_{name}"));
+        let Some(source_id) = p("source") else {
+            continue;
+        };
+        let Some(filter_id) = p("filter") else {
+            continue;
+        };
+        let source = values(source_id).round().max(0.0) as u32;
+        let mut push = |name: &str, mk: &dyn Fn(&'static str) -> Move| {
+            if let Some(id) = p(name) {
+                out.push(mk(id));
+            }
+        };
+        match adjective {
+            Brighter => {
+                push("cutoff", &|id| {
+                    mul(id, 1.5, 300.0, 20_000.0).when(filter_id, 1.0)
+                });
+                // Drum hits brighten as they are tuned up (the filter only when it is on).
+                push("tune", &|id| add(id, 1.0, -24.0, 12.0));
+                // ... and with more of the cymbals in the mix.
+                if metal(source) {
+                    push("level", &|id| add(id, 1.5, -48.0, 6.0));
+                }
+            }
+            Darker => {
+                push("cutoff", &|id| {
+                    mul(id, 0.66, 300.0, 20_000.0).when(filter_id, 1.0)
+                });
+                push("tune", &|id| add(id, -1.0, -12.0, 24.0));
+            }
+            Warmer => {
+                if kick(source) {
+                    push("tune", &|id| add(id, -1.0, -7.0, 24.0));
+                }
+                if metal(source) {
+                    push("level", &|id| add(id, -1.0, -24.0, 12.0));
+                }
+            }
+            Punchier => {
+                if kick(source) || snare(source) {
+                    push("level", &|id| add(id, 1.0, -48.0, 6.0));
+                }
+                push("vel", &|id| add(id, 0.1, 0.0, 1.0));
+            }
+            Wider => push("pan", &|id| mul(id, 1.5, -1.0, 1.0)),
+            MoreSpace => {
+                if metal(source) || snare(source) {
+                    push("decay", &|id| mul(id, 1.3, 0.05, 4.0));
+                }
+            }
+            Dirtier => {
+                for mode in [1.0, 2.0, 3.0] {
+                    push("res", &|id| add(id, 0.1, 0.0, 0.9).when(filter_id, mode));
+                }
+            }
+            Softer => {
+                push("vel", &|id| add(id, -0.1, 0.2, 1.0));
+                if metal(source) {
+                    push("level", &|id| add(id, -1.0, -24.0, 12.0));
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
 /// `fx.pro_eq`: eight bands, each on or off with a type. Only bands that are on move, by what
 /// they shape: shelves and bells by where they sit, a tilt by its gain.
 pub fn pro_eq(

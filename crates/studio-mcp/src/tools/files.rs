@@ -119,7 +119,7 @@ fn sample_dir(ctx: &Ctx) -> PathBuf {
         .unwrap_or_else(|| data_dir(ctx).join("projects"))
 }
 
-fn data_dir(ctx: &Ctx) -> PathBuf {
+pub(crate) fn data_dir(ctx: &Ctx) -> PathBuf {
     std::path::absolute(&ctx.data_dir).unwrap_or_else(|_| ctx.data_dir.clone())
 }
 
@@ -138,7 +138,7 @@ fn resolve_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
 }
 
 /// A project path argument: like [`resolve_path`], but a bare file name goes in `projects/`.
-fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
     let bare = Path::new(p.trim()).components().count() == 1 && !Path::new(p.trim()).is_absolute();
     if bare {
         Ok(projects_dir(ctx).join(p.trim()))
@@ -185,13 +185,19 @@ fn note_event(ctx: &mut Ctx, what: &str, detail: Value) {
 }
 
 /// The file the studio has open (opened from or last saved to), when a host keeps one.
-fn current_file(ctx: &Ctx) -> Option<PathBuf> {
+pub(crate) fn current_file(ctx: &Ctx) -> Option<PathBuf> {
     ctx.host.as_ref().and_then(|h| h.project_file())
 }
 
 /// Replaces the session's project, autosaving the old one first if it has anything in it, and
-/// makes `path` the studio's open file. Returns the autosave's path.
-fn load(ctx: &mut Ctx, project: Project, path: Option<&Path>) -> Result<Option<PathBuf>, String> {
+/// makes `path` the studio's open file. Returns the autosave's path. Every tool that replaces
+/// the project goes through here, so the host stops the transport and the action log gets the
+/// `project_loaded` snapshot it replays from.
+pub(crate) fn load(
+    ctx: &mut Ctx,
+    project: Project,
+    path: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     let old = ctx.session.project();
     let previous = if old.tracks.is_empty() && old.clips.is_empty() {
         None

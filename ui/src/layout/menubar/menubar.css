@@ -1,0 +1,8 @@
+/* Top menu bar: one thin row above the transport. */
+.menubar { flex: none; display: flex; align-items: stretch; height: var(--menubar-h); padding: 0 4px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: var(--fs); user-select: none; }
+.menubar-title { height: auto; border: 0; border-radius: 0; background: transparent; color: var(--text); padding: 0 9px; }
+.menubar-title:hover { background: var(--hover); }
+.menubar-title.is-open { background: var(--accent-2); color: #fff; }
+.menubar-title u { text-decoration: none; }
+/* The Alt letters show once the bar has keyboard focus. */
+.menubar:focus-within .menubar-title u { text-decoration: underline; text-underline-offset: 2px; }

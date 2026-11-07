@@ -10,8 +10,10 @@ use clap_sys::ext::note_ports::{
 };
 use clap_sys::ext::params::{
     clap_host_params, clap_param_clear_flags, clap_param_rescan_flags, CLAP_EXT_PARAMS,
+    CLAP_PARAM_RESCAN_ALL, CLAP_PARAM_RESCAN_VALUES,
 };
 use clap_sys::ext::state::{clap_host_state, CLAP_EXT_STATE};
+use clap_sys::ext::tail::{clap_host_tail, CLAP_EXT_TAIL};
 use clap_sys::ext::thread_check::{clap_host_thread_check, CLAP_EXT_THREAD_CHECK};
 use clap_sys::ext::thread_pool::{clap_host_thread_pool, CLAP_EXT_THREAD_POOL};
 use clap_sys::host::clap_host;
@@ -64,6 +66,10 @@ pub(crate) struct Host {
     pub callback: AtomicBool,
     /// The plugin asked to be deactivated and activated again (ports or latency changed).
     pub restart: AtomicBool,
+    /// The plugin's tail changed (`clap.tail`): read it again.
+    pub tail_changed: AtomicBool,
+    /// The plugin changed parameter values itself (`clap.params` rescan): read them again.
+    pub params_rescan: AtomicBool,
     /// The plugin this host belongs to, once created (for `clap.thread-pool`).
     pub plugin: AtomicPtr<clap_plugin>,
     /// The plugin's thread-pool `exec`, as a `usize` (0: it has none).
@@ -103,6 +109,8 @@ impl Host {
             state_dirty: AtomicBool::new(false),
             callback: AtomicBool::new(false),
             restart: AtomicBool::new(false),
+            params_rescan: AtomicBool::new(false),
+            tail_changed: AtomicBool::new(true),
             plugin: AtomicPtr::new(ptr::null_mut()),
             pool_exec: AtomicUsize::new(0),
             in_process: AtomicBool::new(false),
@@ -159,7 +167,13 @@ unsafe extern "C" fn is_audio(_: *const clap_host) -> bool {
     is_audio_thread()
 }
 
-unsafe extern "C" fn params_rescan(_: *const clap_host, _: clap_param_rescan_flags) {}
+unsafe extern "C" fn params_rescan(h: *const clap_host, flags: clap_param_rescan_flags) {
+    if flags & (CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_ALL) != 0 {
+        if let Some(h) = host(h) {
+            h.params_rescan.store(true, Ordering::Release);
+        }
+    }
+}
 unsafe extern "C" fn params_clear(_: *const clap_host, _: clap_id, _: clap_param_clear_flags) {}
 unsafe extern "C" fn params_request_flush(_: *const clap_host) {}
 
@@ -202,6 +216,15 @@ unsafe extern "C" fn request_exec(h: *const clap_host, num_tasks: u32) -> bool {
 
 unsafe extern "C" fn note_ports_rescan(_: *const clap_host, _: u32) {}
 
+unsafe extern "C" fn tail_changed(h: *const clap_host) {
+    if let Some(h) = host(h) {
+        h.tail_changed.store(true, Ordering::Release);
+    }
+}
+
+static TAIL: clap_host_tail = clap_host_tail {
+    changed: Some(tail_changed),
+};
 static THREAD_POOL: clap_host_thread_pool = clap_host_thread_pool {
     request_exec: Some(request_exec),
 };
@@ -354,6 +377,8 @@ unsafe extern "C" fn get_extension(_: *const clap_host, id: *const c_char) -> *c
         ext(&AUDIO_PORTS)
     } else if id == CLAP_EXT_NOTE_PORTS {
         ext(&NOTE_PORTS)
+    } else if id == CLAP_EXT_TAIL {
+        ext(&TAIL)
     } else if id == CLAP_EXT_THREAD_POOL {
         ext(&THREAD_POOL)
     } else {

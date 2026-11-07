@@ -1,0 +1,12 @@
+/* Right-hand readouts: one look, a value in the brighter text, a colour only when it needs you. */
+.status-seg { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font: var(--fs-tiny) var(--mono); color: var(--muted); }
+.status-seg b { font-weight: 600; color: var(--text); }
+button.status-seg { height: auto; padding: 0 4px; border: 0; background: none; }
+button.status-seg:hover { background: var(--hover); color: var(--text); }
+.status-led { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.status-save.is-unsaved .status-led { background: var(--warn); }
+.status-save.is-never .status-led { background: var(--dim); }
+.status-seg.is-disk-low, .status-seg.is-disk-low b { color: var(--danger); }
+.status-seg.is-cpu-warn b { color: var(--warn); }
+.status-seg.is-cpu-hot b, .status-seg.is-xruns b { color: var(--danger); }
+.status-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }

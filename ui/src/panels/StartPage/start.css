@@ -1,0 +1,17 @@
+.sp { background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; width: min(980px, 96vw); max-height: 86vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px var(--shadow); }
+.sp-body { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; padding: 12px; overflow: auto; }
+.sp-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sp-col h4 { margin: 0 0 4px; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.sp-card { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; text-align: left; height: auto; padding: 4px 6px; border: 1px solid var(--line); background: transparent; }
+.sp-card:hover:not(:disabled) { background: var(--sel); }
+.sp-new { grid-template-columns: 1fr; }
+.sp-card-text { display: flex; flex-direction: column; min-width: 0; }
+.sp-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-meta, .sp-when { color: var(--muted); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.sp-genre { width: 100%; color: var(--dim); font-size: var(--fs-tiny); }
+.sp-chip { height: 22px; padding: 0 8px; }
+.sp-link { align-self: flex-start; border: 0; background: transparent; color: var(--accent); padding: 2px 0; }
+.sp-auto { display: flex; align-items: center; gap: 6px; margin-right: auto; color: var(--muted); }
+.sp-error { padding: 0 12px 6px; }
+@media (max-width: 720px) { .sp-body { grid-template-columns: 1fr; } }

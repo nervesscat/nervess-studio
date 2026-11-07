@@ -22,7 +22,7 @@
 | `studio-synths` | Built-in instruments + `REGISTRY`. |
 | `studio-fx` | Built-in effects + `REGISTRY`. |
 | `studio-engine` | `Renderer` (device instances, block rendering with sample-accurate notes, mixer, peaks) and `Syncer` (diffs the project off the audio thread into a `Prepared` update the renderer applies without allocating), offline `render`, `analysis`, `wav`. |
-| `studio-host` | Plugin hosting: CLAP and VST3 scan (with a cache), load, activate, notes, parameters, saved plugin state. Hosted devices register as `clap:<id>` / `vst3:<id>`. |
+| `studio-host` | Plugin hosting: CLAP, VST3 and LV2 scan (with a cache), load, activate, notes, parameters, saved plugin state. Hosted devices register as `clap:<id>` / `vst3:<id>` / `lv2:<uri>`. |
 | `studio-files` | Project documents (save/open with a format version, autosave, recent projects), MIDI import/export, WAV bounce, sample import. |
 | `studio-io` | Live input and recording: MIDI ports (midir) and audio inputs (cpal) behind traits with fakes, live notes to the armed tracks, MIDI learn, MIDI/audio recording, the metronome and input monitoring (the engine's live hook). |
 | `studio-log` | The action log: JSONL, one entry per action with actor and source. |

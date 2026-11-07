@@ -129,6 +129,8 @@ struct Core {
     active: Cell<bool>,
     processing: Cell<bool>,
     held: Cell<i32>,
+    /// The host switched on the sidechain (aux input bus 1).
+    aux_active: Cell<bool>,
 }
 
 impl Core {
@@ -163,7 +165,7 @@ impl Core {
     }
 }
 
-unsafe fn bus_info(input: bool, bus: *mut BusInfo) {
+unsafe fn bus_info(input: bool, index: i32, bus: *mut BusInfo) {
     let bus = &mut *bus;
     bus.mediaType = MediaTypes_::kAudio as MediaType;
     bus.direction = if input {
@@ -172,9 +174,15 @@ unsafe fn bus_info(input: bool, bus: *mut BusInfo) {
         BusDirections_::kOutput
     } as BusDirection;
     bus.channelCount = 2;
-    write_w(&mut bus.name, "Main");
-    bus.busType = BusTypes_::kMain as i32;
-    bus.flags = 1;
+    if index == 1 {
+        write_w(&mut bus.name, "Sidechain");
+        bus.busType = BusTypes_::kAux as i32;
+        bus.flags = 0;
+    } else {
+        write_w(&mut bus.name, "Main");
+        bus.busType = BusTypes_::kMain as i32;
+        bus.flags = 1;
+    }
 }
 
 /// Shared IComponent / IAudioProcessor behaviour, parameterised by the fake's buses.
@@ -204,10 +212,11 @@ macro_rules! component_and_processor {
                 bus: *mut BusInfo,
             ) -> tresult {
                 let input = dir == BusDirections_::kInput as i32;
-                if media != MediaTypes_::kAudio as i32 || index != 0 || (input && $inputs == 0) {
+                let count = if input { $inputs } else { 1 };
+                if media != MediaTypes_::kAudio as i32 || index < 0 || index >= count {
                     return kInvalidArgument;
                 }
-                bus_info(input, bus);
+                bus_info(input, index, bus);
                 kResultOk
             }
             unsafe fn getRoutingInfo(&self, _: *mut RoutingInfo, _: *mut RoutingInfo) -> tresult {
@@ -215,11 +224,17 @@ macro_rules! component_and_processor {
             }
             unsafe fn activateBus(
                 &self,
-                _: MediaType,
-                _: BusDirection,
-                _: int32,
-                _: TBool,
+                media: MediaType,
+                dir: BusDirection,
+                index: int32,
+                state: TBool,
             ) -> tresult {
+                if media == MediaTypes_::kAudio as i32
+                    && dir == BusDirections_::kInput as i32
+                    && index == 1
+                {
+                    self.core.aux_active.set(state != 0);
+                }
                 kResultOk
             }
             unsafe fn setActive(&self, state: TBool) -> tresult {
@@ -269,11 +284,16 @@ macro_rules! component_and_processor {
             }
             unsafe fn getBusArrangement(
                 &self,
-                _: BusDirection,
+                dir: BusDirection,
                 index: int32,
                 arr: *mut SpeakerArrangement,
             ) -> tresult {
-                if index != 0 {
+                let count = if dir == BusDirections_::kInput as i32 {
+                    $inputs
+                } else {
+                    1
+                };
+                if index < 0 || index >= count {
                     return kInvalidArgument;
                 }
                 *arr = SpeakerArr::kStereo;
@@ -559,14 +579,20 @@ impl Gain {
         let n = data.numSamples as usize;
         let g = (self.gain.get() * 2.0) as f32;
         let ins = channels(&*data.inputs, n);
+        // The sidechain, when the host switched it on, is added to the output.
+        let key = if self.core.aux_active.get() && data.numInputs > 1 {
+            channels(&*data.inputs.add(1), n)
+        } else {
+            Vec::new()
+        };
         let outs = channels(&*data.outputs, n);
-        for (o, i) in outs.into_iter().zip(ins) {
-            for (o, i) in o.iter_mut().zip(i.iter()) {
-                *o = i * g;
+        for (c, (o, i)) in outs.into_iter().zip(ins).enumerate() {
+            for (j, (o, i)) in o.iter_mut().zip(i.iter()).enumerate() {
+                *o = i * g + key.get(c).map_or(0.0, |k| k[j]);
             }
         }
     }
 }
 
-component_and_processor!(Gain, 1, 32);
+component_and_processor!(Gain, 2, 32);
 controller!(Gain, GAIN_PARAMS);

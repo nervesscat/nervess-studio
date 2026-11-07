@@ -198,9 +198,11 @@ Windows), `--project <file>`, `--ui <dir>`, `--stdio`.
 - `routes/ws.rs`: on connect a socket gets `{type:"project", project}` and the transport state,
   then the project again after every change, plus `{type:"transport"}` and `{type:"meters"}`
   as they come.
-- `transport.rs`: play/stop/seek and the playhead. For now the playhead advances by wall clock
-  at the project tempo (wrapping in the loop region) and the meters it sends are silent; the
-  realtime engine is not yet driving it. Play/stop changes are logged as `play`/`stop` events.
+- `transport.rs`: play/stop/seek/panic, driving `studio-engine`'s realtime `Controller`; the
+  playhead and meters the sockets stream are read back from its monitor. With no audio device
+  (or `--no-audio`) a clock thread runs the same processor at real-time pace and discards the
+  samples. Every project change syncs the engine. Play/stop changes are logged as `play`/`stop`
+  events.
 - `routes/mcp.rs`: MCP over streamable HTTP at `POST /mcp`. Each `initialize` gets an
   `mcp-session-id` header; later requests with it are logged under that client's name.
 - `stdio.rs`: MCP on stdin/stdout, one JSON-RPC message per line, for `--stdio`. This runs
@@ -254,16 +256,29 @@ No HTTP here; the server's routes call into it.
 
 ## Plugin hosting (`studio-host`)
 
-CLAP and VST3 plugins as studio devices. `scan` finds `.clap` files and `.vst3` bundles on the
-per-OS `search_paths` and describes the plugins in them, with a cache keyed by file modification
-time (`load_or_scan`). Every plugin becomes a kind `clap:<plugin id>` or `vst3:<class id>`
+CLAP, VST3 and LV2 plugins as studio devices. `scan` finds `.clap` files, `.vst3` bundles and
+`.lv2` bundles on the per-OS `search_paths` and describes the plugins in them, with a cache keyed
+by file modification time (`load_or_scan`). Every plugin becomes a kind `clap:<plugin id>`,
+`vst3:<class id>` or `lv2:<plugin URI>`
 (`parse_kind`, `is_hosted_kind`) with a `DeviceInfo` built from its `PluginDesc` by `leak_info`
 (leaked once per kind, since device infos are `&'static`). `infos()`, `info(kind)`,
 `plugins()`, `rescan()` and `load_error(kind)` serve the engine; `create_instrument` /
 `create_effect` load and activate one. `state`: a plugin's opaque state is kept base64-encoded
 in the device's `data` under `STATE_KEY` (`"plugin_state"`) and `CONTROLLER_STATE_KEY`, so it
 is saved, undone and replayed like any edit (via `Instrument::take_data` / `set_data`). The
-`clap` and `vst3` modules each have a `fake` plugin so tests run without plugin files.
+`clap` and `vst3` modules each have a `fake` plugin so tests run without plugin files, and two
+in-tree plugin crates are real shared libraries the tests build and load: `studio-clap-test`
+(gain with latency and tail; a sine with per-note modulation, note expressions and the
+thread pool) and `studio-lv2-test` (a bundle: gain with an enumeration, latency and sidechain;
+a sine whose pitches come from the worker and whose transposition is state).
+
+`lv2` needs no lilv: `lv2/ttl.rs` is a small Turtle reader (indexed by subject and object, so
+32 MB bundles read in about a second) and `lv2.rs` turns a bundle into plugin descriptions,
+ports, params (by port symbol) and presets (`pset:Preset`, plus user presets from the user's
+LV2 folder, `lv2/user_presets.rs`). Instances get urid map/unmap, options, bounded block length
+and a worker (`lv2/worker.rs`: lock-free rings to the control side's idle); MIDI goes into the
+first MIDI atom input, state through `state:interface` with URIs as keys. A plugin requiring
+anything else is left out of the scan with the reason.
 
 ## The UI (`ui/`)
 

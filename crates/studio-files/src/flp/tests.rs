@@ -124,7 +124,8 @@ fn song(dir: &Path) -> Vec<u8> {
     w.word(CHANNEL_NEW, 0)
         .byte(CHANNEL_TYPE, 2)
         .text(PLUGIN_INTERNAL_NAME, "3x Osc")
-        .text(PLUGIN_NAME, "Bass");
+        .text(PLUGIN_NAME, "Bass")
+        .dword(CHANNEL_COLOR, 0x0030_a0e0); // FL keeps 0x00BBGGRR
     w.word(CHANNEL_NEW, 1)
         .byte(CHANNEL_TYPE, 0)
         .text(PLUGIN_INTERNAL_NAME, "")
@@ -199,6 +200,7 @@ fn reads_channels_patterns_and_the_playlist() {
             ("Loop", TrackKind::Audio),
         ]
     );
+    assert_eq!(p.tracks[0].color, "#e0a030", "the channel's colour");
     let clips_of = |name: &str| {
         let t = p.tracks.iter().find(|t| t.name == name).unwrap().id;
         let mut c: Vec<_> = p.clips.iter().filter(|c| c.track == t).collect();

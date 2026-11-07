@@ -105,6 +105,11 @@
 .w-cpu[data-band="warn"] { color: var(--warn); }
 .w-cpu[data-band="hot"] { color: var(--danger); }
 
+/* A control driven by an automation lane: a ring and a dot in the automation colour. */
+.w-knob.is-automated .w-knob-face { stroke: var(--marker); stroke-width: 1.5; }
+.w-knob.is-automated .w-knob-value { stroke: var(--marker); }
+.w-knob.is-automated .w-knob-label::before,
+.w-param.is-automated .w-param-label::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 3px; border-radius: 50%; background: var(--marker); vertical-align: 1px; }
 /* Icons (components/Icon.tsx) sit on the text baseline's centre inside any button. */
 .icon { display: inline-block; flex: none; vertical-align: middle; }
 button > .icon { pointer-events: none; }

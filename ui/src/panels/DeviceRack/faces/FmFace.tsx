@@ -12,7 +12,7 @@ import type { FaceProps } from "./types";
  * FM synths: the algorithm as a diagram (when its labels say how operators connect), then one
  * strip per operator with its envelope drawn and draggable and its other params as knobs.
  */
-export function FmFace({ info, value, set, setMany, usual }: FaceProps) {
+export function FmFace({ info, value, set, setMany, usual, control: rackControl }: FaceProps) {
   const fm = fmLayout(info.params)!;
   const [selected, setSelected] = useState<number | null>(null);
   const algoIndex = fm.algorithm ? Math.round(value(fm.algorithm)) : 0;
@@ -21,7 +21,7 @@ export function FmFace({ info, value, set, setMany, usual }: FaceProps) {
   const top = Math.max(...fm.ops.map((o) => o.op));
   const carriers = new Set(algo?.carriers ?? []);
 
-  const control = (p: ParamInfo, size = 26) => <ParamControl key={p.id} param={p} value={value(p)} size={size} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
+  const control = (p: ParamInfo, size = 26) => rackControl?.(p, size) ?? <ParamControl key={p.id} param={p} value={value(p)} size={size} usual={usual?.(p)} onCommit={(v) => set(p, v)} />;
 
   return (
     <div className="fx-face fx-fm">

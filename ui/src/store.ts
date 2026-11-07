@@ -4,6 +4,7 @@ import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Pr
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
+import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers" | "midimon";
 
@@ -27,6 +28,8 @@ export interface UiState {
   theme: ThemeId;
   /** Group tracks folded shut in the playlist. */
   collapsedGroups: Id[];
+  /** The workspace showing (layout/workspaces.ts); each keeps its own layout, per project. */
+  workspace: WorkspaceId;
 }
 
 export const DEFAULT_UI: UiState = {
@@ -42,6 +45,7 @@ export const DEFAULT_UI: UiState = {
   helpOpen: false,
   theme: "graphite",
   collapsedGroups: [],
+  workspace: "arrange",
 };
 
 const UI_KEY = "nervess.ui.v1";
@@ -51,6 +55,7 @@ function loadUi(): UiState {
     const raw = globalThis.localStorage?.getItem(UI_KEY);
     if (raw) {
       const ui: UiState = { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
+      if (!isWorkspaceId(ui.workspace)) ui.workspace = DEFAULT_UI.workspace;
       return isThemeId(ui.theme) ? ui : { ...ui, theme: DEFAULT_UI.theme };
     }
   } catch {
@@ -72,6 +77,8 @@ const now = () => (typeof performance !== "undefined" ? performance.now() : Date
 /** A burst of seeks (held Ctrl+Arrow, typing positions) logs once, where it landed. */
 export const SEEK_LOG_MS = 400;
 let seekTimer: ReturnType<typeof setTimeout> | undefined;
+/** The record button's toggles, one after another (see `toggleRecord`). */
+let recordQueue: Promise<void> = Promise.resolve();
 
 export interface Transport extends TransportState {
   /** now() of the last report, to extrapolate the playhead between reports. */
@@ -108,7 +115,7 @@ export interface StudioState {
   ioAvailable: boolean | null;
   pianoKeys: PianoKeysState;
   /** The modal file dialog, if one is open. */
-  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | "info" | null;
+  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | "info" | "media" | null;
 
   setProject: (p: Project) => void;
   setDevices: (d: DeviceInfoWithPresets[]) => void;
@@ -306,16 +313,23 @@ export const useStudio = create<StudioState>((set, get) => {
         else setError(`Save failed: ${e instanceof Error ? e.message : e}`);
       }
     },
-    toggleRecord: async () => {
-      const { io, ioAvailable, setIo } = get();
-      if (!ioAvailable || !io) return;
-      try {
-        if (io.state === "idle") setIo(await api.io.record());
-        else setIo((await api.io.stop()).status);
-        set({ error: null });
-      } catch (e) {
-        fail(e);
-      }
+    // One toggle at a time, each reading the state the last one left: a quick second press
+    // (Ctrl+R twice) used to see "idle" while the first start was still on its way, send a
+    // second start (refused) and leave the studio recording.
+    toggleRecord: () => {
+      const next = recordQueue.then(async () => {
+        const { io, ioAvailable, setIo } = get();
+        if (!ioAvailable || !io) return;
+        try {
+          if (io.state === "idle") setIo(await api.io.record());
+          else setIo((await api.io.stop()).status);
+          set({ error: null });
+        } catch (e) {
+          fail(e);
+        }
+      });
+      recordQueue = next.catch(() => {});
+      return next;
     },
     toggleMetronome: () => {
       const m = get().project?.metronome;

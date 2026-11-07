@@ -4,6 +4,8 @@ import type { IoStatus, MidiInEvent, MonitorMode } from "../../api/types";
 import { Meter, NumberDrag, onFrame, Segmented, Select, Toggle } from "../../components";
 import { describeCc, describeTarget, removeMapping } from "../../lib/io";
 import { useStudio } from "../../store";
+import { StepInputPanel } from "./StepInput";
+import { MidiSync, RouteControls } from "./MidiSync";
 import "./input.css";
 
 const st = useStudio.getState;
@@ -46,7 +48,9 @@ export function InputPanel() {
       )}
       <div className="io-cols">
         {io && <MidiInputs io={io} />}
+        {io && <MidiSync io={io} />}
         {io && <AudioInput io={io} />}
+        {io && <StepInputPanel io={io} />}
         <Mappings />
       </div>
     </div>
@@ -101,6 +105,7 @@ function MidiInputs({ io }: { io: IoStatus }) {
             <span className="io-name" title={p.id}>
               {p.name}
             </span>
+            {p.connected && <RouteControls port={p} />}
           </div>
         ))}
       </div>

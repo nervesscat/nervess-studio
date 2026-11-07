@@ -165,6 +165,7 @@ describe("dragging inserts between strips", () => {
   });
 });
 
+
 describe("monitor switch", () => {
   const io = (audio_input: unknown, monitoring: boolean) => ({ audio_input, monitoring });
   it("shows on armed audio tracks only, and follows the studio", () => {

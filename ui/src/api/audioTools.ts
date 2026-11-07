@@ -1,10 +1,11 @@
 // The audio clip tools (`POST /api/audio-tools/<tool>`): the MCP tools that read sample files
-// (transients, slicing, consolidating, bouncing, zero-crossing trims), run by the server as the
+// (transients, slicing, consolidating, bouncing, zero-crossing trims, stripping silence, fades and
+// crossfades), run by the server as the
 // human, one undo step each. The body is the tool's arguments; the reply is the tool's result,
 // or `{error}` with 422, thrown here as an Error.
 
 import { json } from "./client";
-import type { Beats, Id } from "./types";
+import type { Beats, FadeCurve, Id } from "./types";
 
 /** Transient detection settings: `sensitivity` 0..1 (default 0.5), `min_gap_ms` (default 50). */
 export interface TransientSettings {
@@ -53,6 +54,39 @@ export interface AudioTools {
     args: { clip: Id; start?: Beats | string; end?: Beats | string; snap?: "zero_crossing" | "none"; slip_seconds?: number };
     reply: { clip: Id; start: Beats; length: Beats; offset_seconds: number };
   };
+  strip_silence: {
+    args: { clip: Id } & StripSilenceSettings;
+    /** The parts kept (the clip itself when there was nothing to strip) and how many gaps went. */
+    reply: { clips: Id[]; removed: number; note?: string };
+  };
+  fade_clips: {
+    args: ({ clips: Id[] } | { track: Id }) & FadeSettings;
+    reply: { clips: Id[] };
+  };
+  crossfade_clips: {
+    args: { clips: [Id, Id]; length?: Beats; curve?: FadeCurve };
+    /** `from`..`to` is the overlap (song beats). */
+    reply: { left: Id; right: Id; from: Beats; to: Beats; overlap: Beats };
+  };
+}
+
+/** Strip silence settings (defaults: -48 dB, 250 ms silence, 20 ms regions, 5 / 50 ms pads, 5 ms fades). */
+export interface StripSilenceSettings {
+  threshold_db?: number;
+  min_silence_ms?: number;
+  min_region_ms?: number;
+  pre_pad_ms?: number;
+  post_pad_ms?: number;
+  fade_ms?: number;
+}
+
+/** Fade lengths (beats) and curves; what is left out stays as it is. */
+export interface FadeSettings {
+  fade_in?: Beats;
+  fade_out?: Beats;
+  curve?: FadeCurve;
+  fade_in_curve?: FadeCurve;
+  fade_out_curve?: FadeCurve;
 }
 
 export type AudioToolName = keyof AudioTools;
@@ -73,9 +107,12 @@ export async function audioTool<T extends AudioToolName>(tool: T, args: AudioToo
 export function madeClips(tool: AudioToolName, reply: unknown): Id[] {
   const r = (reply ?? {}) as Record<string, unknown>;
   if (tool === "slice_clip") return Array.isArray(r.pieces) ? r.pieces.filter((x): x is Id => typeof x === "number") : [];
-  if (tool === "detect_transients" || tool === "trim_audio_clip") return [];
+  if (tool === "strip_silence") return Array.isArray(r.clips) ? r.clips.filter((x): x is Id => typeof x === "number") : [];
+  if (tool === "detect_transients" || tool === "trim_audio_clip" || tool === "fade_clips" || tool === "crossfade_clips") return [];
   return typeof r.clip === "number" ? [r.clip] : [];
 }
+
+const fmtBeats = (b: number) => String(Math.round(b * 1000) / 1000);
 
 /** A short success notice for a tool's reply, or null for the ones that only read or trim. */
 export function replyNotice(tool: AudioToolName, reply: unknown): string | null {
@@ -93,6 +130,12 @@ export function replyNotice(tool: AudioToolName, reply: unknown): string | null 
       return "Consolidated into one clip";
     case "bounce_selection":
       return "Bounced to a new audio track";
+    case "strip_silence":
+      return n("removed") === 0 ? "No silence long enough to strip" : `Kept ${plural(n("clips"), "part")}, removed ${n("removed")}`;
+    case "fade_clips":
+      return `Fades set on ${plural(n("clips"), "clip")}`;
+    case "crossfade_clips":
+      return `Crossfade of ${fmtBeats(n("overlap"))} beat${n("overlap") === 1 ? "" : "s"}`;
     default:
       return null;
   }

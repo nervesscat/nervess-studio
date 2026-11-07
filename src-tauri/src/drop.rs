@@ -14,6 +14,7 @@
 use crate::{api, error_dialog, MAIN};
 use base64::Engine;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, DragDropEvent, Manager, Window, WindowEvent};
 
 /// Base64 characters per `eval` (the bytes of one file go over in several).
@@ -25,14 +26,77 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() != MAIN {
         return;
     }
-    if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) = event {
-        let app = window.app_handle().clone();
-        // The webview reports widget coordinates; the page's are those over its zoom.
-        let zoom = crate::menu::zoom_factor();
-        let (x, y) = (position.x / zoom, position.y / zoom);
-        dropped(&app, paths.clone(), x, y);
+    let WindowEvent::DragDrop(event) = event else {
+        return;
+    };
+    let app = window.app_handle().clone();
+    // The webview reports widget coordinates; the page's are those over its zoom.
+    let zoom = crate::menu::zoom_factor();
+    let at = |p: &tauri::PhysicalPosition<f64>| (p.x / zoom, p.y / zoom);
+    match event {
+        DragDropEvent::Enter { paths, position } => {
+            // Projects open on drop wherever they land: no target to show for them.
+            let for_page = !sort(paths.clone()).files.is_empty();
+            HOVERING.store(for_page, Ordering::Relaxed);
+            if for_page {
+                let (x, y) = at(position);
+                hover(&app, "dragenter", x, y);
+            }
+        }
+        DragDropEvent::Over { position } if HOVERING.load(Ordering::Relaxed) => {
+            let (x, y) = at(position);
+            hover(&app, "dragover", x, y);
+        }
+        DragDropEvent::Leave => {
+            if HOVERING.swap(false, Ordering::Relaxed) {
+                eval(&app, LEAVE_JS);
+            }
+        }
+        DragDropEvent::Drop { paths, position } => {
+            HOVERING.store(false, Ordering::Relaxed);
+            let (x, y) = at(position);
+            dropped(&app, paths.clone(), x, y);
+        }
+        _ => {}
     }
 }
+
+/// Files for the page are being dragged over the window.
+static HOVERING: AtomicBool = AtomicBool::new(false);
+
+fn eval(app: &AppHandle, js: &str) {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.eval(js);
+    }
+}
+
+/// While files are dragged over the window the page gets the drag events a browser would
+/// send (with a placeholder file, so `types` holds "Files"), so drop targets highlight where
+/// the files would land. The real files follow on drop.
+fn hover(app: &AppHandle, kind: &str, x: f64, y: f64) {
+    eval(app, &hover_js(kind, x, y));
+}
+
+fn hover_js(kind: &str, x: f64, y: f64) -> String {
+    format!(
+        r#"(() => {{
+  const dt = new DataTransfer();
+  dt.items.add(new File([], "drop"));
+  const el = document.elementFromPoint({x}, {y}) || document.body;
+  const prev = window.__nervessHover;
+  if (prev && prev !== el && prev.isConnected) prev.dispatchEvent(new DragEvent("dragleave", {{ bubbles: true, relatedTarget: el, dataTransfer: dt }}));
+  window.__nervessHover = el;
+  el.dispatchEvent(new DragEvent("{kind}", {{ bubbles: true, cancelable: true, composed: true, clientX: {x}, clientY: {y}, dataTransfer: dt }}));
+}})();"#
+    )
+}
+
+/// The drag left the window: the last element hovered gets a dragleave to nowhere.
+const LEAVE_JS: &str = r#"(() => {
+  const el = window.__nervessHover;
+  delete window.__nervessHover;
+  if (el && el.isConnected) el.dispatchEvent(new DragEvent("dragleave", { bubbles: true, relatedTarget: null }));
+})();"#;
 
 /// What a drop holds: the projects to open and the files for the page.
 #[derive(Debug, Default, PartialEq)]
@@ -153,6 +217,13 @@ mod tests {
         let s = sort(vec![dir.clone(), kick.clone(), song.clone()]);
         assert_eq!(s.projects, vec![song]);
         assert_eq!(s.files, vec![kick]);
+    }
+
+    #[test]
+    fn hovering_sends_the_browser_s_drag_events() {
+        let js = hover_js("dragover", 10.0, 20.5);
+        assert!(js.contains(r#"new DragEvent("dragover""#));
+        assert!(js.contains("elementFromPoint(10, 20.5)"));
     }
 
     #[test]

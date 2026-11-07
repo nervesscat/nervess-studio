@@ -44,9 +44,13 @@ pub enum Event {
     Param(&'static str, f32),
 }
 
-/// Every built-in instrument kind.
+/// Every built-in instrument kind that makes sound: an external instrument (category
+/// "External") plays hardware over MIDI and has nothing to measure here.
 pub fn instrument_kinds() -> Vec<&'static str> {
-    studio_synths::infos().map(|i| i.kind).collect()
+    studio_synths::infos()
+        .filter(|i| i.category != "External")
+        .map(|i| i.kind)
+        .collect()
 }
 
 /// Every built-in effect kind.

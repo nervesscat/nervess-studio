@@ -17,6 +17,7 @@ agent, is one undoable step and lands in the action log.
 | [Browser](browser.md) | Finding instruments, effects and presets and adding them. |
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
 | [Recording](recording.md) | What exists today (not live recording) and what to use instead. |
+| [Hardware controllers](controllers.md) | Keyboards, pads and control surfaces: scripts, focused-device knobs, Mackie Control and HUI, writing your own script. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |
 | [Command line](cli.md) | `nervess`: new, edit (tools and command scripts), render with a loudness target, analyse, MIDI, validate, diff, replay. |
 | [Keyboard shortcuts](shortcuts.md) | Every binding, by context. |

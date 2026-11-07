@@ -935,7 +935,12 @@ export interface KnobView {
   label: string;
   /** Where the value sits, 0..1. */
   position: number;
+  /** Turning the hardware knob moves the value now; false while soft takeover waits for it. */
+  following: boolean;
 }
+
+/** Soft takeover for knobs and faders (studio_io::controllers::Takeover). */
+export type Takeover = "jump" | "pickup" | "scale";
 
 /** What a controller controls now (studio_io::controllers::SurfaceView). */
 export interface SurfaceView {
@@ -946,6 +951,7 @@ export interface SurfaceView {
   /** 0-based. */
   page: number;
   pages: number;
+  takeover: Takeover;
   knobs: KnobView[];
   /** Track names under the faders. */
   faders: string[];

@@ -237,6 +237,8 @@ struct Inner {
     huis: HashMap<String, HuiSurface>,
     /// Scripts chosen by hand, by port id (`None`: no script, plain MIDI).
     assigned: HashMap<String, Option<String>>,
+    /// Soft takeover chosen by hand, by port id (else pickup, or jump for motorised faders).
+    takeovers: HashMap<String, controllers::Takeover>,
     /// Velocity curves chosen by hand, by port id (else the script's).
     velocity: HashMap<String, controllers::VelocityCurve>,
     surface_focus: controllers::Focus,
@@ -311,6 +313,7 @@ impl Live {
             huis: HashMap::new(),
             assigned: HashMap::new(),
             velocity: HashMap::new(),
+            takeovers: HashMap::new(),
             surface_focus: controllers::Focus::default(),
             step: None,
             outputs: Box::new(NoMidiOut),
@@ -696,6 +699,18 @@ impl Live {
         i.reattach_surfaces();
         let _ = i.tx.send(LiveEvent::Status);
         Ok(())
+    }
+
+    /// Chooses what a port's knobs and faders do when they sit away from the value they control:
+    /// `Some` that, `None` the default (pickup; jump for motorised faders).
+    pub fn set_takeover(&self, port: &str, takeover: Option<controllers::Takeover>) {
+        let mut i = self.lock();
+        match takeover {
+            Some(t) => i.takeovers.insert(port.into(), t),
+            None => i.takeovers.remove(port),
+        };
+        i.reattach_surfaces();
+        let _ = i.tx.send(LiveEvent::Status);
     }
 
     /// Chooses how a port's keys and pads respond: `Some` that curve, `None` the script's.
@@ -1233,8 +1248,11 @@ impl Inner {
                     .insert(port.id.clone(), McuSurface::new(p.clone()));
             }
             Some(p) => {
-                self.surfaces
-                    .insert(port.id.clone(), Surface::new(p.clone()));
+                let mut s = Surface::new(p.clone());
+                if let Some(t) = self.takeovers.get(&port.id) {
+                    s.takeover = *t;
+                }
+                self.surfaces.insert(port.id.clone(), s);
             }
             None => {}
         }

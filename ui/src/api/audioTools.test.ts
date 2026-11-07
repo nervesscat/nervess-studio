@@ -28,10 +28,18 @@ describe("replies", () => {
     expect(madeClips("consolidate_clips", { clip: 9, file: "a.wav" })).toEqual([9]);
     expect(madeClips("detect_transients", { clip: 9, transients: [] })).toEqual([]);
     expect(madeClips("bounce_selection", null)).toEqual([]);
+    expect(madeClips("strip_silence", { clips: [5, 6, 7], removed: 2 })).toEqual([5, 6, 7]);
+    expect(madeClips("fade_clips", { clips: [5] })).toEqual([]);
+    expect(madeClips("crossfade_clips", { left: 1, right: 2, from: 3.875, to: 4.125, overlap: 0.25 })).toEqual([]);
   });
   it("says what it did", () => {
     expect(replyNotice("slice_clip", { count: 1 })).toBe("Sliced into 1 piece");
     expect(replyNotice("slice_to_sampler", { slices: [{}, {}] })).toBe("2 slices mapped to a sampler");
     expect(replyNotice("detect_transients", {})).toBeNull();
+    expect(replyNotice("strip_silence", { clips: [1, 2, 3], removed: 2 })).toBe("Kept 3 parts, removed 2");
+    expect(replyNotice("strip_silence", { clips: [1], removed: 0 })).toBe("No silence long enough to strip");
+    expect(replyNotice("fade_clips", { clips: [1, 2] })).toBe("Fades set on 2 clips");
+    expect(replyNotice("crossfade_clips", { overlap: 0.25 })).toBe("Crossfade of 0.25 beats");
+    expect(replyNotice("crossfade_clips", { overlap: 1 })).toBe("Crossfade of 1 beat");
   });
 });

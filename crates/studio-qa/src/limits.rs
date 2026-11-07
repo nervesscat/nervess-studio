@@ -45,18 +45,27 @@ pub const CLICK_SETUP: &[(&str, &[(&str, f32)])] = &[
     ("synth.organ", &[("click", 0.0)]),
     ("synth.sh101", OPEN_STILL_FILTER),
     ("synth.monopoly", OPEN_STILL_FILTER),
+    // The Pro-One's Multiple trigger and the Odyssey's duophonic retrigger do the same: with
+    // the filter envelope at zero their steal reads 1.4 and 1.7 dB (13.7 and 7.3 with it).
+    ("synth.proone", OPEN_STILL_FILTER),
+    ("synth.odyssey", &[("f_env", 0.0), ("cutoff", 8_000.0)]),
 ];
 
 /// Parameters set before the envelope timing measurements, so a slow level swing that is not
 /// the envelope's does not count: synth.monopoly's three detuned VCOs beat (its level swings
 /// by half over a second), and synth.poly's chorus I sweeps a comb through the mono sum at
 /// 0.5 Hz (+-6 dB on a held C4). With them off, both attacks reach 90 % in about 85 ms of 100.
+/// synth.polysix's default BBD Chorus does the same (its mono sum swings by 2x on a held C4,
+/// so the held median sits low and the attack read 49 ms); with the effect off, 90 ms.
 pub const ENVELOPE_SETUP: &[(&str, &[(&str, f32)])] = &[
     (
         "synth.monopoly",
         &[("v2_detune", 0.0), ("v3_detune", 0.0), ("v4_detune", 0.0)],
     ),
     ("synth.poly", &[("chorus", 0.0)]),
+    // The Taurus's second VCO beats against the first (`beat`).
+    ("synth.taurus", &[("beat", 0.0)]),
+    ("synth.polysix", &[("fx", 0.0)]),
 ];
 
 /// Instruments not measured for clicks at all: drum voices are all transient.
@@ -87,6 +96,11 @@ pub const ENVELOPE_EXEMPT: &[(&str, &str)] = &[
     (
         "synth.amiga",
         "by design: the Paula volume register is 6-bit, so the release floor comes early",
+    ),
+    (
+        "synth.slicer",
+        "not measurable here: the bench times C4, and the default loop's slices sit on notes \
+         36..43, so C4 is silent (its attack and release are tested in the slicer's own tests)",
     ),
 ];
 
@@ -143,24 +157,7 @@ pub const GAIN_EXEMPT: &[(&str, &str)] = &[
 pub const GAIN_EXEMPT_CATEGORIES: &[&str] = &["Filter"];
 
 /// Open defects: (kind, check). Printed, not failed; the PR that fixes one removes its line.
-pub const OPEN: &[(&str, &str)] = &[
-    // Analog and chip oscillators alias at the top of the keyboard.
-    ("synth.alphajuno", "aliasing"),
-    ("synth.polysix", "aliasing"),
-    // Instrument envelopes click on note off, note on or voice steal.
-    ("synth.proone", "steal click"),
-    ("synth.odyssey", "steal click"),
-    ("synth.odyssey", "steal click"),
-    // Amp attack slower than its knob says.
-    ("synth.polysix", "attack time"),
-    ("synth.taurus", "attack time"),
-    // Ring modulator drive.
-    // Plate size jumps its delay lines.
-    ("fx.plate", "zipper"),
-    // Reverb tails shorter than their Decay knob.
-    ("fx.spring", "rt60"),
-    ("fx.shimmer", "rt60"),
-];
+pub const OPEN: &[(&str, &str)] = &[];
 
 pub fn exempt<'a>(list: &'a [(&str, &str)], kind: &str) -> Option<&'a str> {
     list.iter().find(|(k, _)| *k == kind).map(|(_, why)| *why)

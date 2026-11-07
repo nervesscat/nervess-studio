@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use serde_json::Value;
+use serde_json::{json, Value};
 use studio_core::Actor;
 
 pub fn router() -> Router<AppState> {
@@ -148,6 +148,18 @@ impl studio_mcp::Host for Host<'_> {
         Ok(super::transport::audio_json(self.st))
     }
 
+    fn record_settings(&mut self, patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let live = &self.st.io.live;
+        let s = live.settings().patched(patch)?;
+        if patch.as_object().is_some_and(|o| !o.is_empty()) {
+            live.set_settings(s);
+            self.st.broadcast(&self.st.io.status_msg());
+        }
+        let st = live.status();
+        serde_json::to_value(serde_json::json!({ "settings": s, "monitoring": st.monitoring }))
+            .map_err(|e| e.to_string())
+    }
+
     fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {
         let monitor = self.st.audio.lock().unwrap().monitor();
         Ok(crate::transport::live_meters(&monitor))
@@ -201,6 +213,64 @@ impl studio_mcp::Host for Host<'_> {
 
     fn capture_notes(&mut self) -> Option<usize> {
         Some(self.st.io.live.capture_notes())
+    }
+
+    fn live_inputs(&self) -> Option<Value> {
+        serde_json::to_value(self.st.io.live.status()).ok()
+    }
+
+    fn midi_io(&mut self, what: &str, args: &Value) -> Result<Value, String> {
+        let io = &self.st.io;
+        let outputs = || {
+            json!({
+                "ports": io.midi_out.ports(),
+                "open": io.midi_out.open_ports(),
+                "clock_out": io.live.status().clock_out,
+            })
+        };
+        match what {
+            "outputs" => Ok(outputs()),
+            "clock_out" => {
+                let port = args
+                    .get("port")
+                    .and_then(Value::as_str)
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_string);
+                if let Some(p) = &port {
+                    if !io.midi_out.ports().iter().any(|o| &o.id == p) {
+                        return Err(format!("no MIDI output {p:?} (see list_midi_outputs)"));
+                    }
+                }
+                io.live.set_clock_out(port);
+                self.st.broadcast(&io.status_msg());
+                Ok(outputs())
+            }
+            "input_route" => {
+                let id = args
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or("`id`: the MIDI input (see list_inputs)")?
+                    .to_string();
+                let mut route = args.clone();
+                if let Some(o) = route.as_object_mut() {
+                    o.remove("id");
+                }
+                let route: studio_io::input_route::InputRoute =
+                    serde_json::from_value(route).map_err(|e| e.to_string())?;
+                io.live
+                    .set_input_route(&id, route)
+                    .map_err(|e| e.to_string())?;
+                self.st.broadcast(&io.status_msg());
+                let st = io.live.status();
+                let port = st.midi_inputs.into_iter().find(|p| p.id == id);
+                Ok(json!({ "input": port }))
+            }
+            "monitor" => {
+                let since = args.get("since").and_then(Value::as_u64).unwrap_or(0);
+                serde_json::to_value(io.live.midi_monitor(since)).map_err(|e| e.to_string())
+            }
+            other => Err(format!("unknown MIDI request {other}")),
+        }
     }
 }
 

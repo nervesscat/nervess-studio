@@ -25,3 +25,4 @@
 .io-last { font: var(--fs-micro) var(--mono); color: var(--dim); white-space: nowrap; }
 .io-learning { display: flex; align-items: center; gap: 8px; padding: 3px 8px; font-size: var(--fs-small); color: var(--accent-2); background: var(--sel); border-bottom: 1px solid var(--line); }
 .io-learning span { flex: 1; }
+.io-hearing { color: var(--warn); }

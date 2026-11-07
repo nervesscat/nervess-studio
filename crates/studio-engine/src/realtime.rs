@@ -68,6 +68,8 @@ struct Shared {
     /// Callbacks that took longer than the audio they made lasts.
     overloads: AtomicU64,
     xruns: AtomicU64,
+    /// The output said its device went away (unplugged, taken, the sound server restarted).
+    device_lost: AtomicBool,
     non_finite: AtomicU64,
     /// Frames the output asked for in its last callback (its buffer size; 0 before the first).
     block_frames: AtomicU32,
@@ -185,6 +187,16 @@ impl Monitor {
         self.0.non_finite.load(Relaxed)
     }
 
+    /// The output's device went away: it will not call back again, so it must be reopened.
+    pub fn device_lost(&self) -> bool {
+        self.0.device_lost.load(Relaxed)
+    }
+
+    /// For the output's error callback: the device is gone.
+    pub fn mark_device_lost(&self) {
+        self.0.device_lost.store(true, Relaxed);
+    }
+
     /// For the output's error callback.
     #[cfg_attr(not(feature = "realtime"), allow(dead_code))]
     pub(crate) fn count_xrun(&self) {
@@ -253,6 +265,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         peak_load: AtomicU32::new(0),
         overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
+        device_lost: AtomicBool::new(false),
         non_finite: AtomicU64::new(0),
         block_frames: AtomicU32::new(0),
         monitoring: AtomicU32::new(0),
@@ -577,6 +590,10 @@ impl Processor {
                     Meters::fall(n, sr as f32)
                 },
             );
+            self.shared.meters.publish_costs(
+                self.renderer.track_costs(),
+                n as f32 * 1e9 / sr.max(1.0) as f32,
+            );
             let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
             self.shared.meters.publish_analysis(&analysis);
             let dst = &mut out[done * channels..(done + n) * channels];
@@ -882,6 +899,19 @@ mod tests {
         fn cue_channel(&self) -> Option<usize> {
             Some(2)
         }
+    }
+
+    #[test]
+    fn a_playing_track_reports_its_share_of_the_deadline() {
+        let (s, t) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.play();
+        pump(&mut p, 0.25);
+        let dsp = c.monitor().meters().dsp();
+        let share = dsp.get(&t).copied().unwrap_or(0.0);
+        assert!(share > 0.0 && share < 1.0, "{dsp:?}");
+        assert!(c.monitor().meters().frame().dsp.contains_key(&t));
     }
 
     #[test]

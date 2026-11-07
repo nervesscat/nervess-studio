@@ -210,6 +210,11 @@ async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Res
 }
 
 async fn get_audio(State(st): State<AppState>) -> Json<Value> {
+    Json(audio_json(&st))
+}
+
+/// `GET /api/audio`'s answer (also the MCP `get_audio_status` tool's).
+pub fn audio_json(st: &AppState) -> Value {
     let mut a = st.audio.lock().unwrap();
     let stalled = a.stalled();
     let t = a.monitor().transport();
@@ -218,5 +223,5 @@ async fn get_audio(State(st): State<AppState>) -> Json<Value> {
     v["xruns"] = json!(t.xruns);
     v["block_frames"] = json!(a.monitor().block_frames());
     v["stalled"] = json!(stalled);
-    Json(v)
+    v
 }

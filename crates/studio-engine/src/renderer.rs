@@ -100,6 +100,21 @@ struct TrackState {
     parent: Option<usize>,
     /// Heard at all: not muted (itself or by a group it sits in) and not silenced by a solo.
     audible: bool,
+    /// The fader and pan gains (left, right) last applied. The next block glides on from them
+    /// ([`GAIN_GLIDE_SECONDS`]), so a fader or pan move made while playing does not step.
+    /// `None` until the track first plays: it starts at its fader.
+    gain: Option<(f32, f32)>,
+    /// How much of the track the mix hears, 0..1: fades to 0 over [`MUTE_FADE_SECONDS`] when
+    /// it is muted or a solo elsewhere silences it, and back, so neither clicks.
+    heard: f32,
+    /// The last frame of the track's own output (after its chain), and the offset still being
+    /// added to bridge a step: when its instrument or the effects it runs through change while
+    /// playing, the new chain's output starts where the old one left off and the offset
+    /// decays over [`DECLICK_SECONDS`].
+    last: [f32; 2],
+    offset: [f32; 2],
+    /// The chain changed in the last update: bridge the step at the next block's start.
+    declick: bool,
     /// Feeds its sends: not muted and not silenced by a source solo, with sends to feed.
     sending: bool,
     /// Can change what comes out: audible, sending, a return, or keying a sidechain. A
@@ -195,6 +210,11 @@ impl TrackState {
             audio: Vec::new(),
             parent: None,
             audible: true,
+            gain: None,
+            heard: 1.0,
+            last: [0.0; 2],
+            offset: [0.0; 2],
+            declick: false,
             sending: false,
             needed: true,
             input: [Vec::new(), Vec::new()],
@@ -341,6 +361,8 @@ fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
             let muted = t.mute || ancestors[i].iter().any(|&a| tracks[a].mute);
             st.parent = ancestors[i].first().copied();
             st.audible = !muted && (!(solo_source || solo_return) || soloed[i]);
+            // Where a new track starts; a track that stays keeps fading from where it was.
+            st.heard = if st.audible { 1.0 } else { 0.0 };
             st.sending = !muted && (!solo_source || soloed[i]) && !st.sends.is_empty();
             if t.kind == TrackKind::Group {
                 st.input = std::array::from_fn(|_| vec![0.0; BLOCK]);
@@ -739,6 +761,16 @@ struct Event {
     velocity: f32,
 }
 
+/// Time constant of the glide from a track's (or the master's) old fader and pan gains to new
+/// ones: a fader move or a pan made while playing ramps over a few milliseconds instead of
+/// stepping between two samples (a click).
+pub const GAIN_GLIDE_SECONDS: f32 = 0.002;
+/// How long a mute, an unmute or a solo takes to fade a track out or in.
+pub const MUTE_FADE_SECONDS: f32 = 0.005;
+/// Time constant of the offset that bridges the step when a track's chain changes while
+/// playing (an effect bypassed, removed or added, the instrument swapped).
+pub const DECLICK_SECONDS: f32 = 0.001;
+
 /// Renders a project snapshot block by block. Lives on the audio thread (or drives an offline
 /// render); updated only through [`Renderer::apply`].
 pub struct Renderer {
@@ -755,6 +787,18 @@ pub struct Renderer {
     returns: Vec<[Vec<f32>; 2]>,
     sidechains: Sidechains,
     master_level: Level,
+    /// The master gain last applied (see [`TrackState::gain`]).
+    master_gain: Option<f32>,
+    /// The master chain's step bridge (see [`TrackState::offset`]).
+    master_last: [f32; 2],
+    master_offset: [f32; 2],
+    master_declick: bool,
+    /// Per-sample coefficient of the [`GAIN_GLIDE_SECONDS`] glide.
+    glide: f32,
+    /// Per-sample step of the [`MUTE_FADE_SECONDS`] fade.
+    fade_step: f32,
+    /// Per-sample decay of the [`DECLICK_SECONDS`] offset.
+    declick_decay: f32,
     /// Latency of the slowest track chain in the last block, in frames.
     latency: usize,
     /// The tempo the effects were last told (NaN: tell them on the next block).
@@ -766,6 +810,9 @@ pub struct Renderer {
     automation: Automation,
     /// Leave out tracks that cannot change the output (see [`Renderer::skip_unheard`]).
     skip_unheard: bool,
+    /// Time every track's rendering, not just when choosing a parallel order: a realtime
+    /// engine shows each track's share of the deadline ([`Renderer::track_costs`]).
+    measure_costs: bool,
 }
 
 /// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
@@ -802,10 +849,18 @@ impl Renderer {
             returns: Vec::new(),
             sidechains: Sidechains::default(),
             master_level: Level::default(),
+            master_gain: None,
+            master_last: [0.0; 2],
+            master_offset: [0.0; 2],
+            master_declick: false,
+            glide: 1.0 - (-1.0 / (GAIN_GLIDE_SECONDS * sample_rate.max(1.0))).exp(),
+            fade_step: 1.0 / (MUTE_FADE_SECONDS * sample_rate.max(1.0)),
+            declick_decay: (-1.0 / (DECLICK_SECONDS * sample_rate.max(1.0))).exp(),
             latency: 0,
             effect_tempo: f64::NAN,
             pool: None,
             skip_unheard: false,
+            measure_costs: false,
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             automation: Automation::default(),
@@ -832,6 +887,15 @@ impl Renderer {
     /// workers run at the callback's priority.
     pub fn set_realtime_threads(&mut self, threads: usize) {
         self.make_pool(threads, true);
+        self.measure_costs = true;
+    }
+
+    /// What each track's instrument, clips and effects cost to render, in ns per block
+    /// (smoothed), in the order of [`Renderer::track_levels`]. Measured when rendering in
+    /// parallel and always on a realtime renderer; 0 for tracks rendered in the ordered pass
+    /// (returns, groups, frozen and sidechained tracks). Does not allocate.
+    pub fn track_costs(&self) -> impl Iterator<Item = (Id, f32)> + '_ {
+        self.tracks.iter().map(|t| (t.id, t.cost))
     }
 
     fn make_pool(&mut self, threads: usize, realtime: bool) {
@@ -925,8 +989,29 @@ impl Renderer {
                 }
                 new.level = old.level;
                 new.cost = old.cost;
+                new.gain = old.gain;
+                new.heard = old.heard;
+                new.last = old.last;
+                new.offset = old.offset;
+                new.declick = !same_chain(&self.project, &p.project, new.id);
             }
         }
+        // (Only once it has played: the first snapshot has nothing to bridge from.)
+        self.master_declick |= self.master_gain.is_some()
+            && !self
+                .project
+                .master
+                .effects
+                .iter()
+                .filter(|d| !d.bypass)
+                .map(|d| d.id)
+                .eq(p
+                    .project
+                    .master
+                    .effects
+                    .iter()
+                    .filter(|d| !d.bypass)
+                    .map(|d| d.id));
         let garbage = Garbage {
             project: std::mem::replace(&mut self.project, p.project),
             instruments: std::mem::replace(&mut self.instruments, p.instruments),
@@ -1203,7 +1288,7 @@ impl Renderer {
             project: &project,
             tracks: self.tracks.as_mut_ptr(),
             order: &self.jobs[..n],
-            timed: parallel,
+            timed: parallel || self.measure_costs,
             sleep_after,
             skip_unheard: self.skip_unheard,
             start,
@@ -1254,15 +1339,16 @@ impl Renderer {
                     rl,
                     rr,
                 );
+                bridge_step(state, self.declick_decay, rl, rr);
                 store_key(&mut sc.keys, key, rl, rr);
-                if !track.mute && (!solo_return || track.solo) {
+                let on = !track.mute && (!solo_return || track.solo);
+                if on || state.heard > 0.0 {
                     crate::strip::apply_width(track.bus.width, rl, rr);
                     let law = project.pan_law;
                     let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
+                    glide_gains(&mut state.gain, a, b, self.glide, rl, rr);
+                    fade_heard(&mut state.heard, on, self.fade_step, rl, rr);
                     for i in 0..frames {
-                        let (gl, gr) = ramp(a, b, i, frames);
-                        rl[i] *= gl;
-                        rr[i] *= gr;
                         left[i] += rl[i];
                         right[i] += rr[i];
                     }
@@ -1350,6 +1436,7 @@ impl Renderer {
                 }
             }
             let (fl, fr) = (&mut tl[..frames], &mut tr[..frames]);
+            bridge_step(state, self.declick_decay, fl, fr);
             store_key(&mut sc.keys, key, fl, fr);
             state
                 .compensation
@@ -1357,23 +1444,36 @@ impl Renderer {
             if sending {
                 add_sends(&state.sends, true, &mut self.returns, tl, tr, frames);
             }
-            if audible || sending {
+            // Still fading out (just muted, or soloed away): the fader and the mix go on until
+            // it is silent.
+            let fading = state.heard > 0.0;
+            if audible || sending || fading {
                 crate::strip::apply_width(track.bus.width, &mut tl[..frames], &mut tr[..frames]);
                 let law = project.pan_law;
                 let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
-                for i in 0..frames {
-                    let (gl, gr) = ramp(a, b, i, frames);
-                    tl[i] *= gl;
-                    tr[i] *= gr;
-                }
+                glide_gains(
+                    &mut state.gain,
+                    a,
+                    b,
+                    self.glide,
+                    &mut tl[..frames],
+                    &mut tr[..frames],
+                );
             }
             if sending {
                 add_sends(&state.sends, false, &mut self.returns, tl, tr, frames);
             }
-            if !audible {
+            if !audible && !fading {
                 state.level = Level::default();
                 continue;
             }
+            fade_heard(
+                &mut state.heard,
+                audible,
+                self.fade_step,
+                &mut tl[..frames],
+                &mut tr[..frames],
+            );
             state.level = Level::measure(&tl[..frames], &tr[..frames]);
             // Into the group it sits in, else the master.
             let [ol, or] = match parent.and_then(|g| self.tracks.get_mut(g)) {
@@ -1401,15 +1501,25 @@ impl Renderer {
             ml,
             mr,
         );
+        bridge(
+            &mut self.master_last,
+            &mut self.master_offset,
+            &mut self.master_declick,
+            self.declick_decay,
+            ml,
+            mr,
+        );
         let master = |beat: Option<f64>| {
             let vol = beat.and_then(|b| self.automation.master_volume(b));
             db_to_gain(vol.unwrap_or(project.master.volume_db))
         };
         let (a, b) = (master(start), master(end));
+        let g = self.master_gain.get_or_insert(a);
         for i in 0..frames {
-            let (g, _) = ramp((a, a), (b, b), i, frames);
-            left[i] *= g;
-            right[i] *= g;
+            let (to, _) = ramp((a, a), (b, b), i, frames);
+            *g += self.glide * (to - *g);
+            left[i] *= *g;
+            right[i] *= *g;
         }
         self.master_level = Level::measure(&left[..frames], &right[..frames]);
     }
@@ -1822,6 +1932,111 @@ fn fader_gains(
         )
     };
     (at(start), at(end))
+}
+
+/// Applies fader gains moving from `a` to `b` across the block (automation), gliding from the
+/// gains last applied (`gain`, `None` the first time: it starts at `a`), so a jump between
+/// blocks (a fader or pan edit) ramps instead of stepping.
+fn glide_gains(
+    gain: &mut Option<(f32, f32)>,
+    a: (f32, f32),
+    b: (f32, f32),
+    glide: f32,
+    l: &mut [f32],
+    r: &mut [f32],
+) {
+    let g = gain.get_or_insert(a);
+    let frames = l.len();
+    for i in 0..frames {
+        let (tl, tr) = ramp(a, b, i, frames);
+        g.0 += glide * (tl - g.0);
+        g.1 += glide * (tr - g.1);
+        l[i] *= g.0;
+        r[i] *= g.1;
+    }
+}
+
+/// Whether a track's sound goes through the same devices (its instrument, then its active
+/// effects in order) in both projects. No allocation: it runs on the audio thread.
+fn same_chain(a: &Project, b: &Project, track: Id) -> bool {
+    let (Some(ta), Some(tb)) = (
+        a.tracks.iter().find(|t| t.id == track),
+        b.tracks.iter().find(|t| t.id == track),
+    ) else {
+        return false;
+    };
+    ta.instrument.as_ref().map(|d| d.id) == tb.instrument.as_ref().map(|d| d.id)
+        && ta
+            .bus
+            .effects
+            .iter()
+            .filter(|d| !d.bypass)
+            .map(|d| d.id)
+            .eq(tb.bus.effects.iter().filter(|d| !d.bypass).map(|d| d.id))
+}
+
+/// Bridges a step in a track's own output where its chain changed (see
+/// [`TrackState::offset`]), and remembers the block's last frame.
+fn bridge_step(state: &mut TrackState, decay: f32, l: &mut [f32], r: &mut [f32]) {
+    bridge(
+        &mut state.last,
+        &mut state.offset,
+        &mut state.declick,
+        decay,
+        l,
+        r,
+    );
+}
+
+/// The step bridge itself: on `pending`, the offset takes the block from `last` to where it
+/// starts; the offset decays by `decay` a sample, and `last` keeps the block's last frame.
+fn bridge(
+    last: &mut [f32; 2],
+    offset: &mut [f32; 2],
+    pending: &mut bool,
+    decay: f32,
+    l: &mut [f32],
+    r: &mut [f32],
+) {
+    let (Some(&l0), Some(&r0)) = (l.first(), r.first()) else {
+        return;
+    };
+    if std::mem::take(pending) {
+        *offset = [last[0] - l0, last[1] - r0];
+    }
+    if *offset != [0.0; 2] {
+        for (x, y) in l.iter_mut().zip(r.iter_mut()) {
+            *x += offset[0];
+            *y += offset[1];
+            offset[0] *= decay;
+            offset[1] *= decay;
+        }
+        if offset[0].abs() < 1e-7 && offset[1].abs() < 1e-7 {
+            *offset = [0.0; 2];
+        }
+    }
+    *last = [l[l.len() - 1], r[r.len() - 1]];
+}
+
+/// Fades the block in or out (`on`), linearly by `step` a sample, from where `heard` was.
+fn fade_heard(heard: &mut f32, on: bool, step: f32, l: &mut [f32], r: &mut [f32]) {
+    let target = if on { 1.0 } else { 0.0 };
+    if *heard == target {
+        if !on {
+            l.fill(0.0);
+            r.fill(0.0);
+        }
+        return;
+    }
+    for (x, y) in l.iter_mut().zip(r.iter_mut()) {
+        *heard = if on {
+            (*heard + step).min(1.0)
+        } else {
+            (*heard - step).max(0.0)
+        };
+        *x *= *heard;
+        *y *= *heard;
+    }
 }
 
 /// Gains for frame `i` of `frames`, moving linearly from `a` to `b` across the block.

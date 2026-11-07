@@ -4,6 +4,8 @@
 //! Parameters are plain `f32`s in the units their [`ParamInfo`] gives (Hz, dB, ms, 0..1, or an
 //! index for a choice), so the UI and the MCP server can show and set them without device code.
 
+pub mod midi_out;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

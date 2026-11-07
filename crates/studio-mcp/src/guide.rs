@@ -12,8 +12,10 @@ undo and like; suggest_from_taste gives concrete starting points (instrument, pr
 before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; \
 log_feedback records what they tell you they like or dislike. \
 Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; \
-set_clip_gain_envelope draws clip gain over time; trim_audio_clip trims to zero crossings and slips; \
+normalize_clips matches or normalizes many clips by peak, RMS or LUFS, fade_clips fades many at once, crossfade_clips makes a crossfade at an edit point; \
+set_clip_gain_envelope draws clip gain over time and level_clip rides it toward a level; trim_audio_clip trims to zero crossings and slips; \
 detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; \
+strip_silence removes the silence between phrases; \
 consolidate_clips and bounce_selection print audio to new files. \
 The human may leave you requests in the inbox tool: do them and mark each with inbox_done. \
 The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and \

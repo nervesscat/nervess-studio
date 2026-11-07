@@ -2,6 +2,7 @@ import type {
   TrackPreset,
   ActionEntry,
   Beats,
+  CaptureResult,
   Analysis,
   ChainPreset,
   FavKey,
@@ -319,6 +320,8 @@ export const api = {
     midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
     /** Step input on (`clip`) or off (`clip: null`); absent fields keep their value. */
     step: (body: { clip: Id | null; cursor?: Beats; step?: Beats; gate?: number }) => post("/api/io/step", body).then((r) => json<IoStatus>(r)),
+    /** Capture MIDI: the last phrase played while not recording becomes a clip (one undo step). */
+    capture: (body: { track?: Id; start?: Beats } = {}) => post("/api/io/capture", body).then((r) => json<CaptureResult>(r)),
     /** Moves the step cursor: 1 = a rest, -1 = back a step. */
     stepAdvance: (steps: number) => post("/api/io/step/advance", { steps }).then((r) => json<IoStatus>(r)),
   },

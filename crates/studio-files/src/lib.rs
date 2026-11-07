@@ -12,6 +12,7 @@ pub mod dawproject;
 pub mod media;
 pub mod midi;
 pub mod musicxml;
+pub mod paths;
 pub mod presets;
 pub mod project;
 pub mod recovery;

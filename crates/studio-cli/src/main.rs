@@ -8,6 +8,7 @@
 
 mod analyse;
 mod call;
+mod collect;
 mod compare;
 mod convert;
 mod devices;
@@ -303,6 +304,20 @@ enum Cmd {
         stat: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
+    },
+    /// Copy a project and every audio file it plays into one folder (files in samples/, clips
+    /// relinked), so it opens anywhere.
+    Collect {
+        project: PathBuf,
+        /// The folder to create.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Collect what is there and leave missing files as they were.
+        #[arg(long)]
+        allow_missing: bool,
+        /// Write into a folder that is not empty.
+        #[arg(long)]
+        force: bool,
     },
     /// Rebuild a project from an action log (up to a point) and save it.
     Replay {
@@ -1210,6 +1225,20 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 OutFormat::Md => out(&diff::markdown(&changes)),
             }
             return Ok(!changes.is_empty() as i32);
+        }
+        Cmd::Collect {
+            project,
+            out,
+            allow_missing,
+            force,
+        } => {
+            let not_empty = std::fs::read_dir(&out).is_ok_and(|mut d| d.next().is_some());
+            if not_empty && !force {
+                bail!("{} is not empty (--force to write into it)", out.display());
+            }
+            let p = open(&project)?;
+            let done = collect::collect(&p, &project, &out, allow_missing)?;
+            print_json(&serde_json::to_value(&done)?);
         }
         Cmd::Replay {
             log,

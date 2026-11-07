@@ -410,6 +410,12 @@ pub enum Command {
         clip: Id,
         points: Vec<crate::audio_clip::GainPoint>,
     },
+    /// Points every audio clip that plays `from` at `to` instead (a moved or collected file,
+    /// or a missing one found again), as one undo step.
+    RelinkAudio {
+        from: String,
+        to: String,
+    },
     // Live input and recording (see `live.rs`)
     /// A MIDI recording on `track`, as one undo step. It lands in the MIDI clip under `start`
     /// (extended to fit) or in a new clip spanning `start..start + length`. Notes start relative
@@ -1601,6 +1607,25 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 .collect();
             transform_notes(&mut changed, &chosen, transform)?;
             *midi_notes(p, *clip)? = changed;
+        }
+        RelinkAudio { from, to } => {
+            if to.trim().is_empty() {
+                return Err(CommandError::Invalid("relink to an empty path".into()));
+            }
+            let mut found = false;
+            for c in &mut p.clips {
+                if let ClipContent::Audio { source, .. } = &mut c.content {
+                    if source == from {
+                        source.clone_from(to);
+                        found = true;
+                    }
+                }
+            }
+            if !found {
+                return Err(CommandError::Invalid(format!(
+                    "no audio clip plays {from:?}"
+                )));
+            }
         }
         SetAudioClip {
             clip,

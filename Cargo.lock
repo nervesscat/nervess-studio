@@ -2244,6 +2244,7 @@ dependencies = [
  "studio-dsp",
  "studio-engine",
  "studio-fx",
+ "studio-io",
  "studio-synths",
 ]
 

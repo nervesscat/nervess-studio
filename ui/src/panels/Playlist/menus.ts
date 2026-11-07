@@ -20,6 +20,11 @@ export interface TrackMenuDeps {
   noteSolo: () => void;
   /** Colours every track by its type, in one undo step. */
   colorAll?: () => void;
+  /** Saves the track as a track preset (with its clips: a track template). */
+  savePreset?: (keepClips: boolean) => void;
+  /** The saved track presets, to add one as a new track below this one. */
+  presets?: readonly string[];
+  addPreset?: (name: string) => void;
 }
 
 export function trackMenu(track: Track, index: number, count: number, d: TrackMenuDeps): MenuEntry[] {
@@ -40,6 +45,14 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
     { label: "Record arm", checked: track.armed, run: () => d.run({ type: "set_track_armed", track: id, armed: !track.armed }) },
     SEPARATOR,
     d.colorAll && { label: "Colour all tracks by type", run: d.colorAll },
+    SEPARATOR,
+    d.savePreset && track.kind !== "group" && { label: "Save as track preset…", run: () => d.savePreset!(false) },
+    d.savePreset && track.kind !== "group" && { label: "Save as track template (with clips)…", run: () => d.savePreset!(true) },
+    d.addPreset && {
+      label: "Add track from preset",
+      disabled: !d.presets?.length,
+      items: (d.presets ?? []).map((name) => ({ label: name, run: () => d.addPreset!(name) })),
+    },
     SEPARATOR,
     { label: "Move up", disabled: index <= 0, run: () => d.run({ type: "move_track", track: id, index: index - 1 }) },
     { label: "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },
@@ -122,6 +135,8 @@ export interface ClipMenuDeps {
   nextId?: number;
   /** Runs a server-side audio tool (slicing, consolidate, bounce); without it those items are left out. */
   audioTool?: RunAudioTool;
+  /** The project's tempo, for the audio tools' millisecond fades (default 120). */
+  bpm?: number;
 }
 
 /**
@@ -175,7 +190,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
     SEPARATOR,
     ...audioItems(clip, audio, d),
-    ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool) : []),
+    ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool, d.bpm) : []),
     SEPARATOR,
     {
       label: many ? `Delete ${targets.length} clips` : "Delete",

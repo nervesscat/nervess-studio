@@ -27,9 +27,9 @@ test("groups a track with Ctrl+G, drags another in, folds and ungroups", async (
   p = await expectProject(request, (p) => p.tracks.find((t) => t.id === b.id)?.group === group.id, "dragged into the group");
 
   // A muted group dims its tracks; folding hides them.
-  await page.locator(`${header(group.id)} button[title="Mute"]`).click();
+  await page.locator(`${header(group.id)} button[title^="Mute"]`).click();
   await expect(page.locator(".pl-track.is-implicit-mute")).toHaveCount(2);
-  await page.locator(`${header(group.id)} button[title="Mute"]`).click();
+  await page.locator(`${header(group.id)} button[title^="Mute"]`).click();
   await shot(page, testInfo, "group-open");
   await page.locator(`${header(group.id)} .pl-fold`).click();
   await expect(page.locator('[data-testid="track-header"]')).toHaveCount(1);

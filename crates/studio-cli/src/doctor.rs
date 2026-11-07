@@ -21,6 +21,10 @@ pub const CHECKS: &[(&str, &str)] = &[
         "the default audio output opens, and which outputs there are",
     ),
     (
+        "realtime",
+        "the audio thread can run realtime (rtprio limit, rtkit, groups), and does",
+    ),
+    (
         "plugin-folders",
         "the CLAP and VST3 folders and the plugin files in them",
     ),
@@ -48,7 +52,7 @@ fn audio() -> Value {
     match studio_engine::AudioEngine::start() {
         Ok(e) => {
             json!({ "ok": true, "device": e.info().device, "sample_rate": e.info().sample_rate,
-            "channels": e.info().channels, "outputs": outputs })
+            "channels": e.info().channels, "outputs": outputs, "realtime": e.info().realtime })
         }
         Err(e) => json!({ "ok": false, "error": e.to_string(), "outputs": outputs }),
     }
@@ -98,6 +102,30 @@ pub fn report(data: &Path, check_audio: bool) -> Value {
     } else {
         json!({ "checked": false })
     };
+
+    let rt = studio_engine::rt::system_check();
+    if let Some(advice) = &rt.advice {
+        found.push((
+            "realtime",
+            format!(
+                "the audio thread cannot get realtime priority, so other programs can make it \
+                 drop out: {advice}"
+            ),
+        ));
+    }
+    let audio_thread = audio.get("realtime").cloned();
+    if let Some(t) = &audio_thread {
+        if t["realtime"] == false && t["via"] == "none" && rt.advice.is_none() {
+            found.push((
+                "realtime",
+                format!(
+                    "the audio thread runs at normal priority ({})",
+                    t["error"].as_str().unwrap_or("?")
+                ),
+            ));
+        }
+    }
+    let realtime = json!({ "system": rt, "audio_thread": audio_thread });
 
     let plugins: Vec<Value> = studio_host::Format::ALL
         .iter()
@@ -149,6 +177,7 @@ pub fn report(data: &Path, check_audio: bool) -> Value {
             "autosaves": studio_files::project::autosaves(data).len(),
         },
         "audio": audio,
+        "realtime": realtime,
         "plugins": plugins,
         "ui": { "dir": ui, "embedded": embedded },
         "devices": {
@@ -204,6 +233,7 @@ pub fn markdown(r: &Value) -> String {
         format!("none ({})", a["error"].as_str().unwrap_or("?"))
     };
     let _ = writeln!(s, "- Audio: {audio}");
+    let _ = writeln!(s, "- Realtime: {}", realtime_line(&r["realtime"]));
     let outputs: Vec<&str> = a["outputs"]
         .as_array()
         .into_iter()
@@ -268,6 +298,52 @@ pub fn markdown(r: &Value) -> String {
         "\nWhat each line means and how to fix it: {TROUBLESHOOTING}"
     );
     s
+}
+
+fn realtime_line(rt: &Value) -> String {
+    let sys = &rt["system"];
+    let limit = match sys["rtprio_limit"].as_u64() {
+        Some(l) => format!("rtprio limit {l}"),
+        None => "rtprio unlimited".into(),
+    };
+    let rtkit = match (sys["rtkit"] == true, sys["root"] == true) {
+        (true, false) => "rtkit installed",
+        (false, false) => "no rtkit",
+        (true, true) => "rtkit installed, running as root",
+        (false, true) => "no rtkit, running as root",
+    };
+    let groups: Vec<&str> = sys["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g.as_str())
+        .collect();
+    let groups = if groups.is_empty() {
+        String::new()
+    } else {
+        format!(", groups {}", groups.join(", "))
+    };
+    let thread = match rt["audio_thread"].as_object() {
+        Some(t) if t.get("realtime") == Some(&Value::Bool(true)) => format!(
+            "audio thread {} {} (via {})",
+            t["policy"].as_str().unwrap_or("?"),
+            t["priority"],
+            t["via"].as_str().unwrap_or("?")
+        ),
+        Some(t) => format!(
+            "audio thread at normal priority ({})",
+            t.get("via").and_then(|v| v.as_str()).unwrap_or("?")
+        ),
+        None => "audio thread not checked".into(),
+    };
+    format!(
+        "{thread}; {}{limit}, {rtkit}{groups}",
+        if sys["possible"] == true {
+            ""
+        } else {
+            "NOT possible: "
+        }
+    )
 }
 
 #[cfg(test)]

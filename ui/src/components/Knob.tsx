@@ -23,6 +23,8 @@ export interface KnobProps {
   /** …and how typed text reads back. */
   parse?: (text: string) => number | null;
   disabled?: boolean;
+  /** Driven by an automation lane: drawn with a ring in the automation colour. */
+  automated?: boolean;
   title?: string;
   onChange?: (value: number) => void;
   onCommit: (value: number) => void;
@@ -83,7 +85,7 @@ export function Knob(props: KnobProps) {
 
   return (
     <div
-      className={`w-knob${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
+      className={`w-knob${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}${props.automated ? " is-automated" : ""}`}
       data-hint={`${label ? `${label}: ` : ""}drag or wheel to change (Shift: fine) · double-click: default · Ctrl-click or Enter: type a value${usual !== undefined ? " · U: where you usually leave it" : ""}`}
       title={(props.title ?? (label ? `${label}: ${text}` : text)) + (usual !== undefined ? ` (you usually: ${usualText}; U to go there)` : "")}
       onPointerEnter={() => setHover(true)}

@@ -4,11 +4,13 @@
 //! platform), so [`AudioEngine`] is `Send` and can sit behind the server's state lock.
 
 use crate::realtime::{channel, Controller, Monitor, Processor};
+use crate::rt::{self, RealtimeStatus, ThreadSlot};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use std::fmt;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineError(pub String);
@@ -31,6 +33,8 @@ pub struct OutputInfo {
     pub device: String,
     pub sample_rate: u32,
     pub channels: u16,
+    /// How the audio thread is scheduled (see [`crate::rt`]).
+    pub realtime: RealtimeStatus,
 }
 
 /// Which output to open: a device by name (`None`: the default one) and a fixed buffer size in
@@ -86,7 +90,10 @@ impl AudioEngine {
         let thread = std::thread::Builder::new()
             .name("studio-audio".into())
             .spawn(move || match open(&config) {
-                Ok((stream, controller, info)) => {
+                Ok((stream, controller, mut info, slot)) => {
+                    // Off the audio thread: it may wait on rtkit.
+                    info.realtime =
+                        rt::promote_when_ready(&slot, info.sample_rate, Duration::from_secs(1));
                     let _ = ready_tx.send(Ok((controller, info)));
                     // Keep the stream alive until the engine is dropped.
                     let _ = stop_rx.recv();
@@ -139,7 +146,10 @@ impl Drop for AudioEngine {
     }
 }
 
-fn open(asked: &OutputConfig) -> Result<(cpal::Stream, Controller, OutputInfo), EngineError> {
+#[allow(clippy::type_complexity)]
+fn open(
+    asked: &OutputConfig,
+) -> Result<(cpal::Stream, Controller, OutputInfo, Arc<ThreadSlot>), EngineError> {
     let host = cpal::default_host();
     let named = asked.device.as_deref().and_then(|want| {
         let found = host
@@ -165,19 +175,21 @@ fn open(asked: &OutputConfig) -> Result<(cpal::Stream, Controller, OutputInfo), 
         device: name,
         sample_rate: config.sample_rate,
         channels: config.channels,
+        realtime: RealtimeStatus::unknown(),
     };
+    let slot = Arc::new(ThreadSlot::new());
     let (controller, processor) = channel(config.sample_rate as f32);
     let monitor = controller.monitor();
     let stream = match format {
-        SampleFormat::F32 => build::<f32>(&device, config, processor, monitor),
-        SampleFormat::F64 => build::<f64>(&device, config, processor, monitor),
-        SampleFormat::I16 => build::<i16>(&device, config, processor, monitor),
-        SampleFormat::I32 => build::<i32>(&device, config, processor, monitor),
-        SampleFormat::U16 => build::<u16>(&device, config, processor, monitor),
+        SampleFormat::F32 => build::<f32>(&device, config, processor, monitor, slot.clone()),
+        SampleFormat::F64 => build::<f64>(&device, config, processor, monitor, slot.clone()),
+        SampleFormat::I16 => build::<i16>(&device, config, processor, monitor, slot.clone()),
+        SampleFormat::I32 => build::<i32>(&device, config, processor, monitor, slot.clone()),
+        SampleFormat::U16 => build::<u16>(&device, config, processor, monitor, slot.clone()),
         other => return Err(EngineError(format!("unsupported sample format {other}"))),
     }?;
     stream.play().map_err(err)?;
-    Ok((stream, controller, info))
+    Ok((stream, controller, info, slot))
 }
 
 fn build<T: SizedSample + FromSample<f32>>(
@@ -185,6 +197,7 @@ fn build<T: SizedSample + FromSample<f32>>(
     config: StreamConfig,
     mut processor: Processor,
     monitor: Monitor,
+    slot: Arc<ThreadSlot>,
 ) -> Result<cpal::Stream, EngineError> {
     let channels = config.channels as usize;
     // Rendered as f32 into a buffer sized here, then converted: no allocation in the callback.
@@ -193,6 +206,7 @@ fn build<T: SizedSample + FromSample<f32>>(
         .build_output_stream::<T, _, _>(
             config,
             move |data: &mut [T], _| {
+                slot.publish();
                 for chunk in data.chunks_mut(scratch.len()) {
                     let buf = &mut scratch[..chunk.len()];
                     processor.process(buf, channels);
@@ -204,6 +218,14 @@ fn build<T: SizedSample + FromSample<f32>>(
             move |e: cpal::Error| {
                 if e.kind() == cpal::ErrorKind::Xrun {
                     monitor.count_xrun();
+                } else if matches!(
+                    e.kind(),
+                    cpal::ErrorKind::DeviceNotAvailable
+                        | cpal::ErrorKind::HostUnavailable
+                        | cpal::ErrorKind::StreamInvalidated
+                ) {
+                    eprintln!("audio output: the device went away ({e})");
+                    monitor.mark_device_lost();
                 } else {
                     eprintln!("audio output: {e}");
                 }

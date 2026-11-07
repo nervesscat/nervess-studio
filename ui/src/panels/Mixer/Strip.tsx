@@ -1,10 +1,12 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
-import type { Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
+import type { AutomationMode, AutomationTarget, Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
 import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
+import { recordMove, releaseMove } from "../../automation/passes";
+import { AutoMode } from "./AutoMode";
 import { Clip } from "./Clip";
 import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
@@ -32,6 +34,8 @@ export interface StripProps {
   returns?: readonly { id: Id; name: string }[];
   /** Dimmed: muted, or silenced by another track's solo. */
   silent?: boolean;
+  /** The channel's automation mode (read when unset). */
+  automationMode?: AutomationMode;
   selected: boolean;
   narrow: boolean;
   faderHeight: number;
@@ -61,6 +65,7 @@ function StripView(p: StripProps) {
   const [drop, setDrop] = useState<"before" | "after" | null>(null);
   const colorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const isMaster = p.track === null;
+  const volumeTarget: AutomationTarget = p.track === null ? { type: "master_volume" } : { type: "track_volume", track: p.track };
   const key = p.track ?? "master";
 
   const pick = (device?: Id) =>
@@ -234,6 +239,7 @@ function StripView(p: StripProps) {
         p.alignSends && <div className="mx-sends-spacer" />
       )}
 
+      <AutoMode track={p.track} name={p.name} mode={p.automationMode ?? "read"} />
       <div className="mx-buttons">
         {p.track !== null && (
           <>
@@ -270,9 +276,12 @@ function StripView(p: StripProps) {
             value={p.bus.volume_db}
             height={p.faderHeight}
             label={p.name}
-            onCommit={(volume_db) =>
-              void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db })
-            }
+            onChange={(db) => void recordMove(p.automationMode ?? "read", volumeTarget, db)}
+            onCommit={(volume_db) => {
+              // Touch, latch and write record the move into the volume lane while playing.
+              if (releaseMove(volumeTarget, volume_db)) return;
+              void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db });
+            }}
           />
         </Learnable>
         <Meter height={p.faderHeight} width={isMaster ? 14 : 10} getLevel={() => levelFrom(meters.latest, meters.at, performance.now(), key)} />

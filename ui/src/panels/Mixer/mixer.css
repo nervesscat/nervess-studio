@@ -80,3 +80,10 @@
 .mx-words-btn:hover { color: var(--text); border-color: var(--accent-2); }
 .mx-words { flex: 1; min-width: 0; width: 100%; height: 16px; padding: 0 4px; border: 1px solid var(--accent-2); border-radius: 2px; background: var(--bg); color: var(--text); font-size: var(--fs-tiny); }
 .mx-words:focus { outline: none; }
+
+/* Automation mode, under the sends (colour by mode, as on a console) */
+.mx-automode { align-self: stretch; margin: 2px 4px 0; height: 18px; padding: 0 2px; font-size: var(--fs-tiny); text-align: center; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 3px; }
+.mx-automode.is-off { color: var(--dim); }
+.mx-automode.is-touch, .mx-automode.is-latch { color: var(--accent-2); border-color: var(--accent-2); }
+.mx-automode.is-write { color: var(--danger); border-color: var(--danger); }
+.mx-automode.is-trim { color: var(--accent); border-color: var(--accent); }

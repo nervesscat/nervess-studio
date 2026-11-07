@@ -44,6 +44,8 @@ export interface MenuActions {
   projectInfo: () => void;
   saveCopy: () => void;
   revert: () => void;
+  /** Help → Show welcome screen again (where the welcome overlay is mounted). */
+  showWelcome?: () => void;
 }
 
 export interface TopMenu {
@@ -152,6 +154,7 @@ export function buildMenus(
         sc("Layout: arrange", { label: "Workspace: Arrange" }),
         sc("Layout: edit", { label: "Workspace: Edit" }),
         sc("Layout: mix", { label: "Workspace: Mix" }),
+        sc("Layout: sound design", { label: "Workspace: Sound design" }),
         sc("Reset layout", { label: "Reset layout" }),
         SEPARATOR,
         sc("Zoom in"),
@@ -230,6 +233,7 @@ export function buildMenus(
       items: list([
         sc("Keyboard map", { label: "Keyboard map" }),
         sc("Command palette", { label: "Find any action…" }),
+        actions.showWelcome && { label: "Show welcome screen again", run: actions.showWelcome },
         SEPARATOR,
         "Ask the agent…",
         sc("Connect an agent…", { label: "Connect an agent (MCP)…" }),

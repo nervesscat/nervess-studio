@@ -26,6 +26,7 @@ export interface ToolbarProps {
   bar: number;
   onLength: (beats: number) => void;
   onQuantise: () => void;
+  onQuantiseDialog: () => void;
   /** Quantise strength 0..1 and swing 0..0.75 (fractions of a grid step). */
   qStrength: number;
   setQStrength: (v: number) => void;
@@ -50,6 +51,8 @@ export interface ToolbarProps {
   ghostSource?: string;
   ghostSources?: { value: string; label: string }[];
   setGhostSource?: (s: string) => void;
+  chords?: boolean;
+  setChords?: (on: boolean) => void;
   follow: boolean;
   setFollow: (on: boolean) => void;
   onFunction: (fn: NoteFunction) => void;
@@ -110,6 +113,7 @@ function SubBar(p: ToolbarProps) {
           {p.rowName ?? ""}
         </span>
       )}
+      {p.setChords && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
       <span className="pr-sep" />
       <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
@@ -187,6 +191,9 @@ function MainBar(p: ToolbarProps) {
       </label>
       <button className="pr-btn" title="Quantise the selection, or every note, to the grid (Q; Shift+Q also ends)" onClick={p.onQuantise}>
         Quantise
+      </button>
+      <button className="pr-btn" title="Quantise with grid, strength, swing, window and what moves (Alt+Q)" aria-label="Quantise…" onClick={p.onQuantiseDialog}>
+        …
       </button>
       <label className="pr-field" title="Quantise strength: how far notes move toward the grid">
         Str

@@ -463,6 +463,8 @@ export interface DeviceInfo {
   category: string;
   description: string;
   params: ParamInfo[];
+  /** Effects: whether it listens to a sidechain (key) input (GET /api/devices). */
+  sidechain?: boolean;
 }
 
 export interface ActionEntry {
@@ -650,6 +652,9 @@ export interface MeterFrame {
   loudness?: LoudnessReadout | null;
   /** Gain reduction (dB, > 0) by device id, while effects turn their signal down. */
   reduction?: Record<string, number>;
+  /** Each track's share of the audio deadline (1.0 = all of it) by track id; tracks costing
+   * under 0.01% are left out. */
+  dsp?: Record<string, number>;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */
@@ -658,6 +663,8 @@ export interface FileStatus {
   name: string;
   dirty: boolean;
   revision: number;
+  /** Unix seconds of the last autosave of the unsaved changes, or null. */
+  autosaved_at?: number | null;
   projects_dir?: string;
 }
 
@@ -818,6 +825,8 @@ export interface RecordSettings {
   midi_offset_ms: number;
   /** Bars of the song played before the record point when recording from a stop (0 = off). */
   pre_roll_bars: number;
+  /** Cycle merge: MIDI loop passes add up into one instead of becoming takes. */
+  loop_merge: boolean;
 }
 
 /** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */
@@ -848,8 +857,19 @@ export interface IoStatus {
   learn: MappingTarget | null;
   /** The MIDI output the studio sends its clock to (the studio as clock master). */
   clock_out?: string | null;
+  /** Step input while on (`studio_io::StepInput`). */
+  step_input?: StepInput | null;
+  /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
+  capture_notes?: number;
   /** The MIDI input the studio follows as clock master, and what it hears from it. */
   clock_in?: { port: string; running: boolean; bpm: number | null; beat: number } | null;
+}
+
+/** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */
+export interface CaptureResult {
+  status: IoStatus;
+  created: Id[];
+  notes: number;
 }
 
 /** `POST /api/io/audio-input` body. */
@@ -1185,4 +1205,15 @@ export interface RunningPlugin {
   /** It has an editor that can be shown on this system. */
   has_editor: boolean;
   editor_open: boolean;
+}
+
+/** Step input: notes and chords played while not recording land in `clip` at `cursor`. */
+export interface StepInput {
+  clip: Id;
+  /** Beats from the clip's start. */
+  cursor: Beats;
+  /** How far the cursor moves per step, in beats. */
+  step: Beats;
+  /** Note length as a share of the step. */
+  gate: number;
 }

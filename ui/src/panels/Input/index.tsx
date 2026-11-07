@@ -4,6 +4,7 @@ import type { IoStatus, MidiInEvent, MonitorMode } from "../../api/types";
 import { Meter, NumberDrag, onFrame, Segmented, Select, Toggle } from "../../components";
 import { describeCc, describeTarget, removeMapping } from "../../lib/io";
 import { useStudio } from "../../store";
+import { StepInputPanel } from "./StepInput";
 import { MidiSync, RouteControls } from "./MidiSync";
 import "./input.css";
 
@@ -49,6 +50,7 @@ export function InputPanel() {
         {io && <MidiInputs io={io} />}
         {io && <MidiSync io={io} />}
         {io && <AudioInput io={io} />}
+        {io && <StepInputPanel io={io} />}
         <Mappings />
       </div>
     </div>

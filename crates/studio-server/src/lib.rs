@@ -12,6 +12,7 @@ pub mod console_events;
 pub mod io;
 pub mod logging;
 pub mod plugins;
+pub mod reconnect;
 pub mod routes;
 pub mod security;
 pub mod state;

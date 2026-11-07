@@ -383,7 +383,7 @@ pub fn create_instrument_tagged(
     sample_rate: f32,
     tag: u64,
 ) -> Result<Box<dyn Instrument>, String> {
-    if sandbox::enabled() {
+    if sandbox::enabled_for(kind) {
         return create(kind, DeviceRole::Instrument, |desc, info| {
             sandbox::instrument(info, Some(desc.clone()), sample_rate, tag)
         });
@@ -417,7 +417,7 @@ pub fn create_effect_tagged(
     sample_rate: f32,
     tag: u64,
 ) -> Result<Box<dyn Effect>, String> {
-    if sandbox::enabled() {
+    if sandbox::enabled_for(kind) {
         return create(kind, DeviceRole::Effect, |desc, info| {
             sandbox::effect(info, Some(desc.clone()), sample_rate, tag)
         });

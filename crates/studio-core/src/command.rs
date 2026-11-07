@@ -2439,8 +2439,9 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         if end <= a + CUT_EPS {
             p.clips.push(c);
         } else if c.start >= b - CUT_EPS {
+            // Within CUT_EPS of `b` it may start a hair before it: never before `a`.
             p.clips.push(Clip {
-                start: c.start - d,
+                start: (c.start - d).max(a),
                 ..c
             });
         } else {

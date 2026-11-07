@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 79;
+const VARIANTS: usize = 89;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -106,6 +106,16 @@ fn variant_index(c: &Command) -> usize {
         CompTakes { .. } => 76,
         AddMeterChange { .. } => 77,
         RemoveMeterChange { .. } => 78,
+        SetControllerLane { .. } => 79,
+        SetTrackTrim { .. } => 80,
+        SetTrackPhase { .. } => 81,
+        SetTrackWidth { .. } => 82,
+        SetPanLaw { .. } => 83,
+        SetProjectInfo { .. } => 84,
+        RelinkAudio { .. } => 85,
+        ClearRange { .. } => 86,
+        RemoveRange { .. } => 87,
+        CopyRange { .. } => 88,
     }
 }
 
@@ -737,10 +747,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             track,
             start: b0,
             length: b1,
-            mode: if s.flag {
-                RecordMode::Replace
-            } else {
-                RecordMode::Overdub
+            mode: match (s.flag, s.some[2]) {
+                (true, _) => RecordMode::Replace,
+                (false, true) => RecordMode::Takes,
+                (false, false) => RecordMode::Overdub,
             },
             takes: if s.some[0] {
                 vec![notes.clone(), notes]
@@ -761,10 +771,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             start: b0,
             length: b1,
             source: s.text.clone(),
-            mode: if s.flag {
-                RecordMode::Replace
-            } else {
-                RecordMode::Overdub
+            mode: match (s.flag, s.some[2]) {
+                (true, _) => RecordMode::Replace,
+                (false, true) => RecordMode::Takes,
+                (false, false) => RecordMode::Overdub,
             },
             takes: if s.some[0] {
                 vec![
@@ -840,6 +850,28 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 _ => NoteTransform::Stretch { factor: b0 / 8.0 },
             },
         },
+        79 => SetControllerLane {
+            clip,
+            controller: match s.kind % 3 {
+                0 => Controller::PitchBend,
+                1 => Controller::Aftertouch,
+                _ => Controller::Cc { number: s.u8s[0] },
+            },
+            points: if s.flag {
+                Vec::new()
+            } else {
+                vec![
+                    ControlPoint {
+                        beat: b0,
+                        value: s.level - 1.0,
+                    },
+                    ControlPoint {
+                        beat: b1,
+                        value: s.level / 2.0,
+                    },
+                ]
+            },
+        },
         64 => MoveTime {
             start: b0,
             end: b1,
@@ -889,7 +921,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         },
         72 => LinkClips {
             // Mostly two clips that exist (of either kind, so some must fail).
-            clips: if s.flag {
+            clips: if s.flag && s.some[0] {
                 vec![clip]
             } else {
                 // Another clip of the same kind most of the time, so linking can succeed
@@ -932,6 +964,14 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                         reverse_anchor: None,
                         normalize: s.some[3].then_some(!s.flag),
                         normalize_peak_db: s.some[0].then_some(s.level),
+                        normalize_mode: s.some[1].then(|| {
+                            [
+                                studio_core::NormalizeMode::Peak,
+                                studio_core::NormalizeMode::Rms,
+                                studio_core::NormalizeMode::Lufs,
+                            ][s.index % 3]
+                        }),
+                        normalize_loudness_db: s.some[2].then_some(s.level),
                         remove_dc: s.some[1].then_some(s.flag),
                     },
                 }
@@ -953,6 +993,35 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                         Vec::new()
                     },
                 }
+            }
+        }
+        // Mostly a valid span on one existing track (sometimes two, a bogus one, one listed
+        // twice, or a hostile span).
+        86..=88 => {
+            let (start, end) = if s.some[1] {
+                (b0.min(b1), b0.max(b1).max(b0.min(b1) + 1.0))
+            } else {
+                (b0, b1)
+            };
+            let tracks = if s.some[2] {
+                vec![track, resolve(&s.picks[1], &ids.tracks)]
+            } else {
+                vec![track]
+            };
+            match s.variant {
+                86 => ClearRange { start, end, tracks },
+                87 => RemoveRange { start, end, tracks },
+                _ => CopyRange {
+                    start,
+                    end,
+                    tracks: vec![track],
+                    to: if s.some[0] { end } else { b0 + b1 },
+                    to_tracks: if s.flag {
+                        vec![]
+                    } else {
+                        vec![resolve(&s.picks[1], &ids.tracks)]
+                    },
+                },
             }
         }
         76 => {
@@ -987,6 +1056,42 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 _ => b0,
             },
         },
+        80 => SetTrackTrim {
+            track,
+            trim_db: s.level,
+        },
+        81 => SetTrackPhase {
+            track,
+            invert: s.flag,
+        },
+        82 => SetTrackWidth {
+            track,
+            width: s.level,
+        },
+        83 => SetPanLaw {
+            law: match s.kind % 5 {
+                0 => PanLaw::Compensated,
+                1 => PanLaw::Minus3,
+                2 => PanLaw::Minus4_5,
+                3 => PanLaw::Minus6,
+                _ => PanLaw::Balance,
+            },
+        },
+        84 => SetProjectInfo {
+            artist: s.flag.then(|| s.text.clone()),
+            genre: None,
+            key: Some("F minor".into()),
+            notes: Some(s.text.clone()),
+            tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
+        },
+        85 => RelinkAudio {
+            from: if s.flag {
+                "vox.wav".into()
+            } else {
+                s.text.clone()
+            },
+            to: s.text.clone(),
+        },
         _ => unreachable!(),
     }
 }
@@ -1019,6 +1124,8 @@ fn check_project(p: &Project) -> Result<(), String> {
             && (-144.0..=24.0).contains(&b.volume_db)
             && finite_f32(b.pan)
             && (-1.0..=1.0).contains(&b.pan)
+            && (-24.0..=24.0).contains(&b.trim_db)
+            && (0.0..=2.0).contains(&b.width)
     };
     if !bus_ok(&p.master) {
         bad(format!(
@@ -1139,6 +1246,19 @@ fn check_project(p: &Project) -> Result<(), String> {
                     bad(format!("audio clip {} offset/gain not finite", c.id));
                 }
             }
+        }
+    }
+
+    for l in &p.automation {
+        id("automation lane", l.id, &mut bad);
+        if l.points.windows(2).any(|w| w[0].beat > w[1].beat) {
+            bad(format!("automation lane {} out of order", l.id));
+        }
+        if l.points
+            .iter()
+            .any(|q| !(q.beat.is_finite() && q.beat >= 0.0 && q.value.is_finite()))
+        {
+            bad(format!("automation lane {} has a bad point", l.id));
         }
     }
 
@@ -1754,8 +1874,8 @@ fn random_command_sequences_keep_every_property() {
 #[test]
 fn single_commands_on_a_furnished_project() {
     // One command at a time from the same start, so every variant meets real ids often (about
-    // twenty tries each).
-    let mut r = runner(1536);
+    // thirty tries each).
+    let mut r = runner(2048);
     run(
         &mut r,
         (

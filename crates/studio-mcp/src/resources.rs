@@ -53,6 +53,13 @@ pub fn all() -> Vec<Resource> {
             read: |ctx| Ok(studio_log::taste_md::to_markdown(&crate::tools::taste::profile(ctx))),
         },
         Resource {
+            uri: "studio://taste/brief",
+            name: "taste brief",
+            description: "The human's taste in a few lines, one keyed fact each with its evidence count and confidence, their pins and forgets applied (same as get_taste).",
+            mime_type: "text/plain",
+            read: |ctx| Ok(studio_log::brief::to_text(&crate::tools::taste_brief::current_brief(ctx))),
+        },
+        Resource {
             uri: "studio://taste/profile",
             name: "taste profile, as data",
             description: "The taste profile as JSON (same as taste_profile with format json): devices, settled parameters, presets, tempos, keys, note ranges, mix habits, agent edit acceptance.",

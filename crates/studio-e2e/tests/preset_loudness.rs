@@ -27,7 +27,10 @@ const MIN_EFFECT_PRESETS: usize = 6;
 
 /// Devices whose level depends on data they are given (the sampler plays whatever sample it is
 /// loaded with), so they are checked for clean output but not for level.
-const NEEDS_DATA: &[&str] = &["synth.sampler"];
+const NEEDS_DATA: &[&str] = &["synth.sampler", "synth.external"];
+/// Devices that make no sound of their own (an external instrument plays hardware over MIDI),
+/// so ship no sound presets.
+const NO_SOUND: &[&str] = &["synth.external"];
 /// Effects whose output depends on when they are engaged: a freeze preset that starts frozen
 /// holds whatever was in its buffer (silence, in a fresh device); an auto swell rises again on
 /// every attack, so with the busy loop its slow presets never reach full level.
@@ -173,8 +176,9 @@ fn drum_phrase() -> Vec<(usize, u8, f32)> {
     v
 }
 
+/// Drum kits, and the slicer (its slices sit on notes 36 up, its default loop is a drum bar).
 fn is_drums(kind: &str) -> bool {
-    kind.contains("drum")
+    kind.contains("drum") || kind == "synth.slicer"
 }
 
 fn play(inst: &mut dyn Instrument, events: &[(usize, u8, f32)]) -> (Vec<f32>, Vec<f32>) {
@@ -349,7 +353,7 @@ fn every_device_ships_a_full_preset_bank() {
             .unwrap()
             .presets()
             .len();
-        if n < MIN_INSTRUMENT_PRESETS {
+        if n < MIN_INSTRUMENT_PRESETS && !NO_SOUND.contains(&info.kind) {
             short.push(format!(
                 "{}: {n} presets, want {MIN_INSTRUMENT_PRESETS}",
                 info.kind

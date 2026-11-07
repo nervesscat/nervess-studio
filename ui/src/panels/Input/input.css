@@ -22,6 +22,7 @@
 .io-inline .w-select { width: auto; }
 .io-led { width: 7px; height: 7px; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--line-2); flex: none; }
 .io-led.is-lit { background: var(--ok); border-color: var(--ok); box-shadow: 0 0 4px var(--ok); }
-.io-last { font: 9.5px var(--mono); color: var(--dim); white-space: nowrap; }
+.io-last { font: var(--fs-micro) var(--mono); color: var(--dim); white-space: nowrap; }
 .io-learning { display: flex; align-items: center; gap: 8px; padding: 3px 8px; font-size: var(--fs-small); color: var(--accent-2); background: var(--sel); border-bottom: 1px solid var(--line); }
 .io-learning span { flex: 1; }
+.io-hearing { color: var(--warn); }

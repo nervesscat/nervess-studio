@@ -4,8 +4,11 @@
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::oversample::Oversampler;
-use studio_dsp::saturate::{foldback, fuzz, hard_clip, soft_clip, tanh_fast, tube};
-use studio_dsp::{OnePole, Svf};
+use studio_dsp::saturate::{
+    foldback, foldback_prim, fuzz, hard_clip, hard_clip_prim, soft_clip, soft_clip_prim, tanh_fast,
+    tanh_fast_prim, tube,
+};
+use studio_dsp::{OnePole, Smoother, Svf};
 
 const MODES: &[&str] = &["Overdrive", "Distortion", "Fuzz", "Tube", "Fold"];
 const OVERSAMPLING: &[&str] = &["1x", "2x", "4x"];
@@ -148,7 +151,102 @@ fn shape(mode: Mode, bias: f32, x: f32) -> f32 {
     }
 }
 
+/// Antiderivative of [`shape`] in `x`, for first-order antiderivative antialiasing; `None`
+/// for Fuzz, whose gate has no closed form (its clipper alone is averaged, [`fuzz_adaa`]).
+#[inline]
+fn shape_prim(mode: Mode, bias: f32, x: f64) -> Option<f64> {
+    let bias = bias as f64;
+    Some(match mode {
+        Mode::Overdrive => {
+            let b = 0.3 * bias;
+            tanh_fast_prim(x + b) - tanh_fast(b as f32) as f64 * x
+        }
+        Mode::Distortion => {
+            let y = x + 0.5 * bias;
+            0.6 * hard_clip_prim(y) + 0.4 * soft_clip_prim(y)
+        }
+        Mode::Fuzz => return None,
+        Mode::Tube => {
+            let tb = 0.1 + 0.5 * bias;
+            let b = tanh_fast(tb as f32) as f64;
+            (tanh_fast_prim(x + tb) - b * x) / (1.0 + b.abs())
+        }
+        Mode::Fold => foldback_prim(0.7 * x + bias) / 0.7,
+    })
+}
+
+/// The clipping stage of [`fuzz`] after its gate: a hard clip of `2u` above zero, a softer
+/// `-0.8 tanh(-1.2u)` below.
+#[inline]
+fn fuzz_clip(u: f64) -> f64 {
+    if u >= 0.0 {
+        (2.0 * u).clamp(-1.0, 1.0)
+    } else {
+        -0.8 * tanh_fast((-1.2 * u) as f32) as f64
+    }
+}
+
+/// Antiderivative of [`fuzz_clip`], zero at zero.
+#[inline]
+fn fuzz_clip_prim(u: f64) -> f64 {
+    if u >= 0.0 {
+        0.5 * hard_clip_prim(2.0 * u)
+    } else {
+        0.8 / 1.2 * (tanh_fast_prim(-1.2 * u) - tanh_fast_prim(0.0))
+    }
+}
+
+/// Fuzz with ADAA on its clipper: the gate ahead of it is smooth, so the gated signal `u` is
+/// computed plainly and the clip is averaged over the segment from the previous `u` (kept in
+/// `prev`; the gate is recomputed with the current setting from it).
+#[inline]
+fn fuzz_adaa(x: f32, gate: f32, prev: &mut Option<f64>) -> f32 {
+    let g = 0.02 + 0.2 * gate.clamp(0.0, 1.0) as f64;
+    let gated = |x: f64| x * x.abs() / (x.abs() + g);
+    let xd = x as f64;
+    let u = gated(xd);
+    let Some(x1) = prev.replace(xd) else {
+        return fuzz_clip(u) as f32;
+    };
+    let u1 = gated(x1);
+    let du = u - u1;
+    if du.abs() < 1e-4 {
+        fuzz_clip(0.5 * (u + u1)) as f32
+    } else {
+        ((fuzz_clip_prim(u) - fuzz_clip_prim(u1)) / du) as f32
+    }
+}
+
+/// First-order ADAA: the mean of the shaper over the segment from the previous input to this
+/// one, `(F(x) - F(x1)) / (x - x1)`. A hard edge then comes out band-limited to first order,
+/// which on top of the oversampler takes heavy drive's fold-back down by tens of dB. Near
+/// equal inputs it falls back to the shaper at the midpoint.
+#[inline]
+fn shape_adaa(mode: Mode, bias: f32, x: f32, prev: &mut Option<f64>) -> f32 {
+    if mode == Mode::Fuzz {
+        return fuzz_adaa(x, bias, prev);
+    }
+    let xd = x as f64;
+    let (Some(f), Some(x1)) = (shape_prim(mode, bias, xd), *prev) else {
+        // Fuzz, or the first sample after a reset: nothing to average over.
+        *prev = Some(xd);
+        return shape(mode, bias, x);
+    };
+    *prev = Some(xd);
+    let dx = xd - x1;
+    if dx.abs() < 1e-4 {
+        shape(mode, bias, (0.5 * (xd + x1)) as f32)
+    } else {
+        // F at the previous input is taken with today's bias, so a bias move between samples
+        // does not read as a jump in the antiderivative.
+        let f1 = shape_prim(mode, bias, x1).unwrap_or(0.0);
+        ((f - f1) / dx) as f32
+    }
+}
+
 struct Channel {
+    /// The shaper's previous input (ADAA state); `None` after a reset.
+    adaa: Option<f64>,
     os: Oversampler,
     tighten: Svf,
     tone: Svf,
@@ -160,6 +258,7 @@ struct Channel {
 impl Channel {
     fn new(sr: f32) -> Self {
         Self {
+            adaa: None,
             os: Oversampler::new(2),
             tighten: Svf::default(),
             tone: Svf::default(),
@@ -170,6 +269,7 @@ impl Channel {
     }
 
     fn reset(&mut self) {
+        self.adaa = None;
         self.os.reset();
         self.tighten.reset();
         self.tone.reset();
@@ -185,7 +285,8 @@ pub struct Drive {
     bias: f32,
     tighten: f32,
     tone: f32,
-    output: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    output: Smoother,
     mix: f32,
     /// Gain into the shaper and the output compensation for it.
     gain: f32,
@@ -202,13 +303,14 @@ impl Drive {
             bias: 0.0,
             tighten: 20.0,
             tone: 12_000.0,
-            output: 1.0,
+            output: Smoother::new(1.0, 10.0, sample_rate),
             mix: 1.0,
             gain: 1.0,
             comp: 1.0,
             ch: [Channel::new(sample_rate), Channel::new(sample_rate)],
         };
         d.update();
+        d.output.snap();
         d
     }
 
@@ -245,7 +347,7 @@ impl Effect for Drive {
             "bias" => self.bias = value.clamp(0.0, 1.0),
             "tighten" => self.tighten = value.clamp(20.0, 800.0),
             "tone" => self.tone = value.clamp(500.0, 20_000.0),
-            "output" => self.output = db_to_gain(value.clamp(-24.0, 12.0)),
+            "output" => self.output.target = db_to_gain(value.clamp(-24.0, 12.0)),
             "mix" => self.mix = value.clamp(0.0, 1.0),
             "oversampling" => {
                 let f = 1 << (value.round().clamp(0.0, 2.0) as usize);
@@ -264,10 +366,13 @@ impl Effect for Drive {
         // The shaper's output at rest: removed up front, so silence stays silent instead of
         // leaving a static offset for the DC blocker to settle on (a thump after every reset).
         let rest = shape(mode, bias, 0.0);
-        let out_gain = self.comp * self.output;
+        let comp = self.comp;
+        // Each channel runs through the block on its own, along the same gain glide.
+        let start = self.output.clone();
         let (mix, tight) = (self.mix, self.tighten > 20.5);
         let lat = self.ch[0].os.latency();
         for (c, buf) in self.ch.iter_mut().zip([&mut *left, &mut *right]) {
+            let mut output = start.clone();
             for s in buf.iter_mut() {
                 let dry = *s;
                 c.dry[c.pos] = dry;
@@ -277,15 +382,19 @@ impl Effect for Drive {
                 if tight {
                     x = c.tighten.process(x).high;
                 }
-                let y = c.os.process(x * gain, |v| shape(mode, bias, v) - rest);
-                let y = c.tone.process(c.dc.highpass(y)).low * out_gain;
+                let adaa = &mut c.adaa;
+                let y =
+                    c.os.process(x * gain, |v| shape_adaa(mode, bias, v, adaa) - rest);
+                let y = c.tone.process(c.dc.highpass(y)).low * comp * output.next();
                 *s = delayed + (y - delayed) * mix;
             }
+            self.output = output;
         }
     }
 
     fn reset(&mut self) {
         self.ch.iter_mut().for_each(Channel::reset);
+        self.output.snap();
     }
 
     fn latency(&self) -> usize {
@@ -302,6 +411,42 @@ mod tests {
     use super::*;
 
     const SR: f32 = 48_000.0;
+
+    #[test]
+    fn fuzz_clip_is_the_fuzz_after_its_gate_and_its_antiderivative_matches() {
+        for gate in [0.0f32, 0.5, 1.0] {
+            let g = 0.02 + 0.2 * gate as f64;
+            let mut x = -6.0f64;
+            while x < 6.0 {
+                let u = x * x.abs() / (x.abs() + g);
+                let want = fuzz(x as f32, gate) as f64;
+                assert!((fuzz_clip(u) - want).abs() < 1e-5, "{x}");
+                let h = 1e-4;
+                let d = (fuzz_clip_prim(u + h) - fuzz_clip_prim(u - h)) / (2.0 * h);
+                assert!((d - fuzz_clip(u)).abs() < 2e-3, "{u}: {d}");
+                x += 0.0173;
+            }
+        }
+    }
+
+    #[test]
+    fn antiderivatives_differentiate_back_to_the_shapes() {
+        let modes = [Mode::Overdrive, Mode::Distortion, Mode::Tube, Mode::Fold];
+        for mode in modes {
+            for bias in [0.0, 0.4, 1.0] {
+                let mut x = -12.0f64;
+                while x < 12.0 {
+                    let h = 1e-4;
+                    let d = (shape_prim(mode, bias, x + h).unwrap()
+                        - shape_prim(mode, bias, x - h).unwrap())
+                        / (2.0 * h);
+                    let want = shape(mode, bias, x as f32) as f64;
+                    assert!((d - want).abs() < 2e-3, "{x}: {d} vs {want}");
+                    x += 0.0137;
+                }
+            }
+        }
+    }
 
     fn sine(n: usize) -> Vec<f32> {
         (0..n)

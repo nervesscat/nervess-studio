@@ -20,6 +20,7 @@ pub mod delay;
 pub mod dimension;
 pub mod doubler;
 pub mod drive;
+pub mod dual_filter;
 pub mod ducker;
 pub mod dynamic_eq;
 pub mod ensemble;
@@ -41,6 +42,7 @@ pub mod ladder;
 pub mod limiter;
 pub mod lofi;
 pub mod master_limiter;
+pub mod ms20;
 pub mod ms_eq;
 pub mod multi_chorus;
 pub mod multiband;
@@ -56,6 +58,7 @@ pub mod spring;
 pub mod swell;
 pub mod tape;
 pub mod tape_echo;
+pub mod tape_stop;
 pub mod transient;
 pub mod tremolo;
 pub mod univibe;
@@ -103,6 +106,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
     (&gate::INFO, |sr| Box::new(gate::Gate::new(sr))),
     (&expander::INFO, |sr| Box::new(expander::Expander::new(sr))),
     (&eq::INFO, |sr| Box::new(eq::Eq::new(sr))),
+    (&dual_filter::INFO, |sr| {
+        Box::new(dual_filter::DualFilter::new(sr))
+    }),
     (&dynamic_eq::INFO, |sr| {
         Box::new(dynamic_eq::DynamicEq::new(sr))
     }),
@@ -118,10 +124,12 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(master_limiter::MasterLimiter::new(sr))
     }),
     (&utility::INFO, |sr| Box::new(utility::Utility::new(sr))),
+    (&ms20::INFO, |sr| Box::new(ms20::Ms20::new(sr))),
     (&imager::INFO, |sr| Box::new(imager::Imager::new(sr))),
     (&vibrato::INFO, |sr| Box::new(vibrato::Vibrato::new(sr))),
     (&filter::INFO, |sr| Box::new(filter::Filter::new(sr))),
     (&ladder::INFO, |sr| Box::new(ladder::LadderFilter::new(sr))),
+    (&ms20::INFO, |sr| Box::new(ms20::Ms20::new(sr))),
     (&comb_filter::INFO, |sr| {
         Box::new(comb_filter::CombFilter::new(sr))
     }),
@@ -132,6 +140,9 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Effect>)] = &[
         Box::new(transient::Transient::new(sr))
     }),
     (&swell::INFO, |sr| Box::new(swell::Swell::new(sr))),
+    (&tape_stop::INFO, |sr| {
+        Box::new(tape_stop::TapeStop::new(sr))
+    }),
     (&tremolo::INFO, |sr| Box::new(tremolo::Tremolo::new(sr))),
     (&deesser::INFO, |sr| Box::new(deesser::DeEsser::new(sr))),
     (&tape::INFO, |sr| Box::new(tape::Tape::new(sr))),

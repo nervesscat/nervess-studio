@@ -17,7 +17,7 @@ use std::ffi::{c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use studio_device::{DeviceInfo, Effect, Instrument};
+use studio_device::{DeviceInfo, Effect, Instrument, Preset};
 
 /// Most frames handed to the plugin in one `run`.
 pub(crate) const MAX_FRAMES: usize = 1024;
@@ -490,6 +490,11 @@ pub(crate) struct Processor {
     controls: Box<[f32]>,
     audio_in: Vec<Box<[f32]>>,
     audio_out: Vec<Box<[f32]>>,
+    /// Main left/right ports among `audio_in` / `audio_out` (see `PluginSpec::main_audio`).
+    main_in: [Option<usize>; 2],
+    main_out: [Option<usize>; 2],
+    /// Sidechain inputs among `audio_in` (see `PluginSpec::sidechain`).
+    side_in: Vec<usize>,
     _other: Vec<Box<[f32]>>,
     atom_in: Vec<AtomBuf>,
     atom_out: Vec<AtomBuf>,
@@ -640,6 +645,9 @@ impl Processor {
             info,
             params,
             controls,
+            side_in: spec.sidechain(),
+            main_in: spec.main_audio(true),
+            main_out: spec.main_audio(false),
             audio_in,
             audio_out,
             _other: other,
@@ -691,32 +699,66 @@ impl Processor {
         }
     }
 
-    fn run(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+    fn run(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        add: bool,
+        key: Option<(&[f32], &[f32])>,
+    ) {
         let frames = left.len().min(right.len());
         let mut at = 0;
         while at < frames {
             let n = (frames - at).min(MAX_FRAMES);
-            self.run_chunk(&mut left[at..at + n], &mut right[at..at + n], add);
+            let key = key.map(|(l, r)| (key_part(l, at, n), key_part(r, at, n)));
+            self.run_chunk(&mut left[at..at + n], &mut right[at..at + n], add, key);
             at += n;
         }
     }
 
-    fn run_chunk(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+    /// Fills the sidechain inputs from `key` (silence without one).
+    fn fill_sidechain(&mut self, key: Option<(&[f32], &[f32])>, n: usize) {
+        let (kl, kr) = key.unwrap_or((&[], &[]));
+        let at = |k: &[f32], i: usize| k.get(i).copied().unwrap_or(0.0);
+        match self.side_in[..] {
+            [l, r, ..] => {
+                for i in 0..n {
+                    self.audio_in[l][i] = at(kl, i);
+                    self.audio_in[r][i] = at(kr, i);
+                }
+            }
+            [m] => {
+                for i in 0..n {
+                    self.audio_in[m][i] = 0.5 * (at(kl, i) + at(kr, i));
+                }
+            }
+            [] => {}
+        }
+    }
+
+    fn run_chunk(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        add: bool,
+        key: Option<(&[f32], &[f32])>,
+    ) {
         let n = left.len();
-        match self.audio_in.len() {
-            0 => {}
-            1 => {
-                for (o, (a, b)) in self.audio_in[0]
+        self.fill_sidechain(key, n);
+        match self.main_in {
+            [Some(l), Some(r)] if l != r => {
+                self.audio_in[l][..n].copy_from_slice(left);
+                self.audio_in[r][..n].copy_from_slice(right);
+            }
+            [Some(m), _] => {
+                for (o, (a, b)) in self.audio_in[m]
                     .iter_mut()
                     .zip(left.iter().zip(right.iter()))
                 {
                     *o = 0.5 * (a + b);
                 }
             }
-            _ => {
-                self.audio_in[0][..n].copy_from_slice(left);
-                self.audio_in[1][..n].copy_from_slice(right);
-            }
+            _ => {}
         }
         for a in &mut self.atom_out {
             a.clear_output(self.chunk);
@@ -733,10 +775,10 @@ impl Processor {
                     .store(v.round() as usize, Ordering::Relaxed);
             }
         }
-        let (l, r) = match self.audio_out.len() {
-            0 => return,
-            1 => (&self.audio_out[0][..n], &self.audio_out[0][..n]),
-            _ => (&self.audio_out[0][..n], &self.audio_out[1][..n]),
+        let (l, r) = match self.main_out {
+            [Some(l), Some(r)] => (&self.audio_out[l][..n], &self.audio_out[r][..n]),
+            [Some(m), None] => (&self.audio_out[m][..n], &self.audio_out[m][..n]),
+            _ => return,
         };
         if add {
             for (o, s) in left.iter_mut().zip(l) {
@@ -776,11 +818,19 @@ impl Processor {
     }
 }
 
+/// Frames `at..at + n` of a sidechain key (shorter at its end).
+fn key_part(k: &[f32], at: usize, n: usize) -> &[f32] {
+    &k[at.min(k.len())..(at + n).min(k.len())]
+}
+
 pub(crate) struct Lv2Instrument(pub Processor);
 
 impl Instrument for Lv2Instrument {
     fn info(&self) -> &'static DeviceInfo {
         self.0.info
+    }
+    fn presets(&self) -> &'static [Preset] {
+        crate::presets(self.0.info.kind)
     }
     fn set_param(&mut self, id: &str, value: f32) {
         self.0.set_param(id, value);
@@ -795,7 +845,7 @@ impl Instrument for Lv2Instrument {
         self.0.all_notes_off();
     }
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.0.run(left, right, true);
+        self.0.run(left, right, true, None);
     }
     fn set_data(&mut self, key: &str, value: &str) {
         self.0.set_data(key, value);
@@ -826,11 +876,26 @@ impl Effect for Lv2Effect {
     fn info(&self) -> &'static DeviceInfo {
         self.0.info
     }
+    fn presets(&self) -> &'static [Preset] {
+        crate::presets(self.0.info.kind)
+    }
     fn set_param(&mut self, id: &str, value: f32) {
         self.0.set_param(id, value);
     }
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.0.run(left, right, false);
+        self.0.run(left, right, false, None);
+    }
+    fn accepts_sidechain(&self) -> bool {
+        !self.0.side_in.is_empty()
+    }
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.0.run(left, right, false, Some((key_left, key_right)));
     }
     /// LV2 has no reset outside deactivate/activate (main thread): tails ring out.
     fn reset(&mut self) {}

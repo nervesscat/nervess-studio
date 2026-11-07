@@ -14,7 +14,7 @@ const scripts = [keylab, mackie];
 
 const detected: ControllerStatus = {
   port: "midi:KeyLab", script: keylab.id, assigned: false, velocity: "linear",
-  view: { profile: keylab.id, device: "Poly", page: 1, pages: 3, knobs: [{ index: 0, label: "Cutoff", position: 0.25 }, { index: 1, label: "Reso", position: 1 }], faders: ["Bass", "Keys"] },
+  view: { profile: keylab.id, device: "Poly", page: 1, pages: 3, takeover: "pickup", knobs: [{ index: 0, label: "Cutoff", position: 0.25, following: true }, { index: 1, label: "Reso", position: 1, following: false }], faders: ["Bass", "Keys"] },
 };
 
 describe("Controllers model", () => {

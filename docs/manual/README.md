@@ -26,6 +26,7 @@ agent, is one undoable step and lands in the action log.
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
 | [Your taste](taste.md) | What the studio learns about your taste, the Profile tab (pin, forget, reset, export, delete), what agents do with it. |
 | [MIDI hardware](midi.md) | Controllers in (routing, monitor), hardware synths out (external instruments), MIDI clock and sync, MIDI files. |
+| [Hardware controllers](controllers.md) | Keyboards, pads and control surfaces: scripts, focused-device knobs, Mackie Control and HUI, writing your own script. |
 | [Warping audio](warping.md) | Audio clips that follow the tempo: stretch modes, warp markers, quantize, transpose and formants. |
 | [Recording](recording.md) | Live MIDI and audio recording, record modes, punch and pre-roll, latency, takes and comping. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |

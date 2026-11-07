@@ -158,6 +158,16 @@ fn controllers_get_their_scripts_and_knobs_follow_the_focused_device() {
         st.controllers[0].view.as_ref().unwrap().knobs[0].label,
         first.name
     );
+    // The swept knob follows its value.
+    let view = st.controllers[0].view.clone().unwrap();
+    assert!(view.knobs[0].following);
+    assert_eq!(view.takeover, crate::controllers::Takeover::Pickup);
+    r.live
+        .set_takeover(MPK, Some(crate::controllers::Takeover::Jump));
+    let view = r.live.controllers().controllers[0].view.clone().unwrap();
+    assert_eq!(view.takeover, crate::controllers::Takeover::Jump);
+    assert!(view.knobs.iter().all(|k| k.following));
+    r.live.set_takeover(MPK, None);
     // The nanoKONTROL's transport comes back for the studio to run.
     assert_eq!(r.send(NANO, &[0xb0, 41, 127]), vec![TransportAction::Play]);
     assert!(r.send(NANO, &[0xb0, 41, 0]).is_empty());

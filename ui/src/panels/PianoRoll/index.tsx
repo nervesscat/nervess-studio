@@ -11,6 +11,7 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { applyLength } from "./lengths";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
 import { ArpButton } from "./ArpButton";
@@ -533,6 +534,10 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     apply: runFunction,
     velocity: (v) => inspect("velocity", v),
     transform: (t) => void runTransform(t),
+    length: (op) => {
+      const targets = selected.size ? selectedNotes() : shown;
+      if (targets.length) updateNotes(targets, applyLength(op, targets, shown));
+    },
   };
 
   const zoom = (f: number) =>

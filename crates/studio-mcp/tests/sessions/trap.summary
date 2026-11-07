@@ -6,4 +6,4 @@ master: fx.ms_eq > fx.eq > fx.glue > fx.imager > fx.master_limiter @ 0 dB
 "Chords" Instrument inst=synth.strings fx=[] vol=-11 sends=1 clips=6 notes=120 sum=389e5aac1baace6c
 "Lead" Instrument inst=synth.fm4 fx=[] vol=-3 sends=1 clips=2 notes=88 sum=f51770f9870549ea
 "FX" Instrument inst=synth.drums fx=[] vol=-10 sends=1 clips=4 notes=67 sum=9deeb56fed08a611
-"Space" Return inst=- fx=[] vol=0 sends=0 clips=0 notes=0 sum=0
+"Space" Return inst=- fx=[fx.hall] vol=0 sends=0 clips=0 notes=0 sum=0

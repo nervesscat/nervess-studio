@@ -11,8 +11,11 @@
 
 ```sh
 cargo run --manifest-path docs/tools/docgen/Cargo.toml             # rewrite the pages
-cargo run --manifest-path docs/tools/docgen/Cargo.toml -- --check  # verify only (CI runs this)
+cargo run --manifest-path docs/tools/docgen/Cargo.toml -- --check  # verify only
 ```
+
+`cargo test --workspace` runs the same check (`crates/studio-e2e/tests/generated_docs.rs`
+compiles the generator in), so a change that leaves the pages stale fails the tests.
 
 Run it after changing a device's parameters or presets, or an MCP tool, and commit the result.
 A new tool gets a page on its own; add an example for it to `examples.json`.

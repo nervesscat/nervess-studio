@@ -1,0 +1,79 @@
+# Arch Linux package of the nervess studio desktop app and the headless studio server.
+#
+# From a checkout:   cd src-tauri/linux/arch && makepkg -si
+#   builds the checkout's current commit (commit first: makepkg clones it, so uncommitted
+#   changes are not in the package). Copied anywhere else (the AUR), it clones GitHub.
+#
+# It builds the desktop app's .deb with the Tauri CLI and unpacks it, so the Arch package
+# installs exactly what the Debian one does (binary, UI, desktop entry, MIME type for
+# *.nervess, icons, AppStream metadata), plus `nervess-studio`, the studio without a window
+# (a server for agents: `nervess-studio --stdio` speaks MCP).
+
+pkgname=nervess-studio-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='A DAW for humans and AI agents: retro synths and effects, plugin hosting and an MCP server'
+arch=('x86_64' 'aarch64')
+url='https://github.com/nervesscat/nervess-studio'
+license=('LicenseRef-UNLICENSED')
+depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'hicolor-icon-theme' 'gcc-libs' 'glibc')
+makedepends=('git' 'cargo' 'cargo-tauri' 'nodejs' 'pnpm' 'librsvg' 'pkgconf')
+optdepends=('pipewire-alsa: play through PipeWire'
+            'playerctl: media keys on Hyprland and Sway (bind XF86AudioPlay to playerctl play-pause)')
+provides=('nervess-studio')
+conflicts=('nervess-studio')
+options=('!lto' '!debug')
+
+# Inside a checkout, that checkout; otherwise the repository on GitHub.
+_root="$(realpath "${startdir:-.}/../../.." 2>/dev/null)"
+if [[ -e "$_root/.git" && -f "$_root/src-tauri/tauri.conf.json" ]]; then
+  source=("nervess-studio::git+file://$_root")
+else
+  source=("nervess-studio::git+$url.git")
+fi
+sha256sums=('SKIP')
+
+pkgver() {
+  cd nervess-studio
+  local v
+  v="$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)"
+  printf '%s.r%s.g%s' "$v" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd nervess-studio
+  export CARGO_HOME="$srcdir/cargo-home"
+  (cd ui && pnpm install --frozen-lockfile)
+  local target
+  target="$(rustc -vV | sed -n 's/^host: //p')"
+  cargo fetch --locked --target "$target"
+  # Not --locked: src-tauri's own lock file trails the studio crates' dependencies.
+  (cd src-tauri && cargo fetch --target "$target")
+}
+
+build() {
+  cd nervess-studio
+  export CARGO_HOME="$srcdir/cargo-home"
+  export CARGO_TARGET_DIR=target
+  (cd ui && pnpm build)
+  # The desktop app, as a .deb (no AppImage: it would download linuxdeploy).
+  (cd src-tauri && CARGO_TARGET_DIR=target cargo tauri build --bundles deb --ci)
+  # The server with the UI built in.
+  cargo build --release --locked -p studio-server --features embed-ui
+}
+
+check() {
+  cd nervess-studio
+  "src-tauri/target/release/nervess-studio-desktop" --version
+  "target/release/nervess-studio" --help >/dev/null
+}
+
+package() {
+  cd nervess-studio
+  local deb
+  deb="$(ls src-tauri/target/release/bundle/deb/*.deb | head -1)"
+  bsdtar -xOf "$deb" 'data.tar.*' | bsdtar -xf - -C "$pkgdir"
+  install -Dm755 target/release/nervess-studio "$pkgdir/usr/bin/nervess-studio"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  chmod -R u=rwX,go=rX "$pkgdir/usr"
+}

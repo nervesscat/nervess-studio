@@ -84,7 +84,9 @@ a reminder.
 
 **The lines:** `- Audio: <device> at <rate> Hz`, or `none (<reason>)`, or `not checked` with
 `--no-audio`; then `- Audio outputs: <name>, <name>, ...`, every output device the system
-offers. The problem is `no audio output (<reason>): play and the studio use a silent clock`.
+offers, and `- Audio APIs: alsa (default), jack (not running)`, the audio APIs the studio can
+play through (`jack` is JACK or PipeWire's JACK, the lowest latency on a PipeWire desktop; it
+reads `not running` when no JACK server answers). The problem is `no audio output (<reason>): play and the studio use a silent clock`.
 
 Doctor opens the **system's default output device** at its default configuration. The studio
 opens the device and buffer size you configured (below), else the same default. When opening

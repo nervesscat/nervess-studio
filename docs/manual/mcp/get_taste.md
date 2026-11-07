@@ -90,7 +90,7 @@ role:bass = synth.fm4, -5 dB, G1–A3 [2, med]
 role:arp = synth.chip, -9 dB, B4–A6 [1, low]
 role:drums = synth.drums, -2 dB, C2–F#2 [1, low]
 role:pad = synth.poly, 0 dB, G4–F5 [1, low]
-agent:docs = keeps 94% of 51 edits, lately 94%; takes back add_effect 1 of 3 [51, high]
+agent:docs = keeps 89% of 28 edits, lately 89%; takes back add_effect 1 of 3 [28, high]
 said:63 = "love that bass, keep it" about synth.fm4 (like) [1, high]
 ```
 

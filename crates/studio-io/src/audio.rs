@@ -273,7 +273,9 @@ impl AudioRecording {
             return Ok(());
         };
         let bps = self.beats_per_second / self.sample_rate as f64;
-        let beat0 = self.anchor.1 - self.anchor.0 as f64 * bps;
+        // Latency compensation: a frame was played that much before it arrived.
+        let late = self.settings.audio_offset_seconds() * self.beats_per_second;
+        let beat0 = self.anchor.1 - self.anchor.0 as f64 * bps - late;
         while input.capture.slots() >= 2 {
             let (Ok(l), Ok(r)) = (input.capture.pop(), input.capture.pop()) else {
                 break;
@@ -409,6 +411,33 @@ mod tests {
             tap.process(&block, 2);
             rec.drain(input).unwrap();
         }
+    }
+
+    #[test]
+    fn latency_compensation_dates_the_input_earlier() {
+        let (mut tap, mut input, _mon) = input(
+            48_000,
+            InputChannels {
+                first: 0,
+                stereo: false,
+            },
+        );
+        let path = tmp("latency.wav");
+        // 120 bpm, 500 ms late: what arrives in the first half second was played before 0.
+        let settings = RecordSettings {
+            audio_offset_ms: 500.0,
+            ..RecordSettings::default()
+        };
+        let mut rec =
+            AudioRecording::start(&input, 9, &path, 0.0, 0.0, 120.0, settings, None).unwrap();
+        feed(&mut tap, &mut input, &mut rec, 3.0);
+        let Some(Command::RecordAudio { start, length, .. }) = rec.finish(&mut input).unwrap()
+        else {
+            panic!()
+        };
+        assert!(start.abs() < 1e-3, "{start}");
+        assert!((length - 5.0).abs() < 1e-3, "{length}");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

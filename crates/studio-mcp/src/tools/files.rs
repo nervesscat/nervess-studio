@@ -110,7 +110,7 @@ pub fn tools() -> Vec<Tool> {
 /// The data directory, absolute.
 /// Where audio clips' relative sample paths resolve: next to the open project's file, else in
 /// `<data>/projects`, as the studio's engine resolves them.
-fn sample_dir(ctx: &Ctx) -> PathBuf {
+pub(crate) fn sample_dir(ctx: &Ctx) -> PathBuf {
     ctx.host
         .as_ref()
         .and_then(|h| h.project_file())
@@ -138,7 +138,7 @@ fn resolve_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
 }
 
 /// A project path argument: like [`resolve_path`], but a bare file name goes in `projects/`.
-fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
     let bare = Path::new(p.trim()).components().count() == 1 && !Path::new(p.trim()).is_absolute();
     if bare {
         Ok(projects_dir(ctx).join(p.trim()))
@@ -185,12 +185,14 @@ fn note_event(ctx: &mut Ctx, what: &str, detail: Value) {
 }
 
 /// The file the studio has open (opened from or last saved to), when a host keeps one.
-fn current_file(ctx: &Ctx) -> Option<PathBuf> {
+pub(crate) fn current_file(ctx: &Ctx) -> Option<PathBuf> {
     ctx.host.as_ref().and_then(|h| h.project_file())
 }
 
 /// Replaces the session's project, autosaving the old one first if it has anything in it, and
-/// makes `path` the studio's open file. Returns the autosave's path.
+/// makes `path` the studio's open file. Returns the autosave's path. Every tool that replaces
+/// the project goes through here, so the host stops the transport and the action log gets the
+/// `project_loaded` snapshot it replays from.
 pub(crate) fn load(
     ctx: &mut Ctx,
     project: Project,
@@ -269,7 +271,7 @@ fn open_project(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
                 first.display()
             )
         })?;
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
+    let path = studio_files::paths::canonical(&path);
     let project = doc::open(&path).map_err(|e| e.to_string())?;
     let name = project.name.clone();
     let previous = load(ctx, project, Some(&path))?;

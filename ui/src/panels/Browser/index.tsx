@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { DeviceInfoWithPresets } from "../../api/types";
 import { addDevice, defaultTarget, presetParams, setDevicePayload, type DevicePayload } from "../../lib/devices";
 import { useStudio } from "../../store";
-import { buildRows, parentRow, stepRow, type Row } from "./tree";
+import { buildRows, formatLabel, parentRow, stepRow, type Row } from "./tree";
 import { Samples } from "./Samples";
 import { browserRowMenu } from "./menu";
 import { openContextMenu } from "../../overlays/ContextMenu";
@@ -201,6 +201,7 @@ export function Browser() {
               )}
               {r.type === "device" && <span className={`br-icon ${r.role}`}>{r.role === "instrument" ? "♪" : "fx"}</span>}
               <span className="br-label">{r.label}</span>
+              {r.badge && <span className="br-badge">{r.badge}</span>}
               {r.count !== undefined && r.count > 0 && <span className="br-count">{r.count}</span>}
             </div>
           );
@@ -215,6 +216,8 @@ export function Browser() {
               {current?.preset && <span className="br-info-preset"> · {current.preset}</span>}
             </div>
             <div className="br-info-kind">
+              {shownInfo.plugin &&
+                `${formatLabel(shownInfo)}${shownInfo.plugin.vendor ? ` · ${shownInfo.plugin.vendor}` : ""}${shownInfo.plugin.version ? ` ${shownInfo.plugin.version}` : ""} · `}
               {shownInfo.kind} · {shownInfo.category} · {shownInfo.params.length} params
               {shownInfo.presets?.length ? ` · ${shownInfo.presets.length} presets` : ""}
             </div>

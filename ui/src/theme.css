@@ -37,12 +37,21 @@
   /* Type and metrics */
   --font: "Inter", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* The type scale: every panel's text is one of these. */
   --fs: 12px;
   --fs-small: 11px;
   --fs-tiny: 10px;
+  --fs-micro: 9px;
+  /* Scale and badge labels (meter dB marks, step numbers). */
+  --fs-nano: 8px;
+  /* Larger: a search field that leads a sheet, transport glyphs, the position LCD. */
+  --fs-large: 14px;
+  --fs-icon: 13px;
+  --fs-lcd: 17px;
   --radius: 3px;
   --control-h: 22px;
   --tab-h: 26px;
+  --menubar-h: 22px;
   --header-h: 44px;
   --status-h: 20px;
   --splitter: 4px;

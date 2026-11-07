@@ -15,16 +15,18 @@ describe("audioToolItems", () => {
     const run = vi.fn();
     const c = audio(1, 2, 4, 4);
     const m = audioToolItems(c, [c], run);
-    expect(labels(m)).toEqual(["Slice at transients", "Slice to sampler", "Transients to MIDI", "Strip silence", "Fade selected", "Consolidate", "Bounce to audio"]);
+    expect(labels(m)).toEqual(["Slice at transients", "Slice to sampler", "Transients to MIDI", "Strip silence", "Level clip gain", "Fade selected", "Consolidate", "Bounce to audio"]);
     item(m, "Slice at").run!();
     item(m, "Transients").run!();
     item(m, "Strip silence").run!();
+    item(m, "Level clip gain").run!();
     item(m, "Consolidate").run!();
     item(m, "Bounce").run!();
     expect(run.mock.calls).toEqual([
       ["slice_clip", { clip: 1 }],
       ["transients_to_midi", { clip: 1 }],
       ["strip_silence", { clip: 1 }],
+      ["level_clip", { clip: 1 }],
       ["consolidate_clips", { clips: [1] }],
       ["bounce_selection", { track: 2, from: 4, to: 8 }],
     ]);

@@ -77,6 +77,8 @@ const now = () => (typeof performance !== "undefined" ? performance.now() : Date
 /** A burst of seeks (held Ctrl+Arrow, typing positions) logs once, where it landed. */
 export const SEEK_LOG_MS = 400;
 let seekTimer: ReturnType<typeof setTimeout> | undefined;
+/** The record button's toggles, one after another (see `toggleRecord`). */
+let recordQueue: Promise<void> = Promise.resolve();
 
 export interface Transport extends TransportState {
   /** now() of the last report, to extrapolate the playhead between reports. */
@@ -113,7 +115,7 @@ export interface StudioState {
   ioAvailable: boolean | null;
   pianoKeys: PianoKeysState;
   /** The modal file dialog, if one is open. */
-  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | "info" | null;
+  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | "info" | "media" | null;
 
   setProject: (p: Project) => void;
   setDevices: (d: DeviceInfoWithPresets[]) => void;
@@ -311,16 +313,23 @@ export const useStudio = create<StudioState>((set, get) => {
         else setError(`Save failed: ${e instanceof Error ? e.message : e}`);
       }
     },
-    toggleRecord: async () => {
-      const { io, ioAvailable, setIo } = get();
-      if (!ioAvailable || !io) return;
-      try {
-        if (io.state === "idle") setIo(await api.io.record());
-        else setIo((await api.io.stop()).status);
-        set({ error: null });
-      } catch (e) {
-        fail(e);
-      }
+    // One toggle at a time, each reading the state the last one left: a quick second press
+    // (Ctrl+R twice) used to see "idle" while the first start was still on its way, send a
+    // second start (refused) and leave the studio recording.
+    toggleRecord: () => {
+      const next = recordQueue.then(async () => {
+        const { io, ioAvailable, setIo } = get();
+        if (!ioAvailable || !io) return;
+        try {
+          if (io.state === "idle") setIo(await api.io.record());
+          else setIo((await api.io.stop()).status);
+          set({ error: null });
+        } catch (e) {
+          fail(e);
+        }
+      });
+      recordQueue = next.catch(() => {});
+      return next;
     },
     toggleMetronome: () => {
       const m = get().project?.metronome;

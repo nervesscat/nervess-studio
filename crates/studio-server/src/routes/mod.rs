@@ -14,6 +14,7 @@ pub mod inbox;
 pub mod io;
 pub mod log;
 pub mod mcp;
+pub mod media;
 pub mod midi;
 pub mod music;
 pub mod peaks;
@@ -53,6 +54,7 @@ pub fn app(state: AppState) -> Router {
         .merge(recovery::router())
         .merge(versions::router())
         .merge(start::router())
+        .merge(media::router())
         .merge(io::router())
         .merge(controllers::router())
         .merge(midi::router())

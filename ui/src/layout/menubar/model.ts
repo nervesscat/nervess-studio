@@ -39,6 +39,7 @@ export interface MenuActions {
   /** File's sheets with no key: save as template, unsaved work and autosave. */
   saveTemplate: () => void;
   unsavedWork: () => void;
+  audioFiles: () => void;
   previousVersions: () => void;
   startPage: () => void;
   projectInfo: () => void;
@@ -101,6 +102,7 @@ export function buildMenus(
         sc("Save project", { label: state.dirty ? "Save project ●" : "Save project", disabled: noProject }),
         "Save as…",
         { label: "Save as template…", disabled: noProject, run: actions.saveTemplate },
+        { label: "Audio files (missing, relink)…", disabled: noProject, run: actions.audioFiles },
         { label: "Previous versions…", disabled: noProject, run: actions.previousVersions },
         { label: "Project info and notes…", disabled: noProject, run: actions.projectInfo },
         { label: "Save a copy…", disabled: noProject, run: actions.saveCopy },

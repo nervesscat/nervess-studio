@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 88;
+const VARIANTS: usize = 89;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -112,9 +112,10 @@ fn variant_index(c: &Command) -> usize {
         SetTrackWidth { .. } => 82,
         SetPanLaw { .. } => 83,
         SetProjectInfo { .. } => 84,
-        ClearRange { .. } => 85,
-        RemoveRange { .. } => 86,
-        CopyRange { .. } => 87,
+        RelinkAudio { .. } => 85,
+        ClearRange { .. } => 86,
+        RemoveRange { .. } => 87,
+        CopyRange { .. } => 88,
     }
 }
 
@@ -920,7 +921,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         },
         72 => LinkClips {
             // Mostly two clips that exist (of either kind, so some must fail).
-            clips: if s.flag {
+            clips: if s.flag && s.some[0] {
                 vec![clip]
             } else {
                 // Another clip of the same kind most of the time, so linking can succeed
@@ -996,7 +997,7 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
         }
         // Mostly a valid span on one existing track (sometimes two, a bogus one, one listed
         // twice, or a hostile span).
-        85..=87 => {
+        86..=88 => {
             let (start, end) = if s.some[1] {
                 (b0.min(b1), b0.max(b1).max(b0.min(b1) + 1.0))
             } else {
@@ -1008,8 +1009,8 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 vec![track]
             };
             match s.variant {
-                85 => ClearRange { start, end, tracks },
-                86 => RemoveRange { start, end, tracks },
+                86 => ClearRange { start, end, tracks },
+                87 => RemoveRange { start, end, tracks },
                 _ => CopyRange {
                     start,
                     end,
@@ -1082,6 +1083,14 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             key: Some("F minor".into()),
             notes: Some(s.text.clone()),
             tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
+        },
+        85 => RelinkAudio {
+            from: if s.flag {
+                "vox.wav".into()
+            } else {
+                s.text.clone()
+            },
+            to: s.text.clone(),
         },
         _ => unreachable!(),
     }
@@ -1865,8 +1874,8 @@ fn random_command_sequences_keep_every_property() {
 #[test]
 fn single_commands_on_a_furnished_project() {
     // One command at a time from the same start, so every variant meets real ids often (about
-    // twenty tries each).
-    let mut r = runner(1536);
+    // thirty tries each).
+    let mut r = runner(2048);
     run(
         &mut r,
         (

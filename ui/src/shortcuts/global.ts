@@ -5,6 +5,7 @@ import { applyWorkspace } from "../layout/workspaceController";
 import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
+import { captureMidi } from "../panels/Transport/RecordControls";
 import { currentBeat, useStudio, type BottomTab } from "../store";
 import { nudgeTempo, songEndBeat, stepBar } from "./nudge";
 import type { Shortcut } from "./registry";
@@ -26,6 +27,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+ArrowRight", label: "Playhead forward one bar", group: "Transport", repeat: true, run: () => stepPlayhead(1) },
     { keys: "Ctrl+L", label: "Loop on / off", group: "Transport", run: () => void st().toggleLoop() },
     { keys: ["Shift+R", "*", "Ctrl+R"], label: "Record / stop recording", group: "Transport", run: () => void st().toggleRecord() },
+    { keys: "Shift+Alt+R", label: "Capture MIDI (what was just played)", group: "Transport", run: () => void captureMidi() },
     { keys: "Ctrl+M", label: "Metronome on / off", group: "Transport", run: () => void st().toggleMetronome() },
     { keys: "Ctrl+ArrowUp", label: "Tempo +1 BPM", group: "Transport", repeat: true, run: () => tempoBy(1) },
     { keys: "Ctrl+ArrowDown", label: "Tempo −1 BPM", group: "Transport", repeat: true, run: () => tempoBy(-1) },

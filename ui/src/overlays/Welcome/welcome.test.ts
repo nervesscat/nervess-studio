@@ -91,7 +91,7 @@ describe("Help menu", () => {
     const actions: MenuActions = {
       addTrack: vi.fn(), deleteTrack: vi.fn(), openDocs: vi.fn(), openRecent: vi.fn(),
       exportMidi: vi.fn(), saveTemplate: vi.fn(), unsavedWork: vi.fn(), previousVersions: vi.fn(), startPage: vi.fn(),
-      projectInfo: vi.fn(), saveCopy: vi.fn(), revert: vi.fn(),
+      projectInfo: vi.fn(), saveCopy: vi.fn(), revert: vi.fn(), audioFiles: vi.fn(),
     };
     const help = (a: MenuActions) =>
       (buildMenus([], state, a).find((m) => m.id === "help")!.items.filter(isItem) as MenuItem[]).find(

@@ -154,6 +154,50 @@ export interface FolderListing {
   places: { name: string; path: string }[];
 }
 
+/** An audio file the project plays (`GET /api/media`). */
+export interface MediaFile {
+  /** As the clips have it: relative to the project's folder, or absolute. */
+  source: string;
+  /** Where that resolves to. */
+  path: string;
+  exists: boolean;
+  bytes: number | null;
+  /** Clips (and frozen tracks) playing it. */
+  uses: number;
+  tracks: string[];
+}
+
+/** `GET /api/media` (and the reply of `relink`). */
+export interface MediaPool {
+  /** The folder relative sources resolve in. */
+  base: string;
+  files: MediaFile[];
+  missing: number;
+}
+
+/** `POST /api/media/consolidate`: what collecting the audio into `<project folder>/Audio` copies. */
+export interface ConsolidatePlan {
+  copies: { source: string; from: string; to: string; new_source: string; bytes: number }[];
+  in_pool: string[];
+  missing: string[];
+  bytes: number;
+  /** False for a dry run. */
+  applied: boolean;
+}
+
+/** A file in the project's `Audio/` that nothing (not even a kept version) plays. */
+export interface UnusedMedia {
+  path: string;
+  bytes: number;
+}
+
+/** `POST /api/media/search`. */
+export interface MediaSearch {
+  folders: string[];
+  /** Per missing source, the files found by name, best first. */
+  found: { source: string; candidates: string[] }[];
+}
+
 /** From `beat` on, the tempo is `bpm` (until the next change). */
 export interface TempoChange {
   beat: Beats;
@@ -440,6 +484,9 @@ export type AutomationCommand =
   /** Removes the points with from <= beat <= to. */
   | { type: "remove_automation_points"; lane: Id; from: Beats; to: Beats }
   | { type: "set_automation_enabled"; lane: Id; enabled: boolean };
+
+/** Points every audio clip playing `from` at `to` instead (one undo step). */
+export type RelinkAudioCommand = { type: "relink_audio"; from: string; to: string };
 
 export type Unit =
   | "normal" | "hz" | "db" | "ms" | "seconds" | "semitones" | "cents"
@@ -859,6 +906,15 @@ export interface IoStatus {
   clock_out?: string | null;
   /** Step input while on (`studio_io::StepInput`). */
   step_input?: StepInput | null;
+  /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
+  capture_notes?: number;
+}
+
+/** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */
+export interface CaptureResult {
+  status: IoStatus;
+  created: Id[];
+  notes: number;
 }
 
 /** `POST /api/io/audio-input` body. */

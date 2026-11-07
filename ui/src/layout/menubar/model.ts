@@ -51,7 +51,8 @@ export interface MenuActions {
 export interface TopMenu {
   id: string;
   label: string;
-  /** The letter underlined for Alt+letter (none of them a key a panel binds with Alt). */
+  /** The letter underlined for Alt+letter. Where focus is, a panel's own Alt shortcut for the same
+   * letter wins (MenuBar), so a menu letter never takes a panel's key. */
   mnemonic: string;
   items: MenuEntry[];
 }

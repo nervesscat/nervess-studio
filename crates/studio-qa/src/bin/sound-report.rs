@@ -1,6 +1,8 @@
 //! Writes `docs/sound-quality.md`: every built-in device's bench measurements, against the limits.
 //!
-//! `cargo run -p studio-qa --bin sound-report` (or `-- --stdout` to print instead).
+//! `cargo run -p studio-qa --bin sound-report` (or `-- --stdout` to print instead), or
+//! `-- --kind synth.mine` to bench one device and print its figures and any limit it misses:
+//! the quick check while writing a new instrument or effect.
 
 use std::fmt::Write as _;
 use studio_qa::checks::*;
@@ -33,8 +35,59 @@ fn db(v: f32) -> String {
     }
 }
 
+/// Benches one device and prints its figures and failures; exits 1 if it misses a limit.
+fn one(kind: &str) -> ! {
+    let mut fails = Vec::new();
+    if studio_qa::instrument_kinds().contains(&kind) {
+        let b = bench_instrument(
+            studio_qa::instrument_kinds()
+                .into_iter()
+                .find(|k| *k == kind)
+                .unwrap(),
+        );
+        println!("{b:#?}");
+        fails = instrument_failures(&b);
+        let t = studio_qa::tuning::bench_tuning(b.kind);
+        println!("{t:#?}");
+        for (check, detail) in studio_qa::tuning::tuning_failures(&t) {
+            println!("FAIL {check}: {detail}");
+        }
+    } else if studio_qa::effect_kinds().contains(&kind) {
+        let b = bench_effect(
+            studio_qa::effect_kinds()
+                .into_iter()
+                .find(|k| *k == kind)
+                .unwrap(),
+        );
+        println!("{b:#?}");
+        fails = effect_failures(&b);
+    } else {
+        eprintln!("no built-in device {kind}");
+        std::process::exit(2);
+    }
+    for f in &fails {
+        let tag = if is_open(f) { "open" } else { "FAIL" };
+        println!("{tag} {}: {}", f.check, f.detail);
+    }
+    if fails.iter().all(is_open) {
+        println!("{kind}: meets the sound-quality limits");
+        std::process::exit(0);
+    }
+    std::process::exit(1);
+}
+
 fn main() {
-    let stdout = std::env::args().any(|a| a == "--stdout");
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--kind") {
+        match args.get(i + 1) {
+            Some(k) => one(k),
+            None => {
+                eprintln!("--kind needs a device kind, e.g. synth.basic");
+                std::process::exit(2);
+            }
+        }
+    }
+    let stdout = args.iter().any(|a| a == "--stdout");
     let inst = bench_instruments();
     let fx = bench_effects();
     let mut s = String::new();

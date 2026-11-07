@@ -333,6 +333,7 @@ name = "studio-engine"
 version = "0.1.0"
 dependencies = [
  "hound",
+ "libc",
  "rtrb",
  "serde",
  "studio-core",

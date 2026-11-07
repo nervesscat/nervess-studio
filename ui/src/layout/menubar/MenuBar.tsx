@@ -50,6 +50,7 @@ const actions: MenuActions = {
   openRecent: (path) => void api.files.open(path).catch(fail),
   saveTemplate: () => st().setDialog("saveTemplate"),
   unsavedWork: () => st().setDialog("unsaved"),
+  audioFiles: () => st().setDialog("media"),
   previousVersions: () => st().setDialog("versions"),
   startPage: () => st().setDialog("start"),
   projectInfo: () => st().setDialog("info"),

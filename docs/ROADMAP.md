@@ -92,7 +92,10 @@ authoritative lists of instruments, effects and agent tools.
       plugin thread that records editor edits
 - [x] Hosting on Windows; CLAP thread pool, wheels and transport reach plugins
 - [ ] macOS: no hosting tests, no editor embedding, no macOS build
-- [ ] AU and LV2 plugins
+- [x] LV2 plugins: Turtle reader (no lilv), ports and params, MIDI atoms, worker, state, presets
+      (bundle and user), sidechain, latency port
+- [ ] LV2 plugin UIs, `state:loadDefaultState`, `log:log`
+- [ ] AU plugins
 - [ ] Plugin sidechain inputs and multi-output instruments
 
 ## Agents (MCP)

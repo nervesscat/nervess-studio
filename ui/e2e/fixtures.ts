@@ -83,9 +83,9 @@ export const test = base.extend<{ studio: Page }>({
     const r = await request.post("/api/files/new", { data: {} });
     expect(r.ok()).toBe(true);
     // A taller editor area than the default, so the piano roll shows two octaves.
-    // The first-run welcome (overlays/Welcome) has been seen: it would cover what a test clicks.
     await page.addInitScript(() => {
       localStorage.setItem("nervess.ui.v1", JSON.stringify({ bottomHeight: 480 }));
+      // The first-run welcome would cover the window and eat each test's first click.
       localStorage.setItem("nervess.welcome.seen", "1");
     });
     await page.goto("/");

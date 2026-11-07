@@ -8,6 +8,7 @@
 
 mod analyse;
 mod call;
+mod collect;
 mod compare;
 mod convert;
 mod devices;
@@ -23,6 +24,7 @@ mod per_track;
 mod play;
 mod qc;
 mod recordings;
+mod recover;
 mod render;
 mod replay;
 mod run;
@@ -101,6 +103,24 @@ enum Cmd {
         /// Replace an existing file.
         #[arg(long)]
         force: bool,
+    },
+    /// The unsaved work a studio left in its data dir (after a crash, or a quit without
+    /// saving): list it, save one to a project file (`--save N [-o file]`), or discard one.
+    Recover {
+        /// The studio's data dir (default: the platform's).
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// Save unsaved work N (as listed) to its file, or to `-o`.
+        #[arg(long, conflicts_with = "discard")]
+        save: Option<usize>,
+        /// Where `--save` writes (default: the file it belongs to, else <data>/projects).
+        #[arg(short, long, requires = "save")]
+        out: Option<PathBuf>,
+        /// Delete unsaved work N.
+        #[arg(long)]
+        discard: Option<usize>,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
     },
     /// List the project templates `nervess new --template` starts from.
     Templates {
@@ -303,6 +323,20 @@ enum Cmd {
         stat: bool,
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
+    },
+    /// Copy a project and every audio file it plays into one folder (files in samples/, clips
+    /// relinked), so it opens anywhere.
+    Collect {
+        project: PathBuf,
+        /// The folder to create.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Collect what is there and leave missing files as they were.
+        #[arg(long)]
+        allow_missing: bool,
+        /// Write into a folder that is not empty.
+        #[arg(long)]
+        force: bool,
     },
     /// Rebuild a project from an action log (up to a point) and save it.
     Replay {
@@ -734,6 +768,26 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             let saved = studio_files::project::save(&path, session.project())?;
             print_json(&json!({ "saved": saved }));
+        }
+        Cmd::Recover {
+            data,
+            save,
+            out,
+            discard,
+            format,
+        } => {
+            let data = data.unwrap_or_else(studio_server::default_data_dir);
+            if let Some(n) = save {
+                print_json(&recover::save(&data, n, out)?);
+            } else if let Some(n) = discard {
+                print_json(&recover::discard(&data, n)?);
+            } else {
+                let v = recover::list(&data);
+                match format {
+                    OutFormat::Json => print_json(&v),
+                    OutFormat::Md => print!("{}", recover::markdown(&v)),
+                }
+            }
         }
         Cmd::Templates {
             genre,
@@ -1211,6 +1265,20 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             }
             return Ok(!changes.is_empty() as i32);
         }
+        Cmd::Collect {
+            project,
+            out,
+            allow_missing,
+            force,
+        } => {
+            let not_empty = std::fs::read_dir(&out).is_ok_and(|mut d| d.next().is_some());
+            if not_empty && !force {
+                bail!("{} is not empty (--force to write into it)", out.display());
+            }
+            let p = open(&project)?;
+            let done = collect::collect(&p, &project, &out, allow_missing)?;
+            print_json(&serde_json::to_value(&done)?);
+        }
         Cmd::Replay {
             log,
             out,
@@ -1472,6 +1540,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let exe = std::env::current_exe()
                 .ok()
                 .and_then(|p| std::fs::canonicalize(p).ok())
+                .map(studio_files::paths::plain)
                 .map_or_else(|| "nervess".to_string(), |p| p.display().to_string());
             let mut args = vec!["mcp".to_string()];
             if no_audio {

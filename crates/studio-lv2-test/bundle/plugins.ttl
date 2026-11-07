@@ -68,6 +68,25 @@
 		lv2:name "Latency" ;
 		lv2:portProperty lv2:reportsLatency ;
 		units:unit units:frame
+	] , [
+		a lv2:AudioPort , lv2:InputPort ;
+		lv2:index 7 ;
+		lv2:symbol "sc_l" ;
+		lv2:name "Sidechain L" ;
+		lv2:portProperty lv2:isSideChain
+	] , [
+		a lv2:AudioPort , lv2:InputPort ;
+		lv2:index 8 ;
+		lv2:symbol "sc_r" ;
+		lv2:name "Sidechain R" ;
+		lv2:portProperty lv2:isSideChain
+	] , [
+		a lv2:ControlPort , lv2:InputPort ;
+		lv2:index 9 ;
+		lv2:symbol "duck" ;
+		lv2:name "Duck" ;
+		lv2:portProperty lv2:toggled ;
+		lv2:default 0
 	] .
 
 <urn:nervess:test:lv2:sine>
@@ -102,4 +121,16 @@
 		lv2:default 0.5 ;
 		lv2:minimum 0.0 ;
 		lv2:maximum 1.0
+	] .
+
+<urn:nervess:test:lv2:gain#loud-inverted>
+	a <http://lv2plug.in/ns/ext/presets#Preset> ;
+	lv2:appliesTo <urn:nervess:test:lv2:gain> ;
+	rdfs:label "Loud, inverted" ;
+	lv2:port [
+		lv2:symbol "gain" ;
+		<http://lv2plug.in/ns/ext/presets#value> 1.5
+	] , [
+		lv2:symbol "polarity" ;
+		<http://lv2plug.in/ns/ext/presets#value> 10
 	] .

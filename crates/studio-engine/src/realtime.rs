@@ -483,6 +483,8 @@ impl Processor {
     /// Fills an interleaved output buffer of `channels` channels (left, right, then silence; a
     /// mono output gets the sum).
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
+        // Devices that play hardware (an external instrument) send from here and only here.
+        studio_device::midi_out::set_live_thread(true);
         let t0 = Instant::now();
         self.receive();
         let channels = channels.max(1);
@@ -574,6 +576,10 @@ impl Processor {
                 } else {
                     Meters::fall(n, sr as f32)
                 },
+            );
+            self.shared.meters.publish_costs(
+                self.renderer.track_costs(),
+                n as f32 * 1e9 / sr.max(1.0) as f32,
             );
             let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
             self.shared.meters.publish_analysis(&analysis);
@@ -883,6 +889,19 @@ mod tests {
     }
 
     #[test]
+    fn a_playing_track_reports_its_share_of_the_deadline() {
+        let (s, t) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.play();
+        pump(&mut p, 0.25);
+        let dsp = c.monitor().meters().dsp();
+        let share = dsp.get(&t).copied().unwrap_or(0.0);
+        assert!(share > 0.0 && share < 1.0, "{dsp:?}");
+        assert!(c.monitor().meters().frame().dsp.contains_key(&t));
+    }
+
+    #[test]
     fn monitor_controls_change_the_speakers_but_not_the_meters_or_cue() {
         let (s, _) = project();
         let (mut c, mut p) = channel(48_000.0);
@@ -1014,6 +1033,8 @@ mod tests {
             },
         );
         c.set_project(s.project());
+        // The mute fades out over a few milliseconds (no click), then it is silent.
+        pump(&mut p, 0.02);
         assert_eq!(pump(&mut p, 0.05), 0.0, "muted");
         // Far more updates than the ring holds: they queue, and arrive in order.
         for i in 0..(RING * 2) {

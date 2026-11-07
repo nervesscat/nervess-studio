@@ -18,9 +18,11 @@ pub mod drummachine;
 pub mod drums;
 pub mod drumsampler;
 pub mod dx;
+pub mod external;
 pub mod factory;
 pub mod fm4;
 pub mod gameboy;
+pub mod jupiter;
 pub mod jx8p;
 pub mod matrix;
 pub mod memorymoog;
@@ -30,12 +32,15 @@ pub mod obx;
 pub mod odyssey;
 pub mod organ;
 pub mod poly;
+pub mod polysix;
 pub mod proone;
 pub mod prophet;
 pub mod retro;
 pub mod sampler;
+pub mod sem;
 pub mod sh101;
 pub mod sid;
+pub mod slicer;
 pub mod strings;
 pub mod taurus;
 pub mod vector;
@@ -45,6 +50,7 @@ pub mod wheels;
 /// Every built-in instrument: its info and a constructor taking the sample rate.
 pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&basic::INFO, |sr| Box::new(basic::Basic::new(sr))),
+    (&external::INFO, |sr| Box::new(external::External::new(sr))),
     (&monopoly::INFO, |sr| Box::new(monopoly::MonoPoly::new(sr))),
     (&chip::INFO, |sr| Box::new(chip::Chip::new(sr))),
     (&proone::INFO, |sr| Box::new(proone::ProOne::new(sr))),
@@ -62,6 +68,8 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&prophet::INFO, |sr| Box::new(prophet::Prophet::new(sr))),
     (&cs80::INFO, |sr| Box::new(cs80::Cs80::new(sr))),
     (&obx::INFO, |sr| Box::new(obx::Obx::new(sr))),
+    (&jupiter::INFO, |sr| Box::new(jupiter::Jupiter::new(sr))),
+    (&polysix::INFO, |sr| Box::new(polysix::Polysix::new(sr))),
     (&drums::INFO, |sr| Box::new(drums::Drums::new(sr))),
     (&dx::INFO, |sr| Box::new(dx::Dx::new(sr))),
     (&matrix::INFO, |sr| Box::new(matrix::Matrix::new(sr))),
@@ -71,6 +79,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     (&sh101::INFO, |sr| Box::new(sh101::Sh101::new(sr))),
     (&wave::INFO, |sr| Box::new(wave::Wave::new(sr))),
     (&vector::INFO, |sr| Box::new(vector::Vector::new(sr))),
+    (&sem::INFO, |sr| Box::new(sem::Sem::new(sr))),
     (&gameboy::INFO, |sr| Box::new(gameboy::Gameboy::new(sr))),
     (&jx8p::INFO, |sr| Box::new(jx8p::Jx8p::new(sr))),
     (&amiga::INFO, |sr| Box::new(amiga::Amiga::new(sr))),
@@ -85,6 +94,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     }),
     (&additive::INFO, |sr| Box::new(additive::Additive::new(sr))),
     (&cz::INFO, |sr| Box::new(cz::Cz::new(sr))),
+    (&slicer::INFO, |sr| Box::new(slicer::Slicer::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

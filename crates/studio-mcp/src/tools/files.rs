@@ -138,7 +138,7 @@ fn resolve_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
 }
 
 /// A project path argument: like [`resolve_path`], but a bare file name goes in `projects/`.
-fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
     let bare = Path::new(p.trim()).components().count() == 1 && !Path::new(p.trim()).is_absolute();
     if bare {
         Ok(projects_dir(ctx).join(p.trim()))
@@ -185,7 +185,7 @@ fn note_event(ctx: &mut Ctx, what: &str, detail: Value) {
 }
 
 /// The file the studio has open (opened from or last saved to), when a host keeps one.
-fn current_file(ctx: &Ctx) -> Option<PathBuf> {
+pub(crate) fn current_file(ctx: &Ctx) -> Option<PathBuf> {
     ctx.host.as_ref().and_then(|h| h.project_file())
 }
 

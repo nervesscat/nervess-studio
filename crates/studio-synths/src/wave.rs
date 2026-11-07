@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use studio_device::{midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit};
 use studio_dsp::wavetable::WAVES;
-use studio_dsp::{math, Adsr, Glide, Ladder, Svf, Wavetable, TAU};
+use studio_dsp::{math, Adsr, Glide, Ladder, StealFade, Svf, Wavetable, TAU};
 
 const LFO_SHAPES: [&str; 5] = ["Sine", "Triangle", "Saw", "Square", "S&H"];
 
@@ -180,6 +180,8 @@ fn build(table: usize) -> Wavetable {
 }
 
 const VOICES: usize = 8;
+/// Spare slots where stolen voices fade out (see [`StealFade`]).
+const TAILS: usize = 2;
 const CHUNK: usize = 32;
 
 struct Voice {
@@ -200,6 +202,8 @@ struct Voice {
     mod_value: f32,
     filter: Svf,
     ladder: Ladder,
+    /// Fading out after being stolen (only in a tail slot).
+    fade: StealFade,
 }
 
 pub struct Wave {
@@ -241,12 +245,21 @@ pub struct Wave {
 
 const HELD: usize = 16;
 
+/// Which tail slot a newly stolen voice takes: a silent one, else the one furthest faded.
+fn tail_rank(v: &Voice) -> f32 {
+    if v.amp.is_active() {
+        v.fade.progress()
+    } else {
+        2.0
+    }
+}
+
 /// Pan slots handed out to successive notes, so a chord fans out across the field.
 const PAN_SLOTS: [f32; 8] = [-1.0, 1.0, -0.5, 0.5, -0.75, 0.75, -0.25, 0.25];
 
 impl Wave {
     pub fn new(sample_rate: f32) -> Self {
-        let voices = (0..VOICES)
+        let voices = (0..VOICES + TAILS)
             .map(|_| Voice {
                 pitch: 0,
                 vel: 0.0,
@@ -261,6 +274,7 @@ impl Wave {
                 mod_value: 0.0,
                 filter: Svf::default(),
                 ladder: Ladder::new(sample_rate),
+                fade: StealFade::default(),
             })
             .collect();
         let mut s = Self {
@@ -425,11 +439,24 @@ impl Instrument for Wave {
             v.modenv.gate_on();
             return;
         }
-        let i = self
-            .voices
+        let i = self.voices[..VOICES]
             .iter()
             .position(|v| !v.amp.is_active())
             .unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap_or(0));
+        if self.voices[i].amp.is_active() {
+            // Stealing: the old note fades out in a tail slot (the free one, else the one
+            // furthest along its fade) and this note starts afresh where it was.
+            let t = (VOICES..VOICES + TAILS)
+                .max_by(|&a, &b| tail_rank(&self.voices[a]).total_cmp(&tail_rank(&self.voices[b])))
+                .unwrap_or(VOICES);
+            self.voices.swap(i, t);
+            self.voices[t].fade.start(self.sr);
+            let v = &mut self.voices[i];
+            v.amp.reset();
+            v.modenv.reset();
+            v.fade.clear();
+            v.mod_value = 0.0;
+        }
         let v = &mut self.voices[i];
         v.pitch = pitch;
         v.vel = (1.0 - self.vel_sens) + self.vel_sens * velocity;
@@ -559,9 +586,14 @@ impl Instrument for Wave {
                     } else {
                         v.filter.process(x).low
                     };
-                    let s = y * v.amp.next() * v.vel * self.gain;
+                    let s = y * v.amp.next() * v.fade.next() * v.vel * self.gain;
                     *l += s * gl;
                     *r += s * gr;
+                }
+                if v.fade.is_done() {
+                    v.amp.reset();
+                    v.modenv.reset();
+                    v.fade.clear();
                 }
             }
         }
@@ -937,6 +969,26 @@ mod tests {
         let gain = 1.0 / (0.4 + 0.6 * 0.2);
         let soft: Vec<f32> = soft.iter().map(|x| x * gain).collect();
         assert!(diff(&soft, &hard) > 1.0, "velocity moves the wave position");
+    }
+
+    #[test]
+    fn a_stolen_voice_fades_out_while_the_new_note_starts_afresh() {
+        let mut s = Wave::new(48_000.0);
+        for p in 0..VOICES as u8 {
+            s.note_on(48 + p, 0.8);
+        }
+        peak(&mut s, 1);
+        s.note_on(70, 0.8);
+        // The oldest note moved to a tail slot, fading; the new one took its place.
+        assert_eq!(s.voices[0].pitch, 70);
+        let tail = (VOICES..VOICES + TAILS)
+            .find(|&t| s.voices[t].fade.is_fading())
+            .expect("a fading tail");
+        assert_eq!(s.voices[tail].pitch, 48);
+        let (mut l, mut r) = (vec![0.0; 480], vec![0.0; 480]);
+        s.render(&mut l, &mut r);
+        assert!(!s.voices[tail].amp.is_active(), "gone after 10 ms");
+        assert!(s.voices[..VOICES].iter().all(|v| v.amp.is_active()));
     }
 
     #[test]

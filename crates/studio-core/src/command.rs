@@ -16,6 +16,20 @@ pub enum Command {
     SetProjectName {
         name: String,
     },
+    /// Changes the song's credits and notes: each field given replaces that field (trimmed;
+    /// `tags` replaces the list, blanks and repeats dropped); fields left out stay.
+    SetProjectInfo {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artist: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        genre: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        notes: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tags: Option<Vec<String>>,
+    },
     SetTempo {
         bpm: f64,
     },
@@ -84,7 +98,9 @@ pub enum Command {
     },
     /// Copies a track right below itself: its instrument and effects (settings and all), its
     /// clips and notes, its mixer settings and sends, under "<name> 2" (or the name given).
-    /// Creates the new track's id first, then its devices' and clips' ids.
+    /// A group copies with the tracks inside it (nested groups too), after its last track.
+    /// Creates the new track's id first, then its devices' and clips' ids (then the next
+    /// copied track's, and so on).
     DuplicateTrack {
         track: Id,
         name: Option<String>,
@@ -135,6 +151,25 @@ pub enum Command {
     },
     SetMasterVolume {
         volume_db: f32,
+    },
+    /// A track's input trim in dB, before its effects (clamped to -24..+24).
+    SetTrackTrim {
+        track: Id,
+        trim_db: f32,
+    },
+    /// Flips (or restores) a track's input polarity, before its effects.
+    SetTrackPhase {
+        track: Id,
+        invert: bool,
+    },
+    /// A track's stereo width after its effects: 0 mono, 1 as is, up to 2 (clamped).
+    SetTrackWidth {
+        track: Id,
+        width: f32,
+    },
+    /// The mixer's pan law, for every pan knob.
+    SetPanLaw {
+        law: PanLaw,
     },
     /// Adds a send from a track to a return track, or updates the one there.
     SetSend {
@@ -558,6 +593,60 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     let mut out = Outcome::default();
     match cmd {
         SetProjectName { name } => p.name = name.clone(),
+        SetProjectInfo {
+            artist,
+            genre,
+            key,
+            notes,
+            tags,
+        } => {
+            let field = |v: &str, what: &str| -> Result<String, CommandError> {
+                let v = v.trim();
+                if v.chars().count() > ProjectInfo::MAX_FIELD {
+                    return Err(CommandError::Invalid(format!(
+                        "{what} is longer than {} characters",
+                        ProjectInfo::MAX_FIELD
+                    )));
+                }
+                Ok(v.to_string())
+            };
+            let mut info = p.info.clone();
+            if let Some(v) = artist {
+                info.artist = field(v, "artist")?;
+            }
+            if let Some(v) = genre {
+                info.genre = field(v, "genre")?;
+            }
+            if let Some(v) = key {
+                info.key = field(v, "key")?;
+            }
+            if let Some(v) = notes {
+                if v.len() > ProjectInfo::MAX_NOTES {
+                    return Err(CommandError::Invalid(format!(
+                        "notes are longer than {} KB",
+                        ProjectInfo::MAX_NOTES / 1024
+                    )));
+                }
+                info.notes = v.trim_end().to_string();
+            }
+            if let Some(list) = tags {
+                let mut kept: Vec<String> = Vec::new();
+                for t in list {
+                    let t = field(t, "a tag")?;
+                    if !t.is_empty() && !kept.iter().any(|k| k.eq_ignore_ascii_case(&t)) {
+                        kept.push(t);
+                    }
+                }
+                if kept.len() > ProjectInfo::MAX_TAGS {
+                    return Err(CommandError::Invalid(format!(
+                        "more than {} tags",
+                        ProjectInfo::MAX_TAGS
+                    )));
+                }
+                info.tags = kept;
+            }
+            p.info = info;
+        }
         SetTempo { bpm } => {
             if !(20.0..=999.0).contains(bpm) {
                 return Err(CommandError::Invalid(format!(
@@ -729,79 +818,35 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         DuplicateTrack { track, name } => {
             let i = track_index(p, *track)?;
-            let mut copy = p.tracks[i].clone();
-            copy.id = p.alloc_id();
-            out.created.push(copy.id);
-            copy.name = name.clone().unwrap_or_else(|| copy_name(p, &copy.name));
-            // A return's sends are none, and a track never sends to itself, so sends copy as is.
-            copy.solo = false;
-            copy.armed = false;
-            // Old device id -> its copy's, so the track's automation follows its devices.
-            let mut devices: Vec<(Id, Id)> = Vec::new();
-            if let Some(d) = &mut copy.instrument {
-                let old = d.id;
-                d.id = p.alloc_id();
-                devices.push((old, d.id));
-                out.created.push(d.id);
-            }
-            for d in &mut copy.bus.effects {
-                let old = d.id;
-                d.id = p.alloc_id();
-                devices.push((old, d.id));
-                out.created.push(d.id);
-            }
-            let clips: Vec<Clip> = p
-                .clips
-                .iter()
-                .filter(|c| c.track == *track)
-                .cloned()
-                .collect();
-            for mut c in clips {
-                c.id = p.alloc_id();
-                c.track = copy.id;
-                if let ClipContent::Midi { notes } = &mut c.content {
-                    for n in notes.iter_mut() {
-                        n.id = p.alloc_id();
-                    }
+            let copy = duplicate_one(p, *track, name.clone(), &mut out)?;
+            // A group copies with every track inside it (nested groups too), each into the copy
+            // of its own group, all after the group's last track.
+            let mut copies = vec![copy];
+            let mut groups: Vec<(Id, Id)> = vec![(*track, copies[0].id)];
+            let mut last = i;
+            if p.tracks[i].kind == TrackKind::Group {
+                let inside: Vec<(usize, Id)> = p
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| within_group(p, t.id, *track))
+                    .map(|(j, t)| (j, t.id))
+                    .collect();
+                for (j, member) in inside {
+                    let parent = p.tracks[j].group;
+                    let mut c = duplicate_one(p, member, None, &mut out)?;
+                    c.group = groups
+                        .iter()
+                        .find(|(old, _)| Some(*old) == parent)
+                        .map(|(_, new)| *new);
+                    groups.push((member, c.id));
+                    copies.push(c);
+                    last = last.max(j);
                 }
-                live::fresh_take_ids(p, &mut c);
-                out.created.push(c.id);
-                p.clips.push(c);
             }
-            // The track's lanes (volume, pan, its devices' params) are copied onto the copy.
-            let new_track = copy.id;
-            let lanes: Vec<AutomationLane> = p
-                .automation
-                .iter()
-                .filter_map(|l| {
-                    let target = match &l.target {
-                        AutomationTarget::TrackVolume { track: t } if t == track => {
-                            AutomationTarget::TrackVolume { track: new_track }
-                        }
-                        AutomationTarget::TrackPan { track: t } if t == track => {
-                            AutomationTarget::TrackPan { track: new_track }
-                        }
-                        AutomationTarget::DeviceParam { device, param } => {
-                            let (_, new) = devices.iter().find(|(old, _)| old == device)?;
-                            AutomationTarget::DeviceParam {
-                                device: *new,
-                                param: param.clone(),
-                            }
-                        }
-                        _ => return None,
-                    };
-                    Some(AutomationLane {
-                        target,
-                        ..l.clone()
-                    })
-                })
-                .collect();
-            for mut l in lanes {
-                l.id = p.alloc_id();
-                out.created.push(l.id);
-                p.automation.push(l);
+            for (k, c) in copies.into_iter().enumerate() {
+                p.tracks.insert(last + 1 + k, c);
             }
-            p.tracks.insert(i + 1, copy);
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
         SetTrackColor { track, color } => track_mut(p, *track)?.color = color.clone(),
@@ -906,6 +951,16 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_finite(*volume_db)?;
             p.master.volume_db = volume_db.clamp(-144.0, 24.0)
         }
+        SetTrackTrim { track, trim_db } => {
+            check_finite(*trim_db)?;
+            track_mut(p, *track)?.bus.trim_db = trim_db.clamp(-24.0, 24.0)
+        }
+        SetTrackPhase { track, invert } => track_mut(p, *track)?.bus.phase_invert = *invert,
+        SetTrackWidth { track, width } => {
+            check_finite(*width)?;
+            track_mut(p, *track)?.bus.width = width.clamp(0.0, 2.0)
+        }
+        SetPanLaw { law } => p.pan_law = *law,
         SetSend {
             track,
             target,
@@ -1711,6 +1766,112 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
 }
 
 /// "Bass" → "Bass 2", "Bass 2" → "Bass 3", skipping names already taken.
+/// One track's copy for [`Command::DuplicateTrack`]: its devices, clips and notes, mixer, sends
+/// and automation get fresh ids (pushed to `out.created`); the copy itself is returned, not yet
+/// in the track list.
+fn duplicate_one(
+    p: &mut Project,
+    track: Id,
+    name: Option<String>,
+    out: &mut Outcome,
+) -> Result<Track, CommandError> {
+    let i = track_index(p, track)?;
+    let mut copy = p.tracks[i].clone();
+    copy.id = p.alloc_id();
+    out.created.push(copy.id);
+    copy.name = name.unwrap_or_else(|| copy_name(p, &copy.name));
+    // A return's sends are none, and a track never sends to itself, so sends copy as is.
+    copy.solo = false;
+    copy.armed = false;
+    // Old device id -> its copy's, so the track's automation follows its devices.
+    let mut devices: Vec<(Id, Id)> = Vec::new();
+    if let Some(d) = &mut copy.instrument {
+        let old = d.id;
+        d.id = p.alloc_id();
+        devices.push((old, d.id));
+        out.created.push(d.id);
+    }
+    for d in &mut copy.bus.effects {
+        let old = d.id;
+        d.id = p.alloc_id();
+        devices.push((old, d.id));
+        out.created.push(d.id);
+    }
+    let clips: Vec<Clip> = p
+        .clips
+        .iter()
+        .filter(|c| c.track == track)
+        .cloned()
+        .collect();
+    for mut c in clips {
+        c.id = p.alloc_id();
+        c.track = copy.id;
+        if let ClipContent::Midi { notes } = &mut c.content {
+            for n in notes.iter_mut() {
+                n.id = p.alloc_id();
+            }
+        }
+        live::fresh_take_ids(p, &mut c);
+        out.created.push(c.id);
+        p.clips.push(c);
+    }
+    // The track's lanes (volume, pan, its devices' params) are copied onto the copy.
+    let new_track = copy.id;
+    let lanes: Vec<AutomationLane> = p
+        .automation
+        .iter()
+        .filter_map(|l| {
+            let target = match &l.target {
+                AutomationTarget::TrackVolume { track: t } if *t == track => {
+                    AutomationTarget::TrackVolume { track: new_track }
+                }
+                AutomationTarget::TrackPan { track: t } if *t == track => {
+                    AutomationTarget::TrackPan { track: new_track }
+                }
+                AutomationTarget::DeviceParam { device, param } => {
+                    let (_, new) = devices.iter().find(|(old, _)| old == device)?;
+                    AutomationTarget::DeviceParam {
+                        device: *new,
+                        param: param.clone(),
+                    }
+                }
+                _ => return None,
+            };
+            Some(AutomationLane {
+                target,
+                ..l.clone()
+            })
+        })
+        .collect();
+    for mut l in lanes {
+        l.id = p.alloc_id();
+        out.created.push(l.id);
+        p.automation.push(l);
+    }
+    Ok(copy)
+}
+
+/// Whether `track` sits inside `group`, directly or through groups within it.
+fn within_group(p: &Project, track: Id, group: Id) -> bool {
+    let mut at = p
+        .tracks
+        .iter()
+        .find(|t| t.id == track)
+        .and_then(|t| t.group);
+    let mut hops = 0;
+    while let Some(g) = at {
+        if g == group {
+            return true;
+        }
+        hops += 1;
+        if hops > p.tracks.len() {
+            return false;
+        }
+        at = p.tracks.iter().find(|t| t.id == g).and_then(|t| t.group);
+    }
+    false
+}
+
 fn copy_name(p: &Project, name: &str) -> String {
     let base = match name.rsplit_once(' ') {
         Some((b, n)) if !b.is_empty() && n.parse::<u32>().is_ok() => b,

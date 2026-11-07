@@ -1,6 +1,8 @@
 //! Writes `docs/sound-quality.md`: every built-in device's bench measurements, against the limits.
 //!
-//! `cargo run -p studio-qa --bin sound-report` (or `-- --stdout` to print instead).
+//! `cargo run -p studio-qa --bin sound-report` (or `-- --stdout` to print instead), or
+//! `-- --kind synth.mine` to bench one device and print its figures and any limit it misses:
+//! the quick check while writing a new instrument or effect.
 
 use std::fmt::Write as _;
 use studio_qa::checks::*;
@@ -33,8 +35,59 @@ fn db(v: f32) -> String {
     }
 }
 
+/// Benches one device and prints its figures and failures; exits 1 if it misses a limit.
+fn one(kind: &str) -> ! {
+    let mut fails = Vec::new();
+    if studio_qa::instrument_kinds().contains(&kind) {
+        let b = bench_instrument(
+            studio_qa::instrument_kinds()
+                .into_iter()
+                .find(|k| *k == kind)
+                .unwrap(),
+        );
+        println!("{b:#?}");
+        fails = instrument_failures(&b);
+        let t = studio_qa::tuning::bench_tuning(b.kind);
+        println!("{t:#?}");
+        for (check, detail) in studio_qa::tuning::tuning_failures(&t) {
+            println!("FAIL {check}: {detail}");
+        }
+    } else if studio_qa::effect_kinds().contains(&kind) {
+        let b = bench_effect(
+            studio_qa::effect_kinds()
+                .into_iter()
+                .find(|k| *k == kind)
+                .unwrap(),
+        );
+        println!("{b:#?}");
+        fails = effect_failures(&b);
+    } else {
+        eprintln!("no built-in device {kind}");
+        std::process::exit(2);
+    }
+    for f in &fails {
+        let tag = if is_open(f) { "open" } else { "FAIL" };
+        println!("{tag} {}: {}", f.check, f.detail);
+    }
+    if fails.iter().all(is_open) {
+        println!("{kind}: meets the sound-quality limits");
+        std::process::exit(0);
+    }
+    std::process::exit(1);
+}
+
 fn main() {
-    let stdout = std::env::args().any(|a| a == "--stdout");
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--kind") {
+        match args.get(i + 1) {
+            Some(k) => one(k),
+            None => {
+                eprintln!("--kind needs a device kind, e.g. synth.basic");
+                std::process::exit(2);
+            }
+        }
+    }
+    let stdout = args.iter().any(|a| a == "--stdout");
     let inst = bench_instruments();
     let fx = bench_effects();
     let mut s = String::new();
@@ -64,6 +117,7 @@ fn main() {
         ("Stereo", format!("correlation ≥ {MIN_CORRELATION}, mono sum ≥ {MIN_MONO_LOSS_DB} dB"), "L/R correlation and the mono sum's level re the louder channel, for the chord or for mono pink noise in."),
         ("Envelope timing", format!("attack {:.1}-{:.1}×, release {:.2}-{:.2}× nominal", ATTACK_RATIO.0, ATTACK_RATIO.1, RELEASE_RATIO.0, RELEASE_RATIO.1), "Amp attack set to 100 ms (time to 90 % of the held level), release to 300 ms (time to -40 dB; the shared envelope's release time runs to -80 dB, so exact is 0.5×)."),
         ("Zipper", format!("≤ {MAX_ZIPPER_DB} dB"), "Each continuous parameter swept min → max over 300 ms in 64-sample automation steps on a 110 Hz sine: the output's peak second difference re the larger of the two held ends (floor 0.01)."),
+        ("Effect aliasing", format!("≤ {MAX_FX_ALIASING_DB} dB at defaults, ≤ {MAX_FX_ALIASING_DRIVEN_DB} dB driven"), "Effects with nonlinear stages: a 3517 Hz sine at -6 dBFS, at defaults and with drive parameters at half their range; off-grid power at 48 kHz minus that at 192 kHz, re harmonics."),
         ("Effect gain", format!("±{MAX_EFFECT_GAIN_DB} dB"), "-18 dBFS RMS pink noise through the effect at its defaults."),
         ("Reverb ringing", format!("≤ {MAX_RINGING_DB} dB"), "Impulse tail 0.3-1.0 s: the strongest narrow spectral peak (200 Hz-8 kHz) over its ±1/3-octave median. Dense tails read 10-15 dB; metallic ones 25+."),
     ];
@@ -148,15 +202,16 @@ fn main() {
          flat).\n"
     )
     .unwrap();
-    writeln!(w, "| Effect | Category | Worst zipper (param) | Gain dB | DC dBFS | Corr. | Mono dB | Ringing dB | Subnormals | Verdict |").unwrap();
+    writeln!(w, "| Effect | Category | Worst zipper (param) | Aliasing / driven dB | Gain dB | DC dBFS | Corr. | Mono dB | Ringing dB | Subnormals | Verdict |").unwrap();
     writeln!(
         w,
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |"
     )
     .unwrap();
     for b in &fx {
         let fails = effect_failures(b);
         let excused = exempt(GAIN_EXEMPT, b.kind).is_some()
+            || exempt(FX_ALIASING_EXEMPT, b.kind).is_some()
             || GAIN_EXEMPT_CATEGORIES.contains(&b.category)
             || b.zipper
                 .iter()
@@ -166,10 +221,12 @@ fn main() {
             .map_or("—".into(), |(p, z)| format!("{z:.1} (`{p}`)"));
         writeln!(
             w,
-            "| `{}` | {} | {} | {:+.1} | {} | {:.2} | {:.1} | {} | {} | {} |",
+            "| `{}` | {} | {} | {} | {:+.1} | {} | {:.2} | {:.1} | {} | {} | {} |",
             b.kind,
             b.category,
             zip,
+            b.aliasing
+                .map_or("—".into(), |(a, d)| format!("{} / {}", db(a), db(d))),
             b.gain_db,
             db(b.dc_db),
             b.correlation,
@@ -177,6 +234,125 @@ fn main() {
             b.ringing_db.map_or("—".into(), |r| format!("{r:.1}")),
             b.subnormals,
             verdict(&fails, excused),
+        )
+        .unwrap();
+    }
+
+    writeln!(w, "\n## Against the hardware\n").unwrap();
+    writeln!(
+        w,
+        "Traits of each emulation against the published figures of the circuit it models. \
+         Instrument slopes: a 55 Hz note, cutoff 300 Hz, resonance, envelopes and key tracking \
+         at zero, odd harmonics compensated for 1/n and fitted over 1.2-4.8 kHz. Chorus: the lag \
+         of an impulse every 10 ms through the wet path.\n"
+    )
+    .unwrap();
+    writeln!(
+        w,
+        "| Device | Trait | Published | Measured | Window | Source |"
+    )
+    .unwrap();
+    writeln!(w, "| --- | --- | ---: | ---: | ---: | --- |").unwrap();
+    for c in studio_qa::hardware::spec_checks() {
+        writeln!(
+            w,
+            "| `{}` | {} | {} | {:.2} {} {} | {:.2}..{:.2} | {} |",
+            c.kind,
+            c.what,
+            c.spec,
+            c.measured,
+            c.unit,
+            if c.pass() { "" } else { "**off**" },
+            c.range.0,
+            c.range.1,
+            c.source
+        )
+        .unwrap();
+    }
+
+    writeln!(w, "\n## Tuning and sample rate\n").unwrap();
+    writeln!(
+        w,
+        "Pitch of a held key with the detune and drift knobs at zero (the strongest of its first \
+         six harmonics, ±60 cents, over 1.4 s), in cents off A4 = 440 Hz equal temperament; limit \
+         ±{} cents. Level and brightness (spectral centroid to 16 kHz) of a held chord at 44.1 and \
+         96 kHz re 48 kHz; limits ±{} dB and ×{}.\n",
+        studio_qa::tuning::MAX_CENTS,
+        studio_qa::tuning::MAX_RATE_LEVEL_DB,
+        studio_qa::tuning::MAX_RATE_CENTROID
+    )
+    .unwrap();
+    writeln!(
+        w,
+        "| Instrument | C2 | A4 | C6 | Level 44.1k / 96k dB | Brightness 44.1k / 96k | Verdict |"
+    )
+    .unwrap();
+    writeln!(w, "| --- | ---: | ---: | ---: | ---: | ---: | --- |").unwrap();
+    for b in studio_qa::tuning::bench_tunings() {
+        let drums = b.category == "Drums";
+        let c = |x: &Option<f32>| match x {
+            Some(v) if !drums => format!("{v:+.1}"),
+            _ => "—".into(),
+        };
+        let fails = studio_qa::tuning::tuning_failures(&b);
+        let mut checks: Vec<&str> = fails.iter().map(|f| f.0).collect();
+        checks.dedup();
+        writeln!(
+            w,
+            "| `{}` | {} | {} | {} | {} | {} | {} |",
+            b.kind,
+            c(&b.cents[0]),
+            c(&b.cents[1]),
+            c(&b.cents[2]),
+            if drums {
+                "—".into()
+            } else {
+                format!("{:+.1} / {:+.1}", b.level_db.0, b.level_db.1)
+            },
+            if drums {
+                "—".into()
+            } else {
+                format!("{:.2} / {:.2}", b.centroid.0, b.centroid.1)
+            },
+            if checks.is_empty() {
+                "pass".to_string()
+            } else {
+                format!("FAIL: {}", checks.join(", "))
+            },
+        )
+        .unwrap();
+    }
+
+    writeln!(w, "\n## Reverb and delay times\n").unwrap();
+    writeln!(
+        w,
+        "RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 \
+         extrapolated) against the Decay knob, window ×{:.2}-×{:.2}; the first echo of fx.delay \
+         against its Time, free and synced, within 3 %.\n",
+        studio_qa::timing::RT60_RATIO.0,
+        studio_qa::timing::RT60_RATIO.1
+    )
+    .unwrap();
+    writeln!(w, "| Effect | Check | Knob | Measured | Verdict |").unwrap();
+    writeln!(w, "| --- | --- | ---: | ---: | --- |").unwrap();
+    for c in studio_qa::timing::time_checks() {
+        let open = OPEN.iter().any(|(k, n)| *k == c.kind && *n == c.check);
+        writeln!(
+            w,
+            "| `{}` | {} | {:.1} {} | {} | {} |",
+            c.kind,
+            c.what,
+            c.nominal,
+            c.unit,
+            c.measured
+                .map_or("—".into(), |m| format!("{m:.2} {}", c.unit)),
+            if c.pass() {
+                "pass"
+            } else if open {
+                "open"
+            } else {
+                "FAIL"
+            }
         )
         .unwrap();
     }
@@ -194,6 +370,9 @@ fn main() {
     for (k, p, why) in ZIPPER_EXEMPT {
         writeln!(w, "- `{k}` `{p}` zipper: {why}").unwrap();
     }
+    for (k, why) in FX_ALIASING_EXEMPT {
+        writeln!(w, "- `{k}` aliasing: {why}").unwrap();
+    }
     for (k, why) in GAIN_EXEMPT {
         writeln!(w, "- `{k}` gain: {why}").unwrap();
     }
@@ -209,6 +388,16 @@ fn main() {
         writeln!(
             w,
             "- `{k}` clicks are measured with {} (that click is the instrument's character)",
+            set.join(", ")
+        )
+        .unwrap();
+    }
+    for (k, set) in ENVELOPE_SETUP {
+        let set: Vec<String> = set.iter().map(|(p, v)| format!("`{p}` = {v}")).collect();
+        writeln!(
+            w,
+            "- `{k}` envelope timing is measured with {} (otherwise a slow level swing that is \
+             not the envelope's reads as a slow attack)",
             set.join(", ")
         )
         .unwrap();

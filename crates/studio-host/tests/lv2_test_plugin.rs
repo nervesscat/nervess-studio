@@ -115,9 +115,20 @@ fn describes_the_bundle() {
     assert_eq!(gain.role, DeviceRole::Effect);
     assert_eq!(gain.category, "Utility");
     let ids: Vec<&str> = gain.params.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["gain", "polarity"]);
+    assert_eq!(
+        ids,
+        ["gain", "polarity", "duck"],
+        "sidechain inputs are not params"
+    );
     assert_eq!(gain.params[1].unit, Unit::Choice);
     assert_eq!(gain.params[1].choices, ["Normal", "Inverted"]);
+    assert_eq!(gain.presets.len(), 1);
+    assert_eq!(gain.presets[0].name, "Loud, inverted");
+    assert_eq!(
+        gain.presets[0].params,
+        [("gain".to_string(), 1.5), ("polarity".to_string(), 1.0)],
+        "the scale point 10 is choice 1"
+    );
     let sine = find("urn:nervess:test:lv2:sine");
     assert_eq!(sine.role, DeviceRole::Instrument);
     assert_eq!(sine.category, "Synth");
@@ -138,6 +149,26 @@ fn gain_scales_flips_and_reports_latency() {
     let (mut l, mut r) = (vec![0.5; 64], vec![0.5; 64]);
     fx.process(&mut l, &mut r);
     assert!((l[0] + 1.0).abs() < 1e-6, "{}", l[0]);
+}
+
+#[test]
+fn the_sidechain_key_reaches_its_inputs() {
+    let _s = serial();
+    let mut fx = gain();
+    assert!(fx.accepts_sidechain());
+    fx.set_param("duck", 1.0);
+    let (mut l, mut r) = (vec![1.0; 1500], vec![1.0; 1500]);
+    let key = vec![0.75; 1500];
+    fx.process_sidechain(&mut l, &mut r, &key, &key);
+    assert!(
+        l.iter().chain(&r).all(|s| (*s - 0.25).abs() < 1e-6),
+        "{}",
+        l[1400]
+    );
+    // Without a key the sidechain is silent again, not the last block's.
+    let (mut l, mut r) = (vec![1.0; 64], vec![1.0; 64]);
+    fx.process(&mut l, &mut r);
+    assert!((l[0] - 1.0).abs() < 1e-6, "{}", l[0]);
 }
 
 #[test]
@@ -182,4 +213,49 @@ fn state_carries_the_transposition_to_a_new_instance() {
     let l = block(&mut *b, 48_000);
     let f = frequency(&l);
     assert!((f - 880.0).abs() <= 3.0, "an octave up: {f}");
+}
+
+#[test]
+fn user_presets_save_and_come_back_as_device_presets() {
+    let _s = serial();
+    let dir = std::env::temp_dir().join(format!("nervess-lv2-user-{}", std::process::id()));
+    std::env::set_var(lv2::user_presets::USER_DIR_ENV, &dir);
+    let d = find("urn:nervess:test:lv2:gain");
+    let path = lv2::user_presets::save_preset(
+        &d,
+        "My \"quiet\" one",
+        &[
+            ("gain".into(), 0.25),
+            ("polarity".into(), 1.0),
+            ("nope".into(), 3.0),
+        ],
+    )
+    .unwrap();
+    assert!(
+        path.ends_with("Test_LV2_Gain_My__quiet__one.preset.lv2"),
+        "{}",
+        path.display()
+    );
+    let user = lv2::user_presets::presets_for(&d);
+    assert_eq!(user.len(), 1);
+    assert_eq!(user[0].name, "My \"quiet\" one");
+    assert_eq!(
+        user[0].params,
+        [("gain".to_string(), 0.25), ("polarity".to_string(), 1.0)],
+        "saved as the scale point, read back as the choice"
+    );
+
+    // The registry merges them with the bundle's own.
+    studio_host::set_plugins(vec![d.clone()]);
+    let names: Vec<&str> = studio_host::presets(&d.kind())
+        .iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, ["Loud, inverted", "My \"quiet\" one"]);
+    lv2::user_presets::save_preset(&d, "Another", &[("gain".into(), 2.0)]).unwrap();
+    studio_host::refresh_presets();
+    assert_eq!(studio_host::presets(&d.kind()).len(), 3);
+    studio_host::set_plugins(vec![]);
+    std::env::remove_var(lv2::user_presets::USER_DIR_ENV);
+    let _ = std::fs::remove_dir_all(&dir);
 }

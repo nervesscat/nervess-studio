@@ -12,6 +12,7 @@ Bench measurements of every built-in instrument and effect at its defaults, gene
 | Stereo | correlation ≥ -0.2, mono sum ≥ -6 dB | L/R correlation and the mono sum's level re the louder channel, for the chord or for mono pink noise in. |
 | Envelope timing | attack 0.5-2.0×, release 0.25-1.00× nominal | Amp attack set to 100 ms (time to 90 % of the held level), release to 300 ms (time to -40 dB; the shared envelope's release time runs to -80 dB, so exact is 0.5×). |
 | Zipper | ≤ 6 dB | Each continuous parameter swept min → max over 300 ms in 64-sample automation steps on a 110 Hz sine: the output's peak second difference re the larger of the two held ends (floor 0.01). |
+| Effect aliasing | ≤ -60 dB at defaults, ≤ -40 dB driven | Effects with nonlinear stages: a 3517 Hz sine at -6 dBFS, at defaults and with drive parameters at half their range; off-grid power at 48 kHz minus that at 192 kHz, re harmonics. |
 | Effect gain | ±6 dB | -18 dBFS RMS pink noise through the effect at its defaults. |
 | Reverb ringing | ≤ 20 dB | Impulse tail 0.3-1.0 s: the strongest narrow spectral peak (200 Hz-8 kHz) over its ±1/3-octave median. Dense tails read 10-15 dB; metallic ones 25+. |
 
@@ -21,97 +22,213 @@ Off-grid columns are dB re harmonics (lower is cleaner); clicks are dB over the 
 
 | Instrument | C7 off-grid 48k | 192k | Aliasing | C4 off-grid | Click on / off / steal | DC dBFS | Corr. | RMS / peak dBFS | Attack | Release | Verdict |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `synth.basic` | -69.9 | -95.9 | -69.9 | -88.4 | 1.2 / 5.2 / 3.7 | -93.5 | 1.00 | -17.9 / -6.5 | 86 / 100 | 149 / 300 | pass |
-| `synth.monopoly` | -47.9 | -71.7 | -47.9 | -54.2 | -0.7 / 11.4 / 12.3 | -76.9 | 1.00 | -17.0 / -8.0 | 424 / 100 | 140 / 300 | open: aliasing, release click, steal click, attack time |
-| `synth.chip` | -39.9 | -89.4 | -39.9 | -88.4 | 0.3 / -14.8 / 2.9 | -88.7 | 1.00 | -17.6 / -3.5 | 88 / 100 | 97 / 300 | open: aliasing |
-| `synth.mono` | -58.3 | -73.1 | -58.5 | -85.3 | -1.5 / 5.2 / 0.3 | -56.1 | 1.00 | -18.2 / -11.7 | — | — | pass |
-| `synth.acid` | -46.7 | -55.1 | -47.4 | -74.7 | 0.4 / -0.0 / -0.0 | -95.6 | 1.00 | -41.4 / -10.1 | — | 147 / 300 | open: aliasing |
-| `synth.organ` | -48.6 | -71.4 | -48.6 | -81.8 | 5.0 / 3.7 / 6.2 | -50.4 | 0.72 | -14.4 / -4.4 | — | — | open: aliasing, steal click |
-| `synth.memorymoog` | -48.4 | -50.1 | -53.3 | -54.9 | 3.0 / 6.0 / -2.5 | -58.4 | 0.99 | -18.9 / -6.9 | 78 / 100 | 142 / 300 | pass |
-| `synth.poly` | -39.2 | -49.3 | -39.6 | -53.1 | -1.7 / 1.2 / 5.8 | -80.9 | 0.53 | -19.4 / -7.4 | 354 / 100 | 135 / 300 | open: aliasing, attack time |
-| `synth.prophet` | -56.4 | -64.5 | -57.1 | -66.5 | 3.6 / 5.9 / 3.2 | -84.5 | 1.00 | -18.6 / -8.4 | 86 / 100 | 150 / 300 | pass |
-| `synth.cs80` | -94.9 | -90.0 | — | -96.7 | -6.0 / -6.0 / -2.8 | -80.1 | 1.00 | -20.5 / -8.3 | — | — | pass |
-| `synth.obx` | -47.9 | -71.2 | -48.0 | -70.4 | -17.9 / -7.5 / 0.4 | -92.8 | 0.97 | -16.3 / -3.2 | 53 / 100 | 144 / 300 | open: aliasing |
+| `synth.basic` | -69.9 | -95.9 | -69.9 | -88.4 | -13.5 / -12.9 / 3.7 | -93.5 | 1.00 | -17.9 / -6.4 | 89 / 100 | 151 / 300 | pass |
+| `synth.monopoly` | -57.7 | -76.3 | -57.7 | -54.2 | -15.3 / -7.1 / 1.4 | -77.3 | 1.00 | -17.0 / -7.9 | 86 / 100 | 150 / 300 | pass |
+| `synth.chip` | -90.7 | -90.8 | -106.2 | -90.7 | 0.0 / -16.6 / 3.9 | -88.0 | 1.00 | -17.5 / -7.4 | 89 / 100 | 97 / 300 | pass (excused check) |
+| `synth.proone` | -46.1 | -45.9 | — | -52.0 | -13.1 / -13.2 / 1.4 | -62.8 | 1.00 | -21.7 / -11.0 | 52 / 100 | 159 / 300 | pass |
+| `synth.mono` | -58.3 | -73.1 | -58.5 | -85.3 | -1.6 / -1.4 / 0.3 | -78.3 | 1.00 | -18.2 / -11.6 | — | — | pass |
+| `synth.acid` | -62.6 | -72.3 | -63.1 | -77.7 | 4.5 / -0.0 / -0.0 | -99.3 | 1.00 | -41.4 / -10.2 | — | 149 / 300 | pass |
+| `synth.odyssey` | -51.0 | -65.2 | -51.2 | -85.6 | -19.5 / -19.6 / 1.7 | -69.8 | 1.00 | -20.3 / -9.0 | — | — | pass |
+| `synth.organ` | -65.8 | -80.2 | -66.0 | -84.5 | 0.2 / 0.1 / 0.2 | -50.4 | 0.72 | -14.4 / -4.4 | — | — | pass |
+| `synth.memorymoog` | -51.1 | -50.0 | — | -55.0 | -0.1 / -0.1 / -2.5 | -57.5 | 0.99 | -18.9 / -6.9 | 80 / 100 | 143 / 300 | pass |
+| `synth.poly` | -56.1 | -68.6 | -56.3 | -56.2 | -10.7 / -8.6 / -0.2 | -78.8 | 0.53 | -19.4 / -7.4 | 90 / 100 | 148 / 300 | pass |
+| `synth.alphajuno` | -56.8 | -69.1 | -57.0 | -59.4 | -13.6 / -10.9 / -1.4 | -80.8 | 0.53 | -20.0 / -7.6 | — | — | pass |
+| `synth.prophet` | -59.1 | -68.3 | -59.6 | -70.3 | -3.2 / -4.6 / -1.8 | -82.5 | 1.00 | -18.5 / -8.3 | 87 / 100 | 150 / 300 | pass |
+| `synth.cs80` | -94.7 | -92.2 | — | -97.0 | -6.6 / -6.6 / -2.8 | -76.3 | 1.00 | -20.5 / -8.2 | — | — | pass |
+| `synth.obx` | -61.0 | -76.2 | -61.2 | -70.6 | -19.8 / -19.5 / -1.9 | -79.7 | 0.97 | -16.3 / -3.1 | 54 / 100 | 145 / 300 | pass |
+| `synth.jupiter` | -46.5 | -45.4 | — | -45.9 | -3.0 / -0.5 / 0.4 | -67.8 | 0.98 | -17.9 / -7.4 | — | — | pass |
+| `synth.polysix` | -56.1 | -69.5 | -56.3 | -43.4 | -6.3 / -5.3 / 2.7 | -84.9 | 0.50 | -21.3 / -8.6 | 90 / 100 | 148 / 300 | pass |
 | `synth.drums` | — | — | — | — | — | — | 1.00 | — / — | — | — | pass (excused check) |
-| `synth.dx` | -96.9 | -96.9 | — | -88.3 | 4.7 / 16.2 / 8.6 | -88.6 | 1.00 | -15.2 / -7.5 | — | — | open: release click, steal click |
-| `synth.matrix` | -43.5 | -57.7 | -43.7 | -61.6 | -8.5 / -1.9 / 5.2 | -74.5 | 1.00 | -20.2 / -10.0 | — | — | open: aliasing |
-| `synth.fm4` | -97.1 | -96.4 | — | -88.0 | 4.8 / 0.2 / 7.5 | -95.5 | 1.00 | -16.1 / -4.1 | — | — | open: steal click |
+| `synth.dx` | -96.9 | -96.9 | — | -88.3 | 0.1 / 1.0 / 0.3 | -88.6 | 1.00 | -15.2 / -7.5 | — | — | pass |
+| `synth.matrix` | -58.0 | -57.2 | — | -61.6 | -9.1 / -1.8 / 5.0 | -72.6 | 1.00 | -20.2 / -10.0 | — | — | pass |
+| `synth.fm4` | -97.1 | -96.4 | — | -88.0 | 0.2 / 0.0 / 0.2 | -95.4 | 1.00 | -16.1 / -4.1 | — | — | pass |
 | `synth.strings` | -12.0 | -11.9 | — | -14.9 | -12.7 / -0.7 / 1.0 | -71.6 | 0.51 | -18.9 / -7.3 | 66 / 100 | 133 / 300 | pass |
-| `synth.sid` | -49.4 | -61.7 | -49.7 | -79.4 | -12.2 / -17.2 / 0.9 | -87.2 | 1.00 | -16.0 / -7.0 | — | — | open: aliasing |
-| `synth.sh101` | -48.0 | -64.9 | -48.1 | -83.5 | 6.4 / 4.6 / 17.9 | -86.3 | 1.00 | -27.1 / -13.9 | 86 / 100 | 148 / 300 | open: aliasing, attack click, steal click |
-| `synth.wave` | -71.2 | -89.1 | -71.3 | -87.0 | 16.8 / 20.3 / 6.4 | -99.2 | 1.00 | -15.4 / -3.3 | 86 / 100 | 148 / 300 | open: release click, attack click, steal click |
-| `synth.vector` | -51.0 | -41.4 | — | -65.9 | 1.1 / 12.3 / -2.1 | -66.3 | 0.96 | -21.5 / -9.7 | 90 / 100 | 149 / 300 | open: release click |
-| `synth.gameboy` | -57.3 | -77.9 | -57.3 | -88.9 | 3.0 / -41.0 / 3.7 | -80.4 | 1.00 | -15.9 / -5.1 | — | 200 / 300 | pass (excused check) |
+| `synth.sid` | -67.9 | -79.7 | -68.2 | -88.2 | -16.5 / -18.3 / 0.7 | -73.4 | 1.00 | -16.0 / -7.5 | — | — | pass |
+| `synth.sh101` | -70.0 | -82.4 | -70.2 | -88.5 | -11.7 / -11.9 / 3.3 | -101.1 | 1.00 | -27.1 / -14.4 | 87 / 100 | 152 / 300 | pass |
+| `synth.wave` | -71.2 | -89.1 | -71.3 | -86.9 | 0.8 / 1.5 / -0.0 | -99.2 | 1.00 | -15.4 / -3.3 | 86 / 100 | 151 / 300 | pass |
+| `synth.vector` | -51.0 | -41.4 | — | -65.9 | -4.8 / -4.2 / -2.2 | -66.3 | 0.96 | -21.5 / -9.7 | 90 / 100 | 149 / 300 | pass |
+| `synth.gameboy` | -93.5 | -98.3 | -95.2 | -88.9 | 1.3 / -42.7 / 2.9 | -84.0 | 1.00 | -15.9 / -4.6 | — | 200 / 300 | pass (excused check) |
+| `synth.jx8p` | -49.9 | -50.9 | -56.9 | -41.9 | -1.0 / -0.0 / -2.0 | -57.7 | 0.50 | -19.6 / -5.3 | — | — | pass |
 | `synth.amiga` | -20.7 | -32.0 | -21.0 | -34.9 | -5.9 / -6.1 / 3.9 | -77.1 | 0.71 | -13.0 / -6.6 | — | 207 / 300 | pass (excused check) |
 | `synth.drumkit` | — | — | — | — | — | — | 1.00 | -74.5 / -15.4 | — | — | pass (excused check) |
-| `synth.sampler` | — | — | — | -82.1 | 10.0 / 6.7 / 39.3 | -74.6 | 1.00 | -13.3 / -4.5 | 88 / 100 | 150 / 300 | open: release click, attack click, steal click |
+| `synth.taurus` | -54.0 | -54.6 | -63.0 | -64.4 | 0.1 / 0.0 / -0.0 | -56.3 | 1.00 | -22.1 / -15.8 | 75 / 100 | 143 / 300 | pass |
+| `synth.sampler` | — | — | — | -82.1 | -3.1 / -3.9 / 1.9 | -74.6 | 1.00 | -13.3 / -4.5 | 89 / 100 | 150 / 300 | pass |
 | `synth.drumsampler` | — | — | — | — | — | — | 1.00 | — / — | — | — | pass (excused check) |
-| `synth.additive` | -94.6 | -97.4 | -97.9 | -86.0 | 7.6 / 16.3 / 22.9 | -97.1 | 0.98 | -23.2 / -10.7 | 82 / 100 | 148 / 300 | open: release click, attack click, steal click |
-| `synth.cz` | -72.9 | -97.2 | -72.9 | -65.7 | 2.6 / 0.2 / 12.8 | -80.7 | 1.00 | -22.2 / -8.3 | — | — | open: steal click |
+| `synth.drummachine` | — | — | — | — | — | — | 1.00 | — / — | — | — | pass (excused check) |
+| `synth.additive` | -95.1 | -97.4 | -98.9 | -86.1 | 3.7 / 1.0 / 0.2 | -97.1 | 0.98 | -23.2 / -10.7 | 85 / 100 | 149 / 300 | pass |
+| `synth.cz` | -72.9 | -97.2 | -72.9 | -65.7 | 0.0 / -0.0 / -0.1 | -80.7 | 1.00 | -22.2 / -8.2 | — | — | pass |
 
 ## Effects
 
 Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse with the flush-to-zero guard **off**, as a plugin host without it would see. The engine always runs devices under the guard, which makes them zero (and the CPU cost of a decaying tail flat).
 
-| Effect | Category | Worst zipper (param) | Gain dB | DC dBFS | Corr. | Mono dB | Ringing dB | Subnormals | Verdict |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `fx.bitcrush` | Lo-fi | 0.0 (`mix`) | +0.0 | -92.6 | 1.00 | 0.0 | — | 0 | pass (excused check) |
-| `fx.beat_repeat` | Glitch | 0.0 (`offset`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.ce1` | Modulation | -0.0 (`rate`) | -4.3 | -81.2 | 0.18 | -2.7 | — | 252473 | pass |
-| `fx.chorus` | Modulation | 1.6 (`mix`) | -2.5 | -71.7 | 0.84 | -0.4 | — | 0 | pass |
-| `fx.delay` | Delay | 0.0 (`time`) | -2.5 | — | 1.00 | 0.0 | — | 278652 | pass |
-| `fx.shimmer` | Reverb | 1.0 (`mix`) | -3.5 | -87.7 | 0.89 | -0.3 | 10.3 | 0 | pass |
-| `fx.doubler` | Modulation | 0.6 (`spread`) | +1.5 | -84.1 | 0.87 | -0.4 | — | 43 | pass |
-| `fx.drive` | Distortion | 8.3 (`output`) | -0.8 | — | 1.00 | 0.0 | — | 454276 | open: zipper |
-| `fx.dimension` | Modulation | 0.2 (`width`) | +0.0 | -84.7 | 0.85 | -0.4 | — | 1796 | pass |
-| `fx.ensemble` | Modulation | 2.5 (`delay`) | -3.1 | -71.7 | 0.79 | -0.5 | — | 48 | pass |
-| `fx.flanger` | Modulation | 3.5 (`stereo`) | +0.3 | -73.3 | 0.80 | -1.0 | — | 271159 | pass |
-| `fx.phaser` | Modulation | 1.7 (`feedback`) | +0.2 | -70.6 | 0.94 | -0.2 | — | 565374 | pass |
-| `fx.pitch` | Pitch | 0.0 (`window`) | +0.2 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.univibe` | Modulation | 2.0 (`speed`) | -2.0 | -86.5 | 1.00 | 0.0 | — | 566722 | pass |
-| `fx.rotary` | Modulation | 0.1 (`spread`) | -1.4 | -78.5 | 0.71 | -1.5 | — | 330162 | pass |
-| `fx.compressor` | Dynamics | 11.7 (`makeup`) | -1.7 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.ducker` | Dynamics | 0.0 (`threshold`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.opto` | Dynamics | 7.4 (`gain`) | +3.4 | — | 1.00 | 0.0 | — | 421396 | open: zipper |
-| `fx.gate` | Dynamics | 0.0 (`key_hpf`) | -0.0 | — | 1.00 | 0.0 | — | 0 | pass (excused check) |
-| `fx.expander` | Dynamics | 19.2 (`output`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.eq` | EQ | 12.5 (`output`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.dynamic_eq` | EQ | 12.5 (`output`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.pro_eq` | EQ | 0.0 (`b1_freq`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.vintage_eq` | EQ | 12.2 (`output`) | -1.0 | — | 1.00 | 0.0 | — | 422640 | open: zipper |
-| `fx.ms_eq` | EQ | 1.6 (`m_hs_gain`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.lofi` | Lo-fi | 0.0 (`wow`) | -2.1 | -70.8 | 1.00 | -0.0 | — | 0 | pass |
-| `fx.clipper` | Dynamics | 2.3 (`output`) | -0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.limiter` | Dynamics | 6.7 (`input`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.master_limiter` | Mastering | 6.3 (`input`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.utility` | Utility | 0.0 (`pan`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.imager` | Utility | 0.4 (`high_freq`) | +0.0 | — | 1.00 | 0.0 | — | 566836 | pass |
-| `fx.vibrato` | Modulation | 1.6 (`stereo`) | -0.0 | -83.4 | 1.00 | 0.0 | — | 0 | pass |
-| `fx.filter` | Filter | 4.2 (`drive`) | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
-| `fx.ladder` | Filter | 5.3 (`output`) | -6.7 | — | 1.00 | 0.0 | — | 572570 | pass (excused check) |
-| `fx.comb_filter` | Filter | 2.1 (`feedback`) | -1.1 | — | 1.00 | 0.0 | — | 412822 | pass (excused check) |
-| `fx.filter_seq` | Filter | 0.4 (`cutoff`) | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
-| `fx.transient` | Dynamics | 12.5 (`output`) | +0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.tremolo` | Modulation | 1.6 (`stereo`) | -2.8 | -77.5 | 1.00 | 0.0 | — | 0 | pass |
-| `fx.deesser` | Dynamics | 0.0 (`freq`) | -0.4 | — | 1.00 | 0.0 | — | 116 | pass |
-| `fx.tape` | Saturation | 9.5 (`output`) | +2.3 | -84.8 | 1.00 | -0.0 | — | 0 | open: zipper |
-| `fx.tape_echo` | Delay | 0.8 (`mix`) | -3.2 | -86.2 | 0.98 | -0.1 | — | 0 | pass |
-| `fx.exciter` | Enhancer | 8.3 (`output`) | +0.2 | — | 1.00 | 0.0 | — | 26220 | open: zipper |
-| `fx.amp` | Distortion | 11.0 (`output`) | -0.1 | -116.9 | 1.00 | 0.0 | — | 461916 | open: zipper |
-| `fx.multiband` | Dynamics | 5.6 (`output`) | -0.5 | — | 1.00 | 0.0 | — | 566840 | pass |
-| `fx.hall` | Reverb | 1.8 (`decay`) | -1.0 | -57.3 | 0.77 | -3.0 | 10.1 | 89 | pass |
-| `fx.freeze` | Granular | 2.6 (`density`) | -2.0 | -66.8 | 0.98 | -0.1 | — | 0 | pass |
-| `fx.spring` | Reverb | 2.1 (`mix`) | -1.2 | -92.0 | 0.79 | -0.6 | 9.7 | 0 | pass |
-| `fx.plate` | Reverb | 13.8 (`size`) | -2.4 | -91.3 | 0.94 | -0.1 | 12.7 | 0 | open: zipper |
-| `fx.ringmod` | Modulation | 9.7 (`drive`) | -3.1 | — | 1.00 | 0.0 | — | 516002 | open: zipper |
-| `fx.channel_strip` | Channel | 19.0 (`output`) | -0.0 | — | 1.00 | 0.0 | — | 0 | open: zipper |
-| `fx.gated_verb` | Reverb | 2.0 (`mix`) | +3.6 | -49.5 | 0.46 | -5.1 | 18.5 | 44665 | pass |
-| `fx.glue` | Dynamics | 13.2 (`makeup`) | -0.9 | — | 1.00 | 0.0 | — | 331496 | open: zipper |
-| `fx.console` | Saturation | 6.3 (`output`) | -0.9 | -106.2 | 1.00 | 0.0 | — | 418894 | open: zipper |
-| `fx.vocoder` | Modulation | 4.2 (`output`) | -10.5 | -61.6 | 1.00 | 0.0 | — | 109286 | pass (excused check) |
-| `fx.widener` | Utility | 1.7 (`balance`) | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
-| `fx.freqshift` | Modulation | 0.2 (`tone`) | -0.0 | -68.0 | 1.00 | 0.0 | — | 446466 | pass |
-| `fx.formant` | Filter | 1.7 (`drive`) | -7.5 | — | 1.00 | 0.0 | — | 547852 | pass (excused check) |
+| Effect | Category | Worst zipper (param) | Aliasing / driven dB | Gain dB | DC dBFS | Corr. | Mono dB | Ringing dB | Subnormals | Verdict |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `fx.bitcrush` | Lo-fi | 0.0 (`mix`) | -11.8 / -11.8 | +0.0 | -92.9 | 1.00 | 0.0 | — | 0 | pass (excused check) |
+| `fx.beat_repeat` | Glitch | 0.0 (`offset`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.ce1` | Modulation | -0.0 (`rate`) | — | -4.3 | -81.2 | 0.18 | -2.7 | — | 252473 | pass |
+| `fx.chorus` | Modulation | 1.6 (`mix`) | — | -2.5 | -71.7 | 0.84 | -0.4 | — | 0 | pass |
+| `fx.delay` | Delay | 0.0 (`time`) | — | -2.5 | — | 1.00 | 0.0 | — | 278652 | pass |
+| `fx.shimmer` | Reverb | 1.0 (`mix`) | — | -3.5 | -87.6 | 0.89 | -0.3 | 10.3 | 0 | pass |
+| `fx.doubler` | Modulation | 0.6 (`spread`) | — | +1.5 | -84.1 | 0.87 | -0.4 | — | 43 | pass |
+| `fx.drive` | Distortion | 0.3 (`tighten`) | — / -72.3 | -0.8 | — | 1.00 | 0.0 | — | 454018 | pass |
+| `fx.dimension` | Modulation | 0.2 (`width`) | — | +0.0 | -84.7 | 0.85 | -0.4 | — | 1796 | pass |
+| `fx.multi_chorus` | Modulation | 1.0 (`mix`) | — | -4.7 | -85.1 | 0.81 | -0.5 | — | 566290 | pass |
+| `fx.ensemble` | Modulation | 2.5 (`delay`) | — | -3.1 | -71.7 | 0.79 | -0.5 | — | 48 | pass |
+| `fx.barberpole` | Modulation | 1.2 (`mix`) | — | -0.1 | -103.1 | 0.96 | -0.1 | — | 6778 | pass |
+| `fx.flanger` | Modulation | 3.5 (`stereo`) | — | +0.3 | -73.3 | 0.80 | -1.0 | — | 271159 | pass |
+| `fx.wah` | Modulation | 0.7 (`mix`) | — | -6.3 | — | 1.00 | 0.0 | — | 565454 | pass (excused check) |
+| `fx.biphase` | Modulation | 1.5 (`mix`) | — | -1.0 | -67.2 | 0.70 | -1.1 | — | 526952 | pass |
+| `fx.phaser` | Modulation | 1.7 (`feedback`) | — | +0.2 | -70.6 | 0.94 | -0.2 | — | 565374 | pass |
+| `fx.pitch` | Pitch | 0.0 (`window`) | — | +0.2 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.univibe` | Modulation | 2.0 (`speed`) | — | -2.0 | -86.5 | 1.00 | 0.0 | — | 566722 | pass |
+| `fx.rotary` | Modulation | 0.1 (`spread`) | — | -1.4 | -78.5 | 0.71 | -1.5 | — | 330162 | pass |
+| `fx.compressor` | Dynamics | 0.3 (`mix`) | -96.7 / -96.7 | -1.7 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.ducker` | Dynamics | 0.0 (`threshold`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.opto` | Dynamics | 0.9 (`color`) | — / — | +3.4 | — | 1.00 | 0.0 | — | 421396 | pass |
+| `fx.gate` | Dynamics | 0.0 (`key_hpf`) | — / — | -0.0 | — | 1.00 | 0.0 | — | 0 | pass (excused check) |
+| `fx.expander` | Dynamics | 0.0 (`threshold`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.eq` | EQ | 4.2 (`b4_gain`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.dual_filter` | Filter | 1.5 (`b_cutoff`) | — / — | -2.4 | — | 1.00 | 0.0 | — | 498742 | pass (excused check) |
+| `fx.dynamic_eq` | EQ | 4.2 (`b4_gain`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.pro_eq` | EQ | 0.0 (`b1_freq`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.vintage_eq` | EQ | 2.5 (`high_boost`) | — | -1.0 | — | 1.00 | 0.0 | — | 422640 | pass |
+| `fx.ms_eq` | EQ | 1.6 (`m_hs_gain`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.lofi` | Lo-fi | 0.0 (`wow`) | — / — | -2.1 | -70.8 | 1.00 | -0.0 | — | 0 | pass (excused check) |
+| `fx.clipper` | Dynamics | 2.3 (`output`) | — / — | -0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.limiter` | Dynamics | 0.0 (`input`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass (excused check) |
+| `fx.master_limiter` | Mastering | 1.2 (`output`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass (excused check) |
+| `fx.utility` | Utility | 0.0 (`pan`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.ms20` | Filter | 1.5 (`drive`) | — / -48.2 | -5.1 | — | 1.00 | 0.0 | — | 510542 | pass (excused check) |
+| `fx.imager` | Utility | 0.4 (`high_freq`) | — | +0.0 | — | 1.00 | 0.0 | — | 566836 | pass |
+| `fx.vibrato` | Modulation | 1.6 (`stereo`) | — | -0.0 | -83.4 | 1.00 | 0.0 | — | 0 | pass |
+| `fx.filter` | Filter | 4.2 (`drive`) | — / — | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
+| `fx.ladder` | Filter | 5.3 (`output`) | — / -92.8 | -6.7 | — | 1.00 | 0.0 | — | 572570 | pass (excused check) |
+| `fx.ms20` | Filter | 1.5 (`drive`) | — / -48.2 | -5.1 | — | 1.00 | 0.0 | — | 510542 | pass (excused check) |
+| `fx.comb_filter` | Filter | 2.1 (`feedback`) | — / — | -1.1 | — | 1.00 | 0.0 | — | 412822 | pass (excused check) |
+| `fx.filter_seq` | Filter | 0.4 (`cutoff`) | — / — | -2.7 | — | 1.00 | 0.0 | — | 166 | pass (excused check) |
+| `fx.transient` | Dynamics | 1.2 (`attack`) | — / — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.swell` | Modulation | 1.0 (`threshold`) | — | -1.5 | -81.1 | 1.00 | 0.0 | — | 0 | pass |
+| `fx.tape_stop` | Glitch | 0.0 (`stop_time`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.tremolo` | Modulation | 1.6 (`stereo`) | — | -2.8 | -77.5 | 1.00 | 0.0 | — | 0 | pass |
+| `fx.deesser` | Dynamics | 0.0 (`threshold`) | — / — | -0.4 | — | 1.00 | 0.0 | — | 116 | pass |
+| `fx.tape` | Saturation | 4.7 (`hf_loss`) | — / — | +2.3 | -87.3 | 1.00 | -0.0 | — | 0 | pass |
+| `fx.tape_echo` | Delay | 0.8 (`mix`) | — | -3.2 | -86.2 | 0.98 | -0.1 | — | 0 | pass |
+| `fx.exciter` | Enhancer | 0.4 (`bass_amount`) | -81.9 / -68.8 | +0.2 | — | 1.00 | 0.0 | — | 26220 | pass |
+| `fx.amp` | Distortion | 0.4 (`mic`) | — / — | -0.1 | -112.2 | 1.00 | 0.0 | — | 461916 | pass |
+| `fx.multiband` | Dynamics | 5.7 (`output`) | — / — | -0.5 | — | 1.00 | 0.0 | — | 566840 | pass |
+| `fx.hall` | Reverb | 1.8 (`decay`) | — | -1.0 | -57.3 | 0.77 | -3.0 | 10.1 | 89 | pass |
+| `fx.freeze` | Granular | 2.6 (`density`) | — | -2.0 | -66.8 | 0.98 | -0.1 | — | 0 | pass |
+| `fx.spring` | Reverb | 2.3 (`mix`) | — | -1.0 | -90.6 | 0.77 | -0.6 | 9.6 | 0 | pass |
+| `fx.plate` | Reverb | 1.2 (`mix`) | — | -2.4 | -91.3 | 0.94 | -0.1 | 13.0 | 0 | pass |
+| `fx.ringmod` | Modulation | 1.8 (`stereo`) | — | -3.1 | — | 1.00 | 0.0 | — | 516002 | pass |
+| `fx.channel_strip` | Channel | 4.0 (`lpf`) | — / -77.8 | -0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.gated_verb` | Reverb | 2.0 (`mix`) | — | +3.6 | -49.5 | 0.46 | -5.1 | 18.5 | 44665 | pass |
+| `fx.glue` | Dynamics | 0.4 (`drive`) | -100.2 / -100.8 | -0.9 | — | 1.00 | 0.0 | — | 331496 | pass |
+| `fx.console` | Saturation | 2.3 (`drive`) | — / — | -0.9 | -102.2 | 1.00 | 0.0 | — | 418894 | pass |
+| `fx.vocoder` | Modulation | 4.2 (`output`) | — | -10.5 | -61.6 | 1.00 | 0.0 | — | 109286 | pass (excused check) |
+| `fx.widener` | Utility | 1.7 (`balance`) | — | +0.0 | — | 1.00 | 0.0 | — | 0 | pass |
+| `fx.freqshift` | Modulation | 0.2 (`tone`) | — | -0.0 | -68.0 | 1.00 | 0.0 | — | 446466 | pass |
+| `fx.formant` | Filter | 1.7 (`drive`) | — / -66.6 | -7.5 | — | 1.00 | 0.0 | — | 547852 | pass (excused check) |
+
+## Against the hardware
+
+Traits of each emulation against the published figures of the circuit it models. Instrument slopes: a 55 Hz note, cutoff 300 Hz, resonance, envelopes and key tracking at zero, odd harmonics compensated for 1/n and fitted over 1.2-4.8 kHz. Chorus: the lag of an impulse every 10 ms through the wet path.
+
+| Device | Trait | Published | Measured | Window | Source |
+| --- | --- | ---: | ---: | ---: | --- |
+| `synth.mono` | low-pass slope | 24 dB/oct | 23.81 dB/oct  | 20.00..28.00 | Moog transistor ladder, 4 poles (Minimoog service manual) |
+| `synth.memorymoog` | low-pass slope | 24 dB/oct | 22.84 dB/oct  | 20.00..28.00 | Moog ladder, 4 poles (Memorymoog service manual) |
+| `synth.prophet` | low-pass slope | 24 dB/oct | 24.26 dB/oct  | 20.00..28.00 | CEM3320 in 4-pole low pass (Prophet-5 Rev 3 service manual) |
+| `synth.sh101` | low-pass slope | 24 dB/oct | 23.83 dB/oct  | 20.00..28.00 | Roland IR3109 OTA, 4 poles (SH-101 service notes) |
+| `synth.poly` | low-pass slope | 24 dB/oct | 24.23 dB/oct  | 20.00..28.00 | Roland IR3109 OTA, 4 poles (Juno-60 service notes) |
+| `synth.monopoly` | low-pass slope | 24 dB/oct | 24.05 dB/oct  | 20.00..28.00 | SSM2044, 4 poles (Mono/Poly service manual) |
+| `synth.matrix` | low-pass slope | 24 dB/oct | 23.67 dB/oct  | 20.00..28.00 | CEM3372 4-pole low pass (Matrix-6 service manual) |
+| `synth.acid` | low-pass slope | 20 dB/oct | 18.38 dB/oct  | 15.00..25.00 | TB-303 diode ladder: 4 unequal poles, 18-24 dB/oct (Stinchcombe, 'Analysis of the TB-303 filter') |
+| `fx.filter` | low-pass slope, 12 dB mode | 12 dB/oct | 12.27 dB/oct  | 10.00..14.00 | its own Slope switch (2- and 4-pole state-variable) |
+| `fx.filter` | low-pass slope, 24 dB mode | 24 dB/oct | 24.51 dB/oct  | 22.00..26.00 | its own Slope switch (2- and 4-pole state-variable) |
+| `fx.filter` | resonant peak at 250 Hz, 44.1 kHz | on the cutoff (±50 cents) | -13.29 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 1000 Hz, 44.1 kHz | on the cutoff (±50 cents) | -18.21 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 4000 Hz, 44.1 kHz | on the cutoff (±50 cents) | -19.44 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 12000 Hz, 44.1 kHz | on the cutoff (±50 cents) | -12.02 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 250 Hz, 48.0 kHz | on the cutoff (±50 cents) | -13.02 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 1000 Hz, 48.0 kHz | on the cutoff (±50 cents) | -17.93 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 4000 Hz, 48.0 kHz | on the cutoff (±50 cents) | -19.57 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 12000 Hz, 48.0 kHz | on the cutoff (±50 cents) | -13.21 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 250 Hz, 96.0 kHz | on the cutoff (±50 cents) | -13.03 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 1000 Hz, 96.0 kHz | on the cutoff (±50 cents) | -17.99 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 4000 Hz, 96.0 kHz | on the cutoff (±50 cents) | -20.30 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.filter` | resonant peak at 12000 Hz, 96.0 kHz | on the cutoff (±50 cents) | -18.72 cents  | -50.00..50.00 | the Cutoff knob: a resonant peak tracks it at every sample rate |
+| `fx.chorus` | mode I LFO rate | 0.513 Hz | 0.50 Hz  | 0.46..0.56 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode I shortest delay | 1.66 ms | 1.67 ms  | 1.26..2.06 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode I longest delay | 5.35 ms | 5.38 ms  | 4.95..5.75 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode II LFO rate | 0.863 Hz | 0.83 Hz  | 0.78..0.95 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode II shortest delay | 1.66 ms | 1.67 ms  | 1.26..2.06 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode II longest delay | 5.35 ms | 5.38 ms  | 4.95..5.75 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+| `fx.chorus` | mode I+II LFO rate | 9.75 Hz | 9.64 Hz  | 8.77..10.73 | Juno-60 service notes; Kadis, 'Juno-60 chorus analysis' (MN3009 BBD) |
+
+## Tuning and sample rate
+
+Pitch of a held key with the detune and drift knobs at zero (the strongest of its first six harmonics, ±60 cents, over 1.4 s), in cents off A4 = 440 Hz equal temperament; limit ±5 cents. Level and brightness (spectral centroid to 16 kHz) of a held chord at 44.1 and 96 kHz re 48 kHz; limits ±1.5 dB and ×1.12.
+
+| Instrument | C2 | A4 | C6 | Level 44.1k / 96k dB | Brightness 44.1k / 96k | Verdict |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `synth.basic` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.monopoly` | +0.1 | -0.0 | -0.0 | -0.2 / -0.0 | 0.98 / 1.00 | pass |
+| `synth.chip` | +0.3 | +1.6 | -1.8 | -0.0 / +0.0 | 1.00 / 0.99 | pass |
+| `synth.proone` | +0.1 | -0.0 | -0.0 | -0.2 / +0.0 | 0.99 / 1.00 | pass |
+| `synth.mono` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.acid` | +0.0 | -0.0 | -0.0 | -0.4 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.odyssey` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 0.99 / 1.02 | pass |
+| `synth.organ` | +0.1 | -0.2 | +2.8 | -0.0 / +0.0 | 1.01 / 1.00 | pass |
+| `synth.memorymoog` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.poly` | +0.3 | -0.1 | -0.0 | -0.1 / -0.0 | 1.02 / 1.00 | pass |
+| `synth.alphajuno` | +0.5 | -0.1 | -0.1 | -0.1 / -0.0 | 1.03 / 1.00 | pass |
+| `synth.prophet` | +0.1 | -0.0 | -0.0 | -0.0 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.cs80` | -2.2 | -2.3 | -2.3 | +0.0 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.obx` | +0.1 | -0.0 | -0.0 | -0.1 / -0.0 | 1.04 / 1.00 | pass |
+| `synth.jupiter` | -0.0 | -0.0 | -0.0 | -0.0 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.polysix` | +1.1 | +0.3 | -0.0 | +0.0 / +0.0 | 1.01 / 1.00 | pass |
+| `synth.drums` | — | — | — | — | — | pass |
+| `synth.dx` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.matrix` | +0.1 | -0.0 | -0.0 | +0.0 / -0.0 | 0.96 / 0.99 | pass |
+| `synth.fm4` | +0.1 | -0.0 | -0.0 | -0.0 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.strings` | -0.0 | -0.0 | -0.0 | -0.0 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.sid` | +0.3 | +0.1 | -0.0 | -0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.sh101` | +0.1 | -0.0 | -0.0 | +0.0 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.wave` | +0.1 | -0.0 | -0.0 | +0.0 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.vector` | +0.1 | -0.0 | -0.0 | -0.1 / +0.0 | 1.02 / 1.00 | pass |
+| `synth.gameboy` | +0.0 | -0.6 | +3.4 | +0.0 / +0.0 | 1.00 / 0.99 | pass |
+| `synth.jx8p` | +0.3 | -0.1 | -0.0 | -0.1 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.amiga` | -0.3 | -0.6 | -1.4 | +0.0 / -0.0 | 1.00 / 0.99 | pass |
+| `synth.drumkit` | — | — | — | — | — | pass |
+| `synth.taurus` | +0.1 | -0.0 | -0.0 | -0.2 / -0.0 | 1.00 / 1.00 | pass |
+| `synth.sampler` | +0.1 | -0.0 | -0.0 | -0.2 / +0.0 | 1.00 / 1.00 | pass |
+| `synth.drumsampler` | — | — | — | — | — | pass |
+| `synth.drummachine` | — | — | — | — | — | pass |
+| `synth.additive` | +0.1 | -0.0 | -0.0 | -0.0 / +0.0 | 0.99 / 1.00 | pass |
+| `synth.cz` | +0.1 | -0.0 | -0.0 | +0.3 / +0.0 | 0.98 / 1.00 | pass |
+
+## Reverb and delay times
+
+RT60 from an impulse response (wet, no predelay; Schroeder integration, T20 extrapolated) against the Decay knob, window ×0.75-×1.33; the first echo of fx.delay against its Time, free and synced, within 3 %.
+
+| Effect | Check | Knob | Measured | Verdict |
+| --- | --- | ---: | ---: | --- |
+| `fx.hall` | RT60 at Decay 1 s | 1.0 s | 0.92 s | pass |
+| `fx.hall` | RT60 at Decay 3 s | 3.0 s | 2.84 s | pass |
+| `fx.plate` | RT60 at Decay 1 s | 1.0 s | 1.05 s | pass |
+| `fx.plate` | RT60 at Decay 3 s | 3.0 s | 2.79 s | pass |
+| `fx.spring` | RT60 at Decay 1 s | 1.0 s | 1.01 s | pass |
+| `fx.spring` | RT60 at Decay 3 s | 3.0 s | 2.99 s | pass |
+| `fx.shimmer` | RT60 at Decay 1 s | 1.0 s | 0.92 s | pass |
+| `fx.shimmer` | RT60 at Decay 3 s | 3.0 s | 2.55 s | pass |
+| `fx.delay` | echo at Time 10 ms | 10.0 ms | 10.00 ms | pass |
+| `fx.delay` | echo at Time 250 ms | 250.0 ms | 250.00 ms | pass |
+| `fx.delay` | echo at Time 1000 ms | 1000.0 ms | 1000.00 ms | pass |
+| `fx.delay` | echo synced 1/4 at 120 BPM | 500.0 ms | 500.00 ms | pass |
+| `fx.delay` | echo synced 1/8. at 100 BPM | 450.0 ms | 450.00 ms | pass |
+| `fx.delay` | echo synced 1/16T at 90 BPM | 111.1 ms | 111.10 ms | pass |
 
 ## Excused by design
 
@@ -123,66 +240,22 @@ Subnormals: output samples below `f32::MIN_POSITIVE` in 6 s after an impulse wit
 - `fx.gate` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated
 - `fx.limiter` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated
 - `fx.master_limiter` `lookahead` zipper: a lookahead change moves the latency; hosts compensate it, it is not automated
+- `fx.bitcrush` aliasing: by design: sample-rate reduction without a filter is aliasing, and that is the sound
+- `fx.lofi` aliasing: by design: its sample-rate reduction aliases on purpose
 - `fx.vocoder` gain: needs a carrier: with programme alone it passes only what its own carrier lets through
+- `fx.wah` gain: a wah is a swept band pass: at its defaults it passes the band around the pedal, not all
 - Filter effects gain: at their defaults they remove part of the spectrum on purpose
 - `synth.organ` clicks are measured with `click` = 0 (that click is the instrument's character)
+- `synth.sh101` clicks are measured with `env_amt` = 0, `cutoff` = 8000 (that click is the instrument's character)
+- `synth.monopoly` clicks are measured with `env_amt` = 0, `cutoff` = 8000 (that click is the instrument's character)
+- `synth.proone` clicks are measured with `env_amt` = 0, `cutoff` = 8000 (that click is the instrument's character)
+- `synth.odyssey` clicks are measured with `f_env` = 0, `cutoff` = 8000 (that click is the instrument's character)
+- `synth.monopoly` envelope timing is measured with `v2_detune` = 0, `v3_detune` = 0, `v4_detune` = 0 (otherwise a slow level swing that is not the envelope's reads as a slow attack)
+- `synth.poly` envelope timing is measured with `chorus` = 0 (otherwise a slow level swing that is not the envelope's reads as a slow attack)
+- `synth.taurus` envelope timing is measured with `beat` = 0 (otherwise a slow level swing that is not the envelope's reads as a slow attack)
+- `synth.polysix` envelope timing is measured with `fx` = 0 (otherwise a slow level swing that is not the envelope's reads as a slow attack)
 - Drum instruments are not measured for clicks or aliasing: they are all transient, and some are noise.
 
 ## Open defects
 
-| Device | Check | Measured |
-| --- | --- | --- |
-| `synth.monopoly` | aliasing | C7 aliasing -47.9 dB > -50 dB |
-| `synth.monopoly` | release click | 11.4 dB > 6 dB |
-| `synth.monopoly` | steal click | 12.3 dB > 6 dB |
-| `synth.monopoly` | attack time | `amp_attack` 100 ms reaches 90 % in 424 ms |
-| `synth.chip` | aliasing | C7 aliasing -39.9 dB > -50 dB |
-| `synth.acid` | aliasing | C7 aliasing -47.4 dB > -50 dB |
-| `synth.organ` | aliasing | C7 aliasing -48.6 dB > -50 dB |
-| `synth.organ` | steal click | 6.2 dB > 6 dB |
-| `synth.poly` | aliasing | C7 aliasing -39.6 dB > -50 dB |
-| `synth.poly` | attack time | `attack` 100 ms reaches 90 % in 354 ms |
-| `synth.obx` | aliasing | C7 aliasing -48.0 dB > -50 dB |
-| `synth.dx` | release click | 16.2 dB > 6 dB |
-| `synth.dx` | steal click | 8.6 dB > 6 dB |
-| `synth.matrix` | aliasing | C7 aliasing -43.7 dB > -50 dB |
-| `synth.fm4` | steal click | 7.5 dB > 6 dB |
-| `synth.sid` | aliasing | C7 aliasing -49.7 dB > -50 dB |
-| `synth.sh101` | aliasing | C7 aliasing -48.1 dB > -50 dB |
-| `synth.sh101` | attack click | 6.4 dB > 6 dB |
-| `synth.sh101` | steal click | 17.9 dB > 6 dB |
-| `synth.wave` | release click | 20.3 dB > 6 dB |
-| `synth.wave` | attack click | 16.8 dB > 6 dB |
-| `synth.wave` | steal click | 6.4 dB > 6 dB |
-| `synth.vector` | release click | 12.3 dB > 6 dB |
-| `synth.sampler` | release click | 6.7 dB > 6 dB |
-| `synth.sampler` | attack click | 10.0 dB > 6 dB |
-| `synth.sampler` | steal click | 39.3 dB > 6 dB |
-| `synth.additive` | release click | 16.3 dB > 6 dB |
-| `synth.additive` | attack click | 7.6 dB > 6 dB |
-| `synth.additive` | steal click | 22.9 dB > 6 dB |
-| `synth.cz` | steal click | 12.8 dB > 6 dB |
-| `fx.drive` | zipper | `output` sweep 8.3 dB > 6 dB |
-| `fx.compressor` | zipper | `makeup` sweep 11.7 dB > 6 dB |
-| `fx.opto` | zipper | `gain` sweep 7.4 dB > 6 dB |
-| `fx.expander` | zipper | `lookahead` sweep 6.3 dB > 6 dB |
-| `fx.expander` | zipper | `output` sweep 19.2 dB > 6 dB |
-| `fx.eq` | zipper | `b4_gain` sweep 11.1 dB > 6 dB |
-| `fx.eq` | zipper | `output` sweep 12.5 dB > 6 dB |
-| `fx.dynamic_eq` | zipper | `b4_gain` sweep 11.1 dB > 6 dB |
-| `fx.dynamic_eq` | zipper | `output` sweep 12.5 dB > 6 dB |
-| `fx.vintage_eq` | zipper | `output` sweep 12.2 dB > 6 dB |
-| `fx.limiter` | zipper | `input` sweep 6.7 dB > 6 dB |
-| `fx.master_limiter` | zipper | `input` sweep 6.3 dB > 6 dB |
-| `fx.transient` | zipper | `output` sweep 12.5 dB > 6 dB |
-| `fx.tape` | zipper | `output` sweep 9.5 dB > 6 dB |
-| `fx.exciter` | zipper | `output` sweep 8.3 dB > 6 dB |
-| `fx.amp` | zipper | `output` sweep 11.0 dB > 6 dB |
-| `fx.plate` | zipper | `size` sweep 13.8 dB > 6 dB |
-| `fx.ringmod` | zipper | `drive` sweep 9.7 dB > 6 dB |
-| `fx.channel_strip` | zipper | `input` sweep 18.1 dB > 6 dB |
-| `fx.channel_strip` | zipper | `hf_gain` sweep 8.5 dB > 6 dB |
-| `fx.channel_strip` | zipper | `comp_threshold` sweep 12.3 dB > 6 dB |
-| `fx.channel_strip` | zipper | `output` sweep 19.0 dB > 6 dB |
-| `fx.glue` | zipper | `makeup` sweep 13.2 dB > 6 dB |
-| `fx.console` | zipper | `output` sweep 6.3 dB > 6 dB |
+None.

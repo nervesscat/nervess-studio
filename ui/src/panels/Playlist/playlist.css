@@ -64,7 +64,7 @@
 .pl-track.is-group { background: linear-gradient(90deg, var(--panel-3), var(--panel-2)); }
 .pl-track.is-group .pl-track-name { text-transform: uppercase; letter-spacing: 0.04em; font-size: var(--fs-small); }
 .pl-track.is-group.is-selected { background: var(--panel-3); }
-.pl-fold { width: 14px; height: 16px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 11px; line-height: 1; flex: none; cursor: pointer; }
+.pl-fold { width: 14px; height: 16px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-small); line-height: 1; flex: none; cursor: pointer; }
 .pl-fold:hover { color: var(--text-bright); }
 
 /* Take lanes (swipe comping), under a track row */

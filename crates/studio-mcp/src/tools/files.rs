@@ -138,7 +138,7 @@ fn resolve_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
 }
 
 /// A project path argument: like [`resolve_path`], but a bare file name goes in `projects/`.
-fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_path(ctx: &Ctx, p: &str) -> Result<PathBuf, String> {
     let bare = Path::new(p.trim()).components().count() == 1 && !Path::new(p.trim()).is_absolute();
     if bare {
         Ok(projects_dir(ctx).join(p.trim()))

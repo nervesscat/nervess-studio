@@ -15,10 +15,13 @@ mod doctor;
 mod flac;
 mod image;
 mod info;
+mod interchange;
 mod log;
 mod ls;
+mod per_track;
 mod play;
 mod qc;
+mod recordings;
 mod render;
 mod replay;
 mod run;
@@ -108,6 +111,19 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
+    /// The WAV files in a recordings folder and which of the projects use them (as a clip or a
+    /// take); `--prune` deletes the ones none of the given projects uses.
+    Recordings {
+        /// The recordings folder (the studio's data dir has one: `recordings/`).
+        dir: PathBuf,
+        /// Every project that may use them: a file only these projects ignore is "unused".
+        #[arg(required = true)]
+        projects: Vec<PathBuf>,
+        #[arg(long)]
+        prune: bool,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
     /// Summarise a project: tempo, length, tracks with their devices and clips.
     Info {
         project: PathBuf,
@@ -147,6 +163,9 @@ enum Cmd {
         query: Option<String>,
         #[arg(long)]
         role: Option<String>,
+        /// Only presets with this tag, e.g. bass, pad, 80s (repeatable: all must match).
+        #[arg(long = "tag")]
+        tags: Vec<String>,
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
@@ -180,8 +199,12 @@ enum Cmd {
         /// Add the short-term loudness once a second.
         #[arg(long)]
         envelope: bool,
+        /// For a project: measure each track alone too (loudness against the mix).
+        #[arg(long)]
+        tracks: bool,
     },
-    /// Convert an audio file between WAV and FLAC, bit depths and sample rates.
+    /// Convert an audio file between WAV and FLAC, bit depths and sample rates, or a project
+    /// between .nervess and .dawproject (Bitwig, Studio One, Cubase), or to .mid.
     Convert {
         input: PathBuf,
         /// The output file; its extension (.wav or .flac) sets the format.
@@ -378,6 +401,22 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
+    /// Print how to register `nervess mcp` with an MCP client (this binary's full path).
+    McpConfig {
+        /// json: an `mcpServers` entry for a client's config file; claude: a `claude mcp add`
+        /// command line.
+        #[arg(long, value_parser = ["json", "claude"], default_value = "json")]
+        r#for: String,
+        /// The server's name in the client.
+        #[arg(long, default_value = "nervess-studio")]
+        name: String,
+        /// Pass `--no-audio` to the server.
+        #[arg(long)]
+        no_audio: bool,
+        /// Pass `--data <dir>` to the server.
+        #[arg(long)]
+        data: Option<PathBuf>,
+    },
     /// Serve MCP over stdin/stdout (the same as `nervess-studio --stdio`).
     Mcp {
         /// Data dir for the action log, autosaves and samples.
@@ -456,7 +495,7 @@ struct RenderArgs {
     /// Title tag (default: the project's name).
     #[arg(long)]
     title: Option<String>,
-    /// Artist tag.
+    /// Artist tag (default: the project info's artist).
     #[arg(long)]
     artist: Option<String>,
     /// Album tag.
@@ -503,6 +542,9 @@ struct RunArgs {
 #[derive(Args)]
 struct MidiArgs {
     midi: PathBuf,
+    /// Only show what the file holds (tracks, notes, ranges, tempo, length); write nothing.
+    #[arg(long, conflicts_with_all = ["out", "into", "force"])]
+    info: bool,
     /// The project to write (default: next to the MIDI file, `<name>.nervess`).
     #[arg(short, long)]
     out: Option<PathBuf>,
@@ -727,6 +769,30 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 }
             }
         }
+        Cmd::Recordings {
+            dir,
+            projects,
+            prune,
+            format,
+        } => {
+            let mut used = Vec::new();
+            for path in &projects {
+                let p = open(path)?;
+                let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                used.push((
+                    path.display().to_string(),
+                    recordings::used_sources(&p, &base),
+                ));
+            }
+            let rows = recordings::scan(&dir, &used)?;
+            if prune {
+                recordings::prune(&rows)?;
+            }
+            match format {
+                OutFormat::Json => print_json(&json!({ "files": rows, "pruned": prune })),
+                OutFormat::Md => out(&recordings::markdown(&rows, prune)),
+            }
+        }
         Cmd::Info { project, format } => {
             let p = open(&project)?;
             let v = info_json(&p);
@@ -784,12 +850,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
         Cmd::Presets {
             query,
             role,
+            tags,
             format,
         } => {
             let infos = devices::select(devices::parse_role(role.as_deref())?, query.as_deref())?;
             match format {
-                OutFormat::Json => print_json(&devices::presets_json(&infos)),
-                OutFormat::Md => out(&devices::presets_markdown(&infos)),
+                OutFormat::Json => print_json(&devices::presets_json(&infos, &tags)),
+                OutFormat::Md => out(&devices::presets_markdown(&infos, &tags)),
             }
         }
         Cmd::Analyze {
@@ -802,6 +869,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             no_clip,
             sections,
             envelope,
+            tracks,
         } => {
             let spec = qc::Spec {
                 lufs,
@@ -812,6 +880,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let files = expand_audio(&files)?;
             let mut rows = Vec::new();
             let mut extras = Vec::new();
+            let mut per_tracks = Vec::new();
             for file in &files {
                 let mut section_list = Vec::new();
                 let audio = if is_project(file) {
@@ -832,8 +901,26 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                         }
                     }
                     let seconds = p.beats_to_seconds(p.length_beats()) + 2.0;
-                    render::render_audio(&p, base_dir(file).as_deref(), rate, 0.0, seconds)
+                    let audio =
+                        render::render_audio(&p, base_dir(file).as_deref(), rate, 0.0, seconds);
+                    if tracks {
+                        let mix = studio_engine::analysis::loudness_lufs(&audio);
+                        per_tracks.push(Some(per_track::measure(
+                            &p,
+                            base_dir(file).as_deref(),
+                            rate,
+                            seconds,
+                            mix,
+                        )));
+                    } else {
+                        per_tracks.push(None);
+                    }
+                    audio
                 } else {
+                    per_tracks.push(None);
+                    if tracks {
+                        bail!("--tracks needs a project file: {} is audio", file.display());
+                    }
                     if sections {
                         bail!(
                             "--sections needs a project file: {} is audio",
@@ -854,8 +941,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => {
                     let mut out: Vec<serde_json::Value> = Vec::new();
-                    for ((r, checks), (secs, env)) in rows.iter().zip(&extras) {
+                    for (((r, checks), (secs, env)), per) in
+                        rows.iter().zip(&extras).zip(&per_tracks)
+                    {
                         let mut v = serde_json::to_value(r)?;
+                        if let Some(per) = per {
+                            v["tracks"] = serde_json::to_value(per)?;
+                        }
                         if let Some(secs) = secs {
                             v["sections"] = serde_json::to_value(secs)?;
                         }
@@ -878,6 +970,9 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                     out(&analyse::markdown(&rows[0].0));
                     if let Some(secs) = &extras[0].0 {
                         out(&analyse::sections_markdown(secs));
+                    }
+                    if let Some(per) = &per_tracks[0] {
+                        print!("{}", per_track::markdown(per));
                     }
                     if let Some(env) = &extras[0].1 {
                         let line: Vec<String> = env
@@ -986,6 +1081,10 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             mono,
             force,
         } => {
+            if interchange::handles(&input, &output) {
+                print_json(&interchange::convert(&input, &output, force)?);
+                return Ok(0);
+            }
             if output.exists() && !force {
                 bail!("{} exists (--force to replace it)", output.display());
             }
@@ -1261,6 +1360,9 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             if no_audio {
                 opts.audio = studio_server::transport::AudioMode::Silent;
             }
+            // The server logs (where it listens, warnings) through tracing, as the studio
+            // binary does: to stderr and the rotating file in the data folder.
+            let _log = studio_server::logging::init(&opts.log_level, Some(&opts.log_dir()));
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?
@@ -1280,6 +1382,43 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => print_json(&r),
                 OutFormat::Md => print!("{}", doctor::markdown(&r)),
+            }
+        }
+        Cmd::McpConfig {
+            r#for,
+            name,
+            no_audio,
+            data,
+        } => {
+            let exe = std::env::current_exe()
+                .ok()
+                .and_then(|p| std::fs::canonicalize(p).ok())
+                .map_or_else(|| "nervess".to_string(), |p| p.display().to_string());
+            let mut args = vec!["mcp".to_string()];
+            if no_audio {
+                args.push("--no-audio".into());
+            }
+            if let Some(d) = data {
+                args.push("--data".into());
+                args.push(std::path::absolute(&d).unwrap_or(d).display().to_string());
+            }
+            if r#for == "claude" {
+                let quote = |s: &str| {
+                    if s.contains([' ', '"', '\'']) {
+                        format!("'{}'", s.replace('\'', "'\\''"))
+                    } else {
+                        s.to_string()
+                    }
+                };
+                let rest: Vec<String> = args.iter().map(|a| quote(a)).collect();
+                println!(
+                    "claude mcp add {} -- {} {}",
+                    quote(&name),
+                    quote(&exe),
+                    rest.join(" ")
+                );
+            } else {
+                print_json(&json!({ "mcpServers": { name: { "command": exe, "args": args } } }));
             }
         }
         Cmd::Mcp {
@@ -1352,7 +1491,11 @@ fn render_project(a: &RenderArgs, path: &Path) -> Result<serde_json::Value> {
         fixed_gain_db: None,
         tags: (!a.no_tags).then(|| tags::Tags {
             title: a.title.clone(),
-            artist: a.artist.clone(),
+            // The project's own credits when the command line names none.
+            artist: a
+                .artist
+                .clone()
+                .or_else(|| Some(project.info.artist.clone()).filter(|s| !s.trim().is_empty())),
             album: a.album.clone(),
             comment: a.comment.clone(),
             bpm: Some(project.tempo_bpm),
@@ -1482,7 +1625,7 @@ fn cmd_midi(a: MidiArgs) -> Result<i32> {
         (None, Some(b)) => b.clone(),
         (None, None) => a.midi.with_extension(studio_files::project::EXTENSION),
     };
-    if base.as_ref() != Some(&out) && out.exists() && !a.force {
+    if !a.info && base.as_ref() != Some(&out) && out.exists() && !a.force {
         bail!("{} exists (--force to replace it)", out.display());
     }
     let opts = studio_files::midi::ImportOptions {
@@ -1500,6 +1643,46 @@ fn cmd_midi(a: MidiArgs) -> Result<i32> {
         }
     }
     let import = studio_files::midi::import_file(&project, &a.midi, &opts)?;
+    if a.info {
+        // The import applied to a scratch copy: what each part would become.
+        let mut scratch = project.clone();
+        for c in &import.commands {
+            studio_core::apply(&mut scratch, c).map_err(|e| anyhow::anyhow!("{e}"))?;
+        }
+        let parts: Vec<serde_json::Value> = scratch
+            .tracks
+            .iter()
+            .filter(|t| !project.tracks.iter().any(|x| x.id == t.id))
+            .map(|t| {
+                let notes: Vec<&studio_core::Note> = scratch
+                    .clips
+                    .iter()
+                    .filter(|c| c.track == t.id)
+                    .flat_map(|c| match &c.content {
+                        studio_core::ClipContent::Midi { notes } => notes.iter().collect(),
+                        _ => Vec::new(),
+                    })
+                    .collect();
+                let lo = notes.iter().map(|n| n.pitch).min();
+                let hi = notes.iter().map(|n| n.pitch).max();
+                json!({
+                    "name": t.name,
+                    "instrument": t.instrument.as_ref().map(|d| d.kind.clone()),
+                    "notes": notes.len(),
+                    "lowest": lo,
+                    "highest": hi,
+                })
+            })
+            .collect();
+        print_json(&json!({
+            "file": a.midi,
+            "tracks": parts,
+            "notes": import.notes,
+            "tempo_bpm": import.tempo_bpm,
+            "length_beats": import.length_beats,
+        }));
+        return Ok(0);
+    }
     let mut session = Session::new(project);
     let mut commands = Vec::new();
     if base.is_none() {

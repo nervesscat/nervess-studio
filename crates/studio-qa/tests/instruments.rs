@@ -30,7 +30,8 @@ fn every_instrument_meets_the_sound_quality_limits() {
 #[test]
 fn every_instrument_makes_sound_on_the_bench() {
     for b in bench_instruments() {
-        if b.category != "Drums" {
+        // Drums may rest on the test phrase; an external instrument plays hardware over MIDI.
+        if b.category != "Drums" && b.category != "External" {
             assert!(b.rms_db > -60.0, "{} rms {} dBFS", b.kind, b.rms_db);
         }
     }

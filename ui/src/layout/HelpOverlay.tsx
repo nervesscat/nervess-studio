@@ -11,6 +11,7 @@ import {
 import { formatCombo, GLOBAL, listShortcuts, onShortcutsChange, scopesOf } from "../shortcuts";
 import { useStudio } from "../store";
 import { buildKeymap, scopeLabel } from "./keymap";
+import { Icon } from "../components/Icon";
 
 /**
  * The keyboard map (F1 / ?), generated from the registry: every binding by group, with the panel
@@ -121,8 +122,8 @@ export function HelpOverlay() {
               Reset {customised} custom
             </button>
           )}
-          <button className="icon-btn" title="Close (Esc)" onClick={close}>
-            ×
+          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
+            <Icon name="close" size={12} />
           </button>
         </div>
         <div className="help-cols">
@@ -173,7 +174,7 @@ export function HelpOverlay() {
                           )}
                           {!capturing && r.keys.length > 0 && (
                             <button className="help-row-btn" title="Remove the key" onClick={() => setBinding(r.scope, r.label, [])}>
-                              ×
+                              <Icon name="close" size={12} />
                             </button>
                           )}
                         </>

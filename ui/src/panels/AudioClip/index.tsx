@@ -15,6 +15,10 @@ import { draw, editorPeakLevel, HANDLE, lineMap, readPalette, type Palette, type
 import * as g from "./geometry";
 import { clipMenu, fadeMenu } from "./menus";
 import { Toolbar } from "./Toolbar";
+import { DEFAULT_SENSITIVITY, transientRequest } from "./transients";
+import { useTransients } from "./useTransients";
+import { runAudioTool } from "../../lib/audioTools";
+import { DEFAULT_THRESHOLD_DB, stripRequest, tidyThreshold } from "./silence";
 import { clipPeak, normalizeGain } from "./wave";
 import "../PianoRoll/pianoroll.css";
 import "./audioclip.css";
@@ -58,6 +62,10 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [selectedPoint, setSelectedPoint] = useState(-1);
   const [hot, setHot] = useState<Scene["hot"]>(null);
+  const [showHits, setShowHits] = useState(false);
+  const [sensitivity, setSensitivity] = useState(DEFAULT_SENSITIVITY);
+  const [thresholdDb, setThresholdDb] = useState(DEFAULT_THRESHOLD_DB);
+  const hits = useTransients(clip, showHits && !!a, sensitivity, bpm);
 
   // A landed edit (or anyone else's) replaces the preview.
   useEffect(() => setPreview(null), [clip.content]);
@@ -137,6 +145,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         selectedPoint,
         hot,
         playhead: beat >= 0 && beat <= clip.length ? beat : null,
+        transients: showHits ? hits : null,
       },
       palette.current,
     );
@@ -195,6 +204,9 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
     const cmd = g.splitCommand(clip, playing ? currentBeat() : position);
     if (cmd) void run(cmd);
   };
+  const slice = () => void runAudioTool("slice_clip", transientRequest(clip.id, sensitivity));
+  const toSampler = () => void runAudioTool("slice_to_sampler", transientRequest(clip.id, sensitivity));
+  const stripSilence = () => void runAudioTool("strip_silence", stripRequest(clip.id, thresholdDb));
   const fit = () => setView((v) => g.fitView(clip.length, v.width, v.height));
   const zoom = (f: number) => setView((v) => g.zoomAt(v, f, v.width / 2, clip.length));
 
@@ -372,6 +384,16 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         onSplit={split}
         onFit={fit}
         onZoom={zoom}
+        transients={showHits}
+        onTransients={setShowHits}
+        sensitivity={sensitivity}
+        onSensitivity={(v) => setSensitivity(transientRequest(clip.id, v).sensitivity!)}
+        hitCount={hits ? hits.length : null}
+        onSlice={slice}
+        onToSampler={toSampler}
+        thresholdDb={thresholdDb}
+        onThreshold={(v) => setThresholdDb(tidyThreshold(v))}
+        onStripSilence={stripSilence}
       />
       <div className="pr-canvas-wrap" ref={wrap}>
         <canvas
@@ -382,6 +404,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
           data-scroll-beat={view.scrollBeat}
           data-points={envelope.length}
           data-play-beat={playBeat}
+          data-transients={showHits && hits ? hits.length : undefined}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

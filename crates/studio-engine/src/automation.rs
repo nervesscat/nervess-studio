@@ -9,7 +9,7 @@
 //! Automation plays only while the transport does. With the transport stopped the mixer uses
 //! its faders and automated device params go back to their own (manual) values.
 
-use studio_core::{AutomationTarget, CurveShape, Id, Project};
+use studio_core::{AutomationTarget, CurveShape, Id, PanLaw, Project};
 use studio_device::DeviceInfo;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -276,6 +276,7 @@ impl Automation {
         index: Option<usize>,
         volume_db: f32,
         pan: f32,
+        law: PanLaw,
         start: Option<f64>,
         beats_per_frame: f64,
         frames: usize,
@@ -301,7 +302,7 @@ impl Automation {
             None => Some(own),
         };
         let fixed = match (fixed(vol, volume_db), fixed(pan_lane, pan)) {
-            (Some(v), Some(p)) => Some(gains(index.is_some(), p, v)),
+            (Some(v), Some(p)) => Some(gains(index.is_some(), law, p, v)),
             _ => None,
         };
         Fader {
@@ -310,6 +311,7 @@ impl Automation {
             volume_db,
             pan_value: pan,
             stereo: index.is_some(),
+            law,
             start,
             beats_per_frame,
             fixed,
@@ -328,10 +330,10 @@ impl Automation {
 /// Frames between device-param updates while a lane moves (0.67 ms at 48 kHz).
 pub(crate) const AUTOMATION_STEP: usize = 32;
 
-fn gains(stereo: bool, pan: f32, volume_db: f32) -> (f32, f32) {
+fn gains(stereo: bool, law: PanLaw, pan: f32, volume_db: f32) -> (f32, f32) {
     let g = studio_device::db_to_gain(volume_db);
     if stereo {
-        crate::renderer::pan_gains(pan, g)
+        crate::strip::pan_law_gains(law, pan, g)
     } else {
         (g, g)
     }
@@ -344,6 +346,7 @@ pub(crate) struct Fader<'a> {
     volume_db: f32,
     pan_value: f32,
     stereo: bool,
+    law: PanLaw,
     start: f64,
     beats_per_frame: f64,
     /// The gains when nothing moves this block.
@@ -366,7 +369,12 @@ impl Fader<'_> {
             Some((l, c)) => l.value_from(c, beat),
             None => self.pan_value,
         };
-        gains(self.stereo, pan, vol)
+        gains(self.stereo, self.law, pan, vol)
+    }
+
+    /// The gains for the whole block when no lane moves in it (`None`: they change by frame).
+    pub(crate) fn fixed(&self) -> Option<(f32, f32)> {
+        self.fixed
     }
 }
 

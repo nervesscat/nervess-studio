@@ -3,7 +3,7 @@
 .tp-group:last-of-type { border-right: 0; }
 .tp-fill { flex: 1; }
 .tp-logo { width: 22px; height: 22px; border-radius: 4px; background: var(--accent); color: var(--on-accent); font-weight: 800; display: flex; align-items: center; justify-content: center; margin-right: 4px; }
-.tp-btn { min-width: 26px; height: 24px; padding: 0 5px; font-size: 13px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; background: var(--panel); }
+.tp-btn { min-width: 26px; height: 24px; padding: 0 5px; font-size: var(--fs-icon); line-height: 1; display: inline-flex; align-items: center; justify-content: center; background: var(--panel); }
 .tp-btn.on { background: var(--accent-dim); border-color: var(--accent); }
 .tp-play { min-width: 32px; color: var(--ok); }
 .tp-play.on { background: #2f5a35; border-color: var(--ok); color: #d6ffd8; }
@@ -11,7 +11,7 @@
 .tp-rec.on { background: #6b2a1d; border-color: var(--danger); color: #ffd9d0; animation: blink 1s infinite; }
 .tp-tap { font-size: var(--fs-tiny); font-weight: 600; min-width: 34px; font-family: var(--mono); }
 .tp-field { display: flex; align-items: center; gap: 3px; }
-.tp-unit { font-size: 9px; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
+.tp-unit { font-size: var(--fs-micro); font-weight: 700; letter-spacing: .06em; color: var(--muted); }
 .tp-name { max-width: 200px; min-width: 60px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text-bright); padding: 0 6px; cursor: text; }
 .tp-name-input { width: 180px; }
 .tp-dirty { color: var(--accent); }
@@ -20,9 +20,9 @@
 
 /* LCD */
 .tp-lcd { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; min-width: 112px; height: 34px; padding: 0 8px; background: var(--lcd-bg); border: 1px solid var(--line-2); border-radius: var(--radius); cursor: text; box-shadow: inset 0 1px 4px rgba(0,0,0,.6); margin: 0 4px; }
-.tp-lcd-main { font: 600 17px/1 var(--mono); color: var(--accent); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
-.tp-lcd-sub { font: 10px/1.2 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
-.tp-lcd.is-editing input { width: 100%; height: 24px; background: transparent; border: 0; font: 600 16px var(--mono); color: var(--accent); text-align: right; }
+.tp-lcd-main { font: 600 var(--fs-lcd)/1 var(--mono); color: var(--accent); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.tp-lcd-sub { font: var(--fs-tiny)/1.2 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tp-lcd.is-editing input { width: 100%; height: 24px; background: transparent; border: 0; font: 600 var(--fs-lcd) var(--mono); color: var(--accent); text-align: right; }
 
 /* File menu */
 
@@ -65,7 +65,7 @@
 .tp-cpu-hot .tp-cpu-fill { background: var(--meter-high); }
 .tp-cpu-val { min-width: 30px; text-align: right; font-size: var(--fs-tiny); font-variant-numeric: tabular-nums; color: var(--text); }
 .tp-cpu-hot .tp-cpu-val { color: var(--danger); }
-.tp-cpu-xruns { font-size: 9px; padding: 0 3px; border-radius: 2px; color: var(--muted); border: 1px solid var(--line-2); }
+.tp-cpu-xruns { font-size: var(--fs-micro); padding: 0 3px; border-radius: 2px; color: var(--muted); border: 1px solid var(--line-2); }
 .tp-cpu.xrun .tp-cpu-xruns { color: var(--on-accent); background: var(--danger); border-color: var(--danger); }
 .tp-cpu.stalled { border-color: var(--warn); }
 
@@ -77,9 +77,9 @@
 
 /* Recording */
 .tp-rec.is-count { background: #5a4419; border-color: var(--warn); color: var(--warn); animation: blink .5s infinite; }
-.tp-small { font-size: 9px; font-weight: 700; letter-spacing: .04em; min-width: 0; padding: 0 4px; }
-.tp-drop { min-width: 12px; padding: 0 2px; font-size: 9px; margin-left: -2px; }
-.tp-piano { font: 10px var(--mono); color: var(--accent); min-width: 54px; }
+.tp-small { font-size: var(--fs-micro); font-weight: 700; letter-spacing: .04em; min-width: 0; padding: 0 4px; }
+.tp-drop { min-width: 12px; padding: 0 2px; font-size: var(--fs-micro); margin-left: -2px; }
+.tp-piano { font: var(--fs-tiny) var(--mono); color: var(--accent); min-width: 54px; }
 
 /* Laptop widths (1366, 1280): the transport is wider than the window, so the master knob, its
    meter and the help button fell off the right edge. The snap select goes first (the playlist
@@ -94,3 +94,20 @@
 .vd-list { max-height: 320px; }
 .vd-item { grid-template-columns: auto 1fr 2fr; height: 34px; align-items: center; }
 .project-thumb { display: block; border-radius: 2px; }
+/* Project info */
+.pi-row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; }
+.pi-notes { display: flex; flex-direction: column; gap: 4px; }
+.pi-notes textarea { width: 100%; resize: vertical; font: inherit; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; box-sizing: border-box; }
+.pi-meta { font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Folder browser (Open and Save) */
+.fb { display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
+.fb-places { display: flex; flex-direction: column; gap: 2px; }
+.fb-place { text-align: left; border: 0; background: transparent; height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-place.on { background: var(--sel); }
+.fb-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fb-bar { display: flex; gap: 6px; align-items: center; }
+.fb-dir { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.fb-list { max-height: 220px; }
+.fb-item { grid-template-columns: 16px 1fr auto; }
+.fb-icon { color: var(--dim); }
+.fb-empty { padding: 6px; }

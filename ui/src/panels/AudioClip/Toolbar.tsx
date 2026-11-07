@@ -2,6 +2,7 @@ import type { FadeCurve } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { formatDb, parseDb } from "../../components/scale";
 import { FADE_CURVES, type FadeEdge, type PropsChange } from "./geometry";
+import { MAX_THRESHOLD_DB, MIN_THRESHOLD_DB } from "./silence";
 
 export interface ToolbarProps {
   clipName: string;
@@ -28,6 +29,19 @@ export interface ToolbarProps {
   onSplit: () => void;
   onFit: () => void;
   onZoom: (factor: number) => void;
+  /** Transient markers shown, their sensitivity (0..1) and how many there are (null: fetching). */
+  transients: boolean;
+  onTransients: (on: boolean) => void;
+  sensitivity: number;
+  onSensitivity: (v: number) => void;
+  hitCount: number | null;
+  /** Slice the clip at its transients / into a sampler (server tools, one undo step each). */
+  onSlice: () => void;
+  onToSampler: () => void;
+  /** Strip silence below `thresholdDb` (a server tool, one undo step). */
+  thresholdDb: number;
+  onThreshold: (db: number) => void;
+  onStripSilence: () => void;
 }
 
 const fmtBeats = (b: number) => (b > 0 ? `${Math.round(b * 100) / 100}b` : "off");
@@ -89,6 +103,47 @@ export function Toolbar(p: ToolbarProps) {
       <button className="pr-btn" disabled={!p.canSplit} title="Split the clip at the playhead (when it is inside the clip)" onClick={p.onSplit}>
         Split at playhead
       </button>
+      <span className="pr-sep" />
+      <Toggle on={p.transients} onChange={p.onTransients} label="Transients" wide title="Show the clip's detected hits as markers" />
+      <NumberDrag
+        value={p.sensitivity}
+        min={0}
+        max={1}
+        step={0.01}
+        pixelsPerStep={2}
+        format={(v) => `${Math.round(v * 100)}%`}
+        parse={(t) => Number(t.replace("%", "")) / 100}
+        width={44}
+        title="Transient sensitivity: higher finds softer hits (also used by Slice and To sampler)"
+        onCommit={p.onSensitivity}
+      />
+      {p.transients && (
+        <span className="pr-count" title="Transients found">
+          {p.hitCount === null ? "…" : `${p.hitCount} hit${p.hitCount === 1 ? "" : "s"}`}
+        </span>
+      )}
+      <button className="pr-btn" title="Cut the clip into pieces at its transients (zero-crossing cuts)" onClick={p.onSlice}>
+        Slice
+      </button>
+      <button className="pr-btn" title="Slice at the transients into a sampler on a new instrument track, with a MIDI clip that plays them back" onClick={p.onToSampler}>
+        To sampler
+      </button>
+      <span className="pr-sep" />
+      <button className="pr-btn" title="Cut out the quiet stretches, keeping the parts above the threshold beside (short fades on the cuts)" onClick={p.onStripSilence}>
+        Strip silence
+      </button>
+      <NumberDrag
+        value={p.thresholdDb}
+        min={MIN_THRESHOLD_DB}
+        max={MAX_THRESHOLD_DB}
+        step={0.5}
+        pixelsPerStep={2}
+        format={(v) => formatDb(v)}
+        parse={(t) => parseDb(t) ?? NaN}
+        width={58}
+        title="Strip silence threshold: quieter than this counts as silence"
+        onCommit={p.onThreshold}
+      />
       <span className="pr-fill" />
       <span className="pr-count" title="Gain envelope: click the gain line to add a point, drag to move, double-click or Delete to remove">
         {p.points} pt{p.points === 1 ? "" : "s"}

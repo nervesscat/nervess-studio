@@ -23,7 +23,8 @@ fn every_effect_meets_the_sound_quality_limits() {
     }
     assert!(
         msg.is_empty(),
-        "sound-quality limits (see docs/sound-quality.md for how each is measured; fix the \
+        "sound-quality limits (see docs/sound-quality.md for how each is measured, and \
+         `cargo run -p studio-qa --bin sound-report -- --kind <kind>` for one device; fix the \
          device, or list a defect you cannot fix now in OPEN in crates/studio-qa/src/limits.rs):{msg}"
     );
 }

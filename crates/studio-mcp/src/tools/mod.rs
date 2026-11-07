@@ -37,6 +37,7 @@ pub mod music;
 pub mod music_gen;
 pub mod music_groove;
 pub mod music_harmony;
+pub mod normalize;
 pub mod notes;
 pub mod phase;
 pub mod placement;
@@ -89,6 +90,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(audio_clips::tools());
     v.extend(fades::tools());
     v.extend(level::tools());
+    v.extend(normalize::tools());
     v.extend(sections::tools());
     v.extend(edit_ops::tools());
     v.extend(section_edit::tools());

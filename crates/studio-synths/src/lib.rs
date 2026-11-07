@@ -41,6 +41,7 @@ pub mod sampler;
 pub mod sem;
 pub mod sh101;
 pub mod sid;
+pub mod slicer;
 pub mod strings;
 pub mod taurus;
 pub mod vector;
@@ -95,6 +96,7 @@ pub static REGISTRY: &[(&DeviceInfo, fn(f32) -> Box<dyn Instrument>)] = &[
     }),
     (&additive::INFO, |sr| Box::new(additive::Additive::new(sr))),
     (&cz::INFO, |sr| Box::new(cz::Cz::new(sr))),
+    (&slicer::INFO, |sr| Box::new(slicer::Slicer::new(sr))),
 ];
 
 pub fn infos() -> impl Iterator<Item = &'static DeviceInfo> {

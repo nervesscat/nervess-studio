@@ -97,6 +97,11 @@ pub const ENVELOPE_EXEMPT: &[(&str, &str)] = &[
         "synth.amiga",
         "by design: the Paula volume register is 6-bit, so the release floor comes early",
     ),
+    (
+        "synth.slicer",
+        "not measurable here: the bench times C4, and the default loop's slices sit on notes \
+         36..43, so C4 is silent (its attack and release are tested in the slicer's own tests)",
+    ),
 ];
 
 /// Effects excused from the zipper limit for one parameter: (kind, param, why).

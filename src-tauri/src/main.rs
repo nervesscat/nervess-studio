@@ -52,6 +52,10 @@ fn main() {
         return;
     }
     logfile::tee_stderr();
+    // Before any thread: the studio and the no-audio window read it.
+    if args::no_audio(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        std::env::set_var("NERVESS_STUDIO_NO_AUDIO", "1");
+    }
     #[cfg(target_os = "linux")]
     gpu::apply();
     #[cfg(target_os = "linux")]
@@ -168,6 +172,7 @@ async fn start_server(app: &AppHandle, project: Option<PathBuf>) -> anyhow::Resu
         port: 0,
         ui,
         project,
+        data: args::data(),
         ..Options::default()
     };
     let running = match studio_server::start(&opts).await {

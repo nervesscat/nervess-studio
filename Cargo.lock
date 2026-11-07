@@ -2392,6 +2392,7 @@ name = "studio-files"
 version = "0.1.0"
 dependencies = [
  "claxon",
+ "flate2",
  "hound",
  "midly",
  "roxmltree",

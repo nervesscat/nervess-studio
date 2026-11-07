@@ -21,11 +21,9 @@ cpal = { version = "0.18.2", optional = true }
 libc = "0.2"
 
 [dev-dependencies]
+claxon = "0.4"
 serde_json.workspace = true
 
 [features]
 # Realtime output on the default audio device (cpal; needs ALSA headers on Linux).
 realtime = ["dep:cpal"]
-
-[dev-dependencies]
-claxon = "0.4"

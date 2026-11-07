@@ -503,6 +503,12 @@ pub enum Command {
         lane: Id,
         enabled: bool,
     },
+    /// Sets a channel's automation mode: a track's, or with `track: None` the master's.
+    SetAutomationMode {
+        #[serde(default)]
+        track: Option<Id>,
+        mode: AutomationMode,
+    },
 }
 
 /// What [`Command::TransformNotes`] does to the notes it is given.
@@ -791,6 +797,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 sends: Vec::new(),
                 group: None,
                 frozen: None,
+                automation_mode: AutomationMode::Read,
             };
             let at = index.unwrap_or(p.tracks.len()).min(p.tracks.len());
             p.tracks.insert(at, track);
@@ -909,6 +916,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 armed: false,
                 group: outer,
                 frozen: None,
+                automation_mode: AutomationMode::Read,
                 sends: Vec::new(),
             };
             for t in &tops {
@@ -1755,6 +1763,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                 .retain(|q| q.beat < *from || q.beat > *to);
         }
         SetAutomationEnabled { lane, enabled } => lane_mut(p, *lane)?.enabled = *enabled,
+        SetAutomationMode { track, mode } => match track {
+            Some(t) => track_mut(p, *t)?.automation_mode = *mode,
+            None => p.master_automation_mode = *mode,
+        },
     }
     if matches!(
         cmd,
@@ -2387,8 +2399,9 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         if end <= a + CUT_EPS {
             p.clips.push(c);
         } else if c.start >= b - CUT_EPS {
+            // Never before `a`: a clip at `b` (within the cut tolerance) closes up onto it.
             p.clips.push(Clip {
-                start: c.start - d,
+                start: (c.start - d).max(a),
                 ..c
             });
         } else {

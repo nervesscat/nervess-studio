@@ -2427,6 +2427,7 @@ fn old_projects_open_with_a_neutral_strip() {
         group: None,
         frozen: None,
         sends: Vec::new(),
+        automation_mode: Default::default(),
     });
     let json = serde_json::to_string(&p).unwrap();
     // Defaults are left out, so a project saved before the strip had them reads the same.
@@ -2728,4 +2729,88 @@ fn automation_points_keep_their_shape_and_linear_is_left_out_of_the_json() {
     ];
     assert_eq!(automation_value(&step, 0.99), 1.0);
     assert_eq!(automation_value(&step, 1.0), 5.0);
+}
+
+#[test]
+fn automation_modes_set_undo_and_stay_out_of_old_json() {
+    let mut s = session();
+    let me = Actor::human();
+    let t = add_synth_track(&mut s);
+    let fx = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddEffect {
+                track: None,
+                kind: "fx.delay".into(),
+                name: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let before = s.project().clone();
+    // Read is the default and is left out of the JSON, so old projects are unchanged.
+    let json = serde_json::to_value(&before).unwrap();
+    assert!(json.get("master_automation_mode").is_none());
+    assert!(json["tracks"][0].get("automation_mode").is_none());
+    assert_eq!(before.tracks[0].automation_mode, AutomationMode::Read);
+
+    let set = |track, mode| Command::SetAutomationMode { track, mode };
+    s.execute(&me, Source::Ui, set(Some(t), AutomationMode::Trim))
+        .unwrap();
+    s.execute(&me, Source::Ui, set(None, AutomationMode::Off))
+        .unwrap();
+    let p = s.project();
+    assert_eq!(p.tracks[0].automation_mode, AutomationMode::Trim);
+    assert_eq!(p.master_automation_mode, AutomationMode::Off);
+    let pan = AutomationTarget::TrackPan { track: t };
+    assert_eq!(p.automation_mode_for(&pan), AutomationMode::Trim);
+    let master_fx = AutomationTarget::DeviceParam {
+        device: fx,
+        param: "mix".into(),
+    };
+    assert_eq!(p.automation_mode_for(&master_fx), AutomationMode::Off);
+    let json = serde_json::to_value(p).unwrap();
+    assert_eq!(json["tracks"][0]["automation_mode"], "trim");
+    assert_eq!(json["master_automation_mode"], "off");
+    let back: Project = serde_json::from_value(json).unwrap();
+    assert_eq!(&back, p);
+
+    assert_eq!(
+        s.execute(&me, Source::Ui, set(Some(999), AutomationMode::Write)),
+        Err(CommandError::NoTrack(999))
+    );
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.undo(&me, Source::Ui));
+    assert_eq!(s.project(), &before);
+    assert!(s.redo(&me, Source::Ui));
+    assert_eq!(s.project().tracks[0].automation_mode, AutomationMode::Trim);
+}
+
+#[test]
+fn removing_a_vanishing_span_at_the_start_leaves_no_clip_before_zero() {
+    let mut s = session();
+    let t = add_synth_track(&mut s);
+    s.execute(
+        &Actor::human(),
+        Source::Ui,
+        Command::AddMidiClip {
+            track: t,
+            start: 0.0,
+            length: 4.0,
+            name: None,
+        },
+    )
+    .unwrap();
+    s.execute(
+        &Actor::human(),
+        Source::Ui,
+        Command::RemoveTime {
+            start: -0.0,
+            end: 1e-120,
+        },
+    )
+    .unwrap();
+    assert!(s.project().clips.iter().all(|c| c.start >= 0.0));
 }

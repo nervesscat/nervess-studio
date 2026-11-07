@@ -40,6 +40,14 @@ pub fn tools() -> Vec<Tool> {
             call: |ctx, a| io(ctx, "clock_out", a),
         },
         Tool {
+            name: "set_midi_clock_in",
+            description: "Follow an external clock master on MIDI input `port` (an id from list_inputs, connected): its Start / Continue start the transport where the master is (taking the master's tempo when it differs), Stop stops it, Song Position moves it. `port: null` goes back to the studio's own clock. Answers what the studio hears from the master (running, bpm). Only available inside the studio.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "port": { "type": ["string", "null"] },
+            }, "required": ["port"] }),
+            call: |ctx, a| io(ctx, "clock_in", a),
+        },
+        Tool {
             name: "set_input_route",
             description: "What a MIDI input (`id` from list_inputs) lets through before it plays: `channels` (1-16 let in, [] for all), `block` (kinds dropped: notes, cc, pitch_bend, pressure, program, system), `channel` (remap every message to 1-16, null to keep), `transpose` (-48..48 semitones), `thru` (an output port the input is echoed to, null for none). Fields left out are reset to pass-through. Only available inside the studio.",
             input_schema: || json!({ "type": "object", "properties": {
@@ -187,5 +195,8 @@ mod tests {
         // Without the studio, the hardware tools answer an error.
         assert!(s.call("list_midi_outputs", json!({})).is_err());
         assert!(s.call("midi_monitor", json!({})).is_err());
+        assert!(s
+            .call("set_midi_clock_in", json!({ "port": "Keys" }))
+            .is_err());
     }
 }

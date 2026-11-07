@@ -143,6 +143,9 @@ export interface ClipMenuDeps {
   remove?: (ids: number[]) => void;
   /** The project's next id, so "Duplicate linked" can link the copy it makes in the same batch. */
   nextId?: number;
+  /** Selects clips (for "Select linked copies"), and every clip of the project to find them in. */
+  selectClips?: (ids: number[]) => void;
+  allClips?: readonly Clip[];
   /** Runs a server-side audio tool (slicing, consolidate, bounce); without it those items are left out. */
   audioTool?: RunAudioTool;
   /** The project's tempo, for the audio tools' millisecond fades (default 120). */
@@ -191,7 +194,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
         d.run(...copies.flat());
       },
     },
-    ...linkItems(clip, targets, span, d.nextId, d.run, d.ask),
+    ...linkItems(clip, targets, span, d.nextId, d.run, d.ask, d.selectClips, d.allClips),
     many && {
       label: `Join ${targets.length} clips`,
       disabled: !joinable(targets),

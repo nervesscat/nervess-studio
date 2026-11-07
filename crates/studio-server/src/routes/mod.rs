@@ -3,6 +3,7 @@
 pub mod audio_tools;
 pub mod bounce;
 pub mod browse;
+pub mod browser;
 pub mod controllers;
 pub mod copy;
 pub mod dawproject;
@@ -15,6 +16,7 @@ pub mod inbox;
 pub mod io;
 pub mod log;
 pub mod mcp;
+pub mod media;
 pub mod midi;
 pub mod music;
 pub mod peaks;
@@ -54,6 +56,7 @@ pub fn app(state: AppState) -> Router {
         .merge(recovery::router())
         .merge(versions::router())
         .merge(start::router())
+        .merge(media::router())
         .merge(io::router())
         .merge(controllers::router())
         .merge(midi::router())
@@ -63,6 +66,7 @@ pub fn app(state: AppState) -> Router {
         .merge(freeze::router())
         .merge(audio_tools::router())
         .merge(samples::router())
+        .merge(browser::router())
         .merge(presets::router())
         .merge(track_presets::router())
         .merge(peaks::router())

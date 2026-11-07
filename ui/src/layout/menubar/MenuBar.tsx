@@ -5,7 +5,7 @@ import type { FileEntry } from "../../api/types";
 import { download, fileSafe } from "../../lib/files";
 import { toast } from "../../overlays/toasts";
 import { showWelcome } from "../../overlays/Welcome/seen";
-import { formatCombo, listShortcuts, onShortcutsChange } from "../../shortcuts";
+import { formatCombo, listShortcuts, onShortcutsChange, shortcutFor } from "../../shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
 import { focusArea } from "../focus";
@@ -50,6 +50,7 @@ const actions: MenuActions = {
   openRecent: (path) => void api.files.open(path).catch(fail),
   saveTemplate: () => st().setDialog("saveTemplate"),
   unsavedWork: () => st().setDialog("unsaved"),
+  audioFiles: () => st().setDialog("media"),
   previousVersions: () => st().setDialog("versions"),
   startPage: () => st().setDialog("start"),
   projectInfo: () => st().setDialog("info"),
@@ -150,6 +151,9 @@ export function MenuBar() {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.length === 1 && !e.repeat) {
         const id = menuForMnemonic(menus(), e.code.startsWith("Key") ? e.code.slice(3) : e.key);
         if (!id) return;
+        // A key the focused panel binds wins over the menu's letter: Alt+H is Humanise in the
+        // piano roll, Alt+R ripple in the playlist.
+        if (!cur && shortcutFor(e)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         if (cur === id) closeContextMenu();

@@ -371,12 +371,19 @@ pub fn recent(data_dir: &Path) -> Vec<FileEntry> {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
-    list.into_iter().filter(|e| e.path.is_file()).collect()
+    // Lists written before paths were kept plain may hold verbatim (`\\?\`) Windows paths.
+    list.into_iter()
+        .map(|mut e| {
+            e.path = crate::paths::plain(e.path);
+            e
+        })
+        .filter(|e| e.path.is_file())
+        .collect()
 }
 
 /// Puts `path` at the top of the recent projects.
 pub fn add_recent(data_dir: &Path, path: &Path, name: &str) -> Result<()> {
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = crate::paths::canonical(path);
     let mut list = recent(data_dir);
     list.retain(|e| e.path != path);
     list.insert(
@@ -398,7 +405,7 @@ pub fn forget_recent(data_dir: &Path, path: Option<&Path>) -> Result<()> {
     let mut list = recent(data_dir);
     match path {
         Some(p) => {
-            let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            let p = crate::paths::canonical(p);
             list.retain(|e| e.path != p);
         }
         None => list.clear(),
@@ -447,7 +454,7 @@ mod tests {
         assert_eq!(recent(&dir).len(), 2);
         forget_recent(&dir, Some(&a)).unwrap();
         let left: Vec<_> = recent(&dir).into_iter().map(|e| e.path).collect();
-        assert_eq!(left, [std::fs::canonicalize(&b).unwrap()]);
+        assert_eq!(left, [crate::paths::canonical(&b)]);
         assert!(a.is_file(), "the file itself stays");
         forget_recent(&dir, None).unwrap();
         assert!(recent(&dir).is_empty());

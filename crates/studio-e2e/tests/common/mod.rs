@@ -176,7 +176,14 @@ impl Server {
 pub fn model_of(project: &Value) -> Value {
     let mut v = project.clone();
     if let Some(o) = v.as_object_mut() {
-        for k in ["revision", "can_undo", "can_redo", "file"] {
+        for k in [
+            "revision",
+            "can_undo",
+            "can_redo",
+            "undo_label",
+            "redo_label",
+            "file",
+        ] {
             o.remove(k);
         }
     }

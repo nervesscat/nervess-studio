@@ -89,9 +89,17 @@ struct TrackState {
     clips: Vec<ClipIndex>,
     /// The longest of those clips, which bounds how far back a still-playing clip can start.
     max_clip_len: f64,
-    /// Delays the track's output to line it up with the slowest effect chain. Allocated by the
-    /// syncer when the track first appears; kept across snapshots.
+    /// Delays the track's output (after its fader) to line it up with everything else that
+    /// reaches the same group or the master. Allocated by the syncer when the track first
+    /// appears; kept across snapshots.
     compensation: DelayLine,
+    /// For an instrument or audio track whose effects listen to a sidechain: delays its own
+    /// signal before its effects when a key arrives later than the track would (so the key and
+    /// the signal it keys line up). Allocated by the syncer; kept across snapshots.
+    input_line: DelayLine,
+    /// One delay line per send, lining what the send taps up with everything else reaching
+    /// that return. Allocated by the syncer per (track, return); kept across snapshots.
+    send_lines: Vec<DelayLine>,
     /// For a return track: its input buffer in [`Renderer::returns`].
     return_slot: Option<usize>,
     /// This track's sends, resolved to return buffers.
@@ -160,6 +168,9 @@ unsafe impl Send for Lane {}
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct SendRoute {
     slot: usize,
+    /// The return track it feeds: its index in the project and its id.
+    target: usize,
+    target_id: Id,
     gain: f32,
     pre_fader: bool,
 }
@@ -205,6 +216,8 @@ impl TrackState {
             clips: Vec::new(),
             max_clip_len: 0.0,
             compensation: DelayLine::default(),
+            input_line: DelayLine::default(),
+            send_lines: Vec::new(),
             return_slot: None,
             sends: Vec::new(),
             audio: Vec::new(),
@@ -306,11 +319,14 @@ impl TrackState {
                 .filter_map(|s| {
                     Some(SendRoute {
                         slot: *return_slots.get(&s.target)?,
+                        target: *slot.get(&s.target)?,
+                        target_id: s.target,
                         gain: db_to_gain(s.level_db),
                         pre_fader: s.pre_fader,
                     })
                 })
                 .collect();
+            state.send_lines = state.sends.iter().map(|_| DelayLine::default()).collect();
         }
         tracks
     }
@@ -390,7 +406,31 @@ struct Sidechains {
     /// signal of this block. Cleared every block, so a key from a track rendered later (a
     /// sidechain loop) is silence.
     keys: Vec<[Vec<f32>; 2]>,
+    /// Every effect that listens to a sidechain, by device id: its index in the vectors below.
+    consumers: HashMap<Id, usize>,
+    /// Per consumer: its device id, the track index of its key source, and the node its chain
+    /// belongs to (a track index, or [`MASTER`]).
+    consumer_ids: Vec<Id>,
+    consumer_src: Vec<usize>,
+    consumer_node: Vec<usize>,
+    /// Per consumer: a delay line lining the key up with the signal it keys (allocated by the
+    /// syncer, kept across snapshots), the latency of its chain before it (this block) and the
+    /// delay its key gets (this block).
+    lines: Vec<DelayLine>,
+    pre: Vec<usize>,
+    delays: Vec<usize>,
+    /// A delayed key, or a delayed send, for this block.
+    scratch: [Vec<f32>; 2],
+    /// The delay compensation plan of this block, per track index: the latency of what reaches
+    /// the track's input (everything summed there is delayed to it) and of its output (before
+    /// the fader), in frames from the transport.
+    lat_in: Vec<usize>,
+    lat_out: Vec<usize>,
+    lat_done: Vec<bool>,
 }
+
+/// [`Sidechains::consumer_node`] of an effect on the master chain.
+const MASTER: usize = usize::MAX;
 
 impl Sidechains {
     fn for_project(project: &Project) -> Self {
@@ -444,12 +484,46 @@ impl Sidechains {
             placed[i] = true;
             order.push(i);
         }
+        let mut consumers = HashMap::new();
+        let (mut consumer_ids, mut consumer_src, mut consumer_node) =
+            (Vec::new(), Vec::new(), Vec::new());
+        let nodes = tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (i, &t.bus.effects))
+            .chain([(MASTER, &project.master.effects)]);
+        for (node, chain) in nodes {
+            for d in chain {
+                let Some(&src) = d.sidechain.and_then(|s| index.get(&s)) else {
+                    continue;
+                };
+                if src == node || consumers.contains_key(&d.id) {
+                    continue;
+                }
+                consumers.insert(d.id, consumer_ids.len());
+                consumer_ids.push(d.id);
+                consumer_src.push(src);
+                consumer_node.push(node);
+            }
+        }
+        let n = consumer_ids.len();
         Self {
             order,
             keys: (0..slots.len())
                 .map(|_| std::array::from_fn(|_| vec![0.0; BLOCK]))
                 .collect(),
             slots,
+            consumers,
+            consumer_ids,
+            consumer_src,
+            consumer_node,
+            lines: (0..n).map(|_| DelayLine::default()).collect(),
+            pre: vec![0; n],
+            delays: vec![0; n],
+            scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
+            lat_in: vec![0; tracks.len()],
+            lat_out: vec![0; tracks.len()],
+            lat_done: vec![false; tracks.len()],
         }
     }
 }
@@ -508,6 +582,12 @@ pub struct Syncer {
     tempo: f64,
     /// Tracks the renderer already holds a delay line for.
     tracks: HashSet<Id>,
+    /// Tracks the renderer holds an input delay line for (see `TrackState::input_line`).
+    input_lines: HashSet<Id>,
+    /// Sends (track, return) the renderer holds a delay line for.
+    send_lines: HashSet<(Id, Id)>,
+    /// Sidechained effects the renderer holds a key delay line for.
+    key_lines: HashSet<Id>,
     samples: SampleCache,
 }
 
@@ -519,6 +599,9 @@ impl Syncer {
             effects: HashMap::new(),
             tempo: 0.0,
             tracks: HashSet::new(),
+            input_lines: HashSet::new(),
+            send_lines: HashSet::new(),
+            key_lines: HashSet::new(),
             samples: SampleCache::new(),
         }
     }
@@ -586,6 +669,34 @@ impl Syncer {
             }
         }
         self.tracks = project.tracks.iter().map(|t| t.id).collect();
+        // Likewise the lines that line sends, keys and keyed tracks up.
+        let mut input_lines = HashSet::new();
+        let mut send_lines = HashSet::new();
+        for (t, state) in project.tracks.iter().zip(&mut p.tracks) {
+            let keyed = matches!(t.kind, TrackKind::Instrument | TrackKind::Audio)
+                && t.bus.effects.iter().any(|d| d.sidechain.is_some());
+            if keyed {
+                if !self.input_lines.contains(&t.id) {
+                    state.input_line = DelayLine::new();
+                }
+                input_lines.insert(t.id);
+            }
+            for (s, line) in state.sends.iter().zip(&mut state.send_lines) {
+                if !self.send_lines.contains(&(t.id, s.target_id)) {
+                    *line = DelayLine::new();
+                }
+                send_lines.insert((t.id, s.target_id));
+            }
+        }
+        let sc = &mut p.sidechains;
+        for (id, line) in sc.consumer_ids.iter().zip(&mut sc.lines) {
+            if !self.key_lines.contains(id) {
+                *line = DelayLine::new();
+            }
+        }
+        self.input_lines = input_lines;
+        self.send_lines = send_lines;
+        self.key_lines = sc.consumer_ids.iter().copied().collect();
         for (t, state) in project.tracks.iter().zip(&mut p.tracks) {
             state.audio = project
                 .clips
@@ -799,7 +910,7 @@ pub struct Renderer {
     fade_step: f32,
     /// Per-sample decay of the [`DECLICK_SECONDS`] offset.
     declick_decay: f32,
-    /// Latency of the slowest track chain in the last block, in frames.
+    /// Latency at the master's input in the last block, in frames.
     latency: usize,
     /// The tempo the effects were last told (NaN: tell them on the next block).
     effect_tempo: f64,
@@ -810,10 +921,24 @@ pub struct Renderer {
     automation: Automation,
     /// Leave out tracks that cannot change the output (see [`Renderer::skip_unheard`]).
     skip_unheard: bool,
+    /// The pool serves a realtime callback: fan out only when the block's work needs it (see
+    /// [`FAN_OUT_SHARE`]).
+    realtime_pool: bool,
+    /// The last block fanned out to the workers (the hysteresis of [`FAN_OUT_SHARE`]).
+    fanned_out: bool,
     /// Time every track's rendering, not just when choosing a parallel order: a realtime
     /// engine shows each track's share of the deadline ([`Renderer::track_costs`]).
     measure_costs: bool,
 }
+
+/// Live, the tracks fan out to the workers only once rendering them in turn would take this
+/// share of the block's real time, and go back to the audio thread alone below
+/// [`FAN_IN_SHARE`]. Below it, a block finishes far ahead of its deadline anyway, and waking
+/// the workers every callback (an unpark and a spin each) is what costs: 2-3 % of a core for a
+/// light song with four threads. Offline renders always fan out, for throughput.
+pub const FAN_OUT_SHARE: f64 = 0.3;
+/// See [`FAN_OUT_SHARE`].
+pub const FAN_IN_SHARE: f64 = 0.2;
 
 /// How many of `max` frames from `position` (beats) run at one tempo, and the beats per frame
 /// of that span: a block never crosses a tempo change, so tempo changes land sample-exactly.
@@ -860,6 +985,8 @@ impl Renderer {
             effect_tempo: f64::NAN,
             pool: None,
             skip_unheard: false,
+            realtime_pool: false,
+            fanned_out: false,
             measure_costs: false,
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
@@ -901,6 +1028,14 @@ impl Renderer {
     fn make_pool(&mut self, threads: usize, realtime: bool) {
         let workers = threads.saturating_sub(1);
         self.pool = (workers > 0).then(|| Pool::new(workers, realtime));
+        self.realtime_pool = realtime;
+        self.fanned_out = false;
+    }
+
+    /// Whether the last block's tracks rendered on the workers too (live, only heavy blocks
+    /// do; see [`FAN_OUT_SHARE`]).
+    pub fn fanned_out(&self) -> bool {
+        self.fanned_out
     }
 
     /// Threads tracks render on (see [`Renderer::set_threads`]).
@@ -912,9 +1047,10 @@ impl Renderer {
         self.sample_rate
     }
 
-    /// The latency of the slowest track chain (instrument plus effects) in the last block, in
-    /// frames: every other track is held back to line up with it, so what is heard trails the
-    /// transport by this much (plus the master chain's own latency).
+    /// The latency at the master's input in the last block, in frames: the slowest path there
+    /// (through tracks, groups, sends, returns and sidechains), which every other path is held
+    /// back to line up with. What is heard trails the transport by this much (plus the master
+    /// chain's own latency).
     pub fn latency(&self) -> usize {
         self.latency
     }
@@ -987,6 +1123,18 @@ impl Renderer {
                 if new.compensation.is_unallocated() {
                     std::mem::swap(&mut new.compensation, &mut old.compensation);
                 }
+                if new.input_line.is_unallocated() {
+                    std::mem::swap(&mut new.input_line, &mut old.input_line);
+                }
+                for (s, line) in new.sends.iter().zip(&mut new.send_lines) {
+                    if !line.is_unallocated() {
+                        continue;
+                    }
+                    let kept = old.sends.iter().position(|o| o.target_id == s.target_id);
+                    if let Some(old_line) = kept.and_then(|j| old.send_lines.get_mut(j)) {
+                        std::mem::swap(line, old_line);
+                    }
+                }
                 new.level = old.level;
                 new.cost = old.cost;
                 new.gain = old.gain;
@@ -994,6 +1142,14 @@ impl Renderer {
                 new.last = old.last;
                 new.offset = old.offset;
                 new.declick = !same_chain(&self.project, &p.project, new.id);
+            }
+        }
+        let (new, old) = (&mut p.sidechains, &mut self.sidechains);
+        for (id, line) in new.consumer_ids.iter().zip(&mut new.lines) {
+            if line.is_unallocated() {
+                if let Some(&c) = old.consumers.get(id) {
+                    std::mem::swap(line, &mut old.lines[c]);
+                }
             }
         }
         // (Only once it has played: the first snapshot has nothing to bridge from.)
@@ -1067,7 +1223,10 @@ impl Renderer {
             t.chase = true;
             t.compensation.clear();
             rest_controls(t);
+            t.input_line.clear();
+            t.send_lines.iter_mut().for_each(DelayLine::clear);
         }
+        self.sidechains.lines.iter_mut().for_each(DelayLine::clear);
     }
 
     /// Ends every note (their releases ring out) without clearing effect tails (on loop wrap).
@@ -1179,59 +1338,15 @@ impl Renderer {
             i.set_position(start);
         }
         let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
-        // Delay compensation: every track lines up with the slowest chain (its instrument plus
-        // its effects).
-        let chain_latency = |track: &studio_core::Track,
-                             instruments: &HashMap<Id, Box<dyn Instrument>>,
-                             effects: &HashMap<Id, Box<dyn Effect>>| {
-            let instrument = match track.kind {
-                TrackKind::Instrument => track
-                    .instrument
-                    .as_ref()
-                    .and_then(|d| instruments.get(&d.id))
-                    .map_or(0, |i| i.latency()),
-                _ => 0,
-            };
-            instrument
-                + track
-                    .bus
-                    .effects
-                    .iter()
-                    .filter(|d| !d.bypass)
-                    .filter_map(|d| effects.get(&d.id))
-                    .map(|e| e.latency())
-                    .sum::<usize>()
-        };
-        // Each source lines up with the slowest path to the master: its own chain plus the
-        // chains of the groups it goes through. Returns are not lined up: their input already
-        // is, and they add their own latency.
-        let path_latency = |ti: usize,
-                            tracks: &[TrackState],
-                            instruments: &HashMap<Id, Box<dyn Instrument>>,
-                            effects: &HashMap<Id, Box<dyn Effect>>| {
-            let mut sum = project
-                .tracks
-                .get(ti)
-                .map_or(0, |t| chain_latency(t, instruments, effects));
-            let mut at = tracks.get(ti).and_then(|s| s.parent);
-            // Groups nest a few levels at most; the bound only guards against a bad snapshot.
-            for _ in 0..tracks.len() {
-                let Some(g) = at else { break };
-                sum += project
-                    .tracks
-                    .get(g)
-                    .map_or(0, |t| chain_latency(t, instruments, effects));
-                at = tracks.get(g).and_then(|s| s.parent);
-            }
-            sum
-        };
-        let max_latency = self
-            .order
-            .iter()
-            .map(|&i| path_latency(i, &self.tracks, &self.instruments, &self.effects))
-            .max()
-            .unwrap_or(0)
-            .min(MAX_COMPENSATION - 1);
+        // Delay compensation: what reaches each summing point (a group, a return, the master, a
+        // sidechain input) lines up with the slowest path there.
+        let max_latency = plan_latency(
+            &project,
+            &self.tracks,
+            &self.instruments,
+            &self.effects,
+            &mut self.sidechains,
+        );
         self.latency = max_latency;
         // Soloing a return keeps every source sending to it, so its wet signal is heard alone.
         let solo_return = project
@@ -1276,8 +1391,25 @@ impl Renderer {
                     .is_some_and(|t| !t.asleep(sleep_after))
             })
             .count();
-        // A block where at most one track has work does not wake the workers.
-        let parallel = self.pool.is_some() && awake > 1 && n <= MAX_TASKS;
+        // A block where at most one track has work does not wake the workers, and live,
+        // neither does one whose tracks fit easily in the block's time in turn.
+        let mut parallel = self.pool.is_some() && awake > 1 && n <= MAX_TASKS;
+        if parallel && self.realtime_pool {
+            let work: f64 = self.jobs[..n]
+                .iter()
+                .filter_map(|&i| self.tracks.get(i as usize))
+                .filter(|t| !t.asleep(sleep_after))
+                .map(|t| t.cost as f64)
+                .sum();
+            let budget = frames as f64 / self.sample_rate as f64 * 1e9;
+            let share = if self.fanned_out {
+                FAN_IN_SHARE
+            } else {
+                FAN_OUT_SHARE
+            };
+            parallel = work > share * budget;
+        }
+        self.fanned_out = parallel;
         if parallel {
             let tracks = &self.tracks;
             self.jobs[..n].sort_unstable_by(|&a, &b| {
@@ -1288,7 +1420,7 @@ impl Renderer {
             project: &project,
             tracks: self.tracks.as_mut_ptr(),
             order: &self.jobs[..n],
-            timed: parallel || self.measure_costs,
+            timed: self.pool.is_some() || self.measure_costs,
             sleep_after,
             skip_unheard: self.skip_unheard,
             start,
@@ -1302,19 +1434,21 @@ impl Renderer {
         }
 
         let sc = &mut self.sidechains;
-        for &ti in &sc.order {
-            // A group's tracks are already lined up when they reach it.
-            let delay = match project.tracks.get(ti) {
-                Some(t) if t.kind == TrackKind::Instrument || t.kind == TrackKind::Audio => {
-                    max_latency.saturating_sub(path_latency(
-                        ti,
-                        &self.tracks,
-                        &self.instruments,
-                        &self.effects,
-                    ))
-                }
-                _ => 0,
-            };
+        for oi in 0..sc.order.len() {
+            let ti = sc.order[oi];
+            // Where the track's output goes (its group, else the master) and how much later
+            // than the track's own output the rest arrives there.
+            let target = self
+                .tracks
+                .get(ti)
+                .and_then(|s| s.parent)
+                .filter(|&g| self.tracks.get(g).is_some_and(|g| !g.input[0].is_empty()));
+            let lat_out = sc.lat_out.get(ti).copied().unwrap_or(0);
+            let delay = match (project.tracks.get(ti).map(|t| t.kind), target) {
+                (Some(TrackKind::Return), _) | (_, None) => max_latency,
+                (_, Some(g)) => sc.lat_in.get(g).copied().unwrap_or(0),
+            }
+            .saturating_sub(lat_out);
             let (Some(track), Some(state)) = (project.tracks.get(ti), self.tracks.get_mut(ti))
             else {
                 continue;
@@ -1331,23 +1465,21 @@ impl Renderer {
                 };
                 let (rl, rr) = (&mut rl[..frames], &mut rr[..frames]);
                 crate::strip::apply_input(&track.bus, rl, rr);
-                run_chain(
-                    &track.bus.effects,
-                    &mut self.effects,
-                    &sc.slots,
-                    &sc.keys,
-                    rl,
-                    rr,
-                );
+                run_chain(&track.bus.effects, &mut self.effects, sc, rl, rr);
                 bridge_step(state, self.declick_decay, rl, rr);
                 store_key(&mut sc.keys, key, rl, rr);
                 let on = !track.mute && (!solo_return || track.solo);
-                if on || state.heard > 0.0 {
+                let active = on || state.heard > 0.0;
+                if active {
                     crate::strip::apply_width(track.bus.width, rl, rr);
                     let law = project.pan_law;
                     let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                     glide_gains(&mut state.gain, a, b, self.glide, rl, rr);
                     fade_heard(&mut state.heard, on, self.fade_step, rl, rr);
+                }
+                // Lined up with the rest of what reaches the master.
+                state.compensation.process(delay, rl, rr);
+                if active {
                     for i in 0..frames {
                         left[i] += rl[i];
                         right[i] += rr[i];
@@ -1422,14 +1554,20 @@ impl Renderer {
                     }
                 }
 
+                // A keyed track waits for a key that arrives later than its own signal would.
+                if matches!(track.kind, TrackKind::Instrument | TrackKind::Audio) {
+                    let wait = sc.lat_in.get(ti).copied().unwrap_or(0);
+                    state
+                        .input_line
+                        .process(wait, &mut tl[..frames], &mut tr[..frames]);
+                }
                 // A frozen track's audio already went through its trim and effects.
                 if !frozen {
                     crate::strip::apply_input(&track.bus, &mut tl[..frames], &mut tr[..frames]);
                     run_chain(
                         &track.bus.effects,
                         &mut self.effects,
-                        &sc.slots,
-                        &sc.keys,
+                        sc,
                         &mut tl[..frames],
                         &mut tr[..frames],
                     );
@@ -1438,11 +1576,8 @@ impl Renderer {
             let (fl, fr) = (&mut tl[..frames], &mut tr[..frames]);
             bridge_step(state, self.declick_decay, fl, fr);
             store_key(&mut sc.keys, key, fl, fr);
-            state
-                .compensation
-                .process(delay, &mut tl[..frames], &mut tr[..frames]);
             if sending {
-                add_sends(&state.sends, true, &mut self.returns, tl, tr, frames);
+                add_sends(state, sc, lat_out, true, &mut self.returns, tl, tr, frames);
             }
             // Still fading out (just muted, or soloed away): the fader and the mix go on until
             // it is silent.
@@ -1461,8 +1596,11 @@ impl Renderer {
                 );
             }
             if sending {
-                add_sends(&state.sends, false, &mut self.returns, tl, tr, frames);
+                add_sends(state, sc, lat_out, false, &mut self.returns, tl, tr, frames);
             }
+            state
+                .compensation
+                .process(delay, &mut tl[..frames], &mut tr[..frames]);
             if !audible && !fading {
                 state.level = Level::default();
                 continue;
@@ -1493,14 +1631,7 @@ impl Renderer {
         }
 
         let (ml, mr) = (&mut left[..frames], &mut right[..frames]);
-        run_chain(
-            &project.master.effects,
-            &mut self.effects,
-            &sc.slots,
-            &sc.keys,
-            ml,
-            mr,
-        );
+        run_chain(&project.master.effects, &mut self.effects, sc, ml, mr);
         bridge(
             &mut self.master_last,
             &mut self.master_offset,
@@ -1531,7 +1662,8 @@ struct TrackJob<'a> {
     tracks: *mut TrackState,
     /// Task `i` renders track `order[i]`.
     order: &'a [u32],
-    /// Measure each track's cost (only worth it when there is an order to choose).
+    /// Measure each track's cost: for the order workers take tracks in, and live, for whether
+    /// to wake them at all.
     timed: bool,
     sleep_after: u32,
     skip_unheard: bool,
@@ -1862,11 +1994,11 @@ fn schedule_notes(
 fn run_chain(
     chain: &[Device],
     effects: &mut HashMap<Id, Box<dyn Effect>>,
-    slots: &HashMap<Id, usize>,
-    keys: &[[Vec<f32>; 2]],
+    sc: &mut Sidechains,
     left: &mut [f32],
     right: &mut [f32],
 ) {
+    let n = left.len().min(right.len());
     for d in chain {
         if d.bypass {
             continue;
@@ -1874,12 +2006,24 @@ fn run_chain(
         let Some(fx) = effects.get_mut(&d.id) else {
             continue;
         };
-        let key = d.sidechain.and_then(|t| keys.get(*slots.get(&t)?));
-        match key {
-            Some([kl, kr]) if fx.accepts_sidechain() => {
-                fx.process_sidechain(left, right, &kl[..left.len()], &kr[..right.len()])
+        let key = d
+            .sidechain
+            .and_then(|t| sc.keys.get(*sc.slots.get(&t)?))
+            .filter(|_| fx.accepts_sidechain());
+        let Some([kl, kr]) = key else {
+            fx.process(left, right);
+            continue;
+        };
+        // The key, delayed to line up with the signal here (see `plan_latency`).
+        let [sl, sr] = &mut sc.scratch;
+        match sc.consumers.get(&d.id) {
+            Some(&c) if sl.len() >= n && sr.len() >= n => {
+                sl[..n].copy_from_slice(&kl[..n]);
+                sr[..n].copy_from_slice(&kr[..n]);
+                sc.lines[c].process(sc.delays[c], &mut sl[..n], &mut sr[..n]);
+                fx.process_sidechain(left, right, &sl[..n], &sr[..n]);
             }
-            _ => fx.process(left, right),
+            _ => fx.process_sidechain(left, right, &kl[..n], &kr[..n]),
         }
     }
 }
@@ -1892,22 +2036,40 @@ fn store_key(keys: &mut [[Vec<f32>; 2]], slot: Option<usize>, left: &[f32], righ
     }
 }
 
-/// Adds a track's pre- or post-fader sends into the return buffers.
+/// Adds a track's pre- or post-fader sends into the return buffers, each delayed to line up
+/// with the rest of what reaches its return (the track's output is `lat_out` late).
+#[allow(clippy::too_many_arguments)]
 fn add_sends(
-    sends: &[SendRoute],
+    state: &mut TrackState,
+    sc: &mut Sidechains,
+    lat_out: usize,
     pre_fader: bool,
     returns: &mut [[Vec<f32>; 2]],
     tl: &[f32],
     tr: &[f32],
     frames: usize,
 ) {
-    for s in sends.iter().filter(|s| s.pre_fader == pre_fader) {
+    let [sl, sr] = &mut sc.scratch;
+    if sl.len() < frames || sr.len() < frames {
+        return;
+    }
+    for (s, line) in state.sends.iter().zip(&mut state.send_lines) {
+        if s.pre_fader != pre_fader {
+            continue;
+        }
         let Some([rl, rr]) = returns.get_mut(s.slot) else {
             continue;
         };
+        let delay = sc
+            .lat_in
+            .get(s.target)
+            .map_or(0, |l| l.saturating_sub(lat_out));
+        sl[..frames].copy_from_slice(&tl[..frames]);
+        sr[..frames].copy_from_slice(&tr[..frames]);
+        line.process(delay, &mut sl[..frames], &mut sr[..frames]);
         for i in 0..frames {
-            rl[i] += tl[i] * s.gain;
-            rr[i] += tr[i] * s.gain;
+            rl[i] += sl[i] * s.gain;
+            rr[i] += sr[i] * s.gain;
         }
     }
 }
@@ -2046,6 +2208,96 @@ fn ramp(a: (f32, f32), b: (f32, f32), i: usize, frames: usize) -> (f32, f32) {
     }
     let t = i as f32 / frames as f32;
     (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+}
+
+/// Works out this block's delay compensation into `sc` and returns the latency at the master's
+/// input. Every summing point (a group's input, a return's input, the master, an effect's
+/// sidechain input) lines up with the slowest path that reaches it: each track's output, each
+/// send and each key is delayed by how much earlier it arrives than that. A key that arrives
+/// later than the signal it keys holds that track's input back instead. Device latencies are
+/// read afresh every block, so a latency that changes keeps everything aligned. Does not
+/// allocate.
+fn plan_latency(
+    project: &Project,
+    tracks: &[TrackState],
+    instruments: &HashMap<Id, Box<dyn Instrument>>,
+    effects: &HashMap<Id, Box<dyn Effect>>,
+    sc: &mut Sidechains,
+) -> usize {
+    let cap = MAX_COMPENSATION - 1;
+    let n = project.tracks.len().min(tracks.len()).min(sc.lat_in.len());
+    sc.lat_in.fill(0);
+    sc.lat_out.fill(0);
+    sc.lat_done.fill(false);
+    // Walks a chain: sets the latency before each keyed effect, and returns the chain's own
+    // latency and the input latency its keys need.
+    let walk = |chain: &[Device], start: usize, sc: &mut Sidechains| {
+        let (mut at, mut need) = (start, 0);
+        for d in chain.iter().filter(|d| !d.bypass) {
+            let Some(fx) = effects.get(&d.id) else {
+                continue;
+            };
+            if let Some(&c) = d.sidechain.and(sc.consumers.get(&d.id)) {
+                sc.pre[c] = at;
+                let src = sc.consumer_src[c];
+                if sc.lat_done.get(src) == Some(&true) {
+                    need = need.max(sc.lat_out[src].saturating_sub(at));
+                }
+            }
+            at += fx.latency();
+        }
+        (at, need)
+    };
+    let mut master = 0;
+    for oi in 0..sc.order.len() {
+        let i = sc.order[oi];
+        if i >= n {
+            continue;
+        }
+        let t = &project.tracks[i];
+        let instrument = match t.kind {
+            TrackKind::Instrument => t
+                .instrument
+                .as_ref()
+                .and_then(|d| instruments.get(&d.id))
+                .map_or(0, |d| d.latency()),
+            _ => 0,
+        };
+        let (chain, need) = walk(&t.bus.effects, instrument, sc);
+        let input = sc.lat_in[i].max(need).min(cap);
+        let out = (input + chain).min(cap);
+        sc.lat_in[i] = input;
+        sc.lat_out[i] = out;
+        sc.lat_done[i] = true;
+        let state = &tracks[i];
+        if state.return_slot.is_some() {
+            master = master.max(out);
+            continue;
+        }
+        match state
+            .parent
+            .filter(|&g| tracks.get(g).is_some_and(|g| !g.input[0].is_empty()))
+        {
+            Some(g) if g < n => sc.lat_in[g] = sc.lat_in[g].max(out),
+            _ => master = master.max(out),
+        }
+        for s in &state.sends {
+            if s.target < n {
+                sc.lat_in[s.target] = sc.lat_in[s.target].max(out);
+            }
+        }
+    }
+    let (_, need) = walk(&project.master.effects, 0, sc);
+    let master = master.max(need).min(cap);
+    for c in 0..sc.consumer_ids.len() {
+        let base = match sc.consumer_node[c] {
+            MASTER => master,
+            node => sc.lat_in.get(node).copied().unwrap_or(0),
+        };
+        let src = sc.lat_out.get(sc.consumer_src[c]).copied().unwrap_or(0);
+        sc.delays[c] = (base + sc.pre[c]).saturating_sub(src).min(cap);
+    }
+    master
 }
 
 #[cfg(test)]
@@ -2403,6 +2655,72 @@ mod tests {
             out.extend_from_slice(&l);
         }
         (out, r)
+    }
+
+    /// Two copies of [`held_note`]'s track, so a block has two tracks with work.
+    fn two_held_notes() -> Session {
+        let (mut s, t, _) = held_note();
+        run(
+            &mut s,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        );
+        s
+    }
+
+    fn blocks(r: &mut Renderer, s: &Session, from: usize, count: usize) -> Vec<f32> {
+        let bpf = s.project().tempo_bpm / 60.0 / 48_000.0;
+        let mut out = Vec::new();
+        for b in from..from + count {
+            let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
+            r.render_block((b * BLOCK) as f64 * bpf, &mut l, &mut rr);
+            out.extend_from_slice(&l);
+        }
+        out
+    }
+
+    #[test]
+    fn live_light_blocks_stay_on_the_audio_thread_and_heavy_ones_fan_out() {
+        let s = two_held_notes();
+        let budget = BLOCK as f32 / 48_000.0 * 1e9;
+        let mut live = Renderer::new(48_000.0);
+        live.set_realtime_threads(2);
+        drop(live.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let mut offline = Renderer::new(48_000.0);
+        offline.set_threads(2);
+        drop(offline.apply(Syncer::new(48_000.0).prepare(s.project())));
+        let mut serial = Renderer::new(48_000.0);
+        drop(serial.apply(Syncer::new(48_000.0).prepare(s.project())));
+
+        // Two basic synths are far below the threshold: live renders them in turn.
+        let a = blocks(&mut live, &s, 0, 20);
+        assert!(!live.fanned_out());
+        let b = blocks(&mut offline, &s, 0, 20);
+        assert!(offline.fanned_out(), "offline always fans out");
+        // Tracks that cost most of the block (as measured) fan out, with hysteresis.
+        let heavy = |r: &mut Renderer, share: f32| {
+            for t in &mut r.tracks {
+                t.cost = share * budget / 2.0;
+            }
+        };
+        heavy(&mut live, 0.6);
+        blocks(&mut live, &s, 20, 1);
+        assert!(live.fanned_out());
+        heavy(&mut live, (FAN_OUT_SHARE + FAN_IN_SHARE) as f32 / 2.0);
+        blocks(&mut live, &s, 21, 1);
+        assert!(
+            live.fanned_out(),
+            "between the thresholds it stays fanned out"
+        );
+        // The cost is measured again every block: two basic synths fall back to serial.
+        blocks(&mut live, &s, 22, 40);
+        assert!(!live.fanned_out());
+        // Whoever renders, the output is the same.
+        let c = blocks(&mut serial, &s, 0, 20);
+        assert_eq!(a, c);
+        assert_eq!(b, c);
     }
 
     fn peak(x: &[f32]) -> f32 {
@@ -3409,3 +3727,7 @@ mod tests {
         assert_eq!(clicks, want);
     }
 }
+
+#[cfg(test)]
+#[path = "pdc_tests.rs"]
+mod pdc_tests;

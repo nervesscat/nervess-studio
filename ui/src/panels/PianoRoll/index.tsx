@@ -13,6 +13,8 @@ import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
+import { ArpButton } from "./ArpButton";
+import { StrumButton } from "./StrumButton";
 import { AutomationLane } from "./AutomationLane";
 import { transformArgs, type Transform } from "./transforms";
 import { api } from "../../api/client";
@@ -896,6 +898,15 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setGhostSource={(ghostSource) => setPrefs({ ghostSource, ghosts: true })}
         chords={prefs.chords}
         setChords={(chords) => setPrefs({ chords })}
+        arp={
+          <ArpButton
+            clip={clip.id}
+            notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes}
+            run={run}
+            onDone={(ids) => setSelected(new Set(ids))}
+          />
+        }
+        strum={<StrumButton notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes} apply={updateNotes} />}
         follow={prefs.follow}
         setFollow={(follow) => setPrefs({ follow })}
         lock={prefs.lock}

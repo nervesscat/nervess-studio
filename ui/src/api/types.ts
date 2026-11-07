@@ -463,6 +463,8 @@ export interface DeviceInfo {
   category: string;
   description: string;
   params: ParamInfo[];
+  /** Effects: whether it listens to a sidechain (key) input (GET /api/devices). */
+  sidechain?: boolean;
 }
 
 export interface ActionEntry {
@@ -661,6 +663,8 @@ export interface FileStatus {
   name: string;
   dirty: boolean;
   revision: number;
+  /** Unix seconds of the last autosave of the unsaved changes, or null. */
+  autosaved_at?: number | null;
   projects_dir?: string;
 }
 
@@ -821,6 +825,8 @@ export interface RecordSettings {
   midi_offset_ms: number;
   /** Bars of the song played before the record point when recording from a stop (0 = off). */
   pre_roll_bars: number;
+  /** Cycle merge: MIDI loop passes add up into one instead of becoming takes. */
+  loop_merge: boolean;
 }
 
 /** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */

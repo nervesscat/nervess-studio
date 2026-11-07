@@ -66,6 +66,21 @@ export function audioToolItems(clip: Clip, targets: Clip[], audioTool: RunAudioT
         audioTool,
       ),
     },
+    audioClips.length > 0 && {
+      label: audioClips.length > 1 ? `Normalize ${audioClips.length} selected` : "Normalize clip gain",
+      items: [
+        { label: "Peak to -1 dB", run: () => audioTool("normalize_clips", { clips: audioClips.map((c) => c.id), measure: "peak", target_db: -1 }) },
+        { label: "Loudness to -18 LUFS", run: () => audioTool("normalize_clips", { clips: audioClips.map((c) => c.id), measure: "lufs", target_db: -18 }) },
+        ...(audioClips.length > 1
+          ? [
+              {
+                label: "Together, loudest peak to -1 dB",
+                run: () => audioTool("normalize_clips", { clips: audioClips.map((c) => c.id), measure: "peak", target_db: -1, together: true }),
+              },
+            ]
+          : []),
+      ],
+    },
     consolidatable && {
       label: all.length > 1 ? `Consolidate ${all.length} clips` : "Consolidate",
       run: () => audioTool("consolidate_clips", { clips: all.map((c) => c.id) }),

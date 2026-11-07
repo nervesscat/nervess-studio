@@ -172,6 +172,22 @@ fn the_sidechain_key_reaches_its_inputs() {
 }
 
 #[test]
+fn the_transport_reaches_a_time_port() {
+    let _s = serial();
+    let mut fx = gain();
+    let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+    fx.process(&mut l, &mut r);
+    assert_eq!(fx.latency(), 32, "stopped");
+    fx.set_tempo(93.0);
+    fx.set_position(8.0);
+    fx.process(&mut l, &mut r);
+    assert_eq!(fx.latency(), 93, "playing at the tempo the engine gave");
+    // A block without a position: the transport stopped.
+    fx.process(&mut l, &mut r);
+    assert_eq!(fx.latency(), 32);
+}
+
+#[test]
 fn notes_sound_once_the_worker_has_run() {
     let _s = serial();
     let mut synth = sine();

@@ -30,6 +30,11 @@ describe("noteMenu", () => {
     expect(a.velocity).toHaveBeenCalledWith(0.5);
     expect(a.apply).toHaveBeenCalledWith("Legato");
     expect(item(menu, "Paste").disabled).toBe(true);
+    const transform = vi.fn();
+    a = { ...actions(), transform };
+    const groove = item(menu, "Transform clip").items!.filter(isItem).find((i) => i.label === "Groove")!;
+    groove.items!.filter(isItem)[0].run!();
+    expect(transform).toHaveBeenCalledWith(expect.objectContaining({ tool: "apply_groove" }));
   });
   it("offers only whole-clip items on the empty grid", () => {
     const menu = noteMenu(0, true, actions);

@@ -1,6 +1,7 @@
 // Context menus for the playlist's track headers and clips. Pure: every edit is a command
 // handed to `run`; anything that is not an edit goes through the other callbacks.
 
+import { linkItems } from "./linkMenu";
 import type { Clip, Command, Track } from "../../api/types";
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { snapTo } from "../../lib/time";
@@ -21,6 +22,11 @@ export interface TrackMenuDeps {
   colorAll?: () => void;
   /** Freezes (true) or unfreezes (false) the track through the studio, which renders it. */
   freeze?: (on: boolean) => void;
+  /** Saves the track as a track preset (with its clips: a track template). */
+  savePreset?: (keepClips: boolean) => void;
+  /** The saved track presets, to add one as a new track below this one. */
+  presets?: readonly string[];
+  addPreset?: (name: string) => void;
 }
 
 /** Tracks that can be frozen: those that make their own sound. */
@@ -49,6 +55,14 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
         : { label: "Freeze (render to audio)", run: () => d.freeze!(true) }),
     SEPARATOR,
     d.colorAll && { label: "Colour all tracks by type", run: d.colorAll },
+    SEPARATOR,
+    d.savePreset && track.kind !== "group" && { label: "Save as track preset…", run: () => d.savePreset!(false) },
+    d.savePreset && track.kind !== "group" && { label: "Save as track template (with clips)…", run: () => d.savePreset!(true) },
+    d.addPreset && {
+      label: "Add track from preset",
+      disabled: !d.presets?.length,
+      items: (d.presets ?? []).map((name) => ({ label: name, run: () => d.addPreset!(name) })),
+    },
     SEPARATOR,
     { label: "Move up", disabled: index <= 0, run: () => d.run({ type: "move_track", track: id, index: index - 1 }) },
     { label: "Move down", disabled: index >= count - 1, run: () => d.run({ type: "move_track", track: id, index: index + 1 }) },
@@ -127,8 +141,12 @@ export interface ClipMenuDeps {
   cut: () => void;
   /** Deletes clips the playlist's way (closing the gaps in ripple mode); default: remove them. */
   remove?: (ids: number[]) => void;
+  /** The project's next id, so "Duplicate linked" can link the copy it makes in the same batch. */
+  nextId?: number;
   /** Runs a server-side audio tool (slicing, consolidate, bounce); without it those items are left out. */
   audioTool?: RunAudioTool;
+  /** The project's tempo, for the audio tools' millisecond fades (default 120). */
+  bpm?: number;
 }
 
 /**
@@ -173,6 +191,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
         d.run(...copies.flat());
       },
     },
+    ...linkItems(clip, targets, span, d.nextId, d.run, d.ask),
     many && {
       label: `Join ${targets.length} clips`,
       disabled: !joinable(targets),
@@ -181,7 +200,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
     midi.length > 0 && { label: "Notes", items: noteItems(midi, d) },
     SEPARATOR,
     ...audioItems(clip, audio, d),
-    ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool) : []),
+    ...(d.audioTool ? audioToolItems(clip, targets, d.audioTool, d.bpm) : []),
     SEPARATOR,
     {
       label: many ? `Delete ${targets.length} clips` : "Delete",

@@ -407,23 +407,23 @@ impl Effect for CombFilter {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let (mix, out) = (self.mix, self.output);
-        let modulated = self.depth != 0.0 || self.env_amount != 0.0;
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let env = self.follower.process(l.abs().max(r.abs()));
-            if modulated {
-                if self.countdown == 0 {
-                    self.countdown = SUB_BLOCK;
-                    self.modulate(env);
-                }
-                self.countdown -= 1;
-            }
-            let (dl, dr) = (*l, *r);
-            let yl = safety(self.run(0, dl));
-            let yr = safety(self.run(1, dr));
-            *l = (dl + (yl - dl) * mix) * out;
-            *r = (dr + (yr - dr) * mix) * out;
-        }
+        self.run_block(left, right, None);
+    }
+
+    /// With a sidechain, the envelope follower listens to the key instead of the input: a kick
+    /// can open (or, with a negative amount, close) the filter on a pad.
+    fn accepts_sidechain(&self) -> bool {
+        true
+    }
+
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.run_block(left, right, Some((key_left, key_right)));
     }
 
     fn reset(&mut self) {
@@ -441,6 +441,34 @@ impl Effect for CombFilter {
 
     fn presets(&self) -> &'static [Preset] {
         PRESETS
+    }
+}
+
+impl CombFilter {
+    /// The block, with the envelope follower listening to `key` (a sidechain) when given,
+    /// else to the input.
+    fn run_block(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
+        let (mix, out) = (self.mix, self.output);
+        let modulated = self.depth != 0.0 || self.env_amount != 0.0;
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let detect = match key {
+                Some((kl, kr)) => kl[i].abs().max(kr[i].abs()),
+                None => l.abs().max(r.abs()),
+            };
+            let env = self.follower.process(detect);
+            if modulated {
+                if self.countdown == 0 {
+                    self.countdown = SUB_BLOCK;
+                    self.modulate(env);
+                }
+                self.countdown -= 1;
+            }
+            let (dl, dr) = (*l, *r);
+            let yl = safety(self.run(0, dl));
+            let yr = safety(self.run(1, dr));
+            *l = (dl + (yl - dl) * mix) * out;
+            *r = (dr + (yr - dr) * mix) * out;
+        }
     }
 }
 

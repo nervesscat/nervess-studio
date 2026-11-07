@@ -2,6 +2,7 @@ import type { FadeCurve } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { formatDb, parseDb } from "../../components/scale";
 import { FADE_CURVES, type FadeEdge, type PropsChange } from "./geometry";
+import { MAX_THRESHOLD_DB, MIN_THRESHOLD_DB } from "./silence";
 
 export interface ToolbarProps {
   clipName: string;
@@ -37,6 +38,10 @@ export interface ToolbarProps {
   /** Slice the clip at its transients / into a sampler (server tools, one undo step each). */
   onSlice: () => void;
   onToSampler: () => void;
+  /** Strip silence below `thresholdDb` (a server tool, one undo step). */
+  thresholdDb: number;
+  onThreshold: (db: number) => void;
+  onStripSilence: () => void;
 }
 
 const fmtBeats = (b: number) => (b > 0 ? `${Math.round(b * 100) / 100}b` : "off");
@@ -123,6 +128,22 @@ export function Toolbar(p: ToolbarProps) {
       <button className="pr-btn" title="Slice at the transients into a sampler on a new instrument track, with a MIDI clip that plays them back" onClick={p.onToSampler}>
         To sampler
       </button>
+      <span className="pr-sep" />
+      <button className="pr-btn" title="Cut out the quiet stretches, keeping the parts above the threshold beside (short fades on the cuts)" onClick={p.onStripSilence}>
+        Strip silence
+      </button>
+      <NumberDrag
+        value={p.thresholdDb}
+        min={MIN_THRESHOLD_DB}
+        max={MAX_THRESHOLD_DB}
+        step={0.5}
+        pixelsPerStep={2}
+        format={(v) => formatDb(v)}
+        parse={(t) => parseDb(t) ?? NaN}
+        width={58}
+        title="Strip silence threshold: quieter than this counts as silence"
+        onCommit={p.onThreshold}
+      />
       <span className="pr-fill" />
       <span className="pr-count" title="Gain envelope: click the gain line to add a point, drag to move, double-click or Delete to remove">
         {p.points} pt{p.points === 1 ? "" : "s"}

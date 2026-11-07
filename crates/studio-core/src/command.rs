@@ -98,7 +98,9 @@ pub enum Command {
     },
     /// Copies a track right below itself: its instrument and effects (settings and all), its
     /// clips and notes, its mixer settings and sends, under "<name> 2" (or the name given).
-    /// Creates the new track's id first, then its devices' and clips' ids.
+    /// A group copies with the tracks inside it (nested groups too), after its last track.
+    /// Creates the new track's id first, then its devices' and clips' ids (then the next
+    /// copied track's, and so on).
     DuplicateTrack {
         track: Id,
         name: Option<String>,
@@ -816,79 +818,35 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         }
         DuplicateTrack { track, name } => {
             let i = track_index(p, *track)?;
-            let mut copy = p.tracks[i].clone();
-            copy.id = p.alloc_id();
-            out.created.push(copy.id);
-            copy.name = name.clone().unwrap_or_else(|| copy_name(p, &copy.name));
-            // A return's sends are none, and a track never sends to itself, so sends copy as is.
-            copy.solo = false;
-            copy.armed = false;
-            // Old device id -> its copy's, so the track's automation follows its devices.
-            let mut devices: Vec<(Id, Id)> = Vec::new();
-            if let Some(d) = &mut copy.instrument {
-                let old = d.id;
-                d.id = p.alloc_id();
-                devices.push((old, d.id));
-                out.created.push(d.id);
-            }
-            for d in &mut copy.bus.effects {
-                let old = d.id;
-                d.id = p.alloc_id();
-                devices.push((old, d.id));
-                out.created.push(d.id);
-            }
-            let clips: Vec<Clip> = p
-                .clips
-                .iter()
-                .filter(|c| c.track == *track)
-                .cloned()
-                .collect();
-            for mut c in clips {
-                c.id = p.alloc_id();
-                c.track = copy.id;
-                if let ClipContent::Midi { notes } = &mut c.content {
-                    for n in notes.iter_mut() {
-                        n.id = p.alloc_id();
-                    }
+            let copy = duplicate_one(p, *track, name.clone(), &mut out)?;
+            // A group copies with every track inside it (nested groups too), each into the copy
+            // of its own group, all after the group's last track.
+            let mut copies = vec![copy];
+            let mut groups: Vec<(Id, Id)> = vec![(*track, copies[0].id)];
+            let mut last = i;
+            if p.tracks[i].kind == TrackKind::Group {
+                let inside: Vec<(usize, Id)> = p
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| within_group(p, t.id, *track))
+                    .map(|(j, t)| (j, t.id))
+                    .collect();
+                for (j, member) in inside {
+                    let parent = p.tracks[j].group;
+                    let mut c = duplicate_one(p, member, None, &mut out)?;
+                    c.group = groups
+                        .iter()
+                        .find(|(old, _)| Some(*old) == parent)
+                        .map(|(_, new)| *new);
+                    groups.push((member, c.id));
+                    copies.push(c);
+                    last = last.max(j);
                 }
-                live::fresh_take_ids(p, &mut c);
-                out.created.push(c.id);
-                p.clips.push(c);
             }
-            // The track's lanes (volume, pan, its devices' params) are copied onto the copy.
-            let new_track = copy.id;
-            let lanes: Vec<AutomationLane> = p
-                .automation
-                .iter()
-                .filter_map(|l| {
-                    let target = match &l.target {
-                        AutomationTarget::TrackVolume { track: t } if t == track => {
-                            AutomationTarget::TrackVolume { track: new_track }
-                        }
-                        AutomationTarget::TrackPan { track: t } if t == track => {
-                            AutomationTarget::TrackPan { track: new_track }
-                        }
-                        AutomationTarget::DeviceParam { device, param } => {
-                            let (_, new) = devices.iter().find(|(old, _)| old == device)?;
-                            AutomationTarget::DeviceParam {
-                                device: *new,
-                                param: param.clone(),
-                            }
-                        }
-                        _ => return None,
-                    };
-                    Some(AutomationLane {
-                        target,
-                        ..l.clone()
-                    })
-                })
-                .collect();
-            for mut l in lanes {
-                l.id = p.alloc_id();
-                out.created.push(l.id);
-                p.automation.push(l);
+            for (k, c) in copies.into_iter().enumerate() {
+                p.tracks.insert(last + 1 + k, c);
             }
-            p.tracks.insert(i + 1, copy);
         }
         RenameTrack { track, name } => track_mut(p, *track)?.name = name.clone(),
         SetTrackColor { track, color } => track_mut(p, *track)?.color = color.clone(),
@@ -1808,6 +1766,112 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
 }
 
 /// "Bass" → "Bass 2", "Bass 2" → "Bass 3", skipping names already taken.
+/// One track's copy for [`Command::DuplicateTrack`]: its devices, clips and notes, mixer, sends
+/// and automation get fresh ids (pushed to `out.created`); the copy itself is returned, not yet
+/// in the track list.
+fn duplicate_one(
+    p: &mut Project,
+    track: Id,
+    name: Option<String>,
+    out: &mut Outcome,
+) -> Result<Track, CommandError> {
+    let i = track_index(p, track)?;
+    let mut copy = p.tracks[i].clone();
+    copy.id = p.alloc_id();
+    out.created.push(copy.id);
+    copy.name = name.unwrap_or_else(|| copy_name(p, &copy.name));
+    // A return's sends are none, and a track never sends to itself, so sends copy as is.
+    copy.solo = false;
+    copy.armed = false;
+    // Old device id -> its copy's, so the track's automation follows its devices.
+    let mut devices: Vec<(Id, Id)> = Vec::new();
+    if let Some(d) = &mut copy.instrument {
+        let old = d.id;
+        d.id = p.alloc_id();
+        devices.push((old, d.id));
+        out.created.push(d.id);
+    }
+    for d in &mut copy.bus.effects {
+        let old = d.id;
+        d.id = p.alloc_id();
+        devices.push((old, d.id));
+        out.created.push(d.id);
+    }
+    let clips: Vec<Clip> = p
+        .clips
+        .iter()
+        .filter(|c| c.track == track)
+        .cloned()
+        .collect();
+    for mut c in clips {
+        c.id = p.alloc_id();
+        c.track = copy.id;
+        if let ClipContent::Midi { notes } = &mut c.content {
+            for n in notes.iter_mut() {
+                n.id = p.alloc_id();
+            }
+        }
+        live::fresh_take_ids(p, &mut c);
+        out.created.push(c.id);
+        p.clips.push(c);
+    }
+    // The track's lanes (volume, pan, its devices' params) are copied onto the copy.
+    let new_track = copy.id;
+    let lanes: Vec<AutomationLane> = p
+        .automation
+        .iter()
+        .filter_map(|l| {
+            let target = match &l.target {
+                AutomationTarget::TrackVolume { track: t } if *t == track => {
+                    AutomationTarget::TrackVolume { track: new_track }
+                }
+                AutomationTarget::TrackPan { track: t } if *t == track => {
+                    AutomationTarget::TrackPan { track: new_track }
+                }
+                AutomationTarget::DeviceParam { device, param } => {
+                    let (_, new) = devices.iter().find(|(old, _)| old == device)?;
+                    AutomationTarget::DeviceParam {
+                        device: *new,
+                        param: param.clone(),
+                    }
+                }
+                _ => return None,
+            };
+            Some(AutomationLane {
+                target,
+                ..l.clone()
+            })
+        })
+        .collect();
+    for mut l in lanes {
+        l.id = p.alloc_id();
+        out.created.push(l.id);
+        p.automation.push(l);
+    }
+    Ok(copy)
+}
+
+/// Whether `track` sits inside `group`, directly or through groups within it.
+fn within_group(p: &Project, track: Id, group: Id) -> bool {
+    let mut at = p
+        .tracks
+        .iter()
+        .find(|t| t.id == track)
+        .and_then(|t| t.group);
+    let mut hops = 0;
+    while let Some(g) = at {
+        if g == group {
+            return true;
+        }
+        hops += 1;
+        if hops > p.tracks.len() {
+            return false;
+        }
+        at = p.tracks.iter().find(|t| t.id == g).and_then(|t| t.group);
+    }
+    false
+}
+
 fn copy_name(p: &Project, name: &str) -> String {
     let base = match name.rsplit_once(' ') {
         Some((b, n)) if !b.is_empty() && n.parse::<u32>().is_ok() => b,

@@ -93,6 +93,12 @@ impl MidiOut {
         *self.lane.port.lock().unwrap_or_else(|e| e.into_inner()) = port.to_string();
     }
 
+    /// A handle that sets this lane's port from elsewhere, once the lane itself has moved to
+    /// the audio thread.
+    pub fn port_handle(&self) -> PortHandle {
+        PortHandle(self.lane.clone())
+    }
+
     /// Queues `bytes` (1..=3 of them) to leave at `at`. Does nothing off the live audio thread
     /// or when the lane is full; returns whether it was queued. Never allocates, locks or
     /// blocks.
@@ -122,6 +128,25 @@ impl MidiOut {
                 bytes: b,
             })
             .is_ok()
+    }
+}
+
+/// Sets a [`MidiOut`] lane's port from off the audio thread.
+#[derive(Clone)]
+pub struct PortHandle(Arc<Lane>);
+
+impl PortHandle {
+    /// As [`MidiOut::set_port`]; empty for none.
+    pub fn set_port(&self, port: &str) {
+        *self.0.port.lock().unwrap_or_else(|e| e.into_inner()) = port.to_string();
+    }
+
+    pub fn port(&self) -> String {
+        self.0
+            .port
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 

@@ -53,7 +53,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "running_plugins",
-            description: "Hosted plugin devices running in the project now: device id, kind, latency in samples, whether the plugin has an editor that can be shown here, and whether it is open.",
+            description: "Hosted plugin devices running in the project now: device id, kind, latency in samples, tail (samples it rings on after silence; null: for ever), whether the plugin has an editor that can be shown here, and whether it is open.",
             input_schema: || json!({ "type": "object", "properties": {} }),
             call: running_plugins,
         },
@@ -84,6 +84,7 @@ fn running_plugins(_: &mut Ctx, _: &Value) -> Result<Value, String> {
                 "device": r.tag,
                 "kind": r.kind,
                 "latency": r.latency,
+                "tail": r.tail,
                 "has_editor": live::has_editor(r.tag),
                 "editor_open": live::editor_open(r.tag),
             })
@@ -199,7 +200,7 @@ fn get_plugin(_: &mut Ctx, a: &Value) -> Result<Value, String> {
     let devices: Vec<Value> = live::running()
         .into_iter()
         .filter(|r| r.kind == kind)
-        .map(|r| json!({ "device": r.tag, "latency": r.latency }))
+        .map(|r| json!({ "device": r.tag, "latency": r.latency, "tail": r.tail }))
         .collect();
     let mut v = plugin_json(&p);
     v["description"] = json!(p.description);

@@ -99,3 +99,15 @@
 .pi-notes { display: flex; flex-direction: column; gap: 4px; }
 .pi-notes textarea { width: 100%; resize: vertical; font: inherit; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; box-sizing: border-box; }
 .pi-meta { font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Folder browser (Open and Save) */
+.fb { display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
+.fb-places { display: flex; flex-direction: column; gap: 2px; }
+.fb-place { text-align: left; border: 0; background: transparent; height: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-place.on { background: var(--sel); }
+.fb-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fb-bar { display: flex; gap: 6px; align-items: center; }
+.fb-dir { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.fb-list { max-height: 220px; }
+.fb-item { grid-template-columns: 16px 1fr auto; }
+.fb-icon { color: var(--dim); }
+.fb-empty { padding: 6px; }

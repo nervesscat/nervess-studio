@@ -5,6 +5,7 @@
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { FUNCTIONS, type NoteFunction } from "./tools";
 import { TRANSFORMS, type Transform } from "./transforms";
+import { VELOCITY_SHAPES, type VelocityShape } from "./velocityShapes";
 
 export interface NoteActions {
   remove: () => void;
@@ -21,6 +22,8 @@ export interface NoteActions {
   velocity: (v: number) => void;
   /** Runs a music tool on the whole clip (the Transform submenu). */
   transform?: (t: Transform) => void;
+  /** Shapes the velocities (crescendo, compress, accents). */
+  shapeVelocity?: (s: VelocityShape) => void;
 }
 
 export const VELOCITIES = [0.25, 0.5, 0.75, 1] as const;
@@ -40,7 +43,11 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
     !none && { label: "Octave down", keys: "Shift+↓", run: () => act().transpose(-12) },
     !none && {
       label: "Velocity",
-      items: VELOCITIES.map((v) => ({ label: `${Math.round(v * 100)}%`, run: () => act().velocity(v) })),
+      items: [
+        ...VELOCITIES.map((v) => ({ label: `${Math.round(v * 100)}%`, run: () => act().velocity(v) })),
+        SEPARATOR,
+        ...VELOCITY_SHAPES.map((s) => ({ label: s.label, run: () => act().shapeVelocity?.(s.shape) })),
+      ],
     },
     { label: none ? "Quantise all" : "Quantise", keys: "Q", run: () => act().quantise(false) },
     { label: "Quantise…", keys: "Alt+Q", run: () => act().dialog("quantize") },

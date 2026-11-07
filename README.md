@@ -60,7 +60,8 @@ packaging and releases:
   [device reference](docs/manual/devices/README.md) is generated from the code, so it always
   lists exactly what is there.
 - Presets for every device, tagged for search.
-- CLAP and VST3 plugin hosting: scan, load, process, parameters, saved state, editor windows.
+- CLAP, VST3 and LV2 plugin hosting: scan, load, process, parameters, saved state, editor
+  windows (CLAP, VST3), presets (LV2 bundles and user presets), optionally out of process.
 
 **Editing**
 - Playlist with tracks, groups, clips, markers, sections and a loop region; piano roll with

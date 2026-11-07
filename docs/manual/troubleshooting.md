@@ -138,7 +138,7 @@ Doctor does not know about any of these; use `nervess doctor --no-audio` there.
 <a id="doctor-plugin-folders"></a>
 ### Plugin folders (`plugin-folders`)
 
-**The lines:** `- CLAP plugins: <n> files in <folders>` and the same for VST3. This check is
+**The lines:** `- CLAP plugins: <n> files in <folders>` and the same for VST3 and LV2. This check is
 information only: it never raises a problem, since having no plugins is fine.
 
 Doctor lists the standard folders that exist, and how many plugin files are in them. The
@@ -146,17 +146,17 @@ studio looks first in the folders you add with `[plugins] paths` in `config.toml
 `--plugin-path <dir>` (repeatable); doctor does not read those, so a plugin there is found by
 the studio but not counted by doctor. The standard folders, in order:
 
-| | CLAP | VST3 |
-| --- | --- | --- |
-| Any OS | each folder in `CLAP_PATH` | each folder in `VST3_PATH` |
-| Linux | `~/.clap`, `/usr/lib/clap`, `/usr/local/lib/clap` | `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3` |
-| macOS | `~/Library/Audio/Plug-Ins/CLAP`, `/Library/Audio/Plug-Ins/CLAP` | `~/Library/Audio/Plug-Ins/VST3`, `/Library/Audio/Plug-Ins/VST3` |
-| Windows | `%LOCALAPPDATA%\Programs\Common\CLAP`, `%COMMONPROGRAMFILES%\CLAP` | `%LOCALAPPDATA%\Programs\Common\VST3`, `%COMMONPROGRAMFILES%\VST3` |
+| | CLAP | VST3 | LV2 |
+| --- | --- | --- | --- |
+| Any OS | each folder in `CLAP_PATH` | each folder in `VST3_PATH` | each folder in `LV2_PATH` |
+| Linux | `~/.clap`, `/usr/lib/clap`, `/usr/local/lib/clap` | `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3` | `~/.lv2`, `/usr/lib/lv2`, `/usr/local/lib/lv2`, `/usr/lib/<arch>-linux-gnu/lv2`, `/usr/lib64/lv2` |
+| macOS | `~/Library/Audio/Plug-Ins/CLAP`, `/Library/Audio/Plug-Ins/CLAP` | `~/Library/Audio/Plug-Ins/VST3`, `/Library/Audio/Plug-Ins/VST3` | `~/Library/Audio/Plug-Ins/LV2`, `/Library/Audio/Plug-Ins/LV2` |
+| Windows | `%LOCALAPPDATA%\Programs\Common\CLAP`, `%COMMONPROGRAMFILES%\CLAP` | `%LOCALAPPDATA%\Programs\Common\VST3`, `%COMMONPROGRAMFILES%\VST3` | `%LOCALAPPDATA%\Programs\Common\LV2`, `%COMMONPROGRAMFILES%\LV2` |
 
 **A plugin you installed does not show up:**
 
 - `no folders found` or `0 files`: it is installed somewhere else. Move it into one of the
-  folders above, add its folder with `--plugin-path` / `[plugins] paths`, or add it to `CLAP_PATH` / `VST3_PATH` (a path list, `:`-separated on
+  folders above, add its folder with `--plugin-path` / `[plugins] paths`, or add it to `CLAP_PATH` / `VST3_PATH` / `LV2_PATH` (a path list, `:`-separated on
   Linux/macOS, `;` on Windows) in the environment you start the studio from.
 - The file is counted but the plugin is not in the [Browser](browser.md): the studio scans at
   start; ask an agent to run the MCP tool `rescan_plugins` after installing, or restart the

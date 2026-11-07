@@ -30,6 +30,9 @@ export interface Project {
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
+  /** What undo and redo would do: the step's label ("Set track volume"), null when nothing. */
+  undo_label?: string | null;
+  redo_label?: string | null;
   /** The file the project is saved in (server-side), and whether it has unsaved changes. */
   file?: ProjectFileStatus;
 }
@@ -908,6 +911,8 @@ export interface IoStatus {
   step_input?: StepInput | null;
   /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
   capture_notes?: number;
+  /** The MIDI input the studio follows as clock master, and what it hears from it. */
+  clock_in?: { port: string; running: boolean; bpm: number | null; beat: number } | null;
 }
 
 /** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */

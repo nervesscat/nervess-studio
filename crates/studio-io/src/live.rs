@@ -91,6 +91,21 @@ pub enum LiveEvent {
     Transport(TransportAction),
     /// The status changed (a port came or went, a recording started or stopped).
     Status,
+    /// The clock master started, stopped or moved its locator; `bpm` is its tempo as heard
+    /// (once known). The studio's transport follows.
+    Sync {
+        event: crate::sync::ClockEvent,
+        bpm: Option<f64>,
+    },
+}
+
+/// The clock master the studio follows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ClockInStatus {
+    pub port: String,
+    pub running: bool,
+    pub bpm: Option<f64>,
+    pub beat: f64,
 }
 
 /// The selected recording input.
@@ -139,6 +154,8 @@ pub struct IoStatus {
     pub capture_notes: usize,
     /// The MIDI output the studio sends its clock to.
     pub clock_out: Option<String>,
+    /// The MIDI input the studio follows as clock master, and what it hears from it.
+    pub clock_in: Option<ClockInStatus>,
 }
 
 /// One connected controller.
@@ -211,6 +228,9 @@ struct Inner {
     hook: Option<LiveAudioControl>,
     /// The MIDI output that gets the studio's clock, if any.
     clock_port: Option<String>,
+    /// The MIDI input whose clock the transport follows, if any.
+    clock_in: Option<String>,
+    follower: crate::sync::ClockFollower,
     click: ClickControl,
     monitoring: bool,
     project: Arc<Project>,
@@ -281,6 +301,8 @@ impl Live {
             pending_monitor: None,
             hook: None,
             clock_port: None,
+            clock_in: None,
+            follower: crate::sync::ClockFollower::new(),
             click: ClickControl::default(),
             monitoring: false,
             project: Arc::new(Project::default()),
@@ -354,6 +376,15 @@ impl Live {
         control.clock.set_port(i.clock_port.as_deref());
         i.hook = Some(control);
         Box::new(hook)
+    }
+
+    /// Follows the MIDI clock, Start / Stop / Continue and Song Position from input `port` (a
+    /// drum machine or sequencer as master), or stops following (`None`).
+    pub fn set_clock_in(&self, port: Option<String>) {
+        let mut i = self.lock();
+        i.follower = crate::sync::ClockFollower::new();
+        i.clock_in = port;
+        let _ = i.tx.send(LiveEvent::Status);
     }
 
     /// Sends MIDI clock (and Start / Stop / Song Position) to the output port `port`, or stops
@@ -436,9 +467,9 @@ impl Live {
         let slot = i.monitor.port_index(&id);
         let conn = i.midi.connect(
             port,
-            Box::new(move |_micros, bytes| {
+            Box::new(move |micros, bytes| {
                 if let Some(inner) = weak.upgrade() {
-                    Live(inner).on_midi_bytes(&id, slot, bytes);
+                    Live(inner).on_midi_bytes(&id, slot, micros, bytes);
                 }
             }),
         )?;
@@ -678,8 +709,23 @@ impl Live {
 
     /// What a port's callback does with its bytes: keeps them for the monitor (`slot` from
     /// `MidiMonitor::port_index`) and acts on what parses, under one lock.
-    fn on_midi_bytes(&self, port: &str, slot: u16, bytes: &[u8]) {
+    fn on_midi_bytes(&self, port: &str, slot: u16, micros: u64, bytes: &[u8]) {
         let mut i = self.lock();
+        let status = bytes.first().copied().unwrap_or(0);
+        // Clock and transport messages: to the clock follower when this port is the master;
+        // otherwise they play nothing. Clock ticks (24 a beat) stay out of the monitor.
+        if matches!(status, 0xf8 | 0xfa | 0xfb | 0xfc | 0xf2) {
+            if status != 0xf8 {
+                i.monitor.record(slot, bytes);
+            }
+            if i.clock_in.as_deref() == Some(port) {
+                if let Some(event) = i.follower.feed(micros, bytes) {
+                    let bpm = i.follower.bpm_display();
+                    let _ = i.tx.send(LiveEvent::Sync { event, bpm });
+                }
+            }
+            return;
+        }
         // The monitor shows what arrived; the route decides what plays.
         i.monitor.record(slot, bytes);
         let mut buf = [0u8; 3];
@@ -1043,6 +1089,12 @@ impl Live {
             step_input: i.step.as_ref().map(|s| s.input),
             capture_notes: i.heard.phrase_len(i.clock.seconds()),
             clock_out: i.clock_port.clone(),
+            clock_in: i.clock_in.clone().map(|port| ClockInStatus {
+                port,
+                running: i.follower.running(),
+                bpm: i.follower.bpm_display(),
+                beat: i.follower.beat(),
+            }),
         }
     }
 }

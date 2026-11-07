@@ -67,5 +67,7 @@
   { "tool": "program_pattern", "arguments": { "device": "Beat", "pattern": "A", "swing": 56, "steps": { "kick": "x...x...x...x...", "snare": "....X.......X...", "closed_hat": "x.x.x.x.x.x.x.x5", "open_hat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, { "flam": true, "prob": 50 }] } } },
   { "tool": "program_pattern", "arguments": { "device": "Beat", "pattern": "B", "text": "length=16 swing=56; 1:x..x..x...x..x..; 3:....X.......X..f; 4:............x..." } },
   { "tool": "set_pattern_chain", "arguments": { "device": "Beat", "chain": "A*3 B" } },
-  { "tool": "load_kit", "arguments": { "device": "Beat", "pads": { "kick": "factory:boom", "snare": "909 Snare", "closed_hat": "909 Closed Hat" } } }
+  { "tool": "load_kit", "arguments": { "device": "Beat", "pads": { "kick": "factory:boom", "snare": "909 Snare", "closed_hat": "909 Closed Hat" } } },
+  { "tool": "pattern_to_clip", "arguments": { "device": "Beat", "pattern": "A", "repeats": 2, "keep_sequencer": true } },
+  { "tool": "clip_to_pattern", "arguments": { "clip": "Pattern A", "pattern": "C", "length": 16 } }
 ]

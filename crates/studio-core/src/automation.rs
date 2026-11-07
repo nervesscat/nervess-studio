@@ -2,7 +2,7 @@
 //! points. Used by [`crate::Command::WriteAutomation`] and [`crate::Command::ThinAutomation`].
 //!
 //! Thinning tolerances are fractions of the target's range, the same for every target:
-//! - volumes (dB): the range -60..24 dB; values below -60 dB count as -60, since a move down
+//! - volumes and send levels (dB): the range -60..24 dB; values below -60 dB count as -60, since a move down
 //!   there is all but silent and a recorded fade would otherwise keep every point of its tail;
 //! - pan: -1..1;
 //! - device params: core does not know a param's range (its `ParamInfo`), so the span of the
@@ -17,7 +17,9 @@ use crate::model::{automation_value, AutomationPoint, AutomationTarget, Beats, C
 /// counting as `floor` and differences divided by `span`.
 fn scale(target: &AutomationTarget, points: &[AutomationPoint]) -> (f32, f32) {
     match target {
-        AutomationTarget::TrackVolume { .. } | AutomationTarget::MasterVolume => (-60.0, 84.0),
+        AutomationTarget::TrackVolume { .. }
+        | AutomationTarget::MasterVolume
+        | AutomationTarget::SendLevel { .. } => (-60.0, 84.0),
         AutomationTarget::TrackPan { .. } => (-1.0, 2.0),
         AutomationTarget::DeviceParam { .. } => {
             let lo = points.iter().map(|p| p.value).fold(f32::INFINITY, f32::min);

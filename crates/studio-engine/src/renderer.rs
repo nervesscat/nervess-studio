@@ -160,6 +160,8 @@ unsafe impl Send for Lane {}
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct SendRoute {
     slot: usize,
+    /// The return track it feeds, which its automation lane names.
+    target: Id,
     gain: f32,
     pre_fader: bool,
 }
@@ -323,6 +325,7 @@ impl TrackState {
                 .filter_map(|s| {
                     Some(SendRoute {
                         slot: *return_slots.get(&s.target)?,
+                        target: s.target,
                         gain: db_to_gain(s.level_db),
                         pre_fader: s.pre_fader,
                     })
@@ -1486,8 +1489,15 @@ impl Renderer {
             state
                 .compensation
                 .process(delay, &mut tl[..frames], &mut tr[..frames]);
+            let sends = Sends {
+                automation: &self.automation,
+                track: ti,
+                start,
+                beats_per_frame,
+                frames,
+            };
             if sending {
-                add_sends(&state.sends, true, &mut self.returns, tl, tr, frames);
+                sends.add(&state.sends, true, &mut self.returns, tl, tr);
             }
             // Still fading out (just muted, or soloed away): the fader and the mix go on until
             // it is silent.
@@ -1512,7 +1522,7 @@ impl Renderer {
                 );
             }
             if sending {
-                add_sends(&state.sends, false, &mut self.returns, tl, tr, frames);
+                sends.add(&state.sends, false, &mut self.returns, tl, tr);
             }
             if !audible && !fading {
                 state.level = state.level.then(Level::default(), sub, frames);
@@ -1969,22 +1979,56 @@ fn store_key(keys: &mut [[Vec<f32>; 2]], slot: Option<usize>, left: &[f32], righ
     }
 }
 
-/// Adds a track's pre- or post-fader sends into the return buffers.
-fn add_sends(
-    sends: &[SendRoute],
-    pre_fader: bool,
-    returns: &mut [[Vec<f32>; 2]],
-    tl: &[f32],
-    tr: &[f32],
+/// One track's sends for one block: their gains, automated or not.
+struct Sends<'a> {
+    automation: &'a Automation,
+    /// The track's index in the project.
+    track: usize,
+    /// `None`: transport stopped, so each send plays its own level.
+    start: Option<f64>,
+    beats_per_frame: f64,
     frames: usize,
-) {
-    for s in sends.iter().filter(|s| s.pre_fader == pre_fader) {
-        let Some([rl, rr]) = returns.get_mut(s.slot) else {
-            continue;
-        };
-        for i in 0..frames {
-            rl[i] += tl[i] * s.gain;
-            rr[i] += tr[i] * s.gain;
+}
+
+impl Sends<'_> {
+    /// Adds the track's pre- or post-fader sends into the return buffers, each at its gain
+    /// (following its lane frame by frame while the transport plays). Does not allocate.
+    fn add(
+        &self,
+        sends: &[SendRoute],
+        pre_fader: bool,
+        returns: &mut [[Vec<f32>; 2]],
+        tl: &[f32],
+        tr: &[f32],
+    ) {
+        let frames = self.frames;
+        for s in sends.iter().filter(|s| s.pre_fader == pre_fader) {
+            let Some([rl, rr]) = returns.get_mut(s.slot) else {
+                continue;
+            };
+            let mut g = self.automation.send(
+                self.track,
+                s.target,
+                s.gain,
+                self.start,
+                self.beats_per_frame,
+                frames,
+            );
+            match g.fixed() {
+                Some(g) => {
+                    for i in 0..frames {
+                        rl[i] += tl[i] * g;
+                        rr[i] += tr[i] * g;
+                    }
+                }
+                None => {
+                    for i in 0..frames {
+                        let g = g.gain(i);
+                        rl[i] += tl[i] * g;
+                        rr[i] += tr[i] * g;
+                    }
+                }
+            }
         }
     }
 }
@@ -3704,5 +3748,93 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Golden: a send lane fades the return in and out frame by frame. With an empty return
+    /// at unity and the post-fader send's track at 0 dB, the master is the track's own render
+    /// times 1 + the send's gain at that frame. Off plays the send's own level; Trim adds it.
+    #[test]
+    fn a_send_lane_fades_the_return_in_and_out_sample_accurately() {
+        use studio_core::{AutomationMode, AutomationTarget};
+        let (mut s, t, _) = held_note();
+        let plain = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        let ret = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Return".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let send = |s: &mut Session, level_db| {
+            run(
+                s,
+                Command::SetSend {
+                    track: t,
+                    target: ret,
+                    level_db,
+                    pre_fader: false,
+                },
+            );
+        };
+        send(&mut s, -6.0);
+        // In from silence, up to 0 dB, out again; points off the block grid.
+        lane(
+            &mut s,
+            AutomationTarget::SendLevel {
+                track: t,
+                target: ret,
+            },
+            &[(0.1, -60.0), (0.9, 0.0), (1.7, -60.0)],
+        );
+        let lane_db = |beat: f64| -> f32 {
+            let b = beat.clamp(0.1, 1.7);
+            if b <= 0.9 {
+                -60.0 + 60.0 * ((b - 0.1) / 0.8) as f32
+            } else {
+                -60.0 * ((b - 0.9) / 0.8) as f32
+            }
+        };
+        let check = |out: &crate::Stereo, db: &dyn Fn(f64) -> f32, what: &str| {
+            for i in (0..48_000).step_by(11) {
+                // 120 bpm: beat b is frame b * 24000.
+                let beat = i as f64 / 24_000.0;
+                let want = plain.left[i] * (1.0 + db_to_gain(db(beat)));
+                assert!(
+                    (out.left[i] - want).abs() <= 1e-5 + want.abs() * 1e-4,
+                    "{what} frame {i}: {} vs {want}",
+                    out.left[i]
+                );
+            }
+        };
+        let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        check(&out, &lane_db, "read");
+        let mode = |s: &mut Session, mode| {
+            run(
+                s,
+                Command::SetAutomationMode {
+                    track: Some(t),
+                    mode,
+                },
+            );
+        };
+        mode(&mut s, AutomationMode::Off);
+        let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        check(&out, &|_| -6.0, "off");
+        mode(&mut s, AutomationMode::Trim);
+        let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        check(&out, &|b| (lane_db(b) - 6.0).max(-144.0), "trim");
+        // Removing the send takes the lane with it.
+        run(
+            &mut s,
+            Command::RemoveSend {
+                track: t,
+                target: ret,
+            },
+        );
+        assert!(s.project().automation.is_empty());
+        let out = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        assert_eq!(out.left, plain.left);
     }
 }

@@ -3023,3 +3023,222 @@ fn removing_a_vanishing_span_at_the_start_leaves_no_clip_before_zero() {
     .unwrap();
     assert!(s.project().clips.iter().all(|c| c.start >= 0.0));
 }
+
+/// A track sending to a return: `(track, return)`.
+fn track_with_send(s: &mut Session) -> (Id, Id) {
+    let me = Actor::human();
+    let t = add_synth_track(s);
+    let r = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Verb".into(),
+                kind: TrackKind::Return,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetSend {
+            track: t,
+            target: r,
+            level_db: -12.0,
+            pre_fader: false,
+        },
+    )
+    .unwrap();
+    (t, r)
+}
+
+#[test]
+fn send_lanes_need_the_send_clamp_and_undo() {
+    let mut s = session();
+    let me = Actor::human();
+    let (t, r) = track_with_send(&mut s);
+    let other = add_synth_track(&mut s);
+    // No send from `other` to the return, and none from `t` to a track that is not one.
+    for target in [
+        AutomationTarget::SendLevel {
+            track: other,
+            target: r,
+        },
+        AutomationTarget::SendLevel {
+            track: t,
+            target: other,
+        },
+    ] {
+        assert!(s
+            .execute(
+                &me,
+                Source::Ui,
+                Command::AddAutomationLane {
+                    target: target.clone(),
+                    points: vec![pt(0.0, 0.0)],
+                },
+            )
+            .is_err());
+        assert!(s
+            .execute(
+                &me,
+                Source::Ui,
+                Command::WriteAutomation {
+                    target,
+                    from: 0.0,
+                    to: 4.0,
+                    points: vec![pt(0.0, 0.0)],
+                    thin: None,
+                },
+            )
+            .is_err());
+    }
+    let target = AutomationTarget::SendLevel {
+        track: t,
+        target: r,
+    };
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::WriteAutomation {
+            target: target.clone(),
+            from: 0.0,
+            to: 4.0,
+            points: vec![pt(0.0, -200.0), pt(4.0, 50.0)],
+            thin: None,
+        },
+    )
+    .unwrap();
+    let lane = s.project().lane_for(&target).unwrap();
+    assert_eq!(lane.points, vec![pt(0.0, -144.0), pt(4.0, 24.0)]);
+    assert_eq!(
+        s.project().automation_mode_for(&target),
+        AutomationMode::Read
+    );
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::SetAutomationMode {
+            track: Some(t),
+            mode: AutomationMode::Trim,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        s.project().automation_mode_for(&target),
+        AutomationMode::Trim
+    );
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().lane_for(&target).is_none());
+    // The serde tag the UI mirrors.
+    let json = serde_json::to_value(&target).unwrap();
+    assert_eq!(json["type"], "send_level");
+}
+
+#[test]
+fn removing_a_send_or_its_return_prunes_its_lane() {
+    let mut s = session();
+    let me = Actor::human();
+    let (t, r) = track_with_send(&mut s);
+    let target = AutomationTarget::SendLevel {
+        track: t,
+        target: r,
+    };
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddAutomationLane {
+            target: target.clone(),
+            points: vec![pt(0.0, -6.0)],
+        },
+    )
+    .unwrap();
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::RemoveSend {
+            track: t,
+            target: r,
+        },
+    )
+    .unwrap();
+    assert!(s.project().automation.is_empty());
+    assert!(s.undo(&me, Source::Ui));
+    assert!(s.project().lane_for(&target).is_some());
+
+    s.execute(&me, Source::Ui, Command::RemoveTrack { track: r })
+        .unwrap();
+    assert!(s.project().automation.is_empty());
+    assert!(s.undo(&me, Source::Ui));
+    s.execute(&me, Source::Ui, Command::RemoveTrack { track: t })
+        .unwrap();
+    assert!(s.project().automation.is_empty());
+}
+
+#[test]
+fn duplicating_and_time_edits_carry_send_lanes() {
+    let mut s = session();
+    let me = Actor::human();
+    let (t, r) = track_with_send(&mut s);
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::AddAutomationLane {
+            target: AutomationTarget::SendLevel {
+                track: t,
+                target: r,
+            },
+            points: vec![pt(0.0, -30.0), pt(4.0, 0.0)],
+        },
+    )
+    .unwrap();
+    let copy = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::DuplicateTrack {
+                track: t,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let copied = AutomationTarget::SendLevel {
+        track: copy,
+        target: r,
+    };
+    assert_eq!(
+        s.project().lane_for(&copied).unwrap().points,
+        vec![pt(0.0, -30.0), pt(4.0, 0.0)]
+    );
+    s.execute(
+        &me,
+        Source::Ui,
+        Command::InsertTime {
+            at: 0.0,
+            length: 2.0,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        s.project().lane_for(&copied).unwrap().points,
+        vec![pt(2.0, -30.0), pt(6.0, 0.0)]
+    );
+}
+
+#[test]
+fn thinning_a_send_lane_measures_it_like_volume() {
+    let target = AutomationTarget::SendLevel {
+        track: 1,
+        target: 2,
+    };
+    // 0.5 dB off the line is under 1% of the 84 dB range; 2 dB is over it.
+    let pts = [pt(0.0, -12.0), pt(1.0, -11.5), pt(2.0, -12.0)];
+    assert_eq!(automation::thin(&target, &pts, 0.01, &pts).len(), 2);
+    let pts = [pt(0.0, -12.0), pt(1.0, -10.0), pt(2.0, -12.0)];
+    assert_eq!(automation::thin(&target, &pts, 0.01, &pts).len(), 3);
+}

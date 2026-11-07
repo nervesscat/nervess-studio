@@ -47,7 +47,7 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
   const scope = onMaster ? "master" : String(track!.id);
   const targets = useMemo<LaneTarget[]>(() => {
     if (!project) return [];
-    return onMaster ? masterTargets(project.master, devices) : laneTargets(track!, devices);
+    return onMaster ? masterTargets(project.master, devices) : laneTargets(track!, devices, project.tracks);
   }, [project, devices, onMaster, track]);
 
   if (!project) return null;

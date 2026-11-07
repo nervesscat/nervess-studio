@@ -7,12 +7,14 @@
 //! block (smoothing is the device's job), mixer gains are ramped across the block.
 //!
 //! Each channel's [`AutomationMode`] is resolved here too: a channel in `Off` contributes no
-//! lanes (its volume, pan and devices keep their manual values), and in `Trim` its volume
-//! lane's points are offsets that the plan adds to the fader's `volume_db` (a new fader value
-//! is a new snapshot, so a new plan). The renderer never looks at modes.
+//! lanes (its volume, pan, sends and devices keep their manual values), and in `Trim` its
+//! volume and send lanes' points are offsets that the plan adds to the fader's `volume_db` or
+//! the send's `level_db` (a new fader or send value is a new snapshot, so a new plan). The
+//! renderer never looks at modes.
 //!
 //! Automation plays only while the transport does. With the transport stopped the mixer uses
-//! its faders and automated device params go back to their own (manual) values.
+//! its faders and sends' own levels, and automated device params go back to their own
+//! (manual) values.
 
 use studio_core::{AutomationMode, AutomationTarget, CurveShape, Id, PanLaw, Project};
 use studio_device::DeviceInfo;
@@ -22,6 +24,8 @@ enum Slot {
     TrackVolume(usize),
     TrackPan(usize),
     MasterVolume,
+    /// The send from the track at this index to the return track with this id.
+    Send(usize, Id),
     Device {
         device: Id,
         param: &'static str,
@@ -113,6 +117,8 @@ pub(crate) struct Automation {
     track_volume: Vec<Option<u32>>,
     track_pan: Vec<Option<u32>>,
     master: Option<u32>,
+    /// Send lanes: (track index, return track id, lane index). Few, so searched.
+    sends: Vec<(usize, Id, u32)>,
 }
 
 const VOLUME: (f32, f32) = (-144.0, 24.0);
@@ -129,6 +135,7 @@ impl Automation {
             track_volume: vec![None; project.tracks.len()],
             track_pan: vec![None; project.tracks.len()],
             master: None,
+            sends: Vec::new(),
         };
         let track = |id: Id| project.tracks.iter().position(|t| t.id == id);
         for lane in &project.automation {
@@ -139,7 +146,8 @@ impl Automation {
             if !mode.plays() {
                 continue;
             }
-            // Trim: a volume lane is an offset in dB from the fader, added here once.
+            // Trim: a volume or send lane is an offset in dB from the fader or send level,
+            // added here once.
             let trim = |volume_db: f32| match mode {
                 AutomationMode::Trim => volume_db,
                 _ => 0.0,
@@ -158,6 +166,15 @@ impl Automation {
                 AutomationTarget::MasterVolume => {
                     offset = trim(project.master.volume_db);
                     (Slot::MasterVolume, VOLUME)
+                }
+                AutomationTarget::SendLevel { track: t, target } => {
+                    let Some(i) = track(*t) else { continue };
+                    let sends = &project.tracks[i].sends;
+                    let Some(send) = sends.iter().find(|s| s.target == *target) else {
+                        continue;
+                    };
+                    offset = trim(send.level_db);
+                    (Slot::Send(i, *target), VOLUME)
                 }
                 AutomationTarget::DeviceParam { device, param } => {
                     let (Some(info), Some(d)) = (info(*device), project.device(*device)) else {
@@ -199,6 +216,7 @@ impl Automation {
                 Slot::TrackVolume(i) => a.track_volume[i] = index,
                 Slot::TrackPan(i) => a.track_pan[i] = index,
                 Slot::MasterVolume => a.master = index,
+                Slot::Send(i, target) => a.sends.push((i, target, a.lanes.len() as u32)),
                 Slot::Device { .. } => {}
             }
             a.lanes.push(Lane {
@@ -337,6 +355,40 @@ impl Automation {
         }
     }
 
+    /// The gain of the send from the track at `index` to the return `target` for a block of
+    /// `frames` from `start` (`None`: transport stopped, so the send's own `gain`). Follows its
+    /// lane frame by frame. Does not allocate.
+    pub(crate) fn send(
+        &self,
+        index: usize,
+        target: Id,
+        gain: f32,
+        start: Option<f64>,
+        beats_per_frame: f64,
+        frames: usize,
+    ) -> SendGain<'_> {
+        let lane = start.and_then(|_| {
+            let (.., l) = self
+                .sends
+                .iter()
+                .find(|&&(i, t, _)| i == index && t == target)?;
+            Some(&self.lanes[*l as usize])
+        });
+        let start = start.unwrap_or(0.0);
+        let end = start + frames as f64 * beats_per_frame;
+        let fixed = match lane {
+            None => Some(gain),
+            Some(l) if l.flat(start, end) => Some(studio_device::db_to_gain(l.value_at(start))),
+            Some(_) => None,
+        };
+        SendGain {
+            lane: lane.map(|l| (l, 0)),
+            start,
+            beats_per_frame,
+            fixed,
+        }
+    }
+
     /// Whether a device lane moves between `from` and `to` (the block then renders in
     /// [`AUTOMATION_STEP`] sub-blocks so the param follows it closely).
     pub(crate) fn devices_move(&self, from: f64, to: f64) -> bool {
@@ -393,6 +445,36 @@ impl Fader<'_> {
 
     /// The gains for the whole block when no lane moves in it (`None`: they change by frame).
     pub(crate) fn fixed(&self) -> Option<(f32, f32)> {
+        self.fixed
+    }
+}
+
+/// One block of a send under automation: see [`Automation::send`].
+pub(crate) struct SendGain<'a> {
+    lane: Option<(&'a Lane, usize)>,
+    start: f64,
+    beats_per_frame: f64,
+    /// The gain when nothing moves this block.
+    fixed: Option<f32>,
+}
+
+impl SendGain<'_> {
+    /// The linear gain at frame `i` of the block. Call with rising `i`.
+    #[inline]
+    pub(crate) fn gain(&mut self, i: usize) -> f32 {
+        if let Some(g) = self.fixed {
+            return g;
+        }
+        let beat = self.start + i as f64 * self.beats_per_frame;
+        match &mut self.lane {
+            Some((l, c)) => studio_device::db_to_gain(l.value_from(c, beat)),
+            None => 1.0,
+        }
+    }
+
+    /// The gain for the whole block, if it holds still.
+    #[inline]
+    pub(crate) fn fixed(&self) -> Option<f32> {
         self.fixed
     }
 }
@@ -504,5 +586,60 @@ mod tests {
         // Going back (a loop) re-finds the segment.
         assert_eq!(l.value_from(&mut c, 0.75), l.value_at(0.75));
         assert!(l.flat(3.5, 9.0) && l.flat(0.0, 0.4) && !l.flat(0.9, 1.1));
+    }
+
+    #[test]
+    fn a_send_lane_plays_only_while_the_transport_does() {
+        use studio_core::{Actor, Command, Session, Source, TrackKind};
+        let mut s = Session::new(Project::default());
+        let mut run = |cmd| s.execute(&Actor::human(), Source::Ui, cmd).unwrap().created;
+        let tracks = [TrackKind::Instrument, TrackKind::Return].map(|kind| {
+            run(Command::AddTrack {
+                name: "T".into(),
+                kind,
+                color: None,
+                index: None,
+            })[0]
+        });
+        let (t, r) = (tracks[0], tracks[1]);
+        run(Command::SetSend {
+            track: t,
+            target: r,
+            level_db: -6.0,
+            pre_fader: false,
+        });
+        let pt = |beat, value| AutomationPoint {
+            beat,
+            value,
+            curve: 0.0,
+            shape: CurveShape::Linear,
+        };
+        run(Command::AddAutomationLane {
+            target: AutomationTarget::SendLevel {
+                track: t,
+                target: r,
+            },
+            points: vec![pt(0.0, -20.0), pt(1.0, 0.0)],
+        });
+        let p = s.project();
+        let a = Automation::plan(p, |_| None);
+        let own = studio_device::db_to_gain(-6.0);
+        // Stopped: the send's own gain, whatever the lane says.
+        assert_eq!(a.send(0, r, own, None, 0.01, 64).fixed(), Some(own));
+        // Another send of the track is not automated.
+        assert_eq!(
+            a.send(0, r + 100, 0.5, Some(0.0), 0.01, 64).fixed(),
+            Some(0.5)
+        );
+        // Playing: the lane, frame by frame.
+        let mut g = a.send(0, r, own, Some(0.0), 0.01, 64);
+        assert!(g.fixed().is_none());
+        for i in 0..64 {
+            let want = studio_device::db_to_gain(-20.0 + 20.0 * (i as f32 * 0.01));
+            assert!((g.gain(i) - want).abs() < 1e-5, "frame {i}");
+        }
+        // Past the last point the lane holds: one gain for the block.
+        let g = a.send(0, r, own, Some(2.0), 0.01, 64);
+        assert_eq!(g.fixed(), Some(1.0));
     }
 }

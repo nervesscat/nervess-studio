@@ -193,7 +193,9 @@ impl Project {
     /// the master volume and the master chain's devices (a device found nowhere: `Read`).
     pub fn automation_mode_for(&self, target: &AutomationTarget) -> AutomationMode {
         match target {
-            AutomationTarget::TrackVolume { track } | AutomationTarget::TrackPan { track } => self
+            AutomationTarget::TrackVolume { track }
+            | AutomationTarget::TrackPan { track }
+            | AutomationTarget::SendLevel { track, .. } => self
                 .track(*track)
                 .map_or(AutomationMode::Read, |t| t.automation_mode),
             AutomationTarget::MasterVolume => self.master_automation_mode,
@@ -603,6 +605,9 @@ pub enum AutomationTarget {
     MasterVolume,
     /// In the parameter's own range (its `ParamInfo` min..max).
     DeviceParam { device: Id, param: String },
+    /// The level in dB of the send from `track` to the return track `target`, like
+    /// `Send::level_db`. Follows `track`'s automation mode.
+    SendLevel { track: Id, target: Id },
 }
 
 /// A breakpoint: the target's value at a beat, in the target's own units.

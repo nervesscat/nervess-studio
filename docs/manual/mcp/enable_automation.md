@@ -14,7 +14,7 @@ Turn a lane on or off (`enabled`). An off lane keeps its points while the target
 | `enabled` | boolean | yes |  |
 | `lane` | integer |  | An existing lane's id (from list_automation) |
 | `param` | string |  | Parameter id or name of the device |
-| `target` | string: "volume", "pan", "master_volume" |  |  |
+| `target` | string |  | "volume", "pan", "master_volume", or "send:<return track>" (the track's send to that return, in dB) |
 | `track` | integer or string |  | Track id or name (or "master" with target volume) |
 
 <details><summary>Input schema</summary>
@@ -41,11 +41,7 @@ Turn a lane on or off (`enabled`). An off lane keeps its points while the target
       "type": "string"
     },
     "target": {
-      "enum": [
-        "volume",
-        "pan",
-        "master_volume"
-      ],
+      "description": "\"volume\", \"pan\", \"master_volume\", or \"send:<return track>\" (the track's send to that return, in dB)",
       "type": "string"
     },
     "track": {

@@ -29,6 +29,25 @@ describe("shared automation model", () => {
     expect(describeLane(p, [info], { ...vol, target: { type: "device_param", device: 99, param: "x" } })).toBeNull();
   });
 
+  it("offers one send lane per send, named by its return and in dB", () => {
+    const verb = { ...track, id: 2, name: "Verb", kind: "return", instrument: null, sends: undefined } as unknown as Track;
+    const lead = { ...track, sends: [{ target: 2, level_db: -12, pre_fader: false }] } as Track;
+    const targets = laneTargets(lead, [info], [lead, verb]);
+    expect(targets.map((t) => t.label).slice(0, 3)).toEqual(["Volume", "Pan", "Send → Verb"]);
+    const send = targets[2];
+    expect(send.target).toEqual({ type: "send_level", track: 1, target: 2 });
+    expect(send.current).toBe(-12);
+    expect(send.format(-6)).toBe(targets[0].format(-6));
+    expect(send.toNorm(-12)).toBe(targets[0].toNorm(-12));
+    // Without the tracks it still lists the send.
+    expect(laneTargets(lead, [info])[2].label).toBe("Send → track 2");
+    // A send lane belongs to its track.
+    const sendLane: AutomationLane = { id: 4, target: send.target, enabled: true, points: [{ beat: 0, value: -20 }] };
+    const p = { ...project([sendLane]), tracks: [lead, verb] } as Project;
+    expect(describeLane(p, [info], sendLane)?.track?.name).toBe("Lead");
+    expect(lanesOf(p, [info], lead).map((l) => l.target.label)).toEqual(["Send → Verb"]);
+  });
+
   it("bends a segment and finds the segment under a beat", () => {
     const l = lane([[0, -1], [4, 1], [8, 0]]);
     expect(segmentAt(l.points, 2)).toBe(0);

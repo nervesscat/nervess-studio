@@ -6,6 +6,7 @@ pub use crate::controllers::{ControlPoint, Controller, ControllerLane};
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
+use crate::warp::Warp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -479,6 +480,10 @@ pub struct Bus {
     /// Stereo width after the effect chain, before pan: 0 is mono, 1 as is, 2 twice as wide.
     #[serde(default = "unity", skip_serializing_if = "is_unity")]
     pub width: f32,
+    /// Sums the channel to mono after its width, before its pan (on the master: after its
+    /// effects, the whole mix in mono).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mono: bool,
 }
 
 fn unity() -> f32 {
@@ -498,6 +503,7 @@ impl Default for Bus {
             trim_db: 0.0,
             phase_invert: false,
             width: 1.0,
+            mono: false,
         }
     }
 }
@@ -583,6 +589,9 @@ pub enum ClipContent {
         /// Fade curves, reverse, normalize, DC removal and the gain envelope.
         #[serde(default, skip_serializing_if = "AudioClipProps::is_default")]
         props: AudioClipProps,
+        /// Tempo-following, warp markers and pitch (see [`crate::warp`]).
+        #[serde(default, skip_serializing_if = "Warp::is_plain")]
+        warp: Warp,
     },
 }
 

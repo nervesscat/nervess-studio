@@ -7,6 +7,10 @@ use crate::render::*;
 pub const REVERBS: &[&str] = &["fx.hall", "fx.plate", "fx.spring", "fx.shimmer"];
 pub const DECAYS: &[f32] = &[1.0, 3.0];
 
+/// Settings for the RT60 measurement. The shimmer's Decay is its tank's: each pass shifts the
+/// tail up an octave into the damping, so shimmer itself shortens the tail by design.
+pub const REVERB_SETUP: &[(&str, &[(&str, f32)])] = &[("fx.shimmer", &[("shimmer", 0.0)])];
+
 /// RT60 of an impulse response (mono), by Schroeder backward integration of its energy and a
 /// least-squares line over -5..-25 dB (T20), extrapolated to 60 dB. `None` if it never decays
 /// 25 dB.
@@ -45,6 +49,13 @@ pub fn reverb_rt60(kind: &str, decay: f32) -> Option<f32> {
     fx.set_param("decay", decay);
     fx.set_param("mix", 1.0);
     fx.set_param("predelay", 0.0);
+    for (k, set) in REVERB_SETUP {
+        if *k == kind {
+            for (id, v) in *set {
+                fx.set_param(id, *v);
+            }
+        }
+    }
     fx.reset();
     let n = ((decay * 2.5 + 1.0) * sr) as usize;
     let out = process_effect(fx.as_mut(), &impulse(n), 256, |_, _| {});

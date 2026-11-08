@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Cache format; a cache of another version is rebuilt.
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 /// The most files indexed in all places together.
 pub const MAX_FILES: usize = 200_000;
 /// Folders deeper than this under a place are not scanned.
@@ -73,6 +73,35 @@ pub struct Entry {
     /// The library's category ("Drums", "Loops", ...) or the first folder inside the place.
     #[serde(default)]
     pub category: String,
+    /// Tags the user gave it (kept in `user_tags.json`, so a rescan keeps them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_tags: Vec<String>,
+    /// Its character (audio only), for [`Index::similar`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<analysis::Sound>,
+}
+
+impl Entry {
+    /// Its tags and the user's.
+    pub fn all_tags(&self) -> impl Iterator<Item = &String> {
+        self.tags.iter().chain(&self.user_tags)
+    }
+}
+
+/// The most tags a user gives one file, and the longest tag.
+pub const MAX_USER_TAGS: usize = 16;
+pub const MAX_TAG_LEN: usize = 32;
+
+/// Tags as stored: trimmed, lowercase, no duplicates, at most [`MAX_USER_TAGS`].
+pub fn clean_tags(tags: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in tags {
+        let t: String = t.trim().to_lowercase().chars().take(MAX_TAG_LEN).collect();
+        if !t.is_empty() && !out.contains(&t) && out.len() < MAX_USER_TAGS {
+            out.push(t);
+        }
+    }
+    out
 }
 
 /// What to look for. Everything is optional; an empty query lists everything.
@@ -139,6 +168,7 @@ pub struct Index {
     stop: AtomicBool,
     /// Whether a scan has finished since the index was opened.
     scanned: AtomicBool,
+    user_tags: RwLock<BTreeMap<PathBuf, Vec<String>>>,
 }
 
 fn mtime_secs(t: SystemTime) -> u64 {
@@ -176,7 +206,12 @@ impl Index {
             .ok()
             .and_then(|b| serde_json::from_slice::<Vec<Place>>(&b).ok())
             .unwrap_or_default();
+        let user_tags = std::fs::read(dir.join("user_tags.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         Arc::new(Self {
+            user_tags: RwLock::new(user_tags),
             data_dir: data_dir.to_path_buf(),
             entries: RwLock::new(entries),
             dirs: Mutex::new(HashMap::new()),
@@ -401,9 +436,16 @@ impl Index {
                 return false;
             }
         }
-        let Some(entry) = describe(place, path, kind, size, modified, manifest) else {
+        let Some(mut entry) = describe(place, path, kind, size, modified, manifest) else {
             return false;
         };
+        entry.user_tags = self
+            .user_tags
+            .read()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or_default();
         self.entries
             .write()
             .unwrap()
@@ -533,16 +575,17 @@ impl Index {
                         return false;
                     }
                 }
-                if !tags.iter().all(|t| e.tags.iter().any(|x| x == t)) {
+                if !tags.iter().all(|t| e.all_tags().any(|x| x == t)) {
                     return false;
                 }
                 if words.is_empty() {
                     return true;
                 }
                 let hay = format!(
-                    "{} {} {} {} {}",
+                    "{} {} {} {} {} {}",
                     e.rel,
                     e.tags.join(" "),
+                    e.user_tags.join(" "),
                     e.category,
                     e.key.as_deref().unwrap_or(""),
                     e.place
@@ -590,17 +633,56 @@ impl Index {
         }
     }
 
+    /// The `n` audio files that sound most like `path`'s (character, length, loop or not, tempo,
+    /// category and tags), closest first, with their distance (0 = alike).
+    pub fn similar(&self, path: &Path, n: usize) -> Option<Vec<(f64, Entry)>> {
+        let entries = self.entries.read().unwrap();
+        let me = entries.get(path)?;
+        let mut out: Vec<(f64, Entry)> = entries
+            .values()
+            .filter(|e| e.path != me.path && e.kind == FileKind::Audio)
+            .filter_map(|e| distance(me, e).map(|d| (d, e.clone())))
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.name.cmp(&b.1.name)));
+        out.truncate(n);
+        Some(out)
+    }
+
     /// Every tag in the index with how many files carry it, most used first.
     pub fn tags(&self) -> Vec<(String, usize)> {
         let mut counts: HashMap<String, usize> = HashMap::new();
         for e in self.entries.read().unwrap().values() {
-            for t in &e.tags {
+            for t in e.all_tags() {
                 *counts.entry(t.clone()).or_default() += 1;
             }
         }
         let mut v: Vec<_> = counts.into_iter().collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         v
+    }
+
+    /// Replaces the user's tags of an indexed file; returns them as stored.
+    pub fn set_user_tags(&self, path: &Path, tags: &[String]) -> Result<Vec<String>, String> {
+        if self.get(path).is_none() {
+            return Err(format!("{} is not in the browser", path.display()));
+        }
+        let tags = clean_tags(tags);
+        {
+            let mut map = self.user_tags.write().unwrap();
+            if tags.is_empty() {
+                map.remove(path);
+            } else {
+                map.insert(path.to_path_buf(), tags.clone());
+            }
+            write_json(&self.browser_dir().join("user_tags.json"), &*map)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(e) = self.entries.write().unwrap().get_mut(path) {
+            e.user_tags = tags.clone();
+        }
+        self.bump();
+        self.save_cache();
+        Ok(tags)
     }
 
     fn read_list(&self, file: &str) -> Vec<PathBuf> {
@@ -685,6 +767,34 @@ pub fn shared(data_dir: &Path) -> Arc<Index> {
         .clone()
 }
 
+/// How unlike two audio files are (0 = alike); `None` without sound features.
+pub fn distance(a: &Entry, b: &Entry) -> Option<f64> {
+    let (sa, sb) = (a.sound?, b.sound?);
+    let log2 = |x: f64, y: f64| (x.max(1e-3) / y.max(1e-3)).log2().abs();
+    let mut d =
+        1.0 * log2(
+            sa.brightness_hz as f64 + 20.0,
+            sb.brightness_hz as f64 + 20.0,
+        ) + 0.5 * log2(sa.attack_ms as f64 + 5.0, sb.attack_ms as f64 + 5.0)
+            + 1.5 * (sa.sustain - sb.sustain).abs() as f64
+            + 0.5 * log2(a.seconds + 0.05, b.seconds + 0.05);
+    if a.is_loop != b.is_loop {
+        d += 1.5;
+    }
+    if let (true, Some(x), Some(y)) = (a.is_loop && b.is_loop, a.bpm, b.bpm) {
+        // Half and double time count as close.
+        let r = log2(x, y);
+        d += 2.0 * (r - r.round()).abs().min(r);
+    }
+    if !a.category.is_empty() && a.category != b.category {
+        d += 0.4;
+    }
+    let ta: Vec<&String> = a.all_tags().collect();
+    let shared = b.all_tags().filter(|t| ta.contains(t)).count();
+    d -= 0.15 * shared.min(4) as f64;
+    Some((d.max(0.0) * 1000.0).round() / 1000.0)
+}
+
 /// Analyses one file into an entry; `None` if it cannot be read.
 fn describe(
     place: &Place,
@@ -722,6 +832,8 @@ fn describe(
         is_loop: false,
         tags: analysis::tags_of(&rel),
         category: first_folder,
+        user_tags: Vec::new(),
+        sound: None,
     };
     match kind {
         FileKind::Midi => {
@@ -748,6 +860,20 @@ fn describe(
                     .then(|| m.samples.iter().find(|s| s.path == rel))
                     .flatten()
             });
+            let buf = studio_synths::sampler::load_wav(path).ok()?;
+            let n = buf
+                .len()
+                .min((analysis::MAX_SECONDS * buf.rate as f64) as usize);
+            let mono: Vec<f32> = if buf.right.is_empty() {
+                buf.left[..n].to_vec()
+            } else {
+                (0..n).map(|i| 0.5 * (buf.left[i] + buf.right[i])).collect()
+            };
+            let mono = Mono {
+                samples: &mono,
+                rate: buf.rate,
+            };
+            entry.sound = Some(analysis::sound_of(&mono));
             if let Some(s) = lib {
                 entry.name = s.name.clone();
                 entry.bpm = s.bpm;
@@ -760,23 +886,7 @@ fn describe(
                     }
                 }
             } else {
-                let buf = studio_synths::sampler::load_wav(path).ok()?;
-                let n = buf
-                    .len()
-                    .min((analysis::MAX_SECONDS * buf.rate as f64) as usize);
-                let mono: Vec<f32> = if buf.right.is_empty() {
-                    buf.left[..n].to_vec()
-                } else {
-                    (0..n).map(|i| 0.5 * (buf.left[i] + buf.right[i])).collect()
-                };
-                let found = analysis::analyse(
-                    &Mono {
-                        samples: &mono,
-                        rate: buf.rate,
-                    },
-                    seconds,
-                    &name,
-                );
+                let found = analysis::analyse(&mono, seconds, &name);
                 entry.bpm = found.bpm;
                 entry.key = found.key;
                 entry.is_loop = found.is_loop;

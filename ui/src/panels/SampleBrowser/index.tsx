@@ -4,7 +4,7 @@ import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus } from "..
 import { beatsPerBar, snapTo } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
 import { placeSample, setSamplePayload } from "../Browser/samples";
-import { ALL_KEYS, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, subfolders, type View } from "./model";
+import { ALL_KEYS, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
 import { onPreview, preview, stopPreview } from "./preview";
 import { Thumb } from "./Thumb";
 import { folderPath, loadIntoSelected, loadKit, selectedSampler } from "./actions";
@@ -103,7 +103,12 @@ export function SampleBrowser() {
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      const req = view.kind === "recent" ? browserApi.recent().then((r) => ({ total: r.length, entries: r })) : browserApi.search(query);
+      const req =
+        view.kind === "recent"
+          ? browserApi.recent().then((r) => ({ total: r.length, entries: r }))
+          : view.kind === "similar"
+            ? browserApi.similar(view.path)
+            : browserApi.search(query);
       req
         .then((r) => {
           if (!live) return;
@@ -175,6 +180,17 @@ export function SampleBrowser() {
     void browserApi.favourite(e.path, on).catch(() => {});
   };
 
+  const editTags = async (e: BrowserEntry) => {
+    const text = window.prompt(`Tags for “${e.name}” (comma-separated):`, (e.user_tags ?? []).join(", "));
+    if (text === null) return;
+    try {
+      const r = await browserApi.setUserTags(e.path, splitTags(text));
+      setEntries((list) => list.map((x) => (x.path === e.path ? { ...x, user_tags: r.user_tags } : x)));
+    } catch (err) {
+      useStudio.getState().setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const onKey = (ev: React.KeyboardEvent) => {
     const i = entries.findIndex((e) => e.path === cursor);
     switch (ev.key) {
@@ -194,6 +210,14 @@ export function SampleBrowser() {
       case "f":
       case "F":
         if (current) toggleFav(current);
+        break;
+      case "s":
+      case "S":
+        if (current?.kind === "audio") setView({ kind: "similar", path: current.path, name: current.name });
+        break;
+      case "t":
+      case "T":
+        if (current) void editTags(current);
         break;
       case "Escape":
         stopPreview();
@@ -253,6 +277,8 @@ export function SampleBrowser() {
         run: () => void loadIntoSelected(e),
       },
       { label: e.favourite ? "Remove from favourites" : "Add to favourites", keys: "F", run: () => toggleFav(e) },
+      { label: "Edit tags…", keys: "T", run: () => void editTags(e) },
+      { label: "Find similar sounds", keys: "S", disabled: e.kind !== "audio", run: () => setView({ kind: "similar", path: e.path, name: e.name }) },
       { label: "Copy path", run: () => void navigator.clipboard?.writeText(e.path) },
     ]);
   };
@@ -304,6 +330,14 @@ export function SampleBrowser() {
           +
         </button>
       </div>
+      {view.kind === "similar" && (
+        <div className="sb-folders">
+          Sounds like <b>{view.name}</b>{" "}
+          <button className="sb-crumb" onClick={() => setView({ kind: "place", place: "Library" })}>
+            ✕
+          </button>
+        </div>
+      )}
       {view.kind === "place" && (folders.length > 0 || crumbs.length > 0) && (
         <div className="sb-folders">
           <button className="sb-crumb" onClick={() => setView({ kind: "place", place: view.place })} onContextMenu={(ev) => kitMenu(ev, view.place, "")}>
@@ -429,7 +463,7 @@ export function SampleBrowser() {
             onClick={() => select(e)}
             onDoubleClick={() => place(e)}
             onContextMenu={(ev) => rowMenu(ev, e)}
-            title={`${e.place}/${e.rel}\n${e.tags.join(", ")}\nClick: preview · Double-click or Enter: place at the playhead · Drag onto the playlist · F: favourite · Right-click: more`}
+            title={`${e.place}/${e.rel}\n${e.tags.join(", ")}${e.user_tags?.length ? `\nYour tags: ${e.user_tags.join(", ")}` : ""}\nClick: preview · Double-click or Enter: place at the playhead · Drag onto the playlist · F: favourite · Right-click: more`}
           >
             <button
               className={`sb-fav${e.favourite ? " on" : ""}`}
@@ -442,7 +476,14 @@ export function SampleBrowser() {
               {e.favourite ? "★" : "☆"}
             </button>
             <span className={`sb-icon ${e.kind === "midi" ? "midi" : e.loop ? "loop" : "shot"}`}>{e.kind === "midi" ? "♫" : e.loop ? "∞" : "•"}</span>
-            <span className="sb-name">{e.name}</span>
+            <span className="sb-name">
+              {e.name}
+              {e.user_tags?.map((t) => (
+                <span key={t} className="sb-utag">
+                  {t}
+                </span>
+              ))}
+            </span>
             {e.kind === "audio" ? <Thumb path={e.path} modified={e.modified} /> : <span className="sb-thumb" />}
             <span className="sb-bpm">{e.bpm ? fmtBpm(e.bpm) : ""}</span>
             <span className="sb-key">{e.key ?? ""}</span>

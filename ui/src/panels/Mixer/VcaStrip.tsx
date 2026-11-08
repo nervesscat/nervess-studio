@@ -9,10 +9,13 @@ export interface VcaStripProps {
   project: Project;
   faderHeight: number;
   first: boolean;
+  /** The mixer shows only this VCA's tracks. */
+  spilled?: boolean;
+  onSpill?: () => void;
 }
 
 /** A VCA fader strip: its level and mute move every track assigned to it, their faders stay. */
-export function VcaStrip({ vca, project, faderHeight, first }: VcaStripProps) {
+export function VcaStrip({ vca, project, faderHeight, first, spilled, onSpill }: VcaStripProps) {
   const run = useStudio((s) => s.run);
   const selectedTrack = useStudio((s) => s.selectedTrack);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -46,6 +49,9 @@ export function VcaStrip({ vca, project, faderHeight, first }: VcaStripProps) {
           {vca.name}
         </div>
       )}
+      <button className={`mx-head-btn mx-vca-spill${spilled ? " is-on" : ""}`} aria-pressed={!!spilled} title={spilled ? "Show every track again" : `Spill: show only ${vca.name}'s tracks`} onClick={onSpill}>
+        {spilled ? "all" : "spill"}
+      </button>
       <div className="mx-vca-members" title={members.map((m) => m.name).join(", ") || "No tracks yet"}>
         {members.length ? members.map((m) => (
           <span key={m.id} className="mx-vca-member" style={{ borderColor: m.color }}>

@@ -4,6 +4,7 @@
 
 use std::time::{Duration, Instant};
 use studio_device::Effect;
+use studio_host::live;
 use studio_host::sandbox::{self, testdev};
 use studio_host::state::STATE_KEY;
 
@@ -124,11 +125,14 @@ fn a_crash_bypasses_the_effect_and_a_reload_brings_it_back() {
     let st = status(103);
     assert!(!st.crashed);
     assert_ne!(st.pid, pid);
-    assert_eq!(
-        fx.take_data(),
-        vec![(STATE_KEY.to_string(), "s1+loaded".to_string())],
-        "so does the state"
-    );
+    // The host reports its state on an idle, as well as on request, so whichever asks first
+    // gets it: the state is checked as the studio holds it (a full save of every instance; only
+    // this test uses the value "s1"), once it has arrived.
+    let t0 = Instant::now();
+    while !live::save_all().contains(&(STATE_KEY.to_string(), "s1+loaded".to_string())) {
+        assert!(t0.elapsed() < Duration::from_secs(5), "so does the state");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]
@@ -169,7 +173,13 @@ fn dropping_a_device_ends_its_host() {
     let fx = gain(105);
     let pid = status(105).pid;
     drop(fx);
-    assert!(sandbox::status().iter().all(|s| s.tag != 105));
+    // The instance leaves the list once its last reference is gone. Another test's status call
+    // may hold one for a moment, so this waits for it rather than asking once.
+    let t0 = Instant::now();
+    while sandbox::status().iter().any(|s| s.tag == 105) {
+        assert!(t0.elapsed() < Duration::from_secs(5), "still listed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     #[cfg(target_os = "linux")]
     {
         let t0 = Instant::now();

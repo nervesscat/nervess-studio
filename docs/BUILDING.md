@@ -39,9 +39,29 @@ xdotool openssl`.
 - Rust with the MSVC toolchain (`rustup default stable-x86_64-pc-windows-msvc`) and the
   "Desktop development with C++" workload of Visual Studio Build Tools.
 - WebView2 is part of Windows 10/11; the installers bootstrap it where it is missing.
-- Audio goes through WASAPI (cpal's default Windows host): nothing extra to install.
+- Audio goes through WASAPI (cpal's default Windows host): nothing extra to install. WASAPI
+  is opened in shared mode (cpal has no exclusive mode); for the lowest latency, use ASIO.
+- ASIO is an opt-in build, because Steinberg's SDK is not shipped with the source. With the
+  `asio` feature the studio plays and records through ASIO whenever an ASIO driver is installed
+  (the interface vendor's, or ASIO4ALL), and through WASAPI otherwise; `NERVESS_NO_ASIO=1`
+  keeps such a build on WASAPI. At startup it says when it uses ASIO, or why it does not.
+
+  ```powershell
+  # The ASIO SDK (https://www.steinberg.net/asiosdk), unzipped, and LLVM for bindgen
+  winget install LLVM.LLVM
+  $env:CPAL_ASIO_DIR = "C:\sdk\asiosdk_2.3.3"
+  cargo build --release -p studio-server --features asio   # the server
+  cd src-tauri; cargo tauri build --features asio            # the desktop app
+  ```
+
+  `studio-engine`, `studio-server`, `studio-cli` and the desktop shell all have the `asio`
+  feature; it does nothing on other platforms.
 - The `.msi` is built with WiX and the setup `.exe` with NSIS; the Tauri CLI downloads both on
-  first use.
+  first use. The setup `.exe` asks whether to install for the current user (no admin rights)
+  or for everyone, and puts its shortcut in a "nervess studio" Start menu folder. The MSI's
+  upgrade code is pinned in `tauri.conf.json` (`bundle.windows.wix.upgradeCode`): it must never
+  change, or Windows treats the next version as a different app and installs it beside the old
+  one instead of upgrading.
 
 #### Checking Windows from Linux
 

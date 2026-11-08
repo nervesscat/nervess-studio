@@ -5,7 +5,7 @@
 //! muted, effects or faders stripped) and never touches the session. Snapshots are JSON files
 //! under `<data_dir>/analysis/<label>.json`.
 
-use super::analysis::{bands_json, db, lufs, peak_rms, solo, DOMINANT_WITHIN_DB};
+use super::analysis::{bands_json, db, lufs, par_map, peak_rms, solo, DOMINANT_WITHIN_DB};
 use super::render::{range, SAMPLE_RATE};
 use crate::pitch;
 use crate::theory::scale::{detect_key, scale, Key};
@@ -417,15 +417,12 @@ fn measure(p: &Project, from: f64, seconds: Option<f64>) -> Value {
     let audio: Stereo = studio_engine::render(p, SAMPLE_RATE, from, seconds);
     let secs = audio.seconds();
     let m = analyze(&audio);
-    let tracks: Vec<Value> = p
-        .tracks
-        .iter()
-        .map(|t| {
-            let alone = studio_engine::render(&solo(p, t.id), SAMPLE_RATE, from, Some(secs));
-            let (peak_db, rms_db) = peak_rms(&alone);
-            json!({ "id": t.id, "name": t.name, "peak_db": peak_db, "rms_db": rms_db })
-        })
-        .collect();
+    // Each track alone renders side by side.
+    let tracks: Vec<Value> = par_map(&p.tracks, |t| {
+        let alone = studio_engine::render(&solo(p, t.id), SAMPLE_RATE, from, Some(secs));
+        let (peak_db, rms_db) = peak_rms(&alone);
+        json!({ "id": t.id, "name": t.name, "peak_db": peak_db, "rms_db": rms_db })
+    });
     json!({
         "from_beats": from,
         "seconds": secs,

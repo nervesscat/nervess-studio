@@ -11,6 +11,7 @@ studio-device.workspace = true
 studio-synths.workspace = true
 studio-fx.workspace = true
 studio-log.workspace = true
+studio-errors.workspace = true
 studio-mcp.workspace = true
 studio-files.workspace = true
 studio-library.workspace = true

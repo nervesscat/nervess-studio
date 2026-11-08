@@ -2507,6 +2507,7 @@ dependencies = [
  "studio-device",
  "studio-dsp",
  "studio-engine",
+ "studio-export",
  "studio-files",
  "studio-host",
  "studio-log",
@@ -2578,6 +2579,16 @@ dependencies = [
  "studio-fx",
  "studio-host",
  "studio-synths",
+]
+
+[[package]]
+name = "studio-errors"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2678,6 +2689,7 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-core",
+ "studio-errors",
 ]
 
 [[package]]
@@ -2749,6 +2761,7 @@ dependencies = [
  "studio-core",
  "studio-device",
  "studio-engine",
+ "studio-errors",
  "studio-export",
  "studio-files",
  "studio-fx",

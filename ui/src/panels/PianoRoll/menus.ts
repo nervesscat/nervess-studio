@@ -5,7 +5,7 @@
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { FUNCTIONS, type NoteFunction } from "./tools";
 import { SELECT_ENTRIES, type SelectEntry } from "./selectBy";
-import { TRANSFORMS, type Transform } from "./transforms";
+import { GENERATORS, TRANSFORMS, type Transform } from "./transforms";
 import { LENGTH_ENTRIES, type LengthOp } from "./lengths";
 
 export interface NoteActions {
@@ -75,6 +75,10 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
     {
       label: "Transform clip",
       items: TRANSFORMS.map((g) => ({ label: g.label, items: g.items.map((t) => ({ label: t.label, run: () => act().transform?.(t) })) })),
+    },
+    {
+      label: "Generate (replaces the notes)",
+      items: GENERATORS.map((g) => ({ label: g.label, items: g.items.map((t) => ({ label: t.label, run: () => act().transform?.(t) })) })),
     },
     SEPARATOR,
     !none && { label: `Delete ${notes}`, keys: "Del", danger: true, run: () => act().remove() },

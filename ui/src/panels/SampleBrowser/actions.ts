@@ -50,6 +50,16 @@ export async function loadKit(folder: string, name: string) {
   st.note("kit_load", { device, folder: name });
 }
 
+/** Loads a folder of note-named files (piano_C4.wav, ...) into the selected sampler as zones. */
+export async function loadMultisample(folder: string, name: string) {
+  const st = useStudio.getState();
+  const sel = selectedSampler(st.project, st.selectedDevice);
+  const device = sel?.kind === "synth.sampler" ? sel.id : await addDevice({ kind: "synth.sampler", role: "instrument" }, { newTrack: true });
+  if (device === null) return;
+  await st.run({ type: "set_device_data", device, key: "folder", value: folder });
+  st.note("multisample_load", { device, folder: name });
+}
+
 /** Loads a sample into the selected sampler (as its sample) or drum sampler (on its pad). */
 export async function loadIntoSelected(e: BrowserEntry) {
   const st = useStudio.getState();

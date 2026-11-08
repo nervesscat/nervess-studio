@@ -16,7 +16,7 @@ use super::profile::{
 };
 use super::surface::{page_params, Focus, Outcome, Surface, TransportAction};
 use crate::learn::{self, DeviceLookup};
-use crate::mackie::{self, LedState, McuButton, McuInput, RingMode};
+use crate::mackie::{self, LedState, McuButton, McuInput, McuUnit, RingMode};
 use std::collections::HashMap;
 use studio_core::{Command, Project};
 
@@ -36,6 +36,9 @@ pub enum VPotMode {
 pub struct McuSurface {
     pub profile: ControllerProfile,
     pub mode: VPotMode,
+    /// Strips before this unit's first (8 for an extender).
+    offset: usize,
+    unit: McuUnit,
     /// The plain surface the strips, pages and banks go through.
     inner: Surface,
     touched: [bool; STRIPS + 1],
@@ -64,8 +67,16 @@ impl McuSurface {
             motorized: true,
             ..profile.clone()
         };
+        let offset = profile.strip_offset;
+        let unit = if offset > 0 {
+            McuUnit::Extender
+        } else {
+            McuUnit::Main
+        };
         Self {
             profile,
+            offset,
+            unit,
             mode: VPotMode::Pan,
             inner: Surface::new(layout),
             touched: [false; STRIPS + 1],
@@ -79,8 +90,55 @@ impl McuSurface {
     }
 
     /// Carries out one message from the surface. Returns what the studio should do and any
-    /// replies for the surface (the handshake).
+    /// replies for the surface (the handshake). An extender works the eight tracks after the
+    /// bank, and in Plugin mode the next page of parameters.
     pub fn handle(
+        &mut self,
+        bytes: &[u8],
+        focus: &mut Focus,
+        project: &Project,
+        devices: DeviceLookup,
+    ) -> (Vec<Outcome>, Vec<Vec<u8>>) {
+        let mut f = self.shifted(focus);
+        let out = self.handle_shifted(bytes, &mut f, project, devices);
+        self.unshift(&f, focus);
+        out
+    }
+
+    /// The focus as this unit sees it.
+    fn shifted(&self, focus: &Focus) -> Focus {
+        let mut f = focus.clone();
+        if self.offset > 0 {
+            f.bank += self.offset;
+            f.page += 1;
+        }
+        f
+    }
+
+    fn unshift(&self, f: &Focus, focus: &mut Focus) {
+        *focus = f.clone();
+        if self.offset > 0 {
+            focus.bank = f.bank.saturating_sub(self.offset);
+            focus.page = f.page.saturating_sub(1);
+        }
+    }
+
+    /// One strip's line of text on this unit's display.
+    fn strip_text(&self, strip: u8, line: u8, text: &str) -> Vec<u8> {
+        if self.unit == McuUnit::Main {
+            return mackie::scribble_strip(strip, line, text);
+        }
+        let offset = (strip & 7) as usize * mackie::STRIP_CHARS
+            + (line & 1) as usize * (mackie::LCD_LEN / 2);
+        let cell: String = text
+            .chars()
+            .chain(std::iter::repeat(' '))
+            .take(mackie::STRIP_CHARS)
+            .collect();
+        mackie::lcd_on(self.unit, offset as u8, &cell)
+    }
+
+    fn handle_shifted(
         &mut self,
         bytes: &[u8],
         focus: &mut Focus,
@@ -232,6 +290,17 @@ impl McuSurface {
         lights: TransportLights,
         devices: DeviceLookup,
     ) -> Vec<Vec<u8>> {
+        let f = self.shifted(focus);
+        self.feedback_shifted(&f, project, lights, devices)
+    }
+
+    fn feedback_shifted(
+        &mut self,
+        focus: &Focus,
+        project: &Project,
+        lights: TransportLights,
+        devices: DeviceLookup,
+    ) -> Vec<Vec<u8>> {
         let mut now: Vec<((u8, u8), Vec<u8>)> = Vec::new();
         let on = |b: bool| if b { LedState::On } else { LedState::Off };
         let led = |b: McuButton, lit: bool| (b.note(), mackie::led(b, on(lit)).to_vec());
@@ -292,10 +361,10 @@ impl McuSurface {
             };
             now.push(((2, s), ring.to_vec()));
             let top = t.map_or(String::new(), |t| t.name.clone());
-            now.push(((3, s), mackie::scribble_strip(s, 0, &top)));
-            now.push(((4, s), mackie::scribble_strip(s, 1, &bottom)));
+            now.push(((3, s), self.strip_text(s, 0, &top)));
+            now.push(((4, s), self.strip_text(s, 1, &bottom)));
         }
-        if !self.touched[STRIPS] {
+        if self.offset == 0 && !self.touched[STRIPS] {
             let pos = learn::db_to_fader(project.master.volume_db);
             now.push((
                 (0, STRIPS as u8),

@@ -18,7 +18,7 @@ fn play(port: &str, fixture: &[&[u8]]) -> (String, Vec<Option<SurfaceAction>>) {
 #[test]
 fn every_builtin_script_parses_and_validates() {
     let all = builtin();
-    assert_eq!(all.len(), 9);
+    assert_eq!(all.len(), 10);
     let mut ids: Vec<_> = all.iter().map(|p| p.id.as_str()).collect();
     ids.sort();
     ids.dedup();
@@ -54,6 +54,8 @@ fn ports_pick_their_scripts_by_name_and_daw_ports_are_left_alone() {
     assert_eq!(id("Oxygen Pro 49"), Some("m-audio.oxygen"));
     assert_eq!(id("USB MIDI Keyboard"), Some(GENERIC), "unknown → generic");
     assert_eq!(id("X-Touch MIDI In"), Some("mackie.control"));
+    assert_eq!(id("X-Touch Extender MIDI In"), Some("mackie.extender"));
+    assert_eq!(id("MCU Pro XT USB"), Some("mackie.extender"));
     assert_eq!(id("Oxygen Pro 49 HUI"), Some("mackie.hui"));
     assert_eq!(id("KeyLab Essential 61 mk3 DAW"), Some("mackie.control"));
     // The DAW port of a Launchkey is not its keys port: generic, not the Launchkey script.
@@ -212,7 +214,7 @@ fn user_scripts_load_from_a_folder_replace_builtins_and_bad_ones_are_reported() 
         "{errors:?}"
     );
     assert_eq!(lib.get(GENERIC).unwrap().name, "My generic");
-    assert_eq!(lib.all().len(), 10);
+    assert_eq!(lib.all().len(), 11);
     let p = lib.detect("my box port 1").unwrap();
     assert_eq!(p.id, "me.box");
     assert_eq!(

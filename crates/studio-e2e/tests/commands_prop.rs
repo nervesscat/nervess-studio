@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 111;
+const VARIANTS: usize = 112;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -138,6 +138,7 @@ fn variant_index(c: &Command) -> usize {
         RemoveMixerScene { .. } => 108,
         SetTrackIcon { .. } => 109,
         BounceToTrack { .. } => 110,
+        SetNotesMuted { .. } => 111,
     }
 }
 
@@ -1242,6 +1243,15 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             source: s.text.clone(),
             name,
             mute_sources: s.some[1],
+        },
+        111 => SetNotesMuted {
+            clip: note_clip,
+            notes: if s.some[0] {
+                vec![note]
+            } else {
+                vec![note, u64::MAX]
+            },
+            muted: s.flag,
         },
         _ => unreachable!(),
     }

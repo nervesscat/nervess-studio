@@ -573,6 +573,8 @@ export interface Note {
   start: Beats;
   length: Beats;
   velocity: number;
+  /** Muted notes stay in the clip but do not play (absent when false). */
+  muted?: boolean;
 }
 
 export interface NoteSpec {

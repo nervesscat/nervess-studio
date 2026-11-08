@@ -27,6 +27,10 @@ export interface Project {
   pan_law?: PanLaw;
   /** Credits and notes; left out while empty. */
   info?: ProjectInfo;
+  /** VCA faders; absent when there are none. */
+  vcas?: Vca[];
+  /** Mixer scenes to recall; absent when there are none. */
+  scenes?: MixerScene[];
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -268,6 +272,14 @@ export interface Track {
   frozen?: string;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
+  /** Solo safe: other tracks' solos never silence it. Absent when not. */
+  solo_safe?: boolean;
+  /** Fader link group, 0-25 (A-Z): faders, mutes and solos of a group move together. */
+  link?: number | null;
+  /** The VCA fader it is assigned to. */
+  vca?: Id | null;
+  /** The icon it shows, by name; absent: the UI picks one from its kind and instrument. */
+  icon?: string | null;
 }
 
 /** A send from a track to a return track. */
@@ -291,6 +303,36 @@ export interface Bus {
   width?: number;
   /** Summed to mono after the width (on the master: the whole mix). Absent when not. */
   mono?: boolean;
+}
+
+/** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
+export interface Vca {
+  id: Id;
+  name: string;
+  color: string;
+  volume_db: number;
+  mute: boolean;
+}
+
+/** A mixer scene: every strip's settings at one moment (studio-core `MixerScene`). */
+export interface MixerScene {
+  id: Id;
+  name: string;
+  master_db: number;
+  strips: SceneStrip[];
+  vcas?: { vca: Id; volume_db: number; mute: boolean }[];
+}
+
+export interface SceneStrip {
+  track: Id;
+  volume_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  trim_db: number;
+  phase_invert: boolean;
+  width: number;
+  sends?: Send[];
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */

@@ -1613,6 +1613,22 @@ export interface AdjectiveResult {
   sends?: { to: string; from_db: number; to_db: number }[];
 }
 
+/** A `.vstpreset` file installed for a VST3 plugin (`GET /api/plugins/{device}/vst3-presets`). */
+export interface Vst3Preset {
+  /** The file name without `.vstpreset`. */
+  name: string;
+  path: string;
+  /** Sub-folders between the plugin's folder and the file, e.g. "Bass". */
+  folder: string;
+}
+
+/** The VST3 presets for a device's plugin, and the folder the user's own presets go in. */
+export interface Vst3Presets {
+  plugin: string;
+  presets: Vst3Preset[];
+  user_folder: string | null;
+}
+
 /** Which plugin kinds run in a host process of their own (`GET /api/plugins/sandboxed`). */
 export interface SandboxChoice {
   kinds: string[];

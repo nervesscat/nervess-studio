@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import type { Device, Id, RunningPlugin } from "../../api/types";
+import type { Device, Id, RunningPlugin, SandboxChoice } from "../../api/types";
 
 /** How often the rack asks which plugins are running, while it shows any. */
 const POLL_MS = 2000;
@@ -88,4 +88,71 @@ export function PluginCrashStrip({ device }: { device: Device }) {
       .finally(() => setReloading(false));
   };
   return <PluginCrashNotice plugin={runningOf(plugins, device.id)} reloading={reloading} error={error} onReload={reload} />;
+}
+
+/** The switch's look, from what the server says: a plugin kind's own process, or none. */
+export function SandboxSwitchView({
+  on,
+  locked,
+  hostFound,
+  busy,
+  error,
+  onChange,
+}: {
+  on: boolean;
+  locked: boolean;
+  hostFound: boolean;
+  busy: boolean;
+  error: string | null;
+  onChange: (on: boolean) => void;
+}) {
+  const why = locked
+    ? "Every plugin runs in its own process (NERVESS_STUDIO_PLUGIN_SANDBOX)."
+    : !hostFound
+      ? "No plugin host binary is installed, so a plugin cannot run in a process of its own."
+      : "Run this plugin in a process of its own: if it crashes, the studio keeps running. Takes effect the next time the plugin loads.";
+  return (
+    <label className="rack-plugin-sandbox" title={error ?? why}>
+      <input
+        type="checkbox"
+        checked={on}
+        disabled={busy || locked || !hostFound}
+        onChange={(e) => onChange(e.currentTarget.checked)}
+      />
+      <span>Own process</span>
+      {error && <span className="rack-plugin-crash-error">{error}</span>}
+    </label>
+  );
+}
+
+/** Lets the user run one hosted plugin kind in a host process of its own (kept across sessions). */
+export function PluginSandboxSwitch({ device }: { device: Device }) {
+  const [choice, setChoice] = useState<SandboxChoice | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.plugins.sandbox().then(setChoice).catch(() => {
+      // The server is away: the switch stays hidden until it answers.
+    });
+  }, []);
+  if (!choice) return null;
+  const on = choice.all || choice.kinds.includes(device.kind);
+  return (
+    <SandboxSwitchView
+      on={on}
+      locked={choice.all}
+      hostFound={choice.host_found}
+      busy={busy}
+      error={error}
+      onChange={(want) => {
+        setBusy(true);
+        setError(null);
+        api.plugins
+          .setSandbox(device.kind, want)
+          .then((r) => setChoice({ ...choice, kinds: r.kinds }))
+          .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+          .finally(() => setBusy(false));
+      }}
+    />
+  );
 }

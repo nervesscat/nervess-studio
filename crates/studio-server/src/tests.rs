@@ -746,6 +746,19 @@ async fn plugin_editor_routes_take_plugin_devices_only() {
 }
 
 #[tokio::test]
+async fn sandbox_choice_routes_take_plugin_kinds_only() {
+    let (app, dir) = studio("plugin-sandbox-choice");
+    let (s, v) = call(&app, "GET", "/api/plugins/sandboxed", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["kinds"].is_array(), "{v}");
+    assert!(v["all"].is_boolean() && v["host_found"].is_boolean(), "{v}");
+    let body = json!({ "kind": "synth.basic", "on": true });
+    let (s, e) = call(&app, "PUT", "/api/plugins/sandboxed", Some(body)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn recent_projects_can_be_forgotten() {
     let (app, _) = studio("forget-recent");
     for name in ["one", "two"] {

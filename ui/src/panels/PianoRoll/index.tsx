@@ -1,4 +1,4 @@
-import { noteMenu, type NoteActions } from "./menus";
+import { noteMenu, type NoteActions, type TimeOp } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
@@ -11,6 +11,9 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { applyLength } from "./lengths";
+import { fitView } from "./fit";
+import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
 import { loopSpan, toggleLoop } from "./loopRange";
 import { selectBy } from "./selectBy";
 import { stepLength, stepVelocity, walkSelection } from "./keyEdit";
@@ -25,6 +28,7 @@ import { api } from "../../api/client";
 import { chordTrack, chordTrackText } from "./chordTrack";
 import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
 import { StepInput } from "./StepInput";
+import { keyHold } from "./keyHold";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
 import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
@@ -228,6 +232,15 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     clearTimeout(holdTimer.current);
     holdTimer.current = setTimeout(() => setOverlay(null), 1500);
   };
+
+  // The keyboard column sounds the key the pointer holds on the clip's track (see keyHold).
+  const keys = useMemo(
+    () => keyHold((pitch, on) => {
+      if (track) api.audition(track.id, pitch, on).catch(() => {});
+    }),
+    [track?.id],
+  );
+  useEffect(() => () => keys.release(), [keys]);
 
   const audition = (pitch: number, velocity = 0.8) =>
     noteEventThrottled(`audition:${pitch}`, 100, "audition", {
@@ -532,6 +545,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
   };
 
+  /** A Time submenu entry, as one run (one undo step); a fill or insert grows the clip if needed. */
+  const runTime = async (op: TimeOp) => {
+    const step = grid > 0 ? grid : 0.25;
+    if (op === "fill") {
+      const pattern = selected.size ? selectedNotes() : notes;
+      const add = repeatToFill(pattern, clipLength, grid);
+      if (add.length) await addNotes(add);
+      return;
+    }
+    const beats = op === "insertBar" || op === "removeBar" ? bar : step;
+    const edit = op.startsWith("insert") ? insertSpace(notes, cursor, beats) : removeSpace(notes, cursor, beats);
+    const cmds = g.noteUpdates(clip.id, notes, edit.update);
+    if (edit.remove.length) cmds.push({ type: "remove_notes", clip: clip.id, notes: edit.remove });
+    if (op.startsWith("insert") && g.endOf(edit.update) > clipLength) cmds.push({ type: "resize_clip", clip: clip.id, length: Math.ceil(g.endOf(edit.update) / bar - 1e-9) * bar });
+    if (cmds.length) await run(...cmds);
+  };
+
   /** A music tool over the whole clip, in the highlighted key (one undo step in the studio). */
   const runTransform = async (t: Transform) => {
     try {
@@ -563,8 +593,18 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     dialog: openDialog,
     apply: runFunction,
     velocity: (v) => inspect("velocity", v),
+    time: (op) => void runTime(op),
     loop: () => loopSelection(),
     transform: (t) => void runTransform(t),
+    length: (op) => {
+      const targets = selected.size ? selectedNotes() : shown;
+      if (targets.length) updateNotes(targets, applyLength(op, targets, shown));
+    },
+  };
+
+  const zoomToFit = () => {
+    const sel = selectedNotes();
+    setView((v) => g.clampView(fitView(v, sel.length ? sel : shown, clipLength, grid || 0.25)));
   };
 
   const zoom = (f: number) =>
@@ -614,6 +654,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "]", label: "Select the next note", repeat: true, run: () => walk(1) },
       { keys: "[", label: "Select the previous note", repeat: true, run: () => walk(-1) },
       { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
+      { keys: "F", label: "Zoom to fit the selection (or the notes)", run: () => zoomToFit() },
       { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
       { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },
     ] as Shortcut[]
@@ -653,7 +694,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (region === "keys" && e.button === 0) {
       const p = g.clampPitch(g.yToPitch(y, view));
       setPressedKey(p);
-      audition(p);
+      keys.press(p);
       return begin(e, { kind: "key" }, x, y);
     }
     if (region === "ruler" && e.button === 0) {
@@ -762,7 +803,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         const p = g.clampPitch(g.yToPitch(y, view));
         if (p !== pressedKey) {
           setPressedKey(p);
-          audition(p);
+          keys.press(p);
         }
         return;
       }
@@ -841,6 +882,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     switch (d.kind) {
       case "key":
         setPressedKey(null);
+        keys.release();
         return;
       case "clipEnd":
         if (lengthPreview !== null && Math.abs(lengthPreview - clip.length) > 1e-9) {
@@ -937,6 +979,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         selectedCount={selected.size}
         noteCount={notes.length}
         onZoom={zoom}
+        onFit={zoomToFit}
         chord={prefs.chord}
         setChord={(chord) => setPrefs({ chord })}
         ghosts={prefs.ghosts}

@@ -335,6 +335,36 @@ export interface SceneStrip {
   sends?: Send[];
 }
 
+/** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
+export interface Vca {
+  id: Id;
+  name: string;
+  color: string;
+  volume_db: number;
+  mute: boolean;
+}
+
+/** A mixer scene: every strip's settings at one moment (studio-core `MixerScene`). */
+export interface MixerScene {
+  id: Id;
+  name: string;
+  master_db: number;
+  strips: SceneStrip[];
+  vcas?: { vca: Id; volume_db: number; mute: boolean }[];
+}
+
+export interface SceneStrip {
+  track: Id;
+  volume_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  trim_db: number;
+  phase_invert: boolean;
+  width: number;
+  sends?: Send[];
+}
+
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
 export type PanLaw = "compensated" | "minus3" | "minus4_5" | "minus6" | "balance";
 
@@ -804,7 +834,7 @@ export interface MasterAnalysis {
   bands: number[];
 }
 
-/** Loudness of the master (BS.1770). Not sent yet: absent until the engine measures it. */
+/** Loudness of the master (BS.1770), measured live by the engine (studio-engine `live_loudness`); absent while nothing has played. */
 export interface LoudnessReadout {
   /** LUFS over 400 ms; null below the gate / when silent. */
   momentary: number | null;
@@ -814,6 +844,8 @@ export interface LoudnessReadout {
   integrated: number | null;
   /** Oversampled peak, dBTP. */
   true_peak: number | null;
+  /** Loudness range since the reset, LU. */
+  range?: number | null;
 }
 
 export interface MeterFrame {
@@ -1581,6 +1613,15 @@ export interface AdjectiveResult {
   sends?: { to: string; from_db: number; to_db: number }[];
 }
 
+/** Which plugin kinds run in a host process of their own (`GET /api/plugins/sandboxed`). */
+export interface SandboxChoice {
+  kinds: string[];
+  /** `NERVESS_STUDIO_PLUGIN_SANDBOX` runs every plugin in a host process; the choice is moot. */
+  all: boolean;
+  /** A plugin host binary is installed; without one nothing can run sandboxed. */
+  host_found: boolean;
+}
+
 /** A hosted plugin device running now (`GET /api/plugins/running`). */
 export interface RunningPlugin {
   device: Id;
@@ -1637,6 +1678,8 @@ export interface BrowserEntry {
   key?: string;
   loop: boolean;
   tags: string[];
+  /** The user's own tags (studio-library `Entry::user_tags`). */
+  user_tags?: string[];
   category: string;
   favourite: boolean;
 }

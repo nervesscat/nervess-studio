@@ -1,4 +1,5 @@
 import type {
+  SandboxChoice,
   TrackPreset,
   ActionEntry,
   Beats,
@@ -99,6 +100,13 @@ const post = (url: string, body?: unknown) =>
     body: JSON.stringify(body ?? {}),
   });
 
+const put = (url: string, body: unknown) =>
+  fetch(url, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
 /**
  * Logs a taste event (a non-edit that says something about the human's taste: audition,
  * preset browse, solo to listen...). Fire-and-forget: it never blocks the caller and never
@@ -154,6 +162,10 @@ export const api = {
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
   disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
+  /** The master's integrated loudness, range and true peak start afresh. */
+  resetLoudness: () => post("/api/loudness/reset").then((r) => {
+    if (!r.ok) throw new Error(`loudness reset: ${r.status}`);
+  }),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
   setLogLevel: (level: "error" | "warn" | "info" | "debug" | "trace") =>
@@ -321,6 +333,11 @@ export const api = {
     /** Restarts a sandboxed plugin's host process (one that crashed) with its last settings. */
     reload: (device: number) =>
       post(`/api/plugins/${device}/reload`).then((r) => json<{ device: number; reloaded: number; pid: number | null; latency: number | null }>(r)),
+    /** The plugin kinds chosen to run in a host process of their own. */
+    sandbox: () => fetch("/api/plugins/sandboxed").then((r) => json<SandboxChoice>(r)),
+    /** Chooses (or un-chooses) a plugin kind for a host process of its own, from its next load on. */
+    setSandbox: (kind: string, on: boolean) =>
+      put("/api/plugins/sandboxed", { kind, on }).then((r) => json<{ kind: string; on: boolean; kinds: string[] }>(r)),
   },
 
   /** Device presets the user saved, and every favourite. */
@@ -388,6 +405,7 @@ export const api = {
     setClockIn: (port: string | null) => post("/api/io/midi/clock-in", { port }).then((r) => json<IoStatus>(r)),
     setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
     setMtcOut: (rate: string | null) => post("/api/io/midi/mtc-out", { rate }).then((r) => json<IoStatus>(r)),
+    setTimecodeIn: (follow: boolean) => post("/api/io/midi/timecode-in", { follow }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */
     setInputRoute: (id: string, route: Partial<InputRoute>) => post("/api/io/midi/route", { id, route }).then((r) => json<IoStatus>(r)),

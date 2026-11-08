@@ -8,6 +8,7 @@ import { clickMode, insertDropCommands, levelFrom, slotName, type ClickMode } fr
 import { modeTicks, rmsFrom, scaleTitle, type MeterMode } from "./meterModes";
 import { ModeMeter } from "./ModeMeter";
 import { Clip } from "./Clip";
+import { InsertAb } from "./InsertAb";
 import { ConsoleRow } from "./ConsoleRow";
 import { Icon, ICON_NAMES, ICONS, trackIcon } from "./icons";
 import { linkLetter } from "./console";
@@ -240,7 +241,8 @@ function StripView(p: StripProps) {
                 void run({ type: "set_bypass", device: d.id, bypass: !d.bypass });
               }}
             />
-            {slotName(d, devices)}
+            <span className="mx-insert-name">{slotName(d, devices)}</span>
+            <InsertAb device={d} info={devices.find((i) => i.kind === d.kind)} />
           </div>
         ))}
         <div className="mx-insert-tools">

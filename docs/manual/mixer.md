@@ -26,6 +26,7 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | link · vca | The fader link group (A–H): linked faders move by the same number of dB, and a plain click on mute or solo sets the whole group, each as one undo step. The VCA the track is on (shown once there is a VCA). |
 | Instrument slot | The track's instrument; click to open it in the [device rack](device-rack.md). |
 | Inserts | The effect chain, in order. Click an insert to open it in the rack; click its dot to bypass / enable it; drag it up or down to reorder; right-click to remove. |
+| Insert **A**/**B** | Hover an insert to see its A/B switch (the rack's compare, shared): click to flip the device between two settings; a slot already holding a B shows it all the time. |
 | Add an effect (menu) | Appends an effect to this chain. |
 | Pan | Double-click centres. Not on the master. |
 | **M** / **S** / **●** | Mute, solo, record arm (not on the master; arm sets the track that records). Ctrl-click (or Alt-click) **M** mutes every other track and unmutes this one; Ctrl-click **S** solos only this track, or clears all solos if it already was the only one; Shift-click **S** makes the track solo safe (a dashed outline): other solos never silence it. |

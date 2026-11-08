@@ -320,7 +320,7 @@ impl Options {
                     value(&mut bad);
                 }
                 // Read by the binary before the options.
-                "--print-config" => {}
+                "--print-config" | "--write-config" => {}
                 // A project file on its own (file managers, `nervess-studio song.nervess`).
                 p if !p.starts_with('-') && a.project.is_none() => {
                     a.project = Some(PathBuf::from(p))

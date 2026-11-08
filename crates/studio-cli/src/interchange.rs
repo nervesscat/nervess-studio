@@ -1,58 +1,78 @@
-//! `nervess convert` between project formats: nervess projects (`.nervess`) and DAWproject
-//! (`.dawproject`, Bitwig, Studio One, Cubase, ...), and from either to a standard MIDI file.
-//! Audio files cannot be told apart from projects by `convert`'s audio path, so it asks
-//! [`handles`] first.
+//! `nervess convert` between project formats: nervess projects (`.nervess`), DAWproject
+//! (`.dawproject`: Bitwig, Studio One, Cubase, ...) both ways, other DAWs' projects in (FL
+//! Studio `.flp`, see `studio_files::interchange`), and out to a standard MIDI file or a
+//! MusicXML score. Audio files cannot be told apart from projects by `convert`'s audio path,
+//! so it asks [`handles`] first.
 
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use studio_core::{Actor, Command, Project, Session, Source};
-use studio_files::{dawproject, midi, project as doc};
+use studio_files::interchange::{self, Format as Foreign};
+use studio_files::{dawproject, midi, musicxml, project as doc};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Format {
     Nervess,
-    DawProject,
+    /// A project another DAW wrote (DAWproject reads and writes).
+    Foreign(Foreign),
     Midi,
+    MusicXml,
 }
 
 fn format(path: &Path) -> Option<Format> {
+    if let Some(f) = Foreign::of_path(path) {
+        return Some(Format::Foreign(f));
+    }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
         e if e == doc::EXTENSION || e == "json" => Some(Format::Nervess),
-        e if e == dawproject::EXTENSION => Some(Format::DawProject),
         "mid" | "midi" => Some(Format::Midi),
+        e if e == musicxml::EXTENSION || e == "xml" => Some(Format::MusicXml),
         _ => None,
     }
 }
 
 /// Whether `input → output` is a project conversion (rather than audio).
 pub fn handles(input: &Path, output: &Path) -> bool {
-    matches!(format(input), Some(Format::Nervess | Format::DawProject))
-        || format(output) == Some(Format::DawProject)
+    matches!(format(input), Some(Format::Nervess | Format::Foreign(_)))
+        || matches!(
+            format(output),
+            Some(Format::Foreign(Foreign::DawProject) | Format::MusicXml)
+        )
 }
 
-/// Converts a project file. `.dawproject` audio is unpacked next to a `.nervess` output, into
-/// `<output stem> audio/`, and the clips refer to it relative to the project.
+/// Converts a project file. Audio a `.dawproject` carries is unpacked next to a `.nervess`
+/// output, into `<output stem> audio/`, and the clips refer to it relative to the project.
 pub fn convert(input: &Path, output: &Path, force: bool) -> Result<Value> {
-    let from = format(input).with_context(|| {
-        format!(
-            "{}: not a project (.{} or .{})",
-            input.display(),
-            doc::EXTENSION,
-            dawproject::EXTENSION
-        )
-    })?;
+    let readable = || {
+        let mut exts = vec![format!(".{}", doc::EXTENSION)];
+        exts.extend(Foreign::ALL.iter().map(|f| format!(".{}", f.extension())));
+        exts.join(", ")
+    };
+    let from = format(input)
+        .with_context(|| format!("{}: not a project ({})", input.display(), readable()))?;
     let to = format(output).with_context(|| {
         format!(
-            "{}: write .{}, .{} or .mid",
+            "{}: write .{}, .{}, .mid or .{}",
             output.display(),
             doc::EXTENSION,
-            dawproject::EXTENSION
+            dawproject::EXTENSION,
+            musicxml::EXTENSION
         )
     })?;
-    if from == Format::Midi {
-        bail!("MIDI files become projects with `nervess midi`");
+    match (from, to) {
+        (Format::Midi | Format::MusicXml, _) => {
+            bail!("MIDI files become projects with `nervess midi`; MusicXML is written, not read")
+        }
+        (_, Format::Foreign(f)) if f != Foreign::DawProject => {
+            bail!(
+                "{} files are read, not written; write .{}",
+                f.label(),
+                dawproject::EXTENSION
+            )
+        }
+        _ => {}
     }
     if output.exists() && !force {
         bail!("{} exists (--force to replace it)", output.display());
@@ -77,7 +97,7 @@ pub fn convert(input: &Path, output: &Path, force: bool) -> Result<Value> {
         Format::Nervess => doc::open(input)?,
         _ => {
             // Audio goes next to the new project, or to a scratch folder when it only passes
-            // through (DAWproject to DAWproject or MIDI).
+            // through (to DAWproject, MIDI or MusicXML).
             let audio_dir = if to == Format::Nervess {
                 out_dir.join(format!("{stem} audio"))
             } else {
@@ -89,12 +109,12 @@ pub fn convert(input: &Path, output: &Path, force: bool) -> Result<Value> {
                 scratch = Some(d.clone());
                 d
             };
-            let opts = dawproject::ImportOptions {
+            let opts = interchange::Options {
                 audio_dir,
                 whole_project: Some(true),
                 ..Default::default()
             };
-            let import = dawproject::import_file(&Project::default(), input, &opts)?;
+            let import = interchange::import_file(&Project::default(), input, &opts)?;
             warnings.extend(import.warnings);
             let mut commands = Vec::new();
             if import.name.is_none() {
@@ -126,7 +146,7 @@ pub fn convert(input: &Path, output: &Path, force: bool) -> Result<Value> {
 
     let saved = match to {
         Format::Nervess => doc::save(output, &project)?,
-        Format::DawProject => {
+        Format::Foreign(_) => {
             let report = dawproject::export_file(&project, Some(&base), output)?;
             warnings.extend(report.warnings);
             warnings.extend(
@@ -139,6 +159,10 @@ pub fn convert(input: &Path, output: &Path, force: bool) -> Result<Value> {
         }
         Format::Midi => {
             midi::export_file(&project, None, output)?;
+            output.to_path_buf()
+        }
+        Format::MusicXml => {
+            musicxml::export_file(&project, &musicxml::ExportOptions::default(), output)?;
             output.to_path_buf()
         }
     };
@@ -228,6 +252,14 @@ mod tests {
         let mid = dir.join("song.mid");
         convert(&dp, &mid, false).unwrap();
         assert!(mid.is_file());
+        let score = dir.join("song.musicxml");
+        assert!(handles(&src, &score));
+        convert(&src, &score, false).unwrap();
+        assert!(std::fs::read_to_string(&score)
+            .unwrap()
+            .contains("score-partwise"));
+        // Other DAWs' formats are read, not written.
+        assert!(convert(&src, &dir.join("song.flp"), false).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

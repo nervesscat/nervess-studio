@@ -43,6 +43,19 @@ describe("trackMenu", () => {
     item(menu, "Delete").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "remove_track", track: 3 });
   });
+  it("freezes and unfreezes through the studio, for tracks that make sound", () => {
+    const freeze = vi.fn();
+    const d = { ...deps(), freeze };
+    item(trackMenu(track, 0, 1, d), "Freeze").run!();
+    expect(freeze).toHaveBeenLastCalledWith(true);
+    const frozen = { ...track, frozen: "frozen/song-lead-3-r4.wav" };
+    expect(item(trackMenu(frozen, 0, 1, d), "Freeze")).toBeUndefined();
+    item(trackMenu(frozen, 0, 1, d), "Unfreeze").run!();
+    expect(freeze).toHaveBeenLastCalledWith(false);
+    expect(d.run).not.toHaveBeenCalled();
+    expect(item(trackMenu({ ...track, kind: "group" }, 0, 1, d), "Freeze")).toBeUndefined();
+    expect(item(trackMenu(track, 0, 1, deps()), "Freeze")).toBeUndefined();
+  });
   it("offers the instrument only when there is one", () => {
     expect(item(trackMenu(track, 0, 1, deps()), "Open instrument")).toBeUndefined();
   });

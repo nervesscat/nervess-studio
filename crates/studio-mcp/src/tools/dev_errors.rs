@@ -93,13 +93,8 @@ fn context(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let action_path = ctx.data_dir.join("actions.jsonl");
     let actions = match error.action_seq {
         Some(seq) => {
-            let from = seq.saturating_sub(before);
-            let to = seq.saturating_add(after);
-            studio_log::read_all_rotated(&action_path)
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .filter(|e| (from..=to).contains(&e.seq))
-                .collect()
+            let entries = studio_log::read_all_rotated(&action_path).map_err(|e| e.to_string())?;
+            studio_log::around(&entries, seq, before, after)
         }
         None => Vec::new(),
     };

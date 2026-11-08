@@ -121,6 +121,8 @@ export function buildMenus(
         "Import MIDI or audio…",
         "Export audio (WAV)…",
         { label: "Export MIDI", disabled: noProject, run: actions.exportMidi },
+        SEPARATOR,
+        "Preferences…",
       ]),
     },
     {

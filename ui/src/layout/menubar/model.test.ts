@@ -51,7 +51,8 @@ describe("menu bar", () => {
     // Items built from global shortcuts must be enabled when the global ones are all there.
     const menus = buildMenus(fromGlobal(), state, actions);
     const file = menus.find((m) => m.id === "file")!.items.filter(isItem);
-    expect(file.filter((i) => i.disabled).map((i) => i.label)).toEqual(["Recent projects"]);
+    // Preferences… is registered by its sheet, not with the global keys.
+    expect(file.filter((i) => i.disabled).map((i) => i.label)).toEqual(["Recent projects", "Preferences…"]);
     expect(item(menus, "transport", "Play").keys).toBe("Space");
     expect(item(menus, "edit", "Undo").disabled).toBeFalsy();
     // Nothing to redo: greyed out, as the transport's redo button is.

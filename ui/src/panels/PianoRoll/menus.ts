@@ -20,6 +20,8 @@ export interface NoteActions {
   dialog: (kind: "quantize" | "humanize") => void;
   apply: (fn: NoteFunction) => void;
   velocity: (v: number) => void;
+  /** Loops the transport over the selection (or the clip). */
+  loop?: () => void;
   /** Selects by a rule (the Select submenu). */
   selectBy?: (entry: SelectEntry) => void;
   /** Runs a music tool on the whole clip (the Transform submenu). */
@@ -47,6 +49,7 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
       items: VELOCITIES.map((v) => ({ label: `${Math.round(v * 100)}%`, run: () => act().velocity(v) })),
     },
     { label: none ? "Quantise all" : "Quantise", keys: "Q", run: () => act().quantise(false) },
+    { label: none ? "Loop the clip" : "Loop the selection", keys: "Ctrl+L", run: () => act().loop?.() },
     { label: "Quantise…", keys: "Alt+Q", run: () => act().dialog("quantize") },
     { label: "Humanise…", keys: "Alt+H", run: () => act().dialog("humanize") },
     { label: "Functions", items: FUNCTIONS.map((fn) => ({ label: fn, run: () => act().apply(fn) })) },

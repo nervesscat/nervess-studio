@@ -7,6 +7,12 @@
 //!   edit (nothing to undo); logged as a `reload_plugin` event; 404 for other devices.
 //! - `POST /api/plugins/editor {device, open}` opens or closes a hosted device's own editor
 //!   window → `{device, editor_open}`. Opening is logged as a taste event.
+//! - `GET /api/plugins/{device}/vst3-presets` → `{plugin, presets: [{name, path, folder}],
+//!   user_folder}`: the `.vstpreset` files installed for a VST3 device's plugin. 400 for other
+//!   devices.
+//! - `POST /api/plugins/{device}/vst3-preset {path}` loads one of those presets into the device
+//!   (its states become the device's data, one undo step) → `{device, preset, outcomes}`. A path
+//!   that is not one of the installed presets is refused (404), as is a preset for another plugin.
 //! - `GET /api/plugins/sandboxed` → `{kinds, all, host_found}`: the plugin kinds chosen to run in a
 //!   host process of their own, whether `NERVESS_STUDIO_PLUGIN_SANDBOX` runs every plugin so, and
 //!   whether a host binary is there.
@@ -22,8 +28,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use studio_core::{Actor, Id, Source};
-use studio_host::{live, sandbox};
+use std::path::PathBuf;
+use studio_core::{Actor, Command, Id, Source};
+use studio_host::{live, sandbox, vstpreset, Format, PluginDesc};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -34,6 +41,8 @@ pub fn router() -> Router<AppState> {
             "/api/plugins/sandboxed",
             get(get_sandboxed).put(put_sandboxed),
         )
+        .route("/api/plugins/{device}/vst3-presets", get(get_vst3_presets))
+        .route("/api/plugins/{device}/vst3-preset", post(post_vst3_preset))
 }
 
 async fn get_running() -> Json<Value> {
@@ -217,5 +226,128 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("not a sandboxed plugin"));
+    }
+}
+
+/// The VST3 plugin a device runs, or the response that says why it does not.
+fn vst3_plugin(st: &AppState, device: Id) -> Result<PluginDesc, Response> {
+    let kind = {
+        let s = st.studio.lock().unwrap();
+        match s.session.project().device(device) {
+            None => return Err(error(StatusCode::NOT_FOUND, format!("no device {device}"))),
+            Some(d) => d.kind.clone(),
+        }
+    };
+    match studio_host::parse_kind(&kind) {
+        Some((Format::Vst3, _)) => {}
+        _ => {
+            return Err(error(
+                StatusCode::BAD_REQUEST,
+                format!("device {device} ({kind}) is not a VST3 plugin"),
+            ))
+        }
+    }
+    studio_host::plugin(&kind).ok_or_else(|| {
+        error(
+            StatusCode::NOT_FOUND,
+            format!("the VST3 plugin {kind} is not installed"),
+        )
+    })
+}
+
+async fn get_vst3_presets(State(st): State<AppState>, Path(device): Path<Id>) -> Response {
+    let desc = match vst3_plugin(&st, device) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let listed = tokio::task::spawn_blocking(move || {
+        json!({
+            "plugin": desc.name,
+            "presets": vstpreset::find(&desc.id, &desc.vendor, &desc.name),
+            "user_folder": vstpreset::user_folder(&desc.vendor, &desc.name),
+        })
+    })
+    .await;
+    match listed {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
+struct Vst3PresetBody {
+    path: String,
+}
+
+async fn post_vst3_preset(
+    State(st): State<AppState>,
+    Path(device): Path<Id>,
+    Json(b): Json<Vst3PresetBody>,
+) -> Response {
+    let desc = match vst3_plugin(&st, device) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let path = PathBuf::from(&b.path);
+    let checked = tokio::task::spawn_blocking(move || {
+        let installed = vstpreset::find(&desc.id, &desc.vendor, &desc.name);
+        if !installed.iter().any(|f| f.path == path) {
+            return Err((
+                StatusCode::NOT_FOUND,
+                format!(
+                    "{} is not an installed preset for {}",
+                    path.display(),
+                    desc.name
+                ),
+            ));
+        }
+        let preset = vstpreset::read(&path).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))?;
+        if !vstpreset::is_for(&preset, &desc.id) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "{} is a preset for another plugin, not {}",
+                    path.display(),
+                    desc.name
+                ),
+            ));
+        }
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok((preset, name))
+    })
+    .await;
+    let (preset, name) = match checked {
+        Ok(Ok(v)) => v,
+        Ok(Err((status, msg))) => return error(status, msg),
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    let commands: Vec<Command> = vstpreset::data_entries(&preset)
+        .into_iter()
+        .map(|(key, value)| Command::SetDeviceData { device, key, value })
+        .collect();
+    let res = {
+        let mut s = st.studio.lock().unwrap();
+        let res = s
+            .session
+            .execute_batch(&Actor::human(), Source::Ui, commands);
+        if res.is_ok() {
+            s.session.note_event(
+                &Actor::human(),
+                Source::Ui,
+                "load_vst3_preset",
+                json!({ "device": device, "preset": name }),
+            );
+        }
+        res
+    };
+    match res {
+        Ok(outcomes) => {
+            st.changed();
+            Json(json!({ "device": device, "preset": name, "outcomes": outcomes })).into_response()
+        }
+        Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, e),
     }
 }

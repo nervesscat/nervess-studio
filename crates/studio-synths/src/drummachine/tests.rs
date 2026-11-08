@@ -117,6 +117,19 @@ fn a_flam_is_a_soft_hit_then_the_hit() {
 }
 
 #[test]
+fn a_ratchet_is_two_hits_in_one_step() {
+    let mut d = clicks();
+    d.set_param("p1_vel", 1.0);
+    d.set_data("pattern.A", "1:r...R...");
+    let got = frames(&onsets(&play(&mut d, 0.0, STEP * 5)));
+    assert_eq!(
+        got,
+        vec![0, STEP / 2, STEP * 4, STEP * 4 + STEP / 2],
+        "two hits per ratchet step"
+    );
+}
+
+#[test]
 fn probability_zero_never_plays_and_full_always_does() {
     let all = "1:xxxxxxxxxxxxxxxx";
     let mut d = clicks();

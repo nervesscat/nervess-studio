@@ -88,4 +88,25 @@ mod tests {
         assert_eq!(s.project().tempo_bpm, 90.0);
         assert!(s.call("jump_history", json!({ "position": -1 })).is_err());
     }
+
+    #[test]
+    fn a_step_a_tool_makes_of_several_commands_is_named_after_it() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "synth.basic" }),
+        );
+        let h = s.session.history();
+        let step = h.steps.last().unwrap();
+        assert!(step.count > 1, "{step:?}");
+        assert_eq!(step.label, "Create track");
+        assert!(step.named);
+        // One command keeps its own name.
+        s.ok(
+            "execute",
+            json!({ "commands": [{ "type": "set_tempo", "bpm": 90.0 }] }),
+        );
+        assert_eq!(s.session.history().steps.last().unwrap().label, "Set tempo");
+        assert_eq!(crate::plan::tool_label("compose_song"), "Compose song");
+    }
 }

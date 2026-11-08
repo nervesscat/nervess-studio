@@ -667,6 +667,16 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
 fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     use Command::*;
     let mut out = Outcome::default();
+    // A routing change may not close a loop (one already in an opened project is let be).
+    let reroutes = matches!(
+        cmd,
+        SetTrackGroup { .. }
+            | GroupTracks { .. }
+            | SetSend { .. }
+            | SetSidechain { .. }
+            | MoveEffectToTrack { .. }
+    );
+    let looped_before = reroutes && crate::routing::feedback(p).is_some();
     match cmd {
         SetProjectName { name } => p.name = name.clone(),
         SetProjectInfo {
@@ -1920,6 +1930,14 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         RemoveTrack { .. } | RemoveDevice { .. } | SetInstrument { .. }
     ) {
         live::prune_mappings(p);
+    }
+    if reroutes && !looped_before {
+        if let Some(cycle) = crate::routing::feedback(p) {
+            return Err(CommandError::Invalid(format!(
+                "that would feed a signal back into itself: {}",
+                crate::routing::describe_loop(p, &cycle)
+            )));
+        }
     }
     Ok(out)
 }

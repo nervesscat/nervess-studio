@@ -19,6 +19,7 @@ const KINDS: &[&str] = &[
     "synth.polysix",
     "synth.mono",
     "synth.acid",
+    "synth.ms20",
     "synth.strings",
     "synth.sh101",
     "synth.jx8p",

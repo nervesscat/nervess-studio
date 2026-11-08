@@ -13,6 +13,7 @@ pub mod links;
 pub mod live;
 pub mod model;
 pub mod range;
+pub mod routing;
 pub mod session;
 pub mod warp;
 
@@ -27,3 +28,6 @@ pub use warp::{Warp, WarpMap, WarpMarker, WarpMode};
 mod meter_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod routing_tests;

@@ -19,6 +19,7 @@ import { Toolbar } from "./Toolbar";
 import { DEFAULT_SENSITIVITY, transientRequest } from "./transients";
 import { useTransients } from "./useTransients";
 import { runAudioTool } from "../../lib/audioTools";
+import { DEFAULT_LEVEL_DB, levelRequest, tidyLevel } from "./level";
 import { DEFAULT_THRESHOLD_DB, stripRequest, tidyThreshold } from "./silence";
 import { clipPeak, clipRms, normalizeGainFor } from "./wave";
 import { fitLength, warpedSecondsAt } from "./warp";
@@ -69,6 +70,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const [showHits, setShowHits] = useState(false);
   const [sensitivity, setSensitivity] = useState(DEFAULT_SENSITIVITY);
   const [thresholdDb, setThresholdDb] = useState(DEFAULT_THRESHOLD_DB);
+  const [levelDb, setLevelDb] = useState(DEFAULT_LEVEL_DB);
   const hits = useTransients(clip, showHits && !!a, sensitivity, bpm);
   /** Warp markers as a drag on the strip shows them. */
   const [warpPreview, setWarpPreview] = useState<WarpMarker[] | null>(null);
@@ -231,6 +233,7 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const slice = () => void runAudioTool("slice_clip", transientRequest(clip.id, sensitivity));
   const toSampler = () => void runAudioTool("slice_to_sampler", transientRequest(clip.id, sensitivity));
   const stripSilence = () => void runAudioTool("strip_silence", stripRequest(clip.id, thresholdDb));
+  const level = () => void runAudioTool("level_clip", levelRequest(clip.id, levelDb));
   const fit = () => setView((v) => g.fitView(clip.length, v.width, v.height));
   /** Resizes a warped clip to end where its sample ends (the sample's length from its peaks). */
   const sampleSeconds = coarse && coarse !== "failed" ? coarse.seconds : null;
@@ -424,6 +427,9 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         thresholdDb={thresholdDb}
         onThreshold={(v) => setThresholdDb(tidyThreshold(v))}
         onStripSilence={stripSilence}
+        levelDb={levelDb}
+        onLevelDb={(v) => setLevelDb(tidyLevel(v))}
+        onLevel={level}
       />
       {warp && (
         <WarpBar

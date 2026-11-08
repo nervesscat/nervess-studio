@@ -1,6 +1,7 @@
 .studio { display: flex; flex-direction: column; height: 100vh; background: var(--bg); }
 .area-transport { flex: none; height: var(--header-h); background: var(--panel-2); border-bottom: 1px solid var(--line); overflow: hidden; }
 .studio-main { flex: 1; display: flex; min-height: 0; }
+.studio-main.is-swapped { flex-direction: row-reverse; }
 .studio-centre { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .area-playlist { flex: 1; min-height: 0; overflow: hidden; background: var(--panel); }
 .area-editor { flex: none; min-height: 0; overflow: hidden; background: var(--panel); display: flex; flex-direction: column; }

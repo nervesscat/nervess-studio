@@ -2,7 +2,7 @@ import { noteMenu, type NoteActions, type TimeOp } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
-import { noteEventThrottled, onFrame } from "../../components";
+import { onFrame } from "../../components";
 import { ghostSources, ghostsFrom, parseGhostSource } from "./ghosts";
 import { applyFunction, chordPitches, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteFunction } from "./tools";
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
@@ -32,6 +32,10 @@ import { keyHold } from "./keyHold";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
 import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
+
+/** How long a gesture's audition note sounds, and the least gap between two of one pitch (ms). */
+const AUDITION_MS = 220;
+const AUDITION_GAP = 100;
 
 /** Editor settings that outlive switching clips. */
 interface Prefs {
@@ -242,13 +246,18 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   );
   useEffect(() => () => keys.release(), [keys]);
 
-  const audition = (pitch: number, velocity = 0.8) =>
-    noteEventThrottled(`audition:${pitch}`, 100, "audition", {
-      device: track?.instrument?.id ?? null,
-      kind: track?.instrument?.kind ?? null,
-      pitch,
-      velocity,
-    });
+  // A gesture (placing, moving, previewing a note) sounds the note briefly on the clip's track;
+  // the studio logs it as a taste event. A pitch sounds at most once every AUDITION_GAP ms.
+  const lastAudition = useRef(new Map<number, number>());
+  const audition = (pitch: number, velocity = 0.8) => {
+    if (!track) return;
+    const now = performance.now();
+    if (now - (lastAudition.current.get(pitch) ?? -Infinity) < AUDITION_GAP) return;
+    lastAudition.current.set(pitch, now);
+    const id = track.id;
+    api.audition(id, pitch, true, velocity).catch(() => {});
+    setTimeout(() => api.audition(id, pitch, false).catch(() => {}), AUDITION_MS);
+  };
 
   // ---- Size, first centring ----
   useLayoutEffect(() => {

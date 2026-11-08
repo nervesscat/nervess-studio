@@ -116,6 +116,8 @@ server and a private D-Bus session): media keys through MPRIS with `playerctl`, 
 launch handing its project to the running window, `--new`, and Ctrl+Q asking about unsaved
 changes. Run it on a debug build after changing `src-tauri/`; it needs `xdotool` and
 `playerctl` besides `xvfb`.
+`make desktop-check` builds the debug app and runs this, `smoke-desktop.sh` and (with `weston`)
+`smoke-wayland.sh` on it.
 
 `scripts/smoke-wayland.sh <app> [scale]` does the same under Wayland: it starts a headless
 Weston with a HiDPI output (scale 2 unless given), runs the app there as a native Wayland client

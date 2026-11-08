@@ -845,6 +845,28 @@ export interface DawProjectImportResult {
   audio_dir?: string | null;
 }
 
+/** POST /api/import/project query (studio-server `routes/interchange.rs`). */
+export interface ProjectImportOptions {
+  /** `dawproject` or `flp`; default from `name`'s extension. */
+  format?: string;
+  at?: Beats;
+  whole_project?: boolean;
+  /** The file's name. */
+  name?: string;
+}
+
+/** What a project import brought in (studio-files `interchange::Summary`). */
+export interface ProjectImportResult extends DawProjectImportResult {
+  format: "daw_project" | "flp";
+}
+
+/** POST /api/export/musicxml body. */
+export interface ScoreExportOptions {
+  tracks?: Id[];
+  /** Grid steps per quarter note: 4 = sixteenths. */
+  grid?: number;
+}
+
 /** POST /api/import/audio query. */
 export interface AudioImportOptions {
   name?: string;
@@ -1023,7 +1045,7 @@ export interface IoStatus {
   /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
   capture_notes?: number;
   /** The MIDI input the studio follows as clock master, and what it hears from it. */
-  clock_in?: { port: string; running: boolean; bpm: number | null; beat: number } | null;
+  clock_in?: { port: string; running: boolean; timecode?: boolean; bpm: number | null; beat: number } | null;
 }
 
 /** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */

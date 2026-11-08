@@ -828,9 +828,24 @@ export interface MeterFrame {
   loudness?: LoudnessReadout | null;
   /** Gain reduction (dB, > 0) by device id, while effects turn their signal down. */
   reduction?: Record<string, number>;
+  /** What the devices and tracks cost the audio thread. */
+  cpu?: CpuFrame;
   /** Each track's share of the audio deadline (1.0 = all of it) by track id; tracks costing
    * under 0.01% are left out. */
   dsp?: Record<string, number>;
+}
+
+/**
+ * Render time as a share of the block's real-time budget (0.031 = 3.1% of the deadline),
+ * smoothed over about half a second. Entries below 0.05% are left out.
+ */
+export interface CpuFrame {
+  /** By device id: an instrument (with its note handling) or one effect. */
+  devices: Record<string, number>;
+  /** By track id: everything the track rendered (instrument, clips, effects). */
+  tracks: Record<string, number>;
+  /** The master chain's effects. */
+  master: number;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */
@@ -1088,6 +1103,16 @@ export interface IoStatus {
   capture_notes?: number;
   /** The MIDI input the studio follows as clock master, and what it hears from it. */
   clock_in?: { port: string; running: boolean; timecode?: boolean; bpm: number | null; beat: number } | null;
+  /** The latency audio recordings compensate, as the devices report it (`null`: not reported). */
+  latency?: RecordLatency;
+}
+
+/** What a recording moves earlier: the devices' latency, in ms (`studio_io::RecordLatency`). */
+export interface RecordLatency {
+  input_ms: number | null;
+  output_ms: number | null;
+  /** Input plus output (the manual offset is separate). */
+  compensation_ms: number;
 }
 
 /** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */

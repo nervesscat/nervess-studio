@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id, Project, Send, Track } from "../../api/types";
-import { Fader, Learnable, PanKnob, Toggle, memoLatest } from "../../components";
+import { CpuShare, Fader, Learnable, PanKnob, Toggle, memoLatest } from "../../components";
 import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, slotName, type ClickMode } from "./helpers";
@@ -300,6 +300,7 @@ function StripView(p: StripProps) {
         <Peak meterKey={key} resetToken={p.peakReset} />
         {isMaster && <Clip resetToken={p.peakReset} />}
         {p.track !== null && <Dsp track={p.track} />}
+        <CpuShare scope={{ track: key }} className="mx-cpu" />
       </div>
       <div className="mx-fader">
         <Learnable target={p.track === null ? { type: "master_volume" } : { type: "track_volume", track: p.track }}>

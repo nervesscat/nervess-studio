@@ -84,7 +84,9 @@ a reminder.
 
 **The lines:** `- Audio: <device> at <rate> Hz`, or `none (<reason>)`, or `not checked` with
 `--no-audio`; then `- Audio outputs: <name>, <name>, ...`, every output device the system
-offers. The problem is `no audio output (<reason>): play and the studio use a silent clock`.
+offers, and `- Audio APIs: alsa (default), jack (not running)`, the audio APIs the studio can
+play through (`jack` is JACK or PipeWire's JACK, the lowest latency on a PipeWire desktop; it
+reads `not running` when no JACK server answers). The problem is `no audio output (<reason>): play and the studio use a silent clock`.
 
 Doctor opens the **system's default output device** at its default configuration. The studio
 opens the device and buffer size you configured (below), else the same default. When opening
@@ -101,7 +103,7 @@ The reasons you may see:
 | `audio output: no output device` | The system reports no default output. Plug in or enable a sound card or headphones, pick a default output in the system's sound settings, and on Linux check that PipeWire/PulseAudio (or ALSA) is running (`aplay -l` lists ALSA cards). In a container, a VM or over SSH there is often no device at all: use `--no-audio` and bounce to WAV instead. |
 | `audio output: ...` (any other device error) | The device is there but would not open: often another program holds it exclusively (a raw ALSA `hw:` device, a Windows exclusive-mode app). Close that program, or route both through the system mixer (PipeWire/PulseAudio). If the studio itself is running, doctor's own attempt can fail for the same reason: stop the studio or run doctor with `--no-audio`. |
 | `audio output: unsupported sample format ...` | The device only offers a sample format the engine does not write (it handles f32, f64, i16, i32 and u16). Choose another device (below), or let the system mixer convert. |
-| `built without the audio feature` | This `nervess` was built with `--no-default-features`. Rebuild with the default features (the `audio` feature; ALSA headers `libasound2-dev pkg-config` on Linux). The studio's own `audio` feature is on by default too. |
+| `built without the audio feature` | This `nervess` was built with `--no-default-features`. Rebuild with the default features (the `audio` feature; ALSA headers `libasound2-dev libjack-jackd2-dev pkg-config` on Linux). The studio's own `audio` feature is on by default too. |
 
 **Choosing the device and buffer size:** in the studio's config file, or with flags (which win
 over the file):
@@ -150,6 +152,8 @@ the worker threads it waits on, itself: directly when the user may (root, `CAP_S
 `RLIMIT_RTPRIO` above 0), else by asking RealtimeKit (rtkit, the service PipeWire uses) through
 `busctl`. Under JACK or PipeWire's JACK the sound server's thread is realtime already
 (`via already`). `NERVESS_NO_REALTIME=1` turns the promotion off (`via off`).
+On Windows the audio thread is raised to time-critical priority (`policy time_critical`,
+`via direct`), since WASAPI does not register its thread with MMCSS.
 
 To make it possible:
 
@@ -242,7 +246,7 @@ Go down the list until you hear something:
    playhead. Check mute and solo on the track headers and in the [Mixer](mixer.md) (a solo
    elsewhere silences this track), the track and master faders, and that the instrument and
    its effects are not bypassed (the power button in the [Device rack](device-rack.md)).
-4. **Does it render?** `nervess render song.nervess` (or File → Export audio (WAV)…) writes a
+4. **Does it render?** `nervess render song.nervess` (or File → Export…) writes a
    file and reports its peak. A render with sound and a silent playback means the problem is
    the output, not the song; a silent render means the song.
 5. **Is the system muted?** Check the system volume and the device's own mixer
@@ -324,4 +328,4 @@ keyboard (A W S E D F T G Y H U J K O L P ;, Z/X octave, C/V velocity), with or 
   it at that address), or pick another port with `--port <n>` (`--port 0` picks any free one).
 - **The UI says `Offline: reconnecting…`:** the studio process is not running or is on another
   port; start it, or open the address its startup line prints.
-- **Live recording:** see [Recording](recording.md) for what exists today.
+- **Recording:** see [Recording](recording.md), including the latency settings for recordings that sit late.

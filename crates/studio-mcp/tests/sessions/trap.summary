@@ -1,0 +1,9 @@
+Untitled | 140 BPM | 4/4
+sections: Intro@0 Verse@16 Hook@48 Verse 2@80 Hook 2@112 Outro@144
+master: fx.ms_eq > fx.eq > fx.glue > fx.imager > fx.master_limiter @ 0 dB
+"Drums" Instrument inst=synth.drums fx=[] vol=-2 sends=0 clips=5 notes=493 sum=1eda177e64a1c60c
+"Bass" Instrument inst=synth.mono fx=[] vol=-5 sends=0 clips=4 notes=48 sum=7e09636177ff3ce0
+"Chords" Instrument inst=synth.strings fx=[] vol=-11 sends=1 clips=6 notes=120 sum=389e5aac1baace6c
+"Lead" Instrument inst=synth.fm4 fx=[] vol=-3 sends=1 clips=2 notes=88 sum=f51770f9870549ea
+"FX" Instrument inst=synth.drums fx=[] vol=-10 sends=1 clips=4 notes=67 sum=9deeb56fed08a611
+"Space" Return inst=- fx=[fx.hall] vol=0 sends=0 clips=0 notes=0 sum=0

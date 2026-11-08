@@ -49,13 +49,35 @@ fn file_size(p: &Path) -> Option<u64> {
 fn audio() -> Value {
     // The names `[audio] device` / `--audio-device` take.
     let outputs = studio_engine::output::output_device_names();
-    match studio_engine::AudioEngine::start() {
+    let hosts = studio_engine::output::hosts();
+    let mut v = match studio_engine::AudioEngine::start() {
         Ok(e) => {
-            json!({ "ok": true, "device": e.info().device, "sample_rate": e.info().sample_rate,
-            "channels": e.info().channels, "outputs": outputs, "realtime": e.info().realtime })
+            json!({ "ok": true, "host": e.info().host, "device": e.info().device,
+            "sample_rate": e.info().sample_rate, "channels": e.info().channels, "outputs": outputs,
+            "realtime": e.info().realtime })
         }
         Err(e) => json!({ "ok": false, "error": e.to_string(), "outputs": outputs }),
-    }
+    };
+    v["hosts"] = json!(hosts);
+    v
+}
+
+/// One line for the audio APIs: "alsa (default), jack (not running)".
+fn hosts_line(hosts: &Value) -> String {
+    hosts
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|h| {
+            let id = h["id"].as_str().unwrap_or("?");
+            match (h["default"] == true, h["available"] == true) {
+                (true, _) => format!("{id} (default)"),
+                (false, true) => id.to_string(),
+                (false, false) => format!("{id} (not running)"),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(not(feature = "audio"))]
@@ -225,9 +247,10 @@ pub fn markdown(r: &Value) -> String {
         "not checked".to_string()
     } else if a["ok"] == true {
         format!(
-            "{} at {} Hz",
+            "{} at {} Hz via {}",
             a["device"].as_str().unwrap_or("?"),
-            a["sample_rate"]
+            a["sample_rate"],
+            a["host"].as_str().unwrap_or("?")
         )
     } else {
         format!("none ({})", a["error"].as_str().unwrap_or("?"))
@@ -242,6 +265,9 @@ pub fn markdown(r: &Value) -> String {
         .collect();
     if !outputs.is_empty() {
         let _ = writeln!(s, "- Audio outputs: {}", outputs.join(", "));
+    }
+    if a["hosts"].is_array() {
+        let _ = writeln!(s, "- Audio APIs: {}", hosts_line(&a["hosts"]));
     }
     for p in r["plugins"].as_array().into_iter().flatten() {
         let folders: Vec<String> = p["folders"]
@@ -401,5 +427,14 @@ mod tests {
         );
         assert!(markdown(&r).contains("(see docs/manual/troubleshooting.md#doctor-action-logging)"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn audio_apis_read_as_one_line() {
+        let hosts = json!([
+            { "id": "alsa", "available": true, "default": true },
+            { "id": "jack", "available": false, "default": false },
+        ]);
+        assert_eq!(hosts_line(&hosts), "alsa (default), jack (not running)");
     }
 }

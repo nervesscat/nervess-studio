@@ -124,9 +124,21 @@ async fn playing_streams_the_playhead_and_real_meters() {
     assert!(lvl > 0.01 && lvl <= 1.0, "track meter {lvl}: {m}");
     assert!(m["master"][0].as_f64().unwrap() > 0.01, "{m}");
     assert!(m["master_rms"][0].as_f64().unwrap() > 0.0, "{m}");
+    let rms = m["track_rms"][&key][0].as_f64().unwrap();
+    assert!(rms > 0.0 && rms <= lvl, "track rms {rms}: {m}");
     let a = &m["master_analysis"];
     assert!(a["correlation"].as_f64().unwrap() > 0.5, "{m}");
     assert_eq!(a["bands"].as_array().unwrap().len(), 31, "{m}");
+    // A second of a synth on the master: momentary loudness and a true peak.
+    let lufs = m["loudness"]["momentary"].as_f64().expect("momentary LUFS");
+    assert!((-70.0..0.0).contains(&lufs), "{m}");
+    assert!(m["loudness"]["true_peak"].as_f64().unwrap() < 6.0, "{m}");
+    let reset = c
+        .post(format!("{}/api/loudness/reset", r.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reset.status(), 204);
 
     let s = post(&c, &r, "/api/transport", json!({ "action": "stop" })).await;
     assert_eq!(s["playing"], false);

@@ -2,7 +2,7 @@
 
 # `move_section`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Splitting, joining and time edits · `crates/studio-mcp/src/tools/edit_ops.rs`
 
 Move a section (marker name like "Chorus" or marker id; it runs to the next marker) to start where `before` (another section) starts, or at `to` (beats or "bar.beat"), or to the end with `to: "end"`. Its clips and marker go with it, the gap closes and the song opens up where it lands. One undoable step. Answers the sections in their new order.
 

@@ -21,6 +21,7 @@ pub mod renderer;
 pub mod rt;
 pub mod samples;
 pub mod silence;
+mod stretch_cache;
 pub mod strip;
 pub mod transients;
 pub mod wav;

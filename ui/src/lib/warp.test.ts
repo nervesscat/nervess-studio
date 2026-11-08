@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Warp, WarpMarker } from "../api/types";
-import { PLAIN_WARP, clampMarkerBeat, segmentBpms, snapClipBeat, warpMap, withMarkerBeat } from "./warp";
+import { PLAIN_WARP, clampMarkerBeat, segmentBpms, snapClipBeat, warpBadge, warpMap, withMarkerBeat } from "./warp";
 
 const mk = (id: number, sample_seconds: number, beat: number): WarpMarker => ({ id, sample_seconds, beat });
 const warp = (w: Partial<Warp>): Warp => ({ ...PLAIN_WARP, enabled: true, ...w });
@@ -46,5 +46,15 @@ describe("marker editing helpers", () => {
 
   it("reads each segment's tempo", () => {
     expect(segmentBpms([mk(1, 0, 0), mk(2, 2, 4)])).toEqual([120, null]);
+  });
+});
+
+describe("warpBadge", () => {
+  it("says how a clip is warped and pitched in a few characters", () => {
+    expect(warpBadge(undefined)).toBe("");
+    expect(warpBadge(PLAIN_WARP)).toBe("");
+    expect(warpBadge(warp({ original_bpm: 96 }))).toBe("♩96");
+    expect(warpBadge({ ...PLAIN_WARP, transpose: -1, cents: 50 })).toBe("-0.5st");
+    expect(warpBadge(warp({ original_bpm: 87.25, transpose: 3 }))).toBe("♩87.3 +3st");
   });
 });

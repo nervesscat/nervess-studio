@@ -30,4 +30,5 @@ mod meter_tests;
 mod tests;
 
 #[cfg(test)]
+mod channel_tests;
 mod routing_tests;

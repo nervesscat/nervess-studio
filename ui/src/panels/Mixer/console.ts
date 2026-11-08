@@ -115,3 +115,16 @@ export function parseWidth(text: string): number | null {
   const w = text.includes("%") || v > 2 ? v / 100 : v;
   return Math.max(0, Math.min(2, w));
 }
+
+/** The tracks the mixer shows: all, or while a VCA is spilled its tracks, the groups they sit in and the returns. */
+export function spillTracks(tracks: readonly Track[], vca: Id | null): Track[] {
+  if (vca === null) return [...tracks];
+  const keep = new Set<Id>();
+  const byId = new Map(tracks.map((t) => [t.id, t]));
+  for (const t of tracks) {
+    if (t.vca !== vca) continue;
+    keep.add(t.id);
+    for (let g = t.group; g != null && !keep.has(g); g = byId.get(g)?.group) keep.add(g);
+  }
+  return tracks.filter((t) => keep.has(t.id) || t.kind === "return");
+}

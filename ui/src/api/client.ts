@@ -162,6 +162,10 @@ export const api = {
   audio: () => fetch("/api/audio").then((r) => json<AudioInfo>(r)),
   /** Reopens the audio output (a new default device, or the silent clock). */
   disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
+  /** The master's integrated loudness, range and true peak start afresh. */
+  resetLoudness: () => post("/api/loudness/reset").then((r) => {
+    if (!r.ok) throw new Error(`loudness reset: ${r.status}`);
+  }),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
   server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
   setLogLevel: (level: "error" | "warn" | "info" | "debug" | "trace") =>

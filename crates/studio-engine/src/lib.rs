@@ -13,6 +13,7 @@ pub mod clip_audio;
 pub mod crossfade;
 pub mod flac;
 pub mod latency;
+pub mod live_loudness;
 pub mod loudness;
 pub mod master_analysis;
 pub mod meters;

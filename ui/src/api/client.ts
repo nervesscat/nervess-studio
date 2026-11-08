@@ -16,7 +16,9 @@ import type {
   AdjectiveInfo,
   AdjectiveResult,
   AdjectiveTarget,
+  AudioDevices,
   AudioInfo,
+  ServerInfo,
   Command,
   DeviceInfoWithPresets,
   MeterFrame,
@@ -146,6 +148,14 @@ export const api = {
   /** Reopens the audio output (a new default device, or the silent clock). */
   disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
+  setLogLevel: (level: "error" | "warn" | "info" | "debug" | "trace") =>
+    post("/api/server/log-level", { level }).then((r) => json<{ level: string }>(r)),
+  audioDevices: () => fetch("/api/audio/devices").then((r) => json<AudioDevices>(r)),
+  /** Reopens on `device` ("" = the default) with `buffer_size` frames (0 = the device's);
+   * `remember` also writes them to the config file for the next start. */
+  setAudioOutput: (out: { device?: string; buffer_size?: number; remember?: boolean }) =>
+    post("/api/audio", { action: "reopen", ...out }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),

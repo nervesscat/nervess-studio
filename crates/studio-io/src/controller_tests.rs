@@ -199,3 +199,60 @@ fn pads_play_the_drums_keys_play_as_before_and_learned_mappings_win() {
     r.live.assign_controller(NANO, None).unwrap();
     assert_eq!(r.send(NANO, &[0xb0, 42, 127]), vec![TransportAction::Stop]);
 }
+
+#[test]
+fn controllers_light_their_buttons_and_only_what_changed_goes_out() {
+    let mut r = rig();
+    let out = crate::fake::FakeMidiOut::new(&[NANO, "Elsewhere"]);
+    r.live.set_midi_outputs(Box::new(out.clone()));
+    // On connecting, the nanoKONTROL's lights are all set once (it has LEDs; the MPK has no
+    // output here).
+    let first = out.take(NANO);
+    assert!(
+        first.contains(&vec![0xb0, 42, 127]),
+        "stop is lit while stopped"
+    );
+    assert!(first.contains(&vec![0xb0, 48, 0]), "mute 1 dark");
+    assert!(out.take("Elsewhere").is_empty());
+    // Muting the lead from the controller lights M 1, and nothing else changes.
+    r.send(NANO, &[0xb0, 48, 127]);
+    assert!(r.session.project().track(r.lead).unwrap().mute);
+    assert_eq!(out.take(NANO), vec![vec![0xb0, 48, 127]]);
+    r.live.refresh_feedback();
+    assert!(out.take(NANO).is_empty());
+    // Selecting the drums lights its select... the nanoKONTROL has no select row: nothing.
+    r.live.set_focus(Some(r.drums), None);
+    assert!(out.take(NANO).is_empty());
+}
+
+#[test]
+fn velocity_curves_shape_keys_and_pads_per_controller() {
+    struct Loud(Arc<Mutex<Vec<f32>>>);
+    impl NoteSink for Loud {
+        fn note_on(&mut self, _: Id, _: u8, velocity: f32) {
+            self.0.lock().unwrap().push(velocity);
+        }
+        fn note_off(&mut self, _: Id, _: u8) {}
+    }
+    let mut r = rig();
+    let heard: Arc<Mutex<Vec<f32>>> = Arc::default();
+    r.live.set_note_sink(Box::new(Loud(heard.clone())));
+    r.live.set_focus(Some(r.lead), None);
+    r.send(MPK, &[0x90, 60, 64]);
+    r.live
+        .set_velocity_curve(MPK, Some(crate::controllers::VelocityCurve::Fixed(127)));
+    r.send(MPK, &[0x90, 62, 20]);
+    r.send(MPK, &[0x99, 36, 20]); // a pad too
+    r.live
+        .set_velocity_curve(MPK, Some(crate::controllers::VelocityCurve::Soft));
+    r.send(MPK, &[0x90, 64, 64]);
+    let v = heard.lock().unwrap().clone();
+    assert_eq!(v.len(), 4);
+    assert!((v[0] - 64.0 / 127.0).abs() < 1e-6, "linear by default");
+    assert_eq!((v[1], v[2]), (1.0, 1.0));
+    assert!(v[3] > v[0]);
+    assert_eq!(
+        r.live.controllers().controllers[0].velocity,
+        crate::controllers::VelocityCurve::Soft
+    );
+}

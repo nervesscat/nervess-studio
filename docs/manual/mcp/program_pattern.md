@@ -4,7 +4,7 @@
 
 [MCP reference](README.md) › Drum machines · `crates/studio-mcp/src/tools/drums.rs`
 
-Program one of synth.drummachine's step patterns (A..H), which its built-in sequencer plays while the transport runs (no MIDI clips needed). `steps` maps pads to steps: pads by number 1..16 (GM: 1 kick 36, 2 rim, 3 snare 38, 4 clap, 6/8 low toms, 7 closed hat 42, 9 pedal hat, 10/12 mid toms, 11 open hat 46, 13/15 high toms, 14 crash, 16 ride) or by name (kick, rim, snare, clap, hat/closed_hat, pedal_hat, open_hat, low_tom, mid_tom, high_tom, crash, ride); steps as a string, one char per step (. rest, x hit, X accent, f flam, F accented flam, 1-9 = hit with 10..90 % chance; spaces and | ignored), or an array of 0/1, chars, or objects {accent, flam, prob 0..100}. Pads left out are cleared unless `merge` is true. Settings: `length` 1..64 steps (default the longest pad), `rate` 1/8, 1/8t, 1/16 (default), 1/16t, 1/32, 1/32t, `swing` 50..75 %, `accent` 0..100 %, `flam` ms. One undo step; returns the stored pattern text and hits per pad.
+Program one of synth.drummachine's step patterns (A..H), which its built-in sequencer plays while the transport runs (no MIDI clips needed). `steps` maps pads to steps: pads by number 1..16 (GM: 1 kick 36, 2 rim, 3 snare 38, 4 clap, 6/8 low toms, 7 closed hat 42, 9 pedal hat, 10/12 mid toms, 11 open hat 46, 13/15 high toms, 14 crash, 16 ride) or by name (kick, rim, snare, clap, hat/closed_hat, pedal_hat, open_hat, low_tom, mid_tom, high_tom, crash, ride); steps as a string, one char per step (. rest, x hit, X accent, f flam, F accented flam, r ratchet, R accented ratchet, 1-9 = hit with 10..90 % chance; spaces and | ignored), or an array of 0/1, chars, or objects {accent, flam, prob 0..100}. Pads left out are cleared unless `merge` is true. Settings: `length` 1..64 steps (default the longest pad), `rate` 1/8, 1/8t, 1/16 (default), 1/16t, 1/32, 1/32t, `swing` 50..75 %, `accent` 0..100 %, `flam` ms, `humanize` 0..100 % (timing and velocity drift, fixed per hit). One undo step; returns the stored pattern text and hits per pad.
 
 ## Arguments
 
@@ -140,7 +140,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 ```json
 {
   "beats": 4.0,
-  "device": 304,
+  "device": 1444,
   "hits": {
     "1": 4,
     "11": 1,
@@ -151,7 +151,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "length": 16,
   "pattern": "A",
   "rate": "1/16",
-  "revision": 35,
+  "revision": 54,
   "swing": 56.0,
   "text": "length=16 rate=1/16 swing=56 accent=50 flam=20\n1:x...x...x...x...\n3:....X.......X...\n7:x.x.x.x.x.x.x.x5\n11:..............f.\n11%:..............5."
 }
@@ -175,7 +175,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 ```json
 {
   "beats": 4.0,
-  "device": 304,
+  "device": 1444,
   "hits": {
     "1": 5,
     "3": 3,
@@ -185,7 +185,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   "length": 16,
   "pattern": "B",
   "rate": "1/16",
-  "revision": 36,
+  "revision": 55,
   "swing": 56.0,
   "text": "length=16 rate=1/16 swing=56 accent=50 flam=20\n1:x..x..x...x..x..\n3:....X.......X..f\n4:............x..."
 }

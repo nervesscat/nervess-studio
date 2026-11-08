@@ -20,8 +20,27 @@ impl Drop for Studio {
     }
 }
 
+/// Running under wine, which delivers no console control events (and where a studio started in
+/// its own process group does not come up).
+fn under_wine() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetModuleHandleA(name: *const u8) -> isize;
+        fn GetProcAddress(module: isize, name: *const u8) -> isize;
+    }
+    // SAFETY: NUL-terminated names; ntdll is loaded in every process.
+    unsafe {
+        let ntdll = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+        ntdll != 0 && GetProcAddress(ntdll, c"wine_get_version".as_ptr().cast()) != 0
+    }
+}
+
 #[test]
 fn ctrl_break_shuts_the_studio_down_cleanly() {
+    if under_wine() {
+        eprintln!("wine delivers no console control events; skipped");
+        return;
+    }
     let data = std::env::temp_dir().join(format!("studio-ctrl-break-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     // Its own process group, so the event reaches the studio and not this test.
@@ -35,14 +54,18 @@ fn ctrl_break_shuts_the_studio_down_cleanly() {
         .expect("the studio binary starts");
     let mut studio = Studio(child);
     let child = &mut studio.0;
-    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
-    loop {
-        let line = lines.next().expect("the studio starts").unwrap();
-        if line.starts_with("nervess-studio on ") {
-            break;
+    // Wait for it to listen, but never forever: read stderr on a thread of its own.
+    let stderr = child.stderr.take().unwrap();
+    let (started, up) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if line.starts_with("nervess-studio on ") {
+                let _ = started.send(());
+            }
         }
-    }
-    std::thread::spawn(move || for _ in lines {});
+    });
+    up.recv_timeout(Duration::from_secs(60))
+        .expect("the studio starts within a minute");
 
     // SAFETY: a plain Win32 call with a process group id.
     let sent = unsafe {

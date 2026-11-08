@@ -117,6 +117,8 @@ pub(crate) struct PortSpec {
     pub min_size: usize,
     /// An audio input that is not signal: a sidechain or a CV input (by property or name).
     pub side: bool,
+    /// An atom input that takes `time:Position` (the transport: tempo, bar, beat, playing).
+    pub time: bool,
 }
 
 impl PortSpec {
@@ -394,6 +396,10 @@ fn port(g: &Graph, node: &Node) -> Option<PortSpec> {
     };
     choices.sort_by(|a, b| a.0.total_cmp(&b.0));
     choices.dedup_by(|a, b| a.0 == b.0);
+    let time = input
+        && matches!(kind, PortKind::Atom { .. })
+        && g.objects(node, &format!("{ATOM}supports"))
+            .any(|o| o.iri() == Some("http://lv2plug.in/ns/ext/time#Position"));
     let min_size = g
         .object(node, "http://lv2plug.in/ns/ext/resize-port#minimumSize")
         .and_then(Node::number)
@@ -407,6 +413,7 @@ fn port(g: &Graph, node: &Node) -> Option<PortSpec> {
                     .any(|w| matches!(w, "cv" | "sidechain" | "sc"))
             }));
     Some(PortSpec {
+        time,
         side,
         index,
         symbol,
@@ -552,27 +559,45 @@ pub(crate) fn specs(bundle: &Path) -> Result<Vec<PluginSpec>, String> {
             plugins.push(p.clone());
         }
     }
-    plugins
-        .iter()
-        .filter(|p| p.iri().is_some())
-        .map(|p| spec(&g, p, bundle))
-        .collect()
+    // A plugin that cannot be described (no binary, say) is left out; the bundle fails only
+    // when none of its plugins can be.
+    let (mut ok, mut errors) = (Vec::new(), Vec::new());
+    for p in plugins.iter().filter(|p| p.iri().is_some()) {
+        match spec(&g, p, bundle) {
+            Ok(s) => ok.push(s),
+            Err(e) => {
+                eprintln!("{}: {e}", bundle.display());
+                errors.push(e);
+            }
+        }
+    }
+    if ok.is_empty() && !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
+    Ok(ok)
 }
 
 /// The plugins of a `.lv2` bundle the studio can run.
 pub fn describe(bundle: &Path) -> Result<Vec<PluginDesc>, String> {
     let mut out = Vec::new();
+    let mut lacking = Vec::new();
     for s in specs(bundle)? {
         if !s.missing.is_empty() {
-            eprintln!(
-                "{}: {} needs {}, which this host lacks",
-                bundle.display(),
+            let why = format!(
+                "{} needs {}, which this host lacks",
                 s.name,
                 s.missing.join(", ")
             );
+            eprintln!("{}: {why}", bundle.display());
+            lacking.push(why);
             continue;
         }
         out.extend(s.desc());
+    }
+    // A bundle with nothing the studio can run says why, so the scan lists it as failed
+    // instead of it silently not being there.
+    if out.is_empty() && !lacking.is_empty() {
+        return Err(lacking.join("; "));
     }
     Ok(out)
 }
@@ -789,6 +814,21 @@ mod tests {
         let c = bundle_specs(&d).unwrap();
         assert!(!std::sync::Arc::ptr_eq(&a, &c));
         assert!(c.iter().any(|s| s.name == "Renamed"));
+    }
+
+    #[test]
+    fn a_bundle_of_only_unsupported_plugins_is_an_error_naming_the_feature() {
+        let d = bundle("unsupported");
+        let manifest = MANIFEST.replace(
+            "<urn:test:synth> a lv2:Plugin ; lv2:binary <synth.so> ; rdfs:seeAlso <synth.ttl> .\n",
+            "",
+        );
+        std::fs::write(d.join("manifest.ttl"), manifest).unwrap();
+        let e = describe(&d).unwrap_err();
+        assert!(e.contains("Needy needs http://example.org/teleport"), "{e}");
+        // The synth, still described in synth.ttl, lost its binary with its manifest entry:
+        // it is left out rather than failing the bundle.
+        assert_eq!(specs(&d).unwrap().len(), 1);
     }
 
     #[test]

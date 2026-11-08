@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Clip } from "../../api/types";
-import { duplicateLinked, linkItems } from "./linkMenu";
+import { duplicateLinked, linkedCopies, linkItems } from "./linkMenu";
 
 const clip = (id: number, link?: number, type: "midi" | "audio" = "midi"): Clip => ({
   id,
@@ -38,5 +38,19 @@ describe("linked clips in the clip menu", () => {
     expect(run).toHaveBeenCalledWith({ type: "link_clips", clips: [4, 3] });
     const mixed = linkItems(clip(3), [clip(3), clip(5, undefined, "audio")], 4, 50, run, ask)[0];
     expect(typeof mixed !== "string" && mixed.disabled).toBe(true);
+  });
+
+  it("selects every linked copy of a clip, in time order", () => {
+    const a = { ...clip(3, 9), start: 8 };
+    const b = { ...clip(4, 9), start: 0 };
+    const all = [a, b, clip(5), clip(6, 7)];
+    expect(linkedCopies(all, a)).toEqual([4, 3]);
+    expect(linkedCopies(all, clip(5))).toEqual([5]);
+    const select = vi.fn();
+    const items = linkItems(a, [a], 4, 50, vi.fn(), () => null, select, all);
+    const pick = items.find((e) => typeof e !== "string" && e.label.startsWith("Select linked copies"));
+    expect(pick && typeof pick !== "string" && pick.label).toBe("Select linked copies (2)");
+    if (pick && typeof pick !== "string") pick.run!();
+    expect(select).toHaveBeenCalledWith([4, 3]);
   });
 });

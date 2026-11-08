@@ -8,9 +8,9 @@ Every tool, resource and prompt the studio's MCP server offers (protocol `2025-0
 
 Sent with `initialize`; what an agent reads first:
 
-> nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; fade_clips fades many at once, crossfade_clips makes a crossfade at an edit point; set_clip_gain_envelope draws clip gain over time; trim_audio_clip trims to zero crossings and slips; detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; strip_silence removes the silence between phrases; consolidate_clips and bounce_selection print audio to new files. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
+> nervess-studio is a DAW. Start with describe_project for a readable summary (tracks, sounds, mix, which bars play, chords), get_project when you need ids, and list_devices for the instruments and effects you can use (with their parameters). Change the project with execute (one or more commands, applied as one undoable step). You cannot hear: after changes, render_and_analyze gives levels, clipping and the loudness over time, analyze_mix the loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you take is logged next to the human's, and the human's taste is learnt from it: get_taste gives it in a few keyed lines with evidence counts (explain_taste says why one holds), taste_profile in full what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; log_feedback records what they tell you they like or dislike. Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; normalize_clips matches or normalizes many clips by peak, RMS or LUFS, fade_clips fades many at once, crossfade_clips makes a crossfade at an edit point; set_clip_gain_envelope draws clip gain over time and level_clip rides it toward a level; trim_audio_clip trims to zero crossings and slips; detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; strip_silence removes the silence between phrases; consolidate_clips and bounce_selection print audio to new files. The human may leave you requests in the inbox tool: do them and mark each with inbox_done. The prompts make_a_track and mix_check walk through whole jobs; the resources studio://guide/notation and studio://guide/theory list the note text syntax and every scale, progression and drum genre.
 
-## Tools (204)
+## Tools (274)
 
 ### Project, commands, undo
 
@@ -46,6 +46,25 @@ Sent with `initialize`; what an agent reads first:
 | [`remove_clips`](remove_clips.md) | Remove clips by id or name (`clips`: a list), or every clip of a `track`. |
 | [`list_clips`](list_clips.md) | Clips in time order (all, or one track's): id, track, name, start (beats and "bar.beat"), length, note count; with `notes: true` also each clip's notes as compact text. |
 
+### Sections
+
+| Tool | What it does |
+| --- | --- |
+| [`set_sections`](set_sections.md) | Lay out the song's sections in one undoable step: `sections` is a list of {name, bar (1-based) or at (beats or "bar.beat"), color?}; each starts a section that runs to the next (markers in the project). |
+| [`list_sections`](list_sections.md) | The song's sections in order: name, marker id, start ("bar.beat" and beats), length in bars and seconds (to the next marker, the last one to the end of the song). |
+
+### Splitting, joining and time edits
+
+| Tool | What it does |
+| --- | --- |
+| [`split_clip`](split_clip.md) | Cut a clip (id or name) in two at song position `at` (beats or "bar.beat"). |
+| [`join_clips`](join_clips.md) | Join clips on one track (`clips`: ids or names, two or more) into the earliest one, spanning from the first start to the last end. |
+| [`insert_time`](insert_time.md) | Open a gap of `length` (beats or "2 bars") at `at` (beats or "bar.beat") across every track: clips, markers and the loop region after it move later; a clip across `at` is cut around the gap. |
+| [`remove_time`](remove_time.md) | Take out `start`..`end` (beats or "bar.beat") across every track: what lies inside goes, clips are cut at the edges, and the rest of the song moves earlier to close the gap. |
+| [`duplicate_time`](duplicate_time.md) | Repeat `start`..`end` (beats or "bar.beat") right after itself, `times` times (default 1), across every track: the song after it moves later and the clips and markers inside are copied into the gap. |
+| [`move_section`](move_section.md) | Move a section (marker name like "Chorus" or marker id; it runs to the next marker) to start where `before` (another section) starts, or at `to` (beats or "bar.beat"), or to the end with `to: "end"`. |
+| [`duplicate_section`](duplicate_section.md) | Repeat a section (marker name or id) right after itself `times` times (default 1), with its clips and marker; the rest of the song moves later. |
+
 ### Notes
 
 | Tool | What it does |
@@ -66,10 +85,46 @@ Sent with `initialize`; what an agent reads first:
 | [`write_bassline`](write_bassline.md) | Write a bass line for a progression (see progression_info for the syntax), roots in `octave` (default 2). |
 | [`write_arpeggio`](write_arpeggio.md) | Arpeggiate a progression: `mode` up, down, updown, downup, random, played, converge; `rate` per note (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25); `octaves` (1..4); `gate` 0..1 (default 0.8); `octave` (default 4); `seed` for random. |
 | [`write_drums`](write_drums.md) | Write a genre drum pattern (GM drum notes: kick 36, snare 38, clap 39, hats 42/46...): house, techno, hiphop, trap, dnb, breakbeat, rock, disco, funk, reggaeton, garage, lofi, synthwave, dubstep, afrobeats. |
-| [`humanize`](humanize.md) | Loosen a clip's notes: random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. |
-| [`quantize`](quantize.md) | Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. |
+| [`humanize`](humanize.md) | Loosen a clip's notes (or every clip on `track`): random timing up to `timing` beats (default 0.015) and velocity up to `velocity` (default 0.08) either way, repeatable with `seed`. |
+| [`quantize`](quantize.md) | Snap a clip's (or every clip on `track`'s) note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. |
 | [`fit_to_scale`](fit_to_scale.md) | Move every note of a clip that is outside `key`'s scale to the nearest scale note. |
 | [`transpose_in_key`](transpose_in_key.md) | Move a clip's notes by `steps` scale degrees of `key` (diatonic transposition: a third up is steps 2), keeping chromatic notes' offsets. |
+
+### Generators
+
+| Tool | What it does |
+| --- | --- |
+| [`write_euclid`](write_euclid.md) | Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. |
+| [`write_melody`](write_melody.md) | Generate a melody in `key` (default C major) that follows a `contour` (arch, valley, rise, fall, wave, flat, random; default arch), steps more than it leaps (`max_leap` scale steps, default 4), repeats its first bar's rhythm as a motif, and ends on the tonic. |
+| [`melodic_transform`](melodic_transform.md) | Rework a clip's line in one undoable step (the clip grows if the line does). |
+
+### Groove
+
+| Tool | What it does |
+| --- | --- |
+| [`apply_groove`](apply_groove.md) | Put a clip's notes (or every clip on `track`) on a groove in one undoable step. |
+
+### Harmony
+
+| Tool | What it does |
+| --- | --- |
+| [`name_chords`](name_chords.md) | Name the chords in a clip, span by span (`per`, default one bar; "2 beats", 2, "1/2"), weighting notes by how long they sound; neighbouring spans with the same chord merge. |
+| [`harmonize`](harmonize.md) | Add diatonic harmony to a clip's melody in one undoable step: for each of `intervals` (scale steps; 2 a third above, -2 a third below, 4 a fifth, 5 a sixth above, -5 a sixth below, 7 an octave; or words "3rd above", "6th below", "octave") a copy of every note moved that many steps in `key`'s scale (default C major), a little softer. |
+| [`revoice_chords`](revoice_chords.md) | Re-voice the chords already in a clip (notes that start together are a chord), keeping rhythm, lengths and velocities, in one undoable step. |
+
+### Song and arrangement
+
+| Tool | What it does |
+| --- | --- |
+| [`set_song`](set_song.md) | Set the song's settings in one undoable step; give only what changes. |
+| [`arrange`](arrange.md) | Lay out a song structure from existing material, in one undoable step. |
+
+### Tempo map
+
+| Tool | What it does |
+| --- | --- |
+| [`get_tempo_map`](get_tempo_map.md) | The project's tempo map: `bpm` (the starting tempo) and `changes`, each {at ("bar.beat"), beat, bpm, seconds (clock time it happens)}, in order; plus the song's length in beats and seconds through the map. |
+| [`set_tempo_map`](set_tempo_map.md) | Lay out the tempo map in one undoable step. |
 
 ### Instruments and effects
 
@@ -85,13 +140,34 @@ Sent with `initialize`; what an agent reads first:
 | [`edit_device`](edit_device.md) | Bypass or enable a device (`bypass`), move an effect to a 1-based `position` in its chain, or `remove` it (an instrument is cleared). |
 | [`set_device_data`](set_device_data.md) | Set a device's string value, such as a sampler's "sample" (a WAV path); an empty value removes the key. |
 
-### Drum machines
+### Sound by words
 
 | Tool | What it does |
 | --- | --- |
-| [`program_pattern`](program_pattern.md) | Program one of synth.drummachine's step patterns (A..H), which its built-in sequencer plays while the transport runs (no MIDI clips needed). |
-| [`set_pattern_chain`](set_pattern_chain.md) | Set synth.drummachine's pattern chain, the patterns it plays in turn and loops while the transport runs: "A A B C", "A*3 B" or ["A", "B"]. |
-| [`load_kit`](load_kit.md) | Load drum sounds onto the pads of synth.drummachine or synth.drumsampler. |
+| [`apply_adjective`](apply_adjective.md) | Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). |
+| [`list_adjectives`](list_adjectives.md) | The words apply_adjective understands, each with what it does. |
+| [`describe_sound`](describe_sound.md) | Where each enabled device of a track (or one `device`) sits along the macro words, as words: "bright" or "dark", "warm" or "thin", "punchy" or "soft", "wide" or "narrow", "spacious" or "dry", "dirty" or "clean" (only the ends it is near), with each position 0..1. |
+| [`macro_taste`](macro_taste.md) | How the human uses the sound macros, from the action log: per adjective, how often they applied it, how often they kept it (did not undo it next), their usual amount, and the device kinds they used it on. |
+
+### DX7 SysEx
+
+| Tool | What it does |
+| --- | --- |
+| [`load_dx_sysex`](load_dx_sysex.md) | Read a Yamaha DX7 SysEx file (.syx: a 32-voice cartridge bank or a single voice). |
+
+### Plugins
+
+| Tool | What it does |
+| --- | --- |
+| [`list_plugins`](list_plugins.md) | Installed CLAP, VST3 and LV2 plugins: kind (for create_track / add_effect), name, vendor, version, format, role, category, file and parameter count. |
+| [`get_plugin`](get_plugin.md) | One installed plugin in full, by kind or by name / search words: format, vendor, version, role, category, description, file, every parameter (id for set_params, name, range, default, unit, choices, group), its presets (for apply_preset), why it failed to load if it did, and the project devices running it. |
+| [`rescan_plugins`](rescan_plugins.md) | Scan the plugin folders again (after installing or removing a plugin). |
+| [`block_plugin`](block_plugin.md) | Block a plugin file or bundle (path as list_plugins shows it): its plugins disappear from the device list and it is never loaded until unblocked. |
+| [`unblock_plugin`](unblock_plugin.md) | Lift a block on a plugin file (one the user blocked, or one that crashed the scanner) and scan it again. |
+| [`save_plugin_preset`](save_plugin_preset.md) | Save an LV2 plugin device's current parameter values as a user preset (a .preset.lv2 bundle in the user's LV2 folder, which other LV2 hosts see too). |
+| [`running_plugins`](running_plugins.md) | Hosted plugin devices running in the project now: device id, kind, latency in samples, tail (samples it rings on after silence; null: for ever), whether the plugin has an editor that can be shown here, and whether it is open. |
+| [`open_plugin_editor`](open_plugin_editor.md) | Open a hosted plugin device's own editor window on the user's screen (to show them a sound, or let them tweak it). |
+| [`close_plugin_editor`](close_plugin_editor.md) | Close a hosted plugin device's editor window. |
 
 ### Mixer
 
@@ -99,6 +175,46 @@ Sent with `initialize`; what an agent reads first:
 | --- | --- |
 | [`get_mix`](get_mix.md) | The mixer at a glance: each track's volume_db, pan, mute, solo and effect chain (name, kind, bypass), whether it is audible (solo and mute applied), and the master's volume and chain. |
 | [`mix`](mix.md) | Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind "return"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first. |
+
+### Transport
+
+| Tool | What it does |
+| --- | --- |
+| [`transport_status`](transport_status.md) | Whether the studio is playing and where the playhead is: `playing`, `position_beats` (from the song start) and `position` ("bar.beat", 1-based), plus the loop region if one is set. |
+| [`play`](play.md) | Start playback through the studio's audio output, so the human hears the project: from `from` if given, else from the playhead. |
+| [`stop`](stop.md) | Stop playback; the playhead stays where it stopped. |
+| [`set_loop`](set_loop.md) | Set the loop region playback cycles in, as one undoable step (an edit, so it works without the studio too): a `section` by marker name (from its marker to the next, as list_sections shows), or `from` with `to` or `bars`; `off: true` clears it. |
+| [`seek`](seek.md) | Move the playhead to `to`, playing or not. |
+
+### Live meters and auditions
+
+| Tool | What it does |
+| --- | --- |
+| [`get_meters`](get_meters.md) | The realtime engine's meters right now: peak and RMS in dBFS per track and for the master (null while silent), whether the transport plays, and whether the master clipped since the last get_meters. |
+| [`audition`](audition.md) | Play notes on a track's instrument now, through the studio's audio output, for the human to hear: a chord or a single note, released after `seconds`. |
+
+### Drum machines
+
+| Tool | What it does |
+| --- | --- |
+| [`program_pattern`](program_pattern.md) | Program one of synth.drummachine's step patterns (A..H), which its built-in sequencer plays while the transport runs (no MIDI clips needed). |
+| [`set_pattern_chain`](set_pattern_chain.md) | Set synth.drummachine's pattern chain, the patterns it plays in turn and loops while the transport runs: "A A B C", "A*3 B" or ["A", "B"]. |
+| [`load_kit`](load_kit.md) | Load drum sounds onto the pads of synth.drummachine or synth.drumsampler. |
+| [`pattern_to_clip`](pattern_to_clip.md) | Write one of synth.drummachine's patterns out as a MIDI clip on its track, so it can be edited note by note: pad n on note 35+n (36..51), accents at full velocity and plain hits at 100, a flam as a soft grace note then the hit, swing applied, and chances rolled with the device's `seed` as the sequencer would play them. |
+| [`clip_to_pattern`](clip_to_pattern.md) | Capture a MIDI clip's drum notes (36..51, pad n = note 35+n) into one of synth.drummachine's patterns: each note lands on its nearest step at `rate` (default 1/16) from the clip's start; velocity 0.9 and over is an accent, two notes of a pad in one step a flam. |
+
+### Mixer
+
+| Tool | What it does |
+| --- | --- |
+| [`get_mix`](get_mix.md) | The mixer at a glance: each track's volume_db, pan, mute, solo and effect chain (name, kind, bypass), whether it is audible (solo and mute applied), and the master's volume and chain. |
+| [`mix`](mix.md) | Set several channel strips in one undoable step: `tracks` is a list of {track (id or name), volume_db (-144..24), pan (-1..1), mute, solo, sends}; `sends` is a list of {to (a return track's id or name), level_db (-144..24; null removes the send), pre_fader (default false)}, and a return track is made with create_track kind "return"; `master_volume_db` sets the master fader (after the master effects, so a limiter there does not catch a boost); `unsolo_all: true` clears every solo first. |
+
+### Auto compression
+
+| Tool | What it does |
+| --- | --- |
+| [`auto_compress`](auto_compress.md) | Compress a track by measurement, in ONE undo step: an "Auto Compressor" (fx.compressor) at the end of its chain (reused if there) in a `style` - gentle (2:1, slow), control (3:1, default), punch (4:1, 25 ms attack lets transients through), squash (8:1, fast) - with its threshold placed from the track's measured level so it takes off `reduction_db` on average while the part plays (default 2/4/4/8 by style), checked by rendering and corrected once, and makeup gain that brings the track back to its level so the balance holds. |
 
 ### Stereo map
 
@@ -166,6 +282,47 @@ Sent with `initialize`; what an agent reads first:
 | [`find_resonances`](find_resonances.md) | Look for resonances in a track (rendered alone, before the master chain) or the master: the spectrum in 31 ISO third-octave bands (20 Hz-20 kHz, `spectrum_db` relative to the loudest band), and `resonances`, the bands standing `threshold_db` (default 4) or more over the median of their three neighbours each side, worst first, with what they usually sound like (boom, mud, boxy, honk, harsh, sibilant, fizz). |
 | [`tame_resonances`](tame_resonances.md) | Cut the worst resonances find_resonances reports, in ONE undo step: narrow bells (Q 4) on a "Resonance EQ" (fx.eq) at the end of the track's chain (or the master's, ahead of any limiter), each `strength` (default 0.7) of the band's excess, at most 9 dB; up to `max_cuts` (1-4, default 3). |
 
+### Mastering
+
+| Tool | What it does |
+| --- | --- |
+| [`master_chain`](master_chain.md) | Put a complete mastering chain on the master bus in one undoable step: `style` streaming (default), transparent, loud, club, warm, acoustic or broadcast. |
+
+### Track renders, comparisons, key hints
+
+| Tool | What it does |
+| --- | --- |
+| [`render_track`](render_track.md) | Render one `track` (id or name) alone, whatever the mute/solo state, and measure it like render_and_analyze: peak_db, rms_db, loudness_lufs (BS.1770 gated, null for silence), clipped_samples, stereo_correlation, silent (peak below -100 dB) and dominant bands (within 6 dB of the loudest of sub/bass/low_mid/mid/high_mid/air). |
+| [`key_hint`](key_hint.md) | Estimate the key and feel from the notes (no rendering) of the whole project (default; drum tracks, synth.drums, are left out of the key), one `track`, or one `clip` (ids or names). |
+| [`snapshot_render`](snapshot_render.md) | Render the project (or a range) and save its measurements under `label` (letters, digits, - and _; up to 64 characters; an existing label is overwritten) in <data dir>/analysis/<label>.json, for compare_renders. |
+| [`compare_renders`](compare_renders.md) | A/B two renders: snapshot `a` (a label saved by snapshot_render) against snapshot `b`, or against the current project when `b` is omitted (rendered over a's range). |
+
+### Tempo detection
+
+| Tool | What it does |
+| --- | --- |
+| [`tempo_hint`](tempo_hint.md) | Estimate the tempo (BPM) of audio, from the audio itself: a WAV `path` (absolute or under the data directory), an audio `clip` (id or name) in the project, or a `track` (id or name) rendered alone (its effects and fader included). |
+
+### Projects, MIDI, bounces, samples
+
+| Tool | What it does |
+| --- | --- |
+| [`save_project`](save_project.md) | Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. |
+| [`open_project`](open_project.md) | Open a saved project file and make it the current project. |
+| [`new_project`](new_project.md) | Start a new, empty project (120 bpm, 4/4 unless given) and make it current. |
+| [`list_projects`](list_projects.md) | Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}, recent ones also with `summary` {tempo_bpm, time_signature, tracks, clips, duration_secs}; plus `projects_dir`, where save_project puts new files, and `current`, the file the studio has open (null when unsaved or outside the studio). |
+| [`import_midi`](import_midi.md) | Import a standard MIDI file (.mid) as one undoable step. |
+| [`export_midi`](export_midi.md) | Write the project's MIDI clips as a standard MIDI file (format 1, 480 ticks per beat, tempo and time signature in a conductor track, one track per instrument track; notes past a clip's end are cut). |
+| [`bounce`](bounce.md) | Render the project offline to stereo WAV files: the mix, and with `stems: true` one file per track (that track alone through its effects and, unless `master_fx` is false, the master chain) in a "<name> stems" folder next to the mix. |
+| [`import_sample`](import_sample.md) | Import a WAV file into the studio's sample library (copied to <data>/samples, named by content so the same file is stored once). |
+
+### The human's requests
+
+| Tool | What it does |
+| --- | --- |
+| [`inbox`](inbox.md) | Requests the human posted to agents from the UI, oldest first: {id, text, track?, by, at_ms, handled?}. |
+| [`inbox_done`](inbox_done.md) | Mark an inbox request handled, with a short reply the human sees next to it (what you did, or why you could not). |
+
 ### Translation
 
 | Tool | What it does |
@@ -204,7 +361,16 @@ Sent with `initialize`; what an agent reads first:
 | [`logging`](logging.md) | The human's privacy switch for the action log. |
 | [`forget_actions`](forget_actions.md) | Delete from the action log everything logged in a time range (Unix ms, inclusive), rotated files included, so the taste profile no longer learns from it. |
 | [`replay_log`](replay_log.md) | Rebuild a project from the action log as it was at some point: replays every logged command up to a seq or a time (default: the end). |
-| [`suggest_from_taste`](suggest_from_taste.md) | Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. |
+| [`suggest_from_taste`](suggest_from_taste.md) | Concrete starting points from the human's taste (their pins first), before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. |
+
+### Taste brief and corrections
+
+| Tool | What it does |
+| --- | --- |
+| [`get_taste`](get_taste.md) | The human's taste in a few lines: one keyed fact each (tempo, key, scale, mix:level, mix:width, mix:reverb, device:<kind> prefer/avoid, param:<kind>/<param> where it settles, preset:<kind>/<name>, role:<role>, agent:<name> how their edits fare, said:<seq> their words), with its evidence count and confidence. |
+| [`explain_taste`](explain_taste.md) | Why the taste profile says what it says under one key from get_taste (tempo, device:fx.reverb, param:synth.mono/cutoff, agent:claude...): the figures behind it, whether the human pinned or forgot it, what was learnt under a pin, and the newest log entries it was learnt from. |
+| [`correct_taste`](correct_taste.md) | Change what the taste profile holds, only when the human asks: pin a fact (key and value: it holds whatever the log says), forget one (key: dropped from the profile, the log kept), unset a pin or forget, reset (learn only from now on; pins stay), tag_genre (project and genre, empty genre untags) so get_taste can be scoped to a genre, or list the corrections. |
+| [`taste_data`](taste_data.md) | The human's data about their taste, which never leaves this machine. |
 
 ### Other
 
@@ -232,52 +398,33 @@ Sent with `initialize`; what an agent reads first:
 | [`consolidate_clips`](consolidate_clips.md) | Consolidate an audio track's clips over a range into one new audio file and one clip, in one undoable step: what plays there (gain, fades, crossfades, reverse, normalize, envelopes; not the track's effects) is written to a WAV and the clips are replaced by a clip of it. |
 | [`bounce_selection`](bounce_selection.md) | Bounce a track (any kind: an instrument track's MIDI through its instrument, or an audio track) over `from`..`to` (beats or "bar.beat"; default the track's clips) to a new audio file, placed as a clip on a new audio track below it. |
 | [`trim_audio_clip`](trim_audio_clip.md) | Trim an audio clip's edges and slip its content, in one undoable step. |
-| [`get_audio_clip`](get_audio_clip.md) | An audio clip's playback settings: source, offset_seconds (where in the file it starts), gain_db, fade_in/fade_out (beats) with their curves, reversed, normalize (+ peak dB), remove_dc and the gain envelope as {at_seconds (into the clip), db}. |
+| [`get_audio_clip`](get_audio_clip.md) | An audio clip's playback settings: source, offset_seconds (where in the file it starts), gain_db, fade_in/fade_out (beats) with their curves, reversed, normalize (mode peak, rms or lufs, the target and the peak ceiling), remove_dc and the gain envelope as {at_seconds (into the clip), db}. |
 | [`edit_audio_clip`](edit_audio_clip.md) | Change how an audio clip plays its sample, in one undoable step; anything left out stays. |
 | [`set_clip_gain_envelope`](set_clip_gain_envelope.md) | Draw an audio clip's gain envelope (replaces the old one; `points: []` clears it), one undoable step. |
 | [`fade_clips`](fade_clips.md) | Set fades on many audio clips at once, in one undoable step: `clips` (ids or names) or every audio clip on `track`. |
 | [`crossfade_clips`](crossfade_clips.md) | Make a crossfade at the edit point between two audio clips on one track, in one undoable step: `clips` [left, right]. |
-| [`set_sections`](set_sections.md) | Lay out the song's sections in one undoable step: `sections` is a list of {name, bar (1-based) or at (beats or "bar.beat"), color?}; each starts a section that runs to the next (markers in the project). |
-| [`list_sections`](list_sections.md) | The song's sections in order: name, marker id, start ("bar.beat" and beats), length in bars and seconds (to the next marker, the last one to the end of the song). |
-| [`split_clip`](split_clip.md) | Cut a clip (id or name) in two at song position `at` (beats or "bar.beat"). |
-| [`join_clips`](join_clips.md) | Join clips on one track (`clips`: ids or names, two or more) into the earliest one, spanning from the first start to the last end. |
-| [`insert_time`](insert_time.md) | Open a gap of `length` (beats or "2 bars") at `at` (beats or "bar.beat") across every track: clips, markers and the loop region after it move later; a clip across `at` is cut around the gap. |
-| [`remove_time`](remove_time.md) | Take out `start`..`end` (beats or "bar.beat") across every track: what lies inside goes, clips are cut at the edges, and the rest of the song moves earlier to close the gap. |
-| [`duplicate_time`](duplicate_time.md) | Repeat `start`..`end` (beats or "bar.beat") right after itself, `times` times (default 1), across every track: the song after it moves later and the clips and markers inside are copied into the gap. |
-| [`move_section`](move_section.md) | Move a section (marker name like "Chorus" or marker id; it runs to the next marker) to start where `before` (another section) starts, or at `to` (beats or "bar.beat"), or to the end with `to: "end"`. |
-| [`duplicate_section`](duplicate_section.md) | Repeat a section (marker name or id) right after itself `times` times (default 1), with its clips and marker; the rest of the song moves later. |
+| [`level_clip`](level_clip.md) | Ride an audio clip's gain: measure its RMS level in `window_ms` windows (default 400) and draw a gain envelope that brings each window toward `target_db` (dBFS RMS, default -20), boosting at most `max_boost_db` (default 6) and cutting at most `max_cut_db` (default 12). |
+| [`normalize_clips`](normalize_clips.md) | Normalize audio clips through their clip gain, in one undoable step: `clips` (ids or names) or every audio clip on `track`. |
+| [`clear_range`](clear_range.md) | Clear `start`..`end` on the `tracks` given: the parts of their clips inside go (clips are cut at the edges) and their automation there (volume, pan, device params) becomes a line between the values at the edges. |
+| [`ripple_delete`](ripple_delete.md) | Ripple-delete `start`..`end` on the `tracks` given: clear it, then everything after it on those tracks (clips and automation) moves earlier to close the gap. |
+| [`copy_range`](copy_range.md) | Copy `start`..`end` of the `tracks` given (clips and automation) so it starts at `to` (beats or "bar.beat"; default `end`, a duplicate right after it), `times` times end to end (default 1), replacing what the destination held. |
+| [`move_range`](move_range.md) | Move `start`..`end` of the `tracks` given (clips and automation) so it starts at `to`, optionally onto `to_tracks` (one per source track, same kinds): a cut and paste. |
+| [`remove_section`](remove_section.md) | Take a section (marker name like "Bridge" or marker id; it runs to the next marker, the last to the song's end) out of the song in one undoable step: its clips (cut at its edges) and its marker go, and everything after it moves earlier to close the gap. |
+| [`rename_section`](rename_section.md) | Rename a section (its marker, by name or id) in one undoable step. |
 | [`link_clips`](link_clips.md) | Link clips into one pattern, in one undoable step: they all take the first clip's notes (or audio settings), and from then on an edit to any of them (notes, transpose, quantize, humanize, audio gain and fades) is an edit to all; each keeps its own place, length and name. |
 | [`duplicate_linked`](duplicate_linked.md) | Make `times` linked copies (default 1, at most 256) of a clip (id or name), end to end from `start` (beats or "bar.beat"; default right after the clip), in one undoable step. |
 | [`make_clip_unique`](make_clip_unique.md) | Take a linked clip (id) out of its pattern: it keeps the notes it has, and edits to it no longer reach the other copies (nor theirs it). |
 | [`get_controllers`](get_controllers.md) | A MIDI clip's controller lanes (pitch bend, aftertouch, CCs such as mod wheel, expression, cutoff, sustain): each lane's `controller`, `name` and `points` [{beat, value}] in beats from the clip's start. |
 | [`set_controller_lane`](set_controller_lane.md) | Draw a controller curve into a MIDI clip, as one undoable step: pitch bend (-1..1), aftertouch or a CC (0..1). |
-| [`write_euclid`](write_euclid.md) | Write a euclidean rhythm: `pulses` hits spread as evenly as possible over `steps` steps, shifted `rotate` steps later. |
-| [`write_melody`](write_melody.md) | Generate a melody in `key` (default C major) that follows a `contour` (arch, valley, rise, fall, wave, flat, random; default arch), steps more than it leaps (`max_leap` scale steps, default 4), repeats its first bar's rhythm as a motif, and ends on the tonic. |
-| [`melodic_transform`](melodic_transform.md) | Rework a clip's line in one undoable step (the clip grows if the line does). |
-| [`apply_groove`](apply_groove.md) | Put a clip's notes on a groove in one undoable step. |
-| [`name_chords`](name_chords.md) | Name the chords in a clip, span by span (`per`, default one bar; "2 beats", 2, "1/2"), weighting notes by how long they sound; neighbouring spans with the same chord merge. |
-| [`harmonize`](harmonize.md) | Add diatonic harmony to a clip's melody in one undoable step: for each of `intervals` (scale steps; 2 a third above, -2 a third below, 4 a fifth, 5 a sixth above, -5 a sixth below, 7 an octave; or words "3rd above", "6th below", "octave") a copy of every note moved that many steps in `key`'s scale (default C major), a little softer. |
-| [`revoice_chords`](revoice_chords.md) | Re-voice the chords already in a clip (notes that start together are a chord), keeping rhythm, lengths and velocities, in one undoable step. |
-| [`set_song`](set_song.md) | Set the song's settings in one undoable step; give only what changes. |
-| [`arrange`](arrange.md) | Lay out a song structure from existing material, in one undoable step. |
+| [`write_fill`](write_fill.md) | Write a drum fill into a drum track's part, in ONE undo step: over the fill's span the drums' notes are replaced (the kick on the fill's first beat stays), and a crash lands on the next downbeat (`crash`, default true) when a clip is there. |
 | [`compose_song`](compose_song.md) | Write a whole song for a `genre` from scratch, as one undoable step: sections with markers, then Drums, Bass, Chords, Lead and FX tracks (instrument and preset chosen for the genre), each section's parts picked by its `energy` (0..1: drums from 0.2, bass from 0.4, lead from 0.65; quiet drums are hats only, then kick and hats, full from 0.7), a drum fill into every section that is at least as loud, crashes on the louder downbeats and snare risers before big jumps, the lead's hook coming back varied, velocities following the energy, and a Space reverb return. |
-| [`get_tempo_map`](get_tempo_map.md) | The project's tempo map: `bpm` (the starting tempo) and `changes`, each {at ("bar.beat"), beat, bpm, seconds (clock time it happens)}, in order; plus the song's length in beats and seconds through the map. |
-| [`set_tempo_map`](set_tempo_map.md) | Lay out the tempo map in one undoable step. |
 | [`get_meter_map`](get_meter_map.md) | The project's meter map: `time_signature` [numerator, denominator] at the start and `changes`, each {bar (1-based, counted through the changes before it), beat, time_signature}, in order. |
 | [`set_meter_map`](set_meter_map.md) | Lay out time signature changes in one undoable step. |
-| [`apply_adjective`](apply_adjective.md) | Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). |
-| [`list_adjectives`](list_adjectives.md) | The words apply_adjective understands, each with what it does. |
-| [`describe_sound`](describe_sound.md) | Where each enabled device of a track (or one `device`) sits along the macro words, as words: "bright" or "dark", "warm" or "thin", "punchy" or "soft", "wide" or "narrow", "spacious" or "dry", "dirty" or "clean" (only the ends it is near), with each position 0..1. |
-| [`macro_taste`](macro_taste.md) | How the human uses the sound macros, from the action log: per adjective, how often they applied it, how often they kept it (did not undo it next), their usual amount, and the device kinds they used it on. |
-| [`load_dx_sysex`](load_dx_sysex.md) | Read a Yamaha DX7 SysEx file (.syx: a 32-voice cartridge bank or a single voice). |
-| [`list_plugins`](list_plugins.md) | Installed CLAP, VST3 and LV2 plugins: kind (for create_track / add_effect), name, vendor, version, format, role, category, file and parameter count. |
-| [`get_plugin`](get_plugin.md) | One installed plugin in full, by kind or by name / search words: format, vendor, version, role, category, description, file, every parameter (id for set_params, name, range, default, unit, choices, group), its presets (for apply_preset), why it failed to load if it did, and the project devices running it. |
-| [`rescan_plugins`](rescan_plugins.md) | Scan the plugin folders again (after installing or removing a plugin). |
-| [`block_plugin`](block_plugin.md) | Block a plugin file or bundle (path as list_plugins shows it): its plugins disappear from the device list and it is never loaded until unblocked. |
-| [`unblock_plugin`](unblock_plugin.md) | Lift a block on a plugin file (one the user blocked, or one that crashed the scanner) and scan it again. |
-| [`running_plugins`](running_plugins.md) | Hosted plugin devices running in the project now: device id, kind, latency in samples, tail (samples it rings on after silence; null: for ever), whether the plugin has an editor that can be shown here, and whether it is open. |
-| [`open_plugin_editor`](open_plugin_editor.md) | Open a hosted plugin device's own editor window on the user's screen (to show them a sound, or let them tweak it). |
-| [`close_plugin_editor`](close_plugin_editor.md) | Close a hosted plugin device's editor window. |
+| [`list_vst3_presets`](list_vst3_presets.md) | The VST3 preset files (.vstpreset) installed for a hosted VST3 device's plugin (device id, or "Track" / "Track/Effect"), from the standard preset folders (<presets>/<vendor>/<plugin>/, sub-folders as banks). |
+| [`load_vst3_preset`](load_vst3_preset.md) | Load a .vstpreset file into a hosted VST3 device: give `path` (as list_vst3_presets shows it) or the preset's `name`. |
+| [`save_vst3_preset`](save_vst3_preset.md) | Save a hosted VST3 device's current state as a .vstpreset file: under `name` in the user's preset folder for the plugin (<presets>/<vendor>/<plugin>/<name>.vstpreset), or at `path`. |
+| [`reload_plugin`](reload_plugin.md) | Restart a sandboxed plugin (device id, or "Track" for its instrument, "Track/Effect"): starts a new host process, loads the plugin and gives it back its parameter values and last saved state. |
+| [`sandbox_plugin`](sandbox_plugin.md) | Run a hosted plugin kind (as list_plugins shows it, e.g. |
 | [`list_user_presets`](list_user_presets.md) | The device presets the human (or you) saved, with tags, category and whether they are favourites, newest sounds included; these are often the sounds the human likes best, so look here before the factory presets. |
 | [`save_preset`](save_preset.md) | Save a device's current parameters and data as a user preset of its kind, so the sound can be reused in any project (apply_user_preset). |
 | [`apply_user_preset`](apply_user_preset.md) | Load a user preset (list_user_presets; a unique part of the name works) into a device of the same kind. |
@@ -294,14 +441,10 @@ Sent with `initialize`; what an agent reads first:
 | [`list_track_presets`](list_track_presets.md) | The saved track presets: name, tags, category, track kind, instrument, effects and how many clips each holds. |
 | [`add_track_from_preset`](add_track_from_preset.md) | Add a new track from a track preset (name), in one undoable step: its instrument, effects, mixer and sends (to the returns of the same names here), and its clips (if it kept any) from `at` (beats or "bar.beat", default the start). |
 | [`delete_track_preset`](delete_track_preset.md) | Delete a saved track preset by name. |
-| [`save_project`](save_project.md) | Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. |
-| [`open_project`](open_project.md) | Open a saved project file and make it the current project. |
-| [`new_project`](new_project.md) | Start a new, empty project (120 bpm, 4/4 unless given) and make it current. |
-| [`list_projects`](list_projects.md) | Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}; plus `projects_dir`, where save_project puts new files, and `current`, the file the studio has open (null when unsaved or outside the studio). |
-| [`import_midi`](import_midi.md) | Import a standard MIDI file (.mid) as one undoable step. |
-| [`export_midi`](export_midi.md) | Write the project's MIDI clips as a standard MIDI file (format 1, 480 ticks per beat, tempo and time signature in a conductor track, one track per instrument track; notes past a clip's end are cut). |
-| [`bounce`](bounce.md) | Render the project offline to stereo WAV files: the mix, and with `stems: true` one file per track (that track alone through its effects and, unless `master_fx` is false, the master chain) in a "<name> stems" folder next to the mix. |
-| [`import_sample`](import_sample.md) | Import a WAV file into the studio's sample library (copied to <data>/samples, named by content so the same file is stored once). |
+| [`get_latency`](get_latency.md) | Delay compensation at a glance (at 48 kHz): for each track the latency at its input and output and what its own devices add (frames and ms), when everything reaches the master, and how far the mix trails the transport (`output`). |
+| [`get_routing`](get_routing.md) | The routing graph: for each channel (track, group, return) its kind, where its output goes (a group or "master"), the tracks summed into it, its sends out and in (level_db, pre_fader), and the sidechain keys into its effects and out of it; then the master's inputs and keys, and `edges`, every connection as {from, to (null: the master), via: output\|send\|sidechain}. |
+| [`freeze_track`](freeze_track.md) | Freeze a track: render its instrument, clips and effects (before its fader and pan, from the start to the end of the arrangement plus a 2 s tail) to a WAV in a `frozen/` folder next to the project, and play that instead of its devices. |
+| [`unfreeze_track`](unfreeze_track.md) | Unfreeze a track: it runs its devices again (the frozen WAV stays on disk). |
 | [`save_copy`](save_copy.md) | Write the project to another file (a snapshot, a version to send) and stay on the open one: the studio's file, its unsaved mark and the recent list do not change. |
 | [`revert_project`](revert_project.md) | Open the project's file again, dropping every change since it was last saved (they are autosaved first: `previous_autosave`). |
 | [`list_unsaved_work`](list_unsaved_work.md) | Work the studio autosaved but nobody saved: autosaves newer than their project file (or of projects never saved), newest first, each {autosave (path), source (the project file it belongs to, or null), name, at and saved_at (unix seconds), tracks, clips}. |
@@ -312,16 +455,32 @@ Sent with `initialize`; what an agent reads first:
 | [`restore_version`](restore_version.md) | Open a previous version of the open project's file (a path from list_versions) as the current project: it replaces the session like open_project (undo history is cleared; unsaved changes of the replaced project are autosaved first, `previous_autosave`) and stays unsaved, belonging to the same file, so save_project writes it back and keeps the version it replaces as a backup. |
 | [`import_dawproject`](import_dawproject.md) | Import a DAWproject file (.dawproject, the open format of Bitwig, Studio One, Cubase and others) as one undoable step: its tracks (groups nest, effect channels become return tracks), mixer (volume, pan, mute, solo, sends), instruments and effects (nervess devices exactly; CLAP/VST3 plugins by id with their saved state; generic compressor, gate and limiter mapped onto fx.compressor/fx.gate/fx.limiter), MIDI and audio clips (offsets, fades, loops unrolled), and, when the project is empty (or `whole_project` is true), the name, tempo, tempo changes, time signature, markers and master. |
 | [`export_dawproject`](export_dawproject.md) | Write the project as a DAWproject file (.dawproject) that Bitwig, Studio One, Cubase and other DAWs open: tracks, groups, returns, mixer and sends, devices (nervess devices with their parameters and full settings; plugins with their state), MIDI and audio clips with the audio files embedded, tempo map, time signature and markers. |
-| [`load_sample`](load_sample.md) | Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler, synth.drummachine), checked by decoding it first. |
+| [`import_project_file`](import_project_file.md) | Import another DAW's project file as one undoable step, its format from the extension: .dawproject (Bitwig, Studio One, Cubase; as import_dawproject) or .flp (FL Studio: channels with notes on the playlist become instrument tracks, placed patterns become MIDI clips per channel, audio clips come along, with tempo, time signature and playlist markers; FL plugins, the mixer and automation clips are reported, not brought over) or .als (an Ableton Live set) or .rpp (a REAPER project: positions in seconds through its tempo map, folders as groups) or .musicxml / .mxl (a score from MuseScore, Sibelius, Dorico or Finale: one instrument track and one MIDI clip per part, with its key, tempo and rehearsal marks). |
+| [`export_musicxml`](export_musicxml.md) | Write the project's MIDI clips as a MusicXML score (.musicxml) for MuseScore, Sibelius, Dorico or Finale: one part per instrument track (or `tracks`), the time signature, tempo changes as metronome marks, markers as rehearsal marks; notes quantised to `grid` steps a quarter (4 = sixteenths, default; 8 = thirty-seconds), tied across barlines, chords, up to four voices. |
+| [`bounce_in_place`](bounce_in_place.md) | Bounce in place, as one undoable step: render `tracks` (ids or names) soloed, through their effects, faders, pans and group buses (sends to returns included) but without the master chain, from `from_beats` to `to_beats` plus `tail_seconds` (0..60, default 0) for releases, into a WAV in <data>/samples/bounces; then add a new audio track right after the last of them (after its whole group) holding that audio as one clip at `from_beats`. |
+| [`export_mix`](export_mix.md) | Export the mix to a WAV (16/24-bit or 32-bit float) or FLAC (16/24) file: render offline, optionally convert the sample rate, normalise to a peak or to a LUFS target under a true-peak ceiling (with a true-peak limiter), dither, tag (title, artist, album, ISRC, cover...). |
+| [`export_sections`](export_sections.md) | Export one file per marker section into a folder (`NN <marker>.<ext>`; unnamed markers are `Section N`), each from its marker to the next (the last to the end of the song), with the same options as export_mix (and its presets, which are mix presets). |
+| [`export_stems`](export_stems.md) | Export one file per track into a folder (`NN <track>.<ext>`), each the track soloed (a group with everything in it; return buses stay, as they are solo-safe) through its effects and, unless `master_fx` is false, the master chain; with `mix: true` the mix too. |
+| [`list_media`](list_media.md) | Every audio file the project plays (audio clips and frozen tracks): {source (as the clips have it), path (resolved), exists, bytes, uses, tracks}, plus `base` (the folder relative sources resolve in) and `missing` (how many are not found). |
+| [`find_missing_media`](find_missing_media.md) | Look for the project's missing audio files by name (case aside; the same name with another audio extension counts after exact matches) in `folders` and their subfolders (6 levels). |
+| [`relink_media`](relink_media.md) | Point every clip playing `from` (a source from list_media) at the file `to` (absolute; stored relative to the project's folder when inside it). |
+| [`consolidate_media`](consolidate_media.md) | Collect the project's audio into its own folder: every file played from outside it is copied to <project folder>/Audio (distinct names) and the clips relinked to the copies, one undo step, so the folder opens anywhere. |
+| [`unused_media`](unused_media.md) | Files in the project's Audio folder that neither the project nor any kept version of it plays, [{path, bytes}]: what remove_unused_media can delete. |
+| [`remove_unused_media`](remove_unused_media.md) | Delete files listed by unused_media (`paths`, absolute). |
+| [`load_sample`](load_sample.md) | Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler, synth.drummachine, synth.slicer), checked by decoding it first. |
 | [`list_factory_samples`](list_factory_samples.md) | The built-in factory samples (synthesised, no files needed): name, label and kind ("tonal" for the sampler, "drum" for pads). |
-| [`transport_status`](transport_status.md) | Whether the studio is playing and where the playhead is: `playing`, `position_beats` (from the song start) and `position` ("bar.beat", 1-based), plus the loop region if one is set. |
-| [`play`](play.md) | Start playback through the studio's audio output, so the human hears the project: from `from` if given, else from the playhead. |
-| [`stop`](stop.md) | Stop playback; the playhead stays where it stopped. |
-| [`set_loop`](set_loop.md) | Set the loop region playback cycles in, as one undoable step (an edit, so it works without the studio too): a `section` by marker name (from its marker to the next, as list_sections shows), or `from` with `to` or `bars`; `off: true` clears it. |
-| [`seek`](seek.md) | Move the playhead to `to`, playing or not. |
-| [`get_meters`](get_meters.md) | The realtime engine's meters right now: peak and RMS in dBFS per track and for the master (null while silent), whether the transport plays, and whether the master clipped since the last get_meters. |
-| [`audition`](audition.md) | Play notes on a track's instrument now, through the studio's audio output, for the human to hear: a chord or a single note, released after `seconds`. |
+| [`search_samples`](search_samples.md) | Search the sample browser: the built-in library (808/909/707/Linn kits, percussion, drum and musical loops at several tempos and keys, bass and chord one-shots, risers, impacts, FX), samples imported into the studio, and the user's own folders (places). |
+| [`preview_sample`](preview_sample.md) | Preview a sample from the browser without changing the project: its length, rate, channels, tempo, key, loop, tags, and how it sounds: peak and RMS level (dBFS), attack (ms to its peak), whether it decays (one-shot) or sustains, brightness (spectral centroid, Hz) and a 16-step loudness envelope (0..1). |
+| [`place_sample`](place_sample.md) | Put a browser sample into the project, as one undoable step. |
+| [`sample_places`](sample_places.md) | The sample browser's places: the built-in Library, Imported samples, and the user's own folders. |
+| [`similar_samples`](similar_samples.md) | Samples that sound like the one at `path` (from search_samples): close in character (brightness, attack, sustain), length, loop or one-shot, tempo (half/double time counts) and category, sharing tags. |
+| [`tag_sample`](tag_sample.md) | Give a browser sample the user's own tags (searchable with search_samples `tags` or `text`, kept across rescans): `add` and/or `remove` tags, or `tags` to replace them all. |
+| [`load_multisample`](load_multisample.md) | Load a sampled-instrument library into a synth.multisampler: an .sfz file (its regions become zones; sample paths resolve against its folder), a folder of WAVs auto-mapped by file name (note like C4, velocity layer pp..ff or v1.., round robin rr1.., `rel` release samples) or a SoundFont .sf2 (one preset: `preset` = index, "bank:program" or name; default the first). |
+| [`list_soundfont_presets`](list_soundfont_presets.md) | The presets of a SoundFont (.sf2) file: index, name, bank and program, for load_multisample's `preset`. |
+| [`set_zone`](set_zone.md) | Add or replace one zone of a synth.multisampler (data `region.<name>`): `sample` (WAV path, "factory:<name>" or a generator like "*sine"), keys `lo`..`hi` with `root` (MIDI numbers or names like C4), velocities `vel_lo`..`vel_hi`, and any extra SFZ opcodes in `opcodes` (e.g. |
+| [`list_zones`](list_zones.md) | The zones of a synth.multisampler, from its SFZ library and its inline zones: name or source, sample, key and velocity range, root, trigger, round-robin position, loop mode and choke group. |
 | [`get_audio_status`](get_audio_status.md) | The studio's audio output now: the device (or the silent clock and why), sample rate and channels, DSP load (render time over the time the audio covers; 1.0 is the deadline), dropouts (xruns) since it opened, whether it stalled, and when the studio measures them the output latency and whether the audio thread runs realtime. |
+| [`get_cpu`](get_cpu.md) | What the realtime engine's devices and tracks cost right now, heaviest first: each as a percentage of the audio deadline (100% = no time left, dropouts), smoothed over about 0.3 s, plus the whole engine's load. |
 | [`get_live_setup`](get_live_setup.md) | Live input as saved in the project: the metronome, every controller mapping (CC, channel, what it drives, range), the armed tracks, and the clips that hold recorded takes (each take's id and name, which one plays). |
 | [`set_metronome`](set_metronome.md) | Change the metronome (only the fields given): enabled, volume_db (-60..6), accent (louder first beat of the bar), sound (click \| beep \| wood), count_in_bars (0..8, before a recording), only_while_recording, cue_output (first channel of a cue pair for headphones, or null for the master). |
 | [`map_controller`](map_controller.md) | Map a hardware controller's CC to a control, as MIDI learn would (a mapping for the same CC and channel is replaced). |
@@ -330,16 +489,29 @@ Sent with `initialize`; what an agent reads first:
 | [`capture_midi`](capture_midi.md) | Capture MIDI: turn the last phrase the human played on a MIDI controller or the computer keyboard while NOT recording into a clip (a recording after the fact), as one undo step. |
 | [`read_recordings`](read_recordings.md) | The human's recent live recordings from the action log, newest last: when, which tracks, notes played, loop passes, record mode, quantise, punch, tempo, audio file, and the clips they made. |
 | [`comp_takes`](comp_takes.md) | Comp a clip's recorded takes into one performance, as one undo step. |
+| [`flatten_takes`](flatten_takes.md) | Commit what a clip plays (a chosen take or a comp) and drop all its takes, as one undo step. |
+| [`rename_take`](rename_take.md) | Rename one of a clip's takes (`take`: id, name or 1-based number), e.g. |
 | [`set_record_settings`](set_record_settings.md) | Read or change how live recordings are made (only the fields given change; `{}` reads them). |
-| [`master_chain`](master_chain.md) | Put a complete mastering chain on the master bus in one undoable step: `style` streaming (default), transparent, loud, club, warm, acoustic or broadcast. |
-| [`render_track`](render_track.md) | Render one `track` (id or name) alone, whatever the mute/solo state, and measure it like render_and_analyze: peak_db, rms_db, loudness_lufs (BS.1770 gated, null for silence), clipped_samples, stereo_correlation, silent (peak below -100 dB) and dominant bands (within 6 dB of the loudest of sub/bass/low_mid/mid/high_mid/air). |
-| [`key_hint`](key_hint.md) | Estimate the key and feel from the notes (no rendering) of the whole project (default; drum tracks, synth.drums, are left out of the key), one `track`, or one `clip` (ids or names). |
-| [`snapshot_render`](snapshot_render.md) | Render the project (or a range) and save its measurements under `label` (letters, digits, - and _; up to 64 characters; an existing label is overwritten) in <data dir>/analysis/<label>.json, for compare_renders. |
-| [`compare_renders`](compare_renders.md) | A/B two renders: snapshot `a` (a label saved by snapshot_render) against snapshot `b`, or against the current project when `b` is omitted (rendered over a's range). |
-| [`tempo_hint`](tempo_hint.md) | Estimate the tempo (BPM) of audio, from the audio itself: a WAV `path` (absolute or under the data directory), an audio `clip` (id or name) in the project, or a `track` (id or name) rendered alone (its effects and fader included). |
+| [`list_controllers`](list_controllers.md) | The human's hardware MIDI controllers. |
+| [`assign_controller`](assign_controller.md) | Choose the script a connected controller runs: `script` a script id from list_controllers, null for none (plain MIDI: notes and CC mappings only), or "auto" to detect it from the port's name again. |
+| [`focus_controllers`](focus_controllers.md) | Point the controllers' knobs at a device, as selecting it in the studio does, so the human can tweak it by hand (e.g. |
+| [`list_inputs`](list_inputs.md) | The human's live inputs: MIDI inputs (and which are connected), audio inputs (channels, sample rate) and the one selected for recording, input monitoring, the record settings (overdub/replace, count-in, quantise, punch) and the record state (idle, count_in, recording). |
+| [`list_midi_outputs`](list_midi_outputs.md) | The studio's MIDI output ports (hardware synths, interfaces) by id, and which ones are in use (by an external instrument or MIDI clock). |
+| [`set_external_instrument`](set_external_instrument.md) | Make a track play a hardware synth over MIDI: its instrument becomes synth.external on output `port` (an id from list_midi_outputs), `channel` 1-16, optional `program` 1-128 and `bank` (0-16383, bank select MSB*128+LSB), `delay_ms` 0-500 to line the hardware up with the mix. |
+| [`set_midi_clock_out`](set_midi_clock_out.md) | Send MIDI clock (24 a beat, with Start / Stop / Song Position) to output `port`, so drum machines and sequencers follow the studio's tempo and transport; `port: null` stops. |
+| [`set_midi_clock_in`](set_midi_clock_in.md) | Follow an external clock master on MIDI input `port` (an id from list_inputs, connected): its Start / Continue start the transport where the master is (taking the master's tempo when it differs), Stop stops it, Song Position moves it. |
+| [`set_input_route`](set_input_route.md) | What a MIDI input (`id` from list_inputs) lets through before it plays: `channels` (1-16 let in, [] for all), `block` (kinds dropped: notes, cc, pitch_bend, pressure, program, system), `channel` (remap every message to 1-16, null to keep), `transpose` (-48..48 semitones), `thru` (an output port the input is echoed to, null for none). |
+| [`midi_monitor`](midi_monitor.md) | What the human's MIDI inputs sent lately: the last messages (up to 256), each with its port, time, raw bytes and decoded kind, channel and values; pass `since` (the `next` of a previous answer) for only newer ones. |
+| [`mix_pass`](mix_pass.md) | A first balance in ONE undo step: each instrument/audio track is rendered alone (before the master) and its loudness measured (LUFS, gated, so rests do not count); it gets a role from its name, instrument and bands (drums, kick, bass, lead, vocal, chords, pad, arp, perc, fx, other; override with `roles` {track: role}) and its fader is set so it sits at the role's level relative to the anchor (the drums, else the bass, else the loudest part): bass -2 LU, lead -3, vocal -1, chords -7, arp -7, pad -9, perc -9, fx -11, other -6. |
+| [`warp_clip`](warp_clip.md) | Make an audio clip follow the project's tempo, and/or set its pitch, in one undoable step. |
+| [`get_warp`](get_warp.md) | An audio clip's warp: whether it follows the tempo, original_bpm, mode, pitch, and its warp markers in sample order, each with its id, `sample_seconds`, `beat` (from the clip's start), `at` ("bar.beat" in the arrangement) and the tempo the sample plays at up to the next marker (`segment_bpm`; the sample's speed against its original is segment_bpm / original_bpm). |
+| [`set_warp_markers`](set_warp_markers.md) | Add or move an audio clip's warp markers in one undoable step: each entry of `markers` pins `sample_seconds` (seconds into the sample) to a place: `at` (arrangement position, beats or "bar.beat") or `beat` (beats from the clip's start); with neither it is pinned where it plays now. |
+| [`remove_warp_markers`](remove_warp_markers.md) | Remove warp markers from an audio clip in one undoable step: the ids in `markers`, or all of them when it is left out. |
+| [`quantize_audio`](quantize_audio.md) | Quantize an audio clip: find its transients (drum hits, plucks, note attacks) and pin each to the nearest line of the `grid` (beats of the arrangement, default 0.25 = sixteenths) with a warp marker, in one undoable step; the audio between is stretched to fit. |
 | [`check_master`](check_master.md) | Is the mix ready to ship? Renders the master (or one `track` alone, through the master chain) and checks it against a delivery `target`: "streaming" (default) / "spotify" / "youtube" -14 LUFS and -1 dBTP, "apple_music" -16 / -1, "podcast" -16 / -1, "club" -8 / -0.3, "broadcast_ebu" -23 / -1; `lufs` and `true_peak` override either number. |
-| [`inbox`](inbox.md) | Requests the human posted to agents from the UI, oldest first: {id, text, track?, by, at_ms, handled?}. |
-| [`inbox_done`](inbox_done.md) | Mark an inbox request handled, with a short reply the human sees next to it (what you did, or why you could not). |
+| [`dev_errors`](dev_errors.md) | DEV TOOL: the studio's error log (warnings, errors, panics, audio-thread and plugin-host problems, UI errors), grouped by fingerprint with counts, most recent first. |
+| [`dev_error_context`](dev_error_context.md) | DEV TOOL: one error from dev_errors (by its id) with the action-log entries just before and after it, so you can see what the human or an agent did in the moments before it failed. |
+| [`dev_errors_clear`](dev_errors_clear.md) | DEV TOOL: delete the studio's error log (and its rotated files), to start a clean debugging run. |
 
 ## Resources
 
@@ -351,6 +523,7 @@ Read with `resources/read`.
 | `studio://devices` | application/json | Every instrument and effect with its parameters, as JSON (same as list_devices). |
 | `studio://project/summary` | text/markdown | The project as readable markdown: tracks, sounds, mix, which bars play, chords per bar (same as describe_project). |
 | `studio://taste` | text/markdown | What the human's action log says they like, as markdown: tempos, keys, devices, presets, parameter ranges, what they keep and undo (same as taste_profile). |
+| `studio://taste/brief` | text/plain | The human's taste in a few lines, one keyed fact each with its evidence count and confidence, their pins and forgets applied (same as get_taste). |
 | `studio://taste/profile` | application/json | The taste profile as JSON (same as taste_profile with format json): devices, settled parameters, presets, tempos, keys, note ranges, mix habits, agent edit acceptance. |
 | `studio://actions/recent` | application/json | The human's last 50 actions from the action log, oldest first, as JSON (same as read_actions with actor "human"): what they just did, so you can follow on from it. |
 | `studio://inbox` | application/json | The requests the human posted to agents that are still open, oldest first, as JSON (same as the inbox tool): do them, then mark each with inbox_done. |
@@ -365,6 +538,7 @@ Listed by `prompts/list`, filled in by `prompts/get`.
 | --- | --- | --- |
 | `make_a_track` | `genre`, `mood?`, `key?`, `bars?`, `tempo?` | Produce a complete track from an empty or existing project: tempo, drums, bass, chords, lead, arrangement, mix, then check the render. |
 | `mix_check` | `target_lufs?`, `fix?` | Listen-without-ears review of the current mix: levels, clipping, loudness, frequency balance, masking, stereo; then fix what is clearly wrong and report. |
+| `mix_against_reference` | `path`, `section?` | Bring the mix closer to a reference track: compare loudness, tonal balance, width and dynamics with compare_to_reference, fix the biggest differences in small undoable steps, tame resonances, and re-compare. |
 | `continue_track` | `section?` | Extend the current project in the style the human has set up: read it and their recent actions, then add the next section. |
 | `remix_this` | `style`, `keep?`, `tempo?` | Remix the current project into another style: keep its hook and harmony, change tempo, groove, sounds and arrangement, on new tracks so the original stays intact. |
 | `sound_design` | `sound`, `track?` | Design one sound from a description ("warm detuned pad", "808 that cuts through"): pick an instrument and preset, shape its parameters and effects, and check it by rendering the track alone. |

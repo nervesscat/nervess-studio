@@ -3,10 +3,11 @@
 // one command (or one batch) on pointer-up, never one per pointer move.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { Clip, FadeCurve, GainPoint } from "../../api/types";
+import type { Clip, FadeCurve, GainPoint, WarpMarker } from "../../api/types";
 import { onFrame } from "../../components";
 import { peaksFor, peaksVersion, subscribePeaks } from "../../lib/peaks";
-import { beatsPerBar } from "../../lib/time";
+import { beatsPerBar, snapStep } from "../../lib/time";
+import { warpOf } from "../../lib/warp";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
@@ -18,8 +19,12 @@ import { Toolbar } from "./Toolbar";
 import { DEFAULT_SENSITIVITY, transientRequest } from "./transients";
 import { useTransients } from "./useTransients";
 import { runAudioTool } from "../../lib/audioTools";
+import { DEFAULT_LEVEL_DB, levelRequest, tidyLevel } from "./level";
 import { DEFAULT_THRESHOLD_DB, stripRequest, tidyThreshold } from "./silence";
-import { clipPeak, normalizeGain } from "./wave";
+import { clipPeak, clipRms, normalizeGainFor } from "./wave";
+import { fitLength, warpedSecondsAt } from "./warp";
+import { WarpBar } from "./WarpBar";
+import { WarpStrip } from "./WarpStrip";
 import "../PianoRoll/pianoroll.css";
 import "./audioclip.css";
 
@@ -65,7 +70,10 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const [showHits, setShowHits] = useState(false);
   const [sensitivity, setSensitivity] = useState(DEFAULT_SENSITIVITY);
   const [thresholdDb, setThresholdDb] = useState(DEFAULT_THRESHOLD_DB);
+  const [levelDb, setLevelDb] = useState(DEFAULT_LEVEL_DB);
   const hits = useTransients(clip, showHits && !!a, sensitivity, bpm);
+  /** Warp markers as a drag on the strip shows them. */
+  const [warpPreview, setWarpPreview] = useState<WarpMarker[] | null>(null);
 
   // A landed edit (or anyone else's) replaces the preview.
   useEffect(() => setPreview(null), [clip.content]);
@@ -76,7 +84,16 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const fadeOut = preview?.fadeOut ?? a?.fade_out_beats ?? 0;
   const envelope = preview?.envelope ?? props.gain_envelope ?? [];
   const clipSeconds = clip.length * g.secondsPerBeat(bpm);
-  const wave = { offsetSeconds: offset, clipSeconds, reversed: props.reversed, reverseAnchor: props.reverse_anchor };
+  const warp = a ? warpOf(a) : null;
+  const markers = warp?.markers ?? [];
+  // A warped clip's waveform is drawn through its warp (a marker drag's preview included).
+  const wave = {
+    offsetSeconds: offset,
+    clipSeconds,
+    reversed: props.reversed,
+    reverseAnchor: props.reverse_anchor,
+    secondsAt: warpedSecondsAt(clip, bpm, view.pxPerBeat, warpPreview ?? undefined),
+  };
   const fades: g.Fades = { inBeats: fadeIn, outBeats: fadeOut, inCurve: props.fade_in_curve, outCurve: props.fade_out_curve };
   const map = lineMap({ view, wave, bpm, gainDb });
   const loPos = offset;
@@ -86,10 +103,19 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
 
   // Normalize, approximated from the coarse peaks.
   const coarse = a ? peaksFor(a.source, PEAK_LEVELS[0], PEAK_LEVELS) : null;
-  const normGain = useMemo(
-    () => normalizeGain(props.normalize, props.normalize_peak_db, coarse && coarse !== "failed" ? clipPeak(coarse, { ...wave, secondsPerPx: 1 }) : 0),
-    [props.normalize, props.normalize_peak_db, coarse, offset, clipSeconds, props.reversed, props.reverse_anchor],
-  );
+  const normalizeMode = props.normalize_mode ?? "peak";
+  const loudnessDb = props.normalize_loudness_db ?? g.DEFAULT_PROPS.normalize_loudness_db!;
+  const normGain = useMemo(() => {
+    const ok = coarse && coarse !== "failed";
+    const span = { ...wave, secondsPerPx: 1 };
+    return normalizeGainFor(props.normalize, {
+      mode: normalizeMode,
+      peakDb: props.normalize_peak_db,
+      loudnessDb,
+      peak: ok ? clipPeak(coarse, span) : 0,
+      rms: ok && normalizeMode !== "peak" ? clipRms(coarse, span) : 0,
+    });
+  }, [props.normalize, props.normalize_peak_db, normalizeMode, loudnessDb, coarse, offset, clipSeconds, props.reversed, props.reverse_anchor]);
 
   // ---- Size, first fit ----
   useLayoutEffect(() => {
@@ -207,7 +233,12 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
   const slice = () => void runAudioTool("slice_clip", transientRequest(clip.id, sensitivity));
   const toSampler = () => void runAudioTool("slice_to_sampler", transientRequest(clip.id, sensitivity));
   const stripSilence = () => void runAudioTool("strip_silence", stripRequest(clip.id, thresholdDb));
+  const level = () => void runAudioTool("level_clip", levelRequest(clip.id, levelDb));
   const fit = () => setView((v) => g.fitView(clip.length, v.width, v.height));
+  /** Resizes a warped clip to end where its sample ends (the sample's length from its peaks). */
+  const sampleSeconds = coarse && coarse !== "failed" ? coarse.seconds : null;
+  const fitLen = warp?.enabled && sampleSeconds !== null ? fitLength(clip, bpm, sampleSeconds) : null;
+  const fitToSample = fitLen !== null ? () => void run({ type: "resize_clip", clip: clip.id, length: fitLen }) : null;
   const zoom = (f: number) => setView((v) => g.zoomAt(v, f, v.width / 2, clip.length));
 
   useShortcuts("pianoroll", [
@@ -376,6 +407,8 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         reversed={props.reversed}
         normalize={props.normalize}
         normalizePeakDb={props.normalize_peak_db}
+        normalizeMode={normalizeMode}
+        normalizeLoudnessDb={loudnessDb}
         removeDc={props.remove_dc}
         onProps={setProps}
         points={envelope.length}
@@ -394,7 +427,37 @@ export function AudioClipEditor({ clip }: { clip: Clip }) {
         thresholdDb={thresholdDb}
         onThreshold={(v) => setThresholdDb(tidyThreshold(v))}
         onStripSilence={stripSilence}
+        levelDb={levelDb}
+        onLevelDb={(v) => setLevelDb(tidyLevel(v))}
+        onLevel={level}
       />
+      {warp && (
+        <WarpBar
+          warp={warp}
+          bpm={bpm}
+          markers={markers.length}
+          onWarp={(change) => void run({ type: "set_audio_warp", clip: clip.id, ...change })}
+          onPitch={(change) => void run({ type: "set_audio_pitch", clip: clip.id, ...change })}
+          onFit={fitToSample}
+          onSongTempo={(v) => void run({ type: "set_tempo", bpm: v })}
+          onDetect={() => void runAudioTool("warp_clip", { clip: clip.id, warp: true, detect: true }, { select: false })}
+          onQuantize={() => void runAudioTool("quantize_audio", { clip: clip.id, grid: 0.25 }, { select: false })}
+          onClearMarkers={() => void run(...markers.map((m) => ({ type: "remove_warp_marker", clip: clip.id, marker: m.id })))}
+        />
+      )}
+      {warp && (
+        <WarpStrip
+          clip={clip}
+          markers={markers}
+          enabled={warp.enabled}
+          bpm={bpm}
+          view={view}
+          grid={snapStep("auto", project.time_signature, view.pxPerBeat)}
+          color={color}
+          onPreview={setWarpPreview}
+          run={run}
+        />
+      )}
       <div className="pr-canvas-wrap" ref={wrap}>
         <canvas
           ref={canvas}

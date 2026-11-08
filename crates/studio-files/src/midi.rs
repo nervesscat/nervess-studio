@@ -28,7 +28,7 @@ pub struct ImportOptions {
     pub instrument: Option<String>,
     /// Instrument for General MIDI drum-channel tracks (default `synth.drums` if registered).
     pub drum_instrument: Option<String>,
-    /// Take the file's tempo and time signature (default: when importing at beat 0 into a
+    /// Take the file's tempo, time signature and markers (default: when importing at beat 0 into a
     /// project without clips).
     pub set_tempo: Option<bool>,
 }
@@ -43,6 +43,8 @@ pub struct Import {
     pub controller_events: usize,
     pub tempo_bpm: Option<f64>,
     pub length_beats: Beats,
+    /// Marker meta events brought in as markers (with the tempo, into an empty project).
+    pub markers: usize,
 }
 
 /// A part of the file that becomes one track: one MIDI track's notes on one channel.
@@ -66,6 +68,8 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
     let mut tempos: Vec<(u64, u32)> = Vec::new();
     // Every time signature as (tick, numerator, denominator), in time order.
     let mut meters: Vec<(u64, u8, u8)> = Vec::new();
+    // Every marker (and cue point) as (tick, text), in time order.
+    let mut markers: Vec<(u64, String)> = Vec::new();
     for track in &smf.tracks {
         let mut tick: u64 = 0;
         for ev in track {
@@ -77,12 +81,20 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                         meters.push((tick, n, den));
                     }
                 }
+                TrackEventKind::Meta(MetaMessage::Marker(t) | MetaMessage::CuePoint(t)) => {
+                    let t = String::from_utf8_lossy(t).trim().to_string();
+                    if !t.is_empty() {
+                        markers.push((tick, t));
+                    }
+                }
                 _ => {}
             }
         }
     }
     tempos.sort_by_key(|(tick, _)| *tick);
     meters.sort_by_key(|(tick, ..)| *tick);
+    markers.sort();
+    markers.dedup();
     let bpm_of = |us: u32| 60_000_000.0 / us.max(1) as f64;
     let file_bpm = tempos.first().map(|(_, us)| bpm_of(*us));
     let ticks_per_beat = match smf.header.timing {
@@ -216,6 +228,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         .set_tempo
         .unwrap_or(opts.at == 0.0 && project.clips.is_empty());
     let mut tempo_bpm = None;
+    let mut markers_added = 0;
     if set_tempo {
         let round = |bpm: f64| (bpm * 1000.0).round() / 1000.0;
         if let Some(bpm) = file_bpm.filter(|b| (20.0..=999.0).contains(b)) {
@@ -261,6 +274,18 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 continue;
             }
             meter = Some((numerator, denominator));
+        }
+        // Markers become the project's markers (a MIDI file of a whole song has its sections).
+        for (tick, name) in &markers {
+            run(
+                &mut scratch,
+                Command::AddMarker {
+                    beat: opts.at + *tick as f64 / ticks_per_beat,
+                    name: Some(name.clone()),
+                    color: None,
+                },
+            )?;
+            markers_added += 1;
         }
     }
 
@@ -346,6 +371,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         controller_events: controller_total,
         tempo_bpm,
         length_beats,
+        markers: markers_added,
     })
 }
 
@@ -454,7 +480,7 @@ pub(crate) fn lane_messages(
 }
 
 /// The first of `preferred` that is registered, else the first registered synth.
-fn default_instrument(preferred: &[&str]) -> Option<String> {
+pub(crate) fn default_instrument(preferred: &[&str]) -> Option<String> {
     let infos = studio_engine::device_infos();
     preferred
         .iter()
@@ -480,7 +506,7 @@ pub fn import_file(project: &Project, path: &Path, opts: &ImportOptions) -> Resu
 }
 
 /// Writes the project's MIDI clips as a standard MIDI file (format 1, [`PPQ`] ticks per beat):
-/// a conductor track with tempo and time signature, then one track per instrument track with
+/// a conductor track with tempo, time signature and markers, then one track per instrument track with
 /// notes (only `tracks`, when given). Notes past a clip's end are cut to it.
 pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
     let ppq = PPQ as f64;
@@ -510,6 +536,12 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
                 MetaMessage::TimeSignature(c.numerator, pow, 24, 8),
             )
         }))
+        .chain(
+            project
+                .markers
+                .iter()
+                .map(|m| (to_tick(m.beat), MetaMessage::Marker(m.name.as_bytes()))),
+        )
         .collect();
     changes.sort_by_key(|(t, _)| *t);
     let mut tick = 0u64;
@@ -533,7 +565,23 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
             .instrument
             .as_ref()
             .is_some_and(|d| d.kind.contains("drum"));
-        let ch = if is_drums {
+        // A track that plays a hardware synth (synth.external) goes out on that synth's
+        // channel, with its bank and program at the start, so a hardware sequencer plays it
+        // the same.
+        let external = track
+            .instrument
+            .as_ref()
+            .filter(|d| d.kind == "synth.external");
+        let param = |id: &str| external.and_then(|d| d.params.get(id).copied());
+        let ch = if let Some(d) = external {
+            (d.params
+                .get("channel")
+                .copied()
+                .unwrap_or(1.0)
+                .round()
+                .clamp(1.0, 16.0) as u8)
+                - 1
+        } else if is_drums {
             DRUM_CHANNEL
         } else {
             let c = channel;
@@ -555,7 +603,7 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
                     events.push((to_tick(clip.start + beat), 1, m));
                 }
             }
-            for n in notes.iter().filter(|n| n.start < clip.length) {
+            for n in notes.iter().filter(|n| !n.muted && n.start < clip.length) {
                 let on = to_tick(clip.start + n.start);
                 let off = to_tick(clip.start + (n.start + n.length).min(clip.length)).max(on + 1);
                 let vel = (n.velocity.clamp(0.0, 1.0) * 127.0).round().max(1.0) as u8;
@@ -586,7 +634,33 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
             };
             (t, order, key)
         });
+        let midi_at_start = |message| TrackEvent {
+            delta: u28::new(0),
+            kind: TrackEventKind::Midi {
+                channel: u4::new(ch),
+                message,
+            },
+        };
+        let mut patch = Vec::new();
+        if let Some(bank) = param("bank").map(|b| b.round() as u16).filter(|b| *b > 0) {
+            let b = bank - 1;
+            for (controller, value) in [(0u8, (b >> 7) as u8), (32, (b & 0x7f) as u8)] {
+                patch.push(midi_at_start(MidiMessage::Controller {
+                    controller: u7::new(controller),
+                    value: u7::new(value & 0x7f),
+                }));
+            }
+        }
+        if let Some(program) = param("program")
+            .map(|p| p.round() as u16)
+            .filter(|p| *p > 0)
+        {
+            patch.push(midi_at_start(MidiMessage::ProgramChange {
+                program: u7::new((program - 1).min(127) as u8),
+            }));
+        }
         let mut evs = vec![meta(MetaMessage::TrackName(track.name.as_bytes()))];
+        evs.extend(patch);
         let mut last = 0u64;
         for (t, _, message) in events {
             let delta = u28::new((t - last).min(0x0FFF_FFFF) as u32);
@@ -777,6 +851,28 @@ mod tests {
         assert!((notes[1].velocity - 0.5).abs() < 0.01);
         // Bars of 3 beats; the notes end at 5, so two bars.
         assert_eq!(p.clips[0].length, 6.0);
+    }
+
+    #[test]
+    fn muted_notes_are_left_out_of_the_export() {
+        let mut p = song();
+        let ClipContent::Midi { notes } = &p.clips[0].content else {
+            panic!("not a MIDI clip");
+        };
+        let (clip, muted) = (p.clips[0].id, notes[1].id);
+        let cmd = Command::SetNotesMuted {
+            clip,
+            notes: vec![muted],
+            muted: true,
+        };
+        apply(&mut p, &cmd).unwrap();
+        let imp = import(
+            &Project::default(),
+            &export(&p, None),
+            &ImportOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(imp.notes, 2, "the muted E4 is not in the file");
     }
 
     #[test]

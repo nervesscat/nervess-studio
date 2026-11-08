@@ -48,5 +48,18 @@ test("drags a section into a new place, duplicates and deletes one", async ({ st
   await lane.locator('[data-section="Verse"]').click({ button: "right" });
   await page.getByText("Delete section and its time").click();
   await expectProject(request, (p) => p.markers.map((m) => m.name).join() === "Intro,Intro,Chorus" && p.clips.length === 3);
+  // Insert an empty section before the chorus: it opens as long as the chorus, with its marker.
+  const before = (await (await request.get("/api/project")).json()) as { markers: { name: string; beat: number }[] };
+  const chorusAt = before.markers.find((m) => m.name === "Chorus")!.beat;
+  page.once("dialog", (d) => void d.accept("Break"));
+  await lane.locator('[data-section="Chorus"]').click({ button: "right" });
+  await page.getByText("Insert empty section before").click();
+  await expectProject(
+    request,
+    (p) =>
+      p.markers.map((m) => m.name).join() === "Intro,Intro,Break,Chorus" &&
+      p.markers.find((m) => m.name === "Break")!.beat === chorusAt &&
+      p.markers.find((m) => m.name === "Chorus")!.beat === chorusAt + 8,
+  );
   await shot(page, testInfo, "arranger");
 });

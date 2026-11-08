@@ -176,6 +176,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("ramp1_time", "Ramp 1", 0.01, 10.0, 1.0, Unit::Seconds).group("Ramps"),
         ParamInfo::new("ramp2_time", "Ramp 2", 0.01, 10.0, 3.0, Unit::Seconds).group("Ramps"),
         ParamInfo::new("glide", "Glide", 0.0, 2.0, 0.0, Unit::Seconds).group("Performance"),
+        ParamInfo::choice("voice_mode", "Mode", &["Poly", "Mono", "Legato"], 0)
+            .group("Performance"),
         ParamInfo::new("unison", "Unison", 0.0, 1.0, 0.0, Unit::Toggle).group("Performance"),
         ParamInfo::new("unison_detune", "Unison Detune", 0.0, 1.0, 0.3, Unit::Normal)
             .group("Performance"),
@@ -371,6 +373,8 @@ pub struct Matrix {
     ramp_time: [f32; 2],
     slots: [Slot; SLOTS],
     glide_time: f32,
+    /// 0 Poly, 1 Mono (every key retriggers), 2 Legato (overlapping keys glide, no retrigger).
+    voice_mode: u8,
     unison: bool,
     unison_detune: f32,
     slop: f32,
@@ -452,6 +456,7 @@ impl Matrix {
             ramp_time: [1.0, 3.0],
             slots: [off; SLOTS],
             glide_time: 0.0,
+            voice_mode: 0,
             unison: false,
             unison_detune: 0.3,
             slop: 0.3,
@@ -542,8 +547,33 @@ impl Matrix {
         }
     }
 
+    /// Mono and Legato: voice 0 plays the newest held key. Legato glides to it without a new
+    /// envelope attack while another key is still down.
+    fn play_mono(&mut self, pitch: u8, velocity: f32, retrigger: bool) {
+        self.clock += 1;
+        let vel = if retrigger {
+            velocity
+        } else {
+            self.voices[0].velocity
+        };
+        self.voices[0].age = self.clock;
+        self.start_voice(0, pitch, vel, retrigger);
+    }
+
     fn voice_on(&mut self, pitch: u8, velocity: f32) {
         self.clock += 1;
+        if self.voice_mode != 0 && !self.unison {
+            let legato = self.voice_mode == 2 && self.held > 0;
+            self.remove(pitch);
+            if self.held == STACK {
+                self.stack.copy_within(1.., 0);
+                self.held -= 1;
+            }
+            self.stack[self.held] = pitch;
+            self.held += 1;
+            self.play_mono(pitch, velocity, !legato);
+            return;
+        }
         if self.unison {
             self.remove(pitch);
             if self.held == STACK {
@@ -576,6 +606,22 @@ impl Matrix {
     }
 
     fn voice_off(&mut self, pitch: u8) {
+        if self.voice_mode != 0 && !self.unison {
+            let was_top = self.held > 0 && self.stack[self.held - 1] == pitch;
+            self.remove(pitch);
+            if !was_top {
+                return;
+            }
+            if self.held > 0 {
+                // Fall back to the latest key still held: Mono retriggers, Legato does not.
+                let note = self.stack[self.held - 1];
+                let vel = self.voices[0].velocity;
+                self.play_mono(note, vel, self.voice_mode == 1);
+            } else {
+                Self::gate_off(&mut self.voices[0]);
+            }
+            return;
+        }
         if self.unison {
             self.remove(pitch);
             if self.held > 0 {
@@ -710,6 +756,13 @@ impl Instrument for Matrix {
                 self.glide_time = value;
                 for v in &mut self.voices {
                     v.glide.set_time(value, self.tick_rate);
+                }
+            }
+            "voice_mode" => {
+                let mode = value.round().clamp(0.0, 2.0) as u8;
+                if mode != self.voice_mode {
+                    self.voice_mode = mode;
+                    self.release_voices();
                 }
             }
             "unison" => {
@@ -1510,5 +1563,40 @@ mod tests {
         assert!(s.voices.iter().all(|v| v.pitch == 48 && v.held));
         s.note_off(48);
         assert!(s.voices.iter().all(|v| !v.held));
+    }
+
+    #[test]
+    fn mono_and_legato_play_one_voice_and_return_to_held_keys() {
+        for mode in [1.0, 2.0] {
+            let mut s = Matrix::new(SR);
+            s.set_param("voice_mode", mode);
+            s.note_on(60, 1.0);
+            s.note_on(64, 1.0);
+            s.note_on(67, 1.0);
+            let sounding = |s: &Matrix| s.voices.iter().filter(|v| v.held).count();
+            assert_eq!(sounding(&s), 1, "mode {mode}");
+            assert_eq!(s.voices[0].pitch, 67, "the newest key sounds");
+            s.note_off(67);
+            assert_eq!(sounding(&s), 1, "mode {mode}");
+            assert_eq!(
+                s.voices[0].pitch, 64,
+                "returns to the latest key still held"
+            );
+            s.note_off(60);
+            assert_eq!(
+                s.voices[0].pitch, 64,
+                "a lower key coming up changes nothing"
+            );
+            s.note_off(64);
+            assert_eq!(sounding(&s), 0, "mode {mode}");
+        }
+    }
+
+    #[test]
+    fn poly_is_the_default_and_plays_chords() {
+        let mut s = Matrix::new(SR);
+        s.note_on(60, 1.0);
+        s.note_on(64, 1.0);
+        assert_eq!(s.voices.iter().filter(|v| v.held).count(), 2);
     }
 }

@@ -96,16 +96,19 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
             Format::Vst3 => "VST3",
             Format::Lv2 => "LV2",
         };
-        for var in ["LOCALAPPDATA", "COMMONPROGRAMFILES"] {
-            if let Some(base) = std::env::var_os(var) {
-                let base = PathBuf::from(base);
-                out.push(if var == "LOCALAPPDATA" {
-                    base.join("Programs").join("Common").join(dir)
-                } else {
-                    base.join(dir)
-                });
-            }
-        }
+        let var = |k: &str| {
+            std::env::var_os(k)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        // The user's folder: CLAP and VST3 (3.7+) use `%LOCALAPPDATA%\Programs\Common\<fmt>`,
+        // LV2 `%APPDATA%\LV2`. Then the machine's, `%COMMONPROGRAMFILES%\<fmt>`, for all three.
+        let user = match format {
+            Format::Lv2 => var("APPDATA").map(|b| b.join(dir)),
+            _ => var("LOCALAPPDATA").map(|b| b.join("Programs").join("Common").join(dir)),
+        };
+        out.extend(user);
+        out.extend(var("COMMONPROGRAMFILES").map(|b| b.join(dir)));
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     let _ = home;
@@ -664,6 +667,11 @@ mod tests {
             let vst3 = search_paths(Format::Vst3);
             let common = std::env::var_os("COMMONPROGRAMFILES").unwrap();
             assert!(vst3.contains(&PathBuf::from(common).join("VST3")));
+        }
+        #[cfg(windows)]
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            let lv2 = search_paths(Format::Lv2);
+            assert!(lv2.contains(&PathBuf::from(appdata).join("LV2")), "{lv2:?}");
         }
         // Configured paths come before everything, for every format.
         set_extra_paths(vec![PathBuf::from("/my/plugins")]);

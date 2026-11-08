@@ -127,6 +127,9 @@ pub struct AudioInfo {
 const CLOCK_RATE: u32 = 48_000;
 /// Frames the clock renders per callback.
 const CLOCK_FRAMES: usize = 256;
+/// How long the transport shows a seek the engine has not reached yet. The monitor lags the
+/// engine by a block or two, and a seek issued right after a play can read the old position.
+const SEEK_SHOWN: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The silent output: a thread calling [`Processor::process`] at real-time pace.
 struct Clock {
@@ -193,8 +196,9 @@ pub struct Audio {
     monitor: Monitor,
     /// What was last asked for; the engine catches up within a block.
     playing: bool,
-    /// A seek the engine has not applied yet: (target, the position it reported before).
-    seek: Option<(Beats, Beats)>,
+    /// A seek the engine has not shown yet: its target, and when it was asked for. Shown until
+    /// the engine reaches it, has played past it, or [`SEEK_SHOWN`] has passed.
+    seek: Option<(Beats, Instant)>,
     mode: AudioMode,
     /// The engine's position when it last moved, and when: a playing engine that stops moving
     /// has lost its device.
@@ -389,7 +393,13 @@ impl Audio {
         }
         let reported = engine.position_beats;
         let position_beats = match self.seek {
-            Some((target, before)) if reported == before => target,
+            Some((target, asked))
+                if reported != target
+                    && asked.elapsed() < SEEK_SHOWN
+                    && !(self.playing && reported > target) =>
+            {
+                target
+            }
             _ => {
                 self.seek = None;
                 reported
@@ -452,7 +462,7 @@ impl Audio {
     pub fn seek(&mut self, beats: Beats) -> TransportStatus {
         let beats = beats.max(0.0);
         let before = self.monitor.transport().position_beats;
-        self.seek = (before != beats).then_some((beats, before));
+        self.seek = Some((beats, Instant::now()));
         self.ctl().seek(beats);
         self.moved = (before, Instant::now());
         self.status()
@@ -762,6 +772,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         false
+    }
+
+    #[test]
+    fn a_stopped_seek_shows_its_target_before_the_engine_reaches_it() {
+        let mut a = Audio::open(AudioMode::Silent);
+        a.set_project(&Project::default());
+        a.seek(4.0);
+        assert!(wait_until(|| a.status().position_beats == 4.0));
+        a.play();
+        assert!(wait_until(|| a.status().position_beats > 4.1));
+        a.stop();
+        // A new project starts at the top: the status says so at once, not after the engine
+        // has caught up with the stop and the seek.
+        a.seek(0.0);
+        assert_eq!(a.status().position_beats, 0.0);
+        assert!(wait_until(|| a.status().position_beats == 0.0));
     }
 
     #[test]

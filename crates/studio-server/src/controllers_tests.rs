@@ -31,7 +31,8 @@ async fn call(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (St
 }
 
 fn studio() -> (Router, AppState, studio_io::fake::FakeMidi) {
-    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    // Each test its own folder: tests run side by side.
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("studio-ctl-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -162,6 +163,67 @@ async fn controllers_list_scripts_take_assignments_and_run_the_transport() {
     assert_eq!(v["focus"]["track"], t);
     let label = studio_engine::device_info("synth.basic").unwrap().params[0].name;
     assert_eq!(v["controllers"][0]["view"]["knobs"][0]["label"], label);
+}
+
+#[tokio::test]
+async fn a_script_saved_over_http_is_used_kept_and_readable() {
+    let (app, st, _midi) = studio();
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/io/midi/connect",
+        Some(json!({ "id": NANO })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    // Start from the built-in script, give the nanoKONTROL a transport-less layout of our own.
+    let (s, mut script) = call(
+        &app,
+        "GET",
+        "/api/io/controllers/scripts/korg.nanokontrol2",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    script["id"] = json!("me.nano");
+    script["name"] = json!("My nano");
+    script["match"] = json!(["nanoKONTROL2 MIDI"]);
+    script["buttons"] = json!({});
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/controllers/scripts",
+        Some(json!({ "script": script })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        v["controllers"][0]["script"], "me.nano",
+        "longer match wins"
+    );
+    assert!(st.io.scripts_dir.join("me.nano.json").exists());
+    // A script that claims one CC twice is refused.
+    script["knobs"] = json!({ "cc": [0] });
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/io/controllers/scripts",
+        Some(json!({ "script": script })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = call(&app, "GET", "/api/io/controllers/scripts/no.such", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert_eq!(st.io.controllers_msg()["type"], "controllers");
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/controllers/velocity",
+        Some(json!({ "port": NANO, "curve": { "fixed": 100 } })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["controllers"][0]["velocity"], json!({ "fixed": 100 }));
 }
 
 /// Calls an MCP tool over `/mcp`: `Ok(structuredContent)` or `Err(error text)`.

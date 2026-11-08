@@ -4,9 +4,10 @@
 //! ~/.local/share/nervess-studio), `--project <file>` to open a project, `--ui <dir>` for the
 //! built UI, `--stdio` for MCP on stdin/stdout, `--no-audio` (or `NERVESS_STUDIO_NO_AUDIO=1`) to
 //! play on a silent clock instead of the audio device, `--bind <ip>`, `--audio-device <name>`,
-//! `--buffer-size <frames>`, `--plugin-path <dir>`, `--autosave <secs>` / `--no-autosave`, `--config <file>`,
-//! `--help`, `--version`. The config file (see [`studio_server::config`]) sets the same things;
-//! flags win.
+//! `--buffer-size <frames>`, `--plugin-path <dir>`, `--autosave <secs>` / `--no-autosave`,
+//! `--config <file>`, `--help`, `--version`. The config file (see [`studio_server::config`]) sets the same things;
+//! flags win. The server log goes to stderr and to daily files in `--log-dir` (see
+//! [`studio_server::logging`]).
 
 use studio_server::{run, shutdown_signal, Options};
 
@@ -25,5 +26,6 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     let opts = Options::load(args)?;
+    let _log = studio_server::logging::init(&opts.log_level, Some(&opts.log_dir()));
     run(&opts, |_| {}, shutdown_signal()).await
 }

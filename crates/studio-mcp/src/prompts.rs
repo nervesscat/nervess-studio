@@ -42,6 +42,15 @@ pub fn all() -> Vec<Prompt> {
             render: mix_check,
         },
         Prompt {
+            name: "mix_against_reference",
+            description: "Bring the mix closer to a reference track: compare loudness, tonal balance, width and dynamics with compare_to_reference, fix the biggest differences in small undoable steps, tame resonances, and re-compare.",
+            arguments: &[
+                PromptArg { name: "path", description: "The reference WAV: absolute, under the data directory, or a name from list_references", required: true },
+                PromptArg { name: "section", description: "Which part to compare, e.g. \"chorus\" (a marker) or \"bars 17-24\"; the whole song if absent", required: false },
+            ],
+            render: mix_against_reference,
+        },
+        Prompt {
             name: "continue_track",
             description: "Extend the current project in the style the human has set up: read it and their recent actions, then add the next section.",
             arguments: &[
@@ -141,6 +150,27 @@ fn make_a_track(args: &Value) -> Result<String, String> {
 4. Mix: set volumes and pans with mix (drums and bass centred, chords and lead spread), an effect or two where they help (reverb or delay on the lead, a limiter on the master).
 5. Check without ears: render_and_analyze (peak below -1 dBFS, no clipped samples, loudness about -14 LUFS), analyze_mix (every track audible, no band dominating), describe_project (the arrangement reads as intended). Fix and re-check until it is right.
 6. Report the key, tempo, progression, sounds, structure by bar, and the final loudness and peak. Everything you did is undoable."
+    ))
+}
+
+fn mix_against_reference(args: &Value) -> Result<String, String> {
+    let path = arg(args, "path").ok_or("`path` (the reference WAV) is required")?;
+    let section = match arg(args, "section") {
+        Some(s) => format!(
+            "Compare the same part of both: find where \"{s}\" is in the project (describe_project lists markers and bars) and pass its from_beats/seconds, and pick the matching stretch of the reference with ref_from_seconds/ref_seconds."
+        ),
+        None => "Compare the whole song unless a section clearly matters more (a chorus against the reference's chorus is a fairer test than a whole song with a quiet intro).".to_string(),
+    };
+    Ok(format!(
+        "Mix the current nervess-studio project toward the reference {path:?}. You cannot hear, so measure:
+
+1. compare_to_reference with path {path:?}. {section} Read `differences` and the ranked `suggestions`.
+2. Loudness first: level-match before judging tone (louder always seems better). Follow the loudness suggestion with mix (master_volume_db) or the master limiter (set_params), then compare again.
+3. Tone: work through the tonal suggestions biggest first. Prefer fixing the tracks the suggestion names (their faders, an EQ on them with add_effect/set_params) over a master EQ when one or two tracks carry the band; use at most a few dB per move.
+4. find_resonances on the master and on the tracks named in tonal suggestions; tame_resonances on any harsh, boxy or muddy ring that stands out by more than about 5 dB.
+5. Width and dynamics: act on those suggestions only when they are large (more than about 3 dB), and keep the low end centred.
+6. compare_to_reference again after each step and keep a change only if its difference shrank; undo it otherwise.
+7. Report what you changed, the differences before and after, and what is left that is a matter of taste (the human may want to keep it)."
     ))
 }
 
@@ -430,6 +460,22 @@ mod tests {
             json!({ "name": "mix_check", "arguments": { "target_lufs": "loud" } }),
         );
         assert!(bad["error"].is_object());
+        let r = s.rpc(
+            "prompts/get",
+            json!({ "name": "mix_against_reference", "arguments": { "path": "ref.wav", "section": "chorus" } }),
+        );
+        let text = r["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap();
+        assert!(
+            text.contains("compare_to_reference") && text.contains("\"chorus\""),
+            "{text}"
+        );
+        let none = s.rpc(
+            "prompts/get",
+            json!({ "name": "mix_against_reference", "arguments": {} }),
+        );
+        assert!(none["error"].is_object());
         let ok = s.rpc(
             "prompts/get",
             json!({ "name": "mix_check", "arguments": { "fix": "no" } }),

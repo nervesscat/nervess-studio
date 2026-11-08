@@ -627,7 +627,14 @@ impl Exporter<'_> {
                         fade_in_beats,
                         fade_out_beats,
                         props,
+                        warp,
                     } => {
+                        if !warp.is_plain() {
+                            self.report.warnings.push(format!(
+                                "clip {:?}: its warp (tempo-following, warp markers) and pitch are not written; it plays at its sample's own speed and pitch",
+                                c.name
+                            ));
+                        }
                         if !props.is_default() {
                             self.report.warnings.push(format!(
                                 "clip {:?}: its fade curves, reverse, normalize and gain envelope are not written (DAWproject has no place for them)",
@@ -2322,6 +2329,21 @@ pub fn import_file(project: &Project, path: &Path, opts: &ImportOptions) -> Resu
         },
         e => e,
     })
+}
+
+/// A fresh folder for the audio of one import: `<data>/imports/<name> <unix seconds>`, so two
+/// imports of files with the same name never overwrite each other's audio.
+pub fn import_dir(data_dir: &Path, name: &str) -> PathBuf {
+    let stem = crate::project::file_stem(name);
+    let base = data_dir.join("imports");
+    let secs = crate::now_secs();
+    let mut dir = base.join(format!("{stem} {secs}"));
+    let mut n = 2;
+    while dir.exists() {
+        dir = base.join(format!("{stem} {secs}-{n}"));
+        n += 1;
+    }
+    dir
 }
 
 /// Opens a `.dawproject` as a new project: the import run on an empty project. Audio goes

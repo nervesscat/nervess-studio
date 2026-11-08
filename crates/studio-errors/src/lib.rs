@@ -12,11 +12,13 @@
 pub mod audio;
 pub mod file;
 pub mod layer;
+pub mod query;
 pub mod record;
 
 pub use audio::{spawn_drainer, Kind as AudioKind, Sender as AudioSender};
 pub use file::ErrorFile;
 pub use layer::{install_panic_hook, source_for_target, ErrorLayer};
+pub use query::default_path;
 pub use record::{Level, Record, Source};
 
 use std::path::Path;

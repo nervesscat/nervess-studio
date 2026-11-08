@@ -69,7 +69,7 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-fn audio_clip(p: &Project, a: &Value) -> Result<Id, String> {
+pub(crate) fn audio_clip(p: &Project, a: &Value) -> Result<Id, String> {
     let id = resolve::clip_arg(p, a, "clip")?;
     match p.clip(id).map(|c| &c.content) {
         Some(ClipContent::Audio { .. }) => Ok(id),
@@ -78,7 +78,7 @@ fn audio_clip(p: &Project, a: &Value) -> Result<Id, String> {
 }
 
 /// The clip's sample, offset and warp.
-fn audio_of(p: &Project, clip: Id) -> (Beats, &str, f64, &Warp) {
+pub(crate) fn audio_of(p: &Project, clip: Id) -> (Beats, &str, f64, &Warp) {
     let c = p.clip(clip).expect("an audio clip");
     match &c.content {
         ClipContent::Audio {

@@ -35,6 +35,8 @@
   </keywords>
   <provides>
     <mediatype>application/x-nervess-project</mediatype>
+    <mediatype>audio/midi</mediatype>
+    <mediatype>audio/x-wav</mediatype>
     <binary>nervess-studio-desktop</binary>
   </provides>
   <content_rating type="oars-1.1"/>

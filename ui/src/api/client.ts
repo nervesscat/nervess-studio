@@ -345,6 +345,9 @@ export const api = {
     /** Loads one of those presets into the device (its states replace the device's, one undo step). */
     loadVst3Preset: (device: number, path: string) =>
       post(`/api/plugins/${device}/vst3-preset`, { path }).then((r) => json<{ device: number; preset: string }>(r)),
+    /** Saves the device's current state as a .vstpreset in the user's preset folder for its plugin. */
+    saveVst3Preset: (device: number, name: string, overwrite = false) =>
+      post(`/api/plugins/${device}/vst3-preset/save`, { name, overwrite }).then((r) => json<{ device: number; path: string }>(r)),
     /** The plugin kinds chosen to run in a host process of their own. */
     sandbox: () => fetch("/api/plugins/sandboxed").then((r) => json<SandboxChoice>(r)),
     /** Chooses (or un-chooses) a plugin kind for a host process of its own, from its next load on. */

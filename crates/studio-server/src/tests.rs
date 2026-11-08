@@ -815,6 +815,15 @@ async fn vst3_preset_routes_take_vst3_devices_only() {
     assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
     let (s, _) = call(&app, "GET", "/api/plugins/987654/vst3-presets", None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    let save = json!({ "name": "Mine" });
+    let (s, e) = call(
+        &app,
+        "POST",
+        &format!("/api/plugins/{device}/vst3-preset/save"),
+        Some(save),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -9,10 +9,12 @@
 //! - The action log calls [`note_action`] after each entry it writes and [`note_action_paused`]
 //!   while it is paused, so a record carries the seq it came after.
 
+pub mod audio;
 pub mod file;
 pub mod layer;
 pub mod record;
 
+pub use audio::{spawn_drainer, Kind as AudioKind, Sender as AudioSender};
 pub use file::ErrorFile;
 pub use layer::{install_panic_hook, source_for_target, ErrorLayer};
 pub use record::{Level, Record, Source};

@@ -31,6 +31,8 @@ export interface UiState {
   collapsedGroups: Id[];
   /** The workspace showing (layout/workspaces.ts); each keeps its own layout, per project. */
   workspace: WorkspaceId;
+  /** Tracks whose automation lanes the playlist shows. */
+  automationOpen: Id[];
 }
 
 export const DEFAULT_UI: UiState = {
@@ -47,6 +49,7 @@ export const DEFAULT_UI: UiState = {
   theme: "graphite",
   collapsedGroups: [],
   workspace: "arrange",
+  automationOpen: [],
 };
 
 const UI_KEY = "nervess.ui.v1";

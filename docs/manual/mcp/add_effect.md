@@ -10,7 +10,9 @@ Insert an effect on a track's chain (id or name) or on "master": `effect` is a k
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `effect` | string | yes |  |
+| `apply_taste` | boolean |  | Fill what you leave out from the human's taste (instrument, settled parameters, level, pan: get_taste lists them); what you pass wins. Default false |
+| `effect` | string |  |  |
+| `kind` | string |  | Same as `effect` |
 | `name` | string |  |  |
 | `params` | object |  |  |
 | `position` | integer ≥ 1 |  |  |
@@ -22,7 +24,15 @@ Insert an effect on a track's chain (id or name) or on "master": `effect` is a k
 ```json
 {
   "properties": {
+    "apply_taste": {
+      "description": "Fill what you leave out from the human's taste (instrument, settled parameters, level, pan: get_taste lists them); what you pass wins. Default false",
+      "type": "boolean"
+    },
     "effect": {
+      "type": "string"
+    },
+    "kind": {
+      "description": "Same as `effect`",
       "type": "string"
     },
     "name": {
@@ -47,8 +57,7 @@ Insert an effect on a track's chain (id or name) or on "master": `effect` is a k
     }
   },
   "required": [
-    "track",
-    "effect"
+    "track"
   ],
   "type": "object"
 }

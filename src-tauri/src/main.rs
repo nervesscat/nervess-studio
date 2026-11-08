@@ -10,10 +10,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+#[cfg(target_os = "linux")]
+mod appid;
 mod args;
 mod audio;
 mod close;
+mod drop;
+#[cfg(target_os = "linux")]
+mod gpu;
+#[cfg(target_os = "linux")]
+mod inhibit;
+mod logfile;
 mod menu;
+#[cfg(target_os = "linux")]
+mod mpris;
+#[cfg(target_os = "linux")]
+mod recent;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -39,12 +51,20 @@ fn main() {
         print!("{text}");
         return;
     }
+    logfile::tee_stderr();
+    #[cfg(target_os = "linux")]
+    gpu::apply();
+    #[cfg(target_os = "linux")]
+    appid::set();
     tauri::Builder::default()
         // First, so a second launch hands over its arguments before it builds anything.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             focus(app);
             if let Some(path) = args::project_arg(argv.iter().skip(1).cloned(), Path::new(&cwd)) {
                 api::open_project(app, path);
+            } else if args::wants_new(&argv) {
+                // As File › New Project: the UI asks first if there are unsaved changes.
+                menu::ui_action(app, "New project");
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -62,14 +82,16 @@ fn main() {
                 .inner_size(1600.0, 960.0)
                 .min_inner_size(1024.0, 640.0)
                 .maximized(true)
-                .disable_drag_drop_handler()
                 .build()?;
             exit_on_signal(&handle);
             tauri::async_runtime::spawn(boot(handle, project));
             Ok(())
         })
         .on_menu_event(menu::on_event)
-        .on_window_event(close::on_window_event)
+        .on_window_event(|window, event| {
+            close::on_window_event(window, event);
+            drop::on_window_event(window, event);
+        })
         .build(tauri::generate_context!())
         .expect("failed to build the nervess studio app")
         .run(|app, event| match event {
@@ -116,6 +138,10 @@ async fn boot(app: AppHandle, project: Option<PathBuf>) {
         api::open_project(&app, path);
     }
     audio::check(&app, &state);
+    #[cfg(target_os = "linux")]
+    mpris::start(&app);
+    #[cfg(target_os = "linux")]
+    inhibit::start(&app);
 }
 
 /// Starts the studio in-process on a free port. A project that fails to open is reported and

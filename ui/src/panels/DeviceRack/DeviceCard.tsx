@@ -2,13 +2,19 @@ import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
-import { DevicePicker, Learnable, LearnDevice, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
+import { DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
+import { api } from "../../api/client";
 import { useStudio } from "../../store";
+import { AutoParam } from "./AutoParam";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
-import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { MidiOutPort } from "./MidiOutPort";
+import { SidechainPicker } from "./SidechainPicker";
+import { PluginCrashStrip } from "./PluginCrash";
+import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { Icon } from "../../components/Icon";
 
 export interface DeviceCardProps {
   device: Device;
@@ -53,7 +59,10 @@ let copied: { kind: string; params: Record<string, number> } | null = null;
 const abSlots = new Map<Id, AbState>();
 
 /** One device in the rack: header (power, name, presets, tools, order, remove) and its params. */
-export function DeviceCard({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
+/** Re-renders only when its device or info changes (memoLatest): edits elsewhere skip the card. */
+export const DeviceCard = memoLatest(DeviceCardView, "DeviceCard");
+
+function DeviceCardView({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const devices = useStudio((s) => s.devices);
@@ -78,6 +87,13 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
   const presets = presetsOf(info);
   const current = info ? matchingPreset(device, info) : "";
   const isEffect = role === "effect";
+  const hosted = isHostedKind(device.kind);
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const openEditor = () =>
+    api.plugins.editor(device.id, true).then(
+      () => setEditorError(null),
+      (e: unknown) => setEditorError(e instanceof Error ? e.message : String(e)),
+    );
 
   const moveTo = (target: Record<string, number>) => {
     const cmd = info && setParamsCommand(device, info, target);
@@ -141,13 +157,14 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
         <span className="rack-card-name">{device.name}</span>
         {info && info.name !== device.name && <span className="rack-card-kind">{info.name}</span>}
         <span className="rack-spacer" />
+        {isEffect && (info?.sidechain || device.sidechain != null) && <SidechainPicker device={device} />}
         {role === "instrument" && onSwap && (
           <DevicePicker devices={devices} role="instrument" label="⇄" title="Replace the instrument" current={device.kind} className="rack-swap" onPick={(k) => k !== device.kind && onSwap(k)} />
         )}
         {presets.length > 0 && (
           <span className="rack-presets">
             <button className="rack-btn" title="Previous preset" onClick={() => applyPreset(stepPreset(presets, current, -1)?.name ?? "", "preset_browse")}>
-              ‹
+              <Icon name="chevronLeft" size={12} />
             </button>
             <select
               className="w-select"
@@ -165,14 +182,14 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               ))}
             </select>
             <button className="rack-btn" title="Next preset" onClick={() => applyPreset(stepPreset(presets, current, 1)?.name ?? "", "preset_browse")}>
-              ›
+              <Icon name="chevronRight" size={12} />
             </button>
           </span>
         )}
         {info && (
           <>
             <button className="rack-btn" title="Randomise (keeps output levels)" onClick={() => moveTo(randomValues(info, device))}>
-              ⚄
+              <Icon name="dice" size={12} />
             </button>
             <button
               className="rack-btn"
@@ -182,7 +199,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
                 setCopiedTick((n) => n + 1);
               }}
             >
-              ⧉
+              <Icon name="copy" size={12} />
             </button>
             <button
               className="rack-btn"
@@ -190,7 +207,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               disabled={copied?.kind !== device.kind}
               onClick={() => copied && moveTo(copied.params)}
             >
-              ⎘
+              <Icon name="paste" size={12} />
             </button>
           </>
         )}
@@ -215,10 +232,10 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
         {isEffect && (
           <>
             <button className="rack-btn" title="Move left" disabled={index === 0} onClick={() => void run({ type: "move_effect", device: device.id, index: index - 1 })}>
-              ◂
+              <Icon name="arrowLeft" size={12} />
             </button>
             <button className="rack-btn" title="Move right" disabled={index >= count - 1} onClick={() => void run({ type: "move_effect", device: device.id, index: index + 1 })}>
-              ▸
+              <Icon name="arrowRight" size={12} />
             </button>
           </>
         )}
@@ -235,13 +252,24 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
             {showFace ? "◎" : "▦"}
           </button>
         )}
+        {hosted && (
+          <button
+            className="rack-btn"
+            title={editorError ? `Plugin editor: ${editorError}` : "Open the plugin's own editor"}
+            aria-label="Open the plugin's editor"
+            onClick={() => void openEditor()}
+          >
+            <Icon name="window" size={12} />
+          </button>
+        )}
         <button className="rack-btn" title="Reset all to defaults" disabled={!info || !info.params.some((p) => isChanged(device, p))} onClick={() => info && moveTo(presetValues(info, null))}>
-          ↺
+          <Icon name="reset" size={12} />
         </button>
         <button className="rack-btn rack-remove" title={isEffect ? "Remove effect" : "Remove instrument"} onClick={() => void run({ type: "remove_device", device: device.id })}>
-          ✕
+          <Icon name="close" size={12} />
         </button>
       </div>
+      {hosted && <PluginCrashStrip device={device} />}
       {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
         <LearnDevice.Provider value={device.id}>
@@ -256,6 +284,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
                 set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
                 setMany={moveTo}
                 usual={(p) => usual[p.id]}
+                control={(p, size) => <AutoParam key={p.id} device={device} info={info} param={p} size={size} usual={usual[p.id]} />}
               />
             )}
             {info && !showFace && info.params.length > 0 && (
@@ -272,7 +301,8 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               />
             )}
             {!info && <UnknownParams device={device} />}
-            <DataFields device={device} />
+            <MidiOutPort device={device} />
+          <DataFields device={device} />
           </div>
         </LearnDevice.Provider>
       )}
@@ -368,7 +398,7 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
                       if (isChanged(device, p)) onCommit(p, p.default);
                     }}
                   >
-                    <ParamControl param={p} value={paramValue(device, p)} usual={usual[p.id]} onCommit={(value) => onCommit(p, value)} />
+                    <AutoParam device={device} info={info} param={p} usual={usual[p.id]} />
                   </div>
                 ))}
               </div>

@@ -9,22 +9,26 @@
 //! ([`scanner`]); one that crashes it is blocked ([`blocked`], [`unblock_file`]). Running
 //! instances register with [`live`], the control side's view of them: main-thread callbacks,
 //! restarts after a latency change, parameter edits made in a plugin's own editor, and state.
+//! With [`sandbox`] switched on, each plugin runs in a host process of its own instead.
 
 pub mod clap;
 #[cfg(feature = "editor")]
 pub mod editor;
 pub mod live;
 pub mod lv2;
+pub mod sandbox;
 pub mod scan;
 pub mod scanner;
+mod sidechain;
 pub mod state;
 pub mod vst3;
+pub mod vstpreset;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, RwLock};
-use studio_device::{DeviceInfo, DeviceRole, Effect, Instrument, ParamInfo, Unit};
+use studio_device::{DeviceInfo, DeviceRole, Effect, Instrument, ParamInfo, Preset, Unit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -116,6 +120,16 @@ pub struct PluginDesc {
     pub path: PathBuf,
     #[serde(default)]
     pub params: Vec<ParamDesc>,
+    /// Presets the plugin ships as parameter values (LV2 `pset:Preset`), in studio units.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<PresetDesc>,
+}
+
+/// A plugin preset as parameter values (params by id, studio units).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PresetDesc {
+    pub name: String,
+    pub params: Vec<(String, f32)>,
 }
 
 impl PluginDesc {
@@ -173,9 +187,28 @@ pub fn leak_info(d: &PluginDesc) -> &'static DeviceInfo {
     }))
 }
 
+/// Leaks a plugin's presets as device presets (bounded like [`leak_info`]).
+pub fn leak_presets(d: &PluginDesc) -> &'static [Preset] {
+    let presets: Vec<Preset> = d
+        .presets
+        .iter()
+        .map(|p| {
+            let params: Vec<(&'static str, f32)> =
+                p.params.iter().map(|(id, v)| (leak(id), *v)).collect();
+            Preset {
+                name: leak(&p.name),
+                tags: &[],
+                params: Box::leak(params.into_boxed_slice()),
+            }
+        })
+        .collect();
+    Box::leak(presets.into_boxed_slice())
+}
+
 struct Entry {
     desc: PluginDesc,
     info: &'static DeviceInfo,
+    presets: &'static [Preset],
 }
 
 static REGISTRY: OnceLock<RwLock<Vec<Entry>>> = OnceLock::new();
@@ -209,11 +242,28 @@ fn entries(plugins: Vec<PluginDesc>, old: &[Entry]) -> Vec<Entry> {
         if out.iter().any(|e| e.info.kind == kind) {
             continue;
         }
-        let info = match old.iter().find(|e| e.desc == desc) {
-            Some(e) => e.info,
-            None => leak_info(&desc),
+        let (info, mut presets) = match old.iter().find(|e| e.desc == desc) {
+            Some(e) => (e.info, e.presets),
+            None => (leak_info(&desc), leak_presets(&desc)),
         };
-        out.push(Entry { desc, info });
+        if desc.format == Format::Lv2 {
+            // User presets live outside the plugin's bundle and change without it: read them
+            // on every rebuild.
+            let user = lv2::user_presets::presets_for(&desc);
+            if !user.is_empty() {
+                let mut all = desc.clone();
+                all.presets.extend(
+                    user.into_iter()
+                        .filter(|u| !desc.presets.iter().any(|p| p.name == u.name)),
+                );
+                presets = leak_presets(&all);
+            }
+        }
+        out.push(Entry {
+            desc,
+            info,
+            presets,
+        });
     }
     out
 }
@@ -228,6 +278,17 @@ pub fn plugins() -> Vec<PluginDesc> {
 pub fn infos() -> Vec<&'static DeviceInfo> {
     let r = registry().read().unwrap();
     r.iter().map(|e| e.info).collect()
+}
+
+/// The presets a hosted plugin ships (none for kinds that are not installed plugins).
+pub fn presets(kind: &str) -> &'static [Preset] {
+    if parse_kind(kind).is_none() {
+        return &[];
+    }
+    let r = registry().read().unwrap();
+    r.iter()
+        .find(|e| e.info.kind == kind)
+        .map_or(&[], |e| e.presets)
 }
 
 pub fn info(kind: &str) -> Option<&'static DeviceInfo> {
@@ -252,6 +313,15 @@ pub fn set_plugins(plugins: Vec<PluginDesc>) {
     let old = std::mem::take(&mut *r);
     *r = entries(plugins, &old);
     failed().lock().unwrap().clear();
+}
+
+/// Reads the plugins' presets again (after a user preset was saved), keeping everything else.
+pub fn refresh_presets() {
+    let mut r = registry().write().unwrap();
+    let old = std::mem::take(&mut *r);
+    let plugins = old.iter().map(|e| e.desc.clone()).collect();
+    // Entries are reused only for unchanged descriptions; presets are re-read for LV2.
+    *r = entries(plugins, &old);
 }
 
 /// Scans the search paths again (loading only files that changed), updates the cache and the
@@ -336,6 +406,20 @@ pub fn create_instrument_tagged(
     sample_rate: f32,
     tag: u64,
 ) -> Result<Box<dyn Instrument>, String> {
+    if sandbox::enabled() {
+        return create(kind, DeviceRole::Instrument, |desc, info| {
+            sandbox::instrument(info, Some(desc.clone()), sample_rate, tag)
+        });
+    }
+    create_instrument_local(kind, sample_rate, tag)
+}
+
+/// As [`create_instrument_tagged`], always in this process (what a plugin host runs).
+pub fn create_instrument_local(
+    kind: &str,
+    sample_rate: f32,
+    tag: u64,
+) -> Result<Box<dyn Instrument>, String> {
     create(kind, DeviceRole::Instrument, |desc, info| {
         match desc.format {
             Format::Clap => clap::instrument(desc, info, sample_rate, tag),
@@ -352,6 +436,20 @@ pub fn create_effect(kind: &str, sample_rate: f32) -> Result<Box<dyn Effect>, St
 
 /// As [`create_effect`], under a tag (see [`create_instrument_tagged`]).
 pub fn create_effect_tagged(
+    kind: &str,
+    sample_rate: f32,
+    tag: u64,
+) -> Result<Box<dyn Effect>, String> {
+    if sandbox::enabled() {
+        return create(kind, DeviceRole::Effect, |desc, info| {
+            sandbox::effect(info, Some(desc.clone()), sample_rate, tag)
+        });
+    }
+    create_effect_local(kind, sample_rate, tag)
+}
+
+/// As [`create_effect_tagged`], always in this process (what a plugin host runs).
+pub fn create_effect_local(
     kind: &str,
     sample_rate: f32,
     tag: u64,
@@ -400,6 +498,10 @@ mod tests {
                     group: String::new(),
                 },
             ],
+            presets: vec![PresetDesc {
+                name: "Bright".into(),
+                params: vec![("7".into(), 12000.0)],
+            }],
         }
     }
 
@@ -448,6 +550,10 @@ mod tests {
         set_plugins(vec![synth, fx]);
         let b = info("clap:com.acme.synth").unwrap();
         assert!(std::ptr::eq(a, b), "an unchanged plugin keeps its info");
+        let p = presets("clap:com.acme.synth");
+        assert_eq!(p.len(), 1);
+        assert_eq!((p[0].name, p[0].params), ("Bright", &[("7", 12000.0)][..]));
+        assert!(presets("synth.basic").is_empty());
 
         let e = create_effect("clap:com.acme.synth", 48_000.0)
             .err()

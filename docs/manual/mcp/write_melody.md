@@ -2,7 +2,7 @@
 
 # `write_melody`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Generators · `crates/studio-mcp/src/tools/music_gen.rs`
 
 Generate a melody in `key` (default C major) that follows a `contour` (arch, valley, rise, fall, wave, flat, random; default arch), steps more than it leaps (`max_leap` scale steps, default 4), repeats its first bar's rhythm as a motif, and ends on the tonic. With a `progression` (as in write_chords, with `beats_per_chord`) strong beats favour chord tones and it ends on the last chord's root. `bars` (default 4, or the progression's length), `density` 0..1 (0.5), `grid` (rhythm resolution, default 1/8), range `low`..`high` (note names or MIDI, default C4..G5; or `octave` for two octaves from its tonic), `seed` (same seed, same melody; change it for another take). Examples: {"key":"A minor","progression":"i VI III VII","contour":"arch","track":"Lead","instrument":"lead"}; {"key":"D dorian","bars":2,"density":0.8,"grid":"1/16","contour":"wave","seed":7}. Target as in write_chords. One undoable step; returns the notes as text.
 
@@ -146,4 +146,52 @@ Generate a melody in `key` (default C major) that follows a `contour` (arch, val
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "contour": "arch",
+    "instrument": "synth.mono",
+    "key": "A minor",
+    "name": "Hook",
+    "progression": "i bVI bIII bVII",
+    "seed": 7,
+    "track": "Lead"
+  },
+  "name": "write_melody"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "chords": [
+    "Am",
+    "F",
+    "C",
+    "G"
+  ],
+  "clip": 307,
+  "created_track": "Lead",
+  "instrument": {
+    "device": 306,
+    "kind": "synth.mono",
+    "name": "Mono"
+  },
+  "key": "A minor",
+  "length": 16.0,
+  "notes": 20,
+  "range": [
+    "C4",
+    "G5"
+  ],
+  "revision": 36,
+  "seed": 7,
+  "start": "1.1",
+  "text": "F4:0.425@0.853 r:0.075 E4:0.425@0.694 r:0.075 G4:0.9@0.744 r:0.1 A4:0.425 r:0.075 B4:0.425@0.698 r:0.075 A4:0.9@0.749 r:0.1 D5:0.425@0.836 r:0.075 E5:0.425@0.683 r:0.075 G5:0.425@0.779 r:0.075 F5:1.35@0.699 r:0.15 E5:0.9@0.735 r:0.1 E5:0.425@0.829 r:0.075 C5:0.425@0.713 r:0.075 B4:0.9@0.738 r:0.1 E5:0.425@0.788 r:0.075 F5:0.425@0.693 r:0.075 G5:1.35@0.772 r:0.15 E5:0.425@0.7 r:0.075 D5:0.9@0.745 r:0.1 G4:2@0.824",
+  "track": 305
+}
+```
+

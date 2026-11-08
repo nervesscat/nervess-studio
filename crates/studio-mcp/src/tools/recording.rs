@@ -149,7 +149,15 @@ fn get_live_setup(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
                         ClipContent::Midi { notes } => Some(notes.len()),
                         ClipContent::Audio { .. } => None,
                     };
-                    json!({ "id": t.id, "name": t.name, "notes": notes })
+                    let mut v = json!({ "id": t.id, "name": t.name, "notes": notes });
+                    // A comp says which take plays where (beats from the clip's start).
+                    if !t.comp.is_empty() {
+                        let name = |id| c.takes.iter().find(|x| x.id == id).map(|x| x.name.clone());
+                        v["comp"] = t.comp.iter().map(|s| json!({
+                            "take": s.take, "take_name": name(s.take), "start": s.start, "end": s.end,
+                        })).collect::<Vec<_>>().into();
+                    }
+                    v
                 }).collect::<Vec<_>>(),
             })
         })
@@ -454,6 +462,21 @@ mod tests {
         let setup = s.ok("get_live_setup", json!({}));
         let c = &setup["clips_with_takes"][0];
         assert_eq!(c["takes"][1]["notes"], 2);
+        // A comp lists where each take plays.
+        let comped = s.ok(
+            "comp_takes",
+            json!({ "clip": c["clip"], "segments": [{ "take": 1, "start": 0, "end": 2 }, { "take": 2, "start": 2, "end": 4 }] }),
+        );
+        assert_eq!(comped["clips"][0]["comp"][1]["take"], "Take 2");
+        let setup = s.ok("get_live_setup", json!({}));
+        let comp = &setup["clips_with_takes"][0]["takes"][2];
+        assert_eq!(comp["name"], "Comp");
+        assert_eq!(comp["comp"][0]["take_name"], "Take 1");
+        assert_eq!(comp["comp"][1]["end"], 4.0);
+        assert!(setup["clips_with_takes"][0]["takes"][0]
+            .get("comp")
+            .is_none());
+        let c = &setup["clips_with_takes"][0];
         let clip = c["clip"].clone();
         let out = s.ok("choose_take", json!({ "clip": clip, "take": 1 }));
         assert_eq!(out["active_take"], c["takes"][0]["id"]);
@@ -461,7 +484,7 @@ mod tests {
             "choose_take",
             json!({ "clip": clip, "take": "take 2", "delete": true }),
         );
-        assert_eq!(s.project().clips[0].takes.len(), 1);
+        assert_eq!(s.project().clips[0].takes.len(), 2, "take 1 and the comp");
         assert_eq!(s.ok("read_recordings", json!({}))["recordings"], json!([]));
         std::fs::create_dir_all(&s.data_dir).unwrap();
         let mut log = studio_log::ActionLog::open(s.data_dir.join("actions.jsonl")).unwrap();

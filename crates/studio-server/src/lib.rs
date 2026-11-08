@@ -15,6 +15,7 @@ pub mod info;
 pub mod io;
 pub mod logging;
 pub mod plugins;
+pub mod reconnect;
 pub mod routes;
 pub mod security;
 pub mod state;
@@ -478,6 +479,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let state = AppState::new(studio, audio, ui_dir.clone());
     let addr = listener.local_addr()?;
     plugins::spawn(&state);
+    routes::browser::start(&state);
     let mut background = vec![tokio::spawn(transport::run(state.clone()))];
     if opts.autosave_secs > 0 {
         background.push(tokio::spawn(autosave::run(state.clone())));

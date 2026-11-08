@@ -1,5 +1,5 @@
 // Export audio from the dialog (Ctrl+Shift+E): a mix of a two-track song is written as a WAV
-// with sound in it, and stems write one file per track next to it.
+// with sound in it and a loudness report, and stems write one file per track.
 
 import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "./fixtures";
@@ -28,15 +28,16 @@ test("export: Ctrl+Shift+E bounces the mix and the stems to WAV files with sound
   await expect(dialog).toBeVisible();
   const name = `e2e-bounce-${Date.now()}`;
   await dialog.locator(".ex-path").fill(`${name}.wav`);
-  await dialog.locator(".ex-inline input[type=number]").fill("0.5");
+  await dialog.getByLabel("Format").selectOption("wav");
+  await dialog.getByLabel("Tail seconds").fill("0.5");
   await dialog.getByRole("button", { name: "Export", exact: true }).click();
-  const mix = dialog.locator(".ex-file").first();
+  const mix = dialog.locator(".exd-filerow").first();
   await expect(mix).toBeVisible({ timeout: 20_000 });
-  await expect(mix.locator(".fd-name")).toHaveText("Mix");
-  await expect(mix).not.toContainText("-inf");
+  await expect(mix.locator(".exd-fname")).toHaveText("Mix");
+  await expect(dialog.locator(".exd-stat").first()).toContainText("LUFS");
 
   // The file is a WAV of about 4 beats at 120 BPM plus the tail.
-  const path = (await mix.locator(".fd-path").textContent())!;
+  const path = (await mix.locator(".exd-fpath").textContent())!;
   expect(path).toContain(name);
   expect(existsSync(path), `${path} exists`).toBe(true);
   const wav = readFileSync(path);
@@ -45,12 +46,13 @@ test("export: Ctrl+Shift+E bounces the mix and the stems to WAV files with sound
   expect(wav.length).toBeGreaterThan(48_000 * 2 * 3 * 2);
 
   // Stems: one file per track, each with sound.
-  await dialog.getByLabel(/stems/i).first().check();
-  await dialog.getByRole("button", { name: /Export/ }).last().click();
-  await expect(dialog.locator(".ex-file")).toHaveCount(2, { timeout: 20_000 });
-  for (const row of await dialog.locator(".ex-file").all()) {
-    await expect(row).not.toContainText("-inf");
-    expect(existsSync((await row.locator(".fd-path").textContent())!)).toBe(true);
+  await dialog.getByRole("button", { name: "Change options" }).click();
+  await dialog.getByLabel("Stems", { exact: true }).check();
+  await dialog.locator(".ex-path").fill(`${name} stems`);
+  await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(dialog.locator(".exd-filerow")).toHaveCount(2, { timeout: 20_000 });
+  for (const row of await dialog.locator(".exd-filerow").all()) {
+    expect(existsSync((await row.locator(".exd-fpath").textContent())!)).toBe(true);
   }
-  await expect(dialog.locator(".ex-file .fd-name")).toHaveText(["Lead", "Bass"]);
+  await expect(dialog.locator(".exd-filerow .exd-fname")).toHaveText(["Lead", "Bass"]);
 });

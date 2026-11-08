@@ -7,7 +7,7 @@
 //! ([`crate::live::idle`]). When stdin closes (the studio quit or crashed) the process exits.
 
 use super::shm::{ev, Event, Shared, FLAG_SIDECHAIN};
-use super::{testdev, wake, Reply, Request, REPLY_MARK};
+use super::{testdev, wake, HostEvent, Reply, Request, EVENT_MARK, REPLY_MARK};
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -147,6 +147,53 @@ fn merge(into: &mut Vec<(String, String)>, data: &[(String, String)]) {
     }
 }
 
+#[cfg(feature = "editor")]
+fn has_editor(tag: u64) -> bool {
+    crate::live::has_editor(tag)
+}
+#[cfg(not(feature = "editor"))]
+fn has_editor(_: u64) -> bool {
+    false
+}
+#[cfg(feature = "editor")]
+fn open_editor(tag: u64) -> Result<(), String> {
+    crate::live::open_editor(tag)
+}
+#[cfg(not(feature = "editor"))]
+fn open_editor(_: u64) -> Result<(), String> {
+    Err("this plugin host was built without editor support".into())
+}
+#[cfg(feature = "editor")]
+fn close_editor(tag: u64) {
+    crate::live::close_editor(tag)
+}
+#[cfg(not(feature = "editor"))]
+fn close_editor(_: u64) {}
+#[cfg(feature = "editor")]
+fn editor_open(tag: u64) -> bool {
+    crate::live::editor_open(tag)
+}
+#[cfg(not(feature = "editor"))]
+fn editor_open(_: u64) -> bool {
+    false
+}
+
+/// Sends the studio the parameters the user moved in the plugin's own editor (and those the
+/// test devices pretend were moved there), as an event line.
+fn relay_edits() {
+    let mut edits: Vec<(String, f32)> = crate::live::take_param_edits()
+        .into_iter()
+        .map(|e| (e.param, e.value))
+        .collect();
+    edits.extend(testdev::take_edits());
+    if edits.is_empty() {
+        return;
+    }
+    let json = serde_json::to_string(&HostEvent { edits }).unwrap_or_else(|_| "{}".into());
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "\n{EVENT_MARK}{json}").and_then(|_| out.flush());
+}
+
 fn reply(r: &Reply) {
     let json = serde_json::to_string(r).unwrap_or_else(|_| "{}".into());
     let mut out = std::io::stdout().lock();
@@ -169,6 +216,7 @@ pub fn main() -> i32 {
 
     let mut running: Option<(Arc<Shared>, Arc<Mutex<Device>>, Arc<AtomicBool>)> = None;
     let mut worker = None;
+    let mut loaded_tag = 0;
     // Data the device reported through `take_data`, for devices not registered with `live`.
     let mut saved: Vec<(String, String)> = Vec::new();
     loop {
@@ -177,6 +225,7 @@ pub fn main() -> i32 {
             Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 crate::live::idle();
+                relay_edits();
                 continue;
             }
         };
@@ -224,9 +273,11 @@ pub fn main() -> i32 {
                         let (s, d, st) = (shared.clone(), device.clone(), stop.clone());
                         worker = Some(std::thread::spawn(move || process_loop(s, d, st)));
                         running = Some((shared, device, stop));
+                        loaded_tag = tag;
                         reply(&Reply {
                             latency,
                             sidechain,
+                            has_editor: has_editor(tag),
                             pid: std::process::id(),
                             ..Reply::ok()
                         });
@@ -278,6 +329,22 @@ pub fn main() -> i32 {
                 }
                 None => reply(&Reply::err("no plugin loaded".into())),
             },
+            Request::OpenEditor => match open_editor(loaded_tag) {
+                Ok(()) => reply(&Reply {
+                    editor_open: true,
+                    ..Reply::ok()
+                }),
+                Err(e) => reply(&Reply::err(e)),
+            },
+            Request::CloseEditor => {
+                close_editor(loaded_tag);
+                reply(&Reply::ok());
+            }
+            Request::EditorState => reply(&Reply {
+                has_editor: has_editor(loaded_tag),
+                editor_open: editor_open(loaded_tag),
+                ..Reply::ok()
+            }),
             Request::Quit => break,
         }
     }

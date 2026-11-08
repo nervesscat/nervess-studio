@@ -4,7 +4,7 @@
 
 [All devices](README.md) · **Instrument** · kind `synth.drumsampler` · category Drums
 
-16-pad drum sampler on GM drum notes 36..51 (pad n = note 35+n: kick 36, rim 37, snare 38, clap 39, toms 41/43/45/47/48/50, hats 42/44/46, crash 49, ride 51). Each pad: factory Sound, Tune, Decay, Pan, Level, Choke group (pads in a group cut each other), low-pass Cutoff, Start, Reverse. Data `pad.<n>` = a WAV path or factory:<name> replaces pad n's sound; `kit` = a folder of WAVs fills the pads by leading number (01..16) or name (kick, snare, clap, hat, open hat, tom, crash, ride, ...). Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character.
+16-pad drum sampler on GM drum notes 36..51 (pad n = note 35+n: kick 36, rim 37, snare 38, clap 39, toms 41/43/45/47/48/50, hats 42/44/46, crash 49, ride 51). Each pad: factory Sound, Tune, Decay, Pan, Level, Choke group (pads in a group cut each other), low-pass Cutoff, Start, Reverse and Drop (a pitch that falls back to Tune, for kick punch). Data `pad.<n>` = a WAV path or factory:<name> replaces pad n's sound; `kit` = a folder of WAVs fills the pads by leading number (01..16) or name (kick, snare, clap, hat, open hat, tom, crash, ride, ...). Retro: SP-1200, MPC60, 8-bit, S950 or Mirage character.
 
 ## Using it
 
@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track, or pick it in a track's instru
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (148)
+## Parameters (164)
 
 ### Pad 1
 
@@ -31,6 +31,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p1_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p1_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p1_reverse` | Reverse | off / on | off | on/off |
+| `p1_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 2
 
@@ -45,6 +46,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p2_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p2_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p2_reverse` | Reverse | off / on | off | on/off |
+| `p2_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 3
 
@@ -59,6 +61,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p3_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p3_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p3_reverse` | Reverse | off / on | off | on/off |
+| `p3_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 4
 
@@ -73,6 +76,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p4_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p4_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p4_reverse` | Reverse | off / on | off | on/off |
+| `p4_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 5
 
@@ -87,6 +91,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p5_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p5_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p5_reverse` | Reverse | off / on | off | on/off |
+| `p5_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 6
 
@@ -101,6 +106,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p6_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p6_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p6_reverse` | Reverse | off / on | off | on/off |
+| `p6_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 7
 
@@ -115,6 +121,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p7_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p7_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p7_reverse` | Reverse | off / on | off | on/off |
+| `p7_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 8
 
@@ -129,6 +136,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p8_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p8_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p8_reverse` | Reverse | off / on | off | on/off |
+| `p8_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 9
 
@@ -143,6 +151,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p9_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p9_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p9_reverse` | Reverse | off / on | off | on/off |
+| `p9_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 10
 
@@ -157,6 +166,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p10_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p10_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p10_reverse` | Reverse | off / on | off | on/off |
+| `p10_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 11
 
@@ -171,6 +181,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p11_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p11_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p11_reverse` | Reverse | off / on | off | on/off |
+| `p11_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 12
 
@@ -185,6 +196,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p12_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p12_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p12_reverse` | Reverse | off / on | off | on/off |
+| `p12_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 13
 
@@ -199,6 +211,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p13_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p13_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p13_reverse` | Reverse | off / on | off | on/off |
+| `p13_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 14
 
@@ -213,6 +226,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p14_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p14_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p14_reverse` | Reverse | off / on | off | on/off |
+| `p14_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 15
 
@@ -227,6 +241,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p15_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p15_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p15_reverse` | Reverse | off / on | off | on/off |
+| `p15_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Pad 16
 
@@ -241,6 +256,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `p16_cutoff` | Cutoff | 20 – 20000 | 20000 | Hz |
 | `p16_start` | Start | 0–90 % | 0 % | % (0..1) |
 | `p16_reverse` | Reverse | off / on | off | on/off |
+| `p16_drop` | Drop | 0 – 24 | 0 | semitones |
 
 ### Kit
 

@@ -2,7 +2,7 @@
 
 # `describe_sound`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Sound by words · `crates/studio-mcp/src/tools/semantic.rs`
 
 Where each enabled device of a track (or one `device`) sits along the macro words, as words: "bright" or "dark", "warm" or "thin", "punchy" or "soft", "wide" or "narrow", "spacious" or "dry", "dirty" or "clean" (only the ends it is near), with each position 0..1. A quick read of a sound before changing it with apply_adjective.
 

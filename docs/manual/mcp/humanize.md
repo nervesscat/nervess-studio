@@ -11,7 +11,7 @@ Loosen a clip's notes (or every clip on `track`): random timing up to `timing` b
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `all_named` | boolean |  | With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step |
-| `clip` | one of several |  | Clip id or name, or a list of them |
+| `clip` | one of several |  | Clip id or name ("Chords/Bridge" for one track's clip of a name), or a list of them |
 | `seed` | integer |  |  |
 | `timing` | number |  |  |
 | `track` | integer or string |  | Instead of `clip`: every note clip on this track |
@@ -44,7 +44,7 @@ Loosen a clip's notes (or every clip on `track`): random timing up to `timing` b
           "type": "array"
         }
       ],
-      "description": "Clip id or name, or a list of them"
+      "description": "Clip id or name (\"Chords/Bridge\" for one track's clip of a name), or a list of them"
     },
     "seed": {
       "type": "integer"

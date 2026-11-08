@@ -19,6 +19,7 @@ export function Clip({ resetToken }: { resetToken: number }) {
     () =>
       onFrame(() => {
         if (!hot.current && isClip(levelFrom(meters.latest, meters.at, performance.now(), "master"))) show(true);
+        return false;
       }),
     [],
   );

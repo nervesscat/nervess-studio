@@ -573,6 +573,8 @@ export interface Note {
   start: Beats;
   length: Beats;
   velocity: number;
+  /** Muted notes stay in the clip but do not play (absent when false). */
+  muted?: boolean;
 }
 
 export interface NoteSpec {
@@ -780,6 +782,8 @@ export interface RealtimeStatus {
 
 /** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
 export interface AudioInfo {
+  /** The audio API it plays through (`alsa`, `jack`, ...); null on the silent clock. */
+  host?: string | null;
   device: string | null;
   sample_rate: number;
   channels: number;
@@ -816,6 +820,29 @@ export interface AudioDevices {
   devices: string[];
   device: string | null;
   buffer_size: number | null;
+  /** The audio APIs this build has (`alsa`, `jack`, ...). */
+  hosts: AudioHost[];
+  /** The API and sample rate asked for (null: the defaults). */
+  host: string | null;
+  sample_rate: number | null;
+  /** Each device with the usual rates and the buffer range it offers. */
+  details: AudioDeviceDetail[];
+}
+
+export interface AudioHost {
+  id: string;
+  /** Usable now (JACK: a JACK server or PipeWire's JACK is running). */
+  available: boolean;
+  default: boolean;
+}
+
+export interface AudioDeviceDetail {
+  name: string;
+  default: boolean;
+  sample_rates: number[];
+  default_sample_rate: number | null;
+  /** [min, max] frames, when the device has a range. */
+  buffer_range: [number, number] | null;
 }
 
 /** The studio process (GET /api/server): how it was started, never the token. */
@@ -1387,8 +1414,30 @@ export interface ExportStems {
 }
 
 /** `POST /api/export` body. `path` is a file or folder for a mix, a folder for stems; absent: the server's default. */
-export interface ExportRequest {
+/** An export preset (`GET /api/export/presets`): a full set of options to start from. */
+export interface ExportPreset {
+  id: string;
+  name: string;
+  description: string;
   kind: "mix" | "stems";
+  options: {
+    range: ExportRange;
+    format: ExportFormatId;
+    bit_depth: ExportBitDepth;
+    bitrate_kbps?: number | null;
+    sample_rate: number;
+    render_rate?: number | null;
+    dither: "none" | "tpdf" | "shaped";
+    normalize: ExportNormalize;
+    tail_seconds: number;
+    wrap_tail: boolean;
+    channels: "mono" | "stereo";
+  };
+  stems?: ExportStems;
+}
+
+export interface ExportRequest {
+  kind: "mix" | "stems" | "sections";
   path?: string;
   range: ExportRange;
   format: string;
@@ -1401,6 +1450,7 @@ export interface ExportRequest {
   tail_seconds: number;
   channels: "mono" | "stereo";
   metadata: ExportMetadata;
+  wrap_tail?: boolean;
   stems?: ExportStems;
 }
 

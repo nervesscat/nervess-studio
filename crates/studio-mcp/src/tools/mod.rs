@@ -15,6 +15,7 @@ pub mod controllers;
 pub mod copy;
 pub mod cpu;
 pub mod describe;
+pub mod dev_errors;
 pub mod devices;
 pub mod drums;
 pub mod edit_ops;
@@ -186,5 +187,6 @@ pub fn all() -> Vec<Tool> {
     v.extend(taste_brief::tools());
     v.extend(mastering::tools());
     v.extend(inbox::tools());
+    v.extend(dev_errors::tools());
     v
 }

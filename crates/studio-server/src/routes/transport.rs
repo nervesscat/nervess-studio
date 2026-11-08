@@ -4,7 +4,9 @@
 //! - `POST /api/audition {track, pitch, velocity?, on}`: plays (or releases) a note on a
 //!   track's instrument now, for piano keys and note previews.
 //! - `GET /api/audio` → `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled,
-//!   block_frames}` (`block_frames`: frames per callback, the buffer size; 0 before it ran);
+//!   block_frames, latency_frames, output_latency_ms}` (`block_frames`: frames per callback, the buffer size; 0
+//!   before it ran; `latency_frames`: how far delay compensation holds the audio back;
+//!   `output_latency_ms`: render-to-speaker time as the device reports it);
 //!   `POST /api/audio {action: "reopen", silent?}` closes the output and opens it again (the
 //!   default device as it is now, or the silent clock), keeping position and playback.
 //!
@@ -210,6 +212,11 @@ async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Res
 }
 
 async fn get_audio(State(st): State<AppState>) -> Json<Value> {
+    Json(audio_json(&st))
+}
+
+/// `GET /api/audio`'s answer (also the MCP `get_audio_status` tool's).
+pub fn audio_json(st: &AppState) -> Value {
     let mut a = st.audio.lock().unwrap();
     let stalled = a.stalled();
     let t = a.monitor().transport();
@@ -217,6 +224,8 @@ async fn get_audio(State(st): State<AppState>) -> Json<Value> {
     v["cpu_load"] = json!(t.cpu_load);
     v["xruns"] = json!(t.xruns);
     v["block_frames"] = json!(a.monitor().block_frames());
+    v["latency_frames"] = json!(t.latency_frames);
+    v["output_latency_ms"] = json!(a.monitor().output_latency_ms(a.sample_rate()));
     v["stalled"] = json!(stalled);
-    Json(v)
+    v
 }

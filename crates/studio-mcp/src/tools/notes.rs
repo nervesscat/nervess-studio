@@ -271,8 +271,9 @@ fn transform_notes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let bpb = beats_per_bar(p.time_signature);
     let clips = resolve::clips_arg(p, a, "clip")?;
     let f = Filter::from_args(a)?;
-    let semis =
-        args::opt_i64(a, "transpose")?.unwrap_or(0) + 12 * args::opt_i64(a, "octave")?.unwrap_or(0);
+    let semis = args::opt_i64(a, "transpose")?
+        .unwrap_or(0)
+        .saturating_add(args::opt_i64(a, "octave")?.unwrap_or(0).saturating_mul(12));
     let shift = args::opt_f64(a, "shift")?.unwrap_or(0.0);
     let velocity = args::opt_f64(a, "velocity")?
         .map(|v| args::in_range("velocity", v, 0.0, 1.0))

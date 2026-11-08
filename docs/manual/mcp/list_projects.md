@@ -2,9 +2,9 @@
 
 # `list_projects`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Projects, MIDI, bounces, samples · `crates/studio-mcp/src/tools/files.rs`
 
-Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}; plus `projects_dir`, where save_project puts new files, and `current`, the file the studio has open (null when unsaved or outside the studio). Pass a path from here to open_project.
+Project files the studio knows: `recent` (opened or saved, most recent first; missing files left out) and `autosaves` (newest first), each {path (absolute), name, at (unix seconds)}, recent ones also with `summary` {tempo_bpm, time_signature, tracks, clips, duration_secs}; plus `projects_dir`, where save_project puts new files, and `current`, the file the studio has open (null when unsaved or outside the studio). Pass a path from here to open_project.
 
 ## Arguments
 
@@ -23,4 +23,38 @@ None.
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {},
+  "name": "list_projects"
+}
+```
+
+Result shape (measured numbers depend on the sound and the DSP, so they are shown as their type and lists are cut to their first item):
+
+```json
+{
+  "autosaves": [],
+  "current": "<data dir>/projects/night-drive.nervess",
+  "projects_dir": "<data dir>/projects",
+  "recent": [
+    {
+      "at": "<integer>",
+      "name": "Night Drive",
+      "path": "<data dir>/projects/night-drive.nervess",
+      "summary": {
+        "clips": "<integer>",
+        "duration_secs": "<number>",
+        "tempo_bpm": "<number>",
+        "time_signature": [
+          "<integer>"
+        ],
+        "tracks": "<integer>"
+      }
+    }
+  ]
+}
+```
+

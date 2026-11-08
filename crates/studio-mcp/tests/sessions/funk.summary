@@ -1,0 +1,7 @@
+Untitled | 100 BPM | 4/4
+sections: Intro@0 Verse@16 Chorus@48 Verse 2@80 Chorus 2@112 Bridge@144 Chorus 3@160 Outro@192
+master:  @ 0 dB
+"Drums" Instrument inst=synth.drums fx=[] vol=-2 sends=0 clips=8 notes=1106 sum=e0e54c02cb16dd54
+"Bass" Instrument inst=synth.fm4 fx=[] vol=-5 sends=0 clips=5 notes=160 sum=8a1e51d3062c2a68
+"Chords" Instrument inst=synth.fm4 fx=[] vol=-11 sends=0 clips=8 notes=592 sum=9651ea35c8c7f8c2
+"Lead" Instrument inst=synth.poly fx=[] vol=-3 sends=0 clips=3 notes=240 sum=6498d198a6fb912e

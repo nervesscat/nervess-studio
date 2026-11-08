@@ -55,6 +55,9 @@ suite("action log descriptions", () => {
       "Transposed the notes of “Riff” by 12 semitones",
     );
     expect(describeCommand({ type: "join_clips", clips: [3, 4] }, ctx)).toBe("Joined 2 clips");
+    expect(describeCommand({ type: "clear_range", start: 0, end: 4, tracks: [1, 2] }, ctx)).toMatch(/^Cleared .* on 2 tracks$/);
+    expect(describeCommand({ type: "remove_range", start: 0, end: 4, tracks: [1] }, ctx)).toMatch(/^Ripple-deleted .* on 1 track$/);
+    expect(describeCommand({ type: "copy_range", start: 0, end: 4, tracks: [1], to: 8 }, ctx)).toMatch(/^Copied .* of 1 track to /);
     expect(describeCommand({ type: "link_clips", clips: [3, 4, 5] }, ctx)).toBe("Linked 3 clips");
     expect(describeCommand({ type: "make_clip_unique", clip: 3 }, ctx)).toBe("Made “Riff” unique");
     expect(describeCommand({ type: "split_clip", clip: 3, at: 2 }, ctx)).toMatch(/^Split “Riff” at /);

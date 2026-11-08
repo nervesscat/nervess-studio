@@ -18,8 +18,17 @@ pub struct SampleInfo {
     pub bits_per_sample: u16,
 }
 
-/// Reads a WAV header and length without decoding the samples.
+/// True for FLAC data (its `fLaC` marker).
+fn is_flac(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"fLaC")
+}
+
+/// Reads a WAV or FLAC header and length without decoding the samples.
 pub fn probe(bytes: &[u8]) -> std::result::Result<(u32, u16, u16, f64), String> {
+    if is_flac(bytes) {
+        let r = claxon::FlacReader::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        return flac_info(&r.streaminfo());
+    }
     let r = hound::WavReader::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let spec = r.spec();
     if spec.sample_rate == 0 || spec.channels == 0 {
@@ -34,7 +43,8 @@ pub fn probe(bytes: &[u8]) -> std::result::Result<(u32, u16, u16, f64), String> 
     ))
 }
 
-/// Stores a WAV file's bytes in `<data>/samples/<name>-<hash>.wav` (kept if already there).
+/// Stores a WAV (or FLAC) file's bytes in `<data>/samples/<name>-<hash>.wav` (`.flac`), kept
+/// if already there.
 pub fn import(data_dir: &Path, name: &str, bytes: &[u8]) -> Result<SampleInfo> {
     let invalid = |reason: String| Error::Invalid {
         path: PathBuf::from(name),
@@ -44,14 +54,16 @@ pub fn import(data_dir: &Path, name: &str, bytes: &[u8]) -> Result<SampleInfo> {
         return Err(invalid(format!("larger than {} MB", MAX_BYTES >> 20)));
     }
     let (sample_rate, channels, bits_per_sample, seconds) =
-        probe(bytes).map_err(|e| invalid(format!("not a WAV file we can read ({e})")))?;
+        probe(bytes).map_err(|e| invalid(format!("not a WAV or FLAC file we can read ({e})")))?;
     let stem = Path::new(name)
         .file_stem()
         .map(|s| crate::project::file_stem(&s.to_string_lossy()))
         .unwrap_or_else(|| "sample".into());
-    let path = data_dir
-        .join("samples")
-        .join(format!("{stem}-{:016x}.wav", fnv1a(bytes)));
+    let path = data_dir.join("samples").join(format!(
+        "{stem}-{:016x}.{}",
+        fnv1a(bytes),
+        if is_flac(bytes) { "flac" } else { "wav" }
+    ));
     if !path.is_file() {
         write_atomic(&path, bytes)?;
     }
@@ -64,7 +76,7 @@ pub fn import(data_dir: &Path, name: &str, bytes: &[u8]) -> Result<SampleInfo> {
     })
 }
 
-/// Imports a WAV file from disk (copied, so the project keeps working if the original moves).
+/// Imports a WAV or FLAC file from disk (copied, so the project keeps working if the original moves).
 /// A sample already in `<data>/samples` is used where it is.
 pub fn import_file(data_dir: &Path, path: &Path) -> Result<SampleInfo> {
     let bytes = std::fs::read(path).map_err(io_err(path))?;
@@ -73,7 +85,7 @@ pub fn import_file(data_dir: &Path, path: &Path) -> Result<SampleInfo> {
         let (sample_rate, channels, bits_per_sample, seconds) =
             probe(&bytes).map_err(|reason| Error::Invalid {
                 path: path.to_path_buf(),
-                reason: format!("not a WAV file we can read ({reason})"),
+                reason: format!("not a WAV or FLAC file we can read ({reason})"),
             })?;
         return Ok(SampleInfo {
             path: path.to_path_buf(),
@@ -106,7 +118,7 @@ pub struct Peaks {
     pub max: Vec<f32>,
 }
 
-/// Reads a WAV file and summarises it into about `per_second` buckets per second (fewer for a
+/// Reads a WAV or FLAC file and summarises it into about `per_second` buckets per second (fewer for a
 /// sample so long it would exceed [`MAX_PEAK_BUCKETS`]). Streams the samples: nothing but the
 /// peaks is kept in memory.
 pub fn peaks(path: &Path, per_second: u32) -> Result<Peaks> {
@@ -114,6 +126,12 @@ pub fn peaks(path: &Path, per_second: u32) -> Result<Peaks> {
         path: path.to_path_buf(),
         reason,
     };
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("flac"))
+    {
+        return flac_peaks(path, per_second);
+    }
     let file = std::fs::File::open(path).map_err(io_err(path))?;
     let r = hound::WavReader::new(std::io::BufReader::new(file))
         .map_err(|e| invalid(format!("not a WAV file we can read ({e})")))?;
@@ -162,6 +180,47 @@ pub fn peaks(path: &Path, per_second: u32) -> Result<Peaks> {
     Ok(out)
 }
 
+fn flac_peaks(path: &Path, per_second: u32) -> Result<Peaks> {
+    let invalid = |reason: String| Error::Invalid {
+        path: path.to_path_buf(),
+        reason,
+    };
+    std::fs::metadata(path).map_err(io_err(path))?;
+    let mut r = claxon::FlacReader::open(path)
+        .map_err(|e| invalid(format!("not a FLAC file we can read ({e})")))?;
+    let info = r.streaminfo();
+    if info.sample_rate == 0 || info.channels == 0 {
+        return Err(invalid("no audio".into()));
+    }
+    let frames = info.samples.unwrap_or(0);
+    let mut fpb = (info.sample_rate / per_second.clamp(1, info.sample_rate)).max(1) as u64;
+    fpb = fpb.max(frames.div_ceil(MAX_PEAK_BUCKETS as u64));
+    let buckets = frames.div_ceil(fpb) as usize;
+    let mut out = Peaks {
+        seconds: frames as f64 / info.sample_rate as f64,
+        sample_rate: info.sample_rate,
+        channels: info.channels as u16,
+        frames,
+        frames_per_bucket: fpb as u32,
+        min: vec![0.0; buckets],
+        max: vec![0.0; buckets],
+    };
+    let per_bucket = fpb * info.channels as u64;
+    let scale = 1.0 / (1u64 << (info.bits_per_sample.clamp(1, 32) - 1)) as f32;
+    for (i, s) in r.samples().enumerate() {
+        let v = s.map_err(|e| invalid(e.to_string()))? as f32 * scale;
+        let b = (i as u64 / per_bucket) as usize;
+        if b < buckets {
+            out.min[b] = out.min[b].min(v);
+            out.max[b] = out.max[b].max(v);
+        }
+    }
+    let round = |v: &mut f32| *v = (v.clamp(-1.0, 1.0) * 1000.0).round() / 1000.0;
+    out.min.iter_mut().for_each(round);
+    out.max.iter_mut().for_each(round);
+    Ok(out)
+}
+
 /// A stored sample as the browser lists it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SampleEntry {
@@ -171,7 +230,8 @@ pub struct SampleEntry {
     pub info: SampleInfo,
 }
 
-/// Every sample in `<data>/samples`, by name; files that are not readable WAVs are skipped.
+/// Every sample in `<data>/samples`, by name; files that are not readable WAVs or FLACs are
+/// skipped.
 /// Reads headers only.
 pub fn list(data_dir: &Path) -> Vec<SampleEntry> {
     let Ok(dir) = std::fs::read_dir(data_dir.join("samples")) else {
@@ -179,13 +239,9 @@ pub fn list(data_dir: &Path) -> Vec<SampleEntry> {
     };
     let mut out: Vec<SampleEntry> = dir
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wav")))
+        .filter(|p| is_audio_path(p))
         .filter_map(|path| {
-            let r = hound::WavReader::open(&path).ok()?;
-            let spec = r.spec();
-            if spec.sample_rate == 0 || spec.channels == 0 {
-                return None;
-            }
+            let (sample_rate, channels, bits_per_sample, seconds) = probe_file(&path).ok()?;
             let stem = path.file_stem()?.to_string_lossy().into_owned();
             // `<name>-<16 hex digits>` as `import` names them; anything else keeps its stem.
             let name = match stem.rsplit_once('-') {
@@ -197,10 +253,10 @@ pub fn list(data_dir: &Path) -> Vec<SampleEntry> {
             Some(SampleEntry {
                 name,
                 info: SampleInfo {
-                    seconds: r.duration() as f64 / spec.sample_rate as f64,
-                    sample_rate: spec.sample_rate,
-                    channels: spec.channels,
-                    bits_per_sample: spec.bits_per_sample,
+                    seconds,
+                    sample_rate,
+                    channels,
+                    bits_per_sample,
                     path,
                 },
             })
@@ -213,6 +269,53 @@ pub fn list(data_dir: &Path) -> Vec<SampleEntry> {
             .then(a.info.path.cmp(&b.info.path))
     });
     out
+}
+
+fn flac_info(
+    i: &claxon::metadata::StreamInfo,
+) -> std::result::Result<(u32, u16, u16, f64), String> {
+    if i.sample_rate == 0 || i.channels == 0 {
+        return Err("no audio".into());
+    }
+    let seconds = i.samples.unwrap_or(0) as f64 / i.sample_rate as f64;
+    Ok((
+        i.sample_rate,
+        i.channels as u16,
+        i.bits_per_sample as u16,
+        seconds,
+    ))
+}
+
+/// A file's header as (rate, channels, bits, seconds): WAV or FLAC, by its first bytes.
+pub fn probe_file(path: &Path) -> std::result::Result<(u32, u16, u16, f64), String> {
+    let mut head = [0u8; 4];
+    {
+        use std::io::Read;
+        let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        f.read_exact(&mut head).map_err(|e| e.to_string())?;
+    }
+    if is_flac(&head) {
+        let r = claxon::FlacReader::open(path).map_err(|e| e.to_string())?;
+        return flac_info(&r.streaminfo());
+    }
+    let r = hound::WavReader::open(path).map_err(|e| e.to_string())?;
+    let spec = r.spec();
+    if spec.sample_rate == 0 || spec.channels == 0 {
+        return Err("no audio".into());
+    }
+    Ok((
+        spec.sample_rate,
+        spec.channels,
+        spec.bits_per_sample,
+        r.duration() as f64 / spec.sample_rate as f64,
+    ))
+}
+
+/// True for the extensions stored samples have: `.wav` and `.flac`.
+pub fn is_audio_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav") || e.eq_ignore_ascii_case("flac"))
 }
 
 /// 64-bit FNV-1a: a stable content hash for file names (not for security).
@@ -265,6 +368,37 @@ mod tests {
             peaks(&dir.join("nope.wav"), 100),
             Err(Error::Io { .. })
         ));
+    }
+
+    #[test]
+    fn imports_lists_and_summarises_flac() {
+        let dir = std::env::temp_dir().join(format!("studio-sample-flac-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let audio = studio_engine::Stereo {
+            sample_rate: 48_000,
+            left: vec![0.5; 24_000],
+            right: vec![-0.25; 24_000],
+        };
+        let bytes = studio_engine::flac::encode(&audio, 16);
+        let info = import(&dir, "Pad.flac", &bytes).unwrap();
+        assert!(info.path.extension().is_some_and(|e| e == "flac"));
+        assert!((info.seconds - 0.5).abs() < 1e-9);
+        assert_eq!(
+            (info.sample_rate, info.channels, info.bits_per_sample),
+            (48_000, 2, 16)
+        );
+        let l = list(&dir);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].name, "Pad");
+        let p = peaks(&info.path, 100).unwrap();
+        assert_eq!((p.frames, p.min.len()), (24_000, 50));
+        assert!(
+            p.max.iter().all(|&v| (v - 0.5).abs() < 2e-3),
+            "{:?}",
+            &p.max[..3]
+        );
+        assert!(p.min.iter().all(|&v| (v + 0.25).abs() < 2e-3));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

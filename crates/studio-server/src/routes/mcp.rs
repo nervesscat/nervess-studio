@@ -245,6 +245,18 @@ impl studio_mcp::Host for Host<'_> {
                 self.st.broadcast(&io.status_msg());
                 Ok(outputs())
             }
+            "mtc_out" => {
+                let rate = match args.get("mtc").and_then(Value::as_str) {
+                    None => None,
+                    Some(name) => Some(
+                        studio_io::sync::MtcRate::from_name(name)
+                            .ok_or(format!("mtc {name:?}: one of 24, 25, 29.97, 30"))?,
+                    ),
+                };
+                io.live.set_clock_out_mtc(rate);
+                self.st.broadcast(&io.status_msg());
+                Ok(outputs())
+            }
             "clock_in" => {
                 let port = args
                     .get("port")

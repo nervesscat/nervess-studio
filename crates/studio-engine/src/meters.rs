@@ -191,6 +191,9 @@ pub struct MeterFrame {
     /// RMS (left, right) of the master.
     pub master_rms: [f32; 2],
     pub master_analysis: MasterAnalysis,
+    /// RMS (left, right) per track, by track id, for the mixer's RMS and K-scale meters.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub track_rms: BTreeMap<Id, [f32; 2]>,
     /// Gain reduction (dB, > 0) of the effects turning their signal down, by device id;
     /// effects not reducing are left out.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -326,15 +329,17 @@ impl Meters {
         self.reduction_count.store(0, Relaxed);
     }
 
-    /// Peaks, plus the master's RMS and analysis, as streamed to the UI.
+    /// Peaks and RMS of every meter, plus the master's analysis, as streamed to the UI.
     pub fn frame(&self) -> MeterFrame {
         let n = self.count.load(Relaxed).min(MAX_TRACKS);
         let master = self.master.read();
+        let levels: Vec<(Id, Level)> = self.tracks[..n]
+            .iter()
+            .map(|s| (s.id.load(Relaxed), s.level.read()))
+            .collect();
         MeterFrame {
-            tracks: self.tracks[..n]
-                .iter()
-                .map(|s| (s.id.load(Relaxed), s.level.read().peak))
-                .collect(),
+            tracks: levels.iter().map(|(id, l)| (*id, l.peak)).collect(),
+            track_rms: levels.iter().map(|(id, l)| (*id, l.rms)).collect(),
             master: master.peak,
             master_rms: master.rms,
             master_analysis: self.analysis.read(),
@@ -509,6 +514,30 @@ mod tests {
         assert_eq!(h.master.peak, [0.0, 0.0]);
         assert_eq!(h.tracks[&1].peak, [0.0, 0.0]);
         assert!(!m.levels().clipped);
+    }
+
+    #[test]
+    fn the_frame_carries_each_tracks_rms() {
+        let m = Meters::default();
+        assert!(m.frame().track_rms.is_empty());
+        let lvl = |p: f32, r: f32| Level {
+            peak: [p, p],
+            rms: [r, r / 2.0],
+        };
+        let fall = Meters::fall(256, 48_000.0);
+        m.publish(
+            [(4, lvl(0.8, 0.5)), (6, lvl(0.2, 0.1))].into_iter(),
+            lvl(0.9, 0.6),
+            fall,
+        );
+        let f = m.frame();
+        assert_eq!(f.track_rms[&4], [0.5, 0.25]);
+        assert_eq!(f.track_rms[&6], [0.1, 0.05]);
+        assert_eq!(f.tracks[&4], [0.8, 0.8]);
+        assert_eq!(
+            f.track_rms.keys().collect::<Vec<_>>(),
+            f.tracks.keys().collect::<Vec<_>>()
+        );
     }
 
     #[test]

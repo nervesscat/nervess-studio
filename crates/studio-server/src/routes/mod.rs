@@ -10,8 +10,10 @@ pub mod dawproject;
 pub mod demos;
 pub mod errors;
 pub mod files;
+pub mod freeze;
 pub mod history;
 pub mod inbox;
+pub mod interchange;
 pub mod io;
 pub mod log;
 pub mod mcp;
@@ -29,6 +31,7 @@ pub mod semantic;
 pub mod start;
 pub mod status;
 pub mod taste;
+pub mod taste_corrections;
 pub mod track_presets;
 pub mod transport;
 pub mod ui;
@@ -60,8 +63,10 @@ pub fn app(state: AppState) -> Router {
         .merge(controllers::router())
         .merge(midi::router())
         .merge(dawproject::router())
+        .merge(interchange::router())
         .merge(music::router())
         .merge(bounce::router())
+        .merge(freeze::router())
         .merge(audio_tools::router())
         .merge(samples::router())
         .merge(browser::router())
@@ -69,6 +74,7 @@ pub fn app(state: AppState) -> Router {
         .merge(track_presets::router())
         .merge(peaks::router())
         .merge(taste::router())
+        .merge(taste_corrections::router())
         .merge(semantic::router())
         .merge(status::router())
         .merge(inbox::router())

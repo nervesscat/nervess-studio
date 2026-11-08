@@ -30,6 +30,8 @@
 .mx-pan { display: flex; justify-content: center; height: 42px; }
 .mx-pan-spacer { height: 42px; }
 .mx-buttons { display: flex; justify-content: center; gap: 2px; height: 18px; }
+.mx-stereo { display: flex; justify-content: center; align-items: center; gap: 1px; height: 22px; }
+.mx-stereo .w-toggle { min-width: 0; padding: 0 2px; font-size: 9px; }
 .mx-fader { display: flex; justify-content: center; align-items: flex-start; gap: 2px; }
 
 .mixer { outline: none; }

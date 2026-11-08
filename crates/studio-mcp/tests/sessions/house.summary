@@ -1,0 +1,8 @@
+Night Shift | 124 BPM | 4/4
+sections: Intro@0 Build@32 Drop@64 Break@128 Drop 2@160 Outro@224
+master: fx.ms_eq > fx.multiband > fx.imager > fx.master_limiter @ 0 dB
+"Drums" Instrument inst=synth.drums fx=[] vol=-2 sends=0 clips=5 notes=1092 sum=17927c30dddcca44
+"Bass" Instrument inst=synth.mono fx=[] vol=-5 sends=0 clips=3 notes=160 sum=5bcf0dcd2a8bda00
+"Chords" Instrument inst=synth.poly fx=[] vol=-10 sends=0 clips=4 notes=672 sum=ee46c395f954a1e0
+"Lead" Instrument inst=synth.poly fx=[] vol=-6 sends=0 clips=3 notes=220 sum=62788b6136ff2014
+"FX" Instrument inst=synth.drums fx=[] vol=-12 sends=0 clips=2 notes=8 sum=2a38f814fa08d880

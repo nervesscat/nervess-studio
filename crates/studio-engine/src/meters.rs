@@ -114,6 +114,8 @@ impl AtomicAnalysis {
 struct TrackSlot {
     id: AtomicU64,
     level: AtomicLevel,
+    /// The track's share of the block's time (f32 bits; 1.0 = the whole deadline).
+    dsp: AtomicU32,
 }
 
 /// One effect's gain reduction (dB, as f32 bits).
@@ -167,6 +169,9 @@ pub struct MeterFrame {
     /// effects not reducing are left out.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub reduction: BTreeMap<Id, f32>,
+    /// Each track's share of the audio deadline (1.0 = all of it), tracks under 0.01% left out.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dsp: BTreeMap<Id, f32>,
 }
 
 /// The highest peak of a meter since the last [`Meters::reset_held`], linear per channel.
@@ -254,10 +259,33 @@ impl Meters {
         self.reduction_count.store(n, Relaxed);
     }
 
+    /// Audio thread: each track's rendering cost as a share of the block's duration
+    /// (`block_ns`), in the same order as the levels. Does not allocate.
+    pub(crate) fn publish_costs(&self, costs: impl Iterator<Item = (Id, f32)>, block_ns: f32) {
+        let block_ns = block_ns.max(1.0);
+        for (slot, (id, ns)) in self.tracks.iter().zip(costs) {
+            if slot.id.load(Relaxed) == id {
+                slot.dsp.store((ns / block_ns).to_bits(), Relaxed);
+            }
+        }
+    }
+
+    /// Each track's share of the audio deadline (1.0 = all of it) as last published; tracks
+    /// costing under 0.01% are left out.
+    pub fn dsp(&self) -> BTreeMap<Id, f32> {
+        let n = self.count.load(Relaxed).min(MAX_TRACKS);
+        self.tracks[..n]
+            .iter()
+            .map(|s| (s.id.load(Relaxed), f32::from_bits(s.dsp.load(Relaxed))))
+            .filter(|(_, d)| d.is_finite() && *d >= 1e-4)
+            .collect()
+    }
+
     /// Audio thread: lets every meter fall (transport stopped, nothing rendered).
     pub(crate) fn clear(&self) {
         for slot in self.tracks.iter() {
             slot.level.clear();
+            slot.dsp.store(0, Relaxed);
         }
         self.master.clear();
         self.analysis.publish(&MasterAnalysis::default());
@@ -282,6 +310,7 @@ impl Meters {
                 .iter()
                 .map(|s| (s.id.load(Relaxed), f32::from_bits(s.db.load(Relaxed))))
                 .collect(),
+            dsp: self.dsp(),
         }
     }
 

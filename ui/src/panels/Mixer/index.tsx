@@ -9,10 +9,10 @@ import { Strip } from "./Strip";
 import "./mixer.css";
 import { Connecting } from "../../components/EmptyState";
 
-/** Space the strip uses above and below the fader (colour, name, inserts, pan, buttons, peak, the
+/** Space the strip uses above and below the fader (colour, name, inserts, pan, strip stages, buttons, peak, the
  * gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
  * wrong the strips no longer fit the panel and it scrolls. */
-const STRIP_CHROME = 226;
+const STRIP_CHROME = 252;
 /** The sends box, when there are returns to send to. */
 const SENDS_H = 66;
 
@@ -135,6 +135,7 @@ export function Mixer() {
                   solo={t.solo}
                   armed={t.armed}
                   isReturn={t.kind === "return"}
+                  monitorTrack={t}
                   sends={t.sends}
                   returns={t.kind === "return" ? undefined : returnList}
                   firstReturn={t.kind === "return" && i === split.tracks.length}

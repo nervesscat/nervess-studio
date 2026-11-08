@@ -31,8 +31,13 @@ tower = { version = "0.5", features = ["util"] }
 
 # Media keys through MPRIS on the session bus (src/mpris.rs); the single-instance plugin
 # already brings zbus in.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
+# The desktop's recent files (src/recent.rs); Tauri already links GTK 3.
+gtk = "0.18"
 
 [profile.dev]
 debug = 0

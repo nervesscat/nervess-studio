@@ -2,7 +2,7 @@
 
 # `render_track`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Track renders, comparisons, key hints · `crates/studio-mcp/src/tools/hints.rs`
 
 Render one `track` (id or name) alone, whatever the mute/solo state, and measure it like render_and_analyze: peak_db, rms_db, loudness_lufs (BS.1770 gated, null for silence), clipped_samples, stereo_correlation, silent (peak below -100 dB) and dominant bands (within 6 dB of the loudest of sub/bass/low_mid/mid/high_mid/air). Options: `effects` (default true; false renders the dry instrument without the track's effect chain), `fader` (default true; false ignores the track's volume and pan), `post_master` (default false; true also runs the master chain and master fader). Levels are dBFS rounded to 0.1. `write_wav: true` writes the audio to <data dir>/renders/ and returns its path. Nothing in the project changes.
 

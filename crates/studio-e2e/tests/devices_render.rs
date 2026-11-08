@@ -37,6 +37,12 @@ const NOISY: &[(&str, &str)] = &[
     ("fx.tape_echo", "tape hiss (the `hiss` parameter)"),
 ];
 
+/// Instruments that make no sound of their own: an external instrument plays hardware over
+/// MIDI.
+fn silent_by_design(kind: &str) -> bool {
+    kind == "synth.external"
+}
+
 fn noisy(kind: &str) -> bool {
     NOISY.iter().any(|(k, _)| *k == kind)
 }
@@ -221,7 +227,7 @@ fn render_instrument(
         }
         let (l, r) = play(inst.as_mut());
         let peak = check(report, info.kind, &setup, "notes", &l, &r);
-        if matches!(setup, Setup::Defaults) && peak < 1e-3 {
+        if matches!(setup, Setup::Defaults) && peak < 1e-3 && !silent_by_design(info.kind) {
             report.fail(format!("{} [defaults]: silent (peak {peak:e})", info.kind));
         }
         // All notes off, then a second of nothing: no stuck notes, and the output settles.
@@ -382,7 +388,7 @@ fn render_project(report: &Report, instrument: &str, effect: Option<&str>) {
     if peak > SAFE_PEAK {
         report.fail(format!("{label}: peak {peak:.2} > {SAFE_PEAK}"));
     }
-    if effect.is_none() && peak < 1e-3 {
+    if effect.is_none() && peak < 1e-3 && !silent_by_design(instrument) {
         report.fail(format!("{label}: silent (peak {peak:e})"));
     }
 }

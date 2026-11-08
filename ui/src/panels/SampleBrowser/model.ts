@@ -107,6 +107,16 @@ export function subfolders(entries: readonly Pick<BrowserEntry, "rel">[], folder
   return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
+/** "Verse, keeper,, too bright" → ["verse", "keeper", "too bright"]. */
+export function splitTags(text: string): string[] {
+  const out: string[] = [];
+  for (const t of text.split(",")) {
+    const v = t.trim().toLowerCase();
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
 /** Seconds until the next bar line at `beat` (for starting a synced loop on the bar). */
 export function secondsToNextBar(beat: number, bpm: number, beatsPerBar: number): number {
   if (bpm <= 0 || beatsPerBar <= 0) return 0;

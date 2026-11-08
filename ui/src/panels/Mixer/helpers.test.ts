@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, Project, Track } from "../../api/types";
-import { clickMode, monitorState, dspBand, dspShare, dspText, insertDropCommands, dropIndex, isAudible, isClip, levelFrom, loadNarrow, meterTicks, muteCommands, NARROW_KEY, peakText, saveNarrow, soloCommands, tickLabel } from "./helpers";
+import { armToggleCommand, clearCommands, clickMode, dropIndex, insertDropCommands, isAudible, isClip, levelFrom, loadNarrow, meterTicks, monitorState, muteCommands, NARROW_KEY, nudgeDb, outputCommand, outputOf, outputTargets, peakText, saveNarrow, soloCommands, tickLabel, unityCommand, volumeNudgeCommand } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;
@@ -165,21 +165,6 @@ describe("dragging inserts between strips", () => {
   });
 });
 
-describe("track DSP readout", () => {
-  const frame = { tracks: {}, master: [0, 0] as [number, number], dsp: { "3": 0.123, "4": 0.004 } };
-  it("reads a fresh frame's share and ignores stale ones", () => {
-    expect(dspShare(frame, 1000, 1100, 3)).toBe(0.123);
-    expect(dspShare(frame, 1000, 5000, 3)).toBe(0);
-    expect(dspShare(frame, 1000, 1100, 9)).toBe(0);
-    expect(dspShare(null, 0, 0, 3)).toBe(0);
-  });
-  it("formats and bands it", () => {
-    expect(dspText(0.123)).toBe("12%");
-    expect(dspText(0.004)).toBe("<1%");
-    expect(dspText(0)).toBe("");
-    expect([dspBand(0.05), dspBand(0.2), dspBand(0.4)]).toEqual(["low", "mid", "high"]);
-  });
-});
 
 describe("monitor switch", () => {
   const io = (audio_input: unknown, monitoring: boolean) => ({ audio_input, monitoring });
@@ -190,5 +175,72 @@ describe("monitor switch", () => {
     expect(monitorState({ kind: "audio", armed: true }, io(null, false))).toBe("no-input");
     expect(monitorState({ kind: "audio", armed: true }, io({ device: "x" }, true))).toBe("on");
     expect(monitorState({ kind: "audio", armed: true }, io({ device: "x" }, false))).toBe("off");
+  });
+});
+
+describe("mixer output routing", () => {
+  const t = (id: number, kind: Track["kind"], group: number | null = null) => ({ id, name: `T${id}`, kind, group }) as Track;
+  // G1 holds A and G2; G2 holds B. G3 stands alone. R is a return.
+  const tracks = [t(1, "group"), t(2, "instrument", 1), t(3, "group", 1), t(4, "audio", 3), t(5, "group"), t(6, "return")];
+  const ids = (xs: Track[]) => xs.map((x) => x.id);
+
+  it("offers every group to a plain track", () => {
+    expect(ids(outputTargets(tracks, 2))).toEqual([1, 3, 5]);
+    expect(outputOf(tracks, 4)).toBe(3);
+  });
+
+  it("never offers a group itself or its descendants", () => {
+    expect(ids(outputTargets(tracks, 1))).toEqual([5]);
+    expect(ids(outputTargets(tracks, 3))).toEqual([1, 5]);
+    expect(outputCommand(tracks, 1, 3)).toBeNull();
+    expect(outputCommand(tracks, 1, 1)).toBeNull();
+  });
+
+  it("keeps returns on the master", () => {
+    expect(outputTargets(tracks, 6)).toEqual([]);
+    expect(outputCommand(tracks, 6, 5)).toBeNull();
+    expect(outputOf(tracks, 6)).toBeNull();
+  });
+
+  it("routes as set_track_group, and not when nothing changes", () => {
+    expect(outputCommand(tracks, 2, 5)).toEqual({ type: "set_track_group", track: 2, group: 5 });
+    expect(outputCommand(tracks, 2, null)).toEqual({ type: "set_track_group", track: 2, group: null });
+    expect(outputCommand(tracks, 2, 1)).toBeNull();
+    expect(outputCommand(tracks, 5, null)).toBeNull();
+  });
+});
+
+describe("mixer keys", () => {
+  const vt = (id: number, volume_db: number, extra: Partial<Track> = {}) => ({ id, kind: "instrument", solo: false, mute: false, armed: false, bus: { volume_db }, ...extra }) as Track;
+
+  it("nudges within the fader's range, to 0.1 dB", () => {
+    expect(nudgeDb(0, 1)).toBe(1);
+    expect(nudgeDb(-3.2, -0.1)).toBe(-3.3);
+    expect(nudgeDb(0.1 + 0.2, 0.1)).toBe(0.4);
+    expect(nudgeDb(5.5, 1)).toBe(6);
+    expect(nudgeDb(6, 1)).toBeNull();
+    expect(nudgeDb(-144, 1)).toBe(-89);
+    expect(nudgeDb(-89.5, -1)).toBe(-144);
+    expect(nudgeDb(-144, -1)).toBeNull();
+  });
+
+  it("turns key presses into one command each", () => {
+    const p = project(vt(1, -6), vt(2, 0, { kind: "return" }));
+    expect(volumeNudgeCommand(p, 1, 1)).toEqual({ type: "set_track_volume", track: 1, volume_db: -5 });
+    expect(volumeNudgeCommand(p, 9, 1)).toBeNull();
+    expect(unityCommand(p, 1)).toEqual({ type: "set_track_volume", track: 1, volume_db: 0 });
+    expect(unityCommand(p, 2)).toBeNull();
+    expect(armToggleCommand(p, 1)).toEqual({ type: "set_track_armed", track: 1, armed: true });
+    expect(armToggleCommand(p, 2)).toBeNull();
+  });
+
+  it("clears every solo or mute", () => {
+    const p = project(track(1, true, true), track(2), track(3, true));
+    expect(clearCommands(p, "solo")).toEqual([
+      { type: "set_track_solo", track: 1, solo: false },
+      { type: "set_track_solo", track: 3, solo: false },
+    ]);
+    expect(clearCommands(p, "mute")).toEqual([{ type: "set_track_mute", track: 1, mute: false }]);
+    expect(clearCommands(project(track(1)), "mute")).toEqual([]);
   });
 });

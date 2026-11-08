@@ -86,13 +86,24 @@ impl ActionSink for Vec<(Actor, Source, Action)> {
 }
 
 const HISTORY_LIMIT: usize = 500;
+/// How many revisions [`Session::is_state_of`] remembers.
+const STATES_KEPT: usize = 4096;
 
 pub struct Session {
     project: Project,
-    /// The states undo goes back to, each with the step that left it; newest last.
-    undo: Vec<(Project, Step)>,
-    /// The states redo goes forward to, each with the step that makes it; next last.
-    redo: Vec<(Project, Step)>,
+    /// The states undo goes back to, each with the step that left it and its state id; newest
+    /// last.
+    undo: Vec<(Project, Step, u64)>,
+    /// The states redo goes forward to, each with the step that makes it and its state id; next
+    /// last.
+    redo: Vec<(Project, Step, u64)>,
+    /// Which state the project is in: a new id for every change, the same id again when undo or
+    /// redo come back to a state. Ids are never reused.
+    state: u64,
+    next_state: u64,
+    /// The state each recent revision left, oldest first, so a revision (the one last saved) can
+    /// be compared with the current state.
+    states: std::collections::VecDeque<(u64, u64)>,
     /// Whether older steps fell off [`HISTORY_LIMIT`].
     truncated: bool,
     sink: Option<Box<dyn ActionSink>>,
@@ -110,6 +121,9 @@ impl Session {
             undo: Vec::new(),
             redo: Vec::new(),
             truncated: false,
+            state: 0,
+            next_state: 1,
+            states: std::collections::VecDeque::from([(0, 0)]),
             sink: None,
             revision: 0,
             gesture: None,
@@ -162,11 +176,11 @@ impl Session {
             Ok(outcome) => {
                 let prev = std::mem::replace(&mut self.project, next);
                 match self.undo.last_mut().filter(|_| joins) {
-                    Some((_, step)) => step.join(&command),
+                    Some((_, step, _)) => step.join(&command),
                     None => self.push_undo(prev, Step::new(actor, source, &[command.clone()])),
                 }
                 self.redo.clear();
-                self.revision += 1;
+                self.changed_state();
                 self.emit(
                     actor,
                     source,
@@ -244,7 +258,7 @@ impl Session {
         let prev = std::mem::replace(&mut self.project, next);
         self.push_undo(prev, Step::new(actor, source, &commands));
         self.redo.clear();
-        self.revision += 1;
+        self.changed_state();
         for (i, (command, outcome)) in commands
             .into_iter()
             .zip(outcomes.iter().cloned())
@@ -264,23 +278,25 @@ impl Session {
     }
 
     pub fn undo(&mut self, actor: &Actor, source: Source) -> bool {
-        let Some((prev, step)) = self.undo.pop() else {
+        let Some((prev, step, id)) = self.undo.pop() else {
             return false;
         };
         let cur = std::mem::replace(&mut self.project, prev);
-        self.redo.push((cur, step));
-        self.revision += 1;
+        self.redo.push((cur, step, self.state));
+        self.state = id;
+        self.bump();
         self.emit(actor, source, Action::Undo);
         true
     }
 
     pub fn redo(&mut self, actor: &Actor, source: Source) -> bool {
-        let Some((next, step)) = self.redo.pop() else {
+        let Some((next, step, id)) = self.redo.pop() else {
             return false;
         };
         let cur = std::mem::replace(&mut self.project, next);
         self.push_undo(cur, step);
-        self.revision += 1;
+        self.state = id;
+        self.bump();
         self.emit(actor, source, Action::Redo);
         true
     }
@@ -309,14 +325,25 @@ impl Session {
         self.undo.clear();
         self.redo.clear();
         self.truncated = false;
-        self.revision += 1;
+        self.changed_state();
+    }
+
+    /// Whether the project is in the state revision `revision` left it in: the same edits, not
+    /// just an equal project. Undoing back to a saved revision is that state again; making the
+    /// same edit anew is not. `false` for revisions too old to remember (more than a few
+    /// thousand changes ago).
+    pub fn is_state_of(&self, revision: u64) -> bool {
+        let i = self.states.partition_point(|&(r, _)| r < revision);
+        self.states
+            .get(i)
+            .is_some_and(|&(r, s)| r == revision && s == self.state)
     }
 
     /// The undo history: every step that can be undone or redone, labelled, and where the
     /// session stands.
     pub fn history(&self) -> History {
-        let mut steps: Vec<Step> = self.undo.iter().map(|(_, s)| s.clone()).collect();
-        steps.extend(self.redo.iter().rev().map(|(_, s)| s.clone()));
+        let mut steps: Vec<Step> = self.undo.iter().map(|(_, s, _)| s.clone()).collect();
+        steps.extend(self.redo.iter().rev().map(|(_, s, _)| s.clone()));
         History {
             position: self.undo.len(),
             steps,
@@ -338,10 +365,20 @@ impl Session {
         moved
     }
 
+    /// What undo would undo: the newest undo step's label.
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.last().map(|(_, s, _)| s.label.as_str())
+    }
+
+    /// What redo would redo: the next redo step's label.
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.last().map(|(_, s, _)| s.label.as_str())
+    }
+
     /// Names the newest undo step (a tool that made it from several commands knows what it
     /// was: "Place tracks in stereo"). Returns false when there is none.
     pub fn label_step(&mut self, label: &str) -> bool {
-        let Some((_, step)) = self.undo.last_mut() else {
+        let Some((_, step, _)) = self.undo.last_mut() else {
             return false;
         };
         step.label = label.into();
@@ -370,11 +407,28 @@ impl Session {
         }
     }
 
+    /// Pushes the state the project was in (`self.state`) and the step that leaves it.
     fn push_undo(&mut self, prev: Project, step: Step) {
-        self.undo.push((prev, step));
+        self.undo.push((prev, step, self.state));
         if self.undo.len() > HISTORY_LIMIT {
             self.undo.remove(0);
             self.truncated = true;
+        }
+    }
+
+    /// The project changed into a new state.
+    fn changed_state(&mut self) {
+        self.state = self.next_state;
+        self.next_state += 1;
+        self.bump();
+    }
+
+    /// A new revision, remembered with the state it left.
+    fn bump(&mut self) {
+        self.revision += 1;
+        self.states.push_back((self.revision, self.state));
+        if self.states.len() > STATES_KEPT {
+            self.states.pop_front();
         }
     }
 
@@ -543,6 +597,8 @@ mod gesture_tests {
         assert_eq!(s.project().track(t).unwrap().bus.volume_db, -3.0);
         assert_eq!(s.jump(&me, Source::Ui, 2), 0);
 
+        assert_eq!(s.undo_label(), Some("Set track volume ×3"));
+        assert_eq!(s.redo_label(), Some("Set track volume + 1 more"));
         assert!(s.label_step("Fader ride"));
         assert_eq!(s.history().steps[1].label, "Fader ride");
         // A named step keeps its name through undo and redo.
@@ -575,5 +631,45 @@ mod gesture_tests {
             (super::HISTORY_LIMIT, super::HISTORY_LIMIT)
         );
         assert!(h.truncated);
+    }
+
+    #[test]
+    fn undo_back_to_a_revision_is_its_state_again() {
+        let mut s = session();
+        let me = Actor::human();
+        let t = add_synth_track(&mut s);
+        let saved = s.revision();
+        assert!(s.is_state_of(saved));
+        let vol = |db: f32| Command::SetTrackVolume {
+            track: t,
+            volume_db: db,
+        };
+        s.execute(&me, Source::Ui, vol(-3.0)).unwrap();
+        assert!(!s.is_state_of(saved));
+        s.undo(&me, Source::Ui);
+        assert!(s.is_state_of(saved), "undone back to it");
+        s.redo(&me, Source::Ui);
+        assert!(!s.is_state_of(saved));
+        s.undo(&me, Source::Ui);
+        // The same project made anew is another state: there is no telling it is equal without
+        // comparing, and the saved file's history is gone.
+        s.execute(&me, Source::Ui, vol(0.0)).unwrap();
+        assert!(!s.is_state_of(saved));
+
+        // A gesture's further steps change the state, and undo comes back from all of them.
+        let before = s.revision();
+        s.execute_gesture(&me, Source::Ui, vol(-1.0), "fader")
+            .unwrap();
+        let mid = s.revision();
+        s.execute_gesture(&me, Source::Ui, vol(-2.0), "fader")
+            .unwrap();
+        assert!(!s.is_state_of(mid));
+        s.undo(&me, Source::Ui);
+        assert!(s.is_state_of(before));
+        // A load is a new state; unknown revisions are no state.
+        s.load(Project::default());
+        assert!(!s.is_state_of(before));
+        assert!(s.is_state_of(s.revision()));
+        assert!(!s.is_state_of(s.revision() + 5));
     }
 }

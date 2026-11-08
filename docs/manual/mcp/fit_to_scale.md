@@ -11,8 +11,9 @@ Move every note of a clip that is outside `key`'s scale to the nearest scale not
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `all_named` | boolean |  | With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step |
-| `clip` | one of several | yes | Clip id or name, or a list of them |
+| `clip` | one of several |  | Clip id or name ("Chords/Bridge" for one track's clip of a name), or a list of them |
 | `key` | string | yes |  |
+| `track` | integer or string |  | Instead of `clip`: every note clip on this track |
 
 <details><summary>Input schema</summary>
 
@@ -41,14 +42,20 @@ Move every note of a clip that is outside `key`'s scale to the nearest scale not
           "type": "array"
         }
       ],
-      "description": "Clip id or name, or a list of them"
+      "description": "Clip id or name (\"Chords/Bridge\" for one track's clip of a name), or a list of them"
     },
     "key": {
       "type": "string"
+    },
+    "track": {
+      "description": "Instead of `clip`: every note clip on this track",
+      "type": [
+        "integer",
+        "string"
+      ]
     }
   },
   "required": [
-    "clip",
     "key"
   ],
   "type": "object"

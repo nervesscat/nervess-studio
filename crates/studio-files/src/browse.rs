@@ -44,7 +44,7 @@ fn modified(m: &std::fs::Metadata) -> Option<u64> {
 
 /// The folders and `.nervess` files in `dir`.
 pub fn list(dir: &Path) -> std::io::Result<Listing> {
-    let dir = std::fs::canonicalize(dir)?;
+    let dir = crate::paths::plain(std::fs::canonicalize(dir)?);
     let mut entries: Vec<Entry> = Vec::new();
     for e in std::fs::read_dir(&dir)?.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();

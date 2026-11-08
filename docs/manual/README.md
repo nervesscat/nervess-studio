@@ -14,8 +14,14 @@ agent, is one undoable step and lands in the action log.
 | [Mixer](mixer.md) | Channel strips, faders, pan, mute/solo, inserts, master. |
 | [Routing](routing.md) | Outputs, groups, sends, returns, sidechains, stereo tools, track delay, delay compensation, the routing matrix. |
 | [Device rack](device-rack.md) | A track's instrument and effect chain: parameters, presets, faces. |
+| [Plugins](plugins.md) | CLAP and VST3: where the studio looks, scanning and blocked plugins, state, editors, missing plugins. |
 | [Sound macros](macros.md) | Brighter, warmer, more space...: changing a sound in words, on a device or a whole track. |
 | [Browser](browser.md) | Finding instruments, effects and presets and adding them. |
+| [Presets](presets.md) | Device presets, chains and templates: search, favourites, apply, audition, save. |
+| [Meters](meters.md) | Master levels, clip hold, loudness, correlation, spectrum. |
+| [Agent panel and inbox](agent-panel.md) | What the connected agent does live, accept or reject; asking an agent for something. |
+| [Automation](automation.md) | Values that change over the song: lanes for volume, pan and any device parameter, drawn in the playlist and piano roll, or written by agents. |
+| [Export](export.md) | Mix, stems and MIDI out of the studio, from the UI and `nervess`, and delivery loudness targets. |
 | [Sample browser and library](sample-browser.md) | The built-in sample library, your folders, tempo/key columns, synced previews, tags, kits. |
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
 | [Your taste](taste.md) | What the studio learns about your taste, the Profile tab (pin, forget, reset, export, delete), what agents do with it. |

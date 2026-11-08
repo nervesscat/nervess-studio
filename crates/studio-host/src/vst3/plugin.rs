@@ -12,8 +12,8 @@ use studio_device::Unit;
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler,
     IComponentTrait, IConnectionPoint, IConnectionPointTrait, IEditController,
-    IEditControllerTrait, MediaTypes_, ParameterInfo, ParameterInfo_::ParameterFlags_, SpeakerArr,
-    SpeakerArrangement, String128,
+    IEditControllerTrait, IMidiMapping, IMidiMappingTrait, MediaTypes_, ParamID, ParameterInfo,
+    ParameterInfo_::ParameterFlags_, SpeakerArr, SpeakerArrangement, String128,
 };
 use vst3::Steinberg::{kResultOk, FUnknown, IBStream, IPluginBaseTrait, IPluginFactoryTrait, TUID};
 use vst3::{ComPtr, ComWrapper, Interface};
@@ -156,6 +156,15 @@ impl Plugin {
         }
         plugin.sync_controller();
         Ok(plugin)
+    }
+
+    /// The parameter the plugin maps a MIDI controller to on bus 0, channel 0 (VST3 has no MIDI:
+    /// pitch bend and the mod wheel reach a plugin as the parameters its `IMidiMapping` names).
+    pub fn midi_param(&self, controller: i16) -> Option<ParamID> {
+        let mapping = self.controller.as_ref()?.cast::<IMidiMapping>()?;
+        let mut id: ParamID = 0;
+        let r = unsafe { mapping.getMidiControllerAssignment(0, 0, controller, &mut id) };
+        (r == kResultOk).then_some(id)
     }
 
     /// Hands the component's state to a separate controller so their parameters agree.

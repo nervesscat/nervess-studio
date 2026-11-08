@@ -8,7 +8,7 @@
 //! instance reports itself crashed until it is [reloaded](super::reload).
 
 use super::shm::{ev, Event, Shared, FLAG_SIDECHAIN, MAX_FRAMES};
-use super::{wake, Reply, Request, Slot, REPLY_MARK};
+use super::{wake, HostEvent, Reply, Request, Slot, EVENT_MARK, REPLY_MARK};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -29,6 +29,9 @@ pub(crate) struct Conn {
     pub pid: u32,
     pub latency: usize,
     pub sidechain: bool,
+    pub has_editor: bool,
+    /// Editor edits the host reported, not yet taken by the control side.
+    edits: Arc<Mutex<Vec<(String, f32)>>>,
 }
 
 const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -48,15 +51,28 @@ impl Conn {
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
         let dead = Arc::new(AtomicBool::new(false));
+        let edits: Arc<Mutex<Vec<(String, f32)>>> = Arc::default();
         let (tx, rx) = mpsc::channel();
         {
             let dead = dead.clone();
+            let edits = edits.clone();
             let shm = shm.clone();
             std::thread::Builder::new()
                 .name("plugin-host-reader".into())
                 .spawn(move || {
                     for line in BufReader::new(stdout).lines() {
                         let Ok(line) = line else { break };
+                        if let Some(json) = line.strip_prefix(EVENT_MARK) {
+                            if let Ok(e) = serde_json::from_str::<HostEvent>(json) {
+                                let mut q = edits.lock().unwrap_or_else(|e| e.into_inner());
+                                for (id, v) in e.edits {
+                                    // The latest value per parameter is what matters.
+                                    q.retain(|(i, _)| *i != id);
+                                    q.push((id, v));
+                                }
+                            }
+                            continue;
+                        }
                         let Some(json) = line.strip_prefix(REPLY_MARK) else {
                             continue;
                         };
@@ -81,6 +97,8 @@ impl Conn {
             replies: Mutex::new(rx),
             latency: 0,
             sidechain: false,
+            has_editor: false,
+            edits,
         };
         let Request::Load {
             kind,
@@ -109,6 +127,7 @@ impl Conn {
         conn.shm.unlink();
         conn.latency = r.latency;
         conn.sidechain = r.sidechain;
+        conn.has_editor = r.has_editor;
         Ok(conn)
     }
 
@@ -133,6 +152,11 @@ impl Conn {
             Err(mpsc::RecvTimeoutError::Timeout) => Err("the plugin host did not answer".into()),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err("the plugin host has crashed".into()),
         }
+    }
+
+    /// Editor edits reported since the last call, latest value per parameter (control side).
+    pub fn take_edits(&self) -> Vec<(String, f32)> {
+        std::mem::take(&mut *self.edits.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// Kills the host (a hung one, or before reloading).

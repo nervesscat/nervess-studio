@@ -27,6 +27,7 @@ const actions: MenuActions = {
   exportMidi: vi.fn(),
   saveTemplate: vi.fn(),
   unsavedWork: vi.fn(),
+  audioFiles: vi.fn(),
   previousVersions: vi.fn(),
   startPage: vi.fn(),
   projectInfo: vi.fn(),

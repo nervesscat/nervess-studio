@@ -30,6 +30,9 @@ export interface Project {
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
+  /** What undo and redo would do: the step's label ("Set track volume"), null when nothing. */
+  undo_label?: string | null;
+  redo_label?: string | null;
   /** The file the project is saved in (server-side), and whether it has unsaved changes. */
   file?: ProjectFileStatus;
 }
@@ -152,6 +155,50 @@ export interface FolderListing {
   entries: { name: string; path: string; kind: "folder" | "project"; bytes: number | null; modified: number | null }[];
   /** Starting points: projects folder, home, music, recent projects' folders. */
   places: { name: string; path: string }[];
+}
+
+/** An audio file the project plays (`GET /api/media`). */
+export interface MediaFile {
+  /** As the clips have it: relative to the project's folder, or absolute. */
+  source: string;
+  /** Where that resolves to. */
+  path: string;
+  exists: boolean;
+  bytes: number | null;
+  /** Clips (and frozen tracks) playing it. */
+  uses: number;
+  tracks: string[];
+}
+
+/** `GET /api/media` (and the reply of `relink`). */
+export interface MediaPool {
+  /** The folder relative sources resolve in. */
+  base: string;
+  files: MediaFile[];
+  missing: number;
+}
+
+/** `POST /api/media/consolidate`: what collecting the audio into `<project folder>/Audio` copies. */
+export interface ConsolidatePlan {
+  copies: { source: string; from: string; to: string; new_source: string; bytes: number }[];
+  in_pool: string[];
+  missing: string[];
+  bytes: number;
+  /** False for a dry run. */
+  applied: boolean;
+}
+
+/** A file in the project's `Audio/` that nothing (not even a kept version) plays. */
+export interface UnusedMedia {
+  path: string;
+  bytes: number;
+}
+
+/** `POST /api/media/search`. */
+export interface MediaSearch {
+  folders: string[];
+  /** Per missing source, the files found by name, best first. */
+  found: { source: string; candidates: string[] }[];
 }
 
 /** From `beat` on, the tempo is `bpm` (until the next change). */
@@ -356,6 +403,8 @@ export type ClipContent =
       fade_out_beats: number;
       /** Left out when every property is at its default. */
       props?: AudioClipProps;
+      /** Tempo-following, warp markers and pitch; absent for a plain clip. */
+      warp?: Warp;
     };
 
 /** Mirrors `studio_core::NormalizeMode`. */
@@ -385,6 +434,33 @@ export interface AudioClipProps {
   normalize_loudness_db?: number;
   remove_dc: boolean;
   gain_envelope?: GainPoint[];
+}
+
+/** How a warped clip is stretched (`studio_core::WarpMode`). */
+export type WarpMode = "tonal" | "beats" | "repitch";
+
+/** Pins a moment of the sample to a beat of the clip (`studio_core::WarpMarker`). */
+export interface WarpMarker {
+  id: Id;
+  /** Seconds into the sample file. */
+  sample_seconds: number;
+  /** Beats from the clip's start in the arrangement. */
+  beat: Beats;
+}
+
+/** An audio clip's stretch and pitch settings (`studio_core::Warp`). */
+export interface Warp {
+  /** Follow the project's tempo. */
+  enabled: boolean;
+  original_bpm?: number;
+  mode: WarpMode;
+  /** Sorted by sample time; beats rise with it. */
+  markers?: WarpMarker[];
+  /** Semitones, -48..48. */
+  transpose: number;
+  /** -100..100. */
+  cents: number;
+  preserve_formants: boolean;
 }
 
 export interface Note {
@@ -441,6 +517,9 @@ export type AutomationCommand =
   | { type: "remove_automation_points"; lane: Id; from: Beats; to: Beats }
   | { type: "set_automation_enabled"; lane: Id; enabled: boolean };
 
+/** Points every audio clip playing `from` at `to` instead (one undo step). */
+export type RelinkAudioCommand = { type: "relink_audio"; from: string; to: string };
+
 export type Unit =
   | "normal" | "hz" | "db" | "ms" | "seconds" | "semitones" | "cents"
   | "ratio" | "bpm" | "choice" | "toggle" | "generic";
@@ -463,6 +542,8 @@ export interface DeviceInfo {
   category: string;
   description: string;
   params: ParamInfo[];
+  /** Effects: whether it listens to a sidechain (key) input (GET /api/devices). */
+  sidechain?: boolean;
 }
 
 export interface ActionEntry {
@@ -582,6 +663,17 @@ export interface TransportState {
 /** `panic` silences every note and effect tail at once. */
 export type TransportAction = "play" | "stop" | "seek" | "toggle" | "panic";
 
+/** How the audio thread is scheduled (`studio_engine::rt::RealtimeStatus`). */
+export interface RealtimeStatus {
+  realtime: boolean;
+  /** fifo, rr, other, batch, idle or unknown. */
+  policy: string;
+  priority: number;
+  /** already (the sound server's), direct, rtkit, off (NERVESS_NO_REALTIME), none, unknown. */
+  via: string;
+  error?: string;
+}
+
 /** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
 export interface AudioInfo {
   device: string | null;
@@ -589,9 +681,13 @@ export interface AudioInfo {
   channels: number;
   /** Why there is no device, when there is none. */
   fallback: string | null;
+  /** How the audio thread is scheduled; null on the silent clock. */
+  realtime?: RealtimeStatus | null;
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** How far what is heard trails the transport: the delay compensation the devices' latency needs, in frames. */
+  latency_frames?: number;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
   /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
@@ -823,6 +919,8 @@ export interface RecordSettings {
   midi_offset_ms: number;
   /** Bars of the song played before the record point when recording from a stop (0 = off). */
   pre_roll_bars: number;
+  /** Cycle merge: MIDI loop passes add up into one instead of becoming takes. */
+  loop_merge: boolean;
 }
 
 /** `GET /api/io/midi/outputs`: the MIDI output ports, and the ones an external instrument plays. */
@@ -855,6 +953,17 @@ export interface IoStatus {
   clock_out?: string | null;
   /** Step input while on (`studio_io::StepInput`). */
   step_input?: StepInput | null;
+  /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
+  capture_notes?: number;
+  /** The MIDI input the studio follows as clock master, and what it hears from it. */
+  clock_in?: { port: string; running: boolean; bpm: number | null; beat: number } | null;
+}
+
+/** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */
+export interface CaptureResult {
+  status: IoStatus;
+  created: Id[];
+  notes: number;
 }
 
 /** `POST /api/io/audio-input` body. */
@@ -1190,6 +1299,13 @@ export interface RunningPlugin {
   /** It has an editor that can be shown on this system. */
   has_editor: boolean;
   editor_open: boolean;
+  /** Runs in a host process of its own (`studio_host::sandbox`). */
+  sandboxed: boolean;
+  pid: number | null;
+  /** Its host exited or stopped answering: bypassed until reloaded. */
+  crashed: boolean;
+  /** It stopped answering (rather than exiting). */
+  hung: boolean;
 }
 
 /** Step input: notes and chords played while not recording land in `clip` at `cursor`. */

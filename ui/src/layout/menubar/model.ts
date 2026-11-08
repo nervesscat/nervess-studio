@@ -42,6 +42,7 @@ export interface MenuActions {
   /** File's sheets with no key: save as template, unsaved work and autosave. */
   saveTemplate: () => void;
   unsavedWork: () => void;
+  audioFiles: () => void;
   previousVersions: () => void;
   startPage: () => void;
   projectInfo: () => void;
@@ -54,7 +55,8 @@ export interface MenuActions {
 export interface TopMenu {
   id: string;
   label: string;
-  /** The letter underlined for Alt+letter (none of them a key a panel binds with Alt). */
+  /** The letter underlined for Alt+letter. Where focus is, a panel's own Alt shortcut for the same
+   * letter wins (MenuBar), so a menu letter never takes a panel's key. */
   mnemonic: string;
   items: MenuEntry[];
 }
@@ -104,6 +106,7 @@ export function buildMenus(
         sc("Save project", { label: state.dirty ? "Save project ●" : "Save project", disabled: noProject }),
         "Save as…",
         { label: "Save as template…", disabled: noProject, run: actions.saveTemplate },
+        { label: "Audio files (missing, relink)…", disabled: noProject, run: actions.audioFiles },
         { label: "Previous versions…", disabled: noProject, run: actions.previousVersions },
         { label: "Project info and notes…", disabled: noProject, run: actions.projectInfo },
         { label: "Save a copy…", disabled: noProject, run: actions.saveCopy },
@@ -157,6 +160,7 @@ export function buildMenus(
         sc("Layout: arrange", { label: "Workspace: Arrange" }),
         sc("Layout: edit", { label: "Workspace: Edit" }),
         sc("Layout: mix", { label: "Workspace: Mix" }),
+        sc("Layout: sound design", { label: "Workspace: Sound design" }),
         sc("Reset layout", { label: "Reset layout" }),
         SEPARATOR,
         sc("Zoom in"),

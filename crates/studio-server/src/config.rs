@@ -16,8 +16,10 @@
 //!
 //! [audio]
 //! enabled = true              # false: play on a silent clock
+//! host = "jack"               # alsa or jack (PipeWire's JACK: lowest latency); default: alsa
 //! device = "USB Audio"        # an output device by name; default: the system's
 //! buffer_size = 256           # frames; default: the device's
+//! sample_rate = 48000         # Hz; default: the device's
 //!
 //! [plugins]
 //! paths = ["~/plugins"]       # looked in before the standard CLAP/VST3 folders
@@ -34,6 +36,9 @@
 use serde::Deserialize;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+
+/// Sample rates the studio accepts asking for, in Hz.
+pub const RATE_RANGE: std::ops::RangeInclusive<u32> = 8_000..=384_000;
 
 /// The parsed file. `None` is "not set": the default (or the flag) applies.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -57,8 +62,10 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct AudioConfig {
     pub enabled: Option<bool>,
+    pub host: Option<String>,
     pub device: Option<String>,
     pub buffer_size: Option<u32>,
+    pub sample_rate: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -91,6 +98,9 @@ impl Config {
         c.auth_token_file = c.auth_token_file.map(|p| expand_home(&p));
         if c.audio.buffer_size == Some(0) {
             anyhow::bail!("audio.buffer_size must be at least 1 frame");
+        }
+        if let Some(r) = c.audio.sample_rate.filter(|r| !RATE_RANGE.contains(r)) {
+            anyhow::bail!("audio.sample_rate {r} is outside 8000-384000 Hz");
         }
         Ok(c)
     }
@@ -220,9 +230,37 @@ pub fn remember_audio(
     )
 }
 
+/// Writes the audio API and sample rate (`None`: removed, the defaults) into `[audio]`.
+pub fn remember_backend(
+    path: &Path,
+    host: Option<&str>,
+    sample_rate: Option<u32>,
+) -> anyhow::Result<()> {
+    write_keys(
+        path,
+        "audio",
+        &[
+            ("host", host.map(toml_edit::Value::from)),
+            (
+                "sample_rate",
+                sample_rate.map(|n| toml_edit::Value::from(i64::from(n))),
+            ),
+        ],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_host_and_rate_parse_and_are_checked() {
+        let c = Config::parse("[audio]\nhost = \"jack\"\nsample_rate = 96000").unwrap();
+        assert_eq!(c.audio.host.as_deref(), Some("jack"));
+        assert_eq!(c.audio.sample_rate, Some(96_000));
+        assert!(Config::parse("[audio]\nsample_rate = 100").is_err());
+        assert!(Config::parse("[audio]\nsample_rate = 1000000").is_err());
+    }
 
     #[test]
     fn parses_every_key() {

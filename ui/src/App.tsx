@@ -25,6 +25,7 @@ import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
 import { Toasts } from "./overlays/Toasts";
+import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
 
 /** The window title: project name and an unsaved-changes mark. Its own component, so the first
@@ -91,6 +92,7 @@ export function App() {
       <AskAgent />
       <ConnectAgent />
       <TokenPrompt />
+      <Welcome />
     </>
   );
 }

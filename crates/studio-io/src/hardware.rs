@@ -66,8 +66,9 @@ impl MidiInputs for MidirInputs {
         mut on_message: MidiCallback,
     ) -> Result<Box<dyn MidiConnection>, IoError> {
         let (mut input, ports) = midir_ports()?;
-        // Clock and active sensing would wake us thousands of times a minute for nothing.
-        input.ignore(midir::Ignore::TimeAndActiveSense);
+        // Active sensing would wake us hundreds of times a minute for nothing; clock is kept
+        // for following a master (live input drops it otherwise, before anything else).
+        input.ignore(midir::Ignore::ActiveSense);
         let (_, p) = ports
             .into_iter()
             .find(|(id, _)| id == port)

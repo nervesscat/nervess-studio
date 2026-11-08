@@ -1,6 +1,6 @@
 // Drag-and-drop in the mixer: a strip dragged by its name past another reorders the tracks
 // (the playlist follows), an insert dragged below another reorders the chain, and a
-// right-click on an insert removes it.
+// right-click on an insert opens its menu, whose Remove effect removes it.
 
 import type { Locator, Page } from "@playwright/test";
 import type { Project } from "../src/api/types";
@@ -19,7 +19,7 @@ async function dragBetween(page: Page, from: Locator, to: Locator, at: (b: { x: 
   await page.mouse.up();
 }
 
-test("mixer: reorder strips and inserts by dragging, right-click removes an insert", async ({ studio: page, request }) => {
+test("mixer: reorder strips and inserts by dragging, an insert's right-click menu removes it", async ({ studio: page, request }) => {
   const a = await addTrackFromUi(page, request);
   const b = await addTrackFromUi(page, request);
   const c = await addTrackFromUi(page, request);
@@ -50,9 +50,10 @@ test("mixer: reorder strips and inserts by dragging, right-click removes an inse
   let p = await expectProject(request, (p) => p.tracks.find((t) => t.id === a.id)!.bus.effects.at(-1)!.kind === "fx.delay", "delay moved last");
   expect(p.tracks.find((t) => t.id === a.id)!.bus.effects.map((d) => d.kind)).toEqual(["fx.drive", "fx.chorus", "fx.delay"]);
 
-  // Right-click the drive: removed. (The strip redraws after the studio answers: wait for it.)
+  // Right-click the drive, Remove effect: removed. (The strip redraws after the studio answers.)
   await expect(inserts.nth(0)).toContainText(/drive/i);
   await inserts.nth(0).click({ button: "right" });
+  await page.locator(".cm-item", { hasText: "Remove effect" }).click();
   p = await expectProject(request, (p) => p.tracks.find((t) => t.id === a.id)!.bus.effects.length === 2, "drive removed");
   expect(p.tracks.find((t) => t.id === a.id)!.bus.effects.map((d) => d.kind)).toEqual(["fx.chorus", "fx.delay"]);
 });

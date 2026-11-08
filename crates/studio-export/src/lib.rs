@@ -15,7 +15,9 @@ pub mod dither;
 pub mod flac;
 pub mod id3;
 pub mod level;
+pub mod lossy;
 pub mod metadata;
+pub mod presets;
 pub mod report;
 pub mod resample;
 pub mod wav;
@@ -34,11 +36,9 @@ use studio_engine::{Stereo, Syncer};
 pub enum Error {
     #[error("{0}")]
     Invalid(String),
-    #[error("{path}: {source}")]
-    Io {
-        path: PathBuf,
-        source: std::io::Error,
-    },
+    // Not named `source`, so the OS error is not also reported as the chain's source.
+    #[error("{path}: {io}")]
+    Io { path: PathBuf, io: std::io::Error },
     #[error("export cancelled")]
     Cancelled,
 }
@@ -61,6 +61,8 @@ pub enum Range {
     /// A span of beats (a selection in the playlist).
     #[serde(alias = "beats")]
     Selection { from_beats: Beats, to_beats: Beats },
+    /// The section a marker starts: to the next marker, or the end of the song.
+    Marker { id: Id },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -69,6 +71,11 @@ pub enum Format {
     #[default]
     Wav,
     Flac,
+    Mp3,
+    /// Ogg Vorbis.
+    Ogg,
+    /// Ogg Opus (always 48 kHz).
+    Opus,
 }
 
 impl Format {
@@ -76,6 +83,23 @@ impl Format {
         match self {
             Self::Wav => "wav",
             Self::Flac => "flac",
+            Self::Mp3 => "mp3",
+            Self::Ogg => "ogg",
+            Self::Opus => "opus",
+        }
+    }
+
+    pub fn lossy(self) -> bool {
+        matches!(self, Self::Mp3 | Self::Ogg | Self::Opus)
+    }
+
+    /// The bit rates offered (lossy formats) and the default.
+    pub fn bitrates_kbps(self) -> (&'static [u32], u32) {
+        match self {
+            Self::Mp3 => (lossy::MP3_KBPS, lossy::MP3_DEFAULT_KBPS),
+            Self::Ogg => (lossy::VORBIS_KBPS, lossy::VORBIS_DEFAULT_KBPS),
+            Self::Opus => (lossy::OPUS_KBPS, lossy::OPUS_DEFAULT_KBPS),
+            Self::Wav | Self::Flac => (&[], 0),
         }
     }
 
@@ -84,6 +108,9 @@ impl Format {
         match p.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "wav" | "wave" => Some(Self::Wav),
             "flac" => Some(Self::Flac),
+            "mp3" => Some(Self::Mp3),
+            "ogg" | "oga" => Some(Self::Ogg),
+            "opus" => Some(Self::Opus),
             _ => None,
         }
     }
@@ -130,11 +157,16 @@ pub struct ExportOptions {
     /// The rate the project renders at before conversion (default: the file's rate). Synths
     /// sound as they do in the studio when this is the studio's rate.
     pub render_rate: Option<u32>,
+    /// MP3, Ogg Vorbis and Opus: the bit rate (default 320, 192 and 160 kbps).
+    pub bitrate_kbps: Option<u32>,
     /// When reducing to 16 or 24 bits.
     pub dither: Dither,
     pub normalize: Normalize,
     /// Seconds rendered after the range for reverb and release tails (0 to 60).
     pub tail_seconds: f64,
+    /// Fold the tail back onto the start, so the file is exactly the range long and loops
+    /// seamlessly (the start then hears the end's reverb, as it does when the loop repeats).
+    pub wrap_tail: bool,
     pub channels: Channels,
     pub metadata: Metadata,
 }
@@ -147,9 +179,11 @@ impl Default for ExportOptions {
             bit_depth: BitDepth::Int24,
             sample_rate: 48_000,
             render_rate: None,
+            bitrate_kbps: None,
             dither: Dither::Tpdf,
             normalize: Normalize::None,
             tail_seconds: 2.0,
+            wrap_tail: false,
             channels: Channels::Stereo,
             metadata: Metadata::default(),
         }
@@ -213,6 +247,30 @@ pub fn formats() -> Vec<FormatInfo> {
             lossy: false,
             bitrates_kbps: vec![],
         },
+        FormatInfo {
+            id: Format::Mp3,
+            name: "MP3",
+            ext: "mp3",
+            bit_depths: vec![],
+            lossy: true,
+            bitrates_kbps: lossy::MP3_KBPS.to_vec(),
+        },
+        FormatInfo {
+            id: Format::Ogg,
+            name: "Ogg Vorbis",
+            ext: "ogg",
+            bit_depths: vec![],
+            lossy: true,
+            bitrates_kbps: lossy::VORBIS_KBPS.to_vec(),
+        },
+        FormatInfo {
+            id: Format::Opus,
+            name: "Opus",
+            ext: "opus",
+            bit_depths: vec![],
+            lossy: true,
+            bitrates_kbps: lossy::OPUS_KBPS.to_vec(),
+        },
     ]
 }
 
@@ -226,6 +284,8 @@ pub struct Exported {
     pub format: Format,
     pub bit_depth: BitDepth,
     pub sample_rate: u32,
+    /// Lossy formats: the bit rate, kbps.
+    pub bitrate_kbps: Option<u32>,
     pub channels: u16,
     pub seconds: f64,
     pub bytes: u64,
@@ -267,6 +327,10 @@ pub fn span(project: &Project, range: &Range, tail: f64) -> Result<(Beats, f64)>
             from_beats,
             to_beats,
         } => (from_beats, to_beats),
+        Range::Marker { id } => match project.section(id) {
+            Some((from, to)) => (from, to.unwrap_or_else(|| project.length_beats())),
+            None => return Err(invalid(format!("no marker {id}"))),
+        },
     };
     if !from.is_finite() || !to.is_finite() {
         return Err(invalid("the range must be finite"));
@@ -299,7 +363,38 @@ pub fn check(opts: &ExportOptions) -> Result<()> {
     if opts.format == Format::Flac && opts.bit_depth == BitDepth::Float32 {
         return Err(invalid("FLAC is 16 or 24 bit"));
     }
+    if opts.format == Format::Mp3 && !lossy::MP3_RATES.contains(&opts.sample_rate) {
+        return Err(invalid(format!(
+            "MP3 is written at {:?} Hz",
+            lossy::MP3_RATES
+        )));
+    }
+    let (rates, _) = opts.format.bitrates_kbps();
+    if let Some(k) = opts.bitrate_kbps.filter(|_| opts.format.lossy()) {
+        if !rates.contains(&k) {
+            return Err(invalid(format!(
+                "{} is written at {rates:?} kbps",
+                opts.format.ext()
+            )));
+        }
+    }
     Ok(())
+}
+
+/// The rate the file is written at: Opus is always 48 kHz.
+pub fn file_rate(opts: &ExportOptions) -> u32 {
+    if opts.format == Format::Opus {
+        lossy::OPUS_RATE
+    } else {
+        opts.sample_rate
+    }
+}
+
+/// The bit rate a lossy export uses.
+pub fn bitrate(opts: &ExportOptions) -> Option<u32> {
+    opts.format
+        .lossy()
+        .then(|| opts.bitrate_kbps.unwrap_or(opts.format.bitrates_kbps().1))
 }
 
 /// Stereo from one or two channels.
@@ -385,7 +480,8 @@ impl Runner<'_, '_> {
     fn render(&mut self, job: &Job) -> Result<(Vec<Vec<f32>>, level::Levelled)> {
         let opts = self.opts;
         let (from, seconds) = span(job.project, &opts.range, opts.tail_seconds)?;
-        let render_rate = opts.render_rate.unwrap_or(opts.sample_rate);
+        let rate = file_rate(opts);
+        let render_rate = opts.render_rate.unwrap_or(rate);
         let mut syncer = Syncer::new(render_rate as f32);
         syncer.samples().set_base_dir(self.sample_dir.clone());
         let name = job.name.clone();
@@ -397,6 +493,13 @@ impl Runner<'_, '_> {
             |f| self.report("render", &name, f * 0.8).is_ok(),
         )
         .ok_or(Error::Cancelled)?;
+        let mut audio = audio;
+        if opts.wrap_tail {
+            let tail = opts.tail_seconds.clamp(0.0, 60.0);
+            let body = ((seconds - tail) * render_rate as f64).round() as usize;
+            wrap(&mut audio.left, body);
+            wrap(&mut audio.right, body);
+        }
         let mut ch = match opts.channels {
             Channels::Stereo => vec![audio.left, audio.right],
             Channels::Mono => vec![audio
@@ -406,9 +509,9 @@ impl Runner<'_, '_> {
                 .map(|(l, r)| 0.5 * (l + r))
                 .collect()],
         };
-        if render_rate != opts.sample_rate {
+        if render_rate != rate {
             self.report("resample", &job.name, 0.82)?;
-            let rs = resample::Resampler::new(render_rate, opts.sample_rate);
+            let rs = resample::Resampler::new(render_rate, rate);
             for c in &mut ch {
                 *c = rs.process(c);
             }
@@ -420,7 +523,7 @@ impl Runner<'_, '_> {
                 *limit = false;
             }
         }
-        let lv = level::apply(&mut ch, opts.sample_rate, &normalize, job.fixed_gain_db);
+        let lv = level::apply(&mut ch, rate, &normalize, job.fixed_gain_db);
         Ok((ch, lv))
     }
 
@@ -428,19 +531,20 @@ impl Runner<'_, '_> {
         let opts = self.opts;
         let (ch, lv) = self.render(job)?;
         self.report("measure", &job.name, 0.9)?;
-        let loudness = report::report(&stereo(&ch, opts.sample_rate));
+        let rate = file_rate(opts);
+        let loudness = report::report(&stereo(&ch, rate));
         self.report("encode", &job.name, 0.93)?;
         let tags = Tags::resolve(&opts.metadata, &job.name).map_err(Error::Invalid)?;
         let bytes = encode(&ch, opts, &tags)?;
         if let Some(dir) = job.path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir).map_err(|source| Error::Io {
+            std::fs::create_dir_all(dir).map_err(|io| Error::Io {
                 path: dir.to_path_buf(),
-                source,
+                io,
             })?;
         }
-        std::fs::write(&job.path, &bytes).map_err(|source| Error::Io {
+        std::fs::write(&job.path, &bytes).map_err(|io| Error::Io {
             path: job.path.clone(),
-            source,
+            io,
         })?;
         self.report("done", &job.name, 1.0)?;
         self.index += 1;
@@ -454,9 +558,10 @@ impl Runner<'_, '_> {
             } else {
                 opts.bit_depth
             },
-            sample_rate: opts.sample_rate,
+            sample_rate: rate,
+            bitrate_kbps: bitrate(opts),
             channels: ch.len() as u16,
-            seconds: ch[0].len() as f64 / opts.sample_rate as f64,
+            seconds: ch[0].len() as f64 / rate as f64,
             bytes: bytes.len() as u64,
             gain_db: lv.gain_db,
             limited_db: lv.limited_db,
@@ -464,6 +569,18 @@ impl Runner<'_, '_> {
             loudness,
         })
     }
+}
+
+/// Folds everything past `len` back onto the start (repeatedly, for a tail longer than the
+/// body) and cuts the buffer to `len`.
+pub fn wrap(x: &mut Vec<f32>, len: usize) {
+    if len == 0 || x.len() <= len {
+        return;
+    }
+    for i in len..x.len() {
+        x[i % len] += x[i];
+    }
+    x.truncate(len);
 }
 
 /// Encodes levelled float channels in the options' format.
@@ -489,6 +606,15 @@ pub fn encode(ch: &[Vec<f32>], opts: &ExportOptions, tags: &Tags) -> Result<Vec<
                 tags,
             )
             .map_err(invalid)
+        }
+        (Format::Mp3, _) => {
+            lossy::mp3(ch, opts.sample_rate, bitrate(opts).unwrap_or(0), tags).map_err(invalid)
+        }
+        (Format::Ogg, _) => {
+            lossy::vorbis(ch, opts.sample_rate, bitrate(opts).unwrap_or(0), tags).map_err(invalid)
+        }
+        (Format::Opus, _) => {
+            lossy::opus(ch, opts.sample_rate, bitrate(opts).unwrap_or(0), tags).map_err(invalid)
         }
         (Format::Flac, BitDepth::Int16) => {
             Ok(flac::encode(&quantized(16), opts.sample_rate, 16, tags))
@@ -523,6 +649,64 @@ pub fn export_mix(
         fixed_gain_db: None,
         no_limit: false,
     })
+}
+
+/// Exports one file per marker section into `dir` (`NN <marker>.<ext>`), each from its
+/// marker to the next (the last to the end of the song), with the options' tail.
+pub fn export_sections(
+    project: &Project,
+    dir: &Path,
+    opts: &ExportOptions,
+    sample_dir: Option<PathBuf>,
+    progress: &mut ProgressFn,
+) -> Result<Vec<Exported>> {
+    check(opts)?;
+    if project.markers.is_empty() {
+        return Err(invalid("the project has no markers"));
+    }
+    let mut run = Runner {
+        opts,
+        sample_dir,
+        progress,
+        index: 0,
+        count: project.markers.len(),
+    };
+    let mut out = Vec::new();
+    for (i, m) in project.markers.iter().enumerate() {
+        let section = ExportOptions {
+            range: Range::Marker { id: m.id },
+            ..opts.clone()
+        };
+        let name = if m.name.trim().is_empty() {
+            format!("Section {}", i + 1)
+        } else {
+            m.name.clone()
+        };
+        let job = Job {
+            project,
+            path: dir.join(format!(
+                "{:02} {}.{}",
+                i + 1,
+                file_stem(&name),
+                opts.format.ext()
+            )),
+            track: None,
+            name,
+            fixed_gain_db: None,
+            no_limit: false,
+        };
+        // The runner reads the range from its options: one per section.
+        let mut each = Runner {
+            opts: &section,
+            sample_dir: run.sample_dir.clone(),
+            progress: &mut *run.progress,
+            index: run.index,
+            count: run.count,
+        };
+        out.push(each.write(&job)?);
+        run.index += 1;
+    }
+    Ok(out)
 }
 
 /// The tracks [`StemOptions::tracks`] picks by default: the unmuted top-level tracks and

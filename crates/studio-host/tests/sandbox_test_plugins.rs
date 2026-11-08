@@ -9,8 +9,18 @@ use std::time::{Duration, Instant};
 use studio_device::Instrument;
 use studio_host::{clap, leak_info, lv2, sandbox, PluginDesc};
 
-/// Builds one of the test plugin crates into its own target dir; returns its library.
+/// Builds one of the test plugin crates into its own target dir; returns its library. A
+/// cross-compiled run (as under wine) cannot start cargo: `NERVESS_TEST_CLAP_PLUGIN` /
+/// `NERVESS_TEST_LV2_PLUGIN` name libraries built already.
 fn build(package: &str, lib_name: &str, dir: &str) -> PathBuf {
+    let prebuilt = match package {
+        "studio-clap-test" => "NERVESS_TEST_CLAP_PLUGIN",
+        "studio-lv2-test" => "NERVESS_TEST_LV2_PLUGIN",
+        _ => "",
+    };
+    if let Some(p) = std::env::var_os(prebuilt).filter(|p| !p.is_empty()) {
+        return PathBuf::from(p);
+    }
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)

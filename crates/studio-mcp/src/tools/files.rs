@@ -8,6 +8,7 @@
 //! Opening and starting a project replace the session (`Session::load`, not an edit: it clears
 //! undo history) and log `project_loaded`; imports run as commands, one undo step each.
 
+use super::analysis::{db, lufs};
 use crate::notation::{beats_per_bar, position_arg};
 use crate::plan::{self, reply, Plan};
 use crate::{args, catalog, resolve, Ctx, Tool};
@@ -511,10 +512,10 @@ fn bounce(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
                 "path": f.path,
                 "track": f.track,
                 "name": f.name,
-                "seconds": a.seconds,
-                "peak_db": a.peak_db,
-                "rms_db": a.rms_db,
-                "loudness_lufs": a.loudness_lufs,
+                "seconds": (a.seconds * 100.0).round() / 100.0,
+                "peak_db": db(a.peak_db),
+                "rms_db": db(a.rms_db),
+                "loudness_lufs": lufs(a.loudness_lufs),
                 "clipped_samples": a.clipped_samples,
                 "silent": a.peak_db < -90.0,
             })
@@ -593,7 +594,7 @@ fn import_sample(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use studio_core::ClipContent;
 
     fn note_count(s: &Studio) -> usize {
@@ -752,7 +753,17 @@ mod tests {
             json!({ "path": wav, "track": "Loops", "start": 4 }),
         );
         let stored = v["sample"]["path"].as_str().unwrap();
-        assert!(stored.contains("/samples/in-"));
+        let stored_path = Path::new(stored);
+        assert!(
+            stored_path.parent().unwrap().ends_with("samples"),
+            "{stored}"
+        );
+        assert!(stored_path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("in-"));
         let clip = s.project().clip(v["clip"].as_u64().unwrap()).unwrap();
         assert_eq!(clip.start, 4.0);
         // The bounce is the one-bar clip with no tail: 2 s, which is 4 beats at 120 bpm.

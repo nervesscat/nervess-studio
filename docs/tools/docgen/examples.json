@@ -115,5 +115,11 @@
   { "tool": "set_pattern_chain", "arguments": { "device": "Beat", "chain": "A*3 B" } },
   { "tool": "load_kit", "arguments": { "device": "Beat", "pads": { "kick": "factory:boom", "snare": "909 Snare", "closed_hat": "909 Closed Hat" } } },
   { "tool": "pattern_to_clip", "arguments": { "device": "Beat", "pattern": "A", "repeats": 2, "keep_sequencer": true } },
-  { "tool": "clip_to_pattern", "arguments": { "clip": "Pattern A", "pattern": "C", "length": 16 } }
+  { "tool": "clip_to_pattern", "arguments": { "clip": "Pattern A", "pattern": "C", "length": 16 } },
+  {
+    "tool": "dev_errors"
+  },
+  {
+    "tool": "dev_errors_clear"
+  }
 ]

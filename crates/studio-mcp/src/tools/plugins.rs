@@ -62,7 +62,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "running_plugins",
-            description: "Hosted plugin devices running in the project now: device id, kind, latency in samples, tail (samples it rings on after silence; null: for ever), whether the plugin has an editor that can be shown here, and whether it is open.",
+            description: "Hosted plugin devices running in the project now: device id, kind, latency in samples, tail (samples it rings on after silence; null: for ever), whether the plugin has an editor that can be shown here, and whether it is open. For a plugin running in its own host process (sandboxed): its pid and whether that process crashed or hung; a crashed effect passes its input through and a crashed instrument is silent until reload_plugin. Also says whether sandboxing is on.",
             input_schema: || json!({ "type": "object", "properties": {} }),
             call: running_plugins,
         },
@@ -86,9 +86,11 @@ pub fn tools() -> Vec<Tool> {
 }
 
 fn running_plugins(_: &mut Ctx, _: &Value) -> Result<Value, String> {
+    let hosts = studio_host::sandbox::status();
     let running: Vec<Value> = live::running()
         .into_iter()
         .map(|r| {
+            let h = hosts.iter().find(|h| h.tag == r.tag);
             json!({
                 "device": r.tag,
                 "kind": r.kind,
@@ -96,10 +98,19 @@ fn running_plugins(_: &mut Ctx, _: &Value) -> Result<Value, String> {
                 "tail": r.tail,
                 "has_editor": live::has_editor(r.tag),
                 "editor_open": live::editor_open(r.tag),
+                "sandboxed": h.is_some(),
+                "pid": h.map(|h| h.pid),
+                "crashed": h.is_some_and(|h| h.crashed),
+                "hung": h.is_some_and(|h| h.hung),
             })
         })
         .collect();
-    Ok(json!({ "running": running }))
+    let crashed = running.iter().filter(|p| p["crashed"] == true).count();
+    Ok(json!({
+        "running": running,
+        "crashed": crashed,
+        "sandbox": studio_host::sandbox::enabled(),
+    }))
 }
 
 /// The hosted device `device` of the project, as `(id, kind)`.
@@ -325,8 +336,9 @@ mod tests {
     use studio_device::{DeviceRole, Unit};
     use studio_host::{Format, ParamDesc, PluginDesc, PresetDesc};
 
-    /// Tests here replace the global plugin registry: one at a time.
-    static REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Tests here replace the global plugin registry: one at a time, with the other tests that
+    // touch it.
+    use crate::testing::PLUGIN_REGISTRY as REGISTRY;
 
     fn plugin(format: Format, id: &str, name: &str, vendor: &str, role: DeviceRole) -> PluginDesc {
         PluginDesc {

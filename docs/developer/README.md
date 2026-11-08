@@ -14,6 +14,7 @@ expand on.
 | [adding-a-command.md](adding-a-command.md) | A new `Command` variant: how every edit enters the project |
 | [adding-an-mcp-tool.md](adding-an-mcp-tool.md) | A new tool agents can call |
 | [adding-a-panel.md](adding-a-panel.md) | A new UI panel |
+| [error-log.md](error-log.md) | The dev error log: what is captured, how to read it (HTTP, MCP, `nervess errors`), how to debug with it |
 | [testing.md](testing.md) | What to run locally, what CI runs, how PRs merge |
 
 For the agent side (driving the studio over MCP) see [`../agents/`](../agents/README.md).

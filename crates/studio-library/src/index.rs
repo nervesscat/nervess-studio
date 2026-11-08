@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Cache format; a cache of another version is rebuilt.
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 /// The most files indexed in all places together.
 pub const MAX_FILES: usize = 200_000;
 /// Folders deeper than this under a place are not scanned.
@@ -73,6 +73,35 @@ pub struct Entry {
     /// The library's category ("Drums", "Loops", ...) or the first folder inside the place.
     #[serde(default)]
     pub category: String,
+    /// Tags the user gave it (kept in `user_tags.json`, so a rescan keeps them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_tags: Vec<String>,
+    /// Its character (audio only), for [`Index::similar`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<analysis::Sound>,
+}
+
+impl Entry {
+    /// Its tags and the user's.
+    pub fn all_tags(&self) -> impl Iterator<Item = &String> {
+        self.tags.iter().chain(&self.user_tags)
+    }
+}
+
+/// The most tags a user gives one file, and the longest tag.
+pub const MAX_USER_TAGS: usize = 16;
+pub const MAX_TAG_LEN: usize = 32;
+
+/// Tags as stored: trimmed, lowercase, no duplicates, at most [`MAX_USER_TAGS`].
+pub fn clean_tags(tags: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in tags {
+        let t: String = t.trim().to_lowercase().chars().take(MAX_TAG_LEN).collect();
+        if !t.is_empty() && !out.contains(&t) && out.len() < MAX_USER_TAGS {
+            out.push(t);
+        }
+    }
+    out
 }
 
 /// What to look for. Everything is optional; an empty query lists everything.
@@ -94,7 +123,8 @@ pub struct Query {
     /// "Am", "C", ...; relative major/minor do not match.
     pub key: Option<String>,
     pub favourites: bool,
-    /// "name" (default), "bpm", "key", "seconds", "modified" (newest first).
+    /// "name" (default), "bpm", "key", "seconds", "modified" (newest first), "path", or
+    /// "taste" (most like the favourites and recently used files first).
     pub sort: Option<String>,
     pub offset: usize,
     /// Default 200, at most 2000.
@@ -117,6 +147,9 @@ pub struct Status {
     pub library_total: usize,
     /// Bumped whenever the index changes, so clients know to refresh.
     pub revision: u64,
+    /// New or changed files the running scan analyses: done of total (0 when idle).
+    pub analysing_done: usize,
+    pub analysing_total: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -139,6 +172,10 @@ pub struct Index {
     stop: AtomicBool,
     /// Whether a scan has finished since the index was opened.
     scanned: AtomicBool,
+    /// Files being analysed by the running scan: done of total.
+    analysing_done: std::sync::atomic::AtomicUsize,
+    analysing_total: std::sync::atomic::AtomicUsize,
+    user_tags: RwLock<BTreeMap<PathBuf, Vec<String>>>,
 }
 
 fn mtime_secs(t: SystemTime) -> u64 {
@@ -176,7 +213,12 @@ impl Index {
             .ok()
             .and_then(|b| serde_json::from_slice::<Vec<Place>>(&b).ok())
             .unwrap_or_default();
+        let user_tags = std::fs::read(dir.join("user_tags.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         Arc::new(Self {
+            user_tags: RwLock::new(user_tags),
             data_dir: data_dir.to_path_buf(),
             entries: RwLock::new(entries),
             dirs: Mutex::new(HashMap::new()),
@@ -187,6 +229,8 @@ impl Index {
             scan_lock: Mutex::new(()),
             stop: AtomicBool::new(false),
             scanned: AtomicBool::new(false),
+            analysing_done: Default::default(),
+            analysing_total: Default::default(),
         })
     }
 
@@ -287,6 +331,8 @@ impl Index {
             library_done: self.library_progress.done.load(Ordering::Relaxed),
             library_total: self.library_progress.total.load(Ordering::Relaxed),
             revision: self.revision.load(Ordering::Relaxed),
+            analysing_done: self.analysing_done.load(Ordering::Relaxed),
+            analysing_total: self.analysing_total.load(Ordering::Relaxed),
         }
     }
 
@@ -305,17 +351,43 @@ impl Index {
         let manifest = crate::load(&self.data_dir);
         let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
         let mut dirs = HashMap::new();
-        let mut changed = false;
+        let mut todo: Vec<(Place, PathBuf, FileKind)> = Vec::new();
         for place in self.places() {
-            changed |= self.scan_dir(
-                &place,
-                &place.path,
-                0,
-                manifest.as_ref(),
-                &mut seen,
-                &mut dirs,
-            );
+            let path = place.path.clone();
+            self.scan_dir(&place, &path, 0, &mut seen, &mut dirs, &mut todo);
         }
+        // Analysing is the slow part (decoding): new and changed files on a few threads.
+        self.analysing_total.store(todo.len(), Ordering::Relaxed);
+        self.analysing_done.store(0, Ordering::Relaxed);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let any = AtomicBool::new(false);
+        let threads = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .clamp(1, 4)
+            .min(todo.len().max(1));
+        std::thread::scope(|sc| {
+            for _ in 0..threads {
+                sc.spawn(|| loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((place, path, kind)) = todo.get(i) else {
+                        break;
+                    };
+                    if self.stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if self.index_file(place, path, *kind, manifest.as_ref()) {
+                        any.store(true, Ordering::Relaxed);
+                    }
+                    // Let clients refresh as a big folder comes in, not only at the end.
+                    if self.analysing_done.fetch_add(1, Ordering::Relaxed) % 64 == 63 {
+                        self.bump();
+                    }
+                });
+            }
+        });
+        self.analysing_total.store(0, Ordering::Relaxed);
+        self.analysing_done.store(0, Ordering::Relaxed);
+        let mut changed = any.load(Ordering::Relaxed);
         {
             let mut entries = self.entries.write().unwrap();
             let before = entries.len();
@@ -331,31 +403,31 @@ impl Index {
         }
     }
 
-    /// Scans one folder and below; true when an entry was added or changed.
+    /// Walks one folder and below: every indexable file is `seen`, and the new or changed
+    /// ones (by size and modification time) go on `todo`.
     fn scan_dir(
         &self,
         place: &Place,
         dir: &Path,
         depth: usize,
-        manifest: Option<&crate::Manifest>,
         seen: &mut BTreeSet<PathBuf>,
         dirs: &mut HashMap<PathBuf, SystemTime>,
-    ) -> bool {
+        todo: &mut Vec<(Place, PathBuf, FileKind)>,
+    ) {
         if depth > MAX_DEPTH || self.stop.load(Ordering::Relaxed) {
-            return false;
+            return;
         }
         let Ok(meta) = std::fs::metadata(dir) else {
-            return false;
+            return;
         };
         if let Ok(m) = meta.modified() {
             dirs.insert(dir.to_path_buf(), m);
         }
         let Ok(read) = std::fs::read_dir(dir) else {
-            return false;
+            return;
         };
         let mut items: Vec<_> = read.filter_map(|e| e.ok()).collect();
         items.sort_by_key(|e| e.file_name());
-        let mut changed = false;
         for item in items {
             let path = item.path();
             let hidden = item.file_name().to_string_lossy().starts_with('.');
@@ -370,17 +442,29 @@ impl Index {
                     .to_string_lossy()
                     .starts_with("library.partial")
                 {
-                    changed |= self.scan_dir(place, &path, depth + 1, manifest, seen, dirs);
+                    self.scan_dir(place, &path, depth + 1, seen, dirs, todo);
                 }
             } else if let Some(kind) = kind_of(&path) {
                 if seen.len() >= MAX_FILES {
                     continue;
                 }
                 seen.insert(path.clone());
-                changed |= self.index_file(place, &path, kind, manifest);
+                if self.is_stale(place, &path) {
+                    todo.push((place.clone(), path, kind));
+                }
             }
         }
-        changed
+    }
+
+    /// Whether a file is new, changed or moved to another place since it was indexed.
+    fn is_stale(&self, place: &Place, path: &Path) -> bool {
+        let Ok(meta) = std::fs::metadata(path) else {
+            return false;
+        };
+        let modified = meta.modified().map_or(0, mtime_secs);
+        !self.entries.read().unwrap().get(path).is_some_and(|e| {
+            e.size == meta.len() && e.modified == modified && e.place == place.name
+        })
     }
 
     /// (Re)indexes one file if it is new or changed; true when it was.
@@ -401,9 +485,16 @@ impl Index {
                 return false;
             }
         }
-        let Some(entry) = describe(place, path, kind, size, modified, manifest) else {
+        let Some(mut entry) = describe(place, path, kind, size, modified, manifest) else {
             return false;
         };
+        entry.user_tags = self
+            .user_tags
+            .read()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or_default();
         self.entries
             .write()
             .unwrap()
@@ -494,6 +585,7 @@ impl Index {
         } else {
             BTreeSet::new()
         };
+        let taste = (q.sort.as_deref() == Some("taste")).then(|| self.taste_weights());
         let words: Vec<String> = q
             .text
             .to_lowercase()
@@ -533,16 +625,17 @@ impl Index {
                         return false;
                     }
                 }
-                if !tags.iter().all(|t| e.tags.iter().any(|x| x == t)) {
+                if !tags.iter().all(|t| e.all_tags().any(|x| x == t)) {
                     return false;
                 }
                 if words.is_empty() {
                     return true;
                 }
                 let hay = format!(
-                    "{} {} {} {} {}",
+                    "{} {} {} {} {} {}",
                     e.rel,
                     e.tags.join(" "),
+                    e.user_tags.join(" "),
                     e.category,
                     e.key.as_deref().unwrap_or(""),
                     e.place
@@ -576,6 +669,19 @@ impl Index {
             "seconds" => hits.sort_by(|a, b| a.seconds.total_cmp(&b.seconds).then(by_name(a, b))),
             "modified" => hits.sort_by(|a, b| b.modified.cmp(&a.modified).then(by_name(a, b))),
             "path" => hits.sort_by(|a, b| (&a.place, &a.rel).cmp(&(&b.place, &b.rel))),
+            "taste" => {
+                let w = taste.unwrap_or_default();
+                let score = |e: &Entry| -> f64 {
+                    let tags: BTreeSet<&String> = e.all_tags().collect();
+                    tags.iter()
+                        .map(|t| w.get(*t).copied().unwrap_or(0.0))
+                        .sum::<f64>()
+                        + w.get(&format!("category:{}", e.category))
+                            .copied()
+                            .unwrap_or(0.0)
+                };
+                hits.sort_by(|a, b| score(b).total_cmp(&score(a)).then(by_name(a, b)))
+            }
             _ => hits.sort_by(by_name),
         }
         let limit = q.limit.unwrap_or(200).min(2000);
@@ -590,17 +696,86 @@ impl Index {
         }
     }
 
+    /// The `n` audio files that sound most like `path`'s (character, length, loop or not, tempo,
+    /// category and tags), closest first, with their distance (0 = alike).
+    pub fn similar(&self, path: &Path, n: usize) -> Option<Vec<(f64, Entry)>> {
+        let entries = self.entries.read().unwrap();
+        let me = entries.get(path)?;
+        let mut out: Vec<(f64, Entry)> = entries
+            .values()
+            .filter(|e| e.path != me.path && e.kind == FileKind::Audio)
+            .filter_map(|e| distance(me, e).map(|d| (d, e.clone())))
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.name.cmp(&b.1.name)));
+        out.truncate(n);
+        Some(out)
+    }
+
+    /// What the human reaches for, as weights per tag (and `category:<name>`): favourites count
+    /// twice, recently used files once, each spread over its tags. Empty with no history.
+    pub fn taste_weights(&self) -> HashMap<String, f64> {
+        let favs = self.favourites();
+        let recent = self.read_list("recent.json");
+        let entries = self.entries.read().unwrap();
+        let mut w: HashMap<String, f64> = HashMap::new();
+        let mut add = |e: &Entry, weight: f64| {
+            let tags: BTreeSet<&String> = e.all_tags().collect();
+            let n = tags.len().max(1) as f64;
+            for t in tags {
+                *w.entry(t.clone()).or_default() += weight / n;
+            }
+            if !e.category.is_empty() {
+                *w.entry(format!("category:{}", e.category)).or_default() += weight * 0.5;
+            }
+        };
+        for p in &favs {
+            if let Some(e) = entries.get(p) {
+                add(e, 2.0);
+            }
+        }
+        for p in &recent {
+            if let Some(e) = entries.get(p) {
+                add(e, 1.0);
+            }
+        }
+        w
+    }
+
     /// Every tag in the index with how many files carry it, most used first.
     pub fn tags(&self) -> Vec<(String, usize)> {
         let mut counts: HashMap<String, usize> = HashMap::new();
         for e in self.entries.read().unwrap().values() {
-            for t in &e.tags {
+            for t in e.all_tags() {
                 *counts.entry(t.clone()).or_default() += 1;
             }
         }
         let mut v: Vec<_> = counts.into_iter().collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         v
+    }
+
+    /// Replaces the user's tags of an indexed file; returns them as stored.
+    pub fn set_user_tags(&self, path: &Path, tags: &[String]) -> Result<Vec<String>, String> {
+        if self.get(path).is_none() {
+            return Err(format!("{} is not in the browser", path.display()));
+        }
+        let tags = clean_tags(tags);
+        {
+            let mut map = self.user_tags.write().unwrap();
+            if tags.is_empty() {
+                map.remove(path);
+            } else {
+                map.insert(path.to_path_buf(), tags.clone());
+            }
+            write_json(&self.browser_dir().join("user_tags.json"), &*map)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(e) = self.entries.write().unwrap().get_mut(path) {
+            e.user_tags = tags.clone();
+        }
+        self.bump();
+        self.save_cache();
+        Ok(tags)
     }
 
     fn read_list(&self, file: &str) -> Vec<PathBuf> {
@@ -685,6 +860,43 @@ pub fn shared(data_dir: &Path) -> Arc<Index> {
         .clone()
 }
 
+/// How unlike two audio files are (0 = alike); `None` without sound features.
+pub fn distance(a: &Entry, b: &Entry) -> Option<f64> {
+    let (sa, sb) = (a.sound?, b.sound?);
+    let log2 = |x: f64, y: f64| (x.max(1e-3) / y.max(1e-3)).log2().abs();
+    // Zero-crossing brightness swings with a loop's hat pattern: a light weight.
+    let mut d =
+        0.6 * log2(
+            sa.brightness_hz as f64 + 20.0,
+            sb.brightness_hz as f64 + 20.0,
+        ) + 1.5 * (sa.sustain - sb.sustain).abs() as f64
+            + 0.5 * log2(a.seconds + 0.05, b.seconds + 0.05);
+    if a.is_loop && b.is_loop {
+        // A loop's loudest hit can be anywhere in it: attack says nothing; tempo does.
+        if let (Some(x), Some(y)) = (a.bpm, b.bpm) {
+            // Half and double time count as close.
+            let r = log2(x, y);
+            d += 2.0 * (r - r.round()).abs();
+        }
+    } else {
+        d += 0.5 * log2(sa.attack_ms as f64 + 5.0, sb.attack_ms as f64 + 5.0);
+    }
+    if a.is_loop != b.is_loop {
+        d += 1.5;
+    }
+    // Tonal (it has a key) against percussive.
+    if a.key.is_some() != b.key.is_some() {
+        d += 0.6;
+    }
+    if !a.category.is_empty() && a.category != b.category {
+        d += 0.4;
+    }
+    let ta: Vec<&String> = a.all_tags().collect();
+    let shared = b.all_tags().filter(|t| ta.contains(t)).count();
+    d -= 0.15 * shared.min(6) as f64;
+    Some((d.max(0.0) * 1000.0).round() / 1000.0)
+}
+
 /// Analyses one file into an entry; `None` if it cannot be read.
 fn describe(
     place: &Place,
@@ -722,6 +934,8 @@ fn describe(
         is_loop: false,
         tags: analysis::tags_of(&rel),
         category: first_folder,
+        user_tags: Vec::new(),
+        sound: None,
     };
     match kind {
         FileKind::Midi => {
@@ -748,6 +962,20 @@ fn describe(
                     .then(|| m.samples.iter().find(|s| s.path == rel))
                     .flatten()
             });
+            let buf = studio_synths::sampler::load_wav(path).ok()?;
+            let n = buf
+                .len()
+                .min((analysis::MAX_SECONDS * buf.rate as f64) as usize);
+            let mono: Vec<f32> = if buf.right.is_empty() {
+                buf.left[..n].to_vec()
+            } else {
+                (0..n).map(|i| 0.5 * (buf.left[i] + buf.right[i])).collect()
+            };
+            let mono = Mono {
+                samples: &mono,
+                rate: buf.rate,
+            };
+            entry.sound = Some(analysis::sound_of(&mono));
             if let Some(s) = lib {
                 entry.name = s.name.clone();
                 entry.bpm = s.bpm;
@@ -760,23 +988,7 @@ fn describe(
                     }
                 }
             } else {
-                let buf = studio_synths::sampler::load_wav(path).ok()?;
-                let n = buf
-                    .len()
-                    .min((analysis::MAX_SECONDS * buf.rate as f64) as usize);
-                let mono: Vec<f32> = if buf.right.is_empty() {
-                    buf.left[..n].to_vec()
-                } else {
-                    (0..n).map(|i| 0.5 * (buf.left[i] + buf.right[i])).collect()
-                };
-                let found = analysis::analyse(
-                    &Mono {
-                        samples: &mono,
-                        rate: buf.rate,
-                    },
-                    seconds,
-                    &name,
-                );
+                let found = analysis::analyse(&mono, seconds, &name);
                 entry.bpm = found.bpm;
                 entry.key = found.key;
                 entry.is_loop = found.is_loop;

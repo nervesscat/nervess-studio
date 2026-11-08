@@ -3,7 +3,11 @@
 import type { BrowserEntry, BrowserQuery } from "../../api/types";
 
 /** What the list shows: a place (all of it or one folder), favourites, or recent files. */
-export type View = { kind: "place"; place: string; folder?: string } | { kind: "favourites" } | { kind: "recent" };
+export type View =
+  | { kind: "place"; place: string; folder?: string }
+  | { kind: "favourites" }
+  | { kind: "recent" }
+  | { kind: "similar"; path: string; name: string };
 
 export const NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] as const;
 
@@ -107,9 +111,22 @@ export function subfolders(entries: readonly Pick<BrowserEntry, "rel">[], folder
   return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
+/** "Verse, keeper,, too bright" → ["verse", "keeper", "too bright"]. */
+export function splitTags(text: string): string[] {
+  const out: string[] = [];
+  for (const t of text.split(",")) {
+    const v = t.trim().toLowerCase();
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
 /** Seconds until the next bar line at `beat` (for starting a synced loop on the bar). */
 export function secondsToNextBar(beat: number, bpm: number, beatsPerBar: number): number {
   if (bpm <= 0 || beatsPerBar <= 0) return 0;
   const next = Math.ceil(beat / beatsPerBar - 1e-6) * beatsPerBar;
   return Math.max(0, ((next - beat) * 60) / bpm);
 }
+
+/** The tempos within 6% of `bpm`, for the "near the project tempo" filter. */
+export const tempoRange = (bpm: number): [number, number] => [Math.round(bpm * 0.94 * 10) / 10, Math.round(bpm * 1.06 * 10) / 10];

@@ -34,6 +34,7 @@ pub mod mastering;
 pub mod media;
 pub mod meter_map;
 pub mod midi_io;
+pub mod mix_pass;
 pub mod mixer;
 pub mod mixfix;
 pub mod multisample;
@@ -153,6 +154,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(resonance::tools());
     v.extend(mixfix::tools());
     v.extend(refmatch::tools());
+    v.extend(mix_pass::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
     v.extend(log::tools());

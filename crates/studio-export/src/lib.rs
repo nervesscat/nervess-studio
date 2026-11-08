@@ -17,6 +17,7 @@ pub mod id3;
 pub mod level;
 pub mod lossy;
 pub mod metadata;
+pub mod presets;
 pub mod report;
 pub mod resample;
 pub mod wav;
@@ -60,6 +61,8 @@ pub enum Range {
     /// A span of beats (a selection in the playlist).
     #[serde(alias = "beats")]
     Selection { from_beats: Beats, to_beats: Beats },
+    /// The section a marker starts: to the next marker, or the end of the song.
+    Marker { id: Id },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -161,6 +164,9 @@ pub struct ExportOptions {
     pub normalize: Normalize,
     /// Seconds rendered after the range for reverb and release tails (0 to 60).
     pub tail_seconds: f64,
+    /// Fold the tail back onto the start, so the file is exactly the range long and loops
+    /// seamlessly (the start then hears the end's reverb, as it does when the loop repeats).
+    pub wrap_tail: bool,
     pub channels: Channels,
     pub metadata: Metadata,
 }
@@ -177,6 +183,7 @@ impl Default for ExportOptions {
             dither: Dither::Tpdf,
             normalize: Normalize::None,
             tail_seconds: 2.0,
+            wrap_tail: false,
             channels: Channels::Stereo,
             metadata: Metadata::default(),
         }
@@ -320,6 +327,10 @@ pub fn span(project: &Project, range: &Range, tail: f64) -> Result<(Beats, f64)>
             from_beats,
             to_beats,
         } => (from_beats, to_beats),
+        Range::Marker { id } => match project.section(id) {
+            Some((from, to)) => (from, to.unwrap_or_else(|| project.length_beats())),
+            None => return Err(invalid(format!("no marker {id}"))),
+        },
     };
     if !from.is_finite() || !to.is_finite() {
         return Err(invalid("the range must be finite"));
@@ -482,6 +493,13 @@ impl Runner<'_, '_> {
             |f| self.report("render", &name, f * 0.8).is_ok(),
         )
         .ok_or(Error::Cancelled)?;
+        let mut audio = audio;
+        if opts.wrap_tail {
+            let tail = opts.tail_seconds.clamp(0.0, 60.0);
+            let body = ((seconds - tail) * render_rate as f64).round() as usize;
+            wrap(&mut audio.left, body);
+            wrap(&mut audio.right, body);
+        }
         let mut ch = match opts.channels {
             Channels::Stereo => vec![audio.left, audio.right],
             Channels::Mono => vec![audio
@@ -553,6 +571,18 @@ impl Runner<'_, '_> {
     }
 }
 
+/// Folds everything past `len` back onto the start (repeatedly, for a tail longer than the
+/// body) and cuts the buffer to `len`.
+pub fn wrap(x: &mut Vec<f32>, len: usize) {
+    if len == 0 || x.len() <= len {
+        return;
+    }
+    for i in len..x.len() {
+        x[i % len] += x[i];
+    }
+    x.truncate(len);
+}
+
 /// Encodes levelled float channels in the options' format.
 pub fn encode(ch: &[Vec<f32>], opts: &ExportOptions, tags: &Tags) -> Result<Vec<u8>> {
     let quantized = |bits: u32| -> Vec<Vec<i32>> {
@@ -619,6 +649,64 @@ pub fn export_mix(
         fixed_gain_db: None,
         no_limit: false,
     })
+}
+
+/// Exports one file per marker section into `dir` (`NN <marker>.<ext>`), each from its
+/// marker to the next (the last to the end of the song), with the options' tail.
+pub fn export_sections(
+    project: &Project,
+    dir: &Path,
+    opts: &ExportOptions,
+    sample_dir: Option<PathBuf>,
+    progress: &mut ProgressFn,
+) -> Result<Vec<Exported>> {
+    check(opts)?;
+    if project.markers.is_empty() {
+        return Err(invalid("the project has no markers"));
+    }
+    let mut run = Runner {
+        opts,
+        sample_dir,
+        progress,
+        index: 0,
+        count: project.markers.len(),
+    };
+    let mut out = Vec::new();
+    for (i, m) in project.markers.iter().enumerate() {
+        let section = ExportOptions {
+            range: Range::Marker { id: m.id },
+            ..opts.clone()
+        };
+        let name = if m.name.trim().is_empty() {
+            format!("Section {}", i + 1)
+        } else {
+            m.name.clone()
+        };
+        let job = Job {
+            project,
+            path: dir.join(format!(
+                "{:02} {}.{}",
+                i + 1,
+                file_stem(&name),
+                opts.format.ext()
+            )),
+            track: None,
+            name,
+            fixed_gain_db: None,
+            no_limit: false,
+        };
+        // The runner reads the range from its options: one per section.
+        let mut each = Runner {
+            opts: &section,
+            sample_dir: run.sample_dir.clone(),
+            progress: &mut *run.progress,
+            index: run.index,
+            count: run.count,
+        };
+        out.push(each.write(&job)?);
+        run.index += 1;
+    }
+    Ok(out)
 }
 
 /// The tracks [`StemOptions::tracks`] picks by default: the unmuted top-level tracks and

@@ -45,7 +45,7 @@ left out (`<data dir>/recent.json`).
 
 ## MIDI import
 
-UI: File → **Import MIDI or audio…** (Ctrl+I) picks `.mid`/`.midi` files (and WAVs), placed
+UI: File → **Import MIDI, audio or DAWproject…** (Ctrl+I) picks `.mid`/`.midi` files (and WAVs), placed
 at the bar under the playhead; or drop `.mid` files on the playlist, placed at the bar under
 the pointer. Each file is one undo step.
 
@@ -88,7 +88,7 @@ Audio clips render with their offset, gain and fades, resampled to the render's 
 
 ## Audio import
 
-UI: File → Import MIDI or audio… (Ctrl+I) with `.wav` files, or drop `.wav` files on the
+UI: File → Import MIDI, audio or DAWproject… (Ctrl+I) with `.wav` files, or drop `.wav` files on the
 playlist.
 
 - The file is copied into `<data dir>/samples/<name>-<content hash>.wav`; importing the same

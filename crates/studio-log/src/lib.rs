@@ -112,6 +112,7 @@ impl ActionLog {
 impl ActionSink for ActionLog {
     fn record(&mut self, actor: &Actor, source: Source, action: &Action, project: &Project) {
         if self.paused.exists() {
+            studio_errors::note_action_paused();
             return;
         }
         self.seq += 1;
@@ -138,6 +139,7 @@ impl ActionSink for ActionLog {
             // writer's, and a crash cuts at most this one.
             if self.file.write_all(line.as_bytes()).is_ok() {
                 self.size += len;
+                studio_errors::note_action(self.seq);
             }
         }
     }

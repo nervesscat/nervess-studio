@@ -21,6 +21,7 @@ pub mod edit_ops;
 pub mod export;
 pub mod fades;
 pub mod files;
+pub mod fills;
 pub mod freeze;
 pub mod gainstage;
 pub mod groups;
@@ -120,6 +121,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(music::tools());
     v.extend(music_gen::tools());
     v.extend(music_groove::tools());
+    v.extend(fills::tools());
     v.extend(music_harmony::tools());
     v.extend(arrange::tools());
     v.extend(song::tools());

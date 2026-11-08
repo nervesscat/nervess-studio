@@ -5,7 +5,10 @@
 //! audio thread. Offline rendering ([`render`]) and the realtime output drive the same renderer.
 
 pub mod analysis;
+#[cfg(feature = "realtime")]
+pub mod audio_host;
 mod automation;
+pub mod channel;
 pub mod clip_audio;
 pub mod crossfade;
 pub mod flac;

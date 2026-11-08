@@ -11,8 +11,12 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { loopSpan, toggleLoop } from "./loopRange";
+import { selectBy } from "./selectBy";
+import { stepLength, stepVelocity, walkSelection } from "./keyEdit";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
+import { detectKey } from "./keyDetect";
 import { ArpButton } from "./ArpButton";
 import { StrumButton } from "./StrumButton";
 import { AutomationLane } from "./AutomationLane";
@@ -296,6 +300,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         hoverPitch,
         playhead: beat >= 0 && beat <= clipLength ? beat : null,
         layers,
+        loop: project.loop_region ? [project.loop_region[0] - clip.start, project.loop_region[1] - clip.start] : null,
       },
       palette.current,
     );
@@ -421,10 +426,28 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (sel.length === 1) audition(sel[0].pitch + dp, sel[0].velocity);
   };
 
-  const nudge = (dir: number) => {
+  const nudge = (dir: number, fine = false) => {
     const sel = selectedNotes();
-    const dt = g.clampShift(sel, dir * (grid || 0.25));
+    // A tick: 1/960 beat, the finest step MIDI files keep.
+    const dt = g.clampShift(sel, dir * (fine ? 1 / 960 : grid || 0.25));
     if (dt) updateNotes(sel, sel.map((n) => ({ ...n, start: tidy(n.start + dt) })));
+  };
+
+  const lengthen = (dir: number) => {
+    const sel = selectedNotes();
+    if (sel.length) updateNotes(sel, stepLength(sel, dir * (grid || 0.25), grid || 0.25));
+  };
+  const louder = (delta: number) => {
+    const sel = selectedNotes();
+    if (sel.length) updateNotes(sel, stepVelocity(sel, delta));
+  };
+  /** The selection moves to the next (or previous) note in time; it is heard. */
+  const walk = (dir: 1 | -1) => {
+    const id = walkSelection(shown, selected, dir);
+    if (id === null) return;
+    setSelected(new Set([id]));
+    const n = shown.find((x) => x.id === id);
+    if (n) audition(n.pitch, n.velocity);
   };
 
   const doQuantise = (ends: boolean) => {
@@ -528,11 +551,19 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     cut: () => copy() && removeNotes([...selected]),
     paste,
     selectAll: () => setSelected(new Set(notes.map((n) => n.id))),
+    selectBy: (e) => {
+      const selection = selectedNotes();
+      const rule = e.rule({ grid, root: prefs.root, scale: prefs.scale, selection });
+      // Within a selection of several notes; among all of them otherwise (and for same pitches).
+      const pool = rule.kind !== "samePitch" && selection.length > 1 ? selection : notes;
+      setSelected(selectBy(pool, rule));
+    },
     transpose,
     quantise: doQuantise,
     dialog: openDialog,
     apply: runFunction,
     velocity: (v) => inspect("velocity", v),
+    loop: () => loopSelection(),
     transform: (t) => void runTransform(t),
   };
 
@@ -544,6 +575,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       return g.clampView({ ...v, beatPx, scrollBeat: mid - half / beatPx });
     });
 
+  /** The transport loops the selection's span (the clip without one); again turns it off. */
+  const loopSelection = () => {
+    const span = loopSpan(selectedNotes(), clip.start, clipLength, grid);
+    const region = toggleLoop(project.loop_region, span);
+    useStudio.getState().note("loop", { enabled: region !== null, region: region ?? span, from: "piano roll" });
+    void run({ type: "set_loop_region", region });
+  };
+
   const shortcuts: Shortcut[] = (
     [
       { keys: ["Delete", "Backspace"], label: "Delete notes", run: () => removeNotes([...selected]) },
@@ -553,6 +592,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Ctrl+X", label: "Cut notes", run: () => copy() && removeNotes([...selected]) },
       { keys: "Ctrl+V", label: "Paste at the cursor", run: paste },
       { keys: "Ctrl+D", label: "Duplicate after the selection", run: duplicate },
+      { keys: "Ctrl+L", label: "Loop the selected notes (or the clip)", run: loopSelection },
       { keys: "Q", label: "Quantise starts", run: () => doQuantise(false) },
       { keys: "Shift+Q", label: "Quantise starts and ends", run: () => doQuantise(true) },
       { keys: "Alt+Q", label: "Quantise…", run: () => openDialog("quantize") },
@@ -565,6 +605,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Shift+ArrowDown", label: "Octave down", repeat: true, run: () => transpose(-12) },
       { keys: "ArrowLeft", label: "Nudge earlier", repeat: true, run: () => nudge(-1) },
       { keys: "ArrowRight", label: "Nudge later", repeat: true, run: () => nudge(1) },
+      { keys: "Alt+ArrowLeft", label: "Nudge earlier by a tick", repeat: true, run: () => nudge(-1, true) },
+      { keys: "Alt+ArrowRight", label: "Nudge later by a tick", repeat: true, run: () => nudge(1, true) },
+      { keys: "Shift+ArrowLeft", label: "Shorten by a grid step", repeat: true, run: () => lengthen(-1) },
+      { keys: "Shift+ArrowRight", label: "Lengthen by a grid step", repeat: true, run: () => lengthen(1) },
+      { keys: "Alt+ArrowUp", label: "Velocity up 5%", repeat: true, run: () => louder(0.05) },
+      { keys: "Alt+ArrowDown", label: "Velocity down 5%", repeat: true, run: () => louder(-0.05) },
+      { keys: "]", label: "Select the next note", repeat: true, run: () => walk(1) },
+      { keys: "[", label: "Select the previous note", repeat: true, run: () => walk(-1) },
       { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
       { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
       { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },
@@ -872,6 +920,11 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setRoot={(r) => setPrefs({ root: r })}
         scale={prefs.scale}
         setScale={(scale) => setPrefs({ scale })}
+        onDetectKey={() => {
+          const k = detectKey(notes);
+          if (k) setPrefs({ root: k.root, scale: k.scale });
+          useStudio.getState().setError(k ? null : "Too few different notes to tell the key");
+        }}
         clipLength={clipLength}
         bar={bar}
         onLength={(length) => void run({ type: "resize_clip", clip: clip.id, length })}
@@ -942,6 +995,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           data-rows={view.rows ? [...view.rows.pitches].reverse().join(",") : undefined}
           data-drums={view.drums ? "true" : undefined}
           data-note-count={notes.length}
+          data-loop={project.loop_region ? project.loop_region.join(",") : ""}
           data-ghost-count={ghosts.length}
           data-chords={chordSpans ? chordTrackText(chordSpans) : ""}
           data-selected-count={selected.size}

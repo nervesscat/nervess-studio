@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { AudioInfo } from "../../api/types";
+import { publishAudio, subscribeAudio } from "../../api/audioPoll";
 import { cpuBand, describeAudio, formatCpu, smoothLoad } from "./cpu";
-
-const POLL_MS = 1000;
 
 /** The transport's DSP load gauge: render time against the audio deadline, plus dropouts. */
 export function CpuMeter() {
@@ -22,22 +21,10 @@ export function CpuMeter() {
     setNewXruns(before === null || a.xruns < before ? 0 : a.xruns - before);
   };
 
-  useEffect(() => {
-    let alive = true;
-    const poll = () => {
-      if (document.hidden) return;
-      api
-        .audio()
-        .then((a) => alive && take(a))
-        .catch(() => alive && setInfo(null));
-    };
-    poll();
-    const id = setInterval(poll, POLL_MS);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, []);
+  // The shared poll (the status bar reads the same answers).
+  const takeRef = useRef(take);
+  takeRef.current = take;
+  useEffect(() => subscribeAudio((a) => (a ? takeRef.current(a) : setInfo(null))), []);
 
   const reopen = () => {
     if (reopening) return;
@@ -45,7 +32,7 @@ export function CpuMeter() {
     lastXruns.current = null;
     api
       .reopenAudio()
-      .then(take)
+      .then(publishAudio)
       .catch(() => setInfo(null))
       .finally(() => setReopening(false));
   };

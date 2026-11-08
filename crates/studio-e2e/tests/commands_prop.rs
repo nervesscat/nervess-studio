@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 96;
+const VARIANTS: usize = 110;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -123,11 +123,27 @@ fn variant_index(c: &Command) -> usize {
         RemoveWarpMarker { .. } => 93,
         RenameTake { .. } => 94,
         FlattenTakes { .. } => 95,
+        SetChannelMono { .. } => 96,
+        SetTrackSoloSafe { .. } => 97,
+        SetTrackLink { .. } => 98,
+        AddVca { .. } => 99,
+        RemoveVca { .. } => 100,
+        RenameVca { .. } => 101,
+        SetVcaVolume { .. } => 102,
+        SetVcaMute { .. } => 103,
+        SetTrackVca { .. } => 104,
+        SaveMixerScene { .. } => 105,
+        RecallMixerScene { .. } => 106,
+        RenameMixerScene { .. } => 107,
+        RemoveMixerScene { .. } => 108,
+        SetTrackIcon { .. } => 109,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59, 91];
+const CREATING: &[usize] = &[
+    4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59, 91, 99, 105,
+];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -452,6 +468,10 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
     let device = resolve(&s.picks[0], &ids.devices);
     let effect = resolve(&s.picks[0], &ids.effects);
     let marker = resolve(&s.picks[0], &ids.markers);
+    let vcas: Vec<Id> = p.vcas.iter().map(|v| v.id).collect();
+    let vca = resolve(&s.picks[1], &vcas);
+    let scenes: Vec<Id> = p.scenes.iter().map(|v| v.id).collect();
+    let scene = resolve(&s.picks[1], &scenes);
     let lanes: Vec<Id> = p.automation.iter().map(|l| l.id).collect();
     let lane = resolve(&s.picks[1], &lanes);
     let kind = kinds[s.kind % kinds.len()].clone();
@@ -1110,6 +1130,51 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             notes: Some(s.text.clone()),
             tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
         },
+        97 => SetTrackSoloSafe {
+            track,
+            safe: s.flag,
+        },
+        98 => SetTrackLink {
+            track,
+            link: opt(s.some[0], s.u8s[0] % 32),
+        },
+        99 => AddVca {
+            name,
+            tracks: if s.flag { vec![track] } else { vec![] },
+        },
+        100 => RemoveVca { vca },
+        101 => RenameVca {
+            vca,
+            name: s.text.clone(),
+        },
+        102 => SetVcaVolume {
+            vca,
+            volume_db: s.level,
+        },
+        103 => SetVcaMute { vca, mute: s.flag },
+        104 => SetTrackVca {
+            track,
+            vca: opt(s.some[0], vca),
+        },
+        105 => SaveMixerScene {
+            name,
+            scene: opt(s.some[1], scene),
+        },
+        106 => RecallMixerScene { scene },
+        107 => RenameMixerScene {
+            scene,
+            name: s.text.clone(),
+        },
+        108 => RemoveMixerScene { scene },
+        109 => SetTrackIcon {
+            track,
+            icon: opt(s.some[0], s.text.clone()),
+        },
+        // `track: None` is the master.
+        96 => SetChannelMono {
+            track: opt(s.some[0], track),
+            mono: s.flag,
+        },
         85 => RelinkAudio {
             from: if s.flag {
                 "vox.wav".into()
@@ -1216,6 +1281,15 @@ fn check_project(p: &Project) -> Result<(), String> {
             bad(format!("{what} id {id} >= next_id {}", p.next_id));
         }
     };
+    for sc in &p.scenes {
+        id("scene", sc.id, &mut bad);
+    }
+    for v in &p.vcas {
+        id("vca", v.id, &mut bad);
+        if !(v.volume_db.is_finite() && (-144.0..=24.0).contains(&v.volume_db)) {
+            bad(format!("vca {} volume {}", v.id, v.volume_db));
+        }
+    }
     let mut devices: Vec<&Device> = p.master.effects.iter().collect();
     for t in &p.tracks {
         id("track", t.id, &mut bad);
@@ -1224,6 +1298,12 @@ fn check_project(p: &Project) -> Result<(), String> {
                 "track {} volume {} pan {}",
                 t.id, t.bus.volume_db, t.bus.pan
             ));
+        }
+        if t.vca.is_some_and(|v| p.vca(v).is_none()) {
+            bad(format!("track {} on a missing VCA {:?}", t.id, t.vca));
+        }
+        if t.link.is_some_and(|l| l > 25) {
+            bad(format!("track {} link group {:?}", t.id, t.link));
         }
         if t.kind != TrackKind::Instrument && t.instrument.is_some() {
             bad(format!("{:?} track {} has an instrument", t.kind, t.id));
@@ -1635,6 +1715,20 @@ fn furnished() -> Project {
             max: None,
         },
     );
+    run(
+        &mut s,
+        AddVca {
+            name: None,
+            tracks: vec![lead],
+        },
+    );
+    run(
+        &mut s,
+        SaveMixerScene {
+            name: None,
+            scene: None,
+        },
+    );
     s.project().clone()
 }
 
@@ -1976,7 +2070,7 @@ fn run(runner: &mut TestRunner, strategy: impl Strategy<Value = (bool, Vec<Op>)>
 
 #[test]
 fn random_command_sequences_keep_every_property() {
-    let mut r = runner(256);
+    let mut r = runner(384);
     run(
         &mut r,
         (

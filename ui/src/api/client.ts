@@ -16,7 +16,9 @@ import type {
   AdjectiveInfo,
   AdjectiveResult,
   AdjectiveTarget,
+  AudioDevices,
   AudioInfo,
+  ServerInfo,
   Command,
   DeviceInfoWithPresets,
   MeterFrame,
@@ -45,7 +47,16 @@ import type {
   Id,
   BounceOptions,
   BounceResult,
+  ExportFormat,
+  ExportJob,
+  ExportMessage,
+  ExportRequest,
   MidiImportOptions,
+  DawProjectImportOptions,
+  DawProjectImportResult,
+  ProjectImportOptions,
+  ProjectImportResult,
+  ScoreExportOptions,
   AudioImportOptions,
   SampleEntry,
   SampleInfo,
@@ -144,6 +155,14 @@ export const api = {
   /** Reopens the audio output (a new default device, or the silent clock). */
   disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
+  setLogLevel: (level: "error" | "warn" | "info" | "debug" | "trace") =>
+    post("/api/server/log-level", { level }).then((r) => json<{ level: string }>(r)),
+  audioDevices: () => fetch("/api/audio/devices").then((r) => json<AudioDevices>(r)),
+  /** Reopens on `device` ("" = the default) with `buffer_size` frames (0 = the device's);
+   * `remember` also writes them to the config file for the next start. */
+  setAudioOutput: (out: { device?: string; buffer_size?: number; remember?: boolean }) =>
+    post("/api/audio", { action: "reopen", ...out }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
@@ -216,6 +235,26 @@ export const api = {
       body: file,
     }).then((r) => json<MidiImportResult>(r));
   },
+  /** Adds a DAWproject file's tracks, devices, mixer and clips (one undo step). */
+  importDawProject: (file: Blob, opts: DawProjectImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/dawproject?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/zip" },
+      body: file,
+    }).then((r) => json<DawProjectImportResult>(r));
+  },
+  /** Adds another DAW's project (FL Studio .flp, DAWproject): one undo step. */
+  importProject: (file: Blob, opts: ProjectImportOptions = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v !== undefined && v !== null) q.set(k, String(v));
+    return fetch(`/api/import/project?${q}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
+    }).then((r) => json<ProjectImportResult>(r));
+  },
   /**
    * Stores a WAV sample; with `track` (an audio track) or `add_track` it is also placed as an
    * audio clip at `start` beats (one undo step).
@@ -249,8 +288,28 @@ export const api = {
     if (!r.ok) await json(r);
     return r.blob();
   },
+  /** The project as a DAWproject file (for Bitwig, Studio One, Cubase, ...), audio included. */
+  exportDawProject: async (): Promise<Blob> => {
+    const r = await post("/api/export/dawproject", {});
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
+  /** The MIDI clips as a MusicXML score (MuseScore, Sibelius, Dorico). */
+  exportMusicXml: async (opts: ScoreExportOptions = {}): Promise<Blob> => {
+    const r = await post("/api/export/musicxml", opts);
+    if (!r.ok) await json(r);
+    return r.blob();
+  },
   /** Bounces the mix and/or stems to WAV files on the studio's disk. */
   exportWav: (opts: BounceOptions) => post("/api/export/wav", opts).then((r) => json<BounceResult>(r)),
+  /** Audio export jobs: progress and the result arrive on the socket as `{type:"export"}`. */
+  export: {
+    formats: () => fetch("/api/export/formats").then((r) => json<{ formats: ExportFormat[] }>(r)).then((b) => b.formats),
+    /** Starts a job (202). */
+    start: (req: ExportRequest) => post("/api/export", req).then((r) => json<{ job: number }>(r)),
+    cancel: (job: number) => post(`/api/export/${job}/cancel`).then((r) => json<{ ok: boolean }>(r)),
+    jobs: () => fetch("/api/export/jobs").then((r) => json<{ jobs: ExportJob[] }>(r)).then((b) => b.jobs),
+  },
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
@@ -328,6 +387,7 @@ export const api = {
     /** Follows the clock and transport of a MIDI input (an external master), or stops (`null`). */
     setClockIn: (port: string | null) => post("/api/io/midi/clock-in", { port }).then((r) => json<IoStatus>(r)),
     setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
+    setMtcOut: (rate: string | null) => post("/api/io/midi/mtc-out", { rate }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */
     setInputRoute: (id: string, route: Partial<InputRoute>) => post("/api/io/midi/route", { id, route }).then((r) => json<IoStatus>(r)),
@@ -386,12 +446,13 @@ export const meters: { latest: MeterFrame | null; at: number } = { latest: null,
 export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
   return {
     tracks: msg.tracks ?? {},
+    track_rms: msg.track_rms,
     master: msg.master ?? [0, 0],
     master_rms: msg.master_rms,
     master_analysis: msg.master_analysis,
     loudness: msg.loudness,
     reduction: msg.reduction,
-    dsp: msg.dsp,
+    cpu: msg.cpu,
   };
 }
 
@@ -421,6 +482,7 @@ export interface StudioHandlers {
   meters?: (m: MeterFrame) => void;
   io?: (s: IoStatus) => void;
   midiIn?: (e: MidiInEvent) => void;
+  export?: (m: ExportMessage) => void;
   connection?: (connected: boolean) => void;
   /** The studio said it is stopping; reconnecting continues until it is back. */
   shutdown?: () => void;
@@ -461,6 +523,9 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       for (const l of midiListeners) l(e);
       break;
     }
+    case "export":
+      handlers.export?.(msg);
+      break;
     case "shutdown":
       handlers.shutdown?.();
       break;

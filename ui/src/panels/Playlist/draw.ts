@@ -6,7 +6,7 @@ import { gridLines, meterRuns } from "../../lib/meter";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { flagWidth, MARKER_STRIP } from "./markers";
 import { peaksFor } from "../../lib/peaks";
-import { warpMap } from "../../lib/warp";
+import { warpBadge, warpMap } from "../../lib/warp";
 import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx } from "./waveform";
 import { DEFAULT_PROPS, type FadeEdge, type Fades } from "../AudioClip/geometry";
 import { clipColumns, clipPeak, clipRms, normalizeGainFor, type ClipWave } from "../AudioClip/wave";
@@ -274,7 +274,17 @@ function drawClip(
     ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,.88)";
     // A linked clip (one pattern shared by its copies) wears a link mark before its name.
     const name = d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern");
-    ctx.fillText(d.clip.link !== undefined ? `∞ ${name}` : name, r.x + 4, r.y + 2);
+    const label = d.clip.link !== undefined ? `∞ ${name}` : name;
+    ctx.fillText(label, r.x + 4, r.y + 2);
+    // A warped or transposed audio clip says so at the strip's right end, room permitting.
+    const badge = d.clip.content.type === "audio" ? warpBadge(d.clip.content.warp) : "";
+    if (badge) {
+      const bw = ctx.measureText(badge).width;
+      if (r.w > ctx.measureText(label).width + bw + 16) {
+        ctx.fillStyle = "rgba(255,255,255,.6)";
+        ctx.fillText(badge, r.x + r.w - bw - 4, r.y + 2);
+      }
+    }
   }
   // Content preview
   const top = r.y + head + 2;

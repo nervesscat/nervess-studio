@@ -605,6 +605,9 @@ pub struct Note {
     pub length: Beats,
     /// 0 to 1.
     pub velocity: f32,
+    /// A muted note stays in the clip (drawn hollow in the piano roll) but does not play.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
 }
 
 /// A value that changes over the arrangement: breakpoints for one target.

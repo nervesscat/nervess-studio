@@ -32,7 +32,7 @@ const UI_ACTIONS: &[(&str, &str, &str)] = &[
         "Import MIDI or Audio…",
         "Import MIDI, audio or a project (DAWproject, FL Studio)…",
     ),
-    ("export-wav", "Export Audio (WAV)…", "Export audio (WAV)…"),
+    ("export-wav", "Export Audio…", "Export…"),
     ("view-playlist", "Playlist", "Focus playlist"),
     ("view-pianoroll", "Piano Roll", "Piano roll"),
     ("view-rack", "Device Rack", "Device rack"),

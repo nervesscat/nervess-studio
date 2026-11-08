@@ -169,7 +169,13 @@ fn dropping_a_device_ends_its_host() {
     let fx = gain(105);
     let pid = status(105).pid;
     drop(fx);
-    assert!(sandbox::status().iter().all(|s| s.tag != 105));
+    // The instance leaves the list once its last reference is gone. Another test's status call
+    // may hold one for a moment, so this waits for it rather than asking once.
+    let t0 = Instant::now();
+    while sandbox::status().iter().any(|s| s.tag == 105) {
+        assert!(t0.elapsed() < Duration::from_secs(5), "still listed");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     #[cfg(target_os = "linux")]
     {
         let t0 = Instant::now();

@@ -103,6 +103,7 @@ mod tests {
                     reverse_anchor: 1.0,
                     ..Default::default()
                 },
+                warp: Default::default(),
             },
             takes: Vec::new(),
             active_take: None,

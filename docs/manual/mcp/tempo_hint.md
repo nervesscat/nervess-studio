@@ -2,7 +2,7 @@
 
 # `tempo_hint`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Tempo detection · `crates/studio-mcp/src/tools/tempo.rs`
 
 Estimate the tempo (BPM) of audio, from the audio itself: a WAV `path` (absolute or under the data directory), an audio `clip` (id or name) in the project, or a `track` (id or name) rendered alone (its effects and fader included). Give exactly one. Searches `min_bpm`..`max_bpm` (default 70..180). Answers `bpm` (0.1 resolution), `confidence` 0..1 (below ~0.3 there is no clear pulse), `alternatives` (other likely tempos, often half or double), `beats` and `bars` the audio spans at that tempo, and against the project's tempo `project_bpm` and `stretch` (project_bpm / bpm: the speed factor that makes the audio fit; near 0.5 or 2 means it fits at half or double time). Example: {"path": "samples/break.wav"}. Nothing in the project changes.
 
@@ -56,4 +56,34 @@ Estimate the tempo (BPM) of audio, from the audio itself: a WAV `path` (absolute
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "path": "bounces/night-drive.wav"
+  },
+  "name": "tempo_hint"
+}
+```
+
+Result shape (measured numbers depend on the sound and the DSP, so they are shown as their type and lists are cut to their first item):
+
+```json
+{
+  "alternatives": [
+    "<number>"
+  ],
+  "bars": "<number>",
+  "beats": "<number>",
+  "bpm": "<number>",
+  "confidence": "<number>",
+  "project_bpm": "<number>",
+  "seconds": "<number>",
+  "source": {
+    "path": "<data dir>/bounces/night-drive.wav"
+  },
+  "stretch": "<number>"
+}
+```
+

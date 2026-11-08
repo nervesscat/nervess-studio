@@ -81,6 +81,31 @@ fn generates_a_library_with_kits_loops_and_presets() {
         );
     }
 
+    // Similar sounds: the other house beat is nearer the 128 BPM house beat than any
+    // melodic loop, and another kit's kick is near a kick.
+    let index = crate::index::Index::open(&data);
+    index.scan();
+    let path_of = |name: &str| {
+        let r = index.search(&crate::index::Query {
+            text: name.into(),
+            ..Default::default()
+        });
+        r.entries.into_iter().find(|e| e.name == name).unwrap().path
+    };
+    let near = index.similar(&path_of("House Beat 128"), 5).unwrap();
+    let names: Vec<&str> = near.iter().map(|(_, e)| e.name.as_str()).collect();
+    assert!(
+        near.iter().take(3).all(|(_, e)| e.key.is_none()),
+        "drum loops first: {names:?}"
+    );
+    assert!(names.contains(&"House Beat 124"), "{names:?}");
+    let kicks = index.similar(&path_of("909 House Kick"), 5).unwrap();
+    assert!(
+        kicks.iter().take(3).any(|(_, e)| e.name.ends_with("Kick")),
+        "{:?}",
+        kicks.iter().map(|(_, e)| &e.name).collect::<Vec<_>>()
+    );
+
     // Each kit is a drum sampler preset that loads its folder onto the pads.
     let store = studio_files::presets::PresetStore::new(&data);
     let p = store

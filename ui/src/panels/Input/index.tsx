@@ -1,13 +1,20 @@
 import { useEffect, useRef } from "react";
 import { api, midiIn } from "../../api/client";
-import type { IoStatus, MidiInEvent } from "../../api/types";
-import { Meter, onFrame, Segmented, Select, Toggle } from "../../components";
+import type { IoStatus, MidiInEvent, MonitorMode } from "../../api/types";
+import { Meter, NumberDrag, onFrame, Segmented, Select, Toggle } from "../../components";
 import { describeCc, describeTarget, removeMapping } from "../../lib/io";
 import { useStudio } from "../../store";
+import { StepInputPanel } from "./StepInput";
+import { latencyText } from "./latency";
+import { MidiSync, RouteControls } from "./MidiSync";
 import "./input.css";
 
 const st = useStudio.getState;
 const call = (f: () => Promise<IoStatus>) => void st().ioCall(f);
+
+export const MONITOR_MODES: MonitorMode[] = ["off", "auto", "on"];
+
+const ms = (v: number) => `${Math.round(v * 10) / 10} ms`;
 
 /** How long the activity light stays lit after a controller message. */
 const LED_MS = 150;
@@ -42,7 +49,9 @@ export function InputPanel() {
       )}
       <div className="io-cols">
         {io && <MidiInputs io={io} />}
+        {io && <MidiSync io={io} />}
         {io && <AudioInput io={io} />}
+        {io && <StepInputPanel io={io} />}
         <Mappings />
       </div>
     </div>
@@ -97,6 +106,7 @@ function MidiInputs({ io }: { io: IoStatus }) {
             <span className="io-name" title={p.id}>
               {p.name}
             </span>
+            {p.connected && <RouteControls port={p} />}
           </div>
         ))}
       </div>
@@ -150,8 +160,28 @@ function AudioInput({ io }: { io: IoStatus }) {
         )}
         <span className="io-label">Monitor</span>
         <div className="io-inline">
-          <Toggle on={io.monitoring} label={io.monitoring ? "On" : "Off"} wide color="var(--warn)" disabled={!choice} title="Hear the input through the armed audio track" onChange={(on) => call(() => api.io.setMonitoring(on))} />
+          <span title="Hear the input: never, while an audio track is armed (not during plain playback), or always">
+            <Segmented
+              value={MONITOR_MODES.indexOf(io.settings.monitor ?? "off")}
+              options={["Off", "Auto", "On"]}
+              disabled={!choice}
+              onChange={(i) => call(() => api.io.settings({ monitor: MONITOR_MODES[i] }))}
+            />
+          </span>
+          <span className={`io-dim${io.monitoring ? " io-hearing" : ""}`} data-testid="hearing">
+            {io.monitoring ? "hearing" : ""}
+          </span>
           <Meter getLevel={inputLevel} height={36} width={12} title="Input level" />
+        </div>
+        <span className="io-label">Latency</span>
+        <div className="io-inline" title="Latency compensation: what was played along to the speakers lands this much earlier">
+          <span className="io-dim">Audio</span>
+          <NumberDrag value={io.settings.audio_offset_ms ?? 0} min={0} max={1000} step={0.5} width={52} format={ms} title="Audio latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ audio_offset_ms: v }))} />
+          <span className="io-dim">MIDI</span>
+          <NumberDrag value={io.settings.midi_offset_ms ?? 0} min={0} max={1000} step={0.5} width={52} format={ms} title="MIDI latency compensation (ms)" onCommit={(v) => call(() => api.io.settings({ midi_offset_ms: v }))} />
+          <span className="io-dim" data-testid="latency-devices" title="What the devices report; recordings move earlier by the input plus the output (the offsets add to that)">
+            {latencyText(io.latency)}
+          </span>
         </div>
       </div>
     </section>
@@ -169,7 +199,7 @@ function Mappings() {
         <span>MIDI mappings</span>
         <span className="io-dim">{mappings.length || ""}</span>
         <span className="tabbar-fill" />
-        <span className="io-dim">Right-click (or Alt-click) a knob or fader → MIDI learn</span>
+        <span className="io-dim" title="Right-click (or Alt-click) a knob or fader → MIDI learn">Right-click (or Alt-click) a knob or fader → MIDI learn</span>
       </div>
       {learn && (
         <div className="io-learning" data-testid="learning">

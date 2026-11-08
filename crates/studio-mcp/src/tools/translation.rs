@@ -2,11 +2,11 @@
 //! through rough models of a phone speaker, laptop speakers and earbuds, and summed to mono, and
 //! each track is followed through the same playback to see which ones disappear.
 
-use super::analysis::db;
+use super::analysis::{db, par_map};
 use super::render::{range, SAMPLE_RATE};
 use crate::{Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::{Id, Project, Source, TrackKind};
+use studio_core::{Id, Project, Source, Track, TrackKind};
 use studio_dsp::biquad::{Biquad, Shape};
 use studio_engine::analysis::to_db;
 use studio_engine::Stereo;
@@ -192,21 +192,22 @@ fn translation_check(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         return Err("the mix is silent in that range: nothing to check".into());
     }
     let any_solo = p.tracks.iter().any(|t| t.solo);
-    let tracks: Vec<(Id, String, Stereo, bool)> = p
+    let heard: Vec<&Track> = p
         .tracks
         .iter()
         .filter(|t| matches!(t.kind, TrackKind::Instrument | TrackKind::Audio))
         .filter(|t| !t.mute && (!any_solo || t.solo))
-        .map(|t| {
-            let audio = studio_engine::render(&alone(p, t.id), SAMPLE_RATE, from, Some(secs));
-            let bands = studio_engine::analysis::spectrum_bands(&audio);
-            let low = bands
-                .iter()
-                .max_by(|x, y| x.rms_db.total_cmp(&y.rms_db))
-                .is_some_and(|b| matches!(b.name, "sub" | "bass"));
-            (t.id, t.name.clone(), audio, low)
-        })
         .collect();
+    // Each track alone renders side by side.
+    let tracks: Vec<(Id, String, Stereo, bool)> = par_map(&heard, |t| {
+        let audio = studio_engine::render(&alone(p, t.id), SAMPLE_RATE, from, Some(secs));
+        let bands = studio_engine::analysis::spectrum_bands(&audio);
+        let low = bands
+            .iter()
+            .max_by(|x, y| x.rms_db.total_cmp(&y.rms_db))
+            .is_some_and(|b| matches!(b.name, "sub" | "bass"));
+        (t.id, t.name.clone(), audio, low)
+    });
     let mut problems = 0;
     let report: Vec<Value> = systems
         .iter()

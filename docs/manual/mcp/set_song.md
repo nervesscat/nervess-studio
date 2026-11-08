@@ -2,7 +2,7 @@
 
 # `set_song`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Song and arrangement · `crates/studio-mcp/src/tools/arrange.rs`
 
 Set the song's settings in one undoable step; give only what changes. `name`; `tempo` in BPM (20..999); `time_signature` as "3/4", "6/8" or [3, 4]; `loop` as {"from": position, "to": position} (positions are beats from the start or "bar.beat", 1-based; "17.1" is the start of bar 17), or null to clear it. Returns the settings after the change.
 
@@ -10,6 +10,7 @@ Set the song's settings in one undoable step; give only what changes. `name`; `t
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `apply_taste` | boolean |  | Fill a tempo and time signature you leave out from the human's taste (their pins first); default false |
 | `loop` | object or null |  |  |
 | `name` | string |  |  |
 | `tempo` | number ≥ 20 ≤ 999 |  |  |
@@ -20,6 +21,10 @@ Set the song's settings in one undoable step; give only what changes. `name`; `t
 ```json
 {
   "properties": {
+    "apply_taste": {
+      "description": "Fill a tempo and time signature you leave out from the human's taste (their pins first); default false",
+      "type": "boolean"
+    },
     "loop": {
       "properties": {
         "from": {
@@ -64,4 +69,33 @@ Set the song's settings in one undoable step; give only what changes. `name`; `t
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "loop": {
+      "from": "1.1",
+      "to": "5.1"
+    },
+    "tempo": 112
+  },
+  "name": "set_song"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "loop": {
+    "from": "1.1",
+    "to": "5.1"
+  },
+  "name": "Night Drive",
+  "revision": 34,
+  "tempo": 112.0,
+  "time_signature": "4/4"
+}
+```
+

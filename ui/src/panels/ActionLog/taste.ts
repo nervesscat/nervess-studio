@@ -41,6 +41,8 @@ export interface PresetTaste {
   loaded: number;
   kept: number;
   removed: number;
+  /** Loaded, then swapped for another preset on the same device. */
+  replaced?: number;
 }
 
 export interface DeviceTaste {
@@ -139,6 +141,9 @@ export function segments(counts: Partial<Record<string, number>>, order: readonl
 export function kindName(kind: string, names: ReadonlyMap<string, string>): string {
   return names.get(kind) ?? kind;
 }
+
+/** Where the human is lately: the recency-weighted median, or the median when the profile has no recent figure. */
+export const lately = (s: Stats) => (typeof s.recent === "number" && Number.isFinite(s.recent) ? s.recent : s.median);
 
 export const percent = (x: number) => `${Math.round(Math.max(0, Math.min(1, x)) * 100)}%`;
 

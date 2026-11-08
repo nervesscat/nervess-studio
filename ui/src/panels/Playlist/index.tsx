@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { Clip, Command, Id, Marker } from "../../api/types";
-import { onFrame } from "../../components";
+import type { AutomationLane, AutomationPoint, Clip, Command, Id, Marker } from "../../api/types";
+import { onFrame, wakeFrames } from "../../components";
+import { glideX } from "../../lib/frameWrite";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { importFiles, isFileDrag } from "../../lib/files";
 import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks";
 import { isSampleDrag, placeSample, readSamplePayload } from "../Browser/samples";
-import { beatsPerBar, formatPosition, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
+import { beatsPerBar, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../lib/time";
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
 import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
-import { takeEntries, takeMenu } from "./takes";
+import { takeEntries, takeMenu, toggleSelectedLanes, type LanesToggle } from "./takes";
+import { laneTakes } from "./comp";
+import { lanesHeight, TakeLaneNames, TakeLanes } from "./TakeLanes";
 import {
   beatToX,
   clipsInRect,
@@ -20,6 +23,8 @@ import {
   trimStart,
   yToGain,
   clipRect,
+  gapsAbove,
+  rowTop,
   songEnd,
   TRACK_H,
   xToBeat,
@@ -31,15 +36,32 @@ import {
 import { pastePlan, pasteTarget } from "./clipboard";
 import { canSplit, splitCommand } from "./edit";
 import { clipMenu } from "./menus";
+import type { RunAudioTool } from "./audioToolMenu";
+import { runAudioTool } from "../../lib/audioTools";
+import { fadeDrag, fadeOf, hitFadeHandle } from "./fades";
+import { fadeCommand, type FadeEdge } from "../AudioClip/geometry";
 import { openContextMenu, SEPARATOR } from "../../overlays/ContextMenu";
 import { hitMarker, MARKER_STRIP, neighbourMarker, nextMarkerColor, sectionAt, withMarkerAt } from "./markers";
 import { SongOverview } from "./SongOverview";
+import { ArrangerLane } from "./ArrangerLane";
+import { ARRANGER_H } from "./arranger";
+import { TempoLane } from "./TempoLane";
+import { rippleDelete, rippleResize } from "./ripple";
+import { formatPositionIn, meterRuns } from "../../lib/meter";
+import { TEMPO_H } from "./tempoLane";
 import { descendants, reorderCommands, silencedTracks, trackRows, ungroupCommands } from "./groups";
 import { TrackHeader } from "./TrackHeader";
+import { AutomationLanes } from "../../automation/AutomationLanes";
+import { AutomationAddHeader, AutomationLaneHeader } from "./AutomationHeader";
+import { describeTarget, displayRows, dragCurve, hitPoint, segmentAt, laneCounts, movePoint, tidyPoint, valueToY, yToValue, type LaneRange } from "./automation";
+import { drawAutomation, type AutomationDraw } from "./drawAutomation";
 import "./playlist.css";
+import { tip, useShortcutTips } from "../../shortcuts/tip";
+import { Icon } from "../../components/Icon";
+import { Connecting, EmptyState } from "../../components/EmptyState";
 
 const RULER_H = 28 + MARKER_STRIP;
-const HEADER_W = 248;
+const HEADER_W = 268;
 /** Room after the last clip, in bars. */
 const TAIL_BARS = 32;
 
@@ -48,27 +70,33 @@ type Gesture =
   | { kind: "resize"; grabbed: Clip; x0: number; step: number }
   | { kind: "trim"; grabbed: Clip; x0: number; step: number }
   | { kind: "gain"; grabbed: Clip; row: number }
+  | { kind: "fade"; grabbed: Clip; edge: FadeEdge }
   | { kind: "marquee"; x0: number; y0: number; additive: Id[] }
   | { kind: "seek" }
   | { kind: "loop"; anchor: number }
   | { kind: "loop-move"; b0: number; region: [number, number] }
   | { kind: "loop-edge"; edge: 0 | 1; region: [number, number] }
   | { kind: "reorder"; track: Id; from: number; y0: number }
-  | { kind: "marker"; marker: Marker; x0: number; moved: boolean };
+  | { kind: "marker"; marker: Marker; x0: number; moved: boolean }
+  | { kind: "auto"; lane: AutomationLane; index: number; range: LaneRange; row: number; moved: boolean }
+  | { kind: "auto-curve"; lane: AutomationLane; index: number; y0: number };
 
 type Preview =
   | { kind: "move"; dBeats: number; dRows: number; copy: boolean }
   | { kind: "resize"; dBeats: number; step: number }
   | { kind: "trim"; dBeats: number; step: number }
   | { kind: "gain"; clip: Id; gain: number }
+  | { kind: "fade"; clip: Id; edge: FadeEdge; beats: number }
   | { kind: "marquee"; rect: Rect }
   | { kind: "loop"; region: [number, number] | null }
   | { kind: "reorder"; track: Id; to: number }
   | { kind: "drop"; row: number }
   | { kind: "marker"; id: Id; beat: number }
+  | { kind: "auto"; lane: Id; points: AutomationPoint[]; hot: number }
   | null;
 
 const VIEW_KEY = "nervess.playlist.view.v1";
+const RIPPLE_KEY = "nervess.playlist.ripple.v1";
 function loadView(): View {
   const v: View = { pxPerBeat: 22, scrollX: 0, scrollY: 0, trackH: 54 };
   try {
@@ -85,6 +113,7 @@ const firstIds = (created: number[][]) => created.map((o) => o[0]).filter((id): 
 
 /** The arrangement: track list, ruler with loop region, clips on a canvas, playhead. */
 export function Playlist() {
+  useShortcutTips();
   const project = useStudio((s) => s.project);
   const selectedClips = useStudio((s) => s.selectedClips);
   const selectedTrack = useStudio((s) => s.selectedTrack);
@@ -95,12 +124,30 @@ export function Playlist() {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
 
-  const [view, setView] = useState<View>(loadView);
+  const [baseView, setView] = useState<View>(loadView);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [preview, setPreviewState] = useState<Preview>(null);
   const [follow, setFollow] = useState(true);
+  // Ripple editing: deletes close the gap on their track, resizes push or pull what follows.
+  const [ripple, setRippleState] = useState(() => {
+    try {
+      return globalThis.localStorage?.getItem(RIPPLE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setRipple = (on: boolean) => {
+    setRippleState(on);
+    try {
+      globalThis.localStorage?.setItem(RIPPLE_KEY, on ? "1" : "0");
+    } catch {
+      /* no storage */
+    }
+  };
   const [hoverBeat, setHoverBeat] = useState<number | null>(null);
   const [hoverMarker, setHoverMarker] = useState<Id | null>(null);
+  // The clip under the pointer in the lanes: audio clips show their fade handles.
+  const [hoverClip, setHoverClip] = useState<Id | null>(null);
   // Snapshots, so cut clips (and ones changed or deleted since) paste as they were copied.
   const [clipboard, setClipboard] = useState<Clip[]>([]);
 
@@ -115,31 +162,40 @@ export function Playlist() {
     previewRef.current = p;
     setPreviewState(p);
   };
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  // Clips whose take lanes are open (this browser, this session: nothing in the project).
+  const [laneClips, setLaneClips] = useState<Id[]>([]);
 
   // Zoom and lane height persist per browser.
   useEffect(() => {
     const t = setTimeout(() => {
       try {
-        globalThis.localStorage?.setItem(VIEW_KEY, JSON.stringify({ pxPerBeat: view.pxPerBeat, trackH: view.trackH }));
+        globalThis.localStorage?.setItem(VIEW_KEY, JSON.stringify({ pxPerBeat: baseView.pxPerBeat, trackH: baseView.trackH }));
       } catch {
         /* ignore */
       }
     }, 400);
     return () => clearTimeout(t);
-  }, [view.pxPerBeat, view.trackH]);
+  }, [baseView.pxPerBeat, baseView.trackH]);
 
   const allTracks = useMemo(() => project?.tracks ?? [], [project?.tracks]);
   const collapsedGroups = useStudio((s) => s.ui.collapsedGroups);
+  const devices = useStudio((s) => s.devices);
   const collapsed = useMemo(() => new Set(collapsedGroups), [collapsedGroups]);
   // The rows shown: groups with their tracks under them, minus those of folded groups.
   const rows = useMemo(() => trackRows(allTracks, collapsed), [allTracks, collapsed]);
-  const tracks = useMemo(() => rows.map((r) => r.track), [rows]);
+  // Under each track whose automation is open: its lanes, then a row to add one.
+  const automationOpen = useStudio((s) => s.ui.automationOpen);
+  const openLanes = useMemo(() => new Set(automationOpen), [automationOpen]);
+  const display = useMemo(() => (project ? displayRows(rows, project, openLanes) : []), [rows, project, openLanes]);
+  const laneCount = useMemo(() => (project ? laneCounts(project) : new Map<Id, number>()), [project]);
+  const tracks = useMemo(() => display.map((r) => r.track), [display]);
+  // The tracks alone (no automation rows), as the overview shows them.
+  const rowTracks = useMemo(() => rows.map((r) => r.track), [rows]);
   const silenced = useMemo(() => silencedTracks(allTracks), [allTracks]);
   const clips = project?.clips ?? [];
   const sig = project?.time_signature ?? [4, 4];
   const bpm = project?.tempo_bpm ?? 120;
+  const meters = project?.meter_changes;
   // Repaint when an audio clip's peaks arrive.
   const peaksVersion = useSyncExternalStore(subscribePeaks, peaksVersionNow);
   const bar = beatsPerBar(sig);
@@ -149,14 +205,44 @@ export function Playlist() {
     () => (preview?.kind === "marker" ? withMarkerAt(markers, preview.id, preview.beat) : markers),
     [markers, preview],
   );
-  const rowById = useMemo(() => new Map(tracks.map((t, i) => [t.id, i])), [tracks]);
+  // A track's own row (its automation rows below it share the track but hold no clips).
+  const rowById = useMemo(() => new Map(display.flatMap((r, i) => (r.kind === "track" ? [[r.track.id, i] as const] : []))), [display]);
   const rowOf = useCallback((id: Id) => rowById.get(id) ?? -1, [rowById]);
   const selected = useMemo(() => new Set(selectedClips), [selectedClips]);
+  // Open take lanes, by row: the row leaves room for them under itself.
+  const lanesByRow = useMemo(() => {
+    const open = new Set(laneClips);
+    const out = new Map<number, Clip[]>();
+    for (const c of clips) {
+      const row = rowOf(c.track);
+      if (row < 0 || !open.has(c.id) || laneTakes(c).length === 0) continue;
+      out.set(row, [...(out.get(row) ?? []), c]);
+    }
+    return out;
+  }, [laneClips, clips, rowOf]);
+  const gaps = useMemo(
+    () => (lanesByRow.size ? tracks.map((_, row) => lanesHeight(lanesByRow.get(row) ?? [])) : undefined),
+    [lanesByRow, tracks],
+  );
+  const view = useMemo<View>(() => (gaps ? { ...baseView, gaps } : baseView), [baseView, gaps]);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const toggleLanes = (clip: Clip): LanesToggle => ({
+    shown: laneClips.includes(clip.id),
+    toggle: () => setLaneClips((ids) => (ids.includes(clip.id) ? ids.filter((id) => id !== clip.id) : [...ids, clip.id])),
+  });
+  /** Sends a swipe's comp; an audio clip is cut into pieces, whose lanes then stay open. */
+  const sendComp = async (clip: Clip, cmd: Command) => {
+    const created = await run(cmd);
+    if (clip.content.type !== "audio") return;
+    const pieces = created[0] ?? [];
+    if (pieces.length) setLaneClips((ids) => [...ids.filter((id) => id !== clip.id), ...pieces]);
+  };
   // Clips inside each shown group, drawn small on the group's lane: one thin lane per track.
   const overview = useMemo(() => {
     const out: OverviewBar[] = [];
-    rows.forEach((r, row) => {
-      if (r.track.kind !== "group") return;
+    display.forEach((r, row) => {
+      if (r.kind !== "track" || r.track.kind !== "group") return;
       const inside = new Set(descendants(allTracks, r.track.id));
       const withClips = allTracks.filter((t) => inside.has(t.id) && clips.some((c) => c.track === t.id));
       const lanes = Math.min(8, withClips.length);
@@ -167,14 +253,35 @@ export function Playlist() {
       });
     });
     return out;
-  }, [rows, allTracks, clips]);
+  }, [display, allTracks, clips]);
+
+  // Automation lanes as drawn, with a point drag applied.
+  const autoDraws = useMemo<AutomationDraw[]>(() => {
+    if (!project) return [];
+    const out: AutomationDraw[] = [];
+    display.forEach((r, row) => {
+      if (r.kind !== "lane") return;
+      const d = describeTarget(project, devices, r.lane.target);
+      const dragged = preview?.kind === "auto" && preview.lane === r.lane.id ? preview : null;
+      out.push({
+        row,
+        color: r.track.color,
+        points: dragged ? dragged.points : r.lane.points,
+        range: d.range,
+        enabled: r.lane.enabled,
+        hot: dragged ? dragged.hot : null,
+      });
+    });
+    return out;
+  }, [display, project, devices, preview]);
+  const addRows = useMemo(() => display.flatMap((r, i) => (r.kind === "add" ? [i] : [])), [display]);
 
   const stepFor = (alt: boolean) => (alt ? 0 : snapStep(snap, sig, view.pxPerBeat));
 
   // Scroll limits
   const contentW = (songEnd(clips, loop) + TAIL_BARS * bar) * view.pxPerBeat;
   const maxX = Math.max(0, contentW - size.w);
-  const maxY = Math.max(0, tracks.length * view.trackH + 48 - size.h);
+  const maxY = Math.max(0, tracks.length * view.trackH + gapsAbove(tracks.length, view) + 48 - size.h);
   const clampView = useCallback(
     (v: View): View => ({
       ...v,
@@ -223,6 +330,9 @@ export function Playlist() {
     if (preview?.kind === "gain") {
       for (const d of out) if (d.clip.id === preview.clip) d.gain = preview.gain;
     }
+    if (preview?.kind === "fade") {
+      for (const d of out) if (d.clip.id === preview.clip) d.fade = { edge: preview.edge, beats: preview.beats };
+    }
     return out;
   }, [clips, rowOf, selected, preview]);
 
@@ -242,6 +352,7 @@ export function Playlist() {
       height: size.h,
       view,
       sig,
+      meters,
       bpm,
       tracks,
       clips: drawn,
@@ -252,8 +363,10 @@ export function Playlist() {
       dropRow: preview?.kind === "reorder" ? preview.to : preview?.kind === "drop" ? preview.row : null,
       markers: shownMarkers,
       overview,
+      hoverClip,
     });
-  }, [drawn, size, view, sig, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview]);
+    drawAutomation(ctx, size.w, size.h, view, autoDraws, addRows);
+  }, [drawn, size, view, sig, meters, bpm, tracks, selected, selectedTrack, loop, preview, shownMarkers, peaksVersion, theme, overview, hoverClip, autoDraws, addRows]);
 
   // Paint the ruler
   useEffect(() => {
@@ -270,31 +383,37 @@ export function Playlist() {
       height: RULER_H,
       view,
       sig,
+      meters,
       loop: preview?.kind === "loop" ? preview.region : loop,
       hover: hoverBeat,
       markers: shownMarkers,
       activeMarker: preview?.kind === "marker" ? preview.id : hoverMarker,
       section: hoverBeat !== null ? (sectionAt(markers, hoverBeat, songEnd(clips, loop))?.region ?? null) : null,
     });
-  }, [size.w, view, sig, loop, preview, hoverBeat, shownMarkers, hoverMarker, markers, clips, theme]);
+  }, [size.w, view, sig, meters, loop, preview, hoverBeat, shownMarkers, hoverMarker, markers, clips, theme]);
 
   // Playhead (moved every frame without a React render) and follow
   useEffect(
     () =>
       onFrame(() => {
         const el = playheadRef.current;
-        if (!el) return;
+        if (!el) return false;
         const b = currentBeat();
+        const st = useStudio.getState();
+        const playing = st.transport.playing;
         const x = beatToX(b, viewRef.current);
-        el.style.transform = `translateX(${Math.round(x)}px)`;
-        el.style.visibility = x < -1 || x > size.w ? "hidden" : "visible";
-        const playing = useStudio.getState().transport.playing;
+        // Beats per ms times px per beat: the playhead glides on the compositor while playing.
+        const v = playing ? ((st.project?.tempo_bpm ?? 120) / 60_000) * viewRef.current.pxPerBeat : 0;
+        glideX(el, x, v, size.w);
         if (follow && playing && !gesture.current && size.w > 0 && (x > size.w * 0.92 || x < 0)) {
           setView((cur) => clampView({ ...cur, scrollX: b * cur.pxPerBeat - size.w * 0.08 }));
         }
-      }),
+        return playing ? undefined : false;
+      }, wrapRef.current),
     [follow, size.w, clampView],
   );
+  // A stopped playhead moves only with the view: draw it once after a scroll or zoom.
+  useEffect(wakeFrames, [view]);
 
   // Wheel: scroll, Shift horizontal, Ctrl zoom at the pointer, Alt track height
   const onWheel = useCallback(
@@ -329,12 +448,58 @@ export function Playlist() {
   const selectedList = () => clips.filter((c) => selected.has(c.id));
 
   // ---- Lanes gestures ----
+  /** The automation lane at a lanes-canvas y, with its geometry. */
+  // Rows sit below any take lanes open above them (`rowTop` counts those gaps).
+  const rowTopY = (row: number) => rowTop(row, view) + 1;
+  const laneAt = (y: number) => {
+    const row = yToRow(y, view);
+    const r = display[row];
+    if (!project || r?.kind !== "lane") return null;
+    const range = describeTarget(project, devices, r.lane.target).range;
+    const y0 = rowTop(row, view);
+    const h = view.trackH - 1;
+    return { row, lane: r.lane, range, toY: (v: number) => valueToY(v, range, y0, h), toValue: (yy: number) => yToValue(yy, range, y0, h) };
+  };
   const onLanesDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!project || e.button !== 0) return;
     const { x, y } = local(e, e.currentTarget);
     e.currentTarget.setPointerCapture(e.pointerId);
-    const hit = hitClip(clips, rowOf, x, y, view);
+    const rowKind = display[yToRow(y, view)]?.kind;
+    if (rowKind === "add") return;
+    const al = laneAt(y);
+    if (al) {
+      select({ selectedTrack: display[al.row].track.id });
+      const i = hitPoint(al.lane.points, x, y, (b) => beatToX(b, view), al.toY);
+      if (i >= 0) {
+        gesture.current = { kind: "auto", lane: al.lane, index: i, range: al.range, row: al.row, moved: false };
+        setPreview({ kind: "auto", lane: al.lane.id, points: [...al.lane.points], hot: i });
+        return;
+      }
+      // Alt-drag on a segment bends it.
+      const seg = e.altKey ? segmentAt(al.lane.points, xToBeat(x, view)) : -1;
+      if (seg >= 0) {
+        gesture.current = { kind: "auto-curve", lane: al.lane, index: seg, y0: y };
+        setPreview({ kind: "auto", lane: al.lane.id, points: [...al.lane.points], hot: seg });
+        return;
+      }
+      // A click on the lane adds a point there (on the snap grid; Alt for free).
+      const step = stepFor(e.altKey);
+      const raw = Math.max(0, xToBeat(x, view));
+      const point = tidyPoint({ beat: step > 0 ? snapTo(raw, step) : raw, value: al.toValue(y) }, al.range);
+      void run({ type: "add_automation_point", lane: al.lane.id, point });
+      return;
+    }
     const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+    // A fade handle (top corners of an audio clip) drags that fade's length.
+    const handle = hitFadeHandle(clips, rowOf, x, y, view);
+    if (handle) {
+      const c = handle.clip;
+      if (!selected.has(c.id)) select({ selectedClips: [c.id], selectedClip: c.id, selectedTrack: c.track });
+      gesture.current = { kind: "fade", grabbed: c, edge: handle.edge };
+      setPreview({ kind: "fade", clip: c.id, edge: handle.edge, beats: fadeOf(c, handle.edge) });
+      return;
+    }
+    const hit = hitClip(clips, rowOf, x, y, view);
     if (hit) {
       const c = hit.clip;
       const already = selected.has(c.id);
@@ -368,10 +533,39 @@ export function Playlist() {
     const { x, y } = local(e, e.currentTarget);
     setHoverBeat(xToBeat(x, view));
     const g = gesture.current;
+    if (!g && laneAt(y)) {
+      const al = laneAt(y)!;
+      e.currentTarget.style.cursor = hitPoint(al.lane.points, x, y, (b) => beatToX(b, view), al.toY) >= 0 ? "move" : "crosshair";
+      return;
+    }
+    if (g?.kind === "auto-curve") {
+      const pts = g.lane.points;
+      const a = pts[g.index];
+      const rising = pts[g.index + 1].value >= a.value;
+      const curve = dragCurve(a.curve ?? 0, y - g.y0, rising);
+      setPreview({ kind: "auto", lane: g.lane.id, points: pts.map((q, j) => (j === g.index ? { ...q, curve } : q)), hot: g.index });
+      e.currentTarget.style.cursor = "ns-resize";
+      return;
+    }
+    if (g?.kind === "auto") {
+      const al = laneAt(rowTopY(g.row));
+      if (!al) return;
+      const step = stepFor(e.altKey);
+      const raw = Math.max(0, xToBeat(x, view));
+      const beat = step > 0 ? snapTo(raw, step) : raw;
+      // Shift keeps the point's beat: only its value changes.
+      const b = e.shiftKey ? g.lane.points[g.index].beat : beat;
+      g.moved = true;
+      setPreview({ kind: "auto", lane: g.lane.id, points: movePoint(g.lane.points, g.index, b, al.toValue(y)), hot: g.index });
+      return;
+    }
     if (!g) {
       const hit = hitClip(clips, rowOf, x, y, view);
       const cursors = { end: "ew-resize", start: "w-resize", gain: "ns-resize", body: "grab" } as const;
-      e.currentTarget.style.cursor = hit ? cursors[hit.zone] : "default";
+      const onHandle = hitFadeHandle(clips, rowOf, x, y, view);
+      e.currentTarget.style.cursor = onHandle ? "col-resize" : hit ? cursors[hit.zone] : "default";
+      const over = hit?.clip.id ?? null;
+      if (over !== hoverClip) setHoverClip(over);
       return;
     }
     if (g.kind === "move") {
@@ -400,6 +594,8 @@ export function Playlist() {
       setPreview({ kind: "trim", dBeats: (x - g.x0) / view.pxPerBeat, step: g.step });
     } else if (g.kind === "gain") {
       setPreview({ kind: "gain", clip: g.grabbed.id, gain: yToGain(clipRect(g.grabbed, g.row, view), y) });
+    } else if (g.kind === "fade") {
+      setPreview({ kind: "fade", clip: g.grabbed.id, edge: g.edge, beats: fadeDrag(g.grabbed, g.edge, xToBeat(x, view)) });
     } else if (g.kind === "marquee") {
       const rect = { x: g.x0, y: g.y0, w: x - g.x0, h: y - g.y0 };
       setPreview({ kind: "marquee", rect });
@@ -414,6 +610,18 @@ export function Playlist() {
     gesture.current = null;
     setPreview(null);
     if (!g || !project) return;
+    if (g.kind === "auto-curve") {
+      const was = g.lane.points[g.index].curve ?? 0;
+      const now = p?.kind === "auto" ? (p.points[g.index].curve ?? 0) : was;
+      if (now !== was && p?.kind === "auto") void run({ type: "set_automation_points", lane: g.lane.id, points: p.points });
+      return;
+    }
+    if (g.kind === "auto") {
+      if (g.moved && p?.kind === "auto") {
+        void run({ type: "set_automation_points", lane: g.lane.id, points: p.points.map((q) => tidyPoint(q, g.range)) });
+      }
+      return;
+    }
     const sel = selectedList();
     if (g.kind === "move") {
       if (!g.moved) {
@@ -462,11 +670,15 @@ export function Playlist() {
     } else if (g.kind === "gain" && p?.kind === "gain") {
       const was = g.grabbed.content.type === "audio" ? g.grabbed.content.gain_db : 0;
       if (p.gain !== was) void run({ type: "set_audio_clip", clip: g.grabbed.id, gain_db: p.gain });
+    } else if (g.kind === "fade" && p?.kind === "fade") {
+      if (p.beats !== fadeOf(g.grabbed, g.edge)) void run(fadeCommand(g.grabbed.id, g.edge, p.beats));
     } else if (g.kind === "resize" && p?.kind === "resize") {
-      const cmds = sel
+      const sized = sel
         .map((c) => ({ c, length: resizeLength(c.start, c.length, p.dBeats, p.step) }))
-        .filter(({ c, length }) => length !== c.length)
-        .map(({ c, length }): Command => ({ type: "resize_clip", clip: c.id, length }));
+        .filter(({ c, length }) => length !== c.length);
+      const cmds = ripple
+        ? rippleResize(clips, new Map(sized.map(({ c, length }) => [c.id, length])))
+        : sized.map(({ c, length }): Command => ({ type: "resize_clip", clip: c.id, length }));
       if (cmds.length) void run(...cmds);
     }
   };
@@ -474,6 +686,7 @@ export function Playlist() {
   const onLanesDouble = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!project) return;
     const { x, y } = local(e, e.currentTarget);
+    if (display[yToRow(y, view)]?.kind !== "track") return;
     const hit = hitClip(clips, rowOf, x, y, view);
     if (hit) {
       useStudio.getState().openClip(hit.clip.id);
@@ -505,6 +718,12 @@ export function Playlist() {
   const onLanesContext = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const { x, y } = local(e, e.currentTarget);
+    const al = laneAt(y);
+    if (al) {
+      const i = hitPoint(al.lane.points, x, y, (b) => beatToX(b, view), al.toY);
+      if (i >= 0) void run({ type: "set_automation_points", lane: al.lane.id, points: al.lane.points.filter((_, j) => j !== i) });
+      return;
+    }
     const hit = hitClip(clips, rowOf, x, y, view);
     if (!hit) return;
     // Right-click deletes (FL habit); on a selected clip it deletes the whole selection.
@@ -520,13 +739,23 @@ export function Playlist() {
         split: () => void split(targets),
         copy: () => copySelected(targets),
         cut: () => cutSelected(targets),
+        remove: (ids: Id[]) => removeClips(ids),
+        nextId: project?.next_id,
+        allClips: clips,
+        selectClips: (ids: Id[]) => select({ selectedClips: ids, selectedClip: ids[0] }),
+        audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
+        bpm,
       };
       const menu = clipMenu(hit.clip, targets, currentBeat(), bar, deps);
-      return openContextMenu(e.clientX, e.clientY, takeBadge(hit.clip) ? [...takeEntries(hit.clip), SEPARATOR, ...menu] : menu);
+      return openContextMenu(
+        e.clientX,
+        e.clientY,
+        takeBadge(hit.clip) ? [...takeEntries(hit.clip, toggleLanes(hit.clip)), SEPARATOR, ...menu] : menu,
+      );
     }
-    const remove = () => void run(...ids.map((clip): Command => ({ type: "remove_clip", clip })));
+    const remove = () => removeClips(ids);
     // A clip with takes (a loop recording) gets a menu: pick the take that plays, or delete one.
-    if (takeBadge(hit.clip)) return openContextMenu(e.clientX, e.clientY, takeMenu(hit.clip, ids.length, remove));
+    if (takeBadge(hit.clip)) return openContextMenu(e.clientX, e.clientY, takeMenu(hit.clip, ids.length, remove, toggleLanes(hit.clip)));
     remove();
   };
 
@@ -698,7 +927,7 @@ export function Playlist() {
       gesture.current = null;
       setPreview(null);
       if (g?.kind === "reorder" && p?.kind === "reorder" && p.to !== g.from) {
-        const cmds = reorderCommands(allTracks, rows, g.from, p.to);
+        const cmds = reorderCommands(allTracks, rows, display[g.from]?.trackRow ?? -1, display[p.to]?.trackRow ?? -1);
         if (cmds.length) void run(...cmds);
       }
     };
@@ -769,9 +998,12 @@ export function Playlist() {
     const ids = await pick(await run(...cmds));
     if (ids.length && useStudio.getState().selectedClips.join() === before) select({ selectedClips: ids, selectedClip: ids[0] });
   };
-  const removeSelected = () => {
-    if (selectedClips.length) void run(...selectedClips.map((clip): Command => ({ type: "remove_clip", clip })));
+  /** Deletes clips: in ripple mode their tracks close up behind them. */
+  const removeClips = (ids: readonly Id[]) => {
+    if (!ids.length) return;
+    void run(...(ripple ? rippleDelete(clips, ids) : ids.map((clip): Command => ({ type: "remove_clip", clip }))));
   };
+  const removeSelected = () => removeClips(selectedClips);
   const duplicateSelected = async () => {
     const sel = selectedList();
     if (!sel.length) return;
@@ -789,7 +1021,7 @@ export function Playlist() {
   const cutSelected = (list = selectedList()) => {
     if (!list.length) return;
     copySelected(list);
-    void run(...list.map((c): Command => ({ type: "remove_clip", clip: c.id })));
+    removeClips(list.map((c) => c.id));
   };
   /** At the playhead (on the grid), onto the selected track when the copy came from one other track. */
   const paste = async () => {
@@ -829,14 +1061,19 @@ export function Playlist() {
     if (name && name !== c.name) void run({ type: "rename_clip", clip: c.id, name });
   };
   const stepTrack = (dir: 1 | -1) => {
-    if (!tracks.length) return;
-    const i = tracks.findIndex((t) => t.id === selectedTrack);
-    const next = tracks[Math.max(0, Math.min(tracks.length - 1, i < 0 ? 0 : i + dir))];
+    const shownTracks = rows.map((r) => r.track);
+    if (!shownTracks.length) return;
+    const i = shownTracks.findIndex((t) => t.id === selectedTrack);
+    const next = shownTracks[Math.max(0, Math.min(shownTracks.length - 1, i < 0 ? 0 : i + dir))];
     select({ selectedTrack: next.id });
-    const top = rowOf(next.id) * view.trackH;
+    const top = rowTop(rowOf(next.id), view) + view.scrollY;
     if (top < view.scrollY || top + view.trackH > view.scrollY + size.h) {
       setView((v) => clampView({ ...v, scrollY: top - size.h / 2 }));
     }
+  };
+  const toggleAutomation = (track: Id) => {
+    const next = openLanes.has(track) ? automationOpen.filter((t) => t !== track) : [...automationOpen, track];
+    setUi({ automationOpen: next });
   };
   const toggleCollapsed = (group: Id) => {
     const next = collapsed.has(group) ? collapsedGroups.filter((g) => g !== group) : [...collapsedGroups, group];
@@ -912,6 +1149,13 @@ export function Playlist() {
     { keys: "-", label: "Zoom out", group: "Playlist", repeat: true, run: () => zoomBy(0.8) },
     { keys: "Ctrl+0", label: "Zoom to fit", group: "Playlist", run: zoomFit },
     { keys: "F", label: "Follow playhead on / off", group: "Playlist", run: () => setFollow((f) => !f) },
+    { keys: "Alt+R", label: "Ripple editing on / off", group: "Playlist", run: () => setRipple(!ripple) },
+    {
+      keys: "Shift+T",
+      label: "Take lanes of the selected clips: show / hide",
+      group: "Playlist",
+      run: () => setLaneClips((open) => toggleSelectedLanes(open, clips, selectedClips)),
+    },
     {
       keys: "Ctrl+L",
       label: "Loop the selected clips (else loop on / off)",
@@ -933,6 +1177,14 @@ export function Playlist() {
     { keys: "Ctrl+Shift+G", label: "Ungroup: dissolve a group, or take a track out of one", group: "Tracks", run: ungroupSelected },
     { keys: "Alt+G", label: "Fold / unfold the selected group", group: "Tracks", run: foldSelected },
     { keys: "Ctrl+Alt+D", label: "Duplicate the selected track (devices, clips and mixer)", group: "Tracks", run: () => void duplicateTrack() },
+    {
+      keys: "A",
+      label: "Show / hide the selected track's automation",
+      group: "Tracks",
+      run: () => {
+        if (selectedTrack !== null) toggleAutomation(selectedTrack);
+      },
+    },
     { keys: "M", label: "Mute selected track", group: "Playlist", run: () => toggleTrack("mute") },
     { keys: "S", label: "Solo selected track", group: "Playlist", run: () => toggleTrack("solo") },
     {
@@ -981,7 +1233,7 @@ export function Playlist() {
     return (
       <div className="panel">
         <div className="panel-title">Playlist</div>
-        <div className="muted">Connecting to the studio…</div>
+        <Connecting />
       </div>
     );
   }
@@ -1001,48 +1253,53 @@ export function Playlist() {
             ))}
           </select>
         </label>
-        <button className="icon-btn" title="Zoom out (-)" onClick={() => zoomBy(0.8)}>
-          −
+        <button className="icon-btn" title={tip("Zoom out", "Zoom out", "playlist")} aria-label="Zoom out" onClick={() => zoomBy(0.8)}>
+          <Icon name="minus" size={12} />
         </button>
-        <button className="icon-btn" title="Zoom in (+)" onClick={() => zoomBy(1.25)}>
-          +
+        <button className="icon-btn" title={tip("Zoom in", "Zoom in", "playlist")} aria-label="Zoom in" onClick={() => zoomBy(1.25)}>
+          <Icon name="plus" size={12} />
         </button>
-        <button className="icon-btn" title="Zoom to fit (Ctrl+0)" onClick={zoomFit}>
-          ⤢
+        <button className="icon-btn" title={tip("Zoom to fit", "Zoom to fit", "playlist")} aria-label="Zoom to fit" onClick={zoomFit}>
+          <Icon name="fit" size={12} />
         </button>
-        <button className={follow ? "on" : ""} title="Follow the playhead (F)" onClick={() => setFollow(!follow)}>
+        <button className={follow ? "on" : ""} title={tip("Follow the playhead", "Follow playhead on / off", "playlist")} onClick={() => setFollow(!follow)}>
           Follow
         </button>
         <button
-          title="Split the selected clips at the playhead (Ctrl+E)"
+          className={ripple ? "on" : ""}
+          title={tip("Ripple editing: deleting clips closes the gap on their track; resizing pushes what follows", "Ripple editing on / off", "playlist")}
+          aria-pressed={ripple}
+          onClick={() => setRipple(!ripple)}
+        >
+          Ripple
+        </button>
+        <button
+          title={tip("Split the selected clips at the playhead", "Split selected clips at the playhead", "playlist")}
           disabled={selectedClips.length === 0}
           onClick={() => void split()}
         >
           Split
         </button>
         <span className="pl-pos mono" title="Position under the pointer">
-          {hoverBeat !== null ? formatPosition(hoverBeat, sig) : ""}
+          {hoverBeat !== null ? formatPositionIn(meterRuns(sig, meters), hoverBeat) : ""}
         </span>
         <span className="tabbar-fill" />
-        <span className="pl-hint">
-          {selectedClips.length > 0 ? `${selectedClips.length} selected · ` : ""}
-          dbl-click lane: new clip · ctrl-drag: copy · right-click: delete · shift+right-click: menu
-        </span>
+        {selectedClips.length > 0 && <span className="pl-hint">{selectedClips.length} selected</span>}
       </div>
       <div className="pl-body" ref={bodyRef} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
         <div className="pl-headers" style={{ width: HEADER_W }}>
-          <div className="pl-corner" style={{ height: RULER_H }}>
+          <div className="pl-corner" style={{ height: RULER_H + ARRANGER_H + TEMPO_H }}>
             <button title="Add an instrument track" onClick={() => void addTrack("instrument")}>
               + Track
             </button>
             <button title="Add an audio track" onClick={() => void addTrack("audio")}>
               + Audio
             </button>
-            <button title="Group the selected track (Ctrl+G)" disabled={selectedTrack === null} onClick={() => void groupSelected()}>
+            <button title={tip("Group the selected track", "Group the selected track (or the selected clips' tracks)", "playlist")} disabled={selectedTrack === null} onClick={() => void groupSelected()}>
               + Group
             </button>
             <span className="tabbar-fill" />
-            <button className="icon-btn" title="Duplicate the selected track (Ctrl+Alt+D)" disabled={selectedTrack === null} onClick={() => void duplicateTrack()}>
+            <button className="icon-btn" title={tip("Duplicate the selected track", "Duplicate the selected track (devices, clips and mixer)", "playlist")} disabled={selectedTrack === null} onClick={() => void duplicateTrack()}>
               ⧉
             </button>
             <button className="icon-btn" title="Remove the selected track" disabled={selectedTrack === null} onClick={removeTrack}>
@@ -1051,13 +1308,25 @@ export function Playlist() {
           </div>
           <div className="pl-header-list">
             <div style={{ transform: `translateY(${-view.scrollY}px)` }}>
-              {rows.map(({ track: t, depth, children }, i) => (
+              {display.map((r, i) => {
+                const t = r.track;
+                if (r.kind === "lane") {
+                  return (
+                    <AutomationLaneHeader key={`lane:${r.lane.id}`} track={t} lane={r.lane} depth={r.depth} height={view.trackH} beat={hoverBeat ?? currentBeat()} />
+                  );
+                }
+                if (r.kind === "add") return <AutomationAddHeader key={`add:${t.id}`} track={t} depth={r.depth} height={view.trackH} />;
+                // A track: its header, then the names of its open take lanes (above its automation rows).
+                return [
                 <TrackHeader
                   key={t.id}
                   track={t}
-                  index={i}
-                  depth={depth}
-                  childCount={children}
+                  index={r.trackRow}
+                  depth={r.depth}
+                  childCount={r.children}
+                  automationOpen={openLanes.has(t.id)}
+                  laneCount={laneCount.get(t.id) ?? 0}
+                  onToggleAutomation={() => toggleAutomation(t.id)}
                   collapsed={collapsed.has(t.id)}
                   onToggleCollapsed={() => toggleCollapsed(t.id)}
                   height={view.trackH}
@@ -1068,15 +1337,30 @@ export function Playlist() {
                     (preview?.kind === "reorder" && preview.to === i && preview.track !== t.id) ||
                     (preview?.kind === "drop" && preview.row === i)
                   }
-                />
-              ))}
+                />,
+                lanesByRow.has(i) && (
+                  <TakeLaneNames
+                    key={`lanes-${t.id}`}
+                    clips={lanesByRow.get(i)!}
+                    onClose={() => {
+                      const shut = new Set(lanesByRow.get(i)!.map((c) => c.id));
+                      setLaneClips((ids) => ids.filter((id) => !shut.has(id)));
+                    }}
+                  />
+                ),
+                ];
+              })}
               {preview?.kind === "drop" && preview.row === tracks.length && (
                 <div className="pl-drop-new" style={{ height: view.trackH }}>
                   Drop: new track
                 </div>
               )}
               {tracks.length === 0 && (
-                <div className="muted">No tracks yet. Add one above, or drag an instrument here from the browser.</div>
+                <EmptyState
+                  glyph="▤"
+                  title="No tracks yet"
+                  hint="Add one with + Track above, or drag an instrument here from the browser."
+                />
               )}
             </div>
           </div>
@@ -1100,7 +1384,21 @@ export function Playlist() {
               "double-click add / rename, drag move, click jump, Ctrl-click loop the section, Shift-click colour, right-click delete"
             }
           />
-          <div className="pl-lanes" ref={wrapRef}>
+          <ArrangerLane markers={markers} songEnd={songEnd(clips, null)} bar={bar} view={view} width={size.w} run={run} />
+          <TempoLane
+            bpm={bpm}
+            sig={sig}
+            tempos={project?.tempo_changes}
+            meters={meters}
+            view={view}
+            width={size.w}
+            run={run}
+          />
+          <div
+            className="pl-lanes"
+            ref={wrapRef}
+            data-hint="Double-click a lane: new clip · Drag: move · Ctrl-drag: copy · Right-click: delete · Shift+right-click: menu"
+          >
             <canvas
               ref={lanesRef}
               style={{ width: size.w, height: size.h }}
@@ -1113,10 +1411,30 @@ export function Playlist() {
               onPointerDown={onLanesDown}
               onPointerMove={onLanesMove}
               onPointerUp={(e) => void onLanesUp(e)}
-              onPointerLeave={() => setHoverBeat(null)}
+              onPointerLeave={() => {
+                setHoverBeat(null);
+                setHoverClip(null);
+              }}
               onDoubleClick={onLanesDouble}
               onContextMenu={onLanesContext}
             />
+            {[...lanesByRow].map(([row, list]) => {
+              const top = rowTop(row, view) + view.trackH;
+              const h = lanesHeight(list);
+              if (top > size.h || top + h < 0) return null;
+              return (
+                <TakeLanes
+                  key={tracks[row].id}
+                  clips={list}
+                  top={top}
+                  width={size.w}
+                  view={view}
+                  color={tracks[row].color}
+                  stepFor={stepFor}
+                  onComp={(c, cmd) => void sendComp(c, cmd)}
+                />
+              );
+            })}
           </div>
           <SongOverview
             width={size.w}
@@ -1124,7 +1442,7 @@ export function Playlist() {
             scrollX={view.scrollX}
             viewW={size.w}
             pxPerBeat={view.pxPerBeat}
-            tracks={tracks}
+            tracks={rowTracks}
             clips={clips}
             markers={markers}
             loop={loop}
@@ -1134,6 +1452,7 @@ export function Playlist() {
           <div className="pl-playhead" ref={playheadRef} />
         </div>
       </div>
+      <AutomationLanes headerW={HEADER_W} width={size.w} pxPerBeat={view.pxPerBeat} scrollX={view.scrollX} step={stepFor} />
     </div>
   );
 }

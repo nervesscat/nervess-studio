@@ -23,6 +23,9 @@ pub struct CompSegment {
 
 const EPS: f64 = 1e-9;
 
+/// The fade at each seam where two audio pieces meet, so a cut does not click.
+const SEAM_SECONDS: f64 = 0.005;
+
 /// The segments checked, clamped to the clip and sorted; overlapping segments are an error.
 fn checked(clip: &Clip, segments: &[CompSegment]) -> Result<Vec<CompSegment>, CommandError> {
     let invalid = |m: String| Err(CommandError::Invalid(m));
@@ -163,12 +166,32 @@ fn comp_audio(
     let mut pieces = Vec::with_capacity(segments.len());
     for s in segments {
         let shift = p.beats_to_seconds(original.start + s.start) - t0;
+        // The clip's own edges keep their fades; each seam gets a short one, at most half a piece.
+        let piece_start = original.start + s.start;
+        let seam = (p.seconds_to_beats(p.beats_to_seconds(piece_start) + SEAM_SECONDS)
+            - piece_start)
+            .min((s.end - s.start) / 2.0);
+        let keeps_start = s.start <= EPS;
+        let keeps_end = s.end >= original.length - EPS;
         let mut takes = Vec::with_capacity(original.takes.len());
         let mut active = None;
         for t in &original.takes {
             let mut content = t.content.clone();
             match &mut content {
-                ClipContent::Audio { offset_seconds, .. } => *offset_seconds += shift,
+                ClipContent::Audio {
+                    offset_seconds,
+                    fade_in_beats,
+                    fade_out_beats,
+                    ..
+                } => {
+                    *offset_seconds += shift;
+                    if !keeps_start {
+                        *fade_in_beats = seam;
+                    }
+                    if !keeps_end {
+                        *fade_out_beats = seam;
+                    }
+                }
                 ClipContent::Midi { .. } => {
                     return Err(CommandError::Invalid(
                         "an audio clip's takes must be audio".into(),
@@ -205,9 +228,46 @@ fn comp_audio(
             active_take: Some(active),
             // A piece is a cut of the clip: no longer the linked pattern.
             link: None,
+            // Audio takes: no controller lanes.
+            controllers: Vec::new(),
         });
     }
     p.clips.splice(index..=index, pieces);
+    Ok(())
+}
+
+/// `RenameTake`: a take's name, trimmed and not empty.
+pub(crate) fn rename_take(
+    p: &mut Project,
+    clip: Id,
+    take: Id,
+    name: &str,
+) -> Result<(), CommandError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CommandError::Invalid("a take needs a name".into()));
+    }
+    let c = p.clip_mut(clip).ok_or(CommandError::NoClip(clip))?;
+    let t = c
+        .takes
+        .iter_mut()
+        .find(|t| t.id == take)
+        .ok_or_else(|| CommandError::Invalid(format!("clip {clip} has no take {take}")))?;
+    t.name = name.to_string();
+    Ok(())
+}
+
+/// `FlattenTakes`: the clip keeps what plays and forgets its takes.
+pub(crate) fn flatten_takes(p: &mut Project, clip: Id) -> Result<(), CommandError> {
+    let c = p.clip_mut(clip).ok_or(CommandError::NoClip(clip))?;
+    if c.takes.is_empty() {
+        return Err(CommandError::Invalid(format!(
+            "clip {:?} has no takes to flatten",
+            c.name
+        )));
+    }
+    c.takes.clear();
+    c.active_take = None;
     Ok(())
 }
 
@@ -342,6 +402,46 @@ mod tests {
     }
 
     #[test]
+    fn takes_are_renamed_and_flattened_into_what_plays() {
+        let mut s = Session::new(Project::default());
+        let me = Actor::human();
+        let t = track(&mut s, TrackKind::Instrument);
+        let clip = s
+            .execute(
+                &me,
+                Source::Ui,
+                Command::RecordMidi {
+                    track: t,
+                    start: 0.0,
+                    length: 4.0,
+                    mode: RecordMode::Overdub,
+                    takes: vec![vec![n(60, 0.0, 0.5)], vec![n(62, 1.0, 0.5)]],
+                },
+            )
+            .unwrap()
+            .created[0];
+        let take = s.project().clip(clip).unwrap().takes[0].id;
+        let rename = |name: &str| Command::RenameTake {
+            clip,
+            take,
+            name: name.into(),
+        };
+        s.execute(&me, Source::Ui, rename("  Keeper ")).unwrap();
+        assert_eq!(s.project().clip(clip).unwrap().takes[0].name, "Keeper");
+        assert!(s.execute(&me, Source::Ui, rename(" ")).is_err());
+        s.execute(&me, Source::Ui, Command::FlattenTakes { clip })
+            .unwrap();
+        let c = s.project().clip(clip).unwrap();
+        assert!(c.takes.is_empty() && c.active_take.is_none());
+        assert_eq!(notes(&s, clip), vec![(62, 1.0, 0.5)]);
+        assert!(s
+            .execute(&me, Source::Ui, Command::FlattenTakes { clip })
+            .is_err());
+        assert!(s.undo(&me, Source::Ui));
+        assert_eq!(s.project().clip(clip).unwrap().takes.len(), 2);
+    }
+
+    #[test]
     fn an_audio_comp_cuts_the_clip_into_pieces_that_keep_their_takes() {
         let mut s = Session::new(Project::default());
         let me = Actor::human();
@@ -397,6 +497,21 @@ mod tests {
         assert_eq!((a.start, a.length, b.start, b.length), (4.0, 2.0, 8.0, 4.0));
         assert!((offset(a) - 0.0).abs() < 1e-9);
         assert!((offset(b) - (10.0 + 4.0 * beat)).abs() < 1e-9);
+        // The clip's own start keeps its fade-in; the seam at the cut gets a short fade-out
+        // on the left piece and fade-in on the right, and the clip's end keeps its fade-out.
+        let fades = |c: &Clip| match c.content {
+            ClipContent::Audio {
+                fade_in_beats,
+                fade_out_beats,
+                ..
+            } => (fade_in_beats, fade_out_beats),
+            _ => panic!(),
+        };
+        let ((a_in, a_out), (b_in, b_out)) = (fades(a), fades(b));
+        assert_eq!(a_in, 0.0);
+        assert!(a_out > 0.0 && a_out < 1.0, "{a_out}");
+        assert!(b_in > 0.0 && b_in < 1.0, "{b_in}");
+        assert_eq!(b_out, 0.0);
         // Each piece still has both takes, shifted to its span, and plays the one it was given.
         assert_eq!(b.takes.len(), 2);
         assert_eq!(b.active_take, Some(b.takes[1].id));

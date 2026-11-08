@@ -1,0 +1,166 @@
+import { useState } from "react";
+import type { ExportProgress, Exported, LoudnessReport } from "../../api/types";
+
+const num = (v: number | null | undefined, unit: string, digits = 1) =>
+  v === null || v === undefined || !Number.isFinite(v) ? "—" : `${v <= -150 ? "-inf" : v.toFixed(digits)} ${unit}`;
+export const fmtLufs = (v: number | null | undefined) => num(v, "LUFS");
+export const fmtDb = (v: number | null | undefined) => num(v, "dB");
+const fmtSigned = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)} dB`;
+export const fmtTime = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+export function fmtBytes(b: number) {
+  if (b >= 1 << 30) return `${(b / (1 << 30)).toFixed(2)} GB`;
+  if (b >= 1 << 20) return `${(b / (1 << 20)).toFixed(1)} MB`;
+  if (b >= 1 << 10) return `${(b / (1 << 10)).toFixed(0)} KB`;
+  return `${b} B`;
+}
+
+/** The running job: what it is doing, which file of how many, and how far along. */
+export function ProgressView({ progress, onCancel, cancelling }: { progress: ExportProgress | null; onCancel: () => void; cancelling?: boolean }) {
+  const frac = Math.max(0, Math.min(1, progress?.fraction ?? 0));
+  const pct = Math.round(frac * 100);
+  return (
+    <div className="exd-progress">
+      <div className="exd-progress-line">
+        <span className="exd-stage">{progress?.stage || "Starting"}</span>
+        {progress && progress.count > 0 && (
+          <span className="exd-count mono">
+            {Math.min(progress.index + 1, progress.count)}/{progress.count}
+          </span>
+        )}
+        <span className="exd-file" title={progress?.file}>
+          {progress?.file ?? ""}
+        </span>
+        <span className="exd-pct mono">{pct}%</span>
+      </div>
+      <div className="exd-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+        <div className="exd-bar-fill" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="exd-progress-foot">
+        <button onClick={onCancel} disabled={cancelling}>
+          {cancelling ? "Cancelling…" : "Cancel"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The short-term loudness, one point a second; silent seconds break the line. */
+export function Sparkline({ values, target, width = 260, height = 44 }: { values: readonly (number | null)[]; target?: number | null; width?: number; height?: number }) {
+  const real = values.filter((v): v is number => v !== null && Number.isFinite(v));
+  if (real.length < 2) return <div className="exd-spark-empty">no short-term loudness</div>;
+  let lo = Math.floor(Math.min(...real, target ?? Infinity)) - 1;
+  let hi = Math.ceil(Math.max(...real, target ?? -Infinity)) + 1;
+  lo = Math.max(lo, -60);
+  if (hi - lo < 6) hi = lo + 6;
+  const x = (i: number) => (values.length <= 1 ? 0 : (i / (values.length - 1)) * width);
+  const y = (v: number) => height - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * height;
+  let d = "";
+  let pen = false;
+  values.forEach((v, i) => {
+    if (v === null || !Number.isFinite(v)) {
+      pen = false;
+      return;
+    }
+    d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+    pen = true;
+  });
+  return (
+    <svg className="exd-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-label="Short-term loudness">
+      {target !== null && target !== undefined && (
+        <line className="exd-spark-target" x1={0} x2={width} y1={y(target)} y2={y(target)} />
+      )}
+      <path className="exd-spark-line" d={d} fill="none" />
+      <text className="exd-spark-axis" x={2} y={9}>
+        {hi}
+      </text>
+      <text className="exd-spark-axis" x={2} y={height - 2}>
+        {lo}
+      </text>
+    </svg>
+  );
+}
+
+/** One file's loudness: the numbers, the short-term curve and how each platform would play it. */
+export function LoudnessView({ report, target }: { report: LoudnessReport; target?: number | null }) {
+  const stat = (label: string, value: string, warn = false) => (
+    <div className={`exd-stat${warn ? " warn" : ""}`}>
+      <span className="exd-stat-label">{label}</span>
+      <span className="exd-stat-value mono">{value}</span>
+    </div>
+  );
+  return (
+    <div className="exd-loud">
+      <div className="exd-loud-top">
+        <div className="exd-stats">
+          {stat("Integrated", fmtLufs(report.integrated_lufs))}
+          {stat("Short-term max", fmtLufs(report.short_term_max_lufs))}
+          {stat("Momentary max", fmtLufs(report.momentary_max_lufs))}
+          {stat("LRA", num(report.lra, "LU"))}
+          {stat("True peak", num(report.true_peak_db, "dBTP"), report.true_peak_db > -1)}
+          {stat("Sample peak", fmtDb(report.sample_peak_db), report.sample_peak_db >= 0)}
+          {stat("PLR", num(report.plr_db, "dB"))}
+        </div>
+        <Sparkline values={report.short_term_lufs} target={target ?? report.integrated_lufs} />
+      </div>
+      {report.platforms.length > 0 && (
+        <table className="exd-platforms">
+          <thead>
+            <tr>
+              <th>Platform</th>
+              <th>Target</th>
+              <th>Max TP</th>
+              <th>Gain</th>
+              <th>Verdict</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.platforms.map((p) => (
+              <tr key={p.name} className={p.true_peak_over ? "over" : undefined}>
+                <td>{p.name}</td>
+                <td className="mono">{p.target_lufs.toFixed(0)} LUFS</td>
+                <td className="mono">{p.max_true_peak_db.toFixed(1)} dBTP</td>
+                <td className="mono">{fmtSigned(p.gain_db)}</td>
+                <td>
+                  {p.true_peak_over && <span className="exd-flag" title="Its true peak would go over this platform's ceiling">TP over</span>}
+                  {p.verdict}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/** What a finished job wrote: each file, and the loudness report of the one picked (the mix first). */
+export function ResultView({ files, target }: { files: Exported[]; target?: number | null }) {
+  const first = Math.max(0, files.findIndex((f) => f.track === null));
+  const [pick, setPick] = useState(first);
+  const file = files[pick] ?? files[0];
+  if (!file) return <div className="exd-none">Nothing was written.</div>;
+  return (
+    <div className="exd-result">
+      <div className="exd-files">
+        {files.map((f, i) => (
+          <button key={f.path} className={`exd-filerow${f === file ? " is-on" : ""}`} title={f.path} onClick={() => setPick(i)}>
+            <span className="exd-fname">{f.track === null ? "Mix" : f.name}</span>
+            <span className="exd-fpath">{f.path}</span>
+            <span className="mono">{fmtTime(f.seconds)}</span>
+            <span className="mono">{fmtBytes(f.bytes)}</span>
+            <span className="mono">{fmtLufs(f.loudness.integrated_lufs)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="exd-fileinfo">
+        <span className="mono">
+          {file.format.toUpperCase()} · {file.bit_depth} · {file.sample_rate / 1000} kHz · {String(file.channels)}
+        </span>
+        {Math.abs(file.gain_db) >= 0.05 && <span className="mono">gain {fmtSigned(file.gain_db)}</span>}
+        {file.limited_db > 0.05 && <span className="mono warn">limited {file.limited_db.toFixed(1)} dB</span>}
+        {file.short_of_target && <span className="warn">short of the loudness target (the ceiling stopped it)</span>}
+      </div>
+      <LoudnessView report={file.loudness} target={target} />
+    </div>
+  );
+}

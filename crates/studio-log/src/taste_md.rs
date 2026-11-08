@@ -202,6 +202,26 @@ pub fn to_markdown(p: &TasteProfile) -> String {
                 );
             }
         }
+        if !p.adjustments.is_empty() {
+            s.push_str("\nAgents' values the human changes afterwards:\n\n");
+            for h in p.adjustments.iter().take(8) {
+                let way = match h.direction.as_str() {
+                    "down" => "turns them down".to_owned(),
+                    "up" => "turns them up".to_owned(),
+                    _ => "changes them either way".to_owned(),
+                };
+                line(
+                    &mut s,
+                    format!(
+                        "`{}`: {way}, {} → {} lately ({}×)",
+                        h.key,
+                        num(h.from.recent),
+                        num(h.to.recent),
+                        h.count
+                    ),
+                );
+            }
+        }
     }
 
     if !p.feedback.is_empty() {
@@ -390,6 +410,57 @@ fn in_short(s: &mut String, p: &TasteProfile) {
     s.push('\n');
 }
 
+/// [`to_markdown`] with what the human set themselves: their pins first (under the summary),
+/// what they told it to forget and since when it learns, so an agent reads their own word
+/// before what was inferred. Pass the profile with the corrections applied.
+pub fn to_markdown_corrected(p: &TasteProfile, c: &crate::corrections::Corrections) -> String {
+    let md = to_markdown(p);
+    if c.pins.is_empty() && c.forgotten.is_empty() && c.reset_at_ms.is_none() {
+        return md;
+    }
+    let mut own = String::from("## The human's own word\n\n");
+    for pin in &c.pins {
+        let v = match &pin.value {
+            serde_json::Value::String(w) => w.clone(),
+            v => v.to_string(),
+        };
+        let note = pin
+            .note
+            .as_deref()
+            .map(|n| format!(" (\"{n}\")"))
+            .unwrap_or_default();
+        line(
+            &mut own,
+            format!(
+                "`{}` is pinned to **{v}**{note}: use it over anything below",
+                pin.key
+            ),
+        );
+    }
+    if !c.forgotten.is_empty() {
+        let keys: Vec<String> = c.forgotten.iter().map(|f| format!("`{}`", f.key)).collect();
+        line(
+            &mut own,
+            format!("Forgotten, left out below: {}", keys.join(", ")),
+        );
+    }
+    if let Some(t) = c.reset_at_ms {
+        line(
+            &mut own,
+            format!("Learnt only from {} on (the human reset it)", date(t)),
+        );
+    }
+    own.push('\n');
+    // Under the title and the summary, before the first section of what was learnt.
+    let at = md.match_indices("## ").map(|(i, _)| i).find(|&i| {
+        (i == 0 || md.as_bytes()[i - 1] == b'\n') && !md[i..].starts_with("## In short")
+    });
+    match at {
+        Some(i) => format!("{}{own}{}", &md[..i], &md[i..]),
+        None => format!("{}\n\n{own}", md.trim_end()),
+    }
+}
+
 fn line(s: &mut String, text: String) {
     let _ = writeln!(s, "- {text}");
 }
@@ -478,6 +549,30 @@ fn date(ms: u64) -> String {
 mod tests {
     use super::*;
     use crate::taste::{Count, ParamTaste, Span};
+
+    #[test]
+    fn the_humans_own_word_comes_before_what_was_learnt() {
+        let p = TasteProfile {
+            tempo: Stats::of(&[120.0]),
+            ..Default::default()
+        };
+        let plain = to_markdown(&p);
+        let none = crate::corrections::Corrections::default();
+        assert_eq!(to_markdown_corrected(&p, &none), plain);
+        let mut c = none.clone();
+        c.pin("tempo", serde_json::json!(128), Some("club".into()), 1);
+        c.forget("device:fx.chorus", 1);
+        let md = to_markdown_corrected(&p, &c);
+        let own = md.find("## The human's own word").unwrap();
+        let learnt = md
+            .match_indices("\n## ")
+            .map(|(i, _)| i + 1)
+            .find(|&i| i > own);
+        assert!(learnt.is_none_or(|l| own < l), "{md}");
+        assert!(md.find("## In short").is_none_or(|i| i < own), "{md}");
+        assert!(md.contains("`tempo` is pinned to **128** (\"club\")"));
+        assert!(md.contains("Forgotten, left out below: `device:fx.chorus`"));
+    }
 
     #[test]
     fn numbers_and_dates_read_well() {

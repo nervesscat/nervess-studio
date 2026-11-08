@@ -2,7 +2,7 @@
 
 # `compare_renders`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Track renders, comparisons, key hints · `crates/studio-mcp/src/tools/hints.rs`
 
 A/B two renders: snapshot `a` (a label saved by snapshot_render) against snapshot `b`, or against the current project when `b` is omitted (rendered over a's range). Deltas are b minus a: loudness_lufs (LU), peak_db and rms_db (dB), per band (dB of rms_db) and per track (dB of solo rms_db; tracks matched by id, then name; added or removed tracks listed). `remarks` puts what changed in plain English, biggest first, e.g. "low end +3.2 dB", "Lead 4.0 dB quieter"; changes under 1 dB (0.5 for loudness and peak) are left out. Lists the saved labels when `a` or `b` is unknown.
 

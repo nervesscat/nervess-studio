@@ -1,4 +1,4 @@
-import { noteMenu, type NoteActions } from "./menus";
+import { noteMenu, type NoteActions, type TimeOp } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
@@ -12,6 +12,7 @@ import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { fitView } from "./fit";
+import { insertSpace, removeSpace, repeatToFill } from "./timeOps";
 import { loopSpan, toggleLoop } from "./loopRange";
 import { selectBy } from "./selectBy";
 import { stepLength, stepVelocity, walkSelection } from "./keyEdit";
@@ -533,6 +534,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void addNotes(sel.map((n) => ({ ...spec(n), start: tidy(n.start + step) })));
   };
 
+  /** A Time submenu entry, as one run (one undo step); a fill or insert grows the clip if needed. */
+  const runTime = async (op: TimeOp) => {
+    const step = grid > 0 ? grid : 0.25;
+    if (op === "fill") {
+      const pattern = selected.size ? selectedNotes() : notes;
+      const add = repeatToFill(pattern, clipLength, grid);
+      if (add.length) await addNotes(add);
+      return;
+    }
+    const beats = op === "insertBar" || op === "removeBar" ? bar : step;
+    const edit = op.startsWith("insert") ? insertSpace(notes, cursor, beats) : removeSpace(notes, cursor, beats);
+    const cmds = g.noteUpdates(clip.id, notes, edit.update);
+    if (edit.remove.length) cmds.push({ type: "remove_notes", clip: clip.id, notes: edit.remove });
+    if (op.startsWith("insert") && g.endOf(edit.update) > clipLength) cmds.push({ type: "resize_clip", clip: clip.id, length: Math.ceil(g.endOf(edit.update) / bar - 1e-9) * bar });
+    if (cmds.length) await run(...cmds);
+  };
+
   /** A music tool over the whole clip, in the highlighted key (one undo step in the studio). */
   const runTransform = async (t: Transform) => {
     try {
@@ -564,6 +582,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     dialog: openDialog,
     apply: runFunction,
     velocity: (v) => inspect("velocity", v),
+    time: (op) => void runTime(op),
     loop: () => loopSelection(),
     transform: (t) => void runTransform(t),
   };

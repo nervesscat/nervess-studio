@@ -16,6 +16,7 @@ pub mod describe;
 pub mod devices;
 pub mod drums;
 pub mod edit_ops;
+pub mod export;
 pub mod fades;
 pub mod files;
 pub mod freeze;
@@ -143,6 +144,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(recovery::tools());
     v.extend(versions::tools());
     v.extend(interchange::tools());
+    v.extend(export::tools());
     v.extend(media::tools());
     v.extend(samples::tools());
     v.extend(browser::tools());

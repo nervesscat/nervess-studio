@@ -328,4 +328,4 @@ keyboard (A W S E D F T G Y H U J K O L P ;, Z/X octave, C/V velocity), with or 
   it at that address), or pick another port with `--port <n>` (`--port 0` picks any free one).
 - **The UI says `Offline: reconnecting…`:** the studio process is not running or is on another
   port; start it, or open the address its startup line prints.
-- **Live recording:** see [Recording](recording.md) for what exists today.
+- **Recording:** see [Recording](recording.md), including the latency settings for recordings that sit late.

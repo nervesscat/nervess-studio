@@ -206,6 +206,93 @@ pub fn song_position(beat: f64) -> [u8; 3] {
     [SONG_POSITION, (s & 0x7f) as u8, (s >> 7) as u8]
 }
 
+/// What following MIDI Time Code tells the transport. Times are seconds on the master's
+/// timeline, which the caller turns into beats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TimecodeEvent {
+    /// Quarter frames began (or came back) at `seconds`: play from there.
+    Started { seconds: f64 },
+    /// Quarter frames stopped: the master stopped, at `seconds`.
+    Stopped { seconds: f64 },
+    /// A full frame while running: the master located to `seconds`.
+    Located { seconds: f64 },
+    /// Where the master is, once per two-frame cycle while it runs.
+    Position { seconds: f64 },
+}
+
+/// No quarter frames for this long (microseconds) means the master stopped: a cycle takes
+/// 80 ms at 25 fps, 83 ms at 24 fps and 67 ms at 30 fps.
+pub const TIMECODE_STOP_MICROS: u64 = 300_000;
+
+/// Microseconds since the first call: the clock the timecode follower is fed from.
+pub fn monotonic_micros() -> u64 {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_micros() as u64
+}
+
+/// Follows MIDI Time Code from one input: whether the master runs, and where it is. Fed the
+/// messages as they arrive (`now` on the caller's clock) and polled for a stop.
+#[derive(Debug, Default)]
+pub struct TimecodeFollower {
+    dec: MtcDecoder,
+    running: bool,
+    /// Where the master was when its last cycle (or full frame) arrived, and when.
+    seconds: f64,
+    at: u64,
+}
+
+impl TimecodeFollower {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn running(&self) -> bool {
+        self.running
+    }
+
+    /// Where the master is now: its last position, moved on by the time since it arrived.
+    pub fn seconds(&self, now: u64) -> f64 {
+        if self.running {
+            self.seconds + now.saturating_sub(self.at) as f64 / 1e6
+        } else {
+            self.seconds
+        }
+    }
+
+    /// Feeds one message: a quarter frame or a full-frame sysex; others are ignored.
+    pub fn feed(&mut self, now: u64, bytes: &[u8]) -> Option<TimecodeEvent> {
+        let full = bytes.first() == Some(&0xf0);
+        let seconds = self.dec.feed(bytes)?.seconds();
+        if full {
+            // A locate: while stopped it only sets the position; the quarter frames start it.
+            self.seconds = seconds;
+            self.at = now;
+            return self.running.then_some(TimecodeEvent::Located { seconds });
+        }
+        self.seconds = seconds;
+        self.at = now;
+        if !self.running {
+            self.running = true;
+            return Some(TimecodeEvent::Started { seconds });
+        }
+        Some(TimecodeEvent::Position { seconds })
+    }
+
+    /// Notices that the quarter frames have stopped.
+    pub fn poll(&mut self, now: u64) -> Option<TimecodeEvent> {
+        if self.running && now.saturating_sub(self.at) > TIMECODE_STOP_MICROS {
+            self.running = false;
+            return Some(TimecodeEvent::Stopped {
+                seconds: self.seconds,
+            });
+        }
+        None
+    }
+}
+
 /// SMPTE frame rates MTC carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MtcRate {
@@ -566,6 +653,54 @@ mod tests {
         assert_eq!(song_position(0.0), [0xf2, 0, 0]);
         assert_eq!(song_position(8.0), [0xf2, 32, 0]);
         assert_eq!(song_position(64.0), [0xf2, 0, 2]);
+    }
+
+    #[test]
+    fn a_follower_starts_on_quarter_frames_and_stops_when_they_stop() {
+        let mut f = TimecodeFollower::new();
+        let mut now = 0u64;
+        let mut events = Vec::new();
+        // Two cycles of quarter frames, 40 ms apart (a piece each 10 ms at 25 fps).
+        for cycle in 0..2 {
+            let next = Timecode::from_seconds(10.0 + cycle as f64 * 0.08, MtcRate::Fps25);
+            for q in mtc_quarter_frames(&next) {
+                now += 10_000;
+                events.extend(f.feed(now, &q));
+            }
+        }
+        assert!(f.running());
+        assert!(
+            matches!(events[0], TimecodeEvent::Started { seconds } if (seconds - 10.08).abs() < 0.05),
+            "{events:?}"
+        );
+        assert!(matches!(events[1], TimecodeEvent::Position { .. }));
+        // Silence for longer than the stop window: stopped, where it last was.
+        assert_eq!(f.poll(now + 100_000), None);
+        let stopped = f.poll(now + TIMECODE_STOP_MICROS + 1);
+        assert!(
+            matches!(stopped, Some(TimecodeEvent::Stopped { .. })),
+            "{stopped:?}"
+        );
+        assert!(!f.running());
+    }
+
+    #[test]
+    fn a_full_frame_locates_only_while_running() {
+        let mut f = TimecodeFollower::new();
+        let at = |s: f64| Timecode::from_seconds(s, MtcRate::Fps30).full_frame();
+        // Stopped: a full frame sets the position and starts nothing.
+        assert_eq!(f.feed(0, &at(5.0)), None);
+        assert!(!f.running());
+        assert!((f.seconds(0) - 5.0).abs() < 1e-9);
+        // Running (quarter frames), then a full frame elsewhere: a locate.
+        for q in mtc_quarter_frames(&Timecode::from_seconds(5.0, MtcRate::Fps30)) {
+            f.feed(1_000, &q);
+        }
+        assert!(f.running());
+        assert_eq!(
+            f.feed(2_000, &at(60.0)),
+            Some(TimecodeEvent::Located { seconds: 60.0 })
+        );
     }
 
     #[test]

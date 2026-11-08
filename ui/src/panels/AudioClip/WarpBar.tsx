@@ -20,6 +20,10 @@ export interface WarpBarProps {
   onFit: (() => void) | null;
   /** Set the project's tempo to the clip's original tempo. */
   onSongTempo: (bpm: number) => void;
+  /** Estimate the original tempo from the audio (on the server, which reads the sample). */
+  onDetect: () => void;
+  /** Pin the clip's transients to the grid with warp markers. */
+  onQuantize: () => void;
   onClearMarkers: () => void;
 }
 
@@ -52,6 +56,12 @@ export function WarpBar(p: WarpBarProps) {
       >
         → Song
       </button>
+      <button type="button" className="pr-btn" onClick={p.onDetect} title="Find the original tempo from the audio, and follow the project's tempo">
+        Detect
+      </button>
+      <button type="button" className="pr-btn" onClick={p.onQuantize} title="Pin each hit to the nearest sixteenth with a warp marker (replaces the markers)">
+        Quantize
+      </button>
       <span className="pr-sep" />
       <label className="pr-field" title="Transpose in semitones, without changing speed">
         Pitch
@@ -63,11 +73,14 @@ export function WarpBar(p: WarpBarProps) {
       </label>
       <Toggle on={w.preserve_formants} onChange={(on) => p.onPitch({ preserve_formants: on })} label="Formants" wide title="Keep a voice's character when transposing" />
       <span className="pr-fill" />
-      <span className="pr-count" title="Double-click the strip over the waveform to add one; drag to move (Alt: off the grid, Shift: slide the sound); right-click to remove">
-        {p.markers} warp marker{p.markers === 1 ? "" : "s"}
-      </span>
-      <button type="button" className="pr-btn" disabled={p.markers === 0} onClick={p.onClearMarkers} title="Remove every warp marker">
-        Clear
+      <button
+        type="button"
+        className="pr-btn"
+        disabled={p.markers === 0}
+        onClick={p.onClearMarkers}
+        title={`Remove the ${p.markers} warp marker${p.markers === 1 ? "" : "s"} (double-click the strip over the waveform to add one; drag to move, Alt: off the grid, Shift: slide the sound; right-click to remove)`}
+      >
+        Clear{p.markers ? ` (${p.markers})` : ""}
       </button>
     </div>
   );

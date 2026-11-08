@@ -7,7 +7,9 @@ import { globalShortcuts } from "./shortcuts/global";
 import { installShortcuts, listShortcuts, registerShortcuts } from "./shortcuts";
 import { installDesktopMenu } from "./desktop";
 import { installFileDrop } from "./lib/fileDrop";
+import { installCloseGuard, loadAutosaveKnown } from "./layout/closeGuard";
 import { TransportBar } from "./panels/Transport";
+import { TokenPrompt } from "./overlays/TokenPrompt";
 import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
 import { PianoRoll } from "./panels/PianoRoll";
@@ -25,6 +27,7 @@ import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
 import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
+import { toast } from "./overlays/toasts";
 import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
 import { receiveExportMessage } from "./panels/Export/job";
@@ -55,13 +58,17 @@ export function App() {
         // Ask again on every (re)connect: the studio may have been restarted or upgraded.
         if (connected) void s.loadIo();
       },
+      shutdown: () => toast("The studio is stopping (unsaved changes were autosaved); reconnecting when it is back", "info"),
     });
     const uninstall = installShortcuts();
     const unregister = registerShortcuts("global", globalShortcuts());
     // Every registered shortcut, the panels' too, so the native Track and Insert menus reach them.
     const uninstallMenu = installDesktopMenu(() => listShortcuts().map((s) => s.def));
     const uninstallDrop = installFileDrop();
+    loadAutosaveKnown();
+    const uninstallGuard = installCloseGuard(() => !!useStudio.getState().project?.file?.dirty);
     return () => {
+      uninstallGuard();
       uninstallDrop();
       uninstallMenu();
       unsubscribe();
@@ -97,6 +104,7 @@ export function App() {
       <ConnectAgent />
       <Welcome />
       <Preferences />
+      <TokenPrompt />
     </>
   );
 }

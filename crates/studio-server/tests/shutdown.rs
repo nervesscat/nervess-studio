@@ -57,3 +57,37 @@ async fn shutdown_with_an_open_socket_autosaves_and_closes_it() {
     assert!(last.contains("session_end"), "{last}");
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[tokio::test]
+async fn a_client_sending_a_huge_message_is_dropped() {
+    use futures_util::SinkExt;
+    let data = std::env::temp_dir().join(format!("studio-ws-big-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let opts = Options {
+        port: 0,
+        data: data.clone(),
+        audio: AudioMode::Silent,
+        ..Default::default()
+    };
+    let running = start(&opts).await.unwrap();
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{}/ws", running.addr))
+        .await
+        .unwrap();
+    ws.next().await.unwrap().unwrap();
+    let big = "x".repeat(studio_server::routes::ws::MAX_CLIENT_MESSAGE + 1);
+    let _ = ws.send(Message::Text(big.into())).await;
+    // The studio closes the socket instead of buffering it.
+    let closed = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            match ws.next().await {
+                None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return true,
+                Some(Ok(_)) => continue,
+            }
+        }
+    })
+    .await
+    .unwrap_or(false);
+    assert!(closed, "the socket was closed");
+    running.shutdown().await.unwrap();
+    let _ = std::fs::remove_dir_all(&data);
+}

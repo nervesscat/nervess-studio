@@ -35,6 +35,10 @@ pub mod sync;
 #[cfg(test)]
 mod controller_tests;
 #[cfg(test)]
+mod hui_tests;
+#[cfg(test)]
+mod mcu_tests;
+#[cfg(test)]
 mod tests;
 
 pub use audio::{AudioInputInfo, AudioInputs, InputChannels};

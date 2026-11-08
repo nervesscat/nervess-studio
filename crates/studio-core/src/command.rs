@@ -138,6 +138,12 @@ pub enum Command {
         track: Id,
         pan: f32,
     },
+    /// Nudges a track in time: `delay_ms` later (positive) or earlier (negative), within
+    /// ±[`MAX_TRACK_DELAY_MS`]. Earlier works through delay compensation.
+    SetTrackDelay {
+        track: Id,
+        delay_ms: f32,
+    },
     SetTrackMute {
         track: Id,
         mute: bool,
@@ -477,6 +483,12 @@ pub enum Command {
     RemoveNotes {
         clip: Id,
         notes: Vec<Id>,
+    },
+    /// Mutes or unmutes notes of a MIDI clip: muted notes stay in the clip but do not play.
+    SetNotesMuted {
+        clip: Id,
+        notes: Vec<Id>,
+        muted: bool,
     },
     /// Replaces every note of a clip.
     SetNotes {
@@ -1122,6 +1134,11 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         SetTrackPan { track, pan } => {
             check_finite(*pan)?;
             track_mut(p, *track)?.bus.pan = pan.clamp(-1.0, 1.0)
+        }
+        SetTrackDelay { track, delay_ms } => {
+            check_finite(*delay_ms)?;
+            track_mut(p, *track)?.bus.delay_ms =
+                delay_ms.clamp(-MAX_TRACK_DELAY_MS, MAX_TRACK_DELAY_MS);
         }
         SetTrackMute { track, mute } => track_mut(p, *track)?.mute = *mute,
         SetTrackSolo { track, solo } => track_mut(p, *track)?.solo = *solo,
@@ -2017,6 +2034,15 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         RemoveNotes { clip, notes } => {
             midi_notes(p, *clip)?.retain(|n| !notes.contains(&n.id));
         }
+        SetNotesMuted { clip, notes, muted } => {
+            let all = midi_notes(p, *clip)?;
+            if let Some(missing) = notes.iter().find(|id| !all.iter().any(|n| n.id == **id)) {
+                return Err(CommandError::NoNote(*missing));
+            }
+            for n in all.iter_mut().filter(|n| notes.contains(&n.id)) {
+                n.muted = *muted;
+            }
+        }
         SetNotes { clip, notes } => {
             validate_notes(notes)?;
             midi_notes(p, *clip)?;
@@ -2740,6 +2766,7 @@ fn spec_to_note(id: Id, n: &NoteSpec) -> Note {
         start: n.start,
         length: n.length,
         velocity: n.velocity,
+        muted: false,
     }
 }
 

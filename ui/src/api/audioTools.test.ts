@@ -61,3 +61,13 @@ describe("replies", () => {
     expect(replyNotice("level_clip", { clip: 5, points: 0 })).toBe("Nothing loud enough to level");
   });
 });
+
+describe("warp tools", () => {
+  it("make no clips and say what they did", () => {
+    expect(madeClips("warp_clip", { clip: 3, warp: true })).toEqual([]);
+    expect(madeClips("quantize_audio", { clip: 3, transients: [] })).toEqual([]);
+    expect(replyNotice("warp_clip", { clip: 3, detected_bpm: 95.8 })).toBe("Original tempo: 95.8 bpm (detected)");
+    expect(replyNotice("warp_clip", { clip: 3, original_bpm: 96 })).toBeNull();
+    expect(replyNotice("quantize_audio", { clip: 3, transients: [{}, {}, {}] })).toBe("3 hits on the grid");
+  });
+});

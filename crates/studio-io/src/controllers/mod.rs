@@ -4,7 +4,9 @@
 //! track bank, the drum pads, the transport) and soft takeover ([`pickup`]).
 
 pub mod feedback;
+pub mod hui;
 pub mod library;
+pub mod mcu;
 pub mod pickup;
 pub mod profile;
 pub mod surface;

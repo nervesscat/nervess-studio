@@ -1,3 +1,4 @@
+import { noteStatus } from "./auth";
 import type {
   SandboxChoice,
   Vst3Presets,
@@ -52,6 +53,7 @@ import type {
   ExportFormat,
   ExportJob,
   ExportMessage,
+  ExportPreset,
   ExportRequest,
   MidiImportOptions,
   DawProjectImportOptions,
@@ -77,10 +79,12 @@ import type {
   MidiInEvent,
   RecordSettings,
   RecordStopResult, MidiOutputs, InputRoute } from "./types";
+import { decodePeaks } from "./peaksBinary";
 import { wakeFrames } from "../components/ticker";
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
+  noteStatus(res.status);
   const text = await res.text();
   let body: unknown = null;
   try {
@@ -172,10 +176,21 @@ export const api = {
   server: () => fetch("/api/server").then((r) => json<ServerInfo>(r)),
   setLogLevel: (level: "error" | "warn" | "info" | "debug" | "trace") =>
     post("/api/server/log-level", { level }).then((r) => json<{ level: string }>(r)),
-  audioDevices: () => fetch("/api/audio/devices").then((r) => json<AudioDevices>(r)),
-  /** Reopens on `device` ("" = the default) with `buffer_size` frames (0 = the device's);
-   * `remember` also writes them to the config file for the next start. */
-  setAudioOutput: (out: { device?: string; buffer_size?: number; remember?: boolean }) =>
+  /** The outputs, on the audio API asked for or on `host` (listed without switching to it). */
+  audioDevices: (host?: string) =>
+    fetch(host ? `/api/audio/devices?host=${encodeURIComponent(host)}` : "/api/audio/devices").then((r) =>
+      json<AudioDevices>(r),
+    ),
+  /** Reopens on `host` ("" = the platform's API) and `device` ("" = the default) at
+   * `sample_rate` (0 = the device's) with `buffer_size` frames (0 = the device's); `remember`
+   * also writes them to the config file for the next start. */
+  setAudioOutput: (out: {
+    host?: string;
+    device?: string;
+    buffer_size?: number;
+    sample_rate?: number;
+    remember?: boolean;
+  }) =>
     post("/api/audio", { action: "reopen", ...out }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
@@ -289,7 +304,12 @@ export const api = {
   samplePeaks: (source: string, perSecond?: number) => {
     const q = new URLSearchParams({ path: source });
     if (perSecond !== undefined) q.set("per_second", String(perSecond));
-    return fetch(`/api/samples/peaks?${q}`).then((r) => json<SamplePeaks>(r));
+    // As bytes (decodePeaks): far smaller than the JSON, and no parse.
+    q.set("format", "bin");
+    return fetch(`/api/samples/peaks?${q}`).then(async (r): Promise<SamplePeaks> => {
+      if (!r.ok || !(r.headers.get("content-type") ?? "").includes("octet-stream")) return json<SamplePeaks>(r);
+      return decodePeaks(await r.arrayBuffer(), source);
+    });
   },
   /** The samples stored in the studio's data folder, by name. */
   samples: () => fetch("/api/samples").then((r) => json<SampleEntry[]>(r)),
@@ -319,6 +339,8 @@ export const api = {
   /** Audio export jobs: progress and the result arrive on the socket as `{type:"export"}`. */
   export: {
     formats: () => fetch("/api/export/formats").then((r) => json<{ formats: ExportFormat[] }>(r)).then((b) => b.formats),
+    /** The presets an export starts from (mix and stems). */
+    presets: () => fetch("/api/export/presets").then((r) => json<{ presets: ExportPreset[] }>(r)).then((b) => b.presets),
     /** Starts a job (202). */
     start: (req: ExportRequest) => post("/api/export", req).then((r) => json<{ job: number }>(r)),
     cancel: (job: number) => post(`/api/export/${job}/cancel`).then((r) => json<{ ok: boolean }>(r)),

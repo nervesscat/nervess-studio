@@ -27,6 +27,7 @@ import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
 import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
+import { toast } from "./overlays/toasts";
 import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
 import { receiveExportMessage } from "./panels/Export/job";
@@ -57,6 +58,7 @@ export function App() {
         // Ask again on every (re)connect: the studio may have been restarted or upgraded.
         if (connected) void s.loadIo();
       },
+      shutdown: () => toast("The studio is stopping (unsaved changes were autosaved); reconnecting when it is back", "info"),
     });
     const uninstall = installShortcuts();
     const unregister = registerShortcuts("global", globalShortcuts());

@@ -130,6 +130,21 @@ fn a_ratchet_is_two_hits_in_one_step() {
 }
 
 #[test]
+fn humanize_moves_hits_off_the_grid_and_keeps_every_one() {
+    let mut d = clicks();
+    d.set_param("p1_vel", 1.0);
+    d.set_data("pattern.A", "humanize=100; 1:x.x.x.x.x.x.x.x.");
+    let got = frames(&onsets(&play(&mut d, 0.0, STEP * 16)));
+    assert_eq!(got.len(), 8, "no hit is lost at a block edge");
+    assert!(got.iter().any(|f| f % STEP != 0), "{got:?}");
+    let mut exact = clicks();
+    exact.set_param("p1_vel", 1.0);
+    exact.set_data("pattern.A", "1:x.x.x.x.x.x.x.x.");
+    let got = frames(&onsets(&play(&mut exact, 0.0, STEP * 16)));
+    assert!(got.iter().all(|f| f % STEP == 0), "{got:?}");
+}
+
+#[test]
 fn probability_zero_never_plays_and_full_always_does() {
     let all = "1:xxxxxxxxxxxxxxxx";
     let mut d = clicks();

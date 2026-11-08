@@ -230,6 +230,7 @@ export function TransportBar() {
           bipolar={false}
           disabled={!project}
           title="Master volume"
+          ariaLabel="Master volume"
           onCommit={(volume_db) => run({ type: "set_master_volume", volume_db })}
         />
         <Meter getLevel={masterLevel} height={34} width={16} title="Master level" />

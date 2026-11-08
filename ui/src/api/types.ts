@@ -981,6 +981,7 @@ export interface IoStatus {
   learn: MappingTarget | null;
   /** The MIDI output the studio sends its clock to (the studio as clock master). */
   clock_out?: string | null;
+  clock_out_mtc?: string | null;
   /** Step input while on (`studio_io::StepInput`). */
   step_input?: StepInput | null;
   /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */
@@ -1349,4 +1350,69 @@ export interface StepInput {
   step: Beats;
   /** Note length as a share of the step. */
   gate: number;
+}
+
+/** A folder of the sample browser (studio-library `index::Place`). */
+export interface BrowserPlace {
+  name: string;
+  path: string;
+  /** The library and the imported samples: always there. */
+  builtin: boolean;
+}
+
+/** One indexed file of the sample browser (studio-library `index::Entry` + `favourite`). */
+export interface BrowserEntry {
+  path: string;
+  place: string;
+  /** Path inside the place, `/`-separated. */
+  rel: string;
+  name: string;
+  kind: "audio" | "midi";
+  size: number;
+  /** Seconds since the Unix epoch. */
+  modified: number;
+  seconds: number;
+  sample_rate: number;
+  channels: number;
+  bpm?: number;
+  /** "C", "Am", "F#m", ... */
+  key?: string;
+  loop: boolean;
+  tags: string[];
+  category: string;
+  favourite: boolean;
+}
+
+/** GET /api/browser/status (studio-library `index::Status`). */
+export interface BrowserStatus {
+  files: number;
+  scanning: boolean;
+  library_done: number;
+  library_total: number;
+  revision: number;
+}
+
+/** GET /api/browser/search query. */
+export interface BrowserQuery {
+  text?: string;
+  tags?: string[];
+  place?: string;
+  folder?: string;
+  category?: string;
+  kind?: "audio" | "midi";
+  loops?: boolean;
+  bpm_min?: number;
+  bpm_max?: number;
+  key?: string;
+  favourites?: boolean;
+  sort?: "name" | "bpm" | "key" | "seconds" | "modified" | "path";
+  offset?: number;
+  limit?: number;
+}
+
+/** GET /api/browser/thumb: a small waveform, `min`/`max` per bucket in -1..1. */
+export interface BrowserThumb {
+  seconds: number;
+  min: number[];
+  max: number[];
 }

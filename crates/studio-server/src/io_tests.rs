@@ -498,6 +498,37 @@ async fn io_clock_out_takes_a_known_port_or_none() {
 }
 
 #[tokio::test]
+async fn io_mtc_out_takes_a_frame_rate_or_none() {
+    let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-mtc-out");
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/io/midi/mtc-out",
+        Some(json!({ "rate": "23.976" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/midi/mtc-out",
+        Some(json!({ "rate": "29.97" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["clock_out_mtc"], "29.97");
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/io/midi/mtc-out",
+        Some(json!({ "rate": null })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["clock_out_mtc"], Value::Null);
+}
+
+#[tokio::test]
 async fn io_sets_an_input_route_and_refuses_a_bad_one() {
     let (app, _st, _midi, _mic, _dir) = studio_with_ports("io-route");
     let (s, v) = call(

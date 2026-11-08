@@ -207,8 +207,27 @@ async fn guard(State(g): State<Arc<Guarded>>, req: Request, next: Next) -> Respo
         }
         set_cookie = query.is_some();
     }
-    let mut resp = next.run(req).await;
+    let path = req.uri().path().to_string();
+    // A page opened with ?token=: set the cookie and send the browser to the same page without
+    // the token, so it stays out of the address bar, history and bookmarks.
+    let page = !["/api", "/ws", "/mcp"].iter().any(|p| path.starts_with(p));
+    let mut resp = if set_cookie && page && req.method() == Method::GET {
+        let rest = without_token(req.uri().query());
+        let to = if rest.is_empty() {
+            path.clone()
+        } else {
+            format!("{path}?{rest}")
+        };
+        let mut r = StatusCode::SEE_OTHER.into_response();
+        if let Ok(v) = HeaderValue::from_str(&to) {
+            r.headers_mut().insert(header::LOCATION, v);
+        }
+        r
+    } else {
+        next.run(req).await
+    };
     add_cors(resp.headers_mut(), cors.as_deref(), false);
+    add_security_headers(resp.headers_mut(), page);
     if set_cookie {
         if let Some(token) = &p.token {
             let c = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict");
@@ -218,6 +237,31 @@ async fn guard(State(g): State<Arc<Guarded>>, req: Request, next: Next) -> Respo
         }
     }
     resp
+}
+
+/// Headers every answer carries unless the route set its own: no MIME sniffing, no framing by
+/// other sites (clickjacking), no referrer (a URL can hold `?token=`), and API answers are not
+/// cached.
+fn add_security_headers(h: &mut HeaderMap, page: bool) {
+    let mut set = |name: header::HeaderName, value: &'static str| {
+        h.entry(name).or_insert(HeaderValue::from_static(value));
+    };
+    set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    set(header::X_FRAME_OPTIONS, "DENY");
+    set(header::REFERRER_POLICY, "no-referrer");
+    if !page {
+        set(header::CACHE_CONTROL, "no-store");
+    }
+}
+
+/// The query without its `token=` pair.
+fn without_token(query: Option<&str>) -> String {
+    query
+        .unwrap_or("")
+        .split('&')
+        .filter(|kv| !kv.is_empty() && !kv.starts_with("token="))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 fn refuse(status: StatusCode, message: impl std::fmt::Display) -> Response {
@@ -410,7 +454,11 @@ mod tests {
         let cookie = get_req("/api/x").header(header::COOKIE, "a=b; nervess_token=s3cret");
         assert_eq!(send(&a, cookie, Body::empty()).await.status(), 200);
         let r = send(&a, get_req("/api/x?token=s3cret"), Body::empty()).await;
-        assert_eq!(r.status(), 200);
+        assert_eq!(
+            r.status(),
+            200,
+            "the API answers; only pages are redirected"
+        );
         let set = r.headers()[header::SET_COOKIE].to_str().unwrap();
         assert!(
             set.starts_with("nervess_token=s3cret;") && set.contains("HttpOnly"),
@@ -564,5 +612,39 @@ mod tests {
             g.throttled(ip, t0 + FAILURE_WINDOW).is_none(),
             "a fresh window"
         );
+    }
+
+    #[tokio::test]
+    async fn a_page_opened_with_the_token_drops_it_from_the_url() {
+        let a = app(Some("s3cret"), &[]);
+        let r = send(&a, get_req("/?token=s3cret&view=mixer"), Body::empty()).await;
+        assert_eq!(r.status(), 303);
+        assert_eq!(r.headers()[header::LOCATION], "/?view=mixer");
+        assert!(r.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .starts_with("nervess_token=s3cret"));
+        let r = send(&a, get_req("/mixer?token=s3cret"), Body::empty()).await;
+        assert_eq!(r.headers()[header::LOCATION], "/mixer");
+    }
+
+    #[tokio::test]
+    async fn answers_carry_security_headers() {
+        let a = app(None, &[]);
+        let r = send(&a, get_req("/api/x"), Body::empty()).await;
+        let h = r.headers();
+        assert_eq!(h[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(h[header::X_FRAME_OPTIONS], "DENY");
+        assert_eq!(h[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(h[header::CACHE_CONTROL], "no-store");
+        let refused = send(
+            &a,
+            get_req("/api/x").header(header::ORIGIN, "https://evil.example"),
+            Body::empty(),
+        )
+        .await;
+        assert_eq!(refused.status(), 403);
+        assert_eq!(without_token(Some("token=a&b=1&token=c")), "b=1");
+        assert_eq!(without_token(None), "");
     }
 }

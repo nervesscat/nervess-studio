@@ -34,11 +34,11 @@ export function GrMeter({ device }: { device: Id }) {
       const db = liveReduction(meters.latest, meters.at, now, device);
       shown = db >= shown ? db : Math.max(db, shown - FALL_DB_S * dt);
       const key = shown.toFixed(1);
-      if (key === drawn) return;
+      if (key === drawn) return shown === 0 ? false : undefined;
       drawn = key;
       if (bar.current) bar.current.style.width = `${Math.min(shown / GR_FULL_DB, 1) * 100}%`;
       if (text.current) text.current.textContent = shown >= 0.05 ? `-${key}` : "0.0";
-    });
+    }, bar.current);
   }, [device]);
   return (
     <div className="dv-gr-row dv-gr-live" title="Gain reduction now (while the studio plays)">

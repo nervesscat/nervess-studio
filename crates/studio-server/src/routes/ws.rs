@@ -31,6 +31,9 @@ fn project_msg(st: &AppState) -> String {
     json!({ "type": "project", "project": st.studio.lock().unwrap().project_json() }).to_string()
 }
 
+/// `{type:"shutdown"}`: sent to every socket when the studio stops, before it closes them.
+pub const SHUTDOWN_MSG: &str = r#"{"type":"shutdown"}"#;
+
 async fn session(st: AppState, mut socket: WebSocket) {
     let mut changes = st.changes.subscribe();
     let mut live = st.live.subscribe();
@@ -55,6 +58,12 @@ async fn session(st: AppState, mut socket: WebSocket) {
                 Err(RecvError::Closed) => return,
             },
             r = live.recv() => match r {
+                // The studio is stopping: say so, then close.
+                Ok(msg) if &*msg == SHUTDOWN_MSG => {
+                    send(&mut socket, msg.to_string()).await;
+                    let _ = socket.send(Message::Close(None)).await;
+                    return;
+                }
                 Ok(msg) => msg.to_string(),
                 // Dropped live messages are stale anyway; the next one is coming.
                 Err(RecvError::Lagged(_)) => continue,

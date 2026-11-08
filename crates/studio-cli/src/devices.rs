@@ -109,28 +109,40 @@ pub fn devices_markdown(infos: &[&DeviceInfo], with_params: bool) -> String {
     s
 }
 
-pub fn presets_json(infos: &[&DeviceInfo]) -> Value {
+/// Whether a preset carries every one of `tags` (case-insensitive; none asked matches all).
+pub fn has_tags(p: &studio_device::Preset, tags: &[String]) -> bool {
+    tags.iter()
+        .all(|t| p.tags.iter().any(|x| x.eq_ignore_ascii_case(t.trim())))
+}
+
+pub fn presets_json(infos: &[&DeviceInfo], tags: &[String]) -> Value {
     Value::Array(
         infos
             .iter()
             .flat_map(|i| {
-                catalog::presets(i.kind).iter().map(move |p| {
-                    json!({
-                        "kind": i.kind,
-                        "name": p.name,
-                        "tags": p.tags,
-                        "params": catalog::preset_params(i, p),
+                catalog::presets(i.kind)
+                    .iter()
+                    .filter(|p| has_tags(p, tags))
+                    .map(move |p| {
+                        json!({
+                            "kind": i.kind,
+                            "name": p.name,
+                            "tags": p.tags,
+                            "params": catalog::preset_params(i, p),
+                        })
                     })
-                })
             })
             .collect(),
     )
 }
 
-pub fn presets_markdown(infos: &[&DeviceInfo]) -> String {
+pub fn presets_markdown(infos: &[&DeviceInfo], tags: &[String]) -> String {
     let mut s = String::new();
     for i in infos {
-        let presets = catalog::presets(i.kind);
+        let presets: Vec<_> = catalog::presets(i.kind)
+            .iter()
+            .filter(|p| has_tags(p, tags))
+            .collect();
         if presets.is_empty() {
             continue;
         }
@@ -143,6 +155,42 @@ pub fn presets_markdown(infos: &[&DeviceInfo]) -> String {
         s.push('\n');
     }
     s
+}
+
+/// One preset in full: every parameter's value, shown in its unit, and whether the preset
+/// moves it from the default.
+pub fn preset_show(kind: &str, name: &str) -> anyhow::Result<(Value, String)> {
+    let info = catalog::resolve_kind(None, kind).map_err(anyhow::Error::msg)?;
+    let preset = catalog::preset(info.kind, name).map_err(anyhow::Error::msg)?;
+    let values = catalog::preset_params(info, preset);
+    let mut rows = Vec::new();
+    let mut md = format!(
+        "# {} ({})\n\n{}\n\n| Group | Param | Value | Default |\n|---|---|---|---|\n",
+        preset.name,
+        info.name,
+        preset.tags.join(", ")
+    );
+    for p in info.params {
+        let v = values.get(p.id).copied().unwrap_or(p.default);
+        let changed = (v - p.default).abs() > 1e-6;
+        rows.push(json!({
+            "id": p.id, "name": p.name, "group": p.group, "value": v,
+            "shown": value(p, v), "default": p.default, "changed": changed,
+        }));
+        let _ = writeln!(
+            md,
+            "| {} | {} | {}{} | {} |",
+            p.group,
+            p.name,
+            value(p, v),
+            if changed { " *" } else { "" },
+            value(p, p.default)
+        );
+    }
+    md.push_str("\n`*` moved from the default.\n");
+    let v =
+        json!({ "kind": info.kind, "preset": preset.name, "tags": preset.tags, "params": rows });
+    Ok((v, md))
 }
 
 fn cell(s: &str) -> String {

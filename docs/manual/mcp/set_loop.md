@@ -2,7 +2,7 @@
 
 # `set_loop`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Transport · `crates/studio-mcp/src/tools/transport.rs`
 
 Set the loop region playback cycles in, as one undoable step (an edit, so it works without the studio too): a `section` by marker name (from its marker to the next, as list_sections shows), or `from` with `to` or `bars`; `off: true` clears it. Positions are beats or "bar.beat". Examples: {"section": "Chorus"}, {"from": "9.1", "bars": 4}. Returns the loop as {from, to, bars} (null when off).
 

@@ -51,7 +51,7 @@ page reloads).
 | Ruler | Click / drag | Set the cursor (where Ctrl+V pastes). |
 | Ruler, orange marker | Drag | Change the clip length. |
 | Velocity lane | Drag a bar up / down | Change velocity (of the whole selection if the note is selected). |
-| Keyboard | Click / drag | Audition the key (logged as a taste event; no sound yet). |
+| Keyboard | Press / drag | Play the key on the clip's instrument while held (a drag across keys moves the note; logged as a taste event). |
 | Anywhere | Middle-drag | Pan. |
 
 Hold Alt during any drag to ignore the grid. Each gesture is one undo step.

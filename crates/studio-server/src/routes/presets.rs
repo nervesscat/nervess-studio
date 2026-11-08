@@ -421,7 +421,7 @@ async fn new_from_template(State(st): State<AppState>, Json(b): Json<NameBody>) 
             &Actor::human(),
             Source::Ui,
             "template_new",
-            json!({ "template": t.name, "builtin": t.builtin }),
+            json!({ "template": t.name, "builtin": t.builtin, "genre": t.genre }),
         );
         s.file_json()
     };

@@ -35,11 +35,9 @@ use studio_engine::{Stereo, Syncer};
 pub enum Error {
     #[error("{0}")]
     Invalid(String),
-    #[error("{path}: {source}")]
-    Io {
-        path: PathBuf,
-        source: std::io::Error,
-    },
+    // Not named `source`, so the OS error is not also reported as the chain's source.
+    #[error("{path}: {io}")]
+    Io { path: PathBuf, io: std::io::Error },
     #[error("export cancelled")]
     Cancelled,
 }
@@ -521,14 +519,14 @@ impl Runner<'_, '_> {
         let tags = Tags::resolve(&opts.metadata, &job.name).map_err(Error::Invalid)?;
         let bytes = encode(&ch, opts, &tags)?;
         if let Some(dir) = job.path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir).map_err(|source| Error::Io {
+            std::fs::create_dir_all(dir).map_err(|io| Error::Io {
                 path: dir.to_path_buf(),
-                source,
+                io,
             })?;
         }
-        std::fs::write(&job.path, &bytes).map_err(|source| Error::Io {
+        std::fs::write(&job.path, &bytes).map_err(|io| Error::Io {
             path: job.path.clone(),
-            source,
+            io,
         })?;
         self.report("done", &job.name, 1.0)?;
         self.index += 1;

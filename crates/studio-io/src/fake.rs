@@ -110,6 +110,7 @@ impl MidiInputs for FakeMidi {
 pub struct FakeAudio {
     pub info: AudioInputInfo,
     open: Callbacks<AudioCallback>,
+    latency: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl FakeAudio {
@@ -122,7 +123,14 @@ impl FakeAudio {
                 sample_rate,
             },
             open: Arc::default(),
+            latency: Arc::default(),
         }
+    }
+
+    /// The input latency the open stream reports, in frames (0: it does not say).
+    pub fn set_latency(&self, frames: u32) {
+        self.latency
+            .store(frames, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Delivers interleaved samples to the open stream, as the device callback would.
@@ -137,6 +145,7 @@ impl FakeAudio {
 
 struct FakeStream {
     open: Callbacks<AudioCallback>,
+    latency: Arc<std::sync::atomic::AtomicU32>,
     rate: u32,
     channels: u16,
 }
@@ -148,6 +157,13 @@ impl AudioStream for FakeStream {
 
     fn channels(&self) -> u16 {
         self.channels
+    }
+
+    fn latency_frames(&self) -> Option<u32> {
+        match self.latency.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            f => Some(f),
+        }
     }
 }
 
@@ -175,6 +191,7 @@ impl AudioInputs for FakeAudio {
         open.push((device.into(), 0, on_samples));
         Ok(Box::new(FakeStream {
             open: self.open.clone(),
+            latency: self.latency.clone(),
             rate: self.info.sample_rate,
             channels: self.info.channels,
         }))

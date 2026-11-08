@@ -1,0 +1,69 @@
+/* Export dialog (File → Export…). Built on the file dialog's .fd frame. */
+.ex { width: min(720px, 95vw); max-height: 88vh; }
+.ex-grid { display: grid; grid-template-columns: 70px 1fr; gap: 8px 10px; align-items: center; }
+.ex-label { color: var(--muted); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; align-self: start; padding-top: 4px; }
+.ex-row { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
+.ex-radio, .ex-inline { display: inline-flex; align-items: center; gap: 4px; }
+.ex-radio.disabled { opacity: .45; }
+.ex-radio input, .ex-inline input[type="checkbox"], .exd-track input { height: auto; margin: 0; }
+.ex-inline input[type="number"], .ex-row > input[type="number"] { width: 56px; }
+.ex-path { flex: 1; }
+
+.exd-seg { display: inline-flex; gap: 8px; padding-left: 8px; border-left: 1px solid var(--line); }
+.exd-small { height: 20px; padding: 0 8px; font-size: var(--fs-tiny); }
+.exd-small.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+.exd-stems { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.exd-tracklist { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); max-height: 150px; overflow: auto; }
+.exd-track { display: flex; align-items: center; gap: 6px; height: 20px; padding-right: 6px; font-size: var(--fs-small); border-bottom: 1px solid var(--line); }
+.exd-track:hover { background: var(--hover); }
+.exd-swatch { width: 8px; height: 8px; border-radius: 2px; background: var(--dim); flex: none; }
+.exd-tname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exd-kind { color: var(--dim); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .04em; }
+.exd-stem-opts { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: var(--fs-small); }
+
+.exd-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+.exd-meta-field { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 6px; font-size: var(--fs-small); }
+.exd-meta-field > span { color: var(--muted); }
+.exd-meta-field input { min-width: 0; }
+.exd-meta-field.bad input { border-color: var(--danger); color: var(--danger); }
+.exd-wide { grid-column: 1 / -1; }
+.exd-more { justify-self: start; }
+
+.exd-progress { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.exd-progress-line { display: flex; align-items: baseline; gap: 10px; font-size: var(--fs-small); }
+.exd-stage { font-weight: 600; color: var(--text-bright); }
+.exd-count { color: var(--accent); }
+.exd-file { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.exd-pct { color: var(--muted); }
+.exd-bar { height: 10px; background: var(--lcd-bg); border: 1px solid var(--line-2); border-radius: 2px; overflow: hidden; }
+.exd-bar-fill { height: 100%; background: var(--accent); transition: width .2s linear; }
+.exd-progress-foot { display: flex; justify-content: flex-end; }
+
+.exd-result { display: flex; flex-direction: column; gap: 8px; }
+.exd-files { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); max-height: 130px; overflow: auto; }
+.exd-filerow { display: grid; grid-template-columns: 110px 1fr auto auto auto; gap: 10px; align-items: center; height: 22px; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; font-size: var(--fs-small); }
+.exd-filerow.is-on { background: var(--sel); }
+.exd-fname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exd-fpath { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.exd-fileinfo { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-tiny); color: var(--muted); }
+.exd .warn { color: var(--warn); }
+
+.exd-loud { display: flex; flex-direction: column; gap: 8px; }
+.exd-loud-top { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+.exd-stats { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 4px; }
+.exd-stat { display: flex; flex-direction: column; padding: 3px 6px; background: var(--lcd-bg); border: 1px solid var(--line); border-radius: 2px; }
+.exd-stat-label { color: var(--dim); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .05em; }
+.exd-stat-value { color: var(--accent); font-size: var(--fs); }
+.exd-stat.warn .exd-stat-value { color: var(--warn); }
+.exd-spark { background: var(--lcd-bg); border: 1px solid var(--line); border-radius: 2px; flex: none; }
+.exd-spark-line { stroke: var(--accent); stroke-width: 1.25; }
+.exd-spark-target { stroke: var(--dim); stroke-dasharray: 3 3; stroke-width: 1; }
+.exd-spark-axis { fill: var(--dim); font-size: 8px; font-family: var(--mono); }
+.exd-spark-empty { color: var(--dim); font-size: var(--fs-tiny); }
+.exd-platforms { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
+.exd-platforms th { text-align: left; color: var(--muted); font-weight: 400; font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line-2); padding: 2px 6px; }
+.exd-platforms td { border-bottom: 1px solid var(--line); padding: 2px 6px; }
+.exd-platforms tr.over td { color: var(--warn); }
+.exd-flag { display: inline-block; margin-right: 6px; padding: 0 4px; border-radius: 2px; background: var(--danger); color: var(--on-accent); font-size: var(--fs-tiny); font-weight: 600; }
+.exd-none { color: var(--dim); }

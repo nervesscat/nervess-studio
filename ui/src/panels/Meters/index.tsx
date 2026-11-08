@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { meters } from "../../api/client";
+import { api, meters } from "../../api/client";
 import { SPECTRUM_BANDS_HZ } from "../../api/types";
 import { onFrame } from "../../components";
 import {
@@ -154,8 +154,8 @@ function LevelBars({ hold, onClip }: { hold: ClipHold; onClip: (peak: [number, n
   return <canvas ref={ref} className="mt-levels" title="Master peak (line, narrow bar) and RMS (wide bar), dBFS" />;
 }
 
-/** Correlation from -1 (out of phase) to +1 (mono); 0 is unrelated, wide stereo. */
-function Correlation() {
+/** Correlation from -1 (out of phase) to +1 (mono); 0 is unrelated, wide stereo. Also on the mixer's master section. */
+export function Correlation() {
   const smooth = useRef(0.5);
   const ref = useCanvas((ctx, w, h, dpr, _now, col) => {
     const a = latest()?.analysis;
@@ -215,7 +215,7 @@ function Spectrum() {
 }
 
 /** Text readouts updated per frame by writing to the DOM directly (no React re-render). */
-function useReadouts(fill: (m: MasterReading | null) => Record<string, string>) {
+export function useReadouts(fill: (m: MasterReading | null) => Record<string, string>) {
   const root = useRef<HTMLDivElement>(null);
   const fillRef = useRef(fill);
   fillRef.current = fill;
@@ -309,7 +309,16 @@ export function Meters() {
         </div>
         <div className="mt-col mt-main-col">
           <div className="mt-section">
-            <div className="mt-label">Loudness</div>
+            <div className="mt-label">
+              Loudness{" "}
+              <button
+                className="mt-loud-reset"
+                title="Start the integrated loudness, range and true peak afresh"
+                onClick={() => void api.resetLoudness().catch(() => undefined)}
+              >
+                reset
+              </button>
+            </div>
             <div className="mt-loud">
               {LOUDNESS_SLOTS.map((s) => (
                 <div key={s.key} className="mt-loud-cell" title={s.title}>

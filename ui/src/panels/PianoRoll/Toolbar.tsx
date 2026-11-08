@@ -38,6 +38,8 @@ export interface ToolbarProps {
   selectedCount: number;
   noteCount: number;
   onZoom: (factor: number) => void;
+  /** Zoom to fit the selection (or the notes). */
+  onFit?: () => void;
   chord: string;
   setChord: (c: string) => void;
   ghosts: boolean;
@@ -225,6 +227,11 @@ function MainBar(p: ToolbarProps) {
         {p.selectedCount ? `${p.selectedCount} / ` : ""}
         {p.noteCount} notes
       </span>
+      {p.onFit && (
+        <button className="pr-btn" title="Zoom to fit the selection, or the notes (F)" onClick={p.onFit}>
+          Fit
+        </button>
+      )}
       <button className="pr-btn" title="Zoom out (Ctrl+wheel)" onClick={() => p.onZoom(1 / 1.5)}>
         −
       </button>

@@ -9,7 +9,9 @@ use crate::{wav, Stereo};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc};
-use studio_core::{AudioClipProps, Beats, Clip, ClipContent, FadeCurve, Id, Project};
+use studio_core::{
+    AudioClipProps, Beats, Clip, ClipContent, FadeCurve, Id, NormalizeMode, Project,
+};
 use studio_device::db_to_gain;
 
 /// Fade applied at clip edges even without a fade set, so cuts do not click.
@@ -251,7 +253,33 @@ impl AudioClipPlan {
                 .chain(r.iter().map(|v| (v - dr).abs()))
                 .fold(0f32, f32::max);
             if peak > 1e-6 {
-                self.gain *= db_to_gain(props.normalize_peak_db) / peak;
+                let ceiling = db_to_gain(props.normalize_peak_db) / peak;
+                // The loudness modes bring the level to their target, never the peak over the
+                // ceiling; a clip too short to measure falls back to peak.
+                let level = match props.normalize_mode {
+                    NormalizeMode::Peak => None,
+                    NormalizeMode::Rms => {
+                        let n = (2 * l.len()) as f64;
+                        let sq = l
+                            .iter()
+                            .map(|v| ((v - dl) as f64).powi(2))
+                            .chain(r.iter().map(|v| ((v - dr) as f64).powi(2)))
+                            .sum::<f64>();
+                        let rms = (sq / n).sqrt() as f32;
+                        (rms > 1e-9).then(|| 20.0 * rms.log10())
+                    }
+                    NormalizeMode::Lufs => {
+                        let mut m = crate::loudness::LoudnessMeter::new(self.sample.sample_rate);
+                        let (ld, rd): (Vec<f32>, Vec<f32>) =
+                            l.iter().zip(r).map(|(a, b)| (a - dl, b - dr)).unzip();
+                        m.process(&ld, &rd);
+                        m.integrated()
+                    }
+                };
+                self.gain *= match level {
+                    Some(db) => db_to_gain(props.normalize_loudness_db - db).min(ceiling),
+                    None => ceiling,
+                };
             }
         }
     }
@@ -529,6 +557,39 @@ mod tests {
             (peak - 1.0).abs() < 1e-2 && mean.abs() < 0.05,
             "{peak} {mean}"
         );
+    }
+
+    #[test]
+    fn loudness_normalize_meets_its_target_under_the_ceiling() {
+        // A 1 kHz sine at 0.1 peak: -20 dBFS peak, -23 dBFS RMS.
+        let sine: Vec<f32> = (0..96_000)
+            .map(|i| 0.1 * (i as f32 * 1000.0 * std::f32::consts::TAU / 48_000.0).sin())
+            .collect();
+        let sample = || Stereo {
+            sample_rate: 48_000,
+            left: sine.clone(),
+            right: sine.clone(),
+        };
+        let gain_for = |mode, target, ceiling| {
+            let mut p = plan(sample());
+            p.measure(&AudioClipProps {
+                normalize: true,
+                normalize_mode: mode,
+                normalize_loudness_db: target,
+                normalize_peak_db: ceiling,
+                ..Default::default()
+            });
+            20.0 * p.gain.log10()
+        };
+        // RMS -23 → -18: +5 dB.
+        let g = gain_for(NormalizeMode::Rms, -18.0, 0.0);
+        assert!((g - 5.0).abs() < 0.1, "{g}");
+        // LUFS: a stereo 1 kHz sine at -23 dBFS RMS reads about -20 LUFS; to -14 is about +6.
+        let g = gain_for(NormalizeMode::Lufs, -14.0, 0.0);
+        assert!((g - 6.0).abs() < 0.7, "{g}");
+        // The ceiling wins: the peak may only come up to -6 dBFS (+14 dB).
+        let g = gain_for(NormalizeMode::Rms, 0.0, -6.0);
+        assert!((g - 14.0).abs() < 0.1, "{g}");
     }
 
     #[test]

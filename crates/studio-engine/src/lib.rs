@@ -8,6 +8,7 @@ pub mod analysis;
 mod automation;
 pub mod clip_audio;
 pub mod crossfade;
+pub mod flac;
 pub mod loudness;
 pub mod master_analysis;
 pub mod meters;
@@ -17,7 +18,10 @@ pub mod pdc;
 mod pool;
 pub mod realtime;
 pub mod renderer;
+pub mod rt;
 pub mod samples;
+pub mod silence;
+pub mod strip;
 pub mod transients;
 pub mod wav;
 

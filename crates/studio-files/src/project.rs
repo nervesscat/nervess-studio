@@ -1,6 +1,8 @@
 //! Project documents: save/open as JSON with a format version, autosave, recent projects.
 //!
-//! A project file is `{"format": "nervess-studio", "version": N, "project": {...}}`. Files written
+//! A project file is `{"format": "nervess-studio", "version": N, "saved_with": "nervess-studio
+//! 0.1.0", "project": {...}}` (`saved_with`, the build that wrote it, since 0.1.0; for people
+//! and error messages, never for deciding how to read the file). Files written
 //! before the format had a header (a bare `Project`) open as version 0. Opening migrates older
 //! versions forward; a file from a newer build is refused rather than half-read.
 
@@ -14,18 +16,40 @@ pub const FORMAT: &str = "nervess-studio";
 /// The format version this build writes. Bump it with a step in [`migrate`] when the saved shape
 /// of the project changes in a way serde defaults cannot absorb.
 pub const VERSION: u32 = 1;
+/// The build that writes project files, as their header's `saved_with` says.
+pub const SAVED_WITH: &str = concat!("nervess-studio ", env!("CARGO_PKG_VERSION"));
 /// The extension given to project files saved without one.
 pub const EXTENSION: &str = "nervess";
 /// How many recent projects are remembered.
 pub const RECENT_LIMIT: usize = 10;
 /// The folder next to a project file that keeps its previous versions.
 pub const BACKUP_DIR: &str = "Backup";
-/// How many previous versions of each project are kept there.
+/// How many previous versions of each project are kept there, unless [`set_backup_limit`] says
+/// otherwise.
 pub const BACKUP_LIMIT: usize = 10;
+/// The most versions a project may keep.
+pub const BACKUP_MAX: usize = 100;
+
+static KEEP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(BACKUP_LIMIT);
+
+/// How many previous versions [`save`] keeps (0: none), at most [`BACKUP_MAX`]. The studio sets
+/// it from its settings.
+pub fn set_backup_limit(n: usize) {
+    KEEP.store(n.min(BACKUP_MAX), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn backup_limit() -> usize {
+    KEEP.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// The project file as JSON text.
 pub fn to_json(project: &Project) -> String {
-    let doc = json!({ "format": FORMAT, "version": VERSION, "project": project });
+    let doc = json!({
+        "format": FORMAT,
+        "version": VERSION,
+        "saved_with": SAVED_WITH,
+        "project": project,
+    });
     serde_json::to_string_pretty(&doc).unwrap_or_default()
 }
 
@@ -36,6 +60,7 @@ pub fn from_json(path: &Path, text: &str) -> Result<Project> {
         reason,
     };
     let doc: Value = serde_json::from_str(text).map_err(|e| not_project(e.to_string()))?;
+    let written_by = saved_with(&doc);
     let (version, project) = match doc.get("format") {
         Some(f) if f == FORMAT => {
             let version = doc
@@ -57,10 +82,18 @@ pub fn from_json(path: &Path, text: &str) -> Result<Project> {
         return Err(Error::TooNew {
             path: path.to_path_buf(),
             version,
+            saved_with: written_by,
         });
     }
     let project = migrate(project, version);
     serde_json::from_value(project).map_err(|e| not_project(e.to_string()))
+}
+
+/// The build a file's header says wrote it.
+pub fn saved_with(doc: &Value) -> Option<String> {
+    doc.get("saved_with")
+        .and_then(Value::as_str)
+        .map(String::from)
 }
 
 /// Brings a saved project from `version` up to [`VERSION`], one step at a time.
@@ -73,12 +106,18 @@ fn migrate(project: Value, version: u32) -> Value {
 /// Saves a project to `path` (atomically). Returns the path written.
 ///
 /// The version it replaces is kept first in [`BACKUP_DIR`] next to it, as
-/// `<name> [YYYY-MM-DD HHMMSS].nervess` (UTC), the last [`BACKUP_LIMIT`] of them. A backup that
+/// `<name> [YYYY-MM-DD HHMMSS].nervess` (UTC), the last [`backup_limit`] of them. A backup that
 /// cannot be written does not stop the save.
 pub fn save(path: &Path, project: &Project) -> Result<PathBuf> {
+    save_keeping(path, project, backup_limit())
+}
+
+/// [`save`], keeping the last `keep` versions (0: no backup; older ones beyond stay until a
+/// save that keeps some).
+pub fn save_keeping(path: &Path, project: &Project, keep: usize) -> Result<PathBuf> {
     let path = with_extension(path);
     let text = to_json(project);
-    if let Err(e) = backup(&path, &text) {
+    if let Err(e) = backup(&path, &text, keep) {
         eprintln!("no backup of {}: {e}", path.display());
     }
     write_atomic(&path, text.as_bytes())?;
@@ -92,7 +131,10 @@ pub fn save(path: &Path, project: &Project) -> Result<PathBuf> {
 const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// Copies the file at `path` into its backup folder, unless it is missing or already `text`.
-fn backup(path: &Path, text: &str) -> Result<()> {
+fn backup(path: &Path, text: &str, keep: usize) -> Result<()> {
+    if keep == 0 {
+        return Ok(());
+    }
     let Ok(old) = std::fs::read(path) else {
         return Ok(());
     };
@@ -108,7 +150,7 @@ fn backup(path: &Path, text: &str) -> Result<()> {
     write_atomic(&to, &old)?;
     let mut kept = backup_paths(path);
     kept.reverse(); // oldest first
-    while kept.len() > BACKUP_LIMIT {
+    while kept.len() > keep {
         let _ = std::fs::remove_file(kept.remove(0));
     }
     Ok(())
@@ -235,7 +277,27 @@ pub fn autosave_path(data_dir: &Path, path: Option<&Path>, project: &Project) ->
 }
 
 pub fn autosave(data_dir: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
-    let to = autosave_path(data_dir, path, project);
+    autosave_at(&autosave_path(data_dir, path, project), path, project)
+}
+
+/// An autosave path for a project with no file that no other autosave has:
+/// `<data>/autosave/<name>.nervess`, else `<name> 2.nervess`, `<name> 3.nervess`, ... So two
+/// untitled projects in a row never write over each other's unsaved work.
+pub fn free_autosave_path(data_dir: &Path, project: &Project) -> PathBuf {
+    let stem = file_stem(&project.name);
+    let dir = data_dir.join("autosave");
+    let mut to = dir.join(format!("{stem}.{EXTENSION}"));
+    let mut n = 2;
+    while to.exists() {
+        to = dir.join(format!("{stem} {n}.{EXTENSION}"));
+        n += 1;
+    }
+    to
+}
+
+/// Writes the autosave of `project` (from the file `path`, if any) to `to`, with its sidecar.
+pub fn autosave_at(to: &Path, path: Option<&Path>, project: &Project) -> Result<PathBuf> {
+    let to = to.to_path_buf();
     write_atomic(&to, to_json(project).as_bytes())?;
     crate::recovery::write_meta(&to, path, project)?;
     Ok(to)
@@ -309,12 +371,19 @@ pub fn recent(data_dir: &Path) -> Vec<FileEntry> {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
-    list.into_iter().filter(|e| e.path.is_file()).collect()
+    // Lists written before paths were kept plain may hold verbatim (`\\?\`) Windows paths.
+    list.into_iter()
+        .map(|mut e| {
+            e.path = crate::paths::plain(e.path);
+            e
+        })
+        .filter(|e| e.path.is_file())
+        .collect()
 }
 
 /// Puts `path` at the top of the recent projects.
 pub fn add_recent(data_dir: &Path, path: &Path, name: &str) -> Result<()> {
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = crate::paths::canonical(path);
     let mut list = recent(data_dir);
     list.retain(|e| e.path != path);
     list.insert(
@@ -336,7 +405,7 @@ pub fn forget_recent(data_dir: &Path, path: Option<&Path>) -> Result<()> {
     let mut list = recent(data_dir);
     match path {
         Some(p) => {
-            let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            let p = crate::paths::canonical(p);
             list.retain(|e| e.path != p);
         }
         None => list.clear(),
@@ -385,10 +454,35 @@ mod tests {
         assert_eq!(recent(&dir).len(), 2);
         forget_recent(&dir, Some(&a)).unwrap();
         let left: Vec<_> = recent(&dir).into_iter().map(|e| e.path).collect();
-        assert_eq!(left, [std::fs::canonicalize(&b).unwrap()]);
+        assert_eq!(left, [crate::paths::canonical(&b)]);
         assert!(a.is_file(), "the file itself stays");
         forget_recent(&dir, None).unwrap();
         assert!(recent(&dir).is_empty());
+    }
+
+    #[test]
+    fn the_number_of_versions_kept_is_a_setting() {
+        let dir = tmp_dir("keep");
+        let path = dir.join("Kept.nervess");
+        let mut p = sample();
+        save_keeping(&path, &p, 2).unwrap();
+        let bdir = dir.join(BACKUP_DIR);
+        std::fs::create_dir_all(&bdir).unwrap();
+        for i in 0..5 {
+            std::fs::write(
+                bdir.join(format!("Kept [2000-01-01 0000{i:02}].nervess")),
+                "{}",
+            )
+            .unwrap();
+        }
+        p.tempo_bpm = 101.0;
+        save_keeping(&path, &p, 2).unwrap();
+        assert_eq!(backups(&path).len(), 2, "the newest two");
+        p.tempo_bpm = 104.0;
+        save_keeping(&path, &p, 0).unwrap();
+        assert_eq!(backups(&path).len(), 2, "0 makes no new backup");
+        assert_eq!(open(&path).unwrap().tempo_bpm, 104.0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -452,6 +546,8 @@ mod tests {
         let doc: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(doc["format"], FORMAT);
         assert_eq!(doc["version"], VERSION);
+        assert_eq!(doc["saved_with"], SAVED_WITH);
+        assert!(SAVED_WITH.starts_with("nervess-studio 0."));
         assert_eq!(open(&path).unwrap(), p);
 
         add_recent(&dir, &path, "Song").unwrap();
@@ -470,8 +566,22 @@ mod tests {
         let newer = json!({ "format": FORMAT, "version": VERSION + 1, "project": p }).to_string();
         assert!(matches!(
             from_json(Path::new("new.nervess"), &newer),
-            Err(Error::TooNew { .. })
+            Err(Error::TooNew {
+                saved_with: None,
+                ..
+            })
         ));
+        // The error names the build that wrote the file, when the file says.
+        let newer = json!({
+            "format": FORMAT,
+            "version": VERSION + 1,
+            "saved_with": "nervess-studio 9.1.0",
+            "project": p,
+        });
+        let e = from_json(Path::new("new.nervess"), &newer.to_string()).unwrap_err();
+        let msg = e.to_string();
+        assert!(msg.contains("saved by nervess-studio 9.1.0"), "{msg}");
+        assert!(msg.contains(SAVED_WITH), "{msg}");
         assert!(from_json(Path::new("x.json"), r#"{"hello": 1}"#).is_err());
     }
 

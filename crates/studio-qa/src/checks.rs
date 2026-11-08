@@ -197,8 +197,16 @@ pub fn bench_instrument(kind: &'static str) -> InstrumentBench {
     // Envelope timing: attack set to 100 ms (time to 90 % of the peak), release to 300 ms
     // (time from note-off to -40 dB, which a true exponential "time constant" release reaches
     // at 4.6 τ and a linear one at 0.99 T).
+    let env_setup = crate::limits::ENVELOPE_SETUP
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map(|(_, s)| *s)
+        .unwrap_or(&[]);
     let attack = att.and_then(|p| {
         let mut d = instrument(kind, sr);
+        for (id, v) in env_setup {
+            d.set_param(id, *v);
+        }
         let nominal = set_time(d.as_mut(), p, Some(0.1))?;
         if let Some(s) = find_param(info, SUSTAIN_IDS) {
             d.set_param(s.id, s.max);
@@ -214,6 +222,9 @@ pub fn bench_instrument(kind: &'static str) -> InstrumentBench {
     });
     let release = rel.and_then(|p| {
         let mut d = instrument(kind, sr);
+        for (id, v) in env_setup {
+            d.set_param(id, *v);
+        }
         let nominal = set_time(d.as_mut(), p, Some(0.3))?;
         let out = render_note(d.as_mut(), sr, 60, 0.8, 0.6, 2.4);
         let env = envelope(&out.mono(), (0.004 * sr) as usize);
@@ -265,6 +276,9 @@ pub struct EffectBench {
     pub ringing_db: Option<f32>,
     /// Subnormal output samples in 6 s after an impulse without the flush-to-zero guard.
     pub subnormals: usize,
+    /// For effects with nonlinear stages: aliasing of a 3.5 kHz sine at defaults and driven
+    /// (drive parameters at half their range), dB re harmonics ([`crate::fx_alias`]).
+    pub aliasing: Option<(f32, f32)>,
 }
 
 const ZIP_LEN: usize = 28_800;
@@ -369,9 +383,13 @@ pub fn bench_effect(kind: &'static str) -> EffectBench {
         sub += subnormals(l) + subnormals(r);
     }
 
+    let aliasing = crate::fx_alias::NONLINEAR
+        .contains(&info.category)
+        .then(|| crate::fx_alias::effect_aliasing(kind));
     EffectBench {
         kind,
         category: info.category,
+        aliasing,
         zipper,
         gain_db,
         dc_db: to_db(dc).max(-120.0),
@@ -512,6 +530,20 @@ pub fn effect_failures(b: &EffectBench) -> Vec<Failure> {
             ),
         );
     }
+    if let (Some((a, d)), None) = (b.aliasing, exempt(FX_ALIASING_EXEMPT, b.kind)) {
+        if a > MAX_FX_ALIASING_DB {
+            fail(
+                "aliasing",
+                format!("3.5 kHz sine at defaults: {a:.1} dB > {MAX_FX_ALIASING_DB} dB"),
+            );
+        }
+        if d > MAX_FX_ALIASING_DRIVEN_DB {
+            fail(
+                "driven aliasing",
+                format!("3.5 kHz sine driven: {d:.1} dB > {MAX_FX_ALIASING_DRIVEN_DB} dB"),
+            );
+        }
+    }
     if let Some(r) = b.ringing_db {
         if r > MAX_RINGING_DB {
             fail(
@@ -558,6 +590,22 @@ fn par_map<T: Send>(kinds: Vec<&'static str>, f: fn(&'static str) -> T) -> Vec<T
 }
 
 /// Splits failures into (new, open) and lists open entries that no longer fail.
+/// The checks the instrument and effect benches make (other suites own the rest of OPEN).
+pub const BENCH_CHECKS: &[&str] = &[
+    "aliasing",
+    "driven aliasing",
+    "release click",
+    "attack click",
+    "steal click",
+    "dc",
+    "stereo",
+    "attack time",
+    "release time",
+    "zipper",
+    "gain",
+    "ringing",
+];
+
 pub fn triage(
     failures: &[Failure],
     kinds: &[&str],
@@ -570,7 +618,9 @@ pub fn triage(
     let stale = crate::limits::OPEN
         .iter()
         .filter(|(k, c)| {
-            kinds.contains(k) && !failures.iter().any(|f| f.kind == *k && f.check == *c)
+            kinds.contains(k)
+                && BENCH_CHECKS.contains(c)
+                && !failures.iter().any(|f| f.kind == *k && f.check == *c)
         })
         .copied()
         .collect();

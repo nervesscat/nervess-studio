@@ -329,14 +329,23 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
     </span>
   );
 
-  const deviceRows = shownPresets.map((e) => (
+  // Thousands of factory presets: the rows are built again only when the list, the cursor or the
+  // device they would apply to changes, not on every edit of the project. Their handlers read
+  // the latest closures through `live`, so a kept row never acts on an old project.
+  const live = useRef({ setCursor, applyPreset, star, renameDialog, remove, tags, userTools });
+  live.current = { setCursor, applyPreset, star, renameDialog, remove, tags, userTools };
+  const targetKind = target?.kind ?? null;
+  const deviceRows = useMemo(() => {
+    const { star, tags, userTools } = live.current;
+    const h = () => live.current;
+    return shownPresets.map((e) => (
     <div
       key={`${e.source}:${e.key}`}
       role="option"
       aria-selected={cursor === e.key}
-      className={`ps-row${cursor === e.key ? " is-cursor" : ""}${canApply(e) ? " applies" : ""}`}
-      onClick={() => setCursor(e.key)}
-      onDoubleClick={() => void applyPreset(e)}
+      className={`ps-row${cursor === e.key ? " is-cursor" : ""}${targetKind === e.kind ? " applies" : ""}`}
+      onClick={() => h().setCursor(e.key)}
+      onDoubleClick={() => void h().applyPreset(e)}
     >
       {star(e.key, e.favourite)}
       <span className="ps-name">{e.name}</span>
@@ -346,11 +355,12 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       {tags(e.tags)}
       {e.source === "user" &&
         userTools(
-          () => renameDialog("preset", e.name, (to) => api.presets.rename(e.kind, e.name, to)),
-          () => remove("preset", e.name, () => api.presets.delete(e.kind, e.name)),
+          () => h().renameDialog("preset", e.name, (to: string) => api.presets.rename(e.kind, e.name, to)),
+          () => h().remove("preset", e.name, () => api.presets.delete(e.kind, e.name)),
         )}
     </div>
-  ));
+    ));
+  }, [shownPresets, cursor, targetKind]);
 
   const chainRows = shownChains.map((c) => {
     const key = chainKey(c.name);

@@ -17,7 +17,7 @@ use std::ffi::{c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use studio_device::{DeviceInfo, Effect, Instrument};
+use studio_device::{DeviceInfo, Effect, Instrument, Preset};
 
 /// Most frames handed to the plugin in one `run`.
 pub(crate) const MAX_FRAMES: usize = 1024;
@@ -490,6 +490,11 @@ pub(crate) struct Processor {
     controls: Box<[f32]>,
     audio_in: Vec<Box<[f32]>>,
     audio_out: Vec<Box<[f32]>>,
+    /// Main left/right ports among `audio_in` / `audio_out` (see `PluginSpec::main_audio`).
+    main_in: [Option<usize>; 2],
+    main_out: [Option<usize>; 2],
+    /// Sidechain inputs among `audio_in` (see `PluginSpec::sidechain`).
+    side_in: Vec<usize>,
     _other: Vec<Box<[f32]>>,
     atom_in: Vec<AtomBuf>,
     atom_out: Vec<AtomBuf>,
@@ -500,6 +505,18 @@ pub(crate) struct Processor {
     sequence: u32,
     chunk: u32,
     midi_event: u32,
+    /// Which of `atom_in` takes `time:Position`, and the URIDs for writing one.
+    time_port: Option<usize>,
+    time: TimeUrids,
+    tempo: f32,
+    sample_rate: f64,
+    /// Where the transport is for the coming block (`None`: stopped).
+    position: Option<f64>,
+    /// Effects are told the position only while playing: whether they were this block.
+    position_given: bool,
+    /// What the plugin was last told: (tempo, playing), to send again only on change while
+    /// stopped.
+    told: Option<(f32, bool)>,
     /// The state last loaded from or handed to the project, to report only changes.
     state: Option<Vec<u8>>,
 }
@@ -640,6 +657,9 @@ impl Processor {
             info,
             params,
             controls,
+            side_in: spec.sidechain(),
+            main_in: spec.main_audio(true),
+            main_out: spec.main_audio(false),
             audio_in,
             audio_out,
             _other: other,
@@ -651,6 +671,17 @@ impl Processor {
             sequence,
             chunk,
             midi_event: urid_str(super::MIDI_EVENT),
+            time_port: spec
+                .ports
+                .iter()
+                .filter(|p| matches!(p.kind, PortKind::Atom { .. }) && p.input)
+                .position(|p| p.time),
+            time: TimeUrids::new(),
+            tempo: 120.0,
+            sample_rate: sample_rate as f64,
+            position: None,
+            position_given: false,
+            told: None,
             state: None,
         })
     }
@@ -663,6 +694,24 @@ impl Processor {
             let p = &self.params[i];
             self.controls[p.spec.index as usize] = p.spec.port_value(value);
         }
+    }
+
+    /// Writes the transport into the time port for the coming block: every block while
+    /// playing, and on a change of tempo or of playing while stopped.
+    fn send_time(&mut self) {
+        let Some(port) = self.time_port else {
+            return;
+        };
+        let playing = self.position.is_some();
+        if !playing && self.told == Some((self.tempo, false)) {
+            return;
+        }
+        self.told = Some((self.tempo, playing));
+        let beats = self.position.unwrap_or(0.0).max(0.0);
+        let t = &self.time;
+        let mut body = [0u8; 256];
+        let n = position_object(t, self.tempo, playing, beats, &mut body);
+        self.atom_in[port].push(0, t.object, &body[..n]);
     }
 
     fn midi(&mut self, data: [u8; 3]) {
@@ -691,32 +740,87 @@ impl Processor {
         }
     }
 
-    fn run(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+    fn run(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        add: bool,
+        key: Option<(&[f32], &[f32])>,
+    ) {
         let frames = left.len().min(right.len());
+        self.run_block_start();
         let mut at = 0;
         while at < frames {
             let n = (frames - at).min(MAX_FRAMES);
-            self.run_chunk(&mut left[at..at + n], &mut right[at..at + n], add);
+            if at > 0 {
+                // A long block's later pieces: the transport has moved on.
+                if let Some(b) = self.position.as_mut() {
+                    *b += MAX_FRAMES as f64 / self.sample_rate * self.tempo as f64 / 60.0;
+                }
+                if self.position.is_some() {
+                    self.send_time();
+                }
+            }
+            let key = key.map(|(l, r)| (key_part(l, at, n), key_part(r, at, n)));
+            self.run_chunk(&mut left[at..at + n], &mut right[at..at + n], add, key);
             at += n;
         }
     }
 
-    fn run_chunk(&mut self, left: &mut [f32], right: &mut [f32], add: bool) {
+    /// Fills the sidechain inputs from `key` (silence without one).
+    fn fill_sidechain(&mut self, key: Option<(&[f32], &[f32])>, n: usize) {
+        let (kl, kr) = key.unwrap_or((&[], &[]));
+        let at = |k: &[f32], i: usize| k.get(i).copied().unwrap_or(0.0);
+        match self.side_in[..] {
+            [l, r, ..] => {
+                for i in 0..n {
+                    self.audio_in[l][i] = at(kl, i);
+                    self.audio_in[r][i] = at(kr, i);
+                }
+            }
+            [m] => {
+                for i in 0..n {
+                    self.audio_in[m][i] = 0.5 * (at(kl, i) + at(kr, i));
+                }
+            }
+            [] => {}
+        }
+    }
+
+    /// Effects hear the position only while playing: no position this block means stopped.
+    fn effect_block(&mut self) {
+        if !std::mem::take(&mut self.position_given) {
+            self.position = None;
+        }
+    }
+
+    fn run_block_start(&mut self) {
+        self.send_time();
+    }
+
+    fn run_chunk(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        add: bool,
+        key: Option<(&[f32], &[f32])>,
+    ) {
         let n = left.len();
-        match self.audio_in.len() {
-            0 => {}
-            1 => {
-                for (o, (a, b)) in self.audio_in[0]
+        self.fill_sidechain(key, n);
+        match self.main_in {
+            [Some(l), Some(r)] if l != r => {
+                self.audio_in[l][..n].copy_from_slice(left);
+                self.audio_in[r][..n].copy_from_slice(right);
+            }
+            [Some(m), _] => {
+                for (o, (a, b)) in self.audio_in[m]
                     .iter_mut()
                     .zip(left.iter().zip(right.iter()))
                 {
                     *o = 0.5 * (a + b);
                 }
             }
-            _ => {
-                self.audio_in[0][..n].copy_from_slice(left);
-                self.audio_in[1][..n].copy_from_slice(right);
-            }
+            _ => {}
         }
         for a in &mut self.atom_out {
             a.clear_output(self.chunk);
@@ -733,10 +837,10 @@ impl Processor {
                     .store(v.round() as usize, Ordering::Relaxed);
             }
         }
-        let (l, r) = match self.audio_out.len() {
-            0 => return,
-            1 => (&self.audio_out[0][..n], &self.audio_out[0][..n]),
-            _ => (&self.audio_out[0][..n], &self.audio_out[1][..n]),
+        let (l, r) = match self.main_out {
+            [Some(l), Some(r)] => (&self.audio_out[l][..n], &self.audio_out[r][..n]),
+            [Some(m), None] => (&self.audio_out[m][..n], &self.audio_out[m][..n]),
+            _ => return,
         };
         if add {
             for (o, s) in left.iter_mut().zip(l) {
@@ -776,11 +880,94 @@ impl Processor {
     }
 }
 
+/// URIDs of the `time:Position` object and its properties.
+struct TimeUrids {
+    object: u32,
+    position: u32,
+    float: u32,
+    double: u32,
+    long: u32,
+    int: u32,
+    speed: u32,
+    bpm: u32,
+    bar: u32,
+    bar_beat: u32,
+    beat: u32,
+    beats_per_bar: u32,
+    beat_unit: u32,
+}
+
+impl TimeUrids {
+    fn new() -> TimeUrids {
+        let a = |s: &str| urid_str(&format!("http://lv2plug.in/ns/ext/atom#{s}"));
+        let t = |s: &str| urid_str(&format!("http://lv2plug.in/ns/ext/time#{s}"));
+        TimeUrids {
+            object: a("Object"),
+            position: t("Position"),
+            float: a("Float"),
+            double: a("Double"),
+            long: a("Long"),
+            int: a("Int"),
+            speed: t("speed"),
+            bpm: t("beatsPerMinute"),
+            bar: t("bar"),
+            bar_beat: t("barBeat"),
+            beat: t("beat"),
+            beats_per_bar: t("beatsPerBar"),
+            beat_unit: t("beatUnit"),
+        }
+    }
+}
+
+/// A `time:Position` atom object's body (object header and properties, 4/4) into `out`;
+/// returns its length. No allocation.
+fn position_object(t: &TimeUrids, bpm: f32, playing: bool, beats: f64, out: &mut [u8]) -> usize {
+    let mut at = 0;
+    let mut put = |b: &[u8]| {
+        out[at..at + b.len()].copy_from_slice(b);
+        at += b.len();
+    };
+    // Object body: id (0: a blank object), then its type.
+    put(&0u32.to_le_bytes());
+    put(&t.position.to_le_bytes());
+    let bar = (beats / 4.0).floor();
+    let mut prop = |key: u32, type_: u32, value: &[u8]| {
+        put(&key.to_le_bytes());
+        put(&0u32.to_le_bytes());
+        put(&(value.len() as u32).to_le_bytes());
+        put(&type_.to_le_bytes());
+        put(value);
+        // Each property is padded to 8 bytes.
+        let pad = (8 - value.len() % 8) % 8;
+        put(&[0u8; 8][..pad]);
+    };
+    prop(t.speed, t.float, &(playing as u8 as f32).to_le_bytes());
+    prop(t.bpm, t.float, &bpm.to_le_bytes());
+    prop(t.beat, t.double, &beats.to_le_bytes());
+    prop(t.bar, t.long, &(bar as i64).to_le_bytes());
+    prop(
+        t.bar_beat,
+        t.float,
+        &((beats - bar * 4.0) as f32).to_le_bytes(),
+    );
+    prop(t.beats_per_bar, t.float, &4.0f32.to_le_bytes());
+    prop(t.beat_unit, t.int, &4i32.to_le_bytes());
+    at
+}
+
+/// Frames `at..at + n` of a sidechain key (shorter at its end).
+fn key_part(k: &[f32], at: usize, n: usize) -> &[f32] {
+    &k[at.min(k.len())..(at + n).min(k.len())]
+}
+
 pub(crate) struct Lv2Instrument(pub Processor);
 
 impl Instrument for Lv2Instrument {
     fn info(&self) -> &'static DeviceInfo {
         self.0.info
+    }
+    fn presets(&self) -> &'static [Preset] {
+        crate::presets(self.0.info.kind)
     }
     fn set_param(&mut self, id: &str, value: f32) {
         self.0.set_param(id, value);
@@ -795,7 +982,7 @@ impl Instrument for Lv2Instrument {
         self.0.all_notes_off();
     }
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.0.run(left, right, true);
+        self.0.run(left, right, true, None);
     }
     fn set_data(&mut self, key: &str, value: &str) {
         self.0.set_data(key, value);
@@ -812,6 +999,14 @@ impl Instrument for Lv2Instrument {
             self.0.midi([0xE0, (v & 0x7F) as u8, (v >> 7) as u8]);
         }
     }
+    fn set_tempo(&mut self, bpm: f32) {
+        if bpm.is_finite() && bpm > 0.0 {
+            self.0.tempo = bpm;
+        }
+    }
+    fn set_position(&mut self, beats: Option<f64>) {
+        self.0.position = beats.filter(|b| b.is_finite());
+    }
     fn mod_wheel(&mut self, amount: f32) {
         if amount.is_finite() {
             self.0
@@ -826,11 +1021,39 @@ impl Effect for Lv2Effect {
     fn info(&self) -> &'static DeviceInfo {
         self.0.info
     }
+    fn presets(&self) -> &'static [Preset] {
+        crate::presets(self.0.info.kind)
+    }
     fn set_param(&mut self, id: &str, value: f32) {
         self.0.set_param(id, value);
     }
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.0.run(left, right, false);
+        self.0.effect_block();
+        self.0.run(left, right, false, None);
+    }
+    fn set_tempo(&mut self, bpm: f32) {
+        if bpm.is_finite() && bpm > 0.0 {
+            self.0.tempo = bpm;
+        }
+    }
+    fn set_position(&mut self, beats: f64) {
+        if beats.is_finite() {
+            self.0.position = Some(beats);
+            self.0.position_given = true;
+        }
+    }
+    fn accepts_sidechain(&self) -> bool {
+        !self.0.side_in.is_empty()
+    }
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.0.effect_block();
+        self.0.run(left, right, false, Some((key_left, key_right)));
     }
     /// LV2 has no reset outside deactivate/activate (main thread): tails ring out.
     fn reset(&mut self) {}
@@ -857,6 +1080,35 @@ mod tests {
         assert_eq!(deserialise(&bytes), Some(vec![(k, t, 3, vec![1, 2, 3])]));
         assert_eq!(deserialise(b"nope"), None);
         assert_eq!(deserialise(&bytes[..bytes.len() - 1]), None);
+    }
+
+    #[test]
+    fn time_position_objects_carry_the_transport() {
+        let t = TimeUrids::new();
+        let mut out = [0u8; 256];
+        let n = position_object(&t, 96.0, true, 9.5, &mut out);
+        let u32_at = |i: usize| u32::from_le_bytes(out[i..i + 4].try_into().unwrap());
+        assert_eq!((u32_at(0), u32_at(4)), (0, t.position));
+        // Walk the properties: key, context, size, type, value padded to 8.
+        let mut props = std::collections::HashMap::new();
+        let mut at = 8;
+        while at < n {
+            let (key, size, type_) = (u32_at(at), u32_at(at + 8) as usize, u32_at(at + 12));
+            props.insert(key, (type_, out[at + 16..at + 16 + size].to_vec()));
+            at += 16 + size.div_ceil(8) * 8;
+        }
+        assert_eq!(at, n);
+        let f = |k: u32| f32::from_le_bytes(props[&k].1[..4].try_into().unwrap());
+        assert_eq!(f(t.bpm), 96.0);
+        assert_eq!(f(t.speed), 1.0);
+        assert_eq!(f(t.bar_beat), 1.5);
+        assert_eq!(props[&t.bar], (t.long, 2i64.to_le_bytes().to_vec()));
+        assert_eq!(props[&t.beat], (t.double, 9.5f64.to_le_bytes().to_vec()));
+        // In a sequence it is one event of type atom:Object.
+        let mut a = AtomBuf::new(0);
+        a.clear_input(7);
+        assert!(a.push(0, t.object, &out[..n]));
+        assert_eq!(a.seq().atom.size as usize, 8 + 16 + n);
     }
 
     #[test]

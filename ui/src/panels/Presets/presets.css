@@ -13,11 +13,11 @@
 .ps-row.applies { color: var(--text); }
 .ps-row:hover { background: var(--hover); }
 .ps-row.is-cursor { background: var(--sel); color: var(--text-bright); }
-.ps-star { flex: none; height: 18px; width: 18px; padding: 0; border: 0; background: transparent; color: var(--dim); font-size: 12px; }
+.ps-star { flex: none; height: 18px; width: 18px; padding: 0; border: 0; background: transparent; color: var(--dim); font-size: var(--fs); }
 .ps-star:hover { background: transparent; color: var(--text-bright); }
 .ps-star.is-on { color: var(--accent); }
 .ps-name { flex: 0 1 auto; min-width: 80px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.ps-badge { flex: none; font: 700 9px/13px var(--mono); padding: 0 3px; border-radius: 2px; background: var(--accent-2); color: #111; text-transform: uppercase; }
+.ps-badge { flex: none; font: 700 var(--fs-micro)/13px var(--mono); padding: 0 3px; border-radius: 2px; background: var(--accent-2); color: #111; text-transform: uppercase; }
 .ps-device { flex: none; color: var(--accent); font-size: var(--fs-tiny); }
 .ps-cat { flex: none; color: var(--muted); font-size: var(--fs-tiny); }
 .ps-desc { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: var(--fs-tiny); }

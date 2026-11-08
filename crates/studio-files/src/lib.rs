@@ -1,17 +1,26 @@
 //! Files of nervess-studio: project documents (JSON with a format version, autosave, recent
-//! projects), MIDI file import/export, audio samples, and bouncing the mix or per-track stems
-//! to WAV.
+//! projects), MIDI file import/export, Ableton Live set import, audio samples, and bouncing
+//! the mix or per-track stems to WAV.
 //!
 //! No HTTP here: `studio-server` and the MCP tools call into this crate.
 
+pub mod als;
 pub mod atomic;
 pub mod bounce;
+pub mod browse;
+pub mod consolidate;
 pub mod dawproject;
+pub mod media;
 pub mod midi;
+pub mod musicxml;
+pub mod paths;
 pub mod presets;
 pub mod project;
 pub mod recovery;
 pub mod samples;
+pub mod summary;
+pub mod track_presets;
+pub mod versions;
 
 use std::path::{Path, PathBuf};
 
@@ -26,10 +35,17 @@ pub enum Error {
     #[error("{path}: not a nervess-studio project ({reason})")]
     NotAProject { path: PathBuf, reason: String },
     #[error(
-        "{path} was saved by a newer nervess-studio (format {version}; this build reads up to {})",
+        "{path} was saved by {} (format {version}); this build ({}) reads up to format {}: update nervess-studio to open it",
+        saved_with.as_deref().unwrap_or("a newer nervess-studio"),
+        project::SAVED_WITH,
         project::VERSION
     )]
-    TooNew { path: PathBuf, version: u32 },
+    TooNew {
+        path: PathBuf,
+        version: u32,
+        /// The build that wrote the file, as its header says (`saved_with`).
+        saved_with: Option<String>,
+    },
     #[error("{path}: {reason}")]
     Invalid { path: PathBuf, reason: String },
 }

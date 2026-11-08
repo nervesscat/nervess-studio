@@ -205,6 +205,8 @@ fn comp_audio(
             active_take: Some(active),
             // A piece is a cut of the clip: no longer the linked pattern.
             link: None,
+            // Audio takes: no controller lanes.
+            controllers: Vec::new(),
         });
     }
     p.clips.splice(index..=index, pieces);

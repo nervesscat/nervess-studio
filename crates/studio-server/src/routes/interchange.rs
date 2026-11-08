@@ -1,5 +1,5 @@
 //! Other DAWs' projects in, scores out:
-//! - `POST /api/import/project?format=flp|dawproject|musicxml&at=&whole_project=&name=`: the file as
+//! - `POST /api/import/project?format=flp|als|rpp|dawproject|musicxml&at=&whole_project=&name=`: the file as
 //!   the raw body (or JSON `{path, at?, whole_project?}`, the format from the extension). Adds
 //!   it as one batch of commands, one undo step → `{format, application, name, tempo_bpm,
 //!   tracks, clips, notes, plugins, warnings, outcomes, path}`.
@@ -84,7 +84,7 @@ async fn post_import(
     let Some(format) = format else {
         return error(
             StatusCode::BAD_REQUEST,
-            "which format? give ?format=dawproject, ?format=flp or ?format=musicxml (or a file name with its extension)",
+            "which format? give ?format=dawproject, flp, als, rpp or musicxml (or a file name with its extension)",
         );
     };
     let name = path

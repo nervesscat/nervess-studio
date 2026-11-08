@@ -171,7 +171,8 @@ FUSE is missing, run the AppImage with `--appimage-extract-and-run`.
 - One instance per user: opening another project from the file manager hands it to the running
   window.
 - Project files (`.nervess`) open with the app: the installers register the association, and
-  `nervess-studio-desktop path/to/song.nervess` opens one from a terminal.
+  `nervess-studio-desktop path/to/song.nervess` opens one from a terminal. MIDI and WAV files are
+  offered under Open With (not made the default), and import at the playhead.
 - Native menus: File (new, open, recent, save, save as, import, export), Edit (undo/redo through
   the studio's commands; the clipboard items on macOS), View (panels, zoom, full screen), Help (keyboard map, MCP,
   about). Menu items that the UI also has a key for run the UI's own action, so the key and the

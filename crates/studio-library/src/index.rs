@@ -123,7 +123,8 @@ pub struct Query {
     /// "Am", "C", ...; relative major/minor do not match.
     pub key: Option<String>,
     pub favourites: bool,
-    /// "name" (default), "bpm", "key", "seconds", "modified" (newest first).
+    /// "name" (default), "bpm", "key", "seconds", "modified" (newest first), "path", or
+    /// "taste" (most like the favourites and recently used files first).
     pub sort: Option<String>,
     pub offset: usize,
     /// Default 200, at most 2000.
@@ -584,6 +585,7 @@ impl Index {
         } else {
             BTreeSet::new()
         };
+        let taste = (q.sort.as_deref() == Some("taste")).then(|| self.taste_weights());
         let words: Vec<String> = q
             .text
             .to_lowercase()
@@ -667,6 +669,19 @@ impl Index {
             "seconds" => hits.sort_by(|a, b| a.seconds.total_cmp(&b.seconds).then(by_name(a, b))),
             "modified" => hits.sort_by(|a, b| b.modified.cmp(&a.modified).then(by_name(a, b))),
             "path" => hits.sort_by(|a, b| (&a.place, &a.rel).cmp(&(&b.place, &b.rel))),
+            "taste" => {
+                let w = taste.unwrap_or_default();
+                let score = |e: &Entry| -> f64 {
+                    let tags: BTreeSet<&String> = e.all_tags().collect();
+                    tags.iter()
+                        .map(|t| w.get(*t).copied().unwrap_or(0.0))
+                        .sum::<f64>()
+                        + w.get(&format!("category:{}", e.category))
+                            .copied()
+                            .unwrap_or(0.0)
+                };
+                hits.sort_by(|a, b| score(b).total_cmp(&score(a)).then(by_name(a, b)))
+            }
             _ => hits.sort_by(by_name),
         }
         let limit = q.limit.unwrap_or(200).min(2000);
@@ -694,6 +709,36 @@ impl Index {
         out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.name.cmp(&b.1.name)));
         out.truncate(n);
         Some(out)
+    }
+
+    /// What the human reaches for, as weights per tag (and `category:<name>`): favourites count
+    /// twice, recently used files once, each spread over its tags. Empty with no history.
+    pub fn taste_weights(&self) -> HashMap<String, f64> {
+        let favs = self.favourites();
+        let recent = self.read_list("recent.json");
+        let entries = self.entries.read().unwrap();
+        let mut w: HashMap<String, f64> = HashMap::new();
+        let mut add = |e: &Entry, weight: f64| {
+            let tags: BTreeSet<&String> = e.all_tags().collect();
+            let n = tags.len().max(1) as f64;
+            for t in tags {
+                *w.entry(t.clone()).or_default() += weight / n;
+            }
+            if !e.category.is_empty() {
+                *w.entry(format!("category:{}", e.category)).or_default() += weight * 0.5;
+            }
+        };
+        for p in &favs {
+            if let Some(e) = entries.get(p) {
+                add(e, 2.0);
+            }
+        }
+        for p in &recent {
+            if let Some(e) = entries.get(p) {
+                add(e, 1.0);
+            }
+        }
+        w
     }
 
     /// Every tag in the index with how many files carry it, most used first.

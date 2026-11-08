@@ -14,6 +14,7 @@ studio-host.workspace = true
 hound = "3"
 serde.workspace = true
 rtrb = "0.4.1"
+studio-errors.workspace = true
 cpal = { version = "0.18.2", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]

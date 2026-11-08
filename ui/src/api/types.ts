@@ -1757,7 +1757,7 @@ export interface BrowserQuery {
   bpm_max?: number;
   key?: string;
   favourites?: boolean;
-  sort?: "name" | "bpm" | "key" | "seconds" | "modified" | "path";
+  sort?: "name" | "bpm" | "key" | "seconds" | "modified" | "path" | "taste";
   offset?: number;
   limit?: number;
 }

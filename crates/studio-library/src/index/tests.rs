@@ -205,6 +205,13 @@ fn indexes_a_place_searches_and_follows_changes() {
     index.touch_recent(&g.path).unwrap();
     let recent: Vec<String> = index.recent().into_iter().map(|e| e.name).collect();
     assert_eq!(recent, ["dusty groove", "Kick Am"]);
+    // Taste: what shares the favourite's and recent files' tags comes first.
+    let taste = index.search(&Query {
+        sort: Some("taste".into()),
+        ..Default::default()
+    });
+    assert_eq!(taste.entries[0].name, "dusty groove");
+    assert!(index.taste_weights().get("dusty").copied().unwrap_or(0.0) > 0.0);
     assert_eq!(index.locate(&g.path).unwrap().1, "Breaks/dusty groove.wav");
 
     // A file removed and another added: the folders' times change and the watcher catches up.

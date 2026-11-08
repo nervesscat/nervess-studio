@@ -328,6 +328,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     renderer.set_realtime_threads(crate::renderer::default_threads());
     let processor = Processor {
         renderer,
+        errors: studio_errors::audio::channel(64),
         rx,
         garbage: gtx,
         old_hooks: htx,
@@ -530,6 +531,8 @@ pub struct Processor {
     cue_left: Vec<f32>,
     cue_right: Vec<f32>,
     shared: Arc<Shared>,
+    /// Audio-side events for the dev error log (see `studio_errors::audio`).
+    errors: studio_errors::AudioSender,
 }
 
 impl Processor {
@@ -621,6 +624,7 @@ impl Processor {
                 cr.fill(0.0);
                 self.renderer.panic();
                 self.shared.non_finite.fetch_add(1, Relaxed);
+                self.errors.send(studio_errors::AudioKind::NonFinite, 0, 1);
             }
             self.shared
                 .meters

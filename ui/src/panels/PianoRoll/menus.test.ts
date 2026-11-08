@@ -15,6 +15,7 @@ const actions = (): NoteActions => ({
   dialog: vi.fn(),
   apply: vi.fn(),
   velocity: vi.fn(),
+  mute: vi.fn(),
 });
 
 describe("noteMenu", () => {
@@ -26,6 +27,7 @@ describe("noteMenu", () => {
     item(menu, "Delete 3 notes").run!();
     item(menu, "Quantise…").run!();
     item(menu, "Humanise…").run!();
+    item(menu, "Mute / Unmute").run!();
     item(menu, "Velocity").items!.filter(isItem)[1].run!();
     item(menu, "Functions").items!.filter(isItem).find((i) => i.label === "Legato")!.run!();
     expect(a.transpose).toHaveBeenCalledWith(-12);
@@ -34,6 +36,7 @@ describe("noteMenu", () => {
     expect(a.apply).toHaveBeenCalledWith("Legato");
     expect(a.dialog).toHaveBeenCalledWith("quantize");
     expect(a.dialog).toHaveBeenCalledWith("humanize");
+    expect(a.mute).toHaveBeenCalled();
     expect(item(menu, "Paste").disabled).toBe(true);
     const transform = vi.fn();
     a = { ...actions(), transform };

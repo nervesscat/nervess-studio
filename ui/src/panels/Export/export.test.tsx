@@ -1,11 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { subscribe } from "../../api/client";
-import type { ExportFormat, ExportMessage, Exported, Project, Track } from "../../api/types";
+import type { ExportFormat, ExportMessage, ExportPreset, Exported, Project, Track } from "../../api/types";
 import { useStudio } from "../../store";
 import { ExportDialogBody } from ".";
 import { useExportJob } from "./job";
-import { buildRequest, DEFAULT_OPTIONS, defaultStems, fitToFormats, isrcOk, loadOptions, problem, saveOptions, stemRows } from "./options";
+import {
+  applyPreset,
+  buildRequest,
+  DEFAULT_OPTIONS,
+  defaultStems,
+  fitToFormats,
+  isrcOk,
+  loadOptions,
+  problem,
+  saveOptions,
+  stemRows,
+} from "./options";
 import { ProgressView, ResultView } from "./Report";
 
 const FORMATS: ExportFormat[] = [
@@ -274,3 +285,88 @@ describe("export dialog", () => {
     useStudio.setState({ dialog: null });
   });
 });
+
+describe("presets, sections and wrap tail", () => {
+  const CD: ExportPreset = {
+    id: "cd",
+    name: "CD master",
+    description: "16-bit at 44.1 kHz",
+    kind: "mix",
+    options: {
+      range: { kind: "song" },
+      format: "wav",
+      bit_depth: "16",
+      sample_rate: 44100,
+      render_rate: 48000,
+      dither: "shaped",
+      normalize: { mode: "peak", db: -0.3 },
+      tail_seconds: 4,
+      wrap_tail: false,
+      channels: "stereo",
+    },
+  };
+  const STEMS: ExportPreset = {
+    id: "stems",
+    name: "Stems for mixing",
+    description: "one file per track",
+    kind: "stems",
+    options: {
+      range: { kind: "loop" },
+      format: "wav",
+      bit_depth: "24",
+      sample_rate: 48000,
+      dither: "none",
+      normalize: { mode: "none" },
+      tail_seconds: 0,
+      wrap_tail: true,
+      channels: "stereo",
+    },
+    stems: { master_fx: false, mix: true, same_gain_as_mix: false },
+  };
+
+  it("a preset sets format, level and range but keeps tags, path and tracks", () => {
+    const base = {
+      ...DEFAULT_OPTIONS,
+      format: "flac",
+      path: "/out/master",
+      tracks: [3],
+      meta: { ...DEFAULT_OPTIONS.meta, artist: "Nervess" },
+    };
+    const o = applyPreset(base, CD);
+    expect(o.format).toBe("wav");
+    expect(o.bitDepth).toBe("16");
+    expect(o.sampleRate).toBe(44100);
+    expect(o.normalize).toBe("peak");
+    expect(o.peakDb).toBe(-0.3);
+    expect(o.tailSeconds).toBe(4);
+    expect(o.meta.artist).toBe("Nervess");
+    expect(o.path).toBe("/out/master");
+    expect(o.tracks).toEqual([3]);
+  });
+
+  it("a stems preset sets what is rendered, its stem options and the loop range", () => {
+    const o = applyPreset(DEFAULT_OPTIONS, STEMS);
+    expect(o.what).toBe("both");
+    expect(o.masterFx).toBe(false);
+    expect(o.sameGainAsMix).toBe(false);
+    expect(o.range).toBe("loop");
+    expect(o.wrapTail).toBe(true);
+    const req = buildRequest(o, FORMATS);
+    expect(req.kind).toBe("stems");
+    expect(req.wrap_tail).toBe(true);
+    expect(req.stems).toEqual({ master_fx: false, mix: true, same_gain_as_mix: false });
+  });
+
+  it("sections need markers, send kind sections, and wrap_tail is only sent when on", () => {
+    const sections = { ...DEFAULT_OPTIONS, what: "sections" as const };
+    expect(problem(sections, project({ markers: [] }), FORMATS)).toMatch(/markers/);
+    const marked = project({ markers: [{ id: 1, beat: 0, name: "Intro", color: "" }] });
+    expect(problem(sections, marked, FORMATS)).toBeNull();
+    const req = buildRequest(sections, FORMATS);
+    expect(req.kind).toBe("sections");
+    expect(req.stems).toBeUndefined();
+    expect(req).not.toHaveProperty("wrap_tail");
+    expect(buildRequest({ ...sections, wrapTail: true }, FORMATS).wrap_tail).toBe(true);
+  });
+});
+

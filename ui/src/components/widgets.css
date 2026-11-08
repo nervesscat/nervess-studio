@@ -101,3 +101,12 @@
 .w-learn.is-learning { outline: 1px dashed var(--accent-2); outline-offset: 1px; border-radius: 2px; animation: w-learn-pulse 1s infinite; }
 @keyframes w-learn-pulse { 50% { outline-color: transparent; } }
 .w-learn-dot { position: absolute; top: -1px; right: -1px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 0 1px var(--panel); pointer-events: none; }
+
+/* A control driven by an automation lane: a ring and a dot in the automation colour. */
+.w-knob.is-automated .w-knob-face { stroke: var(--marker); stroke-width: 1.5; }
+.w-knob.is-automated .w-knob-value { stroke: var(--marker); }
+.w-knob.is-automated .w-knob-label::before,
+.w-param.is-automated .w-param-label::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 3px; border-radius: 50%; background: var(--marker); vertical-align: 1px; }
+/* Icons (components/Icon.tsx) sit on the text baseline's centre inside any button. */
+.icon { display: inline-block; flex: none; vertical-align: middle; }
+button > .icon { pointer-events: none; }

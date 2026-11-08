@@ -25,6 +25,9 @@ const EPS: Beats = 1e-6;
 /// How far a trim looks for a zero crossing, in seconds.
 const SNAP_SECONDS: f64 = 0.005;
 
+/// The longest range bounce_selection renders, as render's longest.
+const MAX_BOUNCE_SECONDS: f64 = 600.0;
+
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
@@ -224,6 +227,13 @@ fn bounce_selection(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let effects = args::bool_or(a, "effects", true)?;
     let alone = isolate(p, track, effects, false, false);
     let seconds = p.beats_to_seconds(to) - p.beats_to_seconds(from);
+    // As render does: a bounce is rendered whole before anything is written, so a range far past
+    // the song (`to: 1e12`) would keep the studio busy for minutes.
+    if seconds > MAX_BOUNCE_SECONDS {
+        return Err(format!(
+            "the range is {seconds:.0} s long; bounce at most {MAX_BOUNCE_SECONDS:.0} s at a time"
+        ));
+    }
     let mut syncer = Syncer::new(RATE as f32);
     let dir = sample_dir(ctx);
     syncer.samples().set_base_dir(Some(dir.clone()));
@@ -451,6 +461,26 @@ mod tests {
         assert_eq!(p.tracks.len(), 2);
         assert!(p.tracks[0].mute);
         assert_eq!(p.tracks[1].kind, studio_core::TrackKind::Audio);
+    }
+
+    #[test]
+    fn a_bounce_far_past_the_song_is_refused_at_once() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Lead", "instrument": "synth.basic" }),
+        );
+        s.ok(
+            "add_clip",
+            json!({ "track": "Lead", "start": 0, "notes": "C4:2" }),
+        );
+        let t = std::time::Instant::now();
+        let e = s
+            .call("bounce_selection", json!({ "track": "Lead", "to": 1e12 }))
+            .unwrap_err();
+        assert!(e.contains("at most 600 s"), "{e}");
+        assert!(t.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(s.project().tracks.len(), 1, "nothing made");
     }
 
     #[test]

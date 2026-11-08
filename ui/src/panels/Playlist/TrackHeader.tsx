@@ -1,11 +1,12 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Track } from "../../api/types";
-import { meters } from "../../api/client";
+import { api, meters } from "../../api/client";
 import { Knob, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
 import { colorByType } from "./colors";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { trackMenu } from "./menus";
+import { clickMode, muteCommands, soloCommands } from "../Mixer/helpers";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -67,13 +68,16 @@ function TrackHeaderView({
     select({ selectedTrack: track.id, selectedDevice: device });
     useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
   };
-  const onMenu = (e: React.MouseEvent) => {
+  const onMenu = async (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("input")) return;
     e.preventDefault();
+    const { clientX, clientY } = e;
     const count = useStudio.getState().project?.tracks.length ?? index + 1;
+    const presets = await api.trackPresets.list().then((l) => l.map((p) => p.name)).catch((): string[] => []);
+    const fail = (err: unknown) => useStudio.getState().setError(err instanceof Error ? err.message : String(err));
     openContextMenu(
-      e.clientX,
-      e.clientY,
+      clientX,
+      clientY,
       trackMenu(track, index, count, {
         run: (...c) => void run(...c),
         rename: () => setEditing(track.name),
@@ -85,6 +89,12 @@ function TrackHeaderView({
           const cmds = colorByType(useStudio.getState().project?.tracks ?? []);
           if (cmds.length) void run(...cmds);
         },
+        savePreset: (keepClips) => {
+          const name = window.prompt(keepClips ? "Track template name" : "Track preset name", track.name)?.trim();
+          if (name) void api.trackPresets.save({ track: track.id, name, keep_clips: keepClips }).catch(fail);
+        },
+        presets,
+        addPreset: (name) => void api.trackPresets.add(name, index + 1).catch(fail),
       }),
     );
   };
@@ -102,7 +112,7 @@ function TrackHeaderView({
       data-depth={depth}
       data-testid="track-header"
       data-track-id={track.id}
-      onContextMenu={onMenu}
+      onContextMenu={(e) => void onMenu(e)}
       onPointerDown={(e) => {
         select({ selectedTrack: track.id });
         const t = e.target as HTMLElement;
@@ -176,16 +186,20 @@ function TrackHeaderView({
           on={track.mute}
           label="M"
           color="var(--mute)"
-          title="Mute"
-          onChange={(mute) => void run({ type: "set_track_mute", track: track.id, mute })}
+          title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)"
+          onChange={(_, e) => {
+            const p = useStudio.getState().project;
+            if (p) void run(...muteCommands(p, track.id, clickMode(e)));
+          }}
         />
         <Toggle
           on={track.solo}
           label="S"
           color="var(--solo)"
-          title="Solo"
-          onChange={(solo) => {
-            void run({ type: "set_track_solo", track: track.id, solo });
+          title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)"
+          onChange={(solo, e) => {
+            const p = useStudio.getState().project;
+            if (p) void run(...soloCommands(p, track.id, clickMode(e)));
             if (solo) useStudio.getState().note("solo_listen", { track: track.id });
           }}
         />

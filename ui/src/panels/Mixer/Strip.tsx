@@ -1,10 +1,12 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
-import type { Bus, Device, DeviceInfo, Id, Send } from "../../api/types";
+import type { Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
 import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../components";
+import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
 import { Clip } from "./Clip";
+import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
 import { Words } from "./Words";
@@ -36,6 +38,8 @@ export interface StripProps {
   peakReset: number;
   onMute?: (mode: ClickMode) => void;
   onSolo?: (mode: ClickMode) => void;
+  /** The track, for its input monitor switch (shown on armed audio tracks). */
+  monitorTrack?: Track;
   /** Strip drag-and-drop: `after` = dropped on the right half. */
   onDropStrip?: (dragged: Id, after: boolean) => void;
 }
@@ -250,6 +254,7 @@ function StripView(p: StripProps) {
                 />
               </Learnable>
             )}
+            {p.monitorTrack && <Monitor track={p.monitorTrack} />}
           </>
         )}
       </div>
@@ -257,6 +262,7 @@ function StripView(p: StripProps) {
       <div className="mx-readouts">
         <Peak meterKey={key} resetToken={p.peakReset} />
         {isMaster && <Clip resetToken={p.peakReset} />}
+        {p.track !== null && <Dsp track={p.track} />}
       </div>
       <div className="mx-fader">
         <Learnable target={p.track === null ? { type: "master_volume" } : { type: "track_volume", track: p.track }}>

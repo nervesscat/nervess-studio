@@ -4,18 +4,19 @@
 
 [MCP reference](README.md) › Music helpers · `crates/studio-mcp/src/tools/music.rs`
 
-Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. Undoable.
+Snap a clip's (or every clip on `track`'s) note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; default 1/16 = 0.25) by `strength` (0..1, default 1), with `swing` (0 straight .. 1, every second step pushed late by half a step; ~0.33 is a light shuffle), and the note ends too with `ends: true`. `clip` may also be a list, or a name with `all_named: true`. Undoable (one step).
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `all_named` | boolean |  | Every clip with this name (copies share it) |
-| `clip` | integer or string | yes |  |
+| `all_named` | boolean |  | With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step |
+| `clip` | one of several |  | Clip id or name ("Chords/Bridge" for one track's clip of a name), or a list of them |
 | `ends` | boolean |  |  |
 | `grid` | number or string |  | Grid step; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `strength` | number |  |  |
 | `swing` | number |  |  |
+| `track` | integer or string |  | Instead of `clip`: every note clip on this track |
 
 <details><summary>Input schema</summary>
 
@@ -23,14 +24,28 @@ Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; d
 {
   "properties": {
     "all_named": {
-      "description": "Every clip with this name (copies share it)",
+      "description": "With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step",
       "type": "boolean"
     },
     "clip": {
-      "type": [
-        "integer",
-        "string"
-      ]
+      "anyOf": [
+        {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        {
+          "items": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "type": "array"
+        }
+      ],
+      "description": "Clip id or name (\"Chords/Bridge\" for one track's clip of a name), or a list of them"
     },
     "ends": {
       "type": "boolean"
@@ -47,11 +62,15 @@ Snap a clip's note starts to a `grid` (beats or a note value: 1/8 = 0.5 beats; d
     },
     "swing": {
       "type": "number"
+    },
+    "track": {
+      "description": "Instead of `clip`: every note clip on this track",
+      "type": [
+        "integer",
+        "string"
+      ]
     }
   },
-  "required": [
-    "clip"
-  ],
   "type": "object"
 }
 ```

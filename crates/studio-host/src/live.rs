@@ -114,6 +114,9 @@ pub(crate) struct Shared {
     pub kind: &'static str,
     /// The plugin's latency in samples, as of its last activation.
     pub latency: AtomicUsize,
+    /// How long the plugin rings on after its input goes silent, in samples (`usize::MAX`:
+    /// for ever, 0: not at all or unknown).
+    pub tail: AtomicUsize,
     /// The plugin must be deactivated and activated again: the audio side stops processing,
     /// sets `parked` and plays nothing until the control side has restarted it.
     pub restart: AtomicBool,
@@ -129,6 +132,7 @@ impl Shared {
             tag,
             kind,
             latency: AtomicUsize::new(latency),
+            tail: AtomicUsize::new(0),
             restart: AtomicBool::new(false),
             parked: AtomicBool::new(false),
             failed: AtomicBool::new(false),
@@ -397,6 +401,8 @@ pub struct Running {
     pub tag: u64,
     pub kind: String,
     pub latency: usize,
+    /// Samples it rings on after silence (`None`: for ever).
+    pub tail: Option<usize>,
 }
 
 /// Every running plugin instance, oldest first.
@@ -408,6 +414,7 @@ pub fn running() -> Vec<Running> {
                 tag: e.shared.tag,
                 kind: e.shared.kind.to_string(),
                 latency: e.shared.latency.load(Ordering::Relaxed),
+                tail: Some(e.shared.tail.load(Ordering::Relaxed)).filter(|t| *t != usize::MAX),
             })
             .collect()
     })

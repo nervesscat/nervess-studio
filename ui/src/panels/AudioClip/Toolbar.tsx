@@ -1,7 +1,9 @@
-import type { FadeCurve } from "../../api/types";
+import type { FadeCurve, NormalizeMode } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { formatDb, parseDb } from "../../components/scale";
-import { FADE_CURVES, type FadeEdge, type PropsChange } from "./geometry";
+import { FADE_CURVES, NORMALIZE_MAX_DB, NORMALIZE_MIN_DB, NORMALIZE_MODES, type FadeEdge, type PropsChange } from "./geometry";
+import { MAX_LEVEL_DB, MIN_LEVEL_DB } from "./level";
+import { MAX_THRESHOLD_DB, MIN_THRESHOLD_DB } from "./silence";
 
 export interface ToolbarProps {
   clipName: string;
@@ -20,6 +22,9 @@ export interface ToolbarProps {
   reversed: boolean;
   normalize: boolean;
   normalizePeakDb: number;
+  normalizeMode: NormalizeMode;
+  /** The RMS (dBFS) / LUFS target of the rms and lufs modes. */
+  normalizeLoudnessDb: number;
   removeDc: boolean;
   onProps: (change: PropsChange) => void;
   points: number;
@@ -37,6 +42,14 @@ export interface ToolbarProps {
   /** Slice the clip at its transients / into a sampler (server tools, one undo step each). */
   onSlice: () => void;
   onToSampler: () => void;
+  /** Strip silence below `thresholdDb` (a server tool, one undo step). */
+  thresholdDb: number;
+  onThreshold: (db: number) => void;
+  onStripSilence: () => void;
+  /** Ride the gain envelope toward `levelDb` (dBFS RMS; a server tool, one undo step). */
+  levelDb: number;
+  onLevelDb: (db: number) => void;
+  onLevel: () => void;
 }
 
 const fmtBeats = (b: number) => (b > 0 ? `${Math.round(b * 100) / 100}b` : "off");
@@ -44,6 +57,7 @@ const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /** Clip gain, fades and their curves, reverse / normalize / DC, envelope, split, zoom. */
 export function Toolbar(p: ToolbarProps) {
+  const loudness = p.normalizeMode !== "peak";
   const fade = (edge: FadeEdge, label: string, value: number, curve: FadeCurve, field: "fade_in_curve" | "fade_out_curve") => (
     <label className="pr-field" title={`Fade ${edge} length in beats and its curve (drag the handle at the top ${edge === "in" ? "left" : "right"}; right-click it for curves)`}>
       {label}
@@ -79,20 +93,57 @@ export function Toolbar(p: ToolbarProps) {
       {fade("out", "Out", p.fadeOut, p.fadeOutCurve, "fade_out_curve")}
       <span className="pr-sep" />
       <Toggle on={p.reversed} onChange={(reversed) => p.onProps({ reversed })} label="Reverse" wide title="Play the clip backwards (the same audio stays under it)" />
-      <Toggle on={p.normalize} onChange={(normalize) => p.onProps({ normalize })} label="Normalize" wide title="Scale the clip so its loudest sample peaks at the level beside" />
-      <NumberDrag
-        value={p.normalizePeakDb}
-        min={-60}
-        max={0}
-        step={0.1}
-        pixelsPerStep={2}
-        format={(v) => formatDb(v)}
-        parse={(t) => parseDb(t) ?? NaN}
-        width={52}
-        disabled={!p.normalize}
-        title="Normalize peak level"
-        onCommit={(normalize_peak_db) => p.onProps({ normalize_peak_db })}
+      <Toggle
+        on={p.normalize}
+        onChange={(normalize) => p.onProps({ normalize })}
+        label="Normalize"
+        wide
+        title={
+          loudness
+            ? `Scale the clip so its ${p.normalizeMode === "rms" ? "RMS level" : "integrated loudness"} meets the target beside, its peak kept under the ceiling`
+            : "Scale the clip so its loudest sample peaks at the level beside"
+        }
       />
+      <Select
+        value={p.normalizeMode}
+        options={NORMALIZE_MODES}
+        onChange={(normalize_mode) => p.onProps({ normalize_mode })}
+        disabled={!p.normalize}
+        title="Normalize mode: the peak, the RMS level or the integrated loudness (EBU R128)"
+        label="Normalize mode"
+        width={62}
+      />
+      {loudness && (
+        <NumberDrag
+          value={p.normalizeLoudnessDb}
+          min={NORMALIZE_MIN_DB}
+          max={NORMALIZE_MAX_DB}
+          step={0.1}
+          pixelsPerStep={2}
+          format={(v) => (p.normalizeMode === "lufs" ? `${v.toFixed(1)} LUFS` : formatDb(v))}
+          parse={(t) => parseDb(t.replace(/\s*lufs$/i, "")) ?? NaN}
+          width={66}
+          disabled={!p.normalize}
+          title={p.normalizeMode === "lufs" ? "Normalize loudness target (LUFS)" : "Normalize RMS target (dBFS)"}
+          onCommit={(normalize_loudness_db) => p.onProps({ normalize_loudness_db })}
+        />
+      )}
+      <label className="pr-field" title={loudness ? "Normalize peak ceiling: the gain stops where the peak reaches it" : "Normalize peak level"}>
+        {loudness && "Ceiling"}
+        <NumberDrag
+          value={p.normalizePeakDb}
+          min={NORMALIZE_MIN_DB}
+          max={NORMALIZE_MAX_DB}
+          step={0.1}
+          pixelsPerStep={2}
+          format={(v) => formatDb(v)}
+          parse={(t) => parseDb(t) ?? NaN}
+          width={52}
+          disabled={!p.normalize}
+          title={loudness ? "Normalize peak ceiling" : "Normalize peak level"}
+          onCommit={(normalize_peak_db) => p.onProps({ normalize_peak_db })}
+        />
+      </label>
       <Toggle on={p.removeDc} onChange={(remove_dc) => p.onProps({ remove_dc })} label="DC" wide title="Remove DC offset" />
       <span className="pr-sep" />
       <button className="pr-btn" disabled={!p.canSplit} title="Split the clip at the playhead (when it is inside the clip)" onClick={p.onSplit}>
@@ -123,6 +174,38 @@ export function Toolbar(p: ToolbarProps) {
       <button className="pr-btn" title="Slice at the transients into a sampler on a new instrument track, with a MIDI clip that plays them back" onClick={p.onToSampler}>
         To sampler
       </button>
+      <span className="pr-sep" />
+      <button className="pr-btn" title="Cut out the quiet stretches, keeping the parts above the threshold beside (short fades on the cuts)" onClick={p.onStripSilence}>
+        Strip silence
+      </button>
+      <NumberDrag
+        value={p.thresholdDb}
+        min={MIN_THRESHOLD_DB}
+        max={MAX_THRESHOLD_DB}
+        step={0.5}
+        pixelsPerStep={2}
+        format={(v) => formatDb(v)}
+        parse={(t) => parseDb(t) ?? NaN}
+        width={58}
+        title="Strip silence threshold: quieter than this counts as silence"
+        onCommit={p.onThreshold}
+      />
+      <span className="pr-sep" />
+      <button className="pr-btn" title="Draw a gain envelope that rides the clip toward the RMS level beside (replaces the envelope; quiet stretches are left alone)" onClick={p.onLevel}>
+        Level
+      </button>
+      <NumberDrag
+        value={p.levelDb}
+        min={MIN_LEVEL_DB}
+        max={MAX_LEVEL_DB}
+        step={0.5}
+        pixelsPerStep={2}
+        format={(v) => formatDb(v)}
+        parse={(t) => parseDb(t) ?? NaN}
+        width={58}
+        title="Level target: the RMS level (dBFS) the gain envelope brings the clip toward"
+        onCommit={p.onLevelDb}
+      />
       <span className="pr-fill" />
       <span className="pr-count" title="Gain envelope: click the gain line to add a point, drag to move, double-click or Delete to remove">
         {p.points} pt{p.points === 1 ? "" : "s"}

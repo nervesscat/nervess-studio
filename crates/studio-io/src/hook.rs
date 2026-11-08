@@ -1,6 +1,7 @@
 //! The engine's live hook as studio-io fills it: the metronome click and input monitoring.
 
 use crate::audio::InputMonitor;
+use crate::clock_out::{clock_out, ClockOut, ClockOutControl};
 use crate::metronome::{Click, ClickControl};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Arc;
@@ -12,6 +13,8 @@ const SWAPS: usize = 4;
 /// The control side of a [`LiveAudio`] hook.
 pub struct LiveAudioControl {
     pub click: ClickControl,
+    /// MIDI clock out to external gear.
+    pub clock: ClockOutControl,
     monitor_gain: Arc<AtomicU32>,
     to_audio: rtrb::Producer<Option<InputMonitor>>,
     from_audio: rtrb::Consumer<InputMonitor>,
@@ -44,6 +47,7 @@ impl LiveAudioControl {
 /// input (master). Never allocates, locks or blocks.
 pub struct LiveAudio {
     click: Click,
+    clock: ClockOut,
     cue: Option<usize>,
     control: ClickControl,
     monitor: Option<InputMonitor>,
@@ -57,9 +61,11 @@ pub fn live_audio(sample_rate: f32, click: ClickControl) -> (LiveAudio, LiveAudi
     let (tx, rx) = rtrb::RingBuffer::new(SWAPS);
     let (gtx, grx) = rtrb::RingBuffer::new(SWAPS);
     let gain = Arc::new(AtomicU32::new(0));
+    let (clock, clock_control) = clock_out(sample_rate);
     (
         LiveAudio {
             click: click.click(sample_rate),
+            clock,
             cue: click.cue_channel(),
             control: click.clone(),
             monitor: None,
@@ -69,6 +75,7 @@ pub fn live_audio(sample_rate: f32, click: ClickControl) -> (LiveAudio, LiveAudi
         },
         LiveAudioControl {
             click,
+            clock: clock_control,
             monitor_gain: gain,
             to_audio: tx,
             from_audio: grx,
@@ -96,6 +103,7 @@ impl LiveHook for LiveAudio {
         if let Some(m) = self.monitor.as_mut() {
             m.process(f32::from_bits(self.monitor_gain.load(Relaxed)), left, right);
         }
+        self.clock.process(info);
         self.cue = self.control.cue_channel();
         if self.cue.is_some() {
             self.click.process(info, cue_left, cue_right);

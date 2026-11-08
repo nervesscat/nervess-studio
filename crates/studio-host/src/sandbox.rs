@@ -11,8 +11,10 @@
 //! passes its input through, an instrument is silent, and [`status`] says so, until [`reload`]
 //! starts a new host, loads the plugin again and gives it back its parameters and last state.
 //!
-//! Sandboxing is switched on with [`SANDBOX_ENV`] (`1`) for every plugin, or per plugin kind with
-//! [`set_sandboxed`] (for the few that crash), kept next to the plugin cache.
+//! A sandboxed plugin's editor opens in a window of its host ([`live::open_editor`] asks the host),
+//! and the parameters the user moves there are relayed back as [`HostEvent`]s, so they reach
+//! [`live::take_param_edits`] like an in-process plugin's. Sandboxing is switched on with
+//! [`SANDBOX_ENV`] (`1`).
 
 pub mod child;
 mod remote;
@@ -44,6 +46,8 @@ pub const BLOCK_TIMEOUT_ENV: &str = "NERVESS_STUDIO_PLUGIN_BLOCK_TIMEOUT_MS";
 pub const HANG_ENV: &str = "NERVESS_STUDIO_PLUGIN_HANG_SECS";
 /// Prefix of the host's reply lines on stdout.
 pub const REPLY_MARK: &str = "nervess-host-reply:";
+/// Prefix of the host's event lines on stdout.
+pub const EVENT_MARK: &str = "nervess-host-event:";
 
 /// A control request to a plugin host, one JSON line on its stdin.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,6 +71,11 @@ pub enum Request {
     TakeData,
     /// The plugin's whole state, as device data.
     Save,
+    /// Open the plugin's editor in a window of the host's own (or leave an open one).
+    OpenEditor,
+    CloseEditor,
+    /// Whether the plugin has an editor and whether it is open.
+    EditorState,
     Quit,
 }
 
@@ -84,6 +93,18 @@ pub struct Reply {
     pub sidechain: bool,
     #[serde(default)]
     pub pid: u32,
+    #[serde(default)]
+    pub has_editor: bool,
+    #[serde(default)]
+    pub editor_open: bool,
+}
+
+/// Something the host tells the studio unasked, one [`EVENT_MARK`] line on its stdout.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HostEvent {
+    /// Parameters the user moved in the plugin's own editor: `(param id, studio value)`.
+    #[serde(default)]
+    pub edits: Vec<(String, f32)>,
 }
 
 impl Reply {
@@ -191,6 +212,7 @@ pub(crate) struct Slot {
     tag: u64,
     kind: &'static str,
     instrument: bool,
+    params_info: &'static [studio_device::ParamInfo],
     desc: Option<PluginDesc>,
     sample_rate: f32,
     exe: PathBuf,
@@ -313,6 +335,12 @@ struct RemoteControl {
 impl live::Control for RemoteControl {
     fn idle(&mut self, shared: &live::Shared) {
         self.slot.collect();
+        // Edits made in the plugin's editor, in the host: reported as the studio's own are.
+        for (id, value) in self.slot.current().take_edits() {
+            if let Ok(id) = id.parse::<u32>() {
+                shared.edits.record(id, value as f64, false);
+            }
+        }
         shared
             .latency
             .store(self.slot.latency.load(Ordering::Relaxed), Ordering::Relaxed);
@@ -322,6 +350,31 @@ impl live::Control for RemoteControl {
     }
     fn save(&mut self) -> Vec<(String, String)> {
         self.slot.save()
+    }
+    #[cfg(feature = "editor")]
+    fn has_editor(&self) -> bool {
+        self.slot.current().has_editor
+    }
+    #[cfg(feature = "editor")]
+    fn open_editor(&mut self) -> Result<(), String> {
+        self.slot
+            .current()
+            .request(&Request::OpenEditor, remote::REQUEST_TIMEOUT)
+            .map(|_| ())
+    }
+    #[cfg(feature = "editor")]
+    fn close_editor(&mut self) {
+        let _ = self
+            .slot
+            .current()
+            .request(&Request::CloseEditor, Duration::from_secs(2));
+    }
+    #[cfg(feature = "editor")]
+    fn editor_open(&self) -> bool {
+        self.slot
+            .current()
+            .request(&Request::EditorState, Duration::from_secs(2))
+            .is_ok_and(|r| r.editor_open)
     }
 }
 
@@ -347,6 +400,7 @@ fn new_slot(
         tag,
         kind: info.kind,
         instrument,
+        params_info: info.params,
         desc,
         sample_rate,
         exe,
@@ -368,11 +422,17 @@ fn new_slot(
 }
 
 fn register(slot: &Arc<Slot>) -> live::Registration {
+    // Plugin parameter ids are numbers; edits relayed from the host are recorded by them.
+    let ids = slot
+        .params_info
+        .iter()
+        .filter_map(|p| p.id.parse::<u32>().ok())
+        .collect();
     let shared = live::Shared::new(
         slot.tag,
         slot.kind,
         slot.latency.load(Ordering::Relaxed),
-        Vec::new(),
+        ids,
     );
     live::register(shared, Box::new(RemoteControl { slot: slot.clone() }))
 }

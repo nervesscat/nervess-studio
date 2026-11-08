@@ -2,7 +2,7 @@
 
 # `melodic_transform`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Generators · `crates/studio-mcp/src/tools/music_gen.rs`
 
 Rework a clip's line in one undoable step (the clip grows if the line does). `mode`: retrograde (the pitches backwards over the same rhythm; to mirror the notes in time use transform_notes' reverse); invert (mirror each pitch around `axis`, chromatically: a major third up becomes a major third down); invert_diatonic (mirror in `key`'s scale steps, so it stays in key: in C major around C4, E4 becomes A3); augment / diminish (time stretched by `factor` from the first note, default 2 / 0.5); sequence (the line plus `repeats` copies (default 3), each `period` later (default the line's length rounded up to a beat) and `steps` scale steps further (default -1, a falling sequence)); vary (a seeded variation: neighbour and passing tones, dropped offbeats; `amount` 0..1, default 0.4; `seed`; first and last notes kept). `axis` is a note name or MIDI pitch, default the clip's first note. Examples: {"clip":3,"mode":"retrograde"}; {"clip":3,"mode":"invert_diatonic","key":"A minor","axis":"A4"}; {"clip":3,"mode":"sequence","key":"C","steps":1,"repeats":2,"period":"1 bar"}; {"clip":3,"mode":"vary","amount":0.6,"seed":2}.
 
@@ -93,4 +93,28 @@ Rework a clip's line in one undoable step (the clip grows if the line does). `mo
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "clip": "Hook",
+    "key": "A minor",
+    "mode": "invert_diatonic"
+  },
+  "name": "melodic_transform"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "clip": 307,
+  "mode": "invert_diatonic",
+  "notes": 20,
+  "revision": 37,
+  "text": "F4:0.425@0.853 r:0.075 G4:0.425@0.694 r:0.075 E4:0.9@0.744 r:0.1 D4:0.425 r:0.075 C4:0.425@0.698 r:0.075 D4:0.9@0.749 r:0.1 A3:0.425@0.836 r:0.075 G3:0.425@0.683 r:0.075 E3:0.425@0.779 r:0.075 F3:1.35@0.699 r:0.15 G3:0.9@0.735 r:0.1 G3:0.425@0.829 r:0.075 B3:0.425@0.713 r:0.075 C4:0.9@0.738 r:0.1 G3:0.425@0.788 r:0.075 F3:0.425@0.693 r:0.075 E3:1.35@0.772 r:0.15 G3:0.425@0.7 r:0.075 A3:0.9@0.745 r:0.1 E4:2@0.824"
+}
+```
+

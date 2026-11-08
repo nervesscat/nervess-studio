@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-An audio clip's playback settings: source, offset_seconds (where in the file it starts), gain_db, fade_in/fade_out (beats) with their curves, reversed, normalize (+ peak dB), remove_dc and the gain envelope as {at_seconds (into the clip), db}.
+An audio clip's playback settings: source, offset_seconds (where in the file it starts), gain_db, fade_in/fade_out (beats) with their curves, reversed, normalize (mode peak, rms or lufs, the target and the peak ceiling), remove_dc and the gain envelope as {at_seconds (into the clip), db}.
 
 ## Arguments
 

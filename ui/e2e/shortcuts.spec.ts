@@ -1,6 +1,6 @@
 // Global shortcuts not covered elsewhere: F8 / F10 hide and show the browser and the action
 // log, Ctrl+F opens the browser and focuses its search (even from a text field), End goes to
-// the song's end, Ctrl+R toggles record arm both ways, and Ctrl+Alt+N starts a new project
+// the song's end, Ctrl+R starts and stops recording on the armed track, and Ctrl+Alt+N starts a new project
 // (asking first when there are unsaved changes).
 
 import type { APIRequestContext } from "@playwright/test";
@@ -49,12 +49,14 @@ test("global keys: F8, F10, Ctrl+F, End, Ctrl+R twice, Ctrl+Alt+N", async ({ stu
   await page.keyboard.press("Home");
   await expect.poll(() => position(request)).toBe(0);
 
-  // Ctrl+R: on, then off again.
-  const rec = page.locator(".tp").getByTitle(/^Record arm/);
+  // Ctrl+R on an armed track: recording starts (or counts in), and stops again.
+  await request.post("/api/commands", { data: { commands: [{ type: "set_track_armed", track: p.tracks[0].id, armed: true }] } });
+  const rec = page.locator(".tp").getByTestId("record");
+  await expect(rec).toHaveAttribute("title", /^Record on 1 armed track/);
   await page.keyboard.press("Control+r");
-  await expect(rec).toHaveClass(/\bon\b/);
+  await expect(rec).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Control+r");
-  await expect(rec).not.toHaveClass(/\bon\b/);
+  await expect(rec).toHaveAttribute("aria-pressed", "false");
 
   // Ctrl+Alt+N with unsaved changes asks first: dismissing keeps the project, accepting
   // starts a new, empty one.

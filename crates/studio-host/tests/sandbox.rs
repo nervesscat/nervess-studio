@@ -188,6 +188,31 @@ fn dropping_a_device_ends_its_host() {
 }
 
 #[test]
+fn edits_made_in_the_hosts_editor_reach_the_studio() {
+    let mut fx = gain(106);
+    // As if the user turned the gain to 2 in the plugin's editor, inside the host.
+    fx.set_param("gain", testdev::EDIT_IN_EDITOR);
+    let (mut l, mut r) = (vec![1.0f32; 64], vec![1.0f32; 64]);
+    fx.process(&mut l, &mut r);
+    assert!(l.iter().all(|s| *s == 2.0));
+    // The host reports the edit on its next idle; the studio's idle takes it in, and it comes
+    // out as edits from in-process plugins do.
+    let t0 = Instant::now();
+    let mut seen = Vec::new();
+    while t0.elapsed() < Duration::from_secs(3) && seen.is_empty() {
+        studio_host::live::idle();
+        seen = studio_host::live::take_param_edits()
+            .into_iter()
+            .filter(|e| e.tag == 106)
+            .collect();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!((seen[0].param.as_str(), seen[0].value), ("7", 2.0));
+    assert!(!status(106).crashed);
+}
+
+#[test]
 fn chosen_kinds_run_sandboxed_and_the_choice_is_kept() {
     setup();
     let dir = std::env::temp_dir().join(format!("nervess-sandbox-list-{}", std::process::id()));

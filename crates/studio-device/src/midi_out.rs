@@ -19,13 +19,17 @@ use std::time::{Duration, Instant};
 /// Messages a lane holds before the pump has drained it; more are dropped.
 const LANE_CAPACITY: usize = 4096;
 
-/// One message, at most three bytes (channel messages; sysex does not go out this way).
+/// Longest message a lane carries: a channel message, or a full-frame sysex (a locate of MIDI
+/// Time Code, ten bytes).
+pub const MAX_MESSAGE: usize = 10;
+
+/// One message, at most `MAX_MESSAGE` bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OutMessage {
     /// When it should leave the port.
     pub at: Instant,
     pub len: u8,
-    pub bytes: [u8; 3],
+    pub bytes: [u8; MAX_MESSAGE],
 }
 
 impl OutMessage {
@@ -93,11 +97,17 @@ impl MidiOut {
         *self.lane.port.lock().unwrap_or_else(|e| e.into_inner()) = port.to_string();
     }
 
+    /// A handle that sets this lane's port from elsewhere, once the lane itself has moved to
+    /// the audio thread.
+    pub fn port_handle(&self) -> PortHandle {
+        PortHandle(self.lane.clone())
+    }
+
     /// Queues `bytes` (1..=3 of them) to leave at `at`. Does nothing off the live audio thread
     /// or when the lane is full; returns whether it was queued. Never allocates, locks or
     /// blocks.
     pub fn send(&mut self, at: Instant, bytes: &[u8]) -> bool {
-        if !is_live_thread() || bytes.is_empty() || bytes.len() > 3 {
+        if !is_live_thread() || bytes.is_empty() || bytes.len() > MAX_MESSAGE {
             return false;
         }
         self.push(at, bytes)
@@ -106,14 +116,14 @@ impl MidiOut {
     /// As [`MidiOut::send`] from any thread: for the note-offs a device owes the hardware when
     /// it goes away (it may be dropped off the audio thread).
     pub fn send_anywhere(&mut self, at: Instant, bytes: &[u8]) -> bool {
-        if bytes.is_empty() || bytes.len() > 3 {
+        if bytes.is_empty() || bytes.len() > MAX_MESSAGE {
             return false;
         }
         self.push(at, bytes)
     }
 
     fn push(&mut self, at: Instant, bytes: &[u8]) -> bool {
-        let mut b = [0u8; 3];
+        let mut b = [0u8; MAX_MESSAGE];
         b[..bytes.len()].copy_from_slice(bytes);
         self.producer
             .push(OutMessage {
@@ -122,6 +132,25 @@ impl MidiOut {
                 bytes: b,
             })
             .is_ok()
+    }
+}
+
+/// Sets a [`MidiOut`] lane's port from off the audio thread.
+#[derive(Clone)]
+pub struct PortHandle(Arc<Lane>);
+
+impl PortHandle {
+    /// As [`MidiOut::set_port`]; empty for none.
+    pub fn set_port(&self, port: &str) {
+        *self.0.port.lock().unwrap_or_else(|e| e.into_inner()) = port.to_string();
+    }
+
+    pub fn port(&self) -> String {
+        self.0
+            .port
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 

@@ -41,6 +41,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/browser/search", get(search))
         .route("/api/browser/tags", get(get_tags))
         .route("/api/browser/user-tags", post(set_user_tags))
+        .route("/api/browser/similar", get(similar))
         .route("/api/browser/favourite", post(favourite))
         .route("/api/browser/recent", get(get_recent).post(touch_recent))
         .route("/api/browser/thumb", get(thumb))
@@ -202,6 +203,36 @@ async fn get_tags(State(st): State<AppState>) -> Response {
         .map(|(tag, count)| json!({ "tag": tag, "count": count }))
         .collect();
     Json(json!(tags)).into_response()
+}
+
+#[derive(Deserialize)]
+struct SimilarQuery {
+    path: PathBuf,
+    limit: Option<usize>,
+}
+
+/// `GET /api/browser/similar?path=&limit=` → `{entries}`: the files that sound most alike, each
+/// with its `distance`.
+async fn similar(State(st): State<AppState>, Query(q): Query<SimilarQuery>) -> Response {
+    let index = the_index(&st);
+    let favs = index.favourites();
+    match index.similar(&q.path, q.limit.unwrap_or(50).min(500)) {
+        Some(list) => {
+            let entries: Vec<Value> = list
+                .iter()
+                .map(|(d, e)| {
+                    let mut v = with_fav(e, &favs);
+                    v["distance"] = json!(d);
+                    v
+                })
+                .collect();
+            Json(json!({ "total": entries.len(), "entries": entries })).into_response()
+        }
+        None => error(
+            StatusCode::NOT_FOUND,
+            format!("{} is not in the browser", q.path.display()),
+        ),
+    }
 }
 
 #[derive(Deserialize)]
@@ -538,6 +569,15 @@ mod tests {
         assert_eq!(t["user_tags"], json!(["fat", "verse"]));
         let (_, r) = call(&app, "GET", "/api/browser/search?tags=verse", None).await;
         assert_eq!(r["entries"][0]["user_tags"], json!(["fat", "verse"]));
+        let (s, sim) = call(
+            &app,
+            "GET",
+            &format!("/api/browser/similar?path={}", path.replace(' ', "%20")),
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{sim}");
+        assert!(sim["entries"].is_array());
         let (_, recent) = call(&app, "GET", "/api/browser/recent", None).await;
         assert_eq!(recent[0]["name"], "Snare Hit");
 

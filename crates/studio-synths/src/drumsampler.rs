@@ -267,32 +267,33 @@ impl DrumSampler {
     }
 }
 
-impl DrumSampler {
-    fn load_kit(&mut self, dir: &str) -> Result<(), String> {
-        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
-            .map_err(|e| format!("{dir}: {e}"))?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav")))
-            .collect();
-        files.sort();
-        let names: Vec<String> = files
-            .iter()
-            .map(|p| {
-                p.file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            })
-            .collect();
-        for (pad, file) in kit_layout(&names).into_iter().enumerate() {
-            if let Some(f) = file {
-                match crate::sampler::load_wav(&files[f]) {
-                    Ok(b) => self.kit[pad] = Some(Arc::new(b)),
-                    Err(e) => eprintln!("synth.drumsampler: {}: {e}", files[f].display()),
-                }
+/// Loads a kit folder onto the pads (see [`kit_layout`]). Files that fail to load are reported
+/// (as `who`) and leave their pad empty. Off the audio thread: reads files and allocates.
+pub(crate) fn load_kit(dir: &str, who: &str) -> Result<[Option<Arc<SampleBuf>>; PADS], String> {
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{dir}: {e}"))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| crate::sampler::is_audio_file(p))
+        .collect();
+    files.sort();
+    let names: Vec<String> = files
+        .iter()
+        .map(|p| {
+            p.file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut kit: [Option<Arc<SampleBuf>>; PADS] = Default::default();
+    for (pad, file) in kit_layout(&names).into_iter().enumerate() {
+        if let Some(f) = file {
+            match crate::sampler::load_wav(&files[f]) {
+                Ok(b) => kit[pad] = Some(Arc::new(b)),
+                Err(e) => eprintln!("{who}: {}: {e}", files[f].display()),
             }
         }
-        Ok(())
     }
+    Ok(kit)
 }
 
 /// Which file (index into `names`, file stems in name order) each pad plays from a kit folder.
@@ -522,8 +523,9 @@ impl Instrument for DrumSampler {
             }
             self.kit = Default::default();
             if !value.trim().is_empty() {
-                if let Err(e) = self.load_kit(value.trim()) {
-                    eprintln!("synth.drumsampler: kit: {e}");
+                match load_kit(value.trim(), INFO.kind) {
+                    Ok(kit) => self.kit = kit,
+                    Err(e) => eprintln!("synth.drumsampler: kit: {e}"),
                 }
             }
             return;

@@ -66,8 +66,9 @@ impl MidiInputs for MidirInputs {
         mut on_message: MidiCallback,
     ) -> Result<Box<dyn MidiConnection>, IoError> {
         let (mut input, ports) = midir_ports()?;
-        // Clock and active sensing would wake us thousands of times a minute for nothing.
-        input.ignore(midir::Ignore::TimeAndActiveSense);
+        // Active sensing would wake us hundreds of times a minute for nothing; clock is kept
+        // for following a master (live input drops it otherwise, before anything else).
+        input.ignore(midir::Ignore::ActiveSense);
         let (_, p) = ports
             .into_iter()
             .find(|(id, _)| id == port)
@@ -238,5 +239,51 @@ mod tests {
     fn repeated_names_get_their_own_ids() {
         let ids = super::unique(vec!["Keys".into(), "Pads".into(), "Keys".into()]);
         assert_eq!(ids, vec!["Keys", "Pads", "Keys #2"]);
+    }
+}
+
+/// MIDI outputs through midir.
+pub struct MidirOutputs;
+
+fn midir_out_ports() -> Result<(midir::MidiOutput, Vec<(String, midir::MidiOutputPort)>), IoError> {
+    let output = midir::MidiOutput::new(CLIENT).map_err(dev)?;
+    let ports = output.ports();
+    let names = ports
+        .iter()
+        .map(|p| output.port_name(p).unwrap_or_else(|_| "MIDI output".into()))
+        .collect();
+    let ids = unique(names);
+    Ok((output, ids.into_iter().zip(ports).collect()))
+}
+
+struct MidirSender(midir::MidiOutputConnection);
+
+impl crate::midi_out::MidiSender for MidirSender {
+    fn send(&mut self, bytes: &[u8]) -> Result<(), IoError> {
+        self.0.send(bytes).map_err(dev)
+    }
+}
+
+impl crate::midi_out::MidiOutputs for MidirOutputs {
+    fn ports(&mut self) -> Result<Vec<MidiPortInfo>, IoError> {
+        let (_, ports) = midir_out_ports()?;
+        Ok(ports
+            .into_iter()
+            .filter(|(id, _)| !id.starts_with(CLIENT))
+            .map(|(id, _)| MidiPortInfo {
+                name: id.clone(),
+                id,
+            })
+            .collect())
+    }
+
+    fn open(&mut self, port: &str) -> Result<Box<dyn crate::midi_out::MidiSender>, IoError> {
+        let (output, ports) = midir_out_ports()?;
+        let (_, p) = ports
+            .into_iter()
+            .find(|(id, _)| id == port)
+            .ok_or_else(|| IoError::NoSuchPort(port.into()))?;
+        let conn = output.connect(&p, "nervess-studio-out").map_err(dev)?;
+        Ok(Box::new(MidirSender(conn)))
     }
 }

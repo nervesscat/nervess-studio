@@ -205,9 +205,46 @@ fn comp_audio(
             active_take: Some(active),
             // A piece is a cut of the clip: no longer the linked pattern.
             link: None,
+            // Audio takes: no controller lanes.
+            controllers: Vec::new(),
         });
     }
     p.clips.splice(index..=index, pieces);
+    Ok(())
+}
+
+/// `RenameTake`: a take's name, trimmed and not empty.
+pub(crate) fn rename_take(
+    p: &mut Project,
+    clip: Id,
+    take: Id,
+    name: &str,
+) -> Result<(), CommandError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CommandError::Invalid("a take needs a name".into()));
+    }
+    let c = p.clip_mut(clip).ok_or(CommandError::NoClip(clip))?;
+    let t = c
+        .takes
+        .iter_mut()
+        .find(|t| t.id == take)
+        .ok_or_else(|| CommandError::Invalid(format!("clip {clip} has no take {take}")))?;
+    t.name = name.to_string();
+    Ok(())
+}
+
+/// `FlattenTakes`: the clip keeps what plays and forgets its takes.
+pub(crate) fn flatten_takes(p: &mut Project, clip: Id) -> Result<(), CommandError> {
+    let c = p.clip_mut(clip).ok_or(CommandError::NoClip(clip))?;
+    if c.takes.is_empty() {
+        return Err(CommandError::Invalid(format!(
+            "clip {:?} has no takes to flatten",
+            c.name
+        )));
+    }
+    c.takes.clear();
+    c.active_take = None;
     Ok(())
 }
 
@@ -339,6 +376,46 @@ mod tests {
         assert!(s.undo(&me, Source::Ui));
         let c = s.project().clip(clip).unwrap();
         assert_eq!((c.takes.len(), c.active_take), (2, Some(takes[1])));
+    }
+
+    #[test]
+    fn takes_are_renamed_and_flattened_into_what_plays() {
+        let mut s = Session::new(Project::default());
+        let me = Actor::human();
+        let t = track(&mut s, TrackKind::Instrument);
+        let clip = s
+            .execute(
+                &me,
+                Source::Ui,
+                Command::RecordMidi {
+                    track: t,
+                    start: 0.0,
+                    length: 4.0,
+                    mode: RecordMode::Overdub,
+                    takes: vec![vec![n(60, 0.0, 0.5)], vec![n(62, 1.0, 0.5)]],
+                },
+            )
+            .unwrap()
+            .created[0];
+        let take = s.project().clip(clip).unwrap().takes[0].id;
+        let rename = |name: &str| Command::RenameTake {
+            clip,
+            take,
+            name: name.into(),
+        };
+        s.execute(&me, Source::Ui, rename("  Keeper ")).unwrap();
+        assert_eq!(s.project().clip(clip).unwrap().takes[0].name, "Keeper");
+        assert!(s.execute(&me, Source::Ui, rename(" ")).is_err());
+        s.execute(&me, Source::Ui, Command::FlattenTakes { clip })
+            .unwrap();
+        let c = s.project().clip(clip).unwrap();
+        assert!(c.takes.is_empty() && c.active_take.is_none());
+        assert_eq!(notes(&s, clip), vec![(62, 1.0, 0.5)]);
+        assert!(s
+            .execute(&me, Source::Ui, Command::FlattenTakes { clip })
+            .is_err());
+        assert!(s.undo(&me, Source::Ui));
+        assert_eq!(s.project().clip(clip).unwrap().takes.len(), 2);
     }
 
     #[test]

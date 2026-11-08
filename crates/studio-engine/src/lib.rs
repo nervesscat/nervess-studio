@@ -6,7 +6,10 @@
 
 pub mod analysis;
 mod automation;
+pub mod clip_audio;
 pub mod crossfade;
+pub mod flac;
+pub mod latency;
 pub mod loudness;
 pub mod master_analysis;
 pub mod meters;
@@ -16,7 +19,13 @@ pub mod pdc;
 mod pool;
 pub mod realtime;
 pub mod renderer;
+pub mod rt;
+pub mod sample_paths;
 pub mod samples;
+pub mod silence;
+mod stretch_cache;
+pub mod strip;
+pub mod transients;
 pub mod wav;
 
 pub use master_analysis::{Analyzer, MasterAnalysis};
@@ -163,6 +172,11 @@ pub fn render_with_progress(
     r.set_threads(default_threads());
     // Offline, nothing will be unmuted halfway: render only what can be heard.
     r.skip_unheard(true);
+    // What delay compensation holds back is rendered past the end and dropped from the start,
+    // so a bounce begins on the beat, whatever lookahead its devices have.
+    let skip = r.measure_latency();
+    let wanted = total;
+    let total = total + skip;
     let mut out = Stereo {
         sample_rate,
         left: vec![0.0; total],
@@ -188,6 +202,8 @@ pub fn render_with_progress(
         pos += n;
         beats += n as f64 * bpf;
     }
+    out.left.drain(..total - wanted);
+    out.right.drain(..total - wanted);
     progress(1.0).then_some(out)
 }
 
@@ -339,6 +355,52 @@ mod tests {
         // 120 bpm: the note ends at 0.5 s, release 0.3 s. The last second is silent.
         let tail = &audio.left[2 * 48_000..];
         assert!(tail.iter().all(|x| x.abs() < 1e-3));
+    }
+    #[test]
+    fn a_drum_machine_plays_its_pattern_with_no_clips() {
+        let me = Actor::agent("test");
+        let mut s = Session::new(Project::default());
+        let add = |s: &mut Session, c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+        let t = add(
+            &mut s,
+            Command::AddTrack {
+                name: "Beat".into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let d = add(
+            &mut s,
+            Command::SetInstrument {
+                track: t,
+                kind: "synth.drummachine".into(),
+                name: None,
+            },
+        )[0];
+        // A kick on every beat; at 120 bpm a step is 6000 frames, a beat 24000.
+        add(
+            &mut s,
+            Command::SetDeviceData {
+                device: d,
+                key: "pattern.A".into(),
+                value: "1:x...x...x...x...".into(),
+            },
+        );
+        let audio = render(s.project(), 48_000, 0.0, Some(2.0));
+        let onsets: Vec<usize> = (1..audio.left.len())
+            .filter(|&i| audio.left[i - 1] == 0.0 && audio.left[i].abs() > 1e-4)
+            .collect();
+        let starts: Vec<usize> = (0..4).map(|b| b * 24_000).collect();
+        for b in &starts {
+            let hit = &audio.left[*b..*b + 2_400];
+            assert!(hit.iter().any(|x| x.abs() > 0.05), "a kick at {b}");
+        }
+        // Silent just before each beat after the first: the kick of the beat before has died.
+        assert!(audio.left[24_000 - 10..24_000]
+            .iter()
+            .all(|x| x.abs() < 0.05));
+        assert!(onsets.iter().all(|i| *i < 4 * 24_000), "{onsets:?}");
     }
     #[test]
     fn long_renders_keep_playing_to_the_end() {
@@ -573,9 +635,10 @@ mod tests {
         };
         let limited = onset_with_only(&mut s, tracks[0]);
         let dry = onset_with_only(&mut s, tracks[1]);
-        // The note is at 0.25 s; both arrive 72 frames later.
+        // The note is at 0.25 s; both arrive together, on time: the bounce drops the 72 frames
+        // the limiter's lookahead holds everything back.
         assert_eq!(limited, dry);
-        assert!((12_000 + 70..12_000 + 80).contains(&dry), "{dry}");
+        assert!((12_000..12_000 + 8).contains(&dry), "{dry}");
     }
 
     #[test]

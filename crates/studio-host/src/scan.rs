@@ -477,6 +477,7 @@ mod tests {
             description: String::new(),
             path: path.to_path_buf(),
             params: vec![],
+            presets: vec![],
         }
     }
 

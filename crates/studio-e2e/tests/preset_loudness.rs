@@ -6,7 +6,7 @@
 //! Loudness is measured like ITU-R BS.1770 (K-weighting, 400 ms blocks, absolute and relative
 //! gates), in LUFS. Set `PRESET_REPORT=1` to print the table this test measures.
 
-use studio_device::{Effect, Instrument, Preset};
+use studio_device::{Instrument, Preset};
 
 const SR: f32 = 48_000.0;
 /// Two seconds: one bar at 120 BPM.
@@ -27,7 +27,10 @@ const MIN_EFFECT_PRESETS: usize = 6;
 
 /// Devices whose level depends on data they are given (the sampler plays whatever sample it is
 /// loaded with), so they are checked for clean output but not for level.
-const NEEDS_DATA: &[&str] = &["synth.sampler"];
+const NEEDS_DATA: &[&str] = &["synth.sampler", "synth.external"];
+/// Devices that make no sound of their own (an external instrument plays hardware over MIDI),
+/// so ship no sound presets.
+const NO_SOUND: &[&str] = &["synth.external"];
 /// Effects whose output depends on when they are engaged: a freeze preset that starts frozen
 /// holds whatever was in its buffer (silence, in a fresh device); an auto swell rises again on
 /// every attack, so with the busy loop its slow presets never reach full level.
@@ -173,8 +176,9 @@ fn drum_phrase() -> Vec<(usize, u8, f32)> {
     v
 }
 
+/// Drum kits, and the slicer (its slices sit on notes 36 up, its default loop is a drum bar).
 fn is_drums(kind: &str) -> bool {
-    kind.contains("drum")
+    kind.contains("drum") || kind == "synth.slicer"
 }
 
 fn play(inst: &mut dyn Instrument, events: &[(usize, u8, f32)]) -> (Vec<f32>, Vec<f32>) {
@@ -244,6 +248,9 @@ fn effect_render(
     if let Some(p) = preset {
         apply(&mut |id, v| d.set_param(id, v), p);
     }
+    // As the engine does after loading a device: smoothed parameters start at their values
+    // instead of gliding there from the defaults.
+    d.reset();
     let (mut l, mut r) = input.clone();
     for (bl, br) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
         d.process(bl, br);
@@ -346,7 +353,7 @@ fn every_device_ships_a_full_preset_bank() {
             .unwrap()
             .presets()
             .len();
-        if n < MIN_INSTRUMENT_PRESETS {
+        if n < MIN_INSTRUMENT_PRESETS && !NO_SOUND.contains(&info.kind) {
             short.push(format!(
                 "{}: {n} presets, want {MIN_INSTRUMENT_PRESETS}",
                 info.kind

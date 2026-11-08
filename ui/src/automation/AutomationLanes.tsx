@@ -3,7 +3,8 @@ import type { AutomationPoint, Command } from "../api/types";
 import { onFrame, Select, Toggle } from "../components";
 import { currentBeat, useStudio } from "../store";
 import { LaneEditor } from "./LaneEditor";
-import { laneOf, laneTargets, masterTargets, valueAt, type LaneTarget } from "./model";
+import { laneOf, laneTargets, masterTargets, pastePoints, valueAt, type LaneTarget } from "./model";
+import { SHAPES, shapePoints, type Shape } from "./shapes";
 import "./automation.css";
 
 const OPEN_KEY = "nervess.playlist.automation";
@@ -41,6 +42,9 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
   const [master, setMaster] = useState(false);
   // Targets picked but not drawn yet, per track (or "master").
   const [pending, setPending] = useState<Record<string, string[]>>({});
+  // The range selected in each lane (by target key), for the shape fill.
+  const [ranges, setRanges] = useState<Record<string, { from: number; to: number } | null>>({});
+  const [rate, setRate] = useState(1);
 
   const track = project?.tracks.find((t) => t.id === selectedTrack) ?? null;
   const onMaster = master || !track;
@@ -85,7 +89,7 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
           />
         )}
         <span className="auto-hint">
-          click: point · drag: move · right-click: delete · ctrl-drag: curve · shift-drag: select, then ctrl+c/x/v, del
+          click: point · drag: move · right-click: delete · ctrl-drag: curve · shift-drag: select, then ctrl+c/x/v, del or a shape
         </span>
       </div>
       {open && (
@@ -101,6 +105,26 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
                   </span>
                   <span className="auto-row-ctl">
                     <LiveValue target={t} lane={lane?.enabled ? lane.points : null} />
+                    {ranges[t.key] && (
+                      <ShapeFill
+                        rate={rate}
+                        setRate={setRate}
+                        onShape={(shape) => {
+                          const r = ranges[t.key]!;
+                          // The wave spans what the range's points span, else the whole lane height.
+                          const inRange = (lane?.points ?? []).filter((p) => p.beat >= r.from && p.beat <= r.to).map((p) => t.toNorm(p.value));
+                          const spread = inRange.length ? Math.max(...inRange) - Math.min(...inRange) : 0;
+                          const [lo, hi] = spread > 0.05 ? [Math.min(...inRange), Math.max(...inRange)] : [0, 1];
+                          const pts = shapePoints({ shape, from: r.from, to: r.to, period: rate, lo, hi, seed: Math.round(r.from * 97) + 1 }).map((p) => ({
+                            ...p,
+                            beat: p.beat - r.from,
+                            value: t.fromNorm(p.value),
+                          }));
+                          const cmd = pastePoints(lane, t.target, pts, r.from);
+                          if (cmd) void exec(cmd);
+                        }}
+                      />
+                    )}
                     {lane && (
                       <Toggle
                         on={lane.enabled}
@@ -123,13 +147,26 @@ export function AutomationLanes({ headerW, width, pxPerBeat, scrollX, step }: Au
                     </button>
                   </span>
                 </div>
-                <LaneEditor lane={lane} target={t} width={width} height={LANE_H} pxPerBeat={pxPerBeat} scrollX={scrollX} step={step} run={exec} />
+                <LaneEditor lane={lane} target={t} width={width} height={LANE_H} pxPerBeat={pxPerBeat} scrollX={scrollX} step={step} run={exec} onRange={(r) => setRanges((m) => (m[t.key] === r ? m : { ...m, [t.key]: r }))} />
               </div>
             );
           })}
         </div>
       )}
     </div>
+  );
+}
+
+const RATES = [0.25, 0.5, 1, 2, 4, 8, 16];
+const rateLabel = (b: number) => (b < 1 ? `1/${Math.round(4 / b)}` : b === 1 ? "1 beat" : `${b} beats`);
+
+/** Fills the lane's selected range with an LFO shape or a ramp, at a rate, as one command. */
+function ShapeFill({ rate, setRate, onShape }: { rate: number; setRate: (r: number) => void; onShape: (s: Shape) => void }) {
+  return (
+    <>
+      <Select<string> value="" label="Fill the selected range with a shape" options={[{ value: "", label: "Shape…" }, ...SHAPES.map((s) => ({ value: s.id, label: s.label }))]} onChange={(v) => v && onShape(v as Shape)} />
+      <Select<number> value={rate} label="Cycle length of the shape" options={RATES.map((r) => ({ value: r, label: rateLabel(r) }))} onChange={setRate} />
+    </>
   );
 }
 

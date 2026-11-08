@@ -63,6 +63,8 @@ struct Shared {
     counting_in: AtomicBool,
     position: AtomicU64,
     cpu_load: AtomicU32,
+    /// How far what is heard trails the transport (delay compensation), in frames.
+    latency: AtomicU32,
     /// The highest unsmoothed load of a callback since the last reset.
     peak_load: AtomicU32,
     /// Callbacks that took longer than the audio they made lasts.
@@ -70,12 +72,16 @@ struct Shared {
     xruns: AtomicU64,
     /// The output said its device went away (unplugged, taken, the sound server restarted).
     device_lost: AtomicBool,
+    /// Frames from a callback to its first frame reaching the speakers, as the output last
+    /// reported it; 0 until it has.
+    output_latency: AtomicU32,
     non_finite: AtomicU64,
     /// Frames the output asked for in its last callback (its buffer size; 0 before the first).
     block_frames: AtomicU32,
     /// The [`MonitorControls`] in effect, as bits (mono, dim, cut).
     monitoring: AtomicU32,
     meters: Meters,
+    loudness: crate::live_loudness::LiveLoudness,
 }
 
 /// Dim lowers the speakers by this much.
@@ -131,6 +137,9 @@ pub struct TransportState {
     pub cpu_load: f32,
     /// Buffer under/overruns the output reported.
     pub xruns: u64,
+    /// How far what is heard trails the transport, in frames: the delay compensation the
+    /// devices' latency needs (see [`Renderer::output_latency`]).
+    pub latency_frames: u32,
 }
 
 /// A read-only view of the engine's transport and meters, cheap to clone into other threads.
@@ -145,11 +154,17 @@ impl Monitor {
             position_beats: f64::from_bits(self.0.position.load(Relaxed)),
             cpu_load: f32::from_bits(self.0.cpu_load.load(Relaxed)),
             xruns: self.0.xruns.load(Relaxed),
+            latency_frames: self.0.latency.load(Relaxed),
         }
     }
 
     pub fn meters(&self) -> &Meters {
         &self.0.meters
+    }
+
+    /// The master's live loudness (LUFS, true peak, range) and its reset.
+    pub fn loudness(&self) -> &crate::live_loudness::LiveLoudness {
+        &self.0.loudness
     }
 
     /// Frames per callback the output last asked for: its buffer size, 0 before it ran.
@@ -195,6 +210,29 @@ impl Monitor {
     /// For the output's error callback: the device is gone.
     pub fn mark_device_lost(&self) {
         self.0.device_lost.store(true, Relaxed);
+    }
+
+    /// How many frames after the engine renders them its samples reach the speakers (the
+    /// output's buffering plus the driver's and the converter's), as the device last reported
+    /// it; `None` before the first callback or when the device does not say. Recording
+    /// compensates by this plus the input's latency.
+    pub fn output_latency_frames(&self) -> Option<u32> {
+        match self.0.output_latency.load(Relaxed) {
+            0 => None,
+            f => Some(f),
+        }
+    }
+
+    /// The output latency in milliseconds at the engine's sample rate.
+    pub fn output_latency_ms(&self, sample_rate: u32) -> Option<f64> {
+        self.output_latency_frames()
+            .map(|f| f as f64 * 1000.0 / sample_rate.max(1) as f64)
+    }
+
+    /// For the output's callback: the latency it just measured. Atomic store only.
+    #[cfg_attr(not(feature = "realtime"), allow(dead_code))]
+    pub(crate) fn set_output_latency(&self, frames: u32) {
+        self.0.output_latency.store(frames, Relaxed);
     }
 
     /// For the output's error callback.
@@ -262,14 +300,17 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         counting_in: AtomicBool::new(false),
         position: AtomicU64::new(0f64.to_bits()),
         cpu_load: AtomicU32::new(0),
+        latency: AtomicU32::new(0),
         peak_load: AtomicU32::new(0),
         overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
         device_lost: AtomicBool::new(false),
+        output_latency: AtomicU32::new(0),
         non_finite: AtomicU64::new(0),
         block_frames: AtomicU32::new(0),
         monitoring: AtomicU32::new(0),
         meters: Meters::default(),
+        loudness: Default::default(),
     });
     let mut controller = Controller {
         sample_rate,
@@ -287,6 +328,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
     renderer.set_realtime_threads(crate::renderer::default_threads());
     let processor = Processor {
         renderer,
+        errors: studio_errors::audio::channel(64),
         rx,
         garbage: gtx,
         old_hooks: htx,
@@ -303,6 +345,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         cpu_load: 0.0,
         fall: Meters::fall(BLOCK, sample_rate),
         analyzer: Analyzer::new(sample_rate),
+        loudness: crate::loudness::LoudnessMeter::new(sample_rate as u32),
         left: vec![0.0; BLOCK],
         right: vec![0.0; BLOCK],
         cue_left: vec![0.0; BLOCK],
@@ -481,11 +524,15 @@ pub struct Processor {
     cpu_load: f32,
     fall: f32,
     analyzer: Analyzer,
+    /// The master's BS.1770 meter; read through `Shared::loudness`.
+    loudness: crate::loudness::LoudnessMeter,
     left: Vec<f32>,
     right: Vec<f32>,
     cue_left: Vec<f32>,
     cue_right: Vec<f32>,
     shared: Arc<Shared>,
+    /// Audio-side events for the dev error log (see `studio_errors::audio`).
+    errors: studio_errors::AudioSender,
 }
 
 impl Processor {
@@ -577,6 +624,7 @@ impl Processor {
                 cr.fill(0.0);
                 self.renderer.panic();
                 self.shared.non_finite.fetch_add(1, Relaxed);
+                self.errors.send(studio_errors::AudioKind::NonFinite, 0, 1);
             }
             self.shared
                 .meters
@@ -590,12 +638,10 @@ impl Processor {
                     Meters::fall(n, sr as f32)
                 },
             );
-            self.shared.meters.publish_costs(
-                self.renderer.track_costs(),
-                n as f32 * 1e9 / sr.max(1.0) as f32,
-            );
             let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
             self.shared.meters.publish_analysis(&analysis);
+            let (l, r) = (&self.left[..n], &self.right[..n]);
+            self.shared.loudness.process(&mut self.loudness, l, r);
             let dst = &mut out[done * channels..(done + n) * channels];
             let (to_gain, to_mono) = self.monitoring.targets();
             for (i, frame) in dst.chunks_exact_mut(channels).enumerate() {
@@ -626,6 +672,12 @@ impl Processor {
             done += n;
         }
         out[frames * channels..].fill(0.0);
+        // Once per callback: the renderer smooths these over its blocks.
+        self.shared.meters.publish_cpu(
+            self.renderer.device_cpu(),
+            self.renderer.track_cpu(),
+            self.renderer.master_cpu(),
+        );
 
         let budget = frames as f32 / sr as f32;
         if budget > 0.0 {
@@ -650,6 +702,8 @@ impl Processor {
         self.shared
             .block_frames
             .store(u32::try_from(frames).unwrap_or(u32::MAX), Relaxed);
+        let latency = self.renderer.output_latency().min(u32::MAX as usize) as u32;
+        self.shared.latency.store(latency, Relaxed);
     }
 
     fn receive(&mut self) {
@@ -718,6 +772,7 @@ impl Processor {
                     self.renderer.panic();
                     self.analyzer.reset();
                     self.shared.meters.clear();
+                    self.shared.loudness.silence();
                 }
                 Msg::NoteOn {
                     track,
@@ -796,6 +851,17 @@ mod tests {
             peak = buf.iter().fold(peak, |m, x| m.max(x.abs()));
         }
         peak
+    }
+
+    #[test]
+    fn output_latency_is_unknown_until_reported() {
+        let (c, _p) = channel(48_000.0);
+        let m = c.monitor();
+        assert_eq!(m.output_latency_frames(), None);
+        assert_eq!(m.output_latency_ms(48_000), None);
+        m.set_output_latency(480);
+        assert_eq!(m.output_latency_frames(), Some(480));
+        assert_eq!(m.output_latency_ms(48_000), Some(10.0));
     }
 
     #[test]
@@ -908,10 +974,10 @@ mod tests {
         c.set_project(s.project());
         c.play();
         pump(&mut p, 0.25);
-        let dsp = c.monitor().meters().dsp();
-        let share = dsp.get(&t).copied().unwrap_or(0.0);
-        assert!(share > 0.0 && share < 1.0, "{dsp:?}");
-        assert!(c.monitor().meters().frame().dsp.contains_key(&t));
+        let cpu = c.monitor().meters().cpu();
+        let share = cpu.tracks.get(&t).copied().unwrap_or(0.0);
+        assert!(share > 0.0 && share < 1.0, "{cpu:?}");
+        assert!(c.monitor().meters().frame().cpu.tracks.contains_key(&t));
     }
 
     #[test]

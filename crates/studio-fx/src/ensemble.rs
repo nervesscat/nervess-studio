@@ -222,8 +222,8 @@ impl Effect for Ensemble {
         let far = 1.0 - self.spread;
         let norm = 1.0 / (1.5 + far);
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            self.slow.next();
-            self.fast.next();
+            self.slow.advance();
+            self.fast.advance();
             let x = 0.5 * (*l + *r);
             let mut w = [0.0f32; 3];
             for (k, v) in self.voices.iter_mut().enumerate() {

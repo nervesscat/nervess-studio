@@ -1,0 +1,50 @@
+import { expect, expectProject, shot, test } from "./fixtures";
+
+test("draws an automation lane: add, move, bend and delete points", async ({ studio: page, request }, testInfo) => {
+  const exec = async (commands: object[]) => (await (await request.post("/api/commands", { data: { commands } })).json()).outcomes;
+  const track = (await exec([{ type: "add_track", name: "Lead", kind: "instrument", color: null, index: null }]))[0].created[0];
+
+  // Open the track's automation and add a volume lane.
+  await page.getByRole("button", { name: "Automation of Lead" }).click();
+  await page.getByTestId("automation-add").locator("select").selectOption({ label: "Volume" });
+  let p = await expectProject(request, (p) => p.automation?.length === 1, "a lane");
+  const lane = p.automation![0];
+  expect(lane.target).toEqual({ type: "track_volume", track });
+  await expect(page.getByTestId("automation-header")).toContainText("Volume");
+
+  // The lane is the row under the track: click three points into it.
+  const lanes = page.getByTestId("playlist-lanes");
+  const px = Number(await lanes.getAttribute("data-px-per-beat"));
+  const th = Number(await lanes.getAttribute("data-track-h"));
+  const box = (await lanes.boundingBox())!;
+  const at = (beat: number, frac: number) => ({ x: box.x + beat * px + 1, y: box.y + th + 4 + frac * (th - 9) });
+  for (const [beat, frac] of [[0, 0.1], [4, 0.8], [8, 0.3]] as const) await page.mouse.click(at(beat, frac).x, at(beat, frac).y);
+  p = await expectProject(request, (p) => p.automation![0].points.length === 3, "three points");
+  const pts = p.automation![0].points;
+  expect(pts.map((q) => q.beat)).toEqual([0, 4, 8]);
+  expect(pts[0].value).toBeGreaterThan(pts[1].value);
+
+  // The UI has them too (they arrive over the socket) before we grab one.
+  const header = page.getByTestId("automation-header");
+  await expect(header).toContainText("3 points");
+  // Drag the middle point up; Alt-drag the first segment to bend it.
+  await page.mouse.move(at(4, 0.8).x, at(4, 0.8).y);
+  await page.mouse.down();
+  await page.mouse.move(at(4, 0.4).x, at(4, 0.4).y, { steps: 5 });
+  await page.mouse.up();
+  p = await expectProject(request, (p) => p.automation![0].points[1].value > pts[1].value, "the point moved up");
+  await page.keyboard.down("Alt");
+  await page.mouse.move(at(2, 0.5).x, at(2, 0.5).y);
+  await page.mouse.down();
+  await page.mouse.move(at(2, 0.5).x, at(2, 0.5).y + 30, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await expectProject(request, (p) => (p.automation![0].points[0].curve ?? 0) !== 0, "the segment bends");
+  await shot(page, testInfo, "automation-lane");
+
+  // Right-click deletes a point; the lane's ✕ removes the lane.
+  await page.mouse.click(at(8, 0.3).x, at(8, 0.3).y, { button: "right" });
+  await expectProject(request, (p) => p.automation![0].points.length === 2, "a point deleted");
+  await page.getByRole("button", { name: "Remove Volume automation" }).click();
+  await expectProject(request, (p) => !p.automation?.length, "the lane is gone");
+});

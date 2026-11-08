@@ -62,6 +62,42 @@ export const ICONS = {
   close: <path {...S} d="M4 4l8 8M12 4l-8 8" />,
   download: <path {...S} d="M8 2.5v7.5M5 7l3 3 3-3M3 12.5h10" />,
   chevronDown: <path {...S} d="M4.5 6.5L8 10l3.5-3.5" />,
+  chevronLeft: <path {...S} d="M9.5 4.5L6 8l3.5 3.5" />,
+  chevronRight: <path {...S} d="M6.5 4.5L10 8l-3.5 3.5" />,
+  arrowLeft: <path {...S} d="M12.5 8h-9M6.5 5L3.5 8l3 3" />,
+  arrowRight: <path {...S} d="M3.5 8h9M9.5 5l3 3-3 3" />,
+  copy: (
+    <g {...S}>
+      <rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1" />
+      <path d="M10.5 3.5v-.5a.5.5 0 0 0-.5-.5H3.5a.5.5 0 0 0-.5.5V10a.5.5 0 0 0 .5.5H4" />
+    </g>
+  ),
+  reset: (
+    <g {...S}>
+      <path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4" />
+      <path d="M3 2.5v2.8h2.8" />
+    </g>
+  ),
+  dice: (
+    <g {...S}>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+      <circle {...F} cx="5.6" cy="5.6" r=".9" />
+      <circle {...F} cx="8" cy="8" r=".9" />
+      <circle {...F} cx="10.4" cy="10.4" r=".9" />
+    </g>
+  ),
+  paste: (
+    <g {...S}>
+      <rect x="3.5" y="3.5" width="9" height="10" rx="1" />
+      <path d="M6 3.5V2.5h4v1M6 7.5h4M6 10h4" />
+    </g>
+  ),
+  window: (
+    <g {...S}>
+      <rect x="2.5" y="3" width="11" height="10" rx="1" />
+      <path d="M2.5 6h11" />
+    </g>
+  ),
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof ICONS;

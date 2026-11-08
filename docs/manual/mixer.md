@@ -28,7 +28,7 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | Inserts | The effect chain, in order. Click an insert to open it in the rack; click its dot to bypass / enable it; drag it up or down to reorder; right-click to remove. |
 | Add an effect (menu) | Appends an effect to this chain. |
 | Pan | Double-click centres. Not on the master. |
-| **M** / **S** / **●** | Mute, solo, record arm (not on the master). Ctrl-click (or Alt-click) **M** mutes every other track and unmutes this one; Ctrl-click **S** solos only this track, or clears all solos if it already was the only one; Shift-click **S** makes the track solo safe (a dashed outline): other solos never silence it. |
+| **M** / **S** / **●** | Mute, solo, record arm (not on the master; arm sets the track that records). Ctrl-click (or Alt-click) **M** mutes every other track and unmutes this one; Ctrl-click **S** solos only this track, or clears all solos if it already was the only one; Shift-click **S** makes the track solo safe (a dashed outline): other solos never silence it. |
 | **IN** | On an armed audio track: input monitoring, hear the selected audio input through it (the studio's one monitoring switch; disabled until an audio input is chosen in the Input tab). |
 | Peak readout | Highest peak since reset, in dB; click to reset. |
 | Fader + meter | Volume on a console curve, down to −inf. Double-click: 0 dB; double-click the readout to type (`-6`, `-inf`); Shift-drag for fine moves. |
@@ -45,7 +45,7 @@ as a `solo_listen` event.
 
 The meters and peak readouts read the studio's live meter stream. The studio does not play
 audio live yet ([Transport](transport.md#playback)), so they stay at silence for now; use the
-[WAV bounce](files.md#bounce-to-wav) results (peak and RMS per file) to check levels.
+[export](files.md#export-audio) loudness reports to check levels.
 
 ## Keys (mixer focused)
 

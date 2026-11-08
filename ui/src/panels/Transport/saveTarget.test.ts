@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { replaces, saveTarget } from "./saveTarget";
+import { inFolder, replaces, saveTarget } from "./saveTarget";
 
 const recent = [
   { path: "/data/projects/Song A.nervess", name: "Song A", at: 1 },
@@ -18,5 +18,15 @@ describe("saveTarget", () => {
     expect(replaces(recent, "/data/projects", "Song A", null)?.name).toBe("Song A");
     expect(replaces(recent, "/data/projects", "Song A", "/data/projects/Song A.nervess")).toBeNull();
     expect(replaces(recent, "/data/projects", "Song B", null)).toBeNull();
+  });
+});
+
+describe("inFolder", () => {
+  it("puts a typed name in the folder shown, absolute paths as they are", () => {
+    expect(inFolder("/music/beats", "Song")).toBe("/music/beats/Song");
+    expect(inFolder("/music/beats/", "Song.nervess")).toBe("/music/beats/Song.nervess");
+    expect(inFolder("C:\\Music", "Song")).toBe("C:\\Music\\Song");
+    expect(inFolder("/music", "/elsewhere/Song")).toBe("/elsewhere/Song");
+    expect(inFolder("", "Song")).toBe("Song");
   });
 });

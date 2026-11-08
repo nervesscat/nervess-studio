@@ -32,6 +32,12 @@ pub type AudioCallback = Box<dyn FnMut(&[f32], usize) + Send>;
 pub trait AudioStream: Send {
     fn sample_rate(&self) -> u32;
     fn channels(&self) -> u16;
+    /// Frames from the sound reaching the input to the callback that delivers it (the
+    /// converter's, driver's and buffer's delay), as the device last reported; `None` when it
+    /// does not say.
+    fn latency_frames(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// Where audio inputs come from: cpal with the `hardware` feature, a fake in tests.
@@ -68,6 +74,9 @@ pub struct InputChannels {
 const CAPTURE: usize = 2 * 96_000 * 2;
 /// Room in the monitor ring; the hook keeps at most a few ms of it.
 const MONITOR: usize = 8192;
+
+/// How long a punch fades in and out at its edges, so the take does not click where it starts and stops.
+const PUNCH_FADE_SECONDS: f64 = 0.005;
 
 /// State shared by the tap, the recorder and the status.
 #[derive(Debug, Default)]
@@ -196,6 +205,9 @@ pub struct AudioRecording {
     /// Beat of the first frame in the file.
     file_start: Option<Beats>,
     stereo: bool,
+    /// Round-trip latency compensated, in input frames: a captured frame is placed this much
+    /// earlier than it arrived, where the performer heard the beat it was played to.
+    latency: u64,
     writer: Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>,
 }
 
@@ -243,8 +255,19 @@ impl AudioRecording {
             written: 0,
             file_start: None,
             stereo,
+            latency: 0,
             writer: Some(writer),
         })
+    }
+
+    /// Compensates `frames` of round-trip latency (input plus output, in input frames): what
+    /// was played against what was heard lands on the beat it was played to.
+    pub fn set_latency(&mut self, frames: u64) {
+        self.latency = frames;
+    }
+
+    pub fn latency(&self) -> u64 {
+        self.latency
     }
 
     pub fn track(&self) -> Id {
@@ -273,7 +296,9 @@ impl AudioRecording {
             return Ok(());
         };
         let bps = self.beats_per_second / self.sample_rate as f64;
-        let beat0 = self.anchor.1 - self.anchor.0 as f64 * bps;
+        // Latency compensation: a frame was played that much before it arrived.
+        let late = self.settings.audio_offset_seconds() * self.beats_per_second;
+        let beat0 = self.anchor.1 - (self.anchor.0 + self.latency) as f64 * bps - late;
         while input.capture.slots() >= 2 {
             let (Ok(l), Ok(r)) = (input.capture.pop(), input.capture.pop()) else {
                 break;
@@ -282,6 +307,15 @@ impl AudioRecording {
             self.drained += 1;
             if beat < from || beat >= to {
                 continue;
+            }
+            let mut gain = 1.0f32;
+            if let Some((_, po)) = self.settings.punch() {
+                // The frames written so far, and the frames left before the punch-out, each
+                // over the fade's length, scale the take in from silence and out to it.
+                let fade = (PUNCH_FADE_SECONDS * self.sample_rate as f64).max(1.0);
+                let into = self.written as f64 / fade;
+                let out = (po - beat) / bps / fade;
+                gain = into.min(out).clamp(0.0, 1.0) as f32;
             }
             if self.file_start.is_none() {
                 // A loop recording's file starts at the loop start, so every pass is a whole
@@ -301,10 +335,10 @@ impl AudioRecording {
                 self.file_start = Some(at);
             }
             if self.stereo {
-                writer.write_sample(l).map_err(wav_err)?;
-                writer.write_sample(r).map_err(wav_err)?;
+                writer.write_sample(l * gain).map_err(wav_err)?;
+                writer.write_sample(r * gain).map_err(wav_err)?;
             } else {
-                writer.write_sample(l).map_err(wav_err)?;
+                writer.write_sample(l * gain).map_err(wav_err)?;
             }
             self.written += 1;
         }
@@ -409,6 +443,66 @@ mod tests {
             tap.process(&block, 2);
             rec.drain(input).unwrap();
         }
+    }
+
+    #[test]
+    fn latency_compensation_dates_the_input_earlier() {
+        let (mut tap, mut input, _mon) = input(
+            48_000,
+            InputChannels {
+                first: 0,
+                stereo: false,
+            },
+        );
+        let path = tmp("latency.wav");
+        // 120 bpm, 500 ms late: what arrives in the first half second was played before 0.
+        let settings = RecordSettings {
+            audio_offset_ms: 500.0,
+            ..RecordSettings::default()
+        };
+        let mut rec =
+            AudioRecording::start(&input, 9, &path, 0.0, 0.0, 120.0, settings, None).unwrap();
+        feed(&mut tap, &mut input, &mut rec, 3.0);
+        let Some(Command::RecordAudio { start, length, .. }) = rec.finish(&mut input).unwrap()
+        else {
+            panic!()
+        };
+        assert!(start.abs() < 1e-3, "{start}");
+        assert!((length - 5.0).abs() < 1e-3, "{length}");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn latency_moves_what_was_captured_earlier() {
+        let mono = InputChannels {
+            first: 0,
+            stereo: false,
+        };
+        let frames = |latency: u64| {
+            let (mut tap, mut input, _mon) = input(48_000, mono);
+            let path = tmp(&format!("latency-{latency}.wav"));
+            let mut rec = AudioRecording::start(
+                &input,
+                1,
+                &path,
+                0.0,
+                -4.0,
+                120.0,
+                RecordSettings::default(),
+                None,
+            )
+            .unwrap();
+            rec.set_latency(latency);
+            assert_eq!(rec.latency(), latency);
+            feed(&mut tap, &mut input, &mut rec, 3.0);
+            rec.finish(&mut input).unwrap().unwrap();
+            let n = hound::WavReader::open(&path).unwrap().len();
+            let _ = std::fs::remove_file(&path);
+            n
+        };
+        // 10 ms of round trip: the frame that arrived 10 ms after the downbeat was played on it,
+        // so the file starts there and the same input fills 480 frames less from beat 0 on.
+        assert_eq!(frames(480), frames(0) - 480);
     }
 
     #[test]
@@ -534,6 +628,43 @@ mod tests {
         let rec = AudioRecording::start(&input, 1, &path, 0.0, 0.0, 120.0, settings, None).unwrap();
         assert!(rec.finish(&mut input).unwrap().is_none());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_punch_fades_its_edges_so_the_take_does_not_click() {
+        let (mut tap, mut input, _mon) = input(
+            48_000,
+            InputChannels {
+                first: 1,
+                stereo: false,
+            },
+        );
+        let path = tmp("punch-fade.wav");
+        let settings = RecordSettings {
+            punch: Some((1.0, 2.0)),
+            ..Default::default()
+        };
+        let mut rec =
+            AudioRecording::start(&input, 1, &path, 0.0, 0.0, 120.0, settings, None).unwrap();
+        feed(&mut tap, &mut input, &mut rec, 2.0);
+        rec.finish(&mut input).unwrap().unwrap();
+        let samples: Vec<f32> = hound::WavReader::open(&path)
+            .unwrap()
+            .samples::<f32>()
+            .map(|s| s.unwrap())
+            .collect();
+        let _ = std::fs::remove_file(&path);
+        // One beat at 120 bpm is 24 000 frames; the fade is 5 ms (240 frames) at each end.
+        assert_eq!(samples.len(), 24_000);
+        let mid = samples[12_000].abs();
+        assert!(mid > 0.1, "{mid}");
+        assert!(samples[0].abs() < 0.01 * mid, "{}", samples[0]);
+        assert!(
+            (samples[120].abs() - 0.5 * mid).abs() < 0.05 * mid,
+            "{}",
+            samples[120]
+        );
+        assert!(samples[23_999].abs() < 0.01 * mid, "{}", samples[23_999]);
     }
 
     #[test]

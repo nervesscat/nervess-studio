@@ -1,21 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
-import type { ActionEntry } from "../../api/types";
+import type { History } from "../../api/types";
 import { useStudio } from "../../store";
 import { GLOBAL, useShortcuts } from "../../shortcuts";
 import { describe, type Context } from "../../panels/ActionLog/describe";
-import { historyRows, undoStack, type HistoryRow, type Step } from "./history";
+import { fromHistory, historyRows, type HistoryRow, type Step } from "./history";
 import "./undohistory.css";
 import { Icon } from "../../components/Icon";
-
-/** Enough of the log to cover the session's 500-step history in most sessions. */
-const LIMIT = 2000;
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 function stepText(step: Step, ctx: Context): string {
+  if (step.named || step.entries.length === 0) return step.label ?? "";
   const first = describe(step.entries[0], ctx);
-  return step.entries.length > 1 ? `${first} + ${step.entries.length - 1} more` : first;
+  const count = step.count ?? step.entries.length;
+  return count > 1 ? `${first} + ${count - 1} more` : first;
 }
 
 /**
@@ -26,7 +25,7 @@ export function UndoHistory() {
   const [open, setOpen] = useState(false);
   const project = useStudio((s) => s.project);
   const devices = useStudio((s) => s.devices);
-  const [entries, setEntries] = useState<ActionEntry[] | null>(null);
+  const [history, setHistory] = useState<History | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cursor, setCursor] = useState(0);
@@ -41,10 +40,10 @@ export function UndoHistory() {
     let live = true;
     const t = setTimeout(() => {
       api
-        .actions(LIMIT)
-        .then((e) => {
+        .history()
+        .then((h) => {
           if (!live) return;
-          setEntries(Array.isArray(e) ? e : []);
+          setHistory(h);
           setFailed(false);
         })
         .catch(() => live && setFailed(true));
@@ -55,7 +54,7 @@ export function UndoHistory() {
     };
   }, [open, revision]);
 
-  const stack = useMemo(() => undoStack(entries ?? []), [entries]);
+  const stack = useMemo(() => fromHistory(history ?? { position: 0, steps: [], truncated: false, revision: 0 }), [history]);
   const rows = useMemo(() => historyRows(stack), [stack]);
   const ctx: Context = { project, devices };
   const currentIndex = rows.findIndex((r) => r.state === "current");
@@ -76,9 +75,11 @@ export function UndoHistory() {
     const n = row.position - stack.position;
     if (n === 0) return;
     setBusy(true);
-    const st = useStudio.getState();
     try {
-      for (let i = 0; i < Math.abs(n); i++) await (n < 0 ? st.undo() : st.redo());
+      // One request, however far: the session undoes or redoes every step on the way.
+      setHistory(await api.historyJump(row.position));
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -94,7 +95,7 @@ export function UndoHistory() {
     e.stopPropagation();
   };
 
-  const loading = entries === null && !failed;
+  const loading = history === null && !failed;
   const steps = stack.done.length + stack.undone.length;
 
   return (
@@ -111,7 +112,7 @@ export function UndoHistory() {
           </button>
         </div>
         <div className="uh-list" ref={list}>
-          {failed && <div className="uh-note">Could not read the action log.</div>}
+          {failed && <div className="uh-note">Could not read the undo history.</div>}
           {loading && <div className="uh-note">Loading…</div>}
           {!loading &&
             rows.map((r, i) => {
@@ -120,14 +121,14 @@ export function UndoHistory() {
               const cls = ["uh-row", `is-${r.state}`, base ? "is-base" : "", i === cursor ? "is-cursor" : ""].filter(Boolean).join(" ");
               return (
                 <div
-                  key={base ? "base" : e!.seq}
+                  key={r.position}
                   className={cls}
                   title={base ? undefined : r.step!.entries.map((x) => describe(x, ctx)).join("\n")}
                   onPointerEnter={() => setCursor(i)}
                   onClick={() => void jump(r)}
                 >
                   <span className="uh-mark">{r.state === "current" ? "▶" : ""}</span>
-                  <span className="uh-text">{base ? (stack.fromLoad ? "Original project" : "Earlier history (not in the log)") : stepText(r.step!, ctx)}</span>
+                  <span className="uh-text">{base ? (stack.fromLoad ? "Original project" : "Earlier history (past the undo limit)") : stepText(r.step!, ctx)}</span>
                   {e && <span className={`uh-actor is-${e.actor.kind}`}>{e.actor.kind === "agent" ? e.actor.name : e.source}</span>}
                   {e && <span className="uh-time">{clock(e.at_ms)}</span>}
                 </div>

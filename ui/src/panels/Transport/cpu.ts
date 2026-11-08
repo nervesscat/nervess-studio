@@ -31,6 +31,9 @@ export function describeAudio(a: AudioInfo | null, load: number): string {
     out,
     `${a.xruns} dropout${a.xruns === 1 ? "" : "s"} since the output opened`,
   ];
+  if (a.latency_frames && a.sample_rate > 0) {
+    lines.push(`Delay compensation: ${((a.latency_frames / a.sample_rate) * 1000).toFixed(1)} ms (${a.latency_frames} samples)`);
+  }
   if (a.realtime && !a.realtime.realtime && a.realtime.via !== "unknown") {
     lines.push("The audio thread runs at normal priority (nervess doctor says how to fix it)");
   }

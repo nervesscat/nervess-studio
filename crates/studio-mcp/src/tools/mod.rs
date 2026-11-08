@@ -24,6 +24,7 @@ pub mod history;
 pub mod inbox;
 pub mod inputs;
 pub mod interchange;
+pub mod latency;
 pub mod level;
 pub mod links;
 pub mod live;
@@ -121,6 +122,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(track_presets::tools());
     v.extend(mixer::tools());
     v.extend(stereomap::tools());
+    v.extend(latency::tools());
     v.extend(gainstage::tools());
     v.extend(phase::tools());
     v.extend(placement::tools());

@@ -13,6 +13,7 @@ import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
 import { SidechainPicker } from "./SidechainPicker";
 import { PluginCrashStrip, PluginSandboxSwitch } from "./PluginCrash";
+import { Vst3PresetPicker } from "./Vst3Presets";
 import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 import { Icon } from "../../components/Icon";
 
@@ -272,6 +273,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
       </div>
       {hosted && <PluginCrashStrip device={device} />}
       {hosted && <PluginSandboxSwitch device={device} />}
+      {hosted && device.kind.startsWith("vst3:") && <Vst3PresetPicker device={device} />}
       {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
         <LearnDevice.Provider value={device.id}>

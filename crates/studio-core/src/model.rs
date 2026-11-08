@@ -484,6 +484,10 @@ pub struct Bus {
     /// effects, the whole mix in mono).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mono: bool,
+    /// Nudges the channel in time, in milliseconds (-100..100): later when positive, earlier
+    /// when negative (everything else is held back by delay compensation to make room).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub delay_ms: f32,
 }
 
 fn unity() -> f32 {
@@ -493,6 +497,9 @@ fn unity() -> f32 {
 fn is_unity(v: &f32) -> bool {
     *v == 1.0
 }
+
+/// The furthest a track delay nudges a channel, either way, in milliseconds.
+pub const MAX_TRACK_DELAY_MS: f32 = 100.0;
 
 impl Default for Bus {
     fn default() -> Self {
@@ -504,6 +511,7 @@ impl Default for Bus {
             phase_invert: false,
             width: 1.0,
             mono: false,
+            delay_ms: 0.0,
         }
     }
 }
@@ -605,6 +613,9 @@ pub struct Note {
     pub length: Beats,
     /// 0 to 1.
     pub velocity: f32,
+    /// A muted note stays in the clip (drawn hollow in the piano roll) but does not play.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
 }
 
 /// A value that changes over the arrangement: breakpoints for one target.

@@ -1,5 +1,6 @@
 use super::*;
 use studio_core::Send as TrackSend;
+use studio_core::{Actor, Session, Source};
 
 const BITWIG_EXAMPLE: &str = include_str!("../../fixtures/dawproject/bitwig-5.0-example.xml");
 const FEATURES: &str = include_str!("../../fixtures/dawproject/features.xml");
@@ -577,6 +578,110 @@ fn round_trip_keeps_the_project() {
 }
 
 #[test]
+fn a_warped_clip_exports_its_warp_markers_as_warp_points() {
+    let dir = tmp("warp");
+    std::fs::write(dir.join("loop.wav"), wav(4.0, 48_000)).unwrap();
+    let mut s = Session::new(Project::default());
+    let me = Actor::human();
+    let t = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Loop".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAudioClip {
+                track: t,
+                start: 4.0,
+                length: 4.0,
+                source: "loop.wav".into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let warp = [
+        Command::SetAudioWarp {
+            clip: c,
+            enabled: Some(true),
+            original_bpm: Some(60.0),
+            mode: None,
+        },
+        Command::AddWarpMarker {
+            clip: c,
+            sample_seconds: 0.0,
+            beat: Some(0.0),
+            snap: None,
+        },
+        // The sample's first second over the clip's first beat, its next over three.
+        Command::AddWarpMarker {
+            clip: c,
+            sample_seconds: 1.0,
+            beat: Some(1.0),
+            snap: None,
+        },
+        Command::AddWarpMarker {
+            clip: c,
+            sample_seconds: 2.0,
+            beat: Some(4.0),
+            snap: None,
+        },
+    ];
+    s.execute_batch(&me, Source::Ui, warp.to_vec()).unwrap();
+    let (bytes, report) = export(s.project(), Some(&dir)).unwrap();
+    assert!(report
+        .warnings
+        .iter()
+        .all(|w| !w.contains("Loop") || !w.contains("warp")));
+    let archive = Archive::read(&bytes).unwrap();
+    let xml = std::str::from_utf8(archive.get("project.xml").unwrap()).unwrap();
+    let doc = roxmltree::Document::parse(xml).unwrap();
+    let points: Vec<(f64, f64)> = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("Warp"))
+        .map(|w| {
+            (
+                attr_f64(w, "time").unwrap(),
+                attr_f64(w, "contentTime").unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(points, vec![(0.0, 0.0), (1.0, 1.0), (4.0, 2.0)]);
+    // And back: the clip comes in warped, with a marker on each point.
+    let opts = ImportOptions {
+        audio_dir: dir.join("in"),
+        ..Default::default()
+    };
+    let import = import(&Project::default(), &bytes, &opts).unwrap();
+    let mut p = Project::default();
+    run_all(&mut p, &import);
+    let ClipContent::Audio { warp, .. } = &p.clips[0].content else {
+        panic!()
+    };
+    assert!(warp.enabled);
+    let back: Vec<(f64, f64)> = warp
+        .markers
+        .iter()
+        .map(|m| (m.beat, m.sample_seconds))
+        .collect();
+    assert_eq!(back.len(), 3, "{back:?}");
+    for ((b, s), (eb, es)) in back.iter().zip([(0.0, 0.0), (1.0, 1.0), (4.0, 2.0)]) {
+        assert!(close(*b, eb) && close(*s, es), "{back:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn export_is_a_valid_archive() {
     let dir = tmp("archive");
     let src = rich_project(&dir);
@@ -697,7 +802,14 @@ fn reads_the_official_bitwig_example() {
     assert_eq!(*offset_seconds, 0.0);
     assert!(source.ends_with("Drumfunk3 170bpm.wav"));
     assert!(Path::new(source).exists());
-    // 8 beats at 149 BPM is 3.22 s of a 2.82 s loop: stretched, which nervess cannot do.
+    // 8 beats at 149 BPM is 3.22 s of a 2.82 s loop: stretched, so it comes in warped, its
+    // markers on the file's warp points (the loop's end on the clip's last beat).
+    let ClipContent::Audio { warp, .. } = &a[0].content else {
+        panic!()
+    };
+    assert!(warp.enabled, "{warp:?}");
+    let last = warp.markers.last().unwrap();
+    assert!((last.beat - a[0].length).abs() < 1e-6, "{warp:?}");
     assert!(
         import.warnings.iter().any(|w| w.contains("time-stretched")),
         "{:?}",

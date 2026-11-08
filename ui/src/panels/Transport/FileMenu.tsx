@@ -76,6 +76,7 @@ export function FileMenu() {
           {item("Save", "Ctrl+S", () => st().saveProject())}
           {item("Save as…", "Ctrl+Shift+S", () => st().setDialog("saveAs"))}
           {item("Unsaved work and autosave…", null, () => st().setDialog("unsaved"))}
+          {item("Audio settings…", null, () => st().setDialog("audio"))}
           <div className="fm-sep" />
           {item("Import MIDI, audio or DAWproject…", "Ctrl+I", openImport)}
           {item("Export MIDI", null, async () => {

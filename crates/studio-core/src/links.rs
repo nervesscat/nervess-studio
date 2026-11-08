@@ -128,12 +128,16 @@ pub(crate) fn follow(p: &mut Project, cmd: &Command, out: &Outcome) {
         AddNotes { clip, .. }
         | UpdateNote { clip, .. }
         | RemoveNotes { clip, .. }
+        | SetNotesMuted { clip, .. }
         | SetNotes { clip, .. }
         | SetControllerLane { clip, .. }
         | TransformNotes { clip, .. }
         | SetAudioClip { clip, .. }
-        | SetAudioClipProps { clip, .. }
-        | SetClipGainEnvelope { clip, .. }
+        | SetAudioWarp { clip, .. }
+        | SetAudioPitch { clip, .. }
+        | AddWarpMarker { clip, .. }
+        | MoveWarpMarker { clip, .. }
+        | RemoveWarpMarker { clip, .. }
         | SetAudioClipProps { clip, .. }
         | SetClipGainEnvelope { clip, .. }
         | SelectTake { clip, .. }
@@ -276,6 +280,35 @@ mod tests {
         assert_eq!(lanes(b), lanes(a));
         assert_eq!(lanes(b).len(), 1);
         assert!(lanes(c).is_empty(), "an unlinked copy keeps its own");
+    }
+
+    #[test]
+    fn muting_a_note_in_one_linked_clip_mutes_it_in_all() {
+        let (mut s, [a, b, c]) = pattern();
+        run(&mut s, Command::LinkClips { clips: vec![a, b] });
+        let muted = |s: &Session, id| match &s.project().clip(id).unwrap().content {
+            ClipContent::Midi { notes } => notes.iter().map(|n| n.muted).collect::<Vec<_>>(),
+            _ => unreachable!(),
+        };
+        let first = match &s.project().clip(a).unwrap().content {
+            ClipContent::Midi { notes } => notes[0].id,
+            _ => unreachable!(),
+        };
+        run(
+            &mut s,
+            Command::SetNotesMuted {
+                clip: a,
+                notes: vec![first],
+                muted: true,
+            },
+        );
+        assert_eq!(muted(&s, a), vec![true, false]);
+        assert_eq!(muted(&s, b), vec![true, false]);
+        assert_eq!(
+            muted(&s, c),
+            vec![false, false],
+            "an unlinked copy plays on"
+        );
     }
 
     #[test]

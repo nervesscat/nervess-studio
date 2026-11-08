@@ -1,8 +1,8 @@
 //! The audio clip editing tools for the UI: `POST /api/audio-tools/<tool>` with the tool's
 //! arguments as the JSON body runs that MCP tool as the human (logged from the UI), and answers
 //! what the tool answers, or `{error}` with 422. Only the audio clip tools are reachable here:
-//! the ones that read sample files (transients, slicing, consolidating, zero-crossing trims),
-//! which the UI cannot do with plain commands.
+//! the ones that read sample files (transients, slicing, consolidating, zero-crossing trims,
+//! tempo detection for warping, audio quantize), which the UI cannot do with plain commands.
 
 use super::error;
 use crate::state::AppState;
@@ -31,6 +31,8 @@ pub const TOOLS: &[&str] = &[
     "crossfade_clips",
     "level_clip",
     "normalize_clips",
+    "warp_clip",
+    "quantize_audio",
 ];
 
 pub fn router() -> Router<AppState> {
@@ -178,6 +180,23 @@ mod tests {
         .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
         assert!(v["error"].as_str().unwrap().contains("audio"), "{v}");
+        // Warping runs too, as the human: the clip follows the tempo from 96 bpm.
+        let (s, v) = call(
+            &app,
+            "/api/audio-tools/warp_clip",
+            json!({ "clip": clip, "warp": true, "original_bpm": 96 }),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["warp"], true);
+        {
+            let st = state.studio.lock().unwrap();
+            let ClipContent::Audio { warp, .. } = &st.session.project().clip(clip).unwrap().content
+            else {
+                panic!()
+            };
+            assert_eq!(warp.original_bpm, Some(96.0));
+        }
         let (s, _) = call(&app, "/api/audio-tools/execute", json!({})).await;
         assert_eq!(s, StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(dir).ok();

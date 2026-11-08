@@ -393,6 +393,9 @@ export function SampleBrowser() {
             <option key={k}>{k}</option>
           ))}
         </select>
+        <button className={`sb-tag${sort === "taste" ? " on" : ""}`} onClick={() => setSort(sort === "taste" ? "name" : "taste")} title="For you: samples most like your favourites and recently used ones first">
+          ✦ For you
+        </button>
         <label className="sb-toggle" title="Previews of loops follow the project tempo (time-stretched, pitch kept)">
           <input type="checkbox" checked={settings.sync} onChange={(e) => setSettings({ sync: e.target.checked })} /> Sync
         </label>

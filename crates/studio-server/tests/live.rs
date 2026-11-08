@@ -124,6 +124,8 @@ async fn playing_streams_the_playhead_and_real_meters() {
     assert!(lvl > 0.01 && lvl <= 1.0, "track meter {lvl}: {m}");
     assert!(m["master"][0].as_f64().unwrap() > 0.01, "{m}");
     assert!(m["master_rms"][0].as_f64().unwrap() > 0.0, "{m}");
+    let rms = m["track_rms"][&key][0].as_f64().unwrap();
+    assert!(rms > 0.0 && rms <= lvl, "track rms {rms}: {m}");
     let a = &m["master_analysis"];
     assert!(a["correlation"].as_f64().unwrap() > 0.5, "{m}");
     assert_eq!(a["bands"].as_array().unwrap().len(), 31, "{m}");

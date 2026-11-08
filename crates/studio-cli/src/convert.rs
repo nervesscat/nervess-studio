@@ -75,12 +75,42 @@ pub fn resample(a: &Stereo, to: u32) -> Stereo {
     }
 }
 
+/// Cuts the silence (below `threshold_db` on both channels) from the start and the end, with
+/// 5 ms fades at the new edges so the cuts do not click. Returns the frames cut at each end.
+pub fn trim(a: &mut Stereo, threshold_db: f32) -> (usize, usize) {
+    let t = 10f32.powf(threshold_db / 20.0);
+    let loud = |i: usize| a.left[i].abs() > t || a.right[i].abs() > t;
+    let n = a.len();
+    let Some(first) = (0..n).find(|&i| loud(i)) else {
+        return (0, 0);
+    };
+    let last = (0..n).rev().find(|&i| loud(i)).unwrap_or(first);
+    // Keep a hair before the first sound and a short tail after the last.
+    let pad = (a.sample_rate as usize) / 200;
+    let start = first.saturating_sub(pad);
+    let end = (last + 1 + pad * 4).min(n);
+    a.left = a.left[start..end].to_vec();
+    a.right = a.right[start..end].to_vec();
+    let fade = pad.min(a.len() / 2);
+    let len = a.len();
+    for i in 0..fade {
+        let g = i as f32 / fade as f32;
+        for ch in [&mut a.left, &mut a.right] {
+            ch[i] *= g;
+            ch[len - 1 - i] *= g;
+        }
+    }
+    (start, n - end)
+}
+
 pub struct Options {
     pub rate: Option<u32>,
     pub bits: Option<String>,
     pub gain_db: f32,
     pub normalize_db: Option<f32>,
     pub mono: bool,
+    /// Trim silence below this level (dBFS) from both ends.
+    pub trim_db: Option<f32>,
 }
 
 pub fn convert(input: &Path, output: &Path, opts: &Options) -> Result<crate::render::Rendered> {
@@ -93,6 +123,12 @@ pub fn convert(input: &Path, output: &Path, opts: &Options) -> Result<crate::ren
             bail!("sample rate must be 8000 to 192000");
         }
         audio = resample(&audio, r);
+    }
+    if let Some(db) = opts.trim_db {
+        trim(&mut audio, db);
+        if audio.is_empty() {
+            bail!("{}: nothing above {db} dBFS to keep", input.display());
+        }
     }
     if opts.mono {
         for (l, r) in audio.left.iter_mut().zip(audio.right.iter_mut()) {
@@ -146,6 +182,22 @@ mod tests {
         assert!(err < 0.01, "max error {err}");
         let up = resample_channel(&x, 48_000, 96_000);
         assert_eq!(up.len(), 9600);
+    }
+
+    #[test]
+    fn trim_cuts_silence_at_both_ends() {
+        let mut v = vec![0.0f32; 48_000];
+        v.extend(sine(440.0, 48_000, 4800));
+        v.extend(vec![0.0; 48_000]);
+        let mut a = Stereo {
+            sample_rate: 48_000,
+            left: v.clone(),
+            right: v,
+        };
+        let (head, tail) = trim(&mut a, -60.0);
+        assert!(head > 47_000 && tail > 47_000, "{head} {tail}");
+        assert!(a.len() < 6_000 && a.len() >= 4_800, "{}", a.len());
+        assert_eq!(a.left[0], 0.0, "faded in");
     }
 
     #[test]

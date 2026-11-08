@@ -74,7 +74,7 @@ fn generates_a_library_with_kits_loops_and_presets() {
             .any(|s| s.kit.as_deref() == Some(kit) && s.tags.iter().any(|t| t == "kick"))
     };
     assert!(kick("808 Classic") && kick("909 House") && kick("707 Dance"));
-    for bpm in [90.0, 124.0, 128.0, 140.0] {
+    for bpm in [90.0, 124.0, 128.0, 140.0, 170.0, 174.0] {
         assert!(
             m.samples.iter().any(|s| s.is_loop && s.bpm == Some(bpm)),
             "no loop at {bpm}"

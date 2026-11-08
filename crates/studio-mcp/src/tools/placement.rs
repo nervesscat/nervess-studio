@@ -3,13 +3,13 @@
 //! right so that each frequency range is balanced between the sides, louder parts nearer the
 //! middle, quieter ones further out.
 
-use super::analysis::db;
+use super::analysis::{db, par_map};
 use super::render::{range, SAMPLE_RATE};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use studio_core::{Command, Id, Project, Source, TrackKind};
+use studio_core::{Command, Id, Project, Source, Track, TrackKind};
 use studio_engine::analysis::{spectrum_bands, to_db};
 use studio_engine::Stereo;
 
@@ -176,31 +176,35 @@ fn place_in_stereo(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let any_solo = p.tracks.iter().any(|t| t.solo);
     let mix_before = studio_engine::render(p, SAMPLE_RATE, from, seconds);
     let secs = mix_before.seconds();
-    let parts: Vec<Part> = p
+    let heard: Vec<&Track> = p
         .tracks
         .iter()
         .filter(|t| matches!(t.kind, TrackKind::Instrument | TrackKind::Audio))
         .filter(|t| !t.mute && (!any_solo || t.solo))
-        .filter_map(|t| {
-            let audio = studio_engine::render(&alone(p, t.id), SAMPLE_RATE, from, Some(secs));
-            let pw = power(&audio);
-            if pw <= 1e-12 {
-                return None;
-            }
-            let band = spectrum_bands(&audio)
-                .into_iter()
-                .max_by(|x, y| x.rms_db.total_cmp(&y.rms_db))
-                .map(|b| b.name)
-                .unwrap_or("mid");
-            Some(Part {
-                id: t.id,
-                name: t.name.clone(),
-                power: pw,
-                band,
-                pan: t.bus.pan,
-            })
-        })
         .collect();
+    // Each track alone renders side by side.
+    let parts: Vec<Part> = par_map(&heard, |t| {
+        let audio = studio_engine::render(&alone(p, t.id), SAMPLE_RATE, from, Some(secs));
+        let pw = power(&audio);
+        if pw <= 1e-12 {
+            return None;
+        }
+        let band = spectrum_bands(&audio)
+            .into_iter()
+            .max_by(|x, y| x.rms_db.total_cmp(&y.rms_db))
+            .map(|b| b.name)
+            .unwrap_or("mid");
+        Some(Part {
+            id: t.id,
+            name: t.name.clone(),
+            power: pw,
+            band,
+            pan: t.bus.pan,
+        })
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     let placed = place(&parts, &centre, width);
     let mut plan = Plan::new(ctx);
     let mut moves = Vec::new();

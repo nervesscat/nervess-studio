@@ -2,7 +2,7 @@
 
 # `load_dx_sysex`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › DX7 SysEx · `crates/studio-mcp/src/tools/sysex.rs`
 
 Read a Yamaha DX7 SysEx file (.syx: a 32-voice cartridge bank or a single voice). Without `device`, lists the voice names. With `device` (a synth.dx; "Track" means its instrument), loads `voice` (1-based number or name, default 1) into it as one undoable step: every parameter reset to its default, then the voice's values.
 

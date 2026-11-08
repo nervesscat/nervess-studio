@@ -23,7 +23,7 @@ How keys resolve:
 | End | Go to the song end |
 | Ctrl+← / Ctrl+→ | Playhead back / forward one bar (*repeat*) |
 | Ctrl+L | Loop on / off |
-| Ctrl+R | Record arm (UI only, see [Recording](recording.md)) |
+| Shift+R / Ctrl+R | Record, and stop recording ([Recording](recording.md)) |
 | Ctrl+M | Metronome on / off (UI only) |
 | Ctrl+↑ / Ctrl+↓ | Tempo +1 / −1 BPM (*repeat*) |
 | Ctrl+Shift+↑ / Ctrl+Shift+↓ | Tempo +0.1 / −0.1 BPM (*repeat*) |

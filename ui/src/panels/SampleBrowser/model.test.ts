@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { searchParams } from "../../api/browser";
-import { fmtSeconds, splitTags, keyShift, parseKey, previewPlan, queryFor, secondsToNextBar, subfolders } from "./model";
+import { fmtSeconds, splitTags, tempoRange, keyShift, parseKey, previewPlan, queryFor, secondsToNextBar, subfolders } from "./model";
 
 describe("sample browser model", () => {
   it("reads keys and finds the shortest shift between them", () => {
@@ -50,6 +50,7 @@ describe("sample browser model", () => {
     expect(fmtSeconds(65)).toBe("1:05");
     expect(secondsToNextBar(3, 120, 4)).toBeCloseTo(0.5);
     expect(secondsToNextBar(4, 120, 4)).toBe(0);
+    expect(tempoRange(125)).toEqual([117.5, 132.5]);
     expect(splitTags("Verse, keeper,, too bright , verse")).toEqual(["verse", "keeper", "too bright"]);
   });
 });

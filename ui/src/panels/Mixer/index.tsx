@@ -23,6 +23,7 @@ import { addVcaCommand, clearSoloCommands, isHeard, linkedMuteCommands, linkedSo
 import { loadMeterMode, METER_MODES, saveMeterMode, type MeterMode } from "./meterModes";
 import { sceneKeys, Scenes } from "./Scenes";
 import { Strip } from "./Strip";
+import { memberCount, visibleStrips } from "./fold";
 import { VcaStrip } from "./VcaStrip";
 import { hiddenCount, loadView, saveView, viewTracks, type MixerView } from "./views";
 import "./mixer.css";
@@ -73,6 +74,11 @@ export function Mixer() {
     saveMeterMode(m);
   };
   const [peakReset, setPeakReset] = useState(0);
+  // Folding a group (here or in the playlist) hides the strips of the tracks inside it.
+  const collapsedGroups = useStudio((s) => s.ui.collapsedGroups);
+  const setUi = useStudio((s) => s.setUi);
+  const toggleFold = (group: Id) =>
+    setUi({ collapsedGroups: collapsedGroups.includes(group) ? collapsedGroups.filter((g) => g !== group) : [...collapsedGroups, group] });
   // Spill: the mixer shows only one VCA's tracks (and the returns), until clicked again.
   const [spill, setSpill] = useState<Id | null>(null);
   const spilled = spill !== null && project?.vcas?.some((v) => v.id === spill) ? spill : null;
@@ -82,7 +88,8 @@ export function Mixer() {
     setViewState(v);
     saveView(v);
   };
-  const split = splitReturns(viewTracks(spillTracks(project?.tracks ?? [], spilled), view));
+  // Folds hide first, then the view and the spill: each is a filter, so the order only matters for ancestors.
+  const split = splitReturns(viewTracks(spillTracks(visibleStrips(project?.tracks ?? [], collapsedGroups), spilled), view));
   const hidden = project ? hiddenCount(project.tracks, project.vcas?.length ?? 0, view) : 0;
   // Sends reach every return, shown or not.
   const returnList = useShared(splitReturns(project?.tracks ?? []).returns.map((r) => ({ id: r.id, name: r.name })));
@@ -227,6 +234,9 @@ export function Mixer() {
                   sends={t.sends}
                   returns={t.kind === "return" ? undefined : returnList}
                   firstReturn={t.kind === "return" && i === split.tracks.length}
+                  folded={t.kind === "group" ? collapsedGroups.includes(t.id) : undefined}
+                  foldCount={t.kind === "group" ? memberCount(project.tracks, t.id) : undefined}
+                  onFold={t.kind === "group" ? () => toggleFold(t.id) : undefined}
                   alignSends={returnList.length > 0}
                   silent={!isHeard(t, anySolo)}
                   model={{ track: t, project }}

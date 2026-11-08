@@ -21,6 +21,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("resonance", "Resonance", 0.0, 1.0, 0.6, Unit::Normal).group("Vowel"),
         ParamInfo::new("lfo_rate", "LFO Rate", 0.05, 10.0, 1.0, Unit::Hz).group("LFO"),
         ParamInfo::new("lfo_depth", "LFO Depth", 0.0, 1.0, 0.0, Unit::Normal).group("LFO"),
+        ParamInfo::new("lfo_sync", "LFO Sync", 0.0, 1.0, 0.0, Unit::Toggle).group("LFO"),
+        ParamInfo::choice("lfo_division", "LFO Division", DIVISIONS, 4).group("LFO"),
         ParamInfo::new("env_amount", "Env Amount", -1.0, 1.0, 0.0, Unit::Normal).group("Envelope"),
         ParamInfo::new("env_release", "Env Release", 20.0, 1_000.0, 150.0, Unit::Ms)
             .group("Envelope"),
@@ -29,6 +31,24 @@ pub static INFO: DeviceInfo = DeviceInfo {
         ParamInfo::new("mix", "Mix", 0.0, 1.0, 1.0, Unit::Normal).group("Output"),
     ],
 };
+
+const DIVISIONS: &[&str] = &[
+    "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32",
+];
+/// Beats (quarter notes) per LFO cycle for each division.
+const DIVISION_BEATS: [f32; 11] = [
+    16.0,
+    8.0,
+    4.0,
+    2.0,
+    1.0,
+    2.0 / 3.0,
+    0.5,
+    1.0 / 3.0,
+    0.25,
+    1.0 / 6.0,
+    0.125,
+];
 
 static PRESETS: &[Preset] = &[
     Preset {
@@ -106,6 +126,17 @@ static PRESETS: &[Preset] = &[
         ],
     },
     Preset {
+        name: "Synced Talker",
+        tags: &["sync", "talking", "rhythmic", "synth"],
+        params: &[
+            ("vowel", 2.0),
+            ("lfo_sync", 1.0),
+            ("lfo_division", 6.0),
+            ("lfo_depth", 1.0),
+            ("resonance", 0.75),
+        ],
+    },
+    Preset {
         name: "Gentle Vowel Colour",
         tags: &["subtle", "colour", "mix", "drums"],
         params: &[("vowel", 1.0), ("resonance", 0.3), ("mix", 0.4)],
@@ -139,6 +170,10 @@ pub struct Formant {
     output: f32,
     mix: Smoother,
     lfo: Lfo,
+    lfo_rate: f32,
+    lfo_sync: bool,
+    lfo_division: usize,
+    bpm: f32,
     env: EnvelopeFollower,
     filters: [[Svf; 3]; 2],
     /// Band-pass peak normaliser (k of the SVF) and per-formant gains.
@@ -162,6 +197,10 @@ impl Formant {
             output: 1.0,
             mix: Smoother::new(1.0, 20.0, sample_rate),
             lfo,
+            lfo_rate: 1.0,
+            lfo_sync: false,
+            lfo_division: 4,
+            bpm: 120.0,
             env: EnvelopeFollower::new(5.0, 150.0, Detect::Peak, sample_rate),
             filters: Default::default(),
             k: 1.0,
@@ -170,6 +209,15 @@ impl Formant {
         };
         f.retune(0.0);
         f
+    }
+
+    fn update_lfo(&mut self) {
+        let hz = if self.lfo_sync {
+            self.bpm / 60.0 / DIVISION_BEATS[self.lfo_division]
+        } else {
+            self.lfo_rate
+        };
+        self.lfo.set_rate(hz, self.sr);
     }
 
     /// The SVF resonance (0..1) for the Resonance knob: Q from about 3 to 25.
@@ -199,6 +247,11 @@ impl Formant {
 }
 
 impl Effect for Formant {
+    fn set_tempo(&mut self, bpm: f32) {
+        self.bpm = bpm.clamp(20.0, 999.0);
+        self.update_lfo();
+    }
+
     fn info(&self) -> &'static DeviceInfo {
         &INFO
     }
@@ -208,7 +261,18 @@ impl Effect for Formant {
             "vowel" => self.vowel.target = value.clamp(0.0, 4.0),
             "shift" => self.shift = value.clamp(-12.0, 12.0),
             "resonance" => self.resonance = value.clamp(0.0, 1.0),
-            "lfo_rate" => self.lfo.set_rate(value.clamp(0.05, 10.0), self.sr),
+            "lfo_rate" => {
+                self.lfo_rate = value.clamp(0.05, 10.0);
+                self.update_lfo();
+            }
+            "lfo_sync" => {
+                self.lfo_sync = value >= 0.5;
+                self.update_lfo();
+            }
+            "lfo_division" => {
+                self.lfo_division = value.round().clamp(0.0, (DIVISIONS.len() - 1) as f32) as usize;
+                self.update_lfo();
+            }
             "lfo_depth" => self.lfo_depth = value.clamp(0.0, 1.0),
             "env_amount" => self.env_amount = value.clamp(-1.0, 1.0),
             "env_release" => self.env.set_times(5.0, value.clamp(20.0, 1_000.0), self.sr),
@@ -341,5 +405,18 @@ mod tests {
             assert!(l.iter().chain(&r).all(|x| *x == 0.0), "{} reset", p.name);
         }
         assert_eq!(Formant::new(SR).latency(), 0);
+    }
+
+    #[test]
+    fn synced_lfo_follows_the_tempo() {
+        let mut fx = Formant::new(SR);
+        fx.set_param("lfo_sync", 1.0);
+        fx.set_param("lfo_division", 4.0);
+        fx.set_tempo(120.0);
+        fx.reset();
+        // A quarter note at 120 bpm is 2 Hz: a quarter cycle in 6000 samples.
+        fx.process(&mut [0.0; 6_000], &mut [0.0; 6_000]);
+        let moved = fx.lfo.phase();
+        assert!((moved - 0.25).abs() < 1e-3, "moved {moved}");
     }
 }

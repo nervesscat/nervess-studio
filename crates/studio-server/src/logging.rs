@@ -106,11 +106,21 @@ pub fn init(level: &str, dir: Option<&Path>) -> LogGuard {
         .with(filter)
         .with(file)
         .with(stderr)
+        .with(studio_errors::ErrorLayer)
         .try_init()
         .is_ok();
     if installed {
         let _ = RELOAD.set(handle);
         *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = level.to_ascii_lowercase();
+        if let Some(dir) = dir {
+            // The dev error log (`errors.jsonl`) and the panic records it gets, next to the
+            // studio's own log.
+            if let Err(e) = studio_errors::open(&dir.join("errors.jsonl")) {
+                tracing::warn!("error log in {}: {e}", dir.display());
+            }
+            studio_errors::install_panic_hook();
+            studio_errors::spawn_drainer();
+        }
     }
     if let (true, Some(e), Some(dir)) = (installed, error, dir) {
         tracing::warn!("log file in {}: {e}; logging to stderr only", dir.display());

@@ -9,6 +9,7 @@ pub mod controllers;
 pub mod copy;
 pub mod dawproject;
 pub mod demos;
+pub mod dev_errors;
 pub mod errors;
 pub mod export;
 pub mod files;
@@ -53,6 +54,7 @@ pub fn app(state: AppState) -> Router {
         .merge(history::router())
         .merge(transport::router())
         .merge(log::router())
+        .merge(dev_errors::router())
         .merge(files::router())
         .merge(demos::router())
         .merge(browse::router())

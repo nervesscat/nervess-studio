@@ -16,6 +16,7 @@ agent, is one undoable step and lands in the action log.
 | [Device rack](device-rack.md) | A track's instrument and effect chain: parameters, presets, faces. |
 | [Sound macros](macros.md) | Brighter, warmer, more space...: changing a sound in words, on a device or a whole track. |
 | [Browser](browser.md) | Finding instruments, effects and presets and adding them. |
+| [Sample browser and library](sample-browser.md) | The built-in sample library, your folders, tempo/key columns, synced previews, tags, kits. |
 | [Action log](action-log.md) | Who did what, filters, undo, export. |
 | [Your taste](taste.md) | What the studio learns about your taste, the Profile tab (pin, forget, reset, export, delete), what agents do with it. |
 | [MIDI hardware](midi.md) | Controllers in (routing, monitor), hardware synths out (external instruments), MIDI clock and sync, MIDI files. |

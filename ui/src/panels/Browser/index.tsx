@@ -175,6 +175,7 @@ export function Browser() {
         <input
           type="search"
           placeholder="Search devices and presets"
+          aria-label="Search devices and presets"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -190,7 +191,13 @@ export function Browser() {
           }}
         />
       </div>
-      <div className="br-list" ref={listRef} tabIndex={0} onKeyDown={onKey}>
+      <div
+        className="br-list"
+        ref={listRef}
+        tabIndex={0}
+        onKeyDown={onKey}
+        data-hint="Double-click or Enter: add (an instrument on a new or the selected empty track, an effect on the selected track) · Shift+Enter: replace the selected track's instrument · Drag onto a track"
+      >
         {devices.length === 0 && <div className="muted">Loading devices…</div>}
         {devices.length > 0 && rows.length === 0 && <div className="muted">No devices match “{query}”.</div>}
         {rows.map((r) => {

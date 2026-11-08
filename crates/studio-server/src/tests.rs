@@ -13,7 +13,7 @@ use studio_core::{Project, Session};
 use studio_log::ActionLog;
 use tower::ServiceExt;
 
-fn studio(tag: &str) -> (Router, PathBuf) {
+pub(crate) fn studio(tag: &str) -> (Router, PathBuf) {
     let dir = std::env::temp_dir().join(format!("studio-http-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let log = ActionLog::open(dir.join("actions.jsonl")).unwrap();
@@ -26,7 +26,12 @@ fn studio(tag: &str) -> (Router, PathBuf) {
     (routes::app(state), dir)
 }
 
-async fn call(app: &Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+pub(crate) async fn call(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let req = Request::builder().method(method).uri(uri);
     let req = match body {
         Some(b) => req

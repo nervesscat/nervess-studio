@@ -217,7 +217,27 @@ pub enum MtcRate {
 }
 
 impl MtcRate {
-    fn code(self) -> u8 {
+    /// The rate as the API names it: "24", "25", "29.97" (drop-frame) or "30".
+    pub fn from_name(s: &str) -> Option<Self> {
+        match s {
+            "24" => Some(Self::Fps24),
+            "25" => Some(Self::Fps25),
+            "29.97" => Some(Self::Fps2997Drop),
+            "30" => Some(Self::Fps30),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Fps24 => "24",
+            Self::Fps25 => "25",
+            Self::Fps2997Drop => "29.97",
+            Self::Fps30 => "30",
+        }
+    }
+
+    pub(crate) fn code(self) -> u8 {
         match self {
             Self::Fps24 => 0,
             Self::Fps25 => 1,
@@ -226,7 +246,7 @@ impl MtcRate {
         }
     }
 
-    fn from_code(c: u8) -> Self {
+    pub(crate) fn from_code(c: u8) -> Self {
         match c & 3 {
             0 => Self::Fps24,
             1 => Self::Fps25,

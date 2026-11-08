@@ -675,6 +675,24 @@ export interface RealtimeStatus {
 }
 
 /** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
+/** An output device the studio can play on, from `GET /api/audio/devices`. */
+export interface OutputDevice {
+  name: string;
+  /** The system's default output. */
+  default: boolean;
+  /** The usual rates it plays (empty when it does not say). */
+  sample_rates: number[];
+  default_sample_rate: number | null;
+  /** Its buffer size range in frames, when it has one. */
+  buffer_range: [number, number] | null;
+}
+
+/** The output the studio plays on now (null on the silent clock) and the devices it can use. */
+export interface OutputDevices {
+  current: string | null;
+  devices: OutputDevice[];
+}
+
 export interface AudioInfo {
   device: string | null;
   sample_rate: number;

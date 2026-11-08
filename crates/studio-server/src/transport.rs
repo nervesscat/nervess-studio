@@ -50,6 +50,33 @@ pub fn set_output(device: Option<String>, buffer_frames: Option<u32>) {
     *OUTPUT.write().unwrap_or_else(|e| e.into_inner()) = (device, buffer_frames);
 }
 
+/// The output devices the studio can play on, on the default audio API (`GET /api/audio/devices`).
+/// Empty without the `audio` feature.
+pub fn output_devices() -> Vec<studio_engine::output::DeviceDetail> {
+    #[cfg(feature = "audio")]
+    {
+        studio_engine::output::output_devices_detail(None)
+    }
+    #[cfg(not(feature = "audio"))]
+    {
+        Vec::new()
+    }
+}
+
+/// Makes `device` (by name; `None` or empty: the default device) the one the next open asks for,
+/// keeping the buffer size. For this process only: `config.toml` sets the device at start.
+/// A name no device has is refused.
+pub fn choose_output_device(device: Option<String>) -> Result<(), String> {
+    let device = device.filter(|d| !d.is_empty());
+    if let Some(name) = &device {
+        if !output_devices().iter().any(|d| &d.name == name) {
+            return Err(format!("no output device named {name:?}"));
+        }
+    }
+    OUTPUT.write().unwrap_or_else(|e| e.into_inner()).0 = device;
+    Ok(())
+}
+
 /// What the studio plays on: `GET /api/audio`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioInfo {

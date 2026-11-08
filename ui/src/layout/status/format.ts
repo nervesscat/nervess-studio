@@ -1,7 +1,7 @@
 // What the status bar's right half says, as pure functions: audio format, buffer, free disk
-// and the project's save state.
+// and the project's save state, and the labels of the output device list.
 
-import type { AudioInfo, DiskInfo, ProjectFileStatus } from "../../api/types";
+import type { AudioInfo, DiskInfo, OutputDevice, ProjectFileStatus } from "../../api/types";
 
 /** "48 kHz", "44.1 kHz". */
 export function formatRate(hz: number): string {
@@ -53,6 +53,11 @@ export const SAVE_LABEL: Record<SaveState, string> = {
   unsaved: "Unsaved changes",
   never: "Not saved yet",
 };
+
+/** A device's entry in the status bar's list. */
+export function deviceLabel(d: OutputDevice): string {
+  return d.default ? `${d.name} (system default)` : d.name;
+}
 
 /** The audio segment's tooltip. */
 export function describeOutput(a: AudioInfo): string {

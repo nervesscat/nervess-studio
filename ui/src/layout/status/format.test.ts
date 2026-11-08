@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diskLevel, formatBuffer, formatBytes, formatRate, saveState } from "./format";
+import { deviceLabel, diskLevel, formatBuffer, formatBytes, formatRate, saveState } from "./format";
 
 describe("status bar formats", () => {
   it("reads sample rates and buffers", () => {
@@ -28,5 +28,13 @@ describe("status bar formats", () => {
     expect(saveState({ path: "/a.nervess", dirty: true })).toBe("unsaved");
     expect(saveState({ path: null, dirty: true })).toBe("never");
     expect(saveState(undefined)).toBe("never");
+  });
+});
+
+describe("output device list", () => {
+  it("labels the system default", () => {
+    const d = { name: "Speakers", default: true, sample_rates: [48000], default_sample_rate: 48000, buffer_range: null };
+    expect(deviceLabel(d)).toBe("Speakers (system default)");
+    expect(deviceLabel({ ...d, name: "USB DAC", default: false })).toBe("USB DAC");
   });
 });

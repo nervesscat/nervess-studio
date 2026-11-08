@@ -6,6 +6,7 @@ import { describeOutput, diskLevel, formatBuffer, formatBytes, formatRate, SAVE_
 import { useStatusInfo } from "./status/useStatusInfo";
 import { autosavedLabel, useAutosaved } from "./status/useAutosaved";
 import { useHoverHint } from "./status/hint";
+import { OutputDeviceSelect } from "./status/OutputDevice";
 import "./status/status.css";
 
 /**
@@ -69,6 +70,7 @@ export function StatusBar() {
           Disk <b>{formatBytes(disk.free_bytes)}</b> free
         </span>
       )}
+      {audio && <OutputDeviceSelect current={audio.device} />}
       {audio && (
         <span className="status-seg" title={describeOutput(audio)}>
           {audio.device ? "" : "Silent · "}

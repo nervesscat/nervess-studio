@@ -17,6 +17,7 @@ import type {
   AdjectiveResult,
   AdjectiveTarget,
   AudioInfo,
+  OutputDevices,
   Command,
   DeviceInfoWithPresets,
   MeterFrame,
@@ -144,6 +145,11 @@ export const api = {
   /** Reopens the audio output (a new default device, or the silent clock). */
   disk: () => fetch("/api/status/disk").then((r) => json<DiskInfo>(r)),
   reopenAudio: (silent?: boolean) => post("/api/audio", { action: "reopen", silent }).then((r) => json<AudioInfo>(r)),
+  /** The output devices the studio can play on. */
+  audioDevices: () => fetch("/api/audio/devices").then((r) => json<OutputDevices>(r)),
+  /** Plays on this device from now on (null: the system default), reopening the output. */
+  useOutputDevice: (device: string | null) =>
+    post("/api/audio", { action: "use_device", device }).then((r) => json<AudioInfo>(r)),
   inbox: {
     list: () => fetch("/api/inbox").then((r) => json<InboxRequest[]>(r)),
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),

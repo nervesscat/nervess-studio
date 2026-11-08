@@ -906,3 +906,24 @@ async fn save_as_names_an_untitled_project_after_its_file() {
     let (_, p) = call(&app, "GET", "/api/project", None).await;
     assert_eq!(p["name"], json!("Untitled"));
 }
+
+#[tokio::test]
+async fn the_output_devices_are_listed_and_an_unknown_one_is_refused() {
+    let (app, dir) = studio("devices");
+    let (s, v) = call(&app, "GET", "/api/audio/devices", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["devices"].is_array(), "{v}");
+    // The silent clock has no device to name.
+    assert!(v["current"].is_null(), "{v}");
+    let (s, _) = call(
+        &app,
+        "POST",
+        "/api/audio",
+        Some(json!({"action": "use_device", "device": "no such device"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = call(&app, "POST", "/api/audio", Some(json!({"action": "nope"}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let _ = std::fs::remove_dir_all(dir);
+}

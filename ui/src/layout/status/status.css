@@ -10,3 +10,5 @@ button.status-seg:hover { background: var(--hover); color: var(--text); }
 .status-seg.is-cpu-warn b { color: var(--warn); }
 .status-seg.is-cpu-hot b, .status-seg.is-xruns b { color: var(--danger); }
 .status-info { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.status-select { max-width: 16rem; height: auto; padding: 0 4px; border: 1px solid var(--line); border-radius: 3px; background: none; color: var(--muted); font: var(--fs-tiny) var(--mono); }
+.status-select:hover, .status-select:focus-visible { color: var(--text); }

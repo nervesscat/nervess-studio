@@ -22,8 +22,8 @@ authoritative lists of instruments, effects and agent tools.
 - [x] Monitor controls (mono, dim, cut), DSP load and overload count
 - [x] Output device and buffer size by name in the config file or `--audio-device` /
       `--buffer-size`
-- [ ] Choosing the output device from the UI, and a device list (today: the config, or the
-      system default reopened from the CPU gauge)
+- [x] Choosing the output device from the status bar, and a device list (for this run;
+      `config.toml` sets it at start)
 - [x] Automation lanes in the model and the engine: track volume and pan, master volume, any
       device parameter
 - [x] Drawing automation: lanes under the playlist (selected track or master, curves, range

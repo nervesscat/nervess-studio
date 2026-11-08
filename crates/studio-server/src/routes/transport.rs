@@ -8,6 +8,9 @@
 //!   before it ran; `latency_frames`: how far delay compensation holds the audio back);
 //!   `POST /api/audio {action: "reopen", silent?}` closes the output and opens it again (the
 //!   default device as it is now, or the silent clock), keeping position and playback.
+//! - `GET /api/audio/devices` → `{current, devices: [{name, default, sample_rates, ...}]}`;
+//!   `POST /api/audio {action: "use_device", device}` opens that device (`null`: the default)
+//!   and plays on it from now on, for this run; an unknown name is a 400.
 //!
 //! Every transport change is also pushed to the sockets; play (with the loop region, if any),
 //! stop and auditions are logged as taste events.
@@ -30,6 +33,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/audition", post(post_audition))
         .route("/api/wheels", post(post_wheels))
         .route("/api/audio", get(get_audio).post(post_audio))
+        .route("/api/audio/devices", get(get_audio_devices))
 }
 
 #[derive(Deserialize)]
@@ -189,11 +193,26 @@ struct AudioBody {
     action: String,
     #[serde(default)]
     silent: Option<bool>,
+    #[serde(default)]
+    device: Option<String>,
 }
 
 async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Response {
-    if b.action != "reopen" {
-        return error(StatusCode::BAD_REQUEST, "action: reopen");
+    match b.action.as_str() {
+        "reopen" => {}
+        "use_device" => {
+            // Listing devices may take a moment on some APIs: off the request thread.
+            let chosen = tokio::task::spawn_blocking(move || {
+                crate::transport::choose_output_device(b.device)
+            })
+            .await;
+            match chosen {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => return error(StatusCode::BAD_REQUEST, e),
+                Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e),
+            }
+        }
+        _ => return error(StatusCode::BAD_REQUEST, "action: reopen or use_device"),
     }
     let mode = b.silent.map(|s| {
         if s {
@@ -212,6 +231,14 @@ async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Res
 
 async fn get_audio(State(st): State<AppState>) -> Json<Value> {
     Json(audio_json(&st))
+}
+
+async fn get_audio_devices(State(st): State<AppState>) -> Response {
+    let current = st.audio.lock().unwrap().info().device.clone();
+    match tokio::task::spawn_blocking(crate::transport::output_devices).await {
+        Ok(devices) => Json(json!({ "current": current, "devices": devices })).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 /// `GET /api/audio`'s answer (also the MCP `get_audio_status` tool's).

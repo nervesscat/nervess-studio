@@ -6,6 +6,7 @@
 
 pub mod analysis;
 mod automation;
+pub mod channel;
 pub mod clip_audio;
 pub mod crossfade;
 pub mod flac;

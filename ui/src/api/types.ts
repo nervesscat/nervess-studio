@@ -289,6 +289,8 @@ export interface Bus {
   phase_invert?: boolean;
   /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
   width?: number;
+  /** Summed to mono after the width (on the master: the whole mix). Absent when not. */
+  mono?: boolean;
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */

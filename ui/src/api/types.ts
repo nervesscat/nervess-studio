@@ -1581,6 +1581,15 @@ export interface AdjectiveResult {
   sends?: { to: string; from_db: number; to_db: number }[];
 }
 
+/** Which plugin kinds run in a host process of their own (`GET /api/plugins/sandboxed`). */
+export interface SandboxChoice {
+  kinds: string[];
+  /** `NERVESS_STUDIO_PLUGIN_SANDBOX` runs every plugin in a host process; the choice is moot. */
+  all: boolean;
+  /** A plugin host binary is installed; without one nothing can run sandboxed. */
+  host_found: boolean;
+}
+
 /** A hosted plugin device running now (`GET /api/plugins/running`). */
 export interface RunningPlugin {
   device: Id;

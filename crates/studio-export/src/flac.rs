@@ -1,7 +1,8 @@
 //! FLAC: fixed 4096-frame blocks, the better of independent or left/side stereo per block,
 //! fixed linear predictors (order 0 to 4) or verbatim per channel, and partitioned Rice coding
 //! of the residual; mono or stereo at 16 or 24 bits. Tags go in a VORBIS_COMMENT block and the
-//! cover in a PICTURE block. No MD5 (allowed: zero means "not computed").
+//! cover in a PICTURE block. STREAMINFO carries the MD5 of the audio, so `flac -t` and players
+//! can verify the file.
 
 use crate::metadata::Tags;
 
@@ -76,7 +77,7 @@ pub fn encode(channels: &[Vec<i32>], sample_rate: u32, bits: u32, tags: &Tags) -
     w.bits(channels.len() as u64 - 1, 3);
     w.bits(bits as u64 - 1, 5);
     w.bits(n as u64, 36);
-    w.bytes(&[0; 16]); // MD5 not computed
+    w.bytes(&audio_md5(channels, n, bits));
     let last = blocks.len() - 1;
     for (i, (kind, body)) in blocks.iter().enumerate() {
         w.bits((i == last) as u64, 1);
@@ -87,6 +88,25 @@ pub fn encode(channels: &[Vec<i32>], sample_rate: u32, bits: u32, tags: &Tags) -
     let mut out = w.finish();
     out.extend_from_slice(&frames);
     out
+}
+
+/// The MD5 FLAC's STREAMINFO holds: of the interleaved samples, each little-endian in
+/// `bits / 8` bytes.
+pub fn audio_md5(channels: &[Vec<i32>], n: usize, bits: u32) -> [u8; 16] {
+    use md5::{Digest, Md5};
+    let bytes = (bits / 8) as usize;
+    let mut h = Md5::new();
+    let mut buf = Vec::with_capacity(4096 * channels.len() * bytes);
+    for start in (0..n).step_by(4096) {
+        buf.clear();
+        for i in start..(start + 4096).min(n) {
+            for c in channels {
+                buf.extend_from_slice(&c[i].to_le_bytes()[..bytes]);
+            }
+        }
+        h.update(&buf);
+    }
+    h.finalize().into()
 }
 
 fn encode_frame(number: u64, ch: &[&[i32]], bits: u32) -> Vec<u8> {
@@ -477,6 +497,27 @@ mod tests {
         assert_eq!(r.get_tag("ISRC").next(), Some("USS1Z2600001"));
         assert_eq!(r.vendor(), Some("test"));
         assert!(bytes.windows(png.len()).any(|w| w == png));
+    }
+
+    #[test]
+    fn streaminfo_carries_the_md5_of_the_samples() {
+        // MD5 of no data is the well-known d41d8cd9...
+        assert_eq!(
+            audio_md5(&[vec![], vec![]], 0, 16)[..4],
+            [0xd4, 0x1d, 0x8c, 0xd9]
+        );
+        let l = vec![1, -2, 300];
+        let r = vec![-1, 2, -300];
+        let bytes = encode(&[l.clone(), r.clone()], 48_000, 16, &tags());
+        let (reader, _) = decode(&bytes);
+        let mut raw = Vec::new();
+        for i in 0..3 {
+            raw.extend((l[i] as i16).to_le_bytes());
+            raw.extend((r[i] as i16).to_le_bytes());
+        }
+        use md5::{Digest, Md5};
+        let want: [u8; 16] = Md5::digest(&raw).into();
+        assert_eq!(reader.streaminfo().md5sum, want);
     }
 
     #[test]

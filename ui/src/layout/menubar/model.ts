@@ -25,6 +25,9 @@ export interface MenuState {
   hasProject: boolean;
   hasTrack: boolean;
   dirty: boolean;
+  /** The session has a step to undo / redo (Edit greys the item out otherwise). */
+  canUndo?: boolean;
+  canRedo?: boolean;
   /** Recent projects, newest first (File menu). */
   recent: { name: string; path: string }[];
 }
@@ -121,8 +124,8 @@ export function buildMenus(
       label: "Edit",
       mnemonic: "E",
       items: list([
-        "Undo",
-        "Redo",
+        sc("Undo", { disabled: state.canUndo === false }),
+        sc("Redo", { disabled: state.canRedo === false }),
         "Undo history",
         SEPARATOR,
         sc("Cut clips", { label: "Cut" }),

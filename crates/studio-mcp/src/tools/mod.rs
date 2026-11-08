@@ -17,6 +17,7 @@ pub mod drums;
 pub mod edit_ops;
 pub mod fades;
 pub mod files;
+pub mod freeze;
 pub mod gainstage;
 pub mod groups;
 pub mod hints;
@@ -130,6 +131,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(sidechain::tools());
     v.extend(routing::tools());
     v.extend(render::tools());
+    v.extend(freeze::tools());
     v.extend(files::tools());
     v.extend(copy::tools());
     v.extend(recovery::tools());

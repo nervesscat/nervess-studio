@@ -22,6 +22,12 @@ export function onPreview(l: Listener): () => void {
 
 export const previewing = () => playing;
 
+/** How far the preview is, 0..1 (looping previews wrap), or null when nothing plays. */
+export function previewProgress(): number | null {
+  if (!el || playing === null || !el.duration || !Number.isFinite(el.duration)) return null;
+  return Math.min(1, el.currentTime / el.duration);
+}
+
 /** Stops whatever is previewing. */
 export function stopPreview() {
   if (timer) clearTimeout(timer);

@@ -42,6 +42,8 @@ default = ["audio", "hardware"]
 # Play on the default audio device (cpal; ALSA headers on Linux). Without it, or without a
 # device, the engine runs on a silent clock.
 audio = ["studio-engine/realtime"]
+# ASIO on Windows (needs the ASIO SDK to build; docs/BUILDING.md). A no-op elsewhere.
+asio = ["audio", "studio-engine/asio"]
 # Carry the built UI (ui/dist, so `pnpm build` first) inside the binary: one file that serves
 # the whole studio. A UI found on disk (--ui, NERVESS_UI_DIR, ui/dist) still wins.
 embed-ui = ["dep:include_dir"]

@@ -12,6 +12,7 @@ pub mod comping;
 pub mod consolidate;
 pub mod controllers;
 pub mod copy;
+pub mod cpu;
 pub mod describe;
 pub mod devices;
 pub mod drums;
@@ -157,6 +158,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(transport::tools());
     v.extend(live::tools());
     v.extend(audio::tools());
+    v.extend(cpu::tools());
     v.extend(recording::tools());
     v.extend(comping::tools());
     v.extend(record_settings::tools());

@@ -25,6 +25,8 @@ import {
   type PresetFilter,
 } from "./model";
 import "./presets.css";
+import { presetRowMenu } from "./menu";
+import { openContextMenu } from "../../overlays/ContextMenu";
 import { EmptyState } from "../../components/EmptyState";
 
 export type PresetTab = "devices" | "chains" | "templates";
@@ -336,8 +338,30 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
   // Thousands of factory presets: the rows are built again only when the list, the cursor or the
   // device they would apply to changes, not on every edit of the project. Their handlers read
   // the latest closures through `live`, so a kept row never acts on an old project.
-  const live = useRef({ setCursor, applyPreset, star, renameDialog, remove, tags, userTools });
-  live.current = { setCursor, applyPreset, star, renameDialog, remove, tags, userTools };
+  /** Right-click on a device preset: apply, audition, favourite, and rename / delete your own. */
+  const presetMenu = (ev: React.MouseEvent, e: PresetEntry) => {
+    ev.preventDefault();
+    setCursor(e.key);
+    const user = e.source === "user";
+    openContextMenu(
+      ev.clientX,
+      ev.clientY,
+      presetRowMenu({
+        primary: {
+          label: target ? `Apply to ${target.name || target.kind}` : "Apply (select a device first)",
+          disabled: !canApply(e),
+          run: () => void applyPreset(e),
+        },
+        audition: { disabled: !canApply(e), run: () => void auditionPreset(e) },
+        favourite: e.favourite,
+        toggleFavourite: () => void toggleFavourite(e.key, !e.favourite),
+        rename: user ? () => renameDialog("preset", e.name, (to: string) => api.presets.rename(e.kind, e.name, to)) : undefined,
+        remove: user ? () => remove("preset", e.name, () => api.presets.delete(e.kind, e.name)) : undefined,
+      }),
+    );
+  };
+  const live = useRef({ setCursor, applyPreset, star, renameDialog, remove, tags, userTools, presetMenu });
+  live.current = { setCursor, applyPreset, star, renameDialog, remove, tags, userTools, presetMenu };
   const targetKind = target?.kind ?? null;
   const deviceRows = useMemo(() => {
     const { star, tags, userTools } = live.current;
@@ -350,6 +374,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       className={`ps-row${cursor === e.key ? " is-cursor" : ""}${targetKind === e.kind ? " applies" : ""}`}
       onClick={() => h().setCursor(e.key)}
       onDoubleClick={() => void h().applyPreset(e)}
+      onContextMenu={(ev) => h().presetMenu(ev, e)}
     >
       {star(e.key, e.favourite)}
       <span className="ps-name">{e.name}</span>
@@ -376,6 +401,25 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
         className={`ps-row${cursor === key ? " is-cursor" : ""}`}
         onClick={() => setCursor(key)}
         onDoubleClick={() => track && void act(() => api.chains.apply(track.id, c.name))}
+        onContextMenu={(ev) => {
+          ev.preventDefault();
+          setCursor(key);
+          openContextMenu(
+            ev.clientX,
+            ev.clientY,
+            presetRowMenu({
+              primary: {
+                label: track ? `Apply chain to ${track.name}` : "Apply chain (select a track first)",
+                disabled: !track,
+                run: () => track && void act(() => api.chains.apply(track.id, c.name)),
+              },
+              favourite: c.favourite,
+              toggleFavourite: () => void toggleFavourite(key, !c.favourite),
+              rename: () => renameDialog("chain", c.name, (to) => api.chains.rename(c.name, to)),
+              remove: () => remove("chain", c.name, () => api.chains.delete(c.name)),
+            }),
+          );
+        }}
       >
         {star(key, c.favourite)}
         <span className="ps-name">{c.name}</span>
@@ -405,6 +449,21 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
             className={`ps-row${cursor === key ? " is-cursor" : ""}`}
             onClick={() => setCursor(key)}
             onDoubleClick={() => newFromTemplate(t)}
+            onContextMenu={(ev) => {
+              ev.preventDefault();
+              setCursor(key);
+              openContextMenu(
+                ev.clientX,
+                ev.clientY,
+                presetRowMenu({
+                  primary: { label: "New project from this template…", run: () => newFromTemplate(t) },
+                  favourite: t.favourite,
+                  toggleFavourite: () => void toggleFavourite(key, !t.favourite),
+                  rename: t.builtin ? undefined : () => renameDialog("template", t.name, (to) => api.templates.rename(t.name, to)),
+                  remove: t.builtin ? undefined : () => remove("template", t.name, () => api.templates.delete(t.name)),
+                }),
+              );
+            }}
             title={t.description}
           >
             {star(key, t.favourite)}

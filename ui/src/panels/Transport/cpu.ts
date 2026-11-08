@@ -24,7 +24,7 @@ export function formatCpu(load: number): string {
 export function describeAudio(a: AudioInfo | null, load: number): string {
   if (!a) return "Audio engine: not reachable";
   const out = a.device
-    ? `${a.device}, ${(a.sample_rate / 1000).toFixed(1)} kHz, ${a.channels} ch`
+    ? `${a.device}${a.host ? ` via ${a.host.toUpperCase()}` : ""}, ${(a.sample_rate / 1000).toFixed(1)} kHz, ${a.channels} ch`
     : `Silent clock (no audio device${a.fallback ? `: ${a.fallback}` : ""})`;
   const latency = a.device && a.output_latency_ms != null ? `, ${a.output_latency_ms.toFixed(1)} ms out` : "";
   const lines = [
@@ -39,6 +39,6 @@ export function describeAudio(a: AudioInfo | null, load: number): string {
     lines.push("The audio thread runs at normal priority (nervess doctor says how to fix it)");
   }
   if (a.stalled) lines.push("The device stopped calling back: reopening it");
-  lines.push("Click to reopen the audio output");
+  lines.push("Click to reopen the audio output; right-click for the audio settings");
   return lines.join("\n");
 }

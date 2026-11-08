@@ -12,6 +12,7 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | **Solo clear** | Lit while anything is soloed; clears every solo (solo-safe tracks stay safe). |
 | **Store** / scene / **Recall** / **Update** / **×** | Mixer scenes: *Store* keeps every level, pan, mute, solo, trim, width, polarity, send, VCA and the master level as a new scene; *Recall* sets the console back to the chosen scene in one undo step (its tooltip says how many strips change); *Update* overwrites it with the console as it is; *×* removes it. |
 | Pan law | How every pan knob shares a channel: *0 dB (comp.)* (the default: centre at unity, hard sides +3 dB), *−3 dB*, *−4.5 dB*, *−6 dB* (linear) or *Balance* (centre at unity on both sides, turning only turns the other side down). |
+| **Trk** / **Grp** / **Ret** / **VCA** | Which strips the mixer shows: instrument and audio tracks, groups, returns, VCA faders (remembered; outlined while something is hidden). Sends still reach hidden returns. |
 | **Narrow** | Narrow strips, to fit more tracks (the width knob hides). |
 | **Reset peaks** | Clear every strip's peak readout. |
 
@@ -35,7 +36,8 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 **VCA strips** sit after the returns: a VCA's fader adds its level to every track on it and
 its **M** mutes them, without moving their own faders, so their balance stays. Its list shows
 the tracks on it; *+ sel* / *− sel* puts the selected track on it or takes it off. Double-click
-its name to rename, right-click to remove (its tracks keep their faders).
+its name to rename, right-click to remove (its tracks keep their faders). *spill* shows only its tracks
+(with the groups they sit in and the returns) until clicked again (*all*).
 
 Strips of tracks that cannot be heard (muted, or silenced by another track's solo) are dimmed.
 Every change is a command: undoable and in the action log. Turning a solo on is also logged

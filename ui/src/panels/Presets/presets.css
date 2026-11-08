@@ -8,7 +8,8 @@
 .ps-count { color: var(--dim); font: var(--fs-tiny) var(--mono); padding: 0 4px; }
 .ps-offline { flex: none; padding: 3px 8px; font-size: var(--fs-tiny); color: var(--warn); border-bottom: 1px solid var(--line); }
 .ps-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0; }
-.ps-row { display: flex; align-items: center; gap: 6px; height: 20px; padding: 0 6px 0 2px; white-space: nowrap; cursor: default; color: var(--muted); font-size: var(--fs-small); }
+/* 20px: ROW_H in index.tsx (the device list is virtual). */
+.ps-row { display: flex; align-items: center; gap: 6px; height: 20px; flex: none; padding: 0 6px 0 2px; white-space: nowrap; cursor: default; color: var(--muted); font-size: var(--fs-small); }
 .ps-row.applies { color: var(--text); }
 .ps-row:hover { background: var(--hover); }
 .ps-row.is-cursor { background: var(--sel); color: var(--text-bright); }

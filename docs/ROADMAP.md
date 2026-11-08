@@ -108,8 +108,8 @@ authoritative lists of instruments, effects and agent tools.
 - [x] Sound in words: `apply_adjective` (brighter, warmer, more space...), `describe_sound`
 - [x] Taste profile learnt incrementally from the action log; an inbox for the human's requests
 - [x] Agent kit: a Claude Code plugin, example agents in Python and TypeScript, an agent guide
-- [ ] Connecting an MCP client in one step (today: copy the JSON from the
-      [MCP page](manual/mcp.md))
+- [x] Connecting an MCP client in one step: `nervess mcp-config --install` registers the
+      studio with Claude Code, and the app's Connect sheet copies the JSON for other clients
 
 ## Server, files and command line
 

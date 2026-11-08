@@ -11,6 +11,8 @@ export interface DeviceMenuDeps {
   applyPreset: (name: string) => void;
   /** Moves every param to these values (one set_params). */
   moveTo: (values: Record<string, number>) => void;
+  /** Where the device is not shown in full (a mixer insert): opens it in the rack. */
+  open?: () => void;
 }
 
 export interface DeviceMenuCtx {
@@ -23,11 +25,15 @@ export interface DeviceMenuCtx {
   presets: Preset[];
   /** The preset the device matches ("" = none). */
   current: string;
+  /** The chain runs top to bottom (the mixer): Move up / down instead of left / right. */
+  vertical?: boolean;
 }
 
 export function deviceMenu(c: DeviceMenuCtx, d: DeviceMenuDeps): MenuEntry[] {
   const { device, info } = c;
   return tidyEntries([
+    d.open && { label: "Open in the rack", run: d.open },
+    d.open && SEPARATOR,
     { label: "Bypass", checked: device.bypass, run: () => d.run({ type: "set_bypass", device: device.id, bypass: !device.bypass }) },
     SEPARATOR,
     c.presets.length > 0 && {
@@ -37,9 +43,9 @@ export function deviceMenu(c: DeviceMenuCtx, d: DeviceMenuDeps): MenuEntry[] {
     info && { label: "Reset to defaults", run: () => d.moveTo(presetValues(info, null)) },
     info && { label: "Randomise", run: () => d.moveTo(randomValues(info, device)) },
     SEPARATOR,
-    c.isEffect && { label: "Move left", disabled: c.index <= 0, run: () => d.run({ type: "move_effect", device: device.id, index: c.index - 1 }) },
+    c.isEffect && { label: c.vertical ? "Move up" : "Move left", disabled: c.index <= 0, run: () => d.run({ type: "move_effect", device: device.id, index: c.index - 1 }) },
     c.isEffect && {
-      label: "Move right",
+      label: c.vertical ? "Move down" : "Move right",
       disabled: c.index >= c.count - 1,
       run: () => d.run({ type: "move_effect", device: device.id, index: c.index + 1 }),
     },

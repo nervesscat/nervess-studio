@@ -88,7 +88,7 @@ pub fn describe(p: &Project, clip: Id) -> Value {
         fade_in_beats,
         fade_out_beats,
         props,
-        ..
+        warp,
     } = &c.content
     else {
         return Value::Null;
@@ -117,6 +117,8 @@ pub fn describe(p: &Project, clip: Id) -> Value {
         "normalize_loudness_db": props.normalize_loudness_db,
         "remove_dc": props.remove_dc,
         "gain_envelope": envelope,
+        // Tempo-following and pitch (null for a plain clip): get_warp has the markers.
+        "warp": super::warp::brief(warp),
     })
 }
 

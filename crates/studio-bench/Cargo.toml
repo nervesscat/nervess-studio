@@ -12,6 +12,7 @@ studio-synths.workspace = true
 studio-fx.workspace = true
 studio-engine.workspace = true
 studio-dsp.workspace = true
+studio-files.workspace = true
 
 [dev-dependencies]
 studio-io.workspace = true

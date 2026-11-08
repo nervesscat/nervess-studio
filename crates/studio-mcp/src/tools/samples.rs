@@ -11,16 +11,21 @@ use studio_synths::factory::{self, Kind};
 use studio_synths::sampler::load_source;
 
 /// The instruments that take samples through their data keys.
-const SAMPLE_KINDS: &[&str] = &["synth.sampler", "synth.drumsampler"];
+const SAMPLE_KINDS: &[&str] = &[
+    "synth.sampler",
+    "synth.drumsampler",
+    "synth.drummachine",
+    "synth.slicer",
+];
 
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "load_sample",
-            description: "Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler), checked by decoding it first. `path` is a WAV file (absolute, or relative to the data directory) or \"factory:<name>\" (see list_factory_samples). `slot`: \"sample\" (default; the sampler's single sample), \"zone.<name>\" (a key/velocity zone: `root` key, `lo`..`hi` keys, optional `vel_lo`..`vel_hi`), \"folder\" (a directory of WAVs named by note, e.g. piano_C4.wav) or \"pad.1\"..\"pad.16\" (drum sampler pads; \"kit\" loads a folder of hits onto them). One undoable step; returns the sample's length, rate, channels and the file's root key and loop, if any.",
+            description: "Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler, synth.drummachine, synth.slicer), checked by decoding it first. `path` is a WAV or FLAC file (absolute, or relative to the data directory) or \"factory:<name>\" (see list_factory_samples). `slot`: \"sample\" (default; the sampler's single sample), \"zone.<name>\" (a key/velocity zone: `root` key, `lo`..`hi` keys, optional `vel_lo`..`vel_hi`), \"folder\" (a directory of WAVs named by note, e.g. piano_C4.wav) or \"pad.1\"..\"pad.16\" (drum sampler pads; \"kit\" loads a folder of hits onto them). The slicer takes one loop on \"sample\" and chops it into slices on notes 36 up (set its cuts exactly with set_device_data key \"slices\"). One undoable step; returns the sample's length, rate, channels and the file's root key and loop, if any.",
             input_schema: || json!({ "type": "object", "properties": {
                 "device": { "type": ["integer", "string"], "description": "Device id, or a track name for its instrument" },
-                "path": { "type": "string", "description": "WAV path, a folder (slot \"folder\"), or \"factory:<name>\"" },
+                "path": { "type": "string", "description": "WAV or FLAC path, a folder (slot \"folder\"), or \"factory:<name>\"" },
                 "slot": { "type": "string", "description": "\"sample\", \"zone.<name>\", \"folder\", \"pad.<1-16>\" or \"kit\"" },
                 "root": { "type": ["integer", "string"], "description": "Zone root key (MIDI number or name like C4); default the file's, else 60" },
                 "lo": { "type": ["integer", "string"], "description": "Zone lowest key; default 0" },
@@ -107,7 +112,12 @@ fn load_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         ));
     }
     let slot = args::opt_str(a, "slot")?.unwrap_or("sample").trim();
-    let drums = kind == "synth.drumsampler";
+    let drums = kind == "synth.drumsampler" || kind == "synth.drummachine";
+    if kind == "synth.slicer" && slot != "sample" {
+        return Err(format!(
+            "{kind} takes one loop, on slot \"sample\"; got {slot:?}"
+        ));
+    }
     let pad = slot
         .strip_prefix("pad.")
         .map(|n| n.parse::<u8>().ok().filter(|n| (1..=16).contains(n)));
@@ -152,14 +162,10 @@ fn load_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         let wavs = std::fs::read_dir(dir)
             .map_err(|e| e.to_string())?
             .filter_map(|e| e.ok())
-            .filter(|e| {
-                e.path()
-                    .extension()
-                    .is_some_and(|x| x.eq_ignore_ascii_case("wav"))
-            })
+            .filter(|e| studio_synths::sampler::is_audio_file(&e.path()))
             .count();
         if wavs == 0 {
-            return Err(format!("{} holds no .wav files", dir.display()));
+            return Err(format!("{} holds no .wav or .flac files", dir.display()));
         }
         (source.clone(), json!({ "wav_files": wavs }))
     } else {
@@ -280,7 +286,9 @@ mod tests {
             json!({ "device": "Keys", "path": "samples/ramp.wav", "slot": "zone.low",
                     "root": "C3", "lo": 0, "hi": 59, "vel_lo": 0, "vel_hi": 100 }),
         );
-        assert!(z["value"].as_str().unwrap().starts_with("48 0 59 0 100 /"));
+        let zone = z["value"].as_str().unwrap();
+        let file = zone.strip_prefix("48 0 59 0 100 ").unwrap();
+        assert!(Path::new(file).is_absolute(), "{zone}");
         s.ok("undo", json!({}));
         s.ok("undo", json!({}));
         assert!(data(&s).is_empty());
@@ -315,6 +323,28 @@ mod tests {
             .is_err());
         assert_eq!(s.project(), &before);
         assert_eq!(s.session.revision(), rev);
+    }
+
+    #[test]
+    fn the_slicer_takes_a_loop_on_sample_only() {
+        let mut s = Studio::new();
+        s.ok(
+            "create_track",
+            json!({ "name": "Chops", "instrument": "synth.slicer" }),
+        );
+        write_wav(&s.data_dir.join("loop.wav"), 9_600);
+        let v = s.ok(
+            "load_sample",
+            json!({ "device": "Chops", "path": "loop.wav" }),
+        );
+        assert_eq!(v["key"], "sample");
+        assert_eq!(v["frames"], 9_600);
+        assert!(s
+            .call(
+                "load_sample",
+                json!({ "device": "Chops", "path": "loop.wav", "slot": "zone.a" })
+            )
+            .is_err());
     }
 
     #[test]

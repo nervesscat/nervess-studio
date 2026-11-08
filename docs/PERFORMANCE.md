@@ -10,6 +10,13 @@ tracked here. Numbers come from `crates/studio-bench`:
   Markdown; paste it below when it changes. It also renders an **arrangement project** (16
   tracks of the cheapest synth, 2048 one-bar clips, 57k notes) to show the renderer's own
   cost on a long song.
+- `cargo run -p studio-bench --release --bin demos` renders every song under `demos/` and
+  prints its CPU (share of one core, 1 thread by default, `--threads N`) with a hash of the
+  output's bits: a performance change that prints the same hashes left the audio bit-identical.
+  `--dump DIR` writes the raw output for comparing a change that does move the sound.
+  `--realtime` plays each demo through the realtime engine (pool, meters, master analysis) at
+  real-time pace and reports the whole process's CPU, which is what a laptop's activity monitor
+  shows while a song plays.
 - `cargo bench -p studio-bench` runs the same work under criterion (`--bench devices`,
   `--bench renderer`).
 - Tracks render in parallel: `Renderer::set_threads` / `set_realtime_threads` (the realtime
@@ -53,6 +60,14 @@ compare instruction counts instead, which are deterministic: build a tiny binary
   into software libm (and `rem_euclid` into `fmodf`). Use `studio_dsp::math` (exact, inline)
   or a compare-and-subtract phase wrap.
 - Nothing on the audio thread allocates, locks or blocks; the safety test checks the renderer.
+- No integer `%` by a runtime length per sample (a division): size rings to a power of two and
+  mask, or copy whole blocks.
+- An LFO read at offsets (`value_at`) is advanced with `Lfo::advance`, not `next`, which also
+  evaluates (and throws away) a sine.
+- Many voices or filters with independent state: run them side by side, one sample at a time
+  across all of them, not one after another. Each IIR recurrence waits on its last sample, so
+  in turn the CPU idles; side by side the chains overlap (and flat arrays vectorise). Keep the
+  per-voice arithmetic and the summation order and the output stays bit-identical.
 
 ## Current numbers
 

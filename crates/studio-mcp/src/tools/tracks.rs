@@ -3,7 +3,7 @@
 
 use crate::notation::{beats_per_bar, format_position};
 use crate::plan::{reply, Plan};
-use crate::tools::clips;
+use crate::tools::{clips, taste_apply};
 use crate::{args, catalog, resolve, Ctx, Tool};
 use serde_json::{json, Value};
 use studio_core::{Command, Id, Project, Source, TrackKind};
@@ -26,6 +26,7 @@ pub fn tools() -> Vec<Tool> {
                 strip_props(p);
                 p.insert("color".into(), json!({ "type": "string", "description": "Hex colour, e.g. #4ea1d3" }));
                 p.insert("index".into(), json!({ "type": "integer", "description": "Position in the track list; default last" }));
+                p.insert("apply_taste".into(), taste_apply::schema());
                 s["required"] = json!([]);
                 s
             },
@@ -160,6 +161,18 @@ pub fn note_preset(ctx: &mut Ctx, loaded: Loaded) {
 }
 
 fn create_track(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let taste_args;
+    let mut applied = json!({});
+    let mut taste_params = None;
+    let a = if taste_apply::wanted(a) {
+        let (filled, what, params) = fill_from_taste(ctx, a)?;
+        taste_args = filled;
+        applied = what;
+        taste_params = params;
+        &taste_args
+    } else {
+        a
+    };
     let kind = match args::opt_str(a, "kind")? {
         None | Some("instrument") => TrackKind::Instrument,
         Some("audio") => TrackKind::Audio,
@@ -205,6 +218,15 @@ fn create_track(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mut loaded = None;
     if let Some(info) = info {
         let (v, l) = push_instrument(&mut plan, track, info.kind, preset)?;
+        if let (Some(params), Some(device)) = (
+            taste_params.filter(|p: &std::collections::BTreeMap<String, f32>| {
+                !p.is_empty() && preset.is_none()
+            }),
+            v["device"].as_u64(),
+        ) {
+            applied["params"] = json!(params);
+            plan.push(Command::SetParams { device, params })?;
+        }
         out["instrument"] = v;
         loaded = l;
     }
@@ -214,9 +236,55 @@ fn create_track(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         ca["name"] = a.get("clip_name").cloned().unwrap_or(Value::Null);
         out["clip"] = clips::add_to_plan(&mut plan, track, &ca)?;
     }
+    if applied.as_object().is_some_and(|m| !m.is_empty()) {
+        out["taste_applied"] = applied;
+    }
     plan.commit(ctx)?;
     note_preset(ctx, loaded);
     Ok(reply(ctx, out))
+}
+
+/// `a` with what the agent left out filled from the human's taste (instrument, volume_db, pan),
+/// what was filled, and the instrument's settled parameters (set unless a preset is loaded).
+fn fill_from_taste(
+    ctx: &Ctx,
+    a: &Value,
+) -> Result<
+    (
+        Value,
+        Value,
+        Option<std::collections::BTreeMap<String, f32>>,
+    ),
+    String,
+> {
+    let taste = taste_apply::Taste::load(ctx);
+    let role = args::opt_str(a, "name")?.and_then(studio_log::taste::role_of);
+    let t = taste.track(role);
+    let mut filled = a.clone();
+    let mut what = json!({});
+    if let Some(r) = role {
+        what["role"] = json!(r);
+    }
+    let instrument_track = matches!(args::opt_str(a, "kind")?, None | Some("instrument"));
+    if instrument_track && args::opt_str(a, "instrument")?.is_none() {
+        if let Some(i) = &t.instrument {
+            filled["instrument"] = json!(i);
+            what["instrument"] = json!(i);
+        }
+    }
+    for (k, v) in [("volume_db", t.volume_db), ("pan", t.pan)] {
+        if let (true, Some(v)) = (a.get(k).is_none_or(Value::is_null), v) {
+            filled[k] = json!(v);
+            what[k] = json!(v);
+        }
+    }
+    let params = match args::opt_str(&filled, "instrument")? {
+        Some(q) if instrument_track => catalog::resolve_kind(Some(DeviceRole::Instrument), q)
+            .ok()
+            .map(|i| taste.params(i.kind)),
+        _ => None,
+    };
+    Ok((filled, what, params))
 }
 
 fn list_tracks(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {

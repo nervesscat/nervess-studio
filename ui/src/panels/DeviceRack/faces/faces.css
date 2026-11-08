@@ -55,6 +55,11 @@
 .fx-panel.theme-moog .w-slider-cap { border-color: #c9a46a; }
 /* Prophet: black with gold legends. */
 .fx-panel.theme-prophet { --fx-panel-bg: #101012; --fx-panel-line: #2a2a2e; --fx-name-text: #d8b45a; --fx-name-bg: #1c1c20; --w-slider-cap: #c9c9c9; --w-slider: #d8b45a; --w-seg-on: #8a6f2e; --fx-env: #d8b45a; }
+
+.fx-panel.theme-oberheim { --fx-panel-bg: #0f1114; --fx-panel-line: #262a31; --fx-name-text: #eef2f8; --fx-name-bg: #23365e; --w-slider-cap: #e6e8ec; --w-slider: #6f9be0; --w-seg-on: #3a5d99; --fx-env: #6f9be0; }
+.fx-panel.theme-yamaha { --fx-panel-bg: #2a2724; --fx-panel-line: #3d3934; --fx-name-text: #f3eee4; --w-slider-cap: #e8e2d6; --w-slider: #d9473a; --w-seg-on: #a8352b; --fx-env: #e2b23c; }
+.fx-panel.theme-yamaha .fx-panel-name { background: hsl(calc(2deg + var(--section) * 38deg) 55% 38%); }
+.fx-panel.theme-korg { --fx-panel-bg: #161616; --fx-panel-line: #2e2e2e; --fx-name-text: #f2f2f2; --fx-name-bg: #262626; --w-slider-cap: #f2f2f2; --w-slider: #e0873a; --w-seg-on: #a95f22; --fx-env: #e0873a; }
 /* Chip: handheld green. */
 .fx-panel.theme-chip { --fx-panel-bg: #1d2a1b; --fx-panel-line: #34492f; --fx-panel-text: #b8d7a0; --fx-name-text: #0f1a0d; --fx-name-bg: #8bac0f; --w-slider-cap: #9bbc0f; --w-slider: #8bac0f; --w-seg-on: #306230; --fx-env: #9bbc0f; }
 
@@ -128,7 +133,7 @@
 .fx-zones-face { flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .fx-zones-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; max-width: 100%; overflow-x: auto; }
 .fx-zones-bar { display: flex; align-items: center; gap: 8px; min-height: 18px; font-size: var(--fs-tiny); color: var(--muted); }
-.fx-zones-count { font: 600 10px var(--mono); color: var(--text); }
+.fx-zones-count { font: 600 var(--fs-tiny) var(--mono); color: var(--text); }
 .fx-zones-source { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
 .fx-zones-hint { margin-left: auto; }
 .fx-zones-map { flex: none; border: 1px solid var(--line-2); border-radius: 2px; background: var(--bg); }
@@ -140,12 +145,12 @@
 .fx-zone:hover rect { fill: color-mix(in srgb, var(--accent) 42%, transparent); }
 .fx-zone.is-selected rect { fill: color-mix(in srgb, var(--accent-2) 40%, transparent); stroke: var(--text-bright); }
 .fx-zone-root { stroke: var(--text-bright); stroke-width: 1.5; pointer-events: none; }
-.fx-zone text { fill: var(--text); font: 600 9px var(--font); pointer-events: none; }
+.fx-zone text { fill: var(--text); font: 600 var(--fs-micro) var(--font); pointer-events: none; }
 .fx-zones-drop { fill: color-mix(in srgb, var(--accent-2) 55%, transparent); pointer-events: none; }
 .fx-zones-key { fill: var(--panel-3); }
 .fx-zones-key.is-black { fill: var(--line-2); }
 .fx-zones-key.is-in { fill: var(--accent-2); }
-.fx-zones-octaves { position: relative; height: 11px; font: 8px var(--mono); color: var(--muted); }
+.fx-zones-octaves { position: relative; height: 11px; font: var(--fs-nano) var(--mono); color: var(--muted); }
 .fx-zones-octaves span { position: absolute; top: 0; }
 .fx-zone-edit { display: flex; flex-direction: column; gap: 4px; min-width: 200px; max-width: 320px; }
 .fx-zone-edit .fx-panel-name, .fx-zones-group .fx-panel-name { display: flex; align-items: center; gap: 4px; margin: 0; padding: 2px 0; }
@@ -156,3 +161,10 @@
 .fx-zones-group { display: flex; flex-direction: column; gap: 3px; padding: 0 7px; border-right: 1px solid var(--line); }
 .fx-zones-group:first-child { padding-left: 0; }
 .fx-zones-group:last-child { border-right: 0; }
+
+/* ---- A drum machine's own patterns: the step grid over its pattern data ---- */
+.fx-pattern { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fx-pattern-len { flex-direction: row; align-items: center; gap: 4px; }
+.fx-pattern-grid .fx-drums-pad { justify-content: space-between; width: 120px; }
+.fx-pattern-pad { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-tiny) var(--font); color: var(--text); }
+.fx-pattern-grid .fx-pad-note { font: var(--fs-micro) var(--mono); color: var(--muted); }

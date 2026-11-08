@@ -138,9 +138,9 @@ fn make_a_track(args: &Value) -> Result<String, String> {
     Ok(format!(
         "Make a complete {genre}{mood} track of {bars} bars in nervess-studio, using only its MCP tools.
 
-1. Orient: describe_project (and read_actions or taste_profile if the human has worked here, so the result fits their taste). Set the name and the tempo ({tempo}) with set_song.
+1. Orient: describe_project, and get_taste if the human has worked here (a few lines: their tempo, key, sounds, mix and what they pinned, which holds over anything else), so the result fits their taste. Set the name and the tempo ({tempo}) with set_song.
 2. Pick sounds: find_devices / list_presets for drums, bass, chords and lead instruments; prefer presets that suit {genre}{mood}.
-3. Write the parts, each with create_track (instrument + preset) then a writer, in {key}:
+3. Write the parts, each with create_track (instrument + preset, or apply_taste: true to start from the instrument, level and settings the human uses for that part) then a writer, in {key}:
    - Drums: {drums}, a 4-bar loop with a fill on its last bar.
    - Chords: progression_info to choose a progression, then write_chords with a rhythm that suits the genre.
    - Bass: write_bassline over the same progression, a style that locks with the kick.
@@ -256,7 +256,7 @@ fn sound_design(args: &Value) -> Result<String, String> {
     Ok(format!(
         "Design this sound in nervess-studio: {sound}. Work on {target}.
 
-1. Choose the source: find_devices and list_presets with words from the description; taste_for_device on the candidates, since the human's usual parameter ranges are a better start than the defaults. Pick the instrument whose architecture fits (FM for bells and metallic tones, analog subtractive for warm pads and basses, sampler or drum machine for acoustic hits) and the closest preset.
+1. Choose the source: find_devices and list_presets with words from the description; taste_for_device on the candidates, since the human's usual parameter ranges are a better start than the defaults (add_effect with apply_taste: true starts an effect there). Pick the instrument whose architecture fits (FM for bells and metallic tones, analog subtractive for warm pads and basses, sampler or drum machine for acoustic hits) and the closest preset.
 2. Read the device with get_device: every parameter with its range and unit. Shape the sound with set_params in a few grouped moves (oscillators, filter and envelope, modulation), not one parameter at a time; for words in the description (\"warm\", \"bright\", \"wide\", \"punchy\"), apply_adjective moves the device along its own musical mapping and can listen before and after.
 3. Add effects only where the description asks for them (add_effect: chorus or unison for width, saturation for grit, reverb or delay for space), and keep the dry sound strong.
 4. Check without ears: render_track on this track alone; spectrum for where its energy sits (a bass should be strong below 150 Hz, a bell bright above 2 kHz, a pad wide and soft in attack); snapshot_render before a change and compare_renders after it to see what each move did. Adjust until the numbers match the description.

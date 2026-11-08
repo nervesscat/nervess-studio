@@ -5,6 +5,7 @@
 //! controller uses a [`SampleCache::background`] cache that decodes on its own thread, so an
 //! edit never waits on a file: the clip joins the mix once its sample is in.
 
+use crate::stretch_cache::{Job, StretchCache};
 use crate::{wav, Stereo};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -24,6 +25,8 @@ pub struct SampleCache {
     base: Option<PathBuf>,
     entries: HashMap<PathBuf, Loaded>,
     loader: Option<Loader>,
+    /// Renders of warped and transposed clips.
+    stretch: StretchCache,
 }
 
 type Loaded = Result<Arc<Stereo>, String>;
@@ -71,6 +74,7 @@ impl SampleCache {
                 results,
                 waiting: HashSet::new(),
             }),
+            stretch: StretchCache::background(),
             ..Self::default()
         }
     }
@@ -78,10 +82,10 @@ impl SampleCache {
     /// Takes in what the loading thread finished; true if anything arrived (prepare again so
     /// the clips that use it play).
     pub fn poll_loaded(&mut self) -> bool {
+        let mut any = self.stretch.poll();
         let Some(loader) = &mut self.loader else {
-            return false;
+            return any;
         };
-        let mut any = false;
         while let Ok((path, loaded)) = loader.results.try_recv() {
             loader.waiting.remove(&path);
             self.entries.insert(path, loaded);
@@ -90,9 +94,14 @@ impl SampleCache {
         any
     }
 
-    /// Whether a background cache is still decoding something.
+    /// Whether a background cache is still decoding (or stretching) something.
     pub fn is_loading(&self) -> bool {
-        self.loader.as_ref().is_some_and(|l| !l.waiting.is_empty())
+        self.loader.as_ref().is_some_and(|l| !l.waiting.is_empty()) || self.stretch.is_rendering()
+    }
+
+    /// Drops clip renders that were not asked for since the last call (or whose clip is gone).
+    pub fn retain_stretched(&mut self, clips: impl Iterator<Item = Id>) {
+        self.stretch.retain_used(&clips.collect());
     }
 
     /// The folder relative sample paths are resolved against (the project's folder).
@@ -100,12 +109,9 @@ impl SampleCache {
         self.base = dir;
     }
 
+    /// Where `source` is, read portably (see [`crate::sample_paths`]).
     pub fn resolve(&self, source: &str) -> PathBuf {
-        let p = Path::new(source);
-        match &self.base {
-            Some(base) if p.is_relative() => base.join(p),
-            _ => p.to_path_buf(),
-        }
+        crate::sample_paths::resolve(self.base.as_deref(), source)
     }
 
     /// The decoded sample, loading it on first use: in place (blocking on file I/O, so never
@@ -169,6 +175,9 @@ pub struct AudioClipPlan {
     pub reverse_anchor: f64,
     /// Subtracted from each channel before gain (DC removal), or 0.
     pub dc: [f32; 2],
+    /// `sample` is the clip's render (see [`crate::stretch_cache`]): read by time into the clip,
+    /// already stretched, pitched and reversed.
+    pub rendered: bool,
     /// The gain envelope as (content seconds, linear gain), sorted; empty is flat.
     pub envelope: Vec<(f64, f32)>,
 }
@@ -185,15 +194,28 @@ impl AudioClipPlan {
             fade_in_beats,
             fade_out_beats,
             props,
+            ..
         } = &clip.content
         else {
             return None;
         };
         let at = |beat: Beats| project.beats_to_seconds(beat);
         let (start, end) = (at(clip.start), at(clip.start + clip.length));
+        let mut sample = cache.get(source)?;
+        // A warped or transposed clip plays its render, which starts with the clip (reversed
+        // in the render, if the clip is). The offset stays the clip's own: the gain envelope is
+        // in content seconds.
+        let rendered = match Job::new(clip, project, &sample) {
+            Some(job) => {
+                sample = cache.stretch.get(job)?;
+                true
+            }
+            None => false,
+        };
         let mut plan = Self {
             clip: clip.id,
-            sample: cache.get(source)?,
+            sample,
+            rendered,
             start,
             end,
             offset_seconds: *offset_seconds,
@@ -202,7 +224,7 @@ impl AudioClipPlan {
             fade_out: end - at(clip.start + clip.length - fade_out_beats),
             fade_in_curve: props.fade_in_curve,
             fade_out_curve: props.fade_out_curve,
-            reversed: props.reversed,
+            reversed: props.reversed && !rendered,
             reverse_anchor: props.reverse_anchor,
             dc: [0.0; 2],
             envelope: props
@@ -215,8 +237,11 @@ impl AudioClipPlan {
         Some(plan)
     }
 
-    /// The file frames the clip plays, clamped to the file.
+    /// The file frames the clip plays, clamped to the file (all of a render).
     fn played_frames(&self) -> std::ops::Range<usize> {
+        if self.rendered {
+            return 0..self.sample.left.len();
+        }
         let rate = self.sample.sample_rate as f64;
         let q0 = self.offset_seconds;
         let q1 = self.offset_seconds + (self.end - self.start);
@@ -321,7 +346,11 @@ impl AudioClipPlan {
             }
             let into = t - self.start;
             let q = self.offset_seconds + into;
-            let pos = self.file_seconds(q) * rate;
+            let pos = if self.rendered {
+                into * rate
+            } else {
+                self.file_seconds(q) * rate
+            };
             if pos < 0.0 {
                 if self.reversed {
                     break;
@@ -422,6 +451,7 @@ mod tests {
             reverse_anchor: 0.0,
             dc: [0.0; 2],
             envelope: Vec::new(),
+            rendered: false,
         }
     }
 

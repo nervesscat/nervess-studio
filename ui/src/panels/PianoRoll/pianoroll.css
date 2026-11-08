@@ -48,3 +48,4 @@
 .pr-dlg-moved { flex: 1; font-size: var(--fs-tiny); }
 .pr-arp { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .pr-arp .pr-field { justify-content: space-between; }
+.pr-step { display: inline-flex; align-items: center; gap: 4px; }

@@ -15,6 +15,8 @@ export interface ClipWave {
   clipSeconds: number;
   reversed: boolean;
   reverseAnchor: number;
+  /** A warped clip: the file second at px from the clip's left edge (see Playlist's `WaveMap`). */
+  secondsAt?: (px: number) => number;
 }
 
 /** The file seconds `[from, to)` under the clip (what a reversed clip plays backwards). */
@@ -28,7 +30,7 @@ export function fileSpan(w: ClipWave): [number, number] {
  * unscaled. A reversed clip's columns are the file's, mirrored across the clip.
  */
 export function clipColumns(peaks: Peaks, w: ClipWave, from: number, to: number, step: number): WaveColumn[] {
-  if (!w.reversed) return waveColumns(peaks, { secondsPerPx: w.secondsPerPx, offsetSeconds: w.offsetSeconds }, from, to, step);
+  if (!w.reversed) return waveColumns(peaks, { secondsPerPx: w.secondsPerPx, offsetSeconds: w.offsetSeconds, secondsAt: w.secondsAt }, from, to, step);
   const width = w.clipSeconds / w.secondsPerPx;
   const [start] = fileSpan(w);
   // Column x' of the forward file run sits at width - x' - step in the clip.

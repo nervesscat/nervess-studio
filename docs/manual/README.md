@@ -29,6 +29,7 @@ agent, is one undoable step and lands in the action log.
 | [Warping audio](warping.md) | Audio clips that follow the tempo: stretch modes, warp markers, quantize, transpose and formants. |
 | [Recording](recording.md) | Live MIDI and audio recording, record modes, punch and pre-roll, latency, takes and comping. |
 | [Files](files.md) | Projects, autosave and recovery, MIDI import/export, WAV bounce, audio import; HTTP endpoints. |
+| [Running the studio](server.md) | The config file, audio output (host, device, rate, buffer), opening the studio to other machines, logs, stopping. |
 | [Command line](cli.md) | `nervess`: new, edit (tools and command scripts), render with a loudness target, analyse, MIDI, validate, diff, replay. |
 | [Keyboard shortcuts](shortcuts.md) | Every binding, by context. |
 | [Agents (MCP)](mcp.md) | Connecting Claude Code, Claude Desktop or another MCP client. |

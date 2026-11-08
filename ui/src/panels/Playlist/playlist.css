@@ -62,7 +62,7 @@
 /* Song overview (replaces the scrollbar) */
 .pl-overview { flex: none; position: relative; overflow: hidden; border-top: 1px solid var(--line); cursor: pointer; background: var(--bg); }
 .pl-overview canvas { display: block; }
-.pl-overview-box { position: absolute; top: 0; bottom: 0; left: 0; border: 1px solid var(--text-bright); border-radius: 2px; background: rgba(255, 255, 255, 0.06); pointer-events: none; }
+.pl-overview-box { position: absolute; top: 0; bottom: 0; left: 0; border: 1px solid var(--text-bright); border-radius: 2px; background: color-mix(in srgb, var(--text-bright) 8%, transparent); pointer-events: none; }
 .pl-overview-head { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--accent); pointer-events: none; will-change: transform; }
 /* Track groups (folders) */
 .pl-track[data-depth]:not([data-depth="0"]) { box-shadow: inset 1px 0 0 var(--line-2); }

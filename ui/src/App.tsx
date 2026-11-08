@@ -7,7 +7,9 @@ import { globalShortcuts } from "./shortcuts/global";
 import { installShortcuts, listShortcuts, registerShortcuts } from "./shortcuts";
 import { installDesktopMenu } from "./desktop";
 import { installFileDrop } from "./lib/fileDrop";
+import { installCloseGuard, loadAutosaveKnown } from "./layout/closeGuard";
 import { TransportBar } from "./panels/Transport";
+import { TokenPrompt } from "./overlays/TokenPrompt";
 import { Browser } from "./panels/Browser";
 import { Playlist } from "./panels/Playlist";
 import { PianoRoll } from "./panels/PianoRoll";
@@ -63,7 +65,10 @@ export function App() {
     // Every registered shortcut, the panels' too, so the native Track and Insert menus reach them.
     const uninstallMenu = installDesktopMenu(() => listShortcuts().map((s) => s.def));
     const uninstallDrop = installFileDrop();
+    loadAutosaveKnown();
+    const uninstallGuard = installCloseGuard(() => !!useStudio.getState().project?.file?.dirty);
     return () => {
+      uninstallGuard();
       uninstallDrop();
       uninstallMenu();
       unsubscribe();
@@ -99,6 +104,7 @@ export function App() {
       <ConnectAgent />
       <Welcome />
       <Preferences />
+      <TokenPrompt />
     </>
   );
 }

@@ -87,7 +87,7 @@ pub async fn run(st: AppState) {
         match written {
             Ok(Ok(_)) => {
                 let mut s = st.studio.lock().unwrap();
-                s.autosaved_revision = revision;
+                s.mark_autosaved(revision);
             }
             Ok(Err(e)) => tracing::error!("autosave failed: {e}"),
             Err(e) => tracing::error!("autosave failed: {e}"),

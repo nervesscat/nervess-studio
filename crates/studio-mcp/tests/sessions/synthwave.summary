@@ -1,0 +1,8 @@
+Neon Drive | 100 BPM | 4/4
+sections: Intro@0 Verse@16 Chorus@48 Verse 2@80 Chorus 2@112 Outro@144
+master: fx.ms_eq > fx.eq > fx.glue > fx.imager > fx.master_limiter @ 0 dB
+"Drums" Instrument inst=synth.drums fx=[] vol=0 sends=0 clips=4 notes=488 sum=b7b5bfd368e25200
+"Bass" Instrument inst=synth.mono fx=[] vol=0 sends=0 clips=4 notes=256 sum=75baa4893f48aa00
+"Pad" Instrument inst=synth.strings fx=[] vol=0 sends=0 clips=6 notes=120 sum=81a2f60fcc64dbec
+"Arp" Instrument inst=synth.poly fx=[] vol=0 sends=0 clips=4 notes=448 sum=97e0096ae83b5620
+"Lead" Instrument inst=synth.poly fx=[] vol=0 sends=0 clips=3 notes=65 sum=1fce4255fd2af6c8

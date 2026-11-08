@@ -29,6 +29,17 @@ const fn param(id: &'static str, min: f32, max: f32, default: f32) -> ParamInfo 
     }
 }
 
+/// A `gain` value that makes the test gain act as if the user turned its parameter "7" to 2 in
+/// its editor.
+pub const EDIT_IN_EDITOR: f32 = 3.5;
+
+static EDITS: std::sync::Mutex<Vec<(String, f32)>> = std::sync::Mutex::new(Vec::new());
+
+/// Edits the test devices pretend their editors made, as `(param id, value)`.
+pub fn take_edits() -> Vec<(String, f32)> {
+    std::mem::take(&mut *EDITS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 pub static TONE: DeviceInfo = DeviceInfo {
     kind: "nervess-test:tone",
     name: "Test Tone",
@@ -49,6 +60,8 @@ pub static GAIN: DeviceInfo = DeviceInfo {
         param("gain", 0.0, 4.0, 1.0),
         param("latency", 0.0, 4096.0, 0.0),
         param("fault", 0.0, 2.0, 0.0),
+        // Numbered like a real plugin's parameter, for edits relayed from its "editor".
+        param("7", 0.0, 4.0, 1.0),
     ],
 };
 
@@ -131,6 +144,13 @@ impl Effect for Gain {
     }
     fn set_param(&mut self, id: &str, value: f32) {
         match id {
+            "gain" if value == EDIT_IN_EDITOR => {
+                self.gain = 2.0;
+                EDITS
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(("7".into(), 2.0));
+            }
             "gain" => self.gain = value,
             "latency" => self.latency = value.max(0.0) as usize,
             "fault" => self.fault = value.round(),

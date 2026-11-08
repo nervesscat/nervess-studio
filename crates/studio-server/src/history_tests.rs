@@ -96,3 +96,42 @@ async fn lists_labelled_steps_and_jumps_to_any_of_them() {
     assert_eq!(h["steps"].as_array().unwrap().len(), 3);
     assert_eq!(h["steps"][2]["commands"][0]["name"], "D");
 }
+
+#[tokio::test]
+async fn undoing_back_to_the_saved_state_is_not_unsaved() {
+    let (app, dir) = studio("history-dirty");
+    let body = json!({ "commands": [add_track("A")] });
+    call(&app, "POST", "/api/commands", Some(body)).await;
+    let path = dir.join("song.nervess");
+    call(
+        &app,
+        "POST",
+        "/api/files/save-as",
+        Some(json!({ "path": path })),
+    )
+    .await;
+    let dirty = |v: &Value| v["dirty"].as_bool().unwrap();
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert!(!dirty(&cur));
+
+    let body = json!({ "commands": [add_track("B")] });
+    call(&app, "POST", "/api/commands", Some(body)).await;
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert!(dirty(&cur));
+    call(&app, "POST", "/api/undo", None).await;
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert!(!dirty(&cur), "back to what is saved");
+    call(&app, "POST", "/api/redo", None).await;
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert!(dirty(&cur));
+    // Undoing past the save is unsaved too.
+    call(
+        &app,
+        "POST",
+        "/api/history/jump",
+        Some(json!({ "position": 0 })),
+    )
+    .await;
+    let (_, cur) = call(&app, "GET", "/api/files/current", None).await;
+    assert!(dirty(&cur));
+}

@@ -4,7 +4,8 @@ import { api } from "../../api/client";
 import type { FileEntry } from "../../api/types";
 import { download, fileSafe } from "../../lib/files";
 import { toast } from "../../overlays/toasts";
-import { formatCombo, listShortcuts, onShortcutsChange } from "../../shortcuts";
+import { showWelcome } from "../../overlays/Welcome/seen";
+import { formatCombo, listShortcuts, onShortcutsChange, shortcutFor } from "../../shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
 import { focusArea } from "../focus";
@@ -49,6 +50,7 @@ const actions: MenuActions = {
   openRecent: (path) => void api.files.open(path).catch(fail),
   saveTemplate: () => st().setDialog("saveTemplate"),
   unsavedWork: () => st().setDialog("unsaved"),
+  audioFiles: () => st().setDialog("media"),
   previousVersions: () => st().setDialog("versions"),
   startPage: () => st().setDialog("start"),
   projectInfo: () => st().setDialog("info"),
@@ -69,9 +71,18 @@ const actions: MenuActions = {
     if (p.file.dirty && !window.confirm(`Drop the changes since "${p.name}" was last saved? (They are autosaved first.)`)) return;
     await api.files.revert().catch(fail);
   },
+  showWelcome,
   exportMidi: async () => {
     try {
       download(await api.exportMidi(), `${fileSafe(st().project?.name ?? "")}.mid`);
+    } catch (e) {
+      fail(e);
+    }
+  },
+  exportDawProject: async () => {
+    try {
+      download(await api.exportDawProject(), `${fileSafe(st().project?.name ?? "")}.dawproject`);
+      st().note("dawproject_export", null);
     } catch (e) {
       fail(e);
     }
@@ -102,6 +113,11 @@ export function MenuBar() {
     hasProject: !!s.project,
     hasTrack: !!s.project?.tracks.some((t) => t.id === s.selectedTrack),
     dirty: !!s.project?.file?.dirty,
+    // Unknown (an older studio) counts as possible: the key works and says so if not.
+    canUndo: s.project?.can_undo !== false,
+    canRedo: s.project?.can_redo !== false,
+    undoLabel: s.project?.undo_label ?? null,
+    redoLabel: s.project?.redo_label ?? null,
     })),
   );
   // The recent list, re-read whenever another project file opens or one is saved.
@@ -148,6 +164,9 @@ export function MenuBar() {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.length === 1 && !e.repeat) {
         const id = menuForMnemonic(menus(), e.code.startsWith("Key") ? e.code.slice(3) : e.key);
         if (!id) return;
+        // A key the focused panel binds wins over the menu's letter: Alt+H is Humanise in the
+        // piano roll, Alt+R ripple in the playlist.
+        if (!cur && shortcutFor(e)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         if (cur === id) closeContextMenu();

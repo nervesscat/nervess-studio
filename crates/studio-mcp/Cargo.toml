@@ -10,6 +10,7 @@ studio-device.workspace = true
 studio-engine.workspace = true
 studio-files.workspace = true
 studio-export.workspace = true
+studio-library.workspace = true
 studio-dsp.workspace = true
 studio-synths.workspace = true
 studio-fx.workspace = true

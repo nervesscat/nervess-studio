@@ -179,8 +179,16 @@ fn boost_priority() {
     }
 }
 
+/// On Linux the audio thread is made realtime (`crate::rt`), so its workers are too, a step
+/// below it: a worker holding a task must not be preempted by a desktop program while the
+/// callback waits for it (priority inversion).
+#[cfg(target_os = "linux")]
+fn boost_priority() {
+    let _ = crate::rt::promote_worker();
+}
+
 /// Elsewhere the audio thread's priority is up to the audio backend; workers keep the default.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn boost_priority() {}
 
 fn worker(s: &Shared, w: usize) {

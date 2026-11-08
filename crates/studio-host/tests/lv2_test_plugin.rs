@@ -13,7 +13,8 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Builds the plugin library once and lays out the bundle.
+/// Builds the plugin library once and lays out the bundle. `NERVESS_TEST_LV2_PLUGIN` names a
+/// library built already (a cross-compiled run, as under wine, cannot start cargo itself).
 fn bundle() -> &'static Path {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     PATH.get_or_init(|| {
@@ -22,38 +23,10 @@ fn bundle() -> &'static Path {
             .map(PathBuf::from)
             .unwrap_or_else(|| manifest.join("../../target"))
             .join("lv2-test-plugin");
-        let out = Command::new(env!("CARGO"))
-            .current_dir(manifest)
-            .args(["build", "-p", "studio-lv2-test", "--message-format=json"])
-            .env("CARGO_TARGET_DIR", &target)
-            .output()
-            .expect("cargo runs");
-        assert!(
-            out.status.success(),
-            "building the test plugin failed:\n{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let lib = String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-            .filter(|m| {
-                m["reason"] == "compiler-artifact" && m["target"]["name"] == "nervess_test_lv2"
-            })
-            .flat_map(|m| {
-                m["filenames"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|f| f.as_str().map(PathBuf::from))
-            })
-            .find(|f| {
-                matches!(
-                    f.extension().and_then(|e| e.to_str()),
-                    Some("so" | "dylib" | "dll")
-                )
-            })
-            .expect("the build names the plugin library");
+        let lib = match std::env::var_os("NERVESS_TEST_LV2_PLUGIN") {
+            Some(prebuilt) => PathBuf::from(prebuilt),
+            None => build_library(manifest, &target),
+        };
         let dir = target
             .join(format!("bundle-{}", std::process::id()))
             .join("nervess-test.lv2");
@@ -66,6 +39,40 @@ fn bundle() -> &'static Path {
         std::fs::copy(ttl.join("plugins.ttl"), dir.join("plugins.ttl")).unwrap();
         dir
     })
+}
+
+/// Builds `studio-lv2-test` into `target` and returns its library.
+fn build_library(manifest: &Path, target: &Path) -> PathBuf {
+    let out = Command::new(env!("CARGO"))
+        .current_dir(manifest)
+        .args(["build", "-p", "studio-lv2-test", "--message-format=json"])
+        .env("CARGO_TARGET_DIR", target)
+        .output()
+        .expect("cargo runs");
+    assert!(
+        out.status.success(),
+        "building the test plugin failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "compiler-artifact" && m["target"]["name"] == "nervess_test_lv2")
+        .flat_map(|m| {
+            m["filenames"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|f| f.as_str().map(PathBuf::from))
+        })
+        .find(|f| {
+            matches!(
+                f.extension().and_then(|e| e.to_str()),
+                Some("so" | "dylib" | "dll")
+            )
+        })
+        .expect("the build names the plugin library")
 }
 
 fn find(uri: &str) -> PluginDesc {
@@ -172,6 +179,22 @@ fn the_sidechain_key_reaches_its_inputs() {
 }
 
 #[test]
+fn the_transport_reaches_a_time_port() {
+    let _s = serial();
+    let mut fx = gain();
+    let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+    fx.process(&mut l, &mut r);
+    assert_eq!(fx.latency(), 32, "stopped");
+    fx.set_tempo(93.0);
+    fx.set_position(8.0);
+    fx.process(&mut l, &mut r);
+    assert_eq!(fx.latency(), 93, "playing at the tempo the engine gave");
+    // A block without a position: the transport stopped.
+    fx.process(&mut l, &mut r);
+    assert_eq!(fx.latency(), 32);
+}
+
+#[test]
 fn notes_sound_once_the_worker_has_run() {
     let _s = serial();
     let mut synth = sine();
@@ -213,4 +236,49 @@ fn state_carries_the_transposition_to_a_new_instance() {
     let l = block(&mut *b, 48_000);
     let f = frequency(&l);
     assert!((f - 880.0).abs() <= 3.0, "an octave up: {f}");
+}
+
+#[test]
+fn user_presets_save_and_come_back_as_device_presets() {
+    let _s = serial();
+    let dir = std::env::temp_dir().join(format!("nervess-lv2-user-{}", std::process::id()));
+    std::env::set_var(lv2::user_presets::USER_DIR_ENV, &dir);
+    let d = find("urn:nervess:test:lv2:gain");
+    let path = lv2::user_presets::save_preset(
+        &d,
+        "My \"quiet\" one",
+        &[
+            ("gain".into(), 0.25),
+            ("polarity".into(), 1.0),
+            ("nope".into(), 3.0),
+        ],
+    )
+    .unwrap();
+    assert!(
+        path.ends_with("Test_LV2_Gain_My__quiet__one.preset.lv2"),
+        "{}",
+        path.display()
+    );
+    let user = lv2::user_presets::presets_for(&d);
+    assert_eq!(user.len(), 1);
+    assert_eq!(user[0].name, "My \"quiet\" one");
+    assert_eq!(
+        user[0].params,
+        [("gain".to_string(), 0.25), ("polarity".to_string(), 1.0)],
+        "saved as the scale point, read back as the choice"
+    );
+
+    // The registry merges them with the bundle's own.
+    studio_host::set_plugins(vec![d.clone()]);
+    let names: Vec<&str> = studio_host::presets(&d.kind())
+        .iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, ["Loud, inverted", "My \"quiet\" one"]);
+    lv2::user_presets::save_preset(&d, "Another", &[("gain".into(), 2.0)]).unwrap();
+    studio_host::refresh_presets();
+    assert_eq!(studio_host::presets(&d.kind()).len(), 3);
+    studio_host::set_plugins(vec![]);
+    std::env::remove_var(lv2::user_presets::USER_DIR_ENV);
+    let _ = std::fs::remove_dir_all(&dir);
 }

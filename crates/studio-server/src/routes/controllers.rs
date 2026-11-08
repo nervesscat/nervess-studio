@@ -25,7 +25,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/io/focus", post(focus))
 }
 
-fn status(st: &AppState) -> Value {
+/// `{scripts, focus, controllers}`, as `GET /api/io/controllers` answers (and the MCP tools).
+pub(crate) fn status(st: &AppState) -> Value {
     let live = &st.io.live;
     let mut v = serde_json::to_value(live.controllers()).unwrap_or(Value::Null);
     v["scripts"] = serde_json::to_value(live.controller_scripts()).unwrap_or(Value::Null);

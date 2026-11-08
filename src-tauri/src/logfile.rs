@@ -6,11 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-/// `<data dir>/logs/desktop.log`.
+/// `<data dir>/logs/desktop.log` (the data dir is `--data`'s, else the platform's).
 pub fn path() -> PathBuf {
-    studio_server::default_data_dir()
-        .join("logs")
-        .join("desktop.log")
+    crate::args::data().join("logs").join("desktop.log")
 }
 
 /// Tees stderr into the log file. Call first thing in `main`, before other threads.

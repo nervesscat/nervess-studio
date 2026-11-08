@@ -1277,6 +1277,138 @@ export interface MidiMonitorPage {
   dropped: number;
 }
 
+// Audio export (studio-export, `routes/export.rs`): formats, the request, the job and its report.
+
+export type ExportFormatId = "wav" | "flac" | "mp3" | "ogg" | "opus";
+export type ExportBitDepth = "16" | "24" | "32f";
+
+/** One format the studio can write (`GET /api/export/formats`). Lossy ones have bitrates, no bit depths. */
+export interface ExportFormat {
+  id: ExportFormatId;
+  name: string;
+  ext: string;
+  bit_depths: ExportBitDepth[];
+  lossy: boolean;
+  bitrates_kbps: number[];
+}
+
+export type ExportRange = { kind: "song" } | { kind: "loop" } | { kind: "selection"; from_beats: Beats; to_beats: Beats };
+
+export type ExportNormalize =
+  | { mode: "none" }
+  | { mode: "peak"; db: number }
+  | { mode: "lufs"; lufs: number; true_peak_db: number; limit: boolean };
+
+/** Tags written into the files; `cover` is a PNG/JPEG path on the studio's machine. */
+export interface ExportMetadata {
+  title?: string;
+  artist?: string;
+  album?: string;
+  album_artist?: string;
+  date?: string;
+  genre?: string;
+  comment?: string;
+  composer?: string;
+  copyright?: string;
+  isrc?: string;
+  track_number?: number;
+  cover?: string;
+}
+
+export interface ExportStems {
+  /** Track ids; absent: every top-level unmuted track and the returns. */
+  tracks?: Id[];
+  master_fx: boolean;
+  /** Also write the mix next to the stems. */
+  mix: boolean;
+  same_gain_as_mix: boolean;
+}
+
+/** `POST /api/export` body. `path` is a file or folder for a mix, a folder for stems; absent: the server's default. */
+export interface ExportRequest {
+  kind: "mix" | "stems";
+  path?: string;
+  range: ExportRange;
+  format: string;
+  bit_depth: ExportBitDepth;
+  bitrate_kbps?: number;
+  sample_rate: number;
+  render_rate?: number | null;
+  dither: "none" | "tpdf" | "shaped";
+  normalize: ExportNormalize;
+  tail_seconds: number;
+  channels: "mono" | "stereo";
+  metadata: ExportMetadata;
+  stems?: ExportStems;
+}
+
+export interface ExportProgress {
+  stage: string;
+  file: string;
+  index: number;
+  count: number;
+  /** 0..1 of the whole job. */
+  fraction: number;
+}
+
+/** How one delivery platform would play a file back. */
+export interface PlatformLoudness {
+  name: string;
+  target_lufs: number;
+  max_true_peak_db: number;
+  gain_db: number;
+  true_peak_over: boolean;
+  verdict: string;
+}
+
+export interface LoudnessReport {
+  integrated_lufs: number | null;
+  short_term_max_lufs: number | null;
+  momentary_max_lufs: number | null;
+  lra: number | null;
+  true_peak_db: number;
+  sample_peak_db: number;
+  plr_db: number | null;
+  /** One value a second; null where it is silent. */
+  short_term_lufs: (number | null)[];
+  platforms: PlatformLoudness[];
+}
+
+/** A file an export wrote. `track` is null for the mix. */
+export interface Exported {
+  path: string;
+  track: Id | null;
+  name: string;
+  format: string;
+  bit_depth: string;
+  sample_rate: number;
+  channels: number | string;
+  seconds: number;
+  bytes: number;
+  gain_db: number;
+  limited_db: number;
+  short_of_target: boolean;
+  loudness: LoudnessReport;
+}
+
+export type ExportJobState = "running" | "done" | "failed" | "cancelled";
+
+/** `GET /api/export/jobs` entry. */
+export interface ExportJob {
+  job: number;
+  state: ExportJobState;
+  progress?: ExportProgress;
+  files?: Exported[];
+  error?: string;
+}
+
+/** `{type:"export"}` socket message. */
+export type ExportMessage =
+  | { type: "export"; job: number; state: "running"; progress: ExportProgress }
+  | { type: "export"; job: number; state: "done"; files: Exported[] }
+  | { type: "export"; job: number; state: "failed"; error: string }
+  | { type: "export"; job: number; state: "cancelled" };
+
 /** Messages the studio sends over /ws. */
 export type ServerMessage =
   | { type: "project"; project: Project }
@@ -1284,6 +1416,7 @@ export type ServerMessage =
   | ({ type: "meters" } & MeterFrame)
   | ({ type: "io" } & IoStatus)
   | ({ type: "midi_in" } & MidiInEvent)
+  | ExportMessage
   /** The studio is stopping (it autosaved first); the socket closes next. */
   | { type: "shutdown" };
 
@@ -1446,6 +1579,15 @@ export interface AdjectiveResult {
   devices: { device: Id; changes: ParamChange[]; at_limit: AdjectiveId[] }[];
   /** On a track: the sends to reverb and delay returns that "more space" moved. */
   sends?: { to: string; from_db: number; to_db: number }[];
+}
+
+/** Which plugin kinds run in a host process of their own (`GET /api/plugins/sandboxed`). */
+export interface SandboxChoice {
+  kinds: string[];
+  /** `NERVESS_STUDIO_PLUGIN_SANDBOX` runs every plugin in a host process; the choice is moot. */
+  all: boolean;
+  /** A plugin host binary is installed; without one nothing can run sandboxed. */
+  host_found: boolean;
 }
 
 /** A hosted plugin device running now (`GET /api/plugins/running`). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Device, Project, Track } from "../../api/types";
-import { armToggleCommand, clearCommands, clickMode, dropIndex, dspBand, dspShare, dspText, insertDropCommands, isAudible, isClip, levelFrom, loadNarrow, meterTicks, monitorState, muteCommands, NARROW_KEY, nudgeDb, outputCommand, outputOf, outputTargets, peakText, saveNarrow, soloCommands, tickLabel, unityCommand, volumeNudgeCommand } from "./helpers";
+import { armToggleCommand, clearCommands, clickMode, dropIndex, insertDropCommands, isAudible, isClip, levelFrom, loadNarrow, meterTicks, monitorState, muteCommands, NARROW_KEY, nudgeDb, outputCommand, outputOf, outputTargets, peakText, saveNarrow, soloCommands, tickLabel, unityCommand, volumeNudgeCommand } from "./helpers";
 
 const track = (id: number, solo = false, mute = false) => ({ id, solo, mute }) as Track;
 const project = (...tracks: Track[]) => ({ tracks }) as Project;

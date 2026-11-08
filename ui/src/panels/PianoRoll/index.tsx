@@ -11,6 +11,7 @@ import { currentBeat, useStudio } from "../../store";
 import { draw, readPalette, type Palette } from "./draw";
 import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
+import { stepLength, stepVelocity, walkSelection } from "./keyEdit";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
 import { detectKey } from "./keyDetect";
@@ -422,10 +423,28 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (sel.length === 1) audition(sel[0].pitch + dp, sel[0].velocity);
   };
 
-  const nudge = (dir: number) => {
+  const nudge = (dir: number, fine = false) => {
     const sel = selectedNotes();
-    const dt = g.clampShift(sel, dir * (grid || 0.25));
+    // A tick: 1/960 beat, the finest step MIDI files keep.
+    const dt = g.clampShift(sel, dir * (fine ? 1 / 960 : grid || 0.25));
     if (dt) updateNotes(sel, sel.map((n) => ({ ...n, start: tidy(n.start + dt) })));
+  };
+
+  const lengthen = (dir: number) => {
+    const sel = selectedNotes();
+    if (sel.length) updateNotes(sel, stepLength(sel, dir * (grid || 0.25), grid || 0.25));
+  };
+  const louder = (delta: number) => {
+    const sel = selectedNotes();
+    if (sel.length) updateNotes(sel, stepVelocity(sel, delta));
+  };
+  /** The selection moves to the next (or previous) note in time; it is heard. */
+  const walk = (dir: 1 | -1) => {
+    const id = walkSelection(shown, selected, dir);
+    if (id === null) return;
+    setSelected(new Set([id]));
+    const n = shown.find((x) => x.id === id);
+    if (n) audition(n.pitch, n.velocity);
   };
 
   const doQuantise = (ends: boolean) => {
@@ -566,6 +585,14 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Shift+ArrowDown", label: "Octave down", repeat: true, run: () => transpose(-12) },
       { keys: "ArrowLeft", label: "Nudge earlier", repeat: true, run: () => nudge(-1) },
       { keys: "ArrowRight", label: "Nudge later", repeat: true, run: () => nudge(1) },
+      { keys: "Alt+ArrowLeft", label: "Nudge earlier by a tick", repeat: true, run: () => nudge(-1, true) },
+      { keys: "Alt+ArrowRight", label: "Nudge later by a tick", repeat: true, run: () => nudge(1, true) },
+      { keys: "Shift+ArrowLeft", label: "Shorten by a grid step", repeat: true, run: () => lengthen(-1) },
+      { keys: "Shift+ArrowRight", label: "Lengthen by a grid step", repeat: true, run: () => lengthen(1) },
+      { keys: "Alt+ArrowUp", label: "Velocity up 5%", repeat: true, run: () => louder(0.05) },
+      { keys: "Alt+ArrowDown", label: "Velocity down 5%", repeat: true, run: () => louder(-0.05) },
+      { keys: "]", label: "Select the next note", repeat: true, run: () => walk(1) },
+      { keys: "[", label: "Select the previous note", repeat: true, run: () => walk(-1) },
       { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
       { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
       { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },

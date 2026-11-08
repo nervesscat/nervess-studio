@@ -82,6 +82,7 @@ pub mod tracks;
 pub mod translation;
 pub mod transport;
 pub mod versions;
+pub mod warp;
 
 use crate::Tool;
 
@@ -163,6 +164,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(mix_pass::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
+    v.extend(warp::tools());
     v.extend(log::tools());
     v.extend(taste::tools());
     v.extend(taste_brief::tools());

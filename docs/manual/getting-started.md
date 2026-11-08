@@ -35,7 +35,7 @@ Check a download with `sha256sum -c SHA256SUMS --ignore-missing`. There is no ma
 | Need | For | Notes |
 | --- | --- | --- |
 | Rust stable | the studio | via [rustup](https://rustup.rs) |
-| `libasound2-dev pkg-config` | Linux audio (ALSA) | `sudo apt-get install -y libasound2-dev pkg-config` |
+| `libasound2-dev libjack-jackd2-dev pkg-config` | Linux audio (ALSA, JACK headers) | `sudo apt-get install -y libasound2-dev libjack-jackd2-dev pkg-config` |
 | Node.js 22+ and pnpm | the UI | `corepack enable` gives the pnpm version pinned in `ui/package.json` |
 | WebKitGTK | the desktop app on Linux only | see [BUILDING.md](../BUILDING.md) |
 
@@ -114,7 +114,7 @@ in use, the buffer and any dropouts.
 - With no usable device, the studio runs on a silent clock: the playhead moves and renders
   work, but you hear nothing. `--no-audio` (or `enabled = false` under `[audio]`) asks for that
   on purpose.
-- You can always hear a project without a device: File → **Export audio (WAV)…**
+- You can always hear a project without a device: File → **Export…**
   (Ctrl+Shift+E), or `nervess render song.nervess -o song.wav`.
 
 ## Connect a MIDI keyboard
@@ -154,7 +154,7 @@ piano (A W S E D… from C; Z / X octave, C / V velocity), with any build.
    (try *Plate* on the chords). The ≈ button next to a strip's + opens a word box: type `brighter`
    or `more space` to change a sound in words.
 8. **Save and export.** **Ctrl+S** saves (`<data dir>/projects/<name>.nervess`);
-   **Ctrl+Shift+E** bounces the mix (and stems) to WAV.
+   **Ctrl+Shift+E** exports the mix, stems or sections (WAV, FLAC, MP3, Ogg, Opus) with a loudness report.
 
 Every step is in the [Action log](action-log.md), and **Ctrl+Z** undoes it one step at a time.
 

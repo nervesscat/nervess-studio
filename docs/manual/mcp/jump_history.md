@@ -63,7 +63,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "by": "docs",
       "commands": 2,
       "done": true,
-      "label": "Add track + 1 more",
+      "label": "Create track",
       "position": 2,
       "source": "mcp"
     },
@@ -71,7 +71,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "by": "docs",
       "commands": 2,
       "done": true,
-      "label": "Add midi clip + 1 more",
+      "label": "Write drums",
       "position": 3,
       "source": "mcp"
     },
@@ -79,7 +79,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "by": "docs",
       "commands": 5,
       "done": true,
-      "label": "Add track + 4 more",
+      "label": "Create track",
       "position": 4,
       "source": "mcp"
     },
@@ -87,7 +87,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "by": "docs",
       "commands": 4,
       "done": true,
-      "label": "Add track + 3 more",
+      "label": "Write chords",
       "position": 5,
       "source": "mcp"
     },
@@ -95,7 +95,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "by": "docs",
       "commands": 4,
       "done": true,
-      "label": "Add track + 3 more",
+      "label": "Write bassline",
       "position": 6,
       "source": "mcp"
     },
@@ -103,7 +103,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "by": "docs",
       "commands": 4,
       "done": true,
-      "label": "Add track + 3 more",
+      "label": "Write arpeggio",
       "position": 7,
       "source": "mcp"
     },

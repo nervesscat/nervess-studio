@@ -50,6 +50,19 @@ pub fn set_output(device: Option<String>, buffer_frames: Option<u32>) {
     *OUTPUT.write().unwrap_or_else(|e| e.into_inner()) = (device, buffer_frames);
 }
 
+/// The output device and buffer size asked for (`None`: the defaults).
+pub fn output_choice() -> (Option<String>, Option<u32>) {
+    OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The names of the output devices there are now (none when built without audio output).
+pub fn output_devices() -> Vec<String> {
+    #[cfg(feature = "audio")]
+    return studio_engine::output::output_device_names();
+    #[cfg(not(feature = "audio"))]
+    Vec::new()
+}
+
 /// What the studio plays on: `GET /api/audio`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioInfo {
@@ -175,6 +188,7 @@ impl Audio {
         let config = studio_engine::output::OutputConfig {
             device,
             buffer_frames,
+            ..Default::default()
         };
         let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
         let i = engine.info().clone();
@@ -484,6 +498,22 @@ pub fn live_meters(monitor: &Monitor) -> studio_mcp::LiveMeters {
     }
 }
 
+/// The engine's CPU meters as the MCP's `get_cpu` reads them.
+pub fn live_cpu(monitor: &Monitor) -> studio_mcp::LiveCpu {
+    let cpu = monitor.meters().cpu();
+    let t = monitor.transport();
+    let list = |m: &std::collections::BTreeMap<studio_core::Id, f32>| {
+        m.iter().map(|(id, x)| (*id, f64::from(*x))).collect()
+    };
+    studio_mcp::LiveCpu {
+        playing: t.playing,
+        engine: f64::from(t.cpu_load),
+        devices: list(&cpu.devices),
+        tracks: list(&cpu.tracks),
+        master: f64::from(cpu.master),
+    }
+}
+
 /// Whether a meter frame is worth streaming: anything above silence while playing; while
 /// `stopped`, only what the UI's meters can show (a peak on their scale, gain reduction a
 /// dynamics view reads), so a hissing master does not stream for ever.
@@ -499,9 +529,9 @@ pub fn lit_frame(frame: &MeterFrame, stopped: bool) -> bool {
         || frame.reduction.values().any(|db| *db >= reduction)
 }
 
-/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
-/// (linear peaks and RMS; correlation, balance, width and band levels of the master), and
-/// whether any is lit (see [`lit_frame`]).
+/// `{type:"meters", tracks:{id:[l,r]}, track_rms:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
+/// (linear peaks and RMS; correlation, balance, width and band levels of the master), plus
+/// `cpu:{devices,tracks,master}` (see [`cpu_json`]), and whether any is lit (see [`lit_frame`]).
 pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
     let frame = monitor.meters().frame();
     let lit = |p: &[f32; 2]| p[0].max(p[1]) >= SILENT;
@@ -513,6 +543,18 @@ pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
         .collect();
     let any = lit_frame(&frame, stopped);
     let mut msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
+    if !frame.track_rms.is_empty() {
+        // RMS per track, silenced with its peak, for the mixer's RMS and K-scale meters.
+        let rms: serde_json::Map<String, Value> = frame
+            .track_rms
+            .iter()
+            .map(|(id, r)| {
+                let lit = frame.tracks.get(id).is_some_and(lit);
+                (id.to_string(), json!(if lit { *r } else { [0.0; 2] }))
+            })
+            .collect();
+        msg["track_rms"] = Value::Object(rms);
+    }
     let master_lit = lit(&frame.master);
     msg["master_rms"] = json!(if master_lit {
         frame.master_rms
@@ -533,17 +575,32 @@ pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
             .collect();
         msg["reduction"] = Value::Object(reduction);
     }
-    if !frame.dsp.is_empty() {
-        // Each track's share of the audio deadline (1.0 = all of it), for the mixer's DSP
-        // readouts.
-        let dsp: serde_json::Map<String, Value> = frame
-            .dsp
-            .iter()
-            .map(|(id, d)| (id.to_string(), json!((d * 10_000.0).round() / 10_000.0)))
-            .collect();
-        msg["dsp"] = Value::Object(dsp);
+    if let Some(cpu) = cpu_json(&frame.cpu) {
+        msg["cpu"] = cpu;
     }
     (msg, any)
+}
+
+/// Below this share of the block budget (0.05%) a device or track is left out of `cpu`.
+const CPU_FLOOR: f32 = 5e-4;
+
+/// `{devices:{id:share}, tracks:{id:share}, master:share}`: what each device and track costs
+/// the audio thread (share of the block's deadline, 4 decimals), the lightest left out; `None`
+/// when nothing costs anything.
+fn cpu_json(cpu: &studio_engine::meters::CpuFrame) -> Option<Value> {
+    let share = |x: f32| json!((f64::from(x) * 1e4).round() / 1e4);
+    let map =
+        |m: &std::collections::BTreeMap<studio_core::Id, f32>| -> serde_json::Map<String, Value> {
+            m.iter()
+                .filter(|(_, x)| **x >= CPU_FLOOR)
+                .map(|(id, x)| (id.to_string(), share(*x)))
+                .collect()
+        };
+    let (devices, tracks) = (map(&cpu.devices), map(&cpu.tracks));
+    if devices.is_empty() && tracks.is_empty() && (cpu.master.is_nan() || cpu.master < CPU_FLOOR) {
+        return None;
+    }
+    Some(json!({ "devices": devices, "tracks": tracks, "master": share(cpu.master.max(0.0)) }))
 }
 
 /// Pushes transport and meter messages to the sockets: the position while playing, the meters
@@ -751,5 +808,20 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(max > 1.0 && max <= 2.0, "{max}");
+    }
+
+    #[test]
+    fn cpu_goes_out_rounded_with_the_lightest_left_out() {
+        use studio_engine::meters::CpuFrame;
+        assert_eq!(cpu_json(&CpuFrame::default()), None);
+        let cpu = CpuFrame {
+            devices: [(11, 0.031_234), (12, 0.000_1)].into(),
+            tracks: [(1, 0.040_06)].into(),
+            master: 0.002,
+        };
+        let v = cpu_json(&cpu).unwrap();
+        assert_eq!(v["devices"], serde_json::json!({ "11": 0.0312 }));
+        assert_eq!(v["tracks"]["1"], serde_json::json!(0.0401));
+        assert_eq!(v["master"], serde_json::json!(0.002));
     }
 }

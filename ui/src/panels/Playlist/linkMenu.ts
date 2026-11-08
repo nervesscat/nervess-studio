@@ -25,6 +25,9 @@ export function linkItems(
   nextId: number | undefined,
   run: (...cmds: Command[]) => void,
   ask: (label: string, value: string) => string | null,
+  /** Selects clips by id; with it, a linked clip offers "Select linked copies". */
+  select?: (ids: number[]) => void,
+  all: readonly Clip[] = [],
 ): MenuEntry[] {
   const out: MenuEntry[] = [];
   const many = targets.length > 1;
@@ -48,6 +51,10 @@ export function linkItems(
     });
   }
   const linked = targets.filter((c) => c.link !== undefined);
+  if (select && clip.link !== undefined) {
+    const group = linkedCopies(all, clip);
+    out.push({ label: `Select linked copies (${group.length})`, run: () => select(group) });
+  }
   if (linked.length) {
     out.push({
       label: linked.length > 1 ? `Make ${linked.length} clips unique` : "Make unique",
@@ -55,4 +62,13 @@ export function linkItems(
     });
   }
   return out;
+}
+
+/** Every clip in `clip`'s link group, itself included, in time order (just it when unlinked). */
+export function linkedCopies(all: readonly Clip[], clip: Clip): number[] {
+  if (clip.link === undefined) return [clip.id];
+  return all
+    .filter((c) => c.link === clip.link)
+    .sort((a, b) => a.start - b.start || a.track - b.track)
+    .map((c) => c.id);
 }

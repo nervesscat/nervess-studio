@@ -34,6 +34,7 @@ OPTIONS:
     --no-autosave            Do not autosave (still autosaves when stopping)
     --log-level <level>      error, warn, info (default), debug or trace; RUST_LOG overrides
     --log-dir <dir>          Where the daily log files go (default: logs in the data dir)
+    --log-keep-days <n>      Daily log files kept (default 14)
     --print-config           Print the options in effect as a config file and exit
     --write-config           Write them to the config file (if there is none yet) and exit
     -h, --help               Print this and exit
@@ -142,6 +143,7 @@ pub fn config_toml(o: &Options) -> String {
     line("[log]".into());
     line(format!("level = {}", quote(&o.log_level)));
     line(format!("dir = {}", path(&o.log_dir())));
+    line(format!("keep_days = {}", o.log_keep_days));
     out
 }
 
@@ -194,6 +196,7 @@ mod tests {
             plugin_paths: vec![PathBuf::from("/opt/plugins")],
             autosave_secs: 30,
             log_level: "debug".into(),
+            log_keep_days: 30,
             ..Options::default()
         };
         let text = config_toml(&o);
@@ -215,6 +218,7 @@ mod tests {
         assert_eq!(back.plugin_paths, o.plugin_paths);
         assert_eq!(back.autosave_secs, 30);
         assert_eq!(back.log_level, "debug");
+        assert_eq!(back.log_keep_days, 30);
         let off = Options {
             autosave_secs: 0,
             audio: AudioMode::Silent,

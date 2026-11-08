@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AutosaveSettings, UnsavedWork } from "../../api/types";
 import { useStudio } from "../../store";
+import { setAutosaveKnown } from "../../layout/closeGuard";
 import { contents, fromMinutes, newerBy, shouldAskToRecover, toMinutes } from "./unsaved";
 import { Icon } from "../../components/Icon";
 
@@ -57,7 +58,10 @@ export function RecoverDialog() {
     setDialog(null);
   };
   const change = (s: Partial<AutosaveSettings>) =>
-    void api.files.setAutosaveSettings(s).then(setSettings, (e) => setError(String(e)));
+    void api.files.setAutosaveSettings(s).then((next) => {
+      setSettings(next);
+      setAutosaveKnown(next.enabled);
+    }, (e) => setError(String(e)));
 
   return (
     <div className="overlay" onPointerDown={close}>

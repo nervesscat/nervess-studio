@@ -1,0 +1,76 @@
+// Global shortcuts not covered elsewhere: F8 / F10 hide and show the browser and the action
+// log, Ctrl+F opens the browser and focuses its search (even from a text field), End goes to
+// the song's end, Ctrl+R starts and stops recording on the armed track, and Ctrl+Alt+N starts a new project
+// (asking first when there are unsaved changes).
+
+import type { APIRequestContext } from "@playwright/test";
+import { expect, expectProject, test } from "./fixtures";
+
+const position = async (request: APIRequestContext) => ((await (await request.get("/api/transport")).json()) as { position_beats: number }).position_beats;
+
+test("global keys: F8, F10, Ctrl+F, End, Ctrl+R twice, Ctrl+Alt+N", async ({ studio: page, request }) => {
+  const neutral = () => page.locator("body").click({ position: { x: 800, y: 300 } });
+  const search = page.getByPlaceholder("Search devices and presets");
+  const log = page.getByRole("tab", { name: "Action log" });
+
+  // F8: the browser goes away and comes back.
+  await neutral();
+  await expect(search).toBeVisible();
+  await page.keyboard.press("F8");
+  await expect(search).toHaveCount(0);
+  await page.keyboard.press("F8");
+  await expect(search).toBeVisible();
+
+  // F10: the action log likewise.
+  await expect(log).toBeVisible();
+  await page.keyboard.press("F10");
+  await expect(log).toHaveCount(0);
+  await page.keyboard.press("F10");
+  await expect(log).toBeVisible();
+
+  // Ctrl+F with the browser hidden: it opens with its search focused, from a text field too.
+  await page.keyboard.press("F8");
+  await expect(search).toHaveCount(0);
+  await page.keyboard.press("Control+f");
+  await expect(search).toBeFocused();
+  await search.fill("delay");
+  await page.keyboard.press("Control+f");
+  await expect(search).toBeFocused();
+
+  // End: the playhead goes to where the last clip ends.
+  await request.post("/api/commands", { data: { commands: [{ type: "add_track", name: "T", kind: "instrument" }] } });
+  const p = await expectProject(request, (p) => p.tracks.length === 1);
+  await request.post("/api/commands", { data: { commands: [{ type: "add_midi_clip", track: p.tracks[0].id, start: 8, length: 6 }] } });
+  await expectProject(request, (p) => p.clips.length === 1);
+  await expect(page.locator(".tp-lcd-main")).toHaveText("1:1:000");
+  await neutral();
+  await page.keyboard.press("End");
+  await expect.poll(() => position(request)).toBe(14);
+  await page.keyboard.press("Home");
+  await expect.poll(() => position(request)).toBe(0);
+
+  // Ctrl+R on an armed track: recording starts (or counts in), and stops again.
+  await request.post("/api/commands", { data: { commands: [{ type: "set_track_armed", track: p.tracks[0].id, armed: true }] } });
+  const rec = page.locator(".tp").getByTestId("record");
+  await expect(rec).toHaveAttribute("title", /^Record on 1 armed track/);
+  await page.keyboard.press("Control+r");
+  await expect(rec).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Control+r");
+  await expect(rec).toHaveAttribute("aria-pressed", "false");
+
+  // Ctrl+Alt+N with unsaved changes asks first: dismissing keeps the project, accepting
+  // starts a new, empty one.
+  page.once("dialog", (d) => void d.dismiss());
+  await page.keyboard.press("Control+Alt+n");
+  await page.waitForTimeout(300);
+  await expectProject(request, (p) => p.tracks.length === 1, "kept after dismissing");
+  let asked = "";
+  page.once("dialog", (d) => {
+    asked = d.message();
+    void d.accept();
+  });
+  await page.keyboard.press("Control+Alt+n");
+  await expectProject(request, (p) => p.tracks.length === 0 && p.clips.length === 0, "a new project");
+  await expect(page.locator('[data-testid="track-header"]')).toHaveCount(0);
+  expect(asked).toContain("unsaved changes");
+});

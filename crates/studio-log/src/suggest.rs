@@ -649,6 +649,7 @@ mod tests {
                 loaded: 4,
                 kept: 3,
                 removed: 0,
+                replaced: 0,
             },
             PresetTaste {
                 name: "Thin".into(),
@@ -656,6 +657,7 @@ mod tests {
                 loaded: 2,
                 kept: 0,
                 removed: 2,
+                replaced: 0,
             },
         ];
         let mut agent = AgentAcceptance {

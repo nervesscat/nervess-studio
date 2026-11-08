@@ -81,6 +81,7 @@ fn check_contents(i: usize, p: &Project) {
         gain_db,
         fade_in_beats,
         fade_out_beats,
+        ..
     } = &loop_clip.content
     else {
         panic!("{at}: the loop is not audio");
@@ -161,6 +162,14 @@ fn check_contents(i: usize, p: &Project) {
     assert!(ids.iter().all(|&id| id < p.next_id), "{at}");
 }
 
+fn without_saved_with(text: &str) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("\"saved_with\":"))
+        .collect();
+    lines.join("\n")
+}
+
 fn version_of(text: &str) -> u32 {
     let doc: serde_json::Value = serde_json::from_str(text).unwrap();
     doc.get("version").and_then(|v| v.as_u64()).unwrap_or(0) as u32
@@ -190,6 +199,8 @@ fn every_old_format_opens_as_the_same_project() {
             "{name}: saved as today's version"
         );
 
+        // The header's `saved_with` names this build, which changes with each release.
+        let saved = without_saved_with(&saved);
         let golden = dir().join(format!("{name}.expected.nervess"));
         if update {
             std::fs::write(&golden, &saved).unwrap();

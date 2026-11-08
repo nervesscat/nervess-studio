@@ -1,0 +1,19 @@
+{
+  "id": "novation.launchkey",
+  "name": "Novation Launchkey",
+  "vendor": "Novation",
+  "match": ["Launchkey"],
+  "exclude": ["DAW", "InControl"],
+  "notes": "MIDI port, factory settings: eight knobs on CC 21-28, nine faders on CC 53-61 (49 and 61 keys), drum pads on channel 10 from note 36, transport on CC 115-118.",
+  "knobs": { "cc": [21, 22, 23, 24, 25, 26, 27, 28] },
+  "faders": { "cc": [53, 54, 55, 56, 57, 58, 59, 60, 61] },
+  "pads": { "notes": [36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51], "channel": 10 },
+  "buttons": {
+    "play": { "cc": 115 },
+    "stop": { "cc": 116 },
+    "record": { "cc": 117 },
+    "loop": { "cc": 118 },
+    "track_prev": { "cc": 103 },
+    "track_next": { "cc": 102 }
+  }
+}

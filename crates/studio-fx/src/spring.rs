@@ -117,9 +117,24 @@ const STAGES: usize = 24;
 /// Round-trip delays at tension 0 and 1, ms, and each spring's length relative to the first.
 const SLACK_MS: f32 = 55.0;
 const TIGHT_MS: f32 = 24.0;
+/// How much longer the loop gain alone must be set than the Decay knob for the tail's
+/// measured RT60 to match it.
+const DECAY_TRIM: f32 = 1.45;
 const LENGTHS: [f32; 3] = [1.0, 1.137, 1.291];
-/// Wobble of each spring's delay, samples.
+/// Wobble of each spring's delay, samples at [`DESIGN_RATE`].
 const JITTER: f32 = 4.0;
+/// The rate the dispersion coefficients and jitter are designed at; other rates map to it so
+/// the tank sounds the same (the chirp, echo spacing and wobble are in seconds, not samples).
+const DESIGN_RATE: f32 = 48_000.0;
+
+/// The first-order allpass coefficient at `sr` with the same corner frequency as `a` has at
+/// [`DESIGN_RATE`] (so the same phase and group delay in Hz and seconds).
+fn coef_at_rate(a: f32, sr: f32) -> f32 {
+    use std::f32::consts::PI;
+    let corner = ((1.0 + a) / (1.0 - a)).atan() * DESIGN_RATE / PI;
+    let t = (PI * corner.min(0.49 * sr) / sr).tan();
+    (t - 1.0) / (t + 1.0)
+}
 /// Time constant of a spring's delay following a change of tension, seconds.
 const GLIDE_SECONDS: f32 = 0.02;
 
@@ -133,6 +148,8 @@ struct Spring {
     delay: f32,
     target: f32,
     glide: f32,
+    /// [`JITTER`] in this rate's samples.
+    jitter_depth: f32,
     gain: f32,
     out: f32,
 }
@@ -149,6 +166,7 @@ impl Spring {
             delay: 1.0,
             target: 1.0,
             glide: 1.0 - (-1.0 / (GLIDE_SECONDS * sr)).exp(),
+            jitter_depth: JITTER * sr / DESIGN_RATE,
             gain: 0.0,
             out: 0.0,
         }
@@ -166,7 +184,9 @@ impl Spring {
     #[inline]
     fn process(&mut self, x: f32) -> f32 {
         self.delay += (self.target - self.delay) * self.glide;
-        let d = self.line.read(self.delay + JITTER * self.jitter.next());
+        let d = self
+            .line
+            .read(self.delay + self.jitter_depth * self.jitter.next());
         let mut y = x + self.damp.lowpass(d) * self.gain;
         for s in &mut self.disperse {
             y = s.process(y);
@@ -239,12 +259,19 @@ impl SpringReverb {
         let base_ms = SLACK_MS + (TIGHT_MS - SLACK_MS) * self.tension;
         // A negative coefficient delays the lows more than the highs, so each echo arrives as
         // a falling chirp. Slack springs and more drip disperse more: a longer, deeper chirp.
-        let a = -(0.55 + 0.2 * self.drip + 0.15 * (1.0 - self.tension));
+        let a = coef_at_rate(
+            -(0.55 + 0.2 * self.drip + 0.15 * (1.0 - self.tension)),
+            self.sr,
+        );
         for (sp, len) in self.springs.iter_mut().zip(LENGTHS) {
             let ms = base_ms * len;
             sp.target = ms * 0.001 * self.sr;
-            // Each pass loses 60 dB over `decay` seconds.
-            sp.gain = 10f32.powf(-3.0 * ms * 0.001 / self.decay).min(0.97);
+            // Each pass loses 60 dB over `decay` seconds, measured: the damping filter and
+            // the dispersion chain take their own share each pass, so the loop gain alone is
+            // set for a proportionally longer time (studio-qa's RT60 check holds this).
+            sp.gain = 10f32
+                .powf(-3.0 * ms * 0.001 / (self.decay * DECAY_TRIM))
+                .min(0.985);
             for st in &mut sp.disperse {
                 st.set_coef(a);
             }
@@ -345,6 +372,49 @@ mod tests {
                     .fold(0f32, |m, x| m.max(x.abs()));
                 assert!(tail < 1e-3, "tail {tail}");
             }
+        }
+    }
+
+    /// RMS in 10 ms windows of the wet response to a 30 ms 220 Hz burst, 0.4 s long.
+    fn response(sr: f32) -> Vec<f32> {
+        let mut s = SpringReverb::new(sr);
+        s.set_param("mix", 1.0);
+        let n = (0.4 * sr) as usize;
+        let mut l: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f32 / sr;
+                if t < 0.03 {
+                    0.5 * (std::f32::consts::TAU * 220.0 * t).sin()
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let mut r = l.clone();
+        s.process(&mut l, &mut r);
+        let w = (0.01 * sr) as usize;
+        l.chunks(w)
+            .map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt())
+            .collect()
+    }
+
+    #[test]
+    fn the_tank_sounds_the_same_at_every_sample_rate() {
+        assert!((coef_at_rate(-0.7, DESIGN_RATE) + 0.7).abs() < 1e-5);
+        let reference = response(48_000.0);
+        let total: f32 = reference.iter().sum();
+        for sr in [44_100.0, 96_000.0, 192_000.0] {
+            let other = response(sr);
+            let diff: f32 = reference
+                .iter()
+                .zip(&other)
+                .map(|(a, b)| (a - b).abs())
+                .sum();
+            assert!(
+                diff / total < 0.1,
+                "{sr} Hz: echoes differ by {:.0}%",
+                diff / total * 100.0
+            );
         }
     }
 }

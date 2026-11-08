@@ -3,8 +3,10 @@ import { api } from "./api/client";
 import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Project, TransportState } from "./api/types";
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
+import { share } from "./lib/share";
+import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {
@@ -26,6 +28,8 @@ export interface UiState {
   theme: ThemeId;
   /** Group tracks folded shut in the playlist. */
   collapsedGroups: Id[];
+  /** The workspace showing (layout/workspaces.ts); each keeps its own layout, per project. */
+  workspace: WorkspaceId;
 }
 
 export const DEFAULT_UI: UiState = {
@@ -41,6 +45,7 @@ export const DEFAULT_UI: UiState = {
   helpOpen: false,
   theme: "graphite",
   collapsedGroups: [],
+  workspace: "arrange",
 };
 
 const UI_KEY = "nervess.ui.v1";
@@ -50,6 +55,7 @@ function loadUi(): UiState {
     const raw = globalThis.localStorage?.getItem(UI_KEY);
     if (raw) {
       const ui: UiState = { ...DEFAULT_UI, ...JSON.parse(raw), helpOpen: false };
+      if (!isWorkspaceId(ui.workspace)) ui.workspace = DEFAULT_UI.workspace;
       return isThemeId(ui.theme) ? ui : { ...ui, theme: DEFAULT_UI.theme };
     }
   } catch {
@@ -71,6 +77,23 @@ const now = () => (typeof performance !== "undefined" ? performance.now() : Date
 /** A burst of seeks (held Ctrl+Arrow, typing positions) logs once, where it landed. */
 export const SEEK_LOG_MS = 400;
 let seekTimer: ReturnType<typeof setTimeout> | undefined;
+/** The loop button's toggles, one after another (see `toggleLoop`). */
+let loopQueue: Promise<void> = Promise.resolve();
+
+/** Resolves once the project in the store passes `check`, or after `ms` (the change never came). */
+function projectShows(get: () => StudioState, check: (p: Project) => boolean, ms = 1000): Promise<void> {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const look = () => {
+      const p = get().project;
+      if ((p && check(p)) || Date.now() - started >= ms) resolve();
+      else setTimeout(look, 10);
+    };
+    look();
+  });
+}
+/** The record button's toggles, one after another (see `toggleRecord`). */
+let recordQueue: Promise<void> = Promise.resolve();
 
 export interface Transport extends TransportState {
   /** now() of the last report, to extrapolate the playhead between reports. */
@@ -107,7 +130,7 @@ export interface StudioState {
   ioAvailable: boolean | null;
   pianoKeys: PianoKeysState;
   /** The modal file dialog, if one is open. */
-  dialog: "open" | "saveAs" | "export" | "palette" | "unsaved" | null;
+  dialog: "open" | "saveAs" | "saveTemplate" | "export" | "palette" | "unsaved" | "versions" | "start" | "info" | "media" | null;
 
   setProject: (p: Project) => void;
   setDevices: (d: DeviceInfoWithPresets[]) => void;
@@ -118,6 +141,8 @@ export interface StudioState {
   ) => void;
   /** Sends commands to the studio as one undo step; the new project arrives over the socket. */
   run: (...commands: Command[]) => Promise<number[][]>;
+  /** Freezes (renders, then plays the render) or unfreezes a track; one undo step either way. */
+  freezeTrack: (track: Id, on: boolean) => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   /** Logs a taste event (audition, solo, preset browse...). Fire and forget. */
@@ -207,6 +232,8 @@ export const useStudio = create<StudioState>((set, get) => {
       // Drop selections that no longer exist.
       const clipIds = new Set(project.clips.map((c) => c.id));
       const trackIds = new Set(project.tracks.map((t) => t.id));
+      // Unchanged tracks, clips and devices keep their objects: memoized rows skip their render.
+      project = share(s.project, project);
       set({
         project,
         lastLoop: project.loop_region ?? s.lastLoop,
@@ -218,7 +245,14 @@ export const useStudio = create<StudioState>((set, get) => {
     setDevices: (devices) => set({ devices }),
     setConnected: (connected) => set({ connected }),
     setError: (error) => set({ error }),
-    select: (s) => set(s),
+    select: (s) => {
+      const before = get();
+      set(s);
+      // Hardware controller knobs follow the selected device (and a track alone, its first one).
+      const { selectedTrack: track, selectedDevice: device, ioAvailable } = get();
+      if (ioAvailable && (device !== before.selectedDevice || (s.selectedTrack !== undefined && track !== before.selectedTrack)))
+        api.io.focus(track, device).catch(() => {});
+    },
     run: async (...commands) => {
       if (commands.length === 0) return [];
       try {
@@ -228,6 +262,14 @@ export const useStudio = create<StudioState>((set, get) => {
       } catch (e) {
         fail(e);
         return [];
+      }
+    },
+    freezeTrack: async (track, on) => {
+      try {
+        await (on ? api.freezeTrack(track) : api.unfreezeTrack(track));
+        set({ error: null });
+      } catch (e) {
+        fail(e);
       }
     },
     undo: async () => {
@@ -268,17 +310,22 @@ export const useStudio = create<StudioState>((set, get) => {
       set((s) => ({ transport: { ...s.transport, position_beats: b, at: now() } }));
       return transportCall("seek", b);
     },
-    toggleLoop: async () => {
-      const { project, lastLoop, run, note } = get();
-      if (!project) return;
-      if (project.loop_region) {
-        note("loop", { enabled: false, region: project.loop_region });
-        await run({ type: "set_loop_region", region: null });
-      } else {
-        const region = lastLoop ?? [0, beatsPerBar(project.time_signature) * 4];
-        note("loop", { enabled: true, region });
+    // One toggle at a time, each after the project shows the last one's change: a quick
+    // Ctrl+L, Ctrl+L used to read the loop before the first change came back, so both turned
+    // it on.
+    toggleLoop: () => {
+      const next = loopQueue.then(async () => {
+        const { project, lastLoop, run, note } = get();
+        if (!project) return;
+        const region: [number, number] | null = project.loop_region
+          ? null
+          : (lastLoop ?? [0, beatsPerBar(project.time_signature) * 4]);
+        note("loop", { enabled: region !== null, region: region ?? project.loop_region });
         await run({ type: "set_loop_region", region });
-      }
+        await projectShows(get, (p) => (p.loop_region === null) === (region === null));
+      });
+      loopQueue = next.catch(() => {});
+      return next;
     },
     setDialog: (dialog) => set({ dialog }),
     saveProject: async () => {
@@ -296,16 +343,23 @@ export const useStudio = create<StudioState>((set, get) => {
         else setError(`Save failed: ${e instanceof Error ? e.message : e}`);
       }
     },
-    toggleRecord: async () => {
-      const { io, ioAvailable, setIo } = get();
-      if (!ioAvailable || !io) return;
-      try {
-        if (io.state === "idle") setIo(await api.io.record());
-        else setIo((await api.io.stop()).status);
-        set({ error: null });
-      } catch (e) {
-        fail(e);
-      }
+    // One toggle at a time, each reading the state the last one left: a quick second press
+    // (Ctrl+R twice) used to see "idle" while the first start was still on its way, send a
+    // second start (refused) and leave the studio recording.
+    toggleRecord: () => {
+      const next = recordQueue.then(async () => {
+        const { io, ioAvailable, setIo } = get();
+        if (!ioAvailable || !io) return;
+        try {
+          if (io.state === "idle") setIo(await api.io.record());
+          else setIo((await api.io.stop()).status);
+          set({ error: null });
+        } catch (e) {
+          fail(e);
+        }
+      });
+      recordQueue = next.catch(() => {});
+      return next;
     },
     toggleMetronome: () => {
       const m = get().project?.metronome;

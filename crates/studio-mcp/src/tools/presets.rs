@@ -525,11 +525,11 @@ fn new_from_template(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             all.into_iter().find(|t| t.name == n).unwrap()
         }
     };
-    ctx.session.load(store::project_from(&t));
+    let previous = super::files::load(ctx, store::project_from(&t), None)?;
     note(
         ctx,
         "template_new",
-        json!({ "template": t.name, "builtin": t.builtin }),
+        json!({ "template": t.name, "builtin": t.builtin, "genre": t.genre }),
     );
     let p = ctx.session.project();
     let tracks: Vec<Value> = p
@@ -539,7 +539,12 @@ fn new_from_template(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         .collect();
     Ok(reply(
         ctx,
-        json!({ "template": t.name, "tempo_bpm": p.tempo_bpm, "tracks": tracks }),
+        json!({
+            "template": t.name,
+            "tempo_bpm": p.tempo_bpm,
+            "tracks": tracks,
+            "previous_autosave": previous,
+        }),
     ))
 }
 
@@ -697,9 +702,14 @@ mod tests {
             "execute",
             json!({ "commands": [{ "type": "remove_track", "track": s.project().tracks[0].id }] }),
         );
+        s.host = Some(Default::default());
         let r = s.ok("new_from_template", json!({ "template": "my start" }));
         assert_eq!(r["tracks"][0]["name"], "Lead");
         assert_eq!(s.project().name, "My Start");
+        // Like new and open: the host hears of the load and the file is no longer the old one.
+        let host = s.host.as_ref().unwrap();
+        assert_eq!(host.loads, 1);
+        assert_eq!(host.file, Some((None, s.session.revision())));
         if let Some(b) = builtin.first() {
             s.ok("new_from_template", json!({ "template": b["name"] }));
             assert_eq!(

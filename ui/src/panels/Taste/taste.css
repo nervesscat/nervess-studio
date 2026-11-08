@@ -1,0 +1,37 @@
+/* Taste panel: a scope bar, facts grouped by area with their evidence, the human's pins and forgets. */
+.tst { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--panel); font-size: var(--fs-small); }
+.tst-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px; border-bottom: 1px solid var(--line); background: var(--panel-2); flex-wrap: wrap; }
+.tst-field { display: inline-flex; align-items: center; gap: 4px; }
+.tst-field > span { color: var(--muted); font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: .06em; }
+.tst-genre { width: 110px; }
+.tst-count { color: var(--dim); font: var(--fs-tiny) var(--mono); padding: 0 4px; }
+.tst-spacer { flex: 1; }
+.tst-link { color: var(--text); text-decoration: none; padding: 1px 8px; border: 1px solid var(--line-2, var(--line)); border-radius: 3px; }
+.tst-link:hover { background: var(--hover); }
+.tst-danger { color: var(--danger); }
+.tst-error { flex: none; padding: 3px 8px; color: var(--danger); font-size: var(--fs-tiny); border-bottom: 1px solid var(--line); }
+.tst-note { flex: none; padding: 3px 8px; color: var(--muted); font-size: var(--fs-tiny); border-bottom: 1px solid var(--line); }
+.tst-list { flex: 1; min-height: 0; overflow: auto; padding: 2px 0 8px; }
+.tst-empty { padding: 10px 8px; color: var(--muted); }
+.tst-group h3 { position: sticky; top: 0; z-index: 1; margin: 0; height: 22px; display: flex; align-items: center; padding: 0 6px; background: var(--panel); font: 700 var(--fs-tiny) var(--font); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.tst-row { display: flex; align-items: center; gap: 8px; min-height: 20px; padding: 0 6px; white-space: nowrap; }
+.tst-row:hover { background: var(--hover); }
+.tst-key { flex: none; width: 170px; overflow: hidden; text-overflow: ellipsis; text-align: left; padding: 0; height: 18px; border: 0; background: transparent; color: var(--text); font-weight: 600; cursor: pointer; }
+.tst-key:hover { background: transparent; color: var(--text-bright); text-decoration: underline dotted; }
+.tst-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.tst-badge { flex: none; font: 700 9px/13px var(--mono); padding: 0 4px; border-radius: 2px; border: 1px solid var(--line); color: var(--dim); }
+.tst-badge.is-medium { color: var(--text); }
+.tst-badge.is-high { color: var(--ok); border-color: var(--ok); }
+.tst-badge.is-pin { color: var(--on-accent); background: var(--accent); border-color: var(--accent); text-transform: uppercase; }
+.tst-fact.is-pinned .tst-text { color: var(--text); }
+.tst-tools { flex: none; display: inline-flex; gap: 2px; visibility: hidden; }
+.tst-row:hover .tst-tools, .tst-row:focus-within .tst-tools { visibility: visible; }
+.tst-tools .icon-btn { height: 18px; padding: 0 5px; font-size: var(--fs-tiny); }
+.tst-row.is-forgotten .tst-key { cursor: default; text-decoration: line-through; color: var(--dim); }
+.tst-row.is-forgotten .tst-tools { visibility: visible; }
+.tst-pin { display: flex; gap: 4px; padding: 2px 6px 4px 184px; }
+.tst-pin input:first-child { width: 120px; }
+.tst-pin input + input { flex: 1; min-width: 80px; }
+.tst-why { margin: 0; padding: 2px 6px 6px 190px; list-style: none; color: var(--muted); font: var(--fs-tiny) var(--mono); white-space: normal; }
+.tst-why li { padding: 1px 0; }
+.tst-dim { color: var(--dim); }

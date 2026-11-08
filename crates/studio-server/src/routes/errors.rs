@@ -28,7 +28,7 @@ pub async fn json_errors(req: Request, next: Next) -> Response {
                 .map(|s| s.to_string())
                 .or_else(|| panic.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "unknown".into());
-            eprintln!("{what} panicked: {why}");
+            tracing::error!("{what} panicked: {why}");
             return error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("internal error in {what}: {why}"),

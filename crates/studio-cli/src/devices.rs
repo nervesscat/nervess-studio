@@ -157,6 +157,42 @@ pub fn presets_markdown(infos: &[&DeviceInfo], tags: &[String]) -> String {
     s
 }
 
+/// One preset in full: every parameter's value, shown in its unit, and whether the preset
+/// moves it from the default.
+pub fn preset_show(kind: &str, name: &str) -> anyhow::Result<(Value, String)> {
+    let info = catalog::resolve_kind(None, kind).map_err(anyhow::Error::msg)?;
+    let preset = catalog::preset(info.kind, name).map_err(anyhow::Error::msg)?;
+    let values = catalog::preset_params(info, preset);
+    let mut rows = Vec::new();
+    let mut md = format!(
+        "# {} ({})\n\n{}\n\n| Group | Param | Value | Default |\n|---|---|---|---|\n",
+        preset.name,
+        info.name,
+        preset.tags.join(", ")
+    );
+    for p in info.params {
+        let v = values.get(p.id).copied().unwrap_or(p.default);
+        let changed = (v - p.default).abs() > 1e-6;
+        rows.push(json!({
+            "id": p.id, "name": p.name, "group": p.group, "value": v,
+            "shown": value(p, v), "default": p.default, "changed": changed,
+        }));
+        let _ = writeln!(
+            md,
+            "| {} | {} | {}{} | {} |",
+            p.group,
+            p.name,
+            value(p, v),
+            if changed { " *" } else { "" },
+            value(p, p.default)
+        );
+    }
+    md.push_str("\n`*` moved from the default.\n");
+    let v =
+        json!({ "kind": info.kind, "preset": preset.name, "tags": preset.tags, "params": rows });
+    Ok((v, md))
+}
+
 fn cell(s: &str) -> String {
     s.replace('|', "\\|").replace('\n', " ")
 }

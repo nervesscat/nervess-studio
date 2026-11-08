@@ -11,9 +11,10 @@ use studio_music::groove::{Groove, NAMED};
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "apply_groove",
-        description: "Put a clip's notes on a groove in one undoable step. `groove` is a template: straight, mpc_54 .. mpc_75 (MPC-style 16th swing, any percent 50..75; 66 is a triplet shuffle), swing8_58 / swing8_66 (8th swing), shuffle, laid_back (backbeat drags), push (offbeats rush). Or `from_clip`: take the timing and accents a human played in another clip (on a `grid`, default 1/16, over `cycle`, default one bar) and give them to this one, so a bass sits with the drummer. Amounts: `quantize` (0..1, default 1: first pull notes to the grid), `timing` (0..1, default 1, of the groove's offsets), `velocity` (0..1, default 1 for from_clip, 0.5 for templates, of its accents). Examples: {\"clip\":5,\"groove\":\"mpc_62\"}; {\"clip\":\"Bass\",\"from_clip\":\"Drums\",\"quantize\":0.5}. Returns the groove's per-step offsets (beats) and velocity weights.",
+        description: "Put a clip's notes (or every clip on `track`) on a groove in one undoable step. `groove` is a template: straight, mpc_54 .. mpc_75 (MPC-style 16th swing, any percent 50..75; 66 is a triplet shuffle), swing8_58 / swing8_66 (8th swing), shuffle, laid_back (backbeat drags), push (offbeats rush). Or `from_clip`: take the timing and accents a human played in another clip (on a `grid`, default 1/16, over `cycle`, default one bar) and give them to this one, so a bass sits with the drummer. Amounts: `quantize` (0..1, default 1: first pull notes to the grid), `timing` (0..1, default 1, of the groove's offsets), `velocity` (0..1, default 1 for from_clip, 0.5 for templates, of its accents). Examples: {\"clip\":5,\"groove\":\"mpc_62\"}; {\"clip\":\"Bass\",\"from_clip\":\"Drums\",\"quantize\":0.5}. Returns the groove's per-step offsets (beats) and velocity weights.",
         input_schema: || json!({ "type": "object", "properties": {
             "clip": { "type": ["integer", "string"] },
+            "track": { "type": ["integer", "string"], "description": "Instead of `clip`: every note clip on this track" },
             "groove": { "type": "string", "description": format!("One of {}", NAMED.join(", ")) },
             "from_clip": { "type": ["integer", "string"] },
             "grid": { "type": ["number", "string"] },
@@ -21,7 +22,7 @@ pub fn tools() -> Vec<Tool> {
             "quantize": { "type": "number" },
             "timing": { "type": "number" },
             "velocity": { "type": "number" },
-        }, "required": ["clip"] }),
+        } }),
         call: apply_groove,
     }]
 }

@@ -17,12 +17,14 @@ use crate::audio::{
     InputMonitor,
 };
 use crate::capture::{self, CaptureBuffer};
+use crate::controllers::feedback::{self, Feedback, TransportLights};
 use crate::controllers::{self, Library, Outcome, Surface, SurfaceView, TransportAction};
 use crate::hook::{live_audio, LiveAudioControl};
 use crate::input_route::{InputRoute, Routed};
 use crate::learn::{self, DeviceLookup};
 use crate::metronome::ClickControl;
 use crate::midi::{MidiConnection, MidiInputs, MidiMessage, MidiPortInfo};
+use crate::midi_out::{MidiOutputs, MidiSender, NoMidiOut};
 use crate::monitor::{MidiMonitor, MonitorPage};
 use crate::recorder::{MidiRecorder, MonitorMode, RecordSettings, MAX_PRE_ROLL_BARS};
 use crate::step::{StepInput, Stepper};
@@ -91,6 +93,21 @@ pub enum LiveEvent {
     Transport(TransportAction),
     /// The status changed (a port came or went, a recording started or stopped).
     Status,
+    /// The clock master started, stopped or moved its locator; `bpm` is its tempo as heard
+    /// (once known). The studio's transport follows.
+    Sync {
+        event: crate::sync::ClockEvent,
+        bpm: Option<f64>,
+    },
+}
+
+/// The clock master the studio follows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ClockInStatus {
+    pub port: String,
+    pub running: bool,
+    pub bpm: Option<f64>,
+    pub beat: f64,
 }
 
 /// The selected recording input.
@@ -139,6 +156,8 @@ pub struct IoStatus {
     pub capture_notes: usize,
     /// The MIDI output the studio sends its clock to.
     pub clock_out: Option<String>,
+    /// The MIDI input the studio follows as clock master, and what it hears from it.
+    pub clock_in: Option<ClockInStatus>,
 }
 
 /// One connected controller.
@@ -211,6 +230,9 @@ struct Inner {
     hook: Option<LiveAudioControl>,
     /// The MIDI output that gets the studio's clock, if any.
     clock_port: Option<String>,
+    /// The MIDI input whose clock the transport follows, if any.
+    clock_in: Option<String>,
+    follower: crate::sync::ClockFollower,
     click: ClickControl,
     monitoring: bool,
     project: Arc<Project>,
@@ -229,6 +251,9 @@ struct Inner {
     assigned: HashMap<String, Option<String>>,
     surface_focus: controllers::Focus,
     step: Option<Stepper>,
+    /// Outputs back to the connected controllers, by input port id, with what they show.
+    outputs: Box<dyn MidiOutputs>,
+    feedback: HashMap<String, (Box<dyn MidiSender>, Feedback)>,
     settings: RecordSettings,
     recording: Option<Recording>,
     /// Notes played while not recording, for capture MIDI.
@@ -281,6 +306,8 @@ impl Live {
             pending_monitor: None,
             hook: None,
             clock_port: None,
+            clock_in: None,
+            follower: crate::sync::ClockFollower::new(),
             click: ClickControl::default(),
             monitoring: false,
             project: Arc::new(Project::default()),
@@ -295,6 +322,8 @@ impl Live {
             assigned: HashMap::new(),
             surface_focus: controllers::Focus::default(),
             step: None,
+            outputs: Box::new(NoMidiOut),
+            feedback: HashMap::new(),
             settings: RecordSettings::default(),
             recording: None,
             heard: CaptureBuffer::default(),
@@ -340,6 +369,25 @@ impl Live {
             }
         }
         i.project = Arc::new(project.clone());
+        i.send_feedback();
+    }
+
+    /// Where controller feedback (LEDs, motorised faders) goes; opens the outputs of the
+    /// controllers already connected.
+    pub fn set_midi_outputs(&self, outputs: Box<dyn MidiOutputs>) {
+        let mut i = self.lock();
+        i.outputs = outputs;
+        i.feedback.clear();
+        let ports: Vec<MidiPortInfo> = i.connections.iter().map(|(p, _)| p.clone()).collect();
+        for p in ports {
+            i.open_feedback(&p);
+        }
+        i.send_feedback();
+    }
+
+    /// Brings the controllers' lights up to date with the transport (call a few times a second).
+    pub fn refresh_feedback(&self) {
+        self.lock().send_feedback();
     }
 
     /// The engine's live hook (metronome, input monitoring) for an engine at `sample_rate`.
@@ -354,6 +402,15 @@ impl Live {
         control.clock.set_port(i.clock_port.as_deref());
         i.hook = Some(control);
         Box::new(hook)
+    }
+
+    /// Follows the MIDI clock, Start / Stop / Continue and Song Position from input `port` (a
+    /// drum machine or sequencer as master), or stops following (`None`).
+    pub fn set_clock_in(&self, port: Option<String>) {
+        let mut i = self.lock();
+        i.follower = crate::sync::ClockFollower::new();
+        i.clock_in = port;
+        let _ = i.tx.send(LiveEvent::Status);
     }
 
     /// Sends MIDI clock (and Start / Stop / Song Position) to the output port `port`, or stops
@@ -436,14 +493,16 @@ impl Live {
         let slot = i.monitor.port_index(&id);
         let conn = i.midi.connect(
             port,
-            Box::new(move |_micros, bytes| {
+            Box::new(move |micros, bytes| {
                 if let Some(inner) = weak.upgrade() {
-                    Live(inner).on_midi_bytes(&id, slot, bytes);
+                    Live(inner).on_midi_bytes(&id, slot, micros, bytes);
                 }
             }),
         )?;
         i.attach_surface(&info);
+        i.open_feedback(&info);
         i.connections.push((info, conn));
+        i.send_feedback();
         let _ = i.tx.send(LiveEvent::Status);
         Ok(())
     }
@@ -455,6 +514,7 @@ impl Live {
             let at = i.connections.iter().position(|(p, _)| p.id == port);
             let conn = at.map(|at| i.connections.remove(at));
             i.surfaces.remove(port);
+            i.feedback.remove(port);
             let _ = i.tx.send(LiveEvent::Status);
             conn
         };
@@ -626,6 +686,7 @@ impl Live {
         if let Some(t) = i.surface_focus.track {
             i.focus = Some(t);
         }
+        i.send_feedback();
     }
 
     /// The connected controllers: port, script, and what they control now.
@@ -678,8 +739,23 @@ impl Live {
 
     /// What a port's callback does with its bytes: keeps them for the monitor (`slot` from
     /// `MidiMonitor::port_index`) and acts on what parses, under one lock.
-    fn on_midi_bytes(&self, port: &str, slot: u16, bytes: &[u8]) {
+    fn on_midi_bytes(&self, port: &str, slot: u16, micros: u64, bytes: &[u8]) {
         let mut i = self.lock();
+        let status = bytes.first().copied().unwrap_or(0);
+        // Clock and transport messages: to the clock follower when this port is the master;
+        // otherwise they play nothing. Clock ticks (24 a beat) stay out of the monitor.
+        if matches!(status, 0xf8 | 0xfa | 0xfb | 0xfc | 0xf2) {
+            if status != 0xf8 {
+                i.monitor.record(slot, bytes);
+            }
+            if i.clock_in.as_deref() == Some(port) {
+                if let Some(event) = i.follower.feed(micros, bytes) {
+                    let bpm = i.follower.bpm_display();
+                    let _ = i.tx.send(LiveEvent::Sync { event, bpm });
+                }
+            }
+            return;
+        }
         // The monitor shows what arrived; the route decides what plays.
         i.monitor.record(slot, bytes);
         let mut buf = [0u8; 3];
@@ -805,6 +881,7 @@ impl Live {
             }
         }
         i.recording = Some(Recording { start, midi, audio });
+        i.send_feedback();
         i.click.set_recording(true);
         i.follow_monitoring();
         let _ = i.tx.send(LiveEvent::Status);
@@ -856,7 +933,9 @@ impl Live {
     /// nothing was played). The caller runs the commands as one batch and stops the transport.
     pub fn stop_recording(&self) -> Result<Recorded, IoError> {
         let mut i = self.lock();
-        let Some(rec) = i.recording.take() else {
+        let rec = i.recording.take();
+        i.send_feedback();
+        let Some(rec) = rec else {
             return Ok(Recorded {
                 commands: Vec::new(),
                 detail: serde_json::Value::Null,
@@ -1043,6 +1122,12 @@ impl Live {
             step_input: i.step.as_ref().map(|s| s.input),
             capture_notes: i.heard.phrase_len(i.clock.seconds()),
             clock_out: i.clock_port.clone(),
+            clock_in: i.clock_in.clone().map(|port| ClockInStatus {
+                port,
+                running: i.follower.running(),
+                bpm: i.follower.bpm_display(),
+                beat: i.follower.beat(),
+            }),
         }
     }
 }
@@ -1093,6 +1178,9 @@ impl Inner {
 
     /// Gives a newly connected port its controller script.
     fn attach_surface(&mut self, port: &MidiPortInfo) {
+        if let Some((_, fb)) = self.feedback.get_mut(&port.id) {
+            fb.clear();
+        }
         let profile = match self.assigned.get(&port.id) {
             Some(Some(id)) => self.library.get(id),
             Some(None) => None,
@@ -1105,6 +1193,39 @@ impl Inner {
             }
             None => {
                 self.surfaces.remove(&port.id);
+            }
+        }
+    }
+
+    /// Opens the output back to the controller on input `port`, if it has one.
+    fn open_feedback(&mut self, port: &MidiPortInfo) {
+        self.feedback.remove(&port.id);
+        let outs = self.outputs.ports().unwrap_or_default();
+        let Some(id) = feedback::matching_output(&port.name, &outs) else {
+            return;
+        };
+        if let Ok(out) = self.outputs.open(&id) {
+            self.feedback
+                .insert(port.id.clone(), (out, Feedback::default()));
+        }
+    }
+
+    /// Sends each controller what changed on its lights and faders.
+    fn send_feedback(&mut self) {
+        if self.feedback.is_empty() {
+            return;
+        }
+        let lights = TransportLights {
+            playing: self.clock.now().playing,
+            recording: self.recording.is_some(),
+        };
+        for (port, (out, fb)) in self.feedback.iter_mut() {
+            let Some(s) = self.surfaces.get(port) else {
+                continue;
+            };
+            let now = feedback::state(&s.profile, &self.surface_focus, &self.project, lights);
+            for m in fb.changes(now) {
+                let _ = out.send(&m);
             }
         }
     }
@@ -1160,6 +1281,7 @@ impl Inner {
                         self.focus = Some(t);
                     }
                     let _ = self.tx.send(LiveEvent::Status);
+                    self.send_feedback();
                 }
             }
         }

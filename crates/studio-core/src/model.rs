@@ -6,6 +6,7 @@ pub use crate::controllers::{ControlPoint, Controller, ControllerLane};
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
+use crate::warp::Warp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -499,6 +500,9 @@ pub enum ClipContent {
         /// Fade curves, reverse, normalize, DC removal and the gain envelope.
         #[serde(default, skip_serializing_if = "AudioClipProps::is_default")]
         props: AudioClipProps,
+        /// Tempo-following, warp markers and pitch (see [`crate::warp`]).
+        #[serde(default, skip_serializing_if = "Warp::is_plain")]
+        warp: Warp,
     },
 }
 

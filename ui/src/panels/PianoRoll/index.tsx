@@ -21,6 +21,7 @@ import { api } from "../../api/client";
 import { chordTrack, chordTrackText } from "./chordTrack";
 import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
 import { ControllerStrip, DEFAULT_LANE_PREFS, LaneSelect, type LanePrefs } from "./ControllerStrip";
+import { StepInput } from "./StepInput";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
 import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
@@ -921,6 +922,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         onFunction={runFunction}
         inspected={inspected ?? null}
         onInspect={inspect}
+        extra={
+          <StepInput
+            clip={clip}
+            bar={bar}
+            grid={grid}
+            cursor={cursor}
+            setCursor={setCursor}
+            run={run}
+            onAdded={(ids) => setSelected(new Set(ids))}
+          />
+        }
       />
       <div className="pr-canvas-wrap" ref={wrap}>
         <canvas

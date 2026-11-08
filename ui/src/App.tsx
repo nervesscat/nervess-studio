@@ -24,6 +24,7 @@ import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
 import { Toasts } from "./overlays/Toasts";
+import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
 import { receiveExportMessage } from "./panels/Export/job";
 
@@ -91,6 +92,7 @@ export function App() {
       <Toasts />
       <AskAgent />
       <ConnectAgent />
+      <Welcome />
     </>
   );
 }

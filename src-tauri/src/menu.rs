@@ -64,6 +64,19 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         recent =
             recent.item(&MenuItemBuilder::with_id(format!("{RECENT_PREFIX}{i}"), text).build(app)?);
     }
+    if !entries.is_empty() {
+        recent = recent
+            .separator()
+            .item(&MenuItemBuilder::with_id("recent-clear", "Clear Recent Projects").build(app)?);
+    }
+    let has_file = app
+        .state::<Shell>()
+        .state
+        .studio
+        .lock()
+        .unwrap()
+        .path
+        .is_some();
 
     let file = SubmenuBuilder::new(app, "File")
         .item(&ui("new")?)
@@ -76,6 +89,11 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&ui("import")?)
         .item(&ui("export-wav")?)
         .separator()
+        .item(
+            &MenuItemBuilder::with_id("reveal", "Show Project in Folder")
+                .enabled(has_file)
+                .build(app)?,
+        )
         .item(&MenuItemBuilder::with_id("data-folder", "Show Data Folder").build(app)?)
         .separator()
         .item(
@@ -145,6 +163,7 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&ui("help-keys")?)
         .item(&MenuItemBuilder::with_id("agents", "Connect an Agent (MCP)…").build(app)?)
         .item(&MenuItemBuilder::with_id("docs", "Documentation").build(app)?)
+        .item(&MenuItemBuilder::with_id("log-file", "Show Log File").build(app)?)
         .separator()
         .item(&PredefinedMenuItem::about(
             app,
@@ -189,9 +208,33 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         "save-as" => api::save_as_dialog(app),
         "undo" => api::undo(app),
         "redo" => api::redo(app),
+        "reveal" => {
+            let path = app
+                .state::<Shell>()
+                .state
+                .studio
+                .lock()
+                .unwrap()
+                .path
+                .clone();
+            if let Some(path) = path {
+                // Opens the folder in the file manager with the project selected.
+                if let Err(e) = app.opener().reveal_item_in_dir(&path) {
+                    crate::error_dialog(app, format!("{}: {e}", path.display()));
+                }
+            }
+        }
+        "recent-clear" => clear_recent(app),
         "data-folder" => {
             let dir = app.state::<Shell>().data_dir.clone();
             let _ = app.opener().open_path(dir.to_string_lossy(), None::<&str>);
+        }
+        "log-file" => {
+            // In the desktop's viewer for text files.
+            let path = crate::logfile::path();
+            if let Err(e) = app.opener().open_path(path.to_string_lossy(), None::<&str>) {
+                crate::error_dialog(app, format!("{}: {e}", path.display()));
+            }
         }
         "docs" => {
             let _ = app.opener().open_url(DOCS, None::<&str>);
@@ -217,8 +260,31 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
+/// Open Recent › Clear Recent Projects: the studio's list is emptied (the UI's file dialog
+/// shows the same list) and the menu rebuilt.
+fn clear_recent(app: &AppHandle) {
+    let app = app.clone();
+    let state = app.state::<Shell>().state.clone();
+    tauri::async_runtime::spawn(async move {
+        let route = "/api/files/recent/forget";
+        match api::call(
+            &state,
+            axum::http::Method::POST,
+            route,
+            Some(serde_json::json!({})),
+        )
+        .await
+        {
+            Ok(_) => {
+                let _ = install(&app);
+            }
+            Err(e) => crate::error_dialog(&app, e),
+        }
+    });
+}
+
 /// Runs the UI's own action (a global shortcut, by label) in the page.
-fn ui_action(app: &AppHandle, label: &str) {
+pub fn ui_action(app: &AppHandle, label: &str) {
     let Some(w) = app.get_webview_window(MAIN) else {
         return;
     };
@@ -292,6 +358,10 @@ pub fn follow_project(app: &AppHandle, state: AppState) {
             }
             let path = state.studio.lock().unwrap().path.clone();
             if path != last_path {
+                #[cfg(target_os = "linux")]
+                if let Some(p) = &path {
+                    crate::recent::note(&app, p.clone());
+                }
                 last_path = path;
                 let _ = install(&app);
             }

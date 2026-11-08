@@ -1,6 +1,8 @@
 import type {
   TrackPreset,
   ActionEntry,
+  Beats,
+  CaptureResult,
   Analysis,
   ChainPreset,
   FavKey,
@@ -28,6 +30,10 @@ import type {
   UnsavedWork,
   ProjectVersion,
   StartPageData,
+  MediaPool,
+  ConsolidatePlan,
+  UnusedMedia,
+  MediaSearch,
   InboxRequest,
   DiskInfo,
   ForgetPreview,
@@ -130,6 +136,17 @@ export const api = {
     post: (text: string, track?: number) => post("/api/inbox", { text, track }).then((r) => json<InboxRequest>(r)),
   },
   event: (what: string, detail: unknown = null) => post("/api/event", { what, detail }).then((r) => json<unknown>(r)),
+  /** The project's audio files: which are missing, where they went, relinking. */
+  media: {
+    list: () => fetch("/api/media").then((r) => json<MediaPool>(r)),
+    search: (folders?: string[]) => post("/api/media/search", folders?.length ? { folders } : {}).then((r) => json<MediaSearch>(r)),
+    /** Points every clip playing `from` at the file `to` (one undo step). */
+    relink: (links: { from: string; to: string }[]) => post("/api/media/relink", { links }).then((r) => json<MediaPool>(r)),
+    /** Copies outside audio into `<project folder>/Audio` and relinks it (one undo step). */
+    consolidate: (dryRun = false) => post("/api/media/consolidate", { dry_run: dryRun }).then((r) => json<ConsolidatePlan>(r)),
+    unused: () => fetch("/api/media/unused").then((r) => json<UnusedMedia[]>(r)),
+    removeUnused: (paths: string[]) => post("/api/media/unused/remove", { paths }).then((r) => json<{ freed: number }>(r)),
+  },
   files: {
     /** A folder's subfolders and projects (default: the studio's projects folder). */
     browse: (dir?: string) =>
@@ -237,6 +254,9 @@ export const api = {
     /** Opens (or closes) a hosted plugin device's own editor window. */
     editor: (device: number, open: boolean) =>
       post("/api/plugins/editor", { device, open }).then((r) => json<{ device: number; editor_open: boolean }>(r)),
+    /** Restarts a sandboxed plugin's host process (one that crashed) with its last settings. */
+    reload: (device: number) =>
+      post(`/api/plugins/${device}/reload`).then((r) => json<{ device: number; reloaded: number; pid: number | null; latency: number | null }>(r)),
   },
 
   /** Device presets the user saved, and every favourite. */
@@ -300,6 +320,8 @@ export const api = {
     /** The MIDI outputs an external instrument can play, and those in use. */
     midiOutputs: () => fetch("/api/io/midi/outputs").then((r) => json<MidiOutputs>(r)),
     /** Sends MIDI clock to an output port, or stops (`null`). */
+    /** Follows the clock and transport of a MIDI input (an external master), or stops (`null`). */
+    setClockIn: (port: string | null) => post("/api/io/midi/clock-in", { port }).then((r) => json<IoStatus>(r)),
     setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */
@@ -328,6 +350,12 @@ export const api = {
       post("/api/io/focus", { track, device }).then((r) => json<ControllersStatus>(r)),
     /** The MIDI monitor: messages from every connected input after sequence number `since`. */
     midiMonitor: (since = 0) => fetch(`/api/io/midi/monitor?since=${since}`).then((r) => json<MidiMonitorPage>(r)),
+    /** Step input on (`clip`) or off (`clip: null`); absent fields keep their value. */
+    step: (body: { clip: Id | null; cursor?: Beats; step?: Beats; gate?: number }) => post("/api/io/step", body).then((r) => json<IoStatus>(r)),
+    /** Capture MIDI: the last phrase played while not recording becomes a clip (one undo step). */
+    capture: (body: { track?: Id; start?: Beats } = {}) => post("/api/io/capture", body).then((r) => json<CaptureResult>(r)),
+    /** Moves the step cursor: 1 = a rest, -1 = back a step. */
+    stepAdvance: (steps: number) => post("/api/io/step/advance", { steps }).then((r) => json<IoStatus>(r)),
   },
 };
 
@@ -358,6 +386,7 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
     master_analysis: msg.master_analysis,
     loudness: msg.loudness,
     reduction: msg.reduction,
+    dsp: msg.dsp,
   };
 }
 

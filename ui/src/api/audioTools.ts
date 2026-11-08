@@ -1,6 +1,6 @@
 // The audio clip tools (`POST /api/audio-tools/<tool>`): the MCP tools that read sample files
-// (transients, slicing, consolidating, bouncing, zero-crossing trims, stripping silence, fades and
-// crossfades), run by the server as the
+// (transients, slicing, consolidating, bouncing, zero-crossing trims, stripping silence, fades,
+// crossfades and levelling a clip's gain), run by the server as the
 // human, one undo step each. The body is the tool's arguments; the reply is the tool's result,
 // or `{error}` with 422, thrown here as an Error.
 
@@ -68,6 +68,25 @@ export interface AudioTools {
     /** `from`..`to` is the overlap (song beats). */
     reply: { left: Id; right: Id; from: Beats; to: Beats; overlap: Beats };
   };
+  normalize_clips: {
+    args: ({ clips: Id[] } | { track: Id }) & { measure?: "peak" | "rms" | "lufs"; target_db?: number; together?: boolean };
+    /** Each clip's measured level (null when silent) and its new clip gain. */
+    reply: { measure: string; target_db: number; clips: { clip: Id; level_db: number | null; gain_db: number }[] };
+  };
+  level_clip: {
+    args: { clip: Id } & LevelSettings;
+    /** The envelope points drawn and the windows' RMS range (dBFS) before and after. */
+    reply: { clip: Id; points: number; level_db_before: [number, number]; level_db_after: [number, number] };
+  };
+}
+
+/** Level clip settings (defaults: -20 dBFS RMS target, 400 ms windows, +6 / -12 dB, -50 dB gate). */
+export interface LevelSettings {
+  target_db?: number;
+  window_ms?: number;
+  max_boost_db?: number;
+  max_cut_db?: number;
+  gate_db?: number;
 }
 
 /** Strip silence settings (defaults: -48 dB, 250 ms silence, 20 ms regions, 5 / 50 ms pads, 5 ms fades). */
@@ -108,11 +127,17 @@ export function madeClips(tool: AudioToolName, reply: unknown): Id[] {
   const r = (reply ?? {}) as Record<string, unknown>;
   if (tool === "slice_clip") return Array.isArray(r.pieces) ? r.pieces.filter((x): x is Id => typeof x === "number") : [];
   if (tool === "strip_silence") return Array.isArray(r.clips) ? r.clips.filter((x): x is Id => typeof x === "number") : [];
-  if (tool === "detect_transients" || tool === "trim_audio_clip" || tool === "fade_clips" || tool === "crossfade_clips") return [];
+  if (tool === "detect_transients" || tool === "trim_audio_clip" || tool === "fade_clips" || tool === "crossfade_clips" || tool === "level_clip" || tool === "normalize_clips")
+    return [];
   return typeof r.clip === "number" ? [r.clip] : [];
 }
 
 const fmtBeats = (b: number) => String(Math.round(b * 1000) / 1000);
+const fmtRange = (r: unknown) => {
+  if (!Array.isArray(r) || r.length !== 2 || !r.every((x) => typeof x === "number" && Number.isFinite(x))) return "?";
+  const [lo, hi] = r.map((x: number) => Math.round(x));
+  return `${lo}..${hi} dB`;
+};
 
 /** A short success notice for a tool's reply, or null for the ones that only read or trim. */
 export function replyNotice(tool: AudioToolName, reply: unknown): string | null {
@@ -136,6 +161,12 @@ export function replyNotice(tool: AudioToolName, reply: unknown): string | null 
       return `Fades set on ${plural(n("clips"), "clip")}`;
     case "crossfade_clips":
       return `Crossfade of ${fmtBeats(n("overlap"))} beat${n("overlap") === 1 ? "" : "s"}`;
+    case "normalize_clips":
+      return `${plural(n("clips"), "clip")} normalized to ${typeof r.target_db === "number" ? r.target_db : "?"} ${r.measure === "lufs" ? "LUFS" : `dB ${r.measure === "rms" ? "RMS" : "peak"}`}`;
+    case "level_clip":
+      return n("points") === 0
+        ? "Nothing loud enough to level"
+        : `Levelled: ${plural(n("points"), "point")}, ${fmtRange(r.level_db_before)} → ${fmtRange(r.level_db_after)}`;
     default:
       return null;
   }

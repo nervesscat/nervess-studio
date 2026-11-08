@@ -10,6 +10,7 @@ on lanes, and the playhead. F5 focuses it.
 | **Snap** | The snap grid (same setting as the transport bar's SNAP). *Auto* picks the finest grid from 1/16 beat to 16 bars that is at least 12 px wide at the current zoom. Hold Alt while dragging to bypass snap. |
 | − / + / ⤢ | Zoom out (`-`), zoom in (`=` or `+`), zoom to fit (Ctrl+0). |
 | **Follow** | Scroll with the playhead while playing (F). |
+| **Ripple** | Ripple editing on / off (Alt+R, remembered per browser): see [Ripple editing](#ripple-editing). |
 | **Split** | Split the selected clips at the playhead (Ctrl+E). |
 | Position readout | Position under the pointer. |
 
@@ -68,6 +69,30 @@ Keys while the playlist has focus:
 Splitting, and Ctrl-dragging a copy onto another track, are made of two command batches, so
 they take two undo steps.
 
+### Linked clips
+
+Linked clips are copies of one pattern: they share their notes (or an audio clip's settings),
+so an edit to any of them (notes, transpose, quantize, gain, fades) is an edit to all, while
+each keeps its own place, length and name. A linked clip's title starts with **∞**. From the
+clip menu (Shift+right-click):
+
+| Item | Effect |
+| --- | --- |
+| Duplicate linked / Duplicate linked N times… | Copies after the clip, linked to it (one undo step). A plain duplicate of a linked clip is linked too. |
+| Link N clips | Links the selected clips (all MIDI or all audio): they take the clicked clip's content. |
+| Make unique | The clip leaves its pattern and keeps what it has. |
+
+Cutting a linked clip (a split, trimming its start, a time edit across it) makes the parts
+unique; a whole clip moved or repeated by a time edit stays linked, so duplicating a section
+repeats its patterns.
+
+### Ripple editing
+
+With **Ripple** on, deleting or cutting clips closes the gap they leave on their own track (time
+no other clip there still covers), and lengthening or shortening a clip pushes or pulls what
+follows it on that track. Other tracks, markers and tempo stay put, and each edit is one undo
+step. To take a stretch out of every track at once, use **Remove time** (Ctrl+Delete) instead.
+
 ## Ruler: seek, loop region, markers
 
 The ruler has three strips:
@@ -88,6 +113,34 @@ The ruler has three strips:
 Marker keys (playlist focused): Alt+T adds a marker at the playhead, `[` / `]` jump to the
 previous / next marker, Alt+L loops the section under the playhead. The
 [command palette](window.md#command-palette) lists **Go to marker: …** entries.
+
+## Arranger lane: sections
+
+Under the ruler, each section (a marker to the next; the last runs to the end of the last clip)
+is a block in its marker's colour.
+
+| Gesture | Effect |
+| --- | --- |
+| Drag a block | Move the section to where another section starts, or to the song's end (a line shows where it lands). Its clips and markers go with it; the gap closes and the song opens up where it lands. |
+| Click | Move the playhead to the section's start. |
+| Double-click | Rename the section. |
+| Right-click | Duplicate it (the rest of the song moves on), rename, next colour, loop it, delete it **and its time**, or remove just its marker. |
+
+Each of these is one undo step. A last section with nothing after its marker shows faded and
+cannot be moved, duplicated or deleted.
+
+## Tempo lane: tempo and meter changes
+
+Under the arranger lane, flags show the tempo and time signature at the start (`120 · 4/4`) and
+every change: tempo changes as `♩140`, meter changes as `7/8`. Bar lines, ruler numbers, the
+pointer position and the transport's position follow the meter changes.
+
+| Gesture | Effect |
+| --- | --- |
+| Double-click empty space | Add a change on the nearest bar line: type a tempo (`140`, `92.5`) or a time signature (`7/8`). |
+| Double-click a flag | Edit it; on the start flag, the starting tempo or meter. Typing a meter on a tempo flag (or a tempo on a meter flag) changes what it is. |
+| Drag a change | Move it: tempo on beats, meter on bar lines; Alt moves it freely. |
+| Right-click a change | Remove it. |
 
 ## Scrolling and zoom
 

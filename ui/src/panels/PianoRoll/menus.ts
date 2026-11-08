@@ -6,6 +6,7 @@ import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMe
 import { FUNCTIONS, type NoteFunction } from "./tools";
 import { SELECT_ENTRIES, type SelectEntry } from "./selectBy";
 import { GENERATORS, TRANSFORMS, type Transform } from "./transforms";
+import { LENGTH_ENTRIES, type LengthOp } from "./lengths";
 
 export interface NoteActions {
   remove: () => void;
@@ -28,6 +29,8 @@ export interface NoteActions {
   selectBy?: (entry: SelectEntry) => void;
   /** Runs a music tool on the whole clip (the Transform submenu). */
   transform?: (t: Transform) => void;
+  /** The Length submenu. */
+  length?: (op: LengthOp) => void;
 }
 
 export type TimeOp = "fill" | "insertStep" | "removeStep" | "insertBar" | "removeBar";
@@ -67,6 +70,7 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
     { label: none ? "Loop the clip" : "Loop the selection", keys: "Ctrl+L", run: () => act().loop?.() },
     { label: "Quantise…", keys: "Alt+Q", run: () => act().dialog("quantize") },
     { label: "Humanise…", keys: "Alt+H", run: () => act().dialog("humanize") },
+    { label: "Length", items: LENGTH_ENTRIES.map((e) => ({ label: e.label, run: () => act().length?.(e.op) })) },
     { label: "Functions", items: FUNCTIONS.map((fn) => ({ label: fn, run: () => act().apply(fn) })) },
     {
       label: "Transform clip",

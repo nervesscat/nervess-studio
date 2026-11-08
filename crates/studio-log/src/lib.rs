@@ -145,6 +145,17 @@ impl ActionSink for ActionLog {
     }
 }
 
+/// The entries whose seq is within `before` below and `after` above `seq`, oldest first.
+pub fn around(entries: &[Entry], seq: u64, before: u64, after: u64) -> Vec<Entry> {
+    let from = seq.saturating_sub(before);
+    let to = seq.saturating_add(after);
+    entries
+        .iter()
+        .filter(|e| (from..=to).contains(&e.seq))
+        .cloned()
+        .collect()
+}
+
 /// Reads every entry of a log file; unreadable lines (cut by a crash, not UTF-8, not an entry)
 /// are skipped and reading goes on past them.
 pub fn read_all(path: &Path) -> std::io::Result<Vec<Entry>> {

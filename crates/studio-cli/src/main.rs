@@ -14,6 +14,7 @@ mod convert;
 mod devices;
 mod diff;
 mod doctor;
+mod errors;
 mod export;
 mod flac;
 mod image;
@@ -425,6 +426,9 @@ enum Cmd {
     /// Read an action log: entries, sessions, the taste profile.
     #[command(subcommand)]
     Log(log::LogCmd),
+    /// The dev error log: errors and panics the studio raised, grouped by problem; --follow
+    /// to watch new ones; --with-actions <id> to see what happened just before one.
+    Errors(errors::ErrorsArgs),
     /// Check project files: devices, parameters, ids and references. Exits 1 on errors.
     Validate {
         #[arg(required = true)]
@@ -766,6 +770,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
         Cmd::Export(a) => return export::run(&a),
         Cmd::Run(a) => return cmd_run(a),
         Cmd::Log(c) => log::run(c)?,
+        Cmd::Errors(a) => return errors::run(a),
         Cmd::Play {
             project,
             from,

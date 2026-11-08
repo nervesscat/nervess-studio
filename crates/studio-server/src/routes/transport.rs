@@ -10,6 +10,9 @@
 //!   `POST /api/audio {action: "reopen", silent?}` closes the output and opens it again (the
 //!   default device as it is now, or the silent clock), keeping position and playback.
 //!
+//! - `POST /api/loudness/reset` → 204: the master's integrated loudness, range and true peak
+//!   (sent as `loudness` in the meter messages) start afresh.
+//!
 //! Every transport change is also pushed to the sockets; play (with the loop region, if any),
 //! stop and auditions are logged as taste events.
 
@@ -31,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/audition", post(post_audition))
         .route("/api/wheels", post(post_wheels))
         .route("/api/audio", get(get_audio).post(post_audio))
+        .route("/api/loudness/reset", post(post_loudness_reset))
         .route("/api/audio/devices", get(get_audio_devices))
 }
 
@@ -48,6 +52,18 @@ enum TransportAction {
 struct TransportBody {
     action: TransportAction,
     beats: Option<f64>,
+}
+
+/// `POST /api/loudness/reset`: the master's integrated loudness, range and true peak start
+/// afresh (the meters' loudness readout, from the next audio block).
+async fn post_loudness_reset(State(st): State<AppState>) -> Response {
+    st.audio
+        .lock()
+        .unwrap()
+        .monitor()
+        .loudness()
+        .request_reset();
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn get_transport(State(st): State<AppState>) -> Response {

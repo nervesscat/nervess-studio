@@ -22,6 +22,7 @@ pub mod scanner;
 mod sidechain;
 pub mod state;
 pub mod vst3;
+pub mod vstpreset;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

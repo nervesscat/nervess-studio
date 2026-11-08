@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 // The studio process (cargo run -p studio-server) serves the API on 7340; STUDIO_URL overrides.

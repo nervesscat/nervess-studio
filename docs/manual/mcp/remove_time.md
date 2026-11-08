@@ -2,7 +2,7 @@
 
 # `remove_time`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Splitting, joining and time edits · `crates/studio-mcp/src/tools/edit_ops.rs`
 
 Take out `start`..`end` (beats or "bar.beat") across every track: what lies inside goes, clips are cut at the edges, and the rest of the song moves earlier to close the gap. One undoable step.
 
@@ -43,4 +43,25 @@ Take out `start`..`end` (beats or "bar.beat") across every track: what lies insi
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "end": "7.1",
+    "start": "5.1"
+  },
+  "name": "remove_time"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "from": "5.1",
+  "removed": 8.0,
+  "revision": 43
+}
+```
+

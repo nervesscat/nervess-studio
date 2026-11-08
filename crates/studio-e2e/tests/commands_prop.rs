@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 94;
+const VARIANTS: usize = 96;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -121,6 +121,8 @@ fn variant_index(c: &Command) -> usize {
         AddWarpMarker { .. } => 91,
         MoveWarpMarker { .. } => 92,
         RemoveWarpMarker { .. } => 93,
+        RenameTake { .. } => 94,
+        FlattenTakes { .. } => 95,
     }
 }
 
@@ -1148,6 +1150,21 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             clip: audio_clip,
             marker: warp_marker,
         },
+        94 | 95 => {
+            let (clip, take) = match (&s.picks[1], ids.takes.is_empty()) {
+                (Pick::Existing(n), false) => ids.takes[n % ids.takes.len()],
+                (pick, _) => (clip, resolve(pick, &[])),
+            };
+            if s.variant % VARIANTS == 94 {
+                RenameTake {
+                    clip,
+                    take,
+                    name: s.text.clone(),
+                }
+            } else {
+                FlattenTakes { clip }
+            }
+        }
         _ => unreachable!(),
     }
 }

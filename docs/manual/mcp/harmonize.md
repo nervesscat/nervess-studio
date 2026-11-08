@@ -2,7 +2,7 @@
 
 # `harmonize`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Harmony · `crates/studio-mcp/src/tools/music_harmony.rs`
 
 Add diatonic harmony to a clip's melody in one undoable step: for each of `intervals` (scale steps; 2 a third above, -2 a third below, 4 a fifth, 5 a sixth above, -5 a sixth below, 7 an octave; or words "3rd above", "6th below", "octave") a copy of every note moved that many steps in `key`'s scale (default C major), a little softer. Only notes matching `pitch_min` (default all) are harmonised, so a bass line under a melody can be left alone. Examples: {"clip":3,"key":"G major","intervals":[2]}; {"clip":3,"key":"D minor","intervals":["3rd below","6th below"]}.
 
@@ -56,4 +56,31 @@ Add diatonic harmony to a clip's melody in one undoable step: for each of `inter
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "clip": "Hook",
+    "intervals": [
+      "3rd above"
+    ],
+    "key": "A minor"
+  },
+  "name": "harmonize"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "added": 20,
+  "clip": 307,
+  "key": "A minor",
+  "notes": 40,
+  "revision": 39,
+  "text": "A4:0.425@0.725 0=F4@0.853 r:0.075 B4:0.425@0.59 0.5=G4@0.694 r:0.075 G4:0.9@0.633 1=E4@0.744 r:0.1 F4:0.425@0.68 2=D4 r:0.075 E4:0.425@0.593 2.5=C4@0.698 r:0.075 F4:0.9@0.637 3=D4@0.749 r:0.1 C4:0.425@0.711 4=A3@0.836 r:0.075 B3:0.425@0.581 4.5=G3@0.683 r:0.075 G3:0.425@0.663 5=E3@0.779 r:0.075 A3:1.35@0.595 5.5=F3@0.699 r:0.15 B3:0.9@0.625 7=G3@0.735 r:0.1 B3:0.425@0.704 8=G3@0.829 r:0.075 D4:0.425@0.606 8.5=B3@0.713 r:0.075 E4:0.9@0.628 9=C4@0.738 r:0.1 B3:0.425@0.669 10=G3@0.788 r:0.075 A3:0.425@0.589 10.5=F3@0.693 r:0.075 G3:1.35@0.657 11=E3@0.772 r:0.15 B3:0.425@0.595 12.5=G3@0.7 r:0.075 C4:0.9@0.634 13=A3@0.745 r:0.1 G4:2@0.701 14=E4@0.824"
+}
+```
+

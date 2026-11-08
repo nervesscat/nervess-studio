@@ -2134,7 +2134,7 @@ fn schedule_notes(
                     break;
                 }
                 let off = clip.start + (n.start + n.length).min(clip.length);
-                if n.start >= clip.length || off <= start + 2.0 * half {
+                if n.muted || n.start >= clip.length || off <= start + 2.0 * half {
                     continue;
                 }
                 if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
@@ -2170,7 +2170,7 @@ fn schedule_notes(
             if on >= end {
                 break;
             }
-            if n.start >= clip.length {
+            if n.muted || n.start >= clip.length {
                 continue;
             }
             if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
@@ -2746,6 +2746,37 @@ mod tests {
         assert!(live.is_finite() && live < 4.0, "{live}");
     }
 
+    #[test]
+    fn a_muted_note_makes_no_sound() {
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        // From the start (the main loop) and from beat 4, inside the note (the chase).
+        let peak = |s: &Session, from: f64| {
+            let mut sy = Syncer::new(48_000.0);
+            let mut r = Renderer::new(48_000.0);
+            drop(r.apply(sy.prepare(s.project())));
+            (0..20)
+                .map(|i| block(&mut r, from + (i * BLOCK) as f64 * bpf))
+                .fold(0f32, f32::max)
+        };
+        let (mut s, _, _) = held_note();
+        assert!(peak(&s, 0.0) > 0.01, "the note plays");
+        assert!(peak(&s, 4.0) > 0.01, "the note is chased");
+        let (clip, note) = match &s.project().clips[0].content {
+            ClipContent::Midi { notes } => (s.project().clips[0].id, notes[0].id),
+            _ => unreachable!(),
+        };
+        run(
+            &mut s,
+            Command::SetNotesMuted {
+                clip,
+                notes: vec![note],
+                muted: true,
+            },
+        );
+        assert_eq!(peak(&s, 0.0), 0.0, "muted from the start");
+        assert_eq!(peak(&s, 4.0), 0.0, "muted when chased");
+    }
+
     fn block(r: &mut Renderer, beats: f64) -> f32 {
         let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
         r.render_block(beats, &mut l, &mut rr);
@@ -2773,7 +2804,7 @@ mod tests {
             }
             for n in notes {
                 let on = clip.start + n.start;
-                if n.start >= clip.length || on < start || on >= end {
+                if n.muted || n.start >= clip.length || on < start || on >= end {
                     continue;
                 }
                 let at = ((on - start) / bpf) as usize;

@@ -8,11 +8,13 @@
 //!   bpm_min=&bpm_max=&key=&favourites=&sort=&offset=&limit=` → `{total, entries: [{path, place,
 //!   rel, name, kind, size, modified, seconds, sample_rate, channels, bpm?, key?, loop, tags,
 //!   category, favourite}]}`.
-//! - `GET /api/browser/tags` → `[{tag, count}]`, most used first.
+//! - `GET /api/browser/tags` → `[{tag, count}]`, most used first (the user's tags included);
+//!   `POST /api/browser/user-tags {path, tags}` sets a file's own tags → `{path, user_tags}`.
 //! - `POST /api/browser/favourite {path, on}`; `GET /api/browser/recent`; `POST
 //!   /api/browser/recent {path}` (a file was used).
 //! - `GET /api/browser/thumb?path=&buckets=` → `{seconds, min, max}`: a small waveform.
-//! - `GET /api/browser/audio?path=` → the file as WAV (FLAC decoded), for previews.
+//! - `GET /api/browser/audio?path=` → the file as WAV (FLAC decoded; a MIDI file rendered
+//!   through the default instruments, up to a minute), for previews.
 //! - `POST /api/browser/rescan`.
 //!
 //! Only indexed files are served.
@@ -38,6 +40,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/browser/places/remove", post(remove_place))
         .route("/api/browser/search", get(search))
         .route("/api/browser/tags", get(get_tags))
+        .route("/api/browser/user-tags", post(set_user_tags))
         .route("/api/browser/favourite", post(favourite))
         .route("/api/browser/recent", get(get_recent).post(touch_recent))
         .route("/api/browser/thumb", get(thumb))
@@ -202,6 +205,25 @@ async fn get_tags(State(st): State<AppState>) -> Response {
 }
 
 #[derive(Deserialize)]
+struct UserTags {
+    path: PathBuf,
+    tags: Vec<String>,
+}
+
+async fn set_user_tags(State(st): State<AppState>, Json(b): Json<UserTags>) -> Response {
+    let index = the_index(&st);
+    match tokio::task::spawn_blocking(move || {
+        index.set_user_tags(&b.path, &b.tags).map(|t| (b.path, t))
+    })
+    .await
+    {
+        Ok(Ok((path, tags))) => Json(json!({ "path": path, "user_tags": tags })).into_response(),
+        Ok(Err(e)) => error(StatusCode::NOT_FOUND, e),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(Deserialize)]
 struct Fav {
     path: PathBuf,
     on: bool,
@@ -336,15 +358,54 @@ pub fn preview_wav(path: &Path) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
+/// The longest MIDI preview rendered, in seconds.
+const MAX_MIDI_PREVIEW: f64 = 60.0;
+
+/// A MIDI file rendered through the default instruments (GM drums on the drum machine) as WAV.
+pub fn preview_midi(path: &Path) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut project = studio_core::Project::default();
+    let opts = studio_files::midi::ImportOptions {
+        set_tempo: Some(true),
+        ..Default::default()
+    };
+    let imp = studio_files::midi::import(&project, &bytes, &opts).map_err(|e| e.to_string())?;
+    for c in &imp.commands {
+        studio_core::apply(&mut project, c).map_err(|e| e.to_string())?;
+    }
+    let seconds = (imp.length_beats * 60.0 / project.tempo_bpm + 1.0).min(MAX_MIDI_PREVIEW);
+    let audio = studio_engine::render(&project, 44_100, 0.0, Some(seconds));
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: audio.sample_rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut out = std::io::Cursor::new(Vec::with_capacity(audio.len() * 4 + 44));
+    let mut w = hound::WavWriter::new(&mut out, spec).map_err(|e| e.to_string())?;
+    for (l, r) in audio.left.iter().zip(&audio.right) {
+        for s in [l, r] {
+            w.write_sample((s.clamp(-1.0, 1.0) * 32767.0) as i16)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    w.finalize().map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
 async fn audio(State(st): State<AppState>, Query(q): Query<PathBody>) -> Response {
     let index = the_index(&st);
-    let Some(e) = index.get(&q.path).filter(|e| e.kind == FileKind::Audio) else {
+    let Some(e) = index.get(&q.path) else {
         return error(
             StatusCode::NOT_FOUND,
-            format!("{} is not an indexed audio file", q.path.display()),
+            format!("{} is not an indexed file", q.path.display()),
         );
     };
-    match tokio::task::spawn_blocking(move || preview_wav(&e.path)).await {
+    let render = move || match e.kind {
+        FileKind::Audio => preview_wav(&e.path),
+        FileKind::Midi => preview_midi(&e.path),
+    };
+    match tokio::task::spawn_blocking(render).await {
         Ok(Ok(bytes)) => ([(header::CONTENT_TYPE, "audio/wav")], bytes).into_response(),
         Ok(Err(e)) => error(StatusCode::UNPROCESSABLE_ENTITY, e),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
@@ -466,6 +527,17 @@ mod tests {
         )
         .await;
         assert_eq!(s, StatusCode::OK);
+        let (s, t) = call(
+            &app,
+            "POST",
+            "/api/browser/user-tags",
+            Some(json!({ "path": path, "tags": ["Fat", "fat", "verse"] })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{t}");
+        assert_eq!(t["user_tags"], json!(["fat", "verse"]));
+        let (_, r) = call(&app, "GET", "/api/browser/search?tags=verse", None).await;
+        assert_eq!(r["entries"][0]["user_tags"], json!(["fat", "verse"]));
         let (_, recent) = call(&app, "GET", "/api/browser/recent", None).await;
         assert_eq!(recent[0]["name"], "Snare Hit");
 
@@ -515,6 +587,44 @@ mod tests {
         assert_eq!(max.len(), 10);
         assert!(max[0] < 0.2 && max[9] > 0.8, "a ramp up: {max:?}");
         assert_eq!(expand_home("/x"), PathBuf::from("/x"));
+
+        // A MIDI file renders through the default instruments.
+        let mut project = studio_core::Project::default();
+        use studio_core::{apply, Command, NoteSpec, TrackKind};
+        let add = Command::AddTrack {
+            name: "Keys".into(),
+            kind: TrackKind::Instrument,
+            color: None,
+            index: None,
+        };
+        let track = apply(&mut project, &add).unwrap().created[0];
+        let clip = apply(
+            &mut project,
+            &Command::AddMidiClip {
+                track,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+        let notes = vec![NoteSpec {
+            pitch: 60,
+            start: 0.0,
+            length: 2.0,
+            velocity: 0.9,
+        }];
+        apply(&mut project, &Command::AddNotes { clip, notes }).unwrap();
+        let mid = dir.join("tune.mid");
+        std::fs::write(&mid, studio_files::midi::export(&project, None)).unwrap();
+        let wav = preview_midi(&mid).unwrap();
+        let mut r = hound::WavReader::new(std::io::Cursor::new(&wav)).unwrap();
+        let loud = r
+            .samples::<i16>()
+            .filter_map(Result::ok)
+            .any(|s| s.unsigned_abs() > 1000);
+        assert!(loud, "the MIDI preview sounds");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

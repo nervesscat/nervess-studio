@@ -4,7 +4,7 @@
 //! The measurements here ([`Profile`]) are shared with the mix doctor in `mixfix.rs`. Nothing in
 //! the project changes: the mix is rendered offline from a clone.
 
-use super::analysis::{db, lufs, DOMINANT_WITHIN_DB};
+use super::analysis::{db, lufs, par_map, DOMINANT_WITHIN_DB};
 use super::render::{range, SAMPLE_RATE};
 use crate::{args, Ctx, Tool};
 use serde_json::{json, Value};
@@ -330,17 +330,15 @@ fn compare_to_reference(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     }
     // Where each track sits, for naming who carries a band.
     let carriers: Vec<(String, Vec<&'static str>)> = if per_track {
-        sounding_tracks(p)
-            .into_iter()
-            .map(|id| {
-                let alone =
-                    studio_engine::render(&isolate(p, id), SAMPLE_RATE, from, Some(mix.seconds()));
-                (
-                    name_of(p, id),
-                    dominant_bands(&spectrum_bands(&alone), DOMINANT_WITHIN_DB),
-                )
-            })
-            .collect()
+        // Each track alone renders side by side.
+        let secs = mix.seconds();
+        par_map(&sounding_tracks(p), |&id| {
+            let alone = studio_engine::render(&isolate(p, id), SAMPLE_RATE, from, Some(secs));
+            (
+                name_of(p, id),
+                dominant_bands(&spectrum_bands(&alone), DOMINANT_WITHIN_DB),
+            )
+        })
     } else {
         Vec::new()
     };

@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Cache format; a cache of another version is rebuilt.
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 /// The most files indexed in all places together.
 pub const MAX_FILES: usize = 200_000;
 /// Folders deeper than this under a place are not scanned.
@@ -73,6 +73,32 @@ pub struct Entry {
     /// The library's category ("Drums", "Loops", ...) or the first folder inside the place.
     #[serde(default)]
     pub category: String,
+    /// Tags the user gave it (kept in `user_tags.json`, so a rescan keeps them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_tags: Vec<String>,
+}
+
+impl Entry {
+    /// Its tags and the user's.
+    pub fn all_tags(&self) -> impl Iterator<Item = &String> {
+        self.tags.iter().chain(&self.user_tags)
+    }
+}
+
+/// The most tags a user gives one file, and the longest tag.
+pub const MAX_USER_TAGS: usize = 16;
+pub const MAX_TAG_LEN: usize = 32;
+
+/// Tags as stored: trimmed, lowercase, no duplicates, at most [`MAX_USER_TAGS`].
+pub fn clean_tags(tags: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for t in tags {
+        let t: String = t.trim().to_lowercase().chars().take(MAX_TAG_LEN).collect();
+        if !t.is_empty() && !out.contains(&t) && out.len() < MAX_USER_TAGS {
+            out.push(t);
+        }
+    }
+    out
 }
 
 /// What to look for. Everything is optional; an empty query lists everything.
@@ -139,6 +165,7 @@ pub struct Index {
     stop: AtomicBool,
     /// Whether a scan has finished since the index was opened.
     scanned: AtomicBool,
+    user_tags: RwLock<BTreeMap<PathBuf, Vec<String>>>,
 }
 
 fn mtime_secs(t: SystemTime) -> u64 {
@@ -176,7 +203,12 @@ impl Index {
             .ok()
             .and_then(|b| serde_json::from_slice::<Vec<Place>>(&b).ok())
             .unwrap_or_default();
+        let user_tags = std::fs::read(dir.join("user_tags.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         Arc::new(Self {
+            user_tags: RwLock::new(user_tags),
             data_dir: data_dir.to_path_buf(),
             entries: RwLock::new(entries),
             dirs: Mutex::new(HashMap::new()),
@@ -401,9 +433,16 @@ impl Index {
                 return false;
             }
         }
-        let Some(entry) = describe(place, path, kind, size, modified, manifest) else {
+        let Some(mut entry) = describe(place, path, kind, size, modified, manifest) else {
             return false;
         };
+        entry.user_tags = self
+            .user_tags
+            .read()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .unwrap_or_default();
         self.entries
             .write()
             .unwrap()
@@ -533,16 +572,17 @@ impl Index {
                         return false;
                     }
                 }
-                if !tags.iter().all(|t| e.tags.iter().any(|x| x == t)) {
+                if !tags.iter().all(|t| e.all_tags().any(|x| x == t)) {
                     return false;
                 }
                 if words.is_empty() {
                     return true;
                 }
                 let hay = format!(
-                    "{} {} {} {} {}",
+                    "{} {} {} {} {} {}",
                     e.rel,
                     e.tags.join(" "),
+                    e.user_tags.join(" "),
                     e.category,
                     e.key.as_deref().unwrap_or(""),
                     e.place
@@ -594,13 +634,37 @@ impl Index {
     pub fn tags(&self) -> Vec<(String, usize)> {
         let mut counts: HashMap<String, usize> = HashMap::new();
         for e in self.entries.read().unwrap().values() {
-            for t in &e.tags {
+            for t in e.all_tags() {
                 *counts.entry(t.clone()).or_default() += 1;
             }
         }
         let mut v: Vec<_> = counts.into_iter().collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         v
+    }
+
+    /// Replaces the user's tags of an indexed file; returns them as stored.
+    pub fn set_user_tags(&self, path: &Path, tags: &[String]) -> Result<Vec<String>, String> {
+        if self.get(path).is_none() {
+            return Err(format!("{} is not in the browser", path.display()));
+        }
+        let tags = clean_tags(tags);
+        {
+            let mut map = self.user_tags.write().unwrap();
+            if tags.is_empty() {
+                map.remove(path);
+            } else {
+                map.insert(path.to_path_buf(), tags.clone());
+            }
+            write_json(&self.browser_dir().join("user_tags.json"), &*map)
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(e) = self.entries.write().unwrap().get_mut(path) {
+            e.user_tags = tags.clone();
+        }
+        self.bump();
+        self.save_cache();
+        Ok(tags)
     }
 
     fn read_list(&self, file: &str) -> Vec<PathBuf> {
@@ -722,6 +786,7 @@ fn describe(
         is_loop: false,
         tags: analysis::tags_of(&rel),
         category: first_folder,
+        user_tags: Vec::new(),
     };
     match kind {
         FileKind::Midi => {

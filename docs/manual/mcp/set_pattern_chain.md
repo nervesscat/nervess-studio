@@ -71,8 +71,8 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "A",
     "B"
   ],
-  "device": 304,
-  "revision": 37
+  "device": 1444,
+  "revision": 56
 }
 ```
 

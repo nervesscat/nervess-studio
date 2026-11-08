@@ -39,6 +39,10 @@ zbus = "5"
 # The desktop's recent files (src/recent.rs); Tauri already links GTK 3.
 gtk = "0.18"
 
+[features]
+# ASIO on Windows (needs the ASIO SDK to build; docs/BUILDING.md): `cargo tauri build -f asio`.
+asio = ["studio-server/asio"]
+
 [profile.dev]
 debug = 0
 

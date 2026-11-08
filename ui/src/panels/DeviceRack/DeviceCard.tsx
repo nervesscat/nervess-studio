@@ -2,7 +2,7 @@ import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
-import { DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
+import { CpuShare, DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
 import { api } from "../../api/client";
 import { useStudio } from "../../store";
 import { AutoParam } from "./AutoParam";
@@ -14,6 +14,7 @@ import { MidiOutPort } from "./MidiOutPort";
 import { SidechainPicker } from "./SidechainPicker";
 import { PluginCrashStrip } from "./PluginCrash";
 import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { Icon } from "../../components/Icon";
 
 export interface DeviceCardProps {
   device: Device;
@@ -156,6 +157,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         <span className="rack-card-name">{device.name}</span>
         {info && info.name !== device.name && <span className="rack-card-kind">{info.name}</span>}
         <span className="rack-spacer" />
+        <CpuShare scope={{ device: device.id }} className="rack-cpu" />
         {isEffect && (info?.sidechain || device.sidechain != null) && <SidechainPicker device={device} />}
         {role === "instrument" && onSwap && (
           <DevicePicker devices={devices} role="instrument" label="⇄" title="Replace the instrument" current={device.kind} className="rack-swap" onPick={(k) => k !== device.kind && onSwap(k)} />
@@ -163,7 +165,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         {presets.length > 0 && (
           <span className="rack-presets">
             <button className="rack-btn" title="Previous preset" onClick={() => applyPreset(stepPreset(presets, current, -1)?.name ?? "", "preset_browse")}>
-              ‹
+              <Icon name="chevronLeft" size={12} />
             </button>
             <select
               className="w-select"
@@ -181,14 +183,14 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
               ))}
             </select>
             <button className="rack-btn" title="Next preset" onClick={() => applyPreset(stepPreset(presets, current, 1)?.name ?? "", "preset_browse")}>
-              ›
+              <Icon name="chevronRight" size={12} />
             </button>
           </span>
         )}
         {info && (
           <>
             <button className="rack-btn" title="Randomise (keeps output levels)" onClick={() => moveTo(randomValues(info, device))}>
-              ⚄
+              <Icon name="dice" size={12} />
             </button>
             <button
               className="rack-btn"
@@ -198,7 +200,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
                 setCopiedTick((n) => n + 1);
               }}
             >
-              ⧉
+              <Icon name="copy" size={12} />
             </button>
             <button
               className="rack-btn"
@@ -206,7 +208,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
               disabled={copied?.kind !== device.kind}
               onClick={() => copied && moveTo(copied.params)}
             >
-              ⎘
+              <Icon name="paste" size={12} />
             </button>
           </>
         )}
@@ -231,10 +233,10 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         {isEffect && (
           <>
             <button className="rack-btn" title="Move left" disabled={index === 0} onClick={() => void run({ type: "move_effect", device: device.id, index: index - 1 })}>
-              ◂
+              <Icon name="arrowLeft" size={12} />
             </button>
             <button className="rack-btn" title="Move right" disabled={index >= count - 1} onClick={() => void run({ type: "move_effect", device: device.id, index: index + 1 })}>
-              ▸
+              <Icon name="arrowRight" size={12} />
             </button>
           </>
         )}
@@ -258,14 +260,14 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
             aria-label="Open the plugin's editor"
             onClick={() => void openEditor()}
           >
-            ⧉
+            <Icon name="window" size={12} />
           </button>
         )}
         <button className="rack-btn" title="Reset all to defaults" disabled={!info || !info.params.some((p) => isChanged(device, p))} onClick={() => info && moveTo(presetValues(info, null))}>
-          ↺
+          <Icon name="reset" size={12} />
         </button>
         <button className="rack-btn rack-remove" title={isEffect ? "Remove effect" : "Remove instrument"} onClick={() => void run({ type: "remove_device", device: device.id })}>
-          ✕
+          <Icon name="close" size={12} />
         </button>
       </div>
       {hosted && <PluginCrashStrip device={device} />}

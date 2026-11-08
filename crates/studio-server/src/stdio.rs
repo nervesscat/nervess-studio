@@ -8,28 +8,72 @@ use studio_core::Actor;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
 pub async fn run(studio: Studio) -> anyhow::Result<()> {
-    serve(
+    run_until(studio, std::future::pending()).await
+}
+
+/// MCP on stdin/stdout until stdin ends or `shutdown` resolves, then autosaves unsaved changes
+/// and logs `session_end`.
+pub async fn run_until(
+    studio: Studio,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<()> {
+    let studio = serve_until(
         studio,
         BufReader::new(tokio::io::stdin()),
         tokio::io::stdout(),
+        shutdown,
     )
     .await?;
+    finish(studio);
     Ok(())
+}
+
+/// What a stopping studio does last: autosave what is unsaved, log `session_end`.
+pub fn finish(mut studio: Studio) {
+    crate::routes::files::autosave_if_dirty(&mut studio);
+    studio.session.note_event(
+        &Actor::human(),
+        studio_core::Source::Api,
+        "session_end",
+        serde_json::json!({}),
+    );
 }
 
 /// Serves MCP on any line reader and writer until the input ends, then hands the studio back
 /// (tests drive it through an in-memory pipe). Blank lines are skipped; a line that is not JSON
 /// gets a JSON-RPC parse error (`-32700`, `id: null`).
-pub async fn serve<R, W>(mut studio: Studio, input: R, mut out: W) -> anyhow::Result<Studio>
+pub async fn serve<R, W>(studio: Studio, input: R, out: W) -> anyhow::Result<Studio>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
+    serve_until(studio, input, out, std::future::pending()).await
+}
+
+/// As [`serve`], also stopping (between messages) when `shutdown` resolves.
+pub async fn serve_until<R, W>(
+    mut studio: Studio,
+    input: R,
+    mut out: W,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> anyhow::Result<Studio>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut shutdown = std::pin::pin!(shutdown);
     let mut lines = input.lines();
     let mut actor = Actor::agent("mcp");
     // No audio over stdio: the transport still keeps a playhead, so agents can drive it.
     let mut transport = Transport::new();
-    while let Some(line) = lines.next_line().await? {
+    loop {
+        let line = tokio::select! {
+            line = lines.next_line() => match line? {
+                Some(line) => line,
+                None => break,
+            },
+            _ = &mut shutdown => break,
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -134,5 +178,36 @@ mod tests {
         assert_eq!(replies[1]["id"], Value::Null);
         assert_eq!(replies[2]["id"], 2);
         assert_eq!(studio.session.project().tempo_bpm, 99.0);
+    }
+
+    #[tokio::test]
+    async fn stops_on_shutdown_and_autosaves() {
+        let dir = std::env::temp_dir().join(format!("studio-stdio-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let studio = Studio::new(Session::new(Project::default()), dir.clone());
+        // An input that never ends: only the shutdown stops it.
+        let (_client, server) = tokio::io::duplex(64);
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let mut studio = {
+            let serving = serve_until(studio, BufReader::new(server), tokio::io::sink(), async {
+                let _ = rx.await;
+            });
+            tx.send(()).unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(2), serving)
+                .await
+                .expect("shutdown stops it")
+                .unwrap()
+        };
+        studio
+            .session
+            .execute(
+                &Actor::human(),
+                studio_core::Source::Api,
+                studio_core::Command::SetTempo { bpm: 90.0 },
+            )
+            .unwrap();
+        finish(studio);
+        assert!(dir.join("autosave").read_dir().unwrap().next().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

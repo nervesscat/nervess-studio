@@ -45,8 +45,8 @@ Recordings are placed where they were played, not where they arrived:
 
 - Devices report their own latency. The output reports the time from rendering to the
   speakers, and each input reports the time from the microphone to the callback. The studio
-  moves audio recordings earlier by the sum of what the devices report. The Input tab and
-  `GET /api/io` show `input_ms`, `output_ms` and `compensation_ms`.
+  moves audio recordings earlier by the sum of what the devices report. The Input tab shows
+  the two values, and `GET /api/io` has them as `latency`.
 - Some drivers misreport their latency. The **audio** and **MIDI latency compensation** fields
   in the Input tab (0–1000 ms) add a manual offset on top. To find the right value, record the
   metronome through a loopback cable and move the take onto the click.

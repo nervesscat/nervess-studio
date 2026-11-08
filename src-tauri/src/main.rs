@@ -15,6 +15,7 @@ mod appid;
 mod args;
 mod audio;
 mod close;
+mod console;
 mod drop;
 #[cfg(target_os = "linux")]
 mod gpu;
@@ -46,8 +47,9 @@ pub const MAIN: &str = "main";
 
 fn main() {
     // Before the single-instance plugin, so `--version` never hands itself to a running window.
-    // (Release builds on Windows have no console, so there it prints only when redirected.)
     if let Some(text) = args::info_flag(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        // Release builds on Windows start without a console: print to the terminal's.
+        console::attach_parent();
         print!("{text}");
         return;
     }

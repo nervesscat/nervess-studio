@@ -59,3 +59,45 @@ fn flac_and_wav_renders_are_tagged() {
         .success();
     assert!(!String::from_utf8_lossy(&std::fs::read(&bare).unwrap()).contains("LIST"));
 }
+
+#[test]
+fn the_artist_comes_from_the_project_info_unless_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("credited.nervess");
+    nervess()
+        .arg("call")
+        .arg(&project)
+        .arg("create_track")
+        .arg(r#"{"instrument": "poly", "name": "Keys", "notes": "C4:1"}"#)
+        .arg("--new")
+        .assert()
+        .success();
+    nervess()
+        .arg("call")
+        .arg(&project)
+        .arg("set_project_info")
+        .arg(r#"{"artist": "From The Info"}"#)
+        .assert()
+        .success();
+    let flac = dir.path().join("mix.flac");
+    nervess()
+        .arg("render")
+        .arg(&project)
+        .arg("-o")
+        .arg(&flac)
+        .args(["--tail", "0.2"])
+        .assert()
+        .success();
+    let r = claxon::FlacReader::open(&flac).unwrap();
+    assert_eq!(r.get_tag("ARTIST").next(), Some("From The Info"));
+    nervess()
+        .arg("render")
+        .arg(&project)
+        .arg("-o")
+        .arg(&flac)
+        .args(["--artist", "Given", "--tail", "0.2"])
+        .assert()
+        .success();
+    let r = claxon::FlacReader::open(&flac).unwrap();
+    assert_eq!(r.get_tag("ARTIST").next(), Some("Given"));
+}

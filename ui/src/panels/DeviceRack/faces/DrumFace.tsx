@@ -4,7 +4,7 @@ import { ParamControl, Segmented, noteEventThrottled, onFrame } from "../../../c
 import { beatsPerBar } from "../../../lib/time";
 import { currentBeat, useStudio } from "../../../store";
 import type { FaceHint } from "./detect";
-import { PAGE, accentStep, clearRow, drumLayout, newPatternStart, padRow, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
+import { ACCENT, PAGE, VELOCITY, accentStep, clearRow, drumLayout, newPatternStart, padRow, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
 import type { FaceProps } from "./types";
 
 /** The playhead's step in `clip`, updated only when it moves to another step. */
@@ -28,7 +28,7 @@ function usePlayStep(clip: Clip | null): number {
  * writes or clears it (one command), Shift-click or A accents it. Arrow keys move between
  * steps, Space/Enter toggles. Without a pattern clip the grid offers to make one.
  */
-export function DrumFace({ device, info, value, set, usual, pads: padNotes = {} }: FaceProps & { pads?: FaceHint["pads"] }) {
+export function DrumFace({ device, info, value, set, usual, control: rackControl, pads: padNotes = {} }: FaceProps & { pads?: FaceHint["pads"] }) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const project = useStudio((s) => s.project);
@@ -50,7 +50,7 @@ export function DrumFace({ device, info, value, set, usual, pads: padNotes = {} 
     if (playing >= 0) setPage(Math.floor(playing / PAGE));
   }, [playing]);
 
-  const control = (p: ParamInfo) => (
+  const control = (p: ParamInfo) => rackControl?.(p, 24) ?? (
     <ParamControl key={p.id} param={p} value={value(p)} size={24} usual={usual?.(p)} onCommit={(v) => set(p, v)} />
   );
 
@@ -73,7 +73,13 @@ export function DrumFace({ device, info, value, set, usual, pads: padNotes = {} 
     const cmd = toggleStep(clip, pad, step, accent);
     if (!cmd) return;
     void run(cmd);
-    if (cmd.type === "add_notes") noteEventThrottled(`audition:${pad.note}`, 100, "audition", { device: device.id, kind: device.kind, pitch: pad.note });
+    if (cmd.type === "add_notes")
+      noteEventThrottled(`audition:${pad.note}`, 100, "audition", {
+        device: device.id,
+        kind: device.kind,
+        pitch: pad.note,
+        velocity: accent ? ACCENT : VELOCITY,
+      });
   };
 
   const moveFocus = (r: number, s: number) => {

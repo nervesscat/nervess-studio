@@ -552,15 +552,16 @@ impl Instrument for Gameboy {
                     if !v.gate {
                         v.rel *= self.release_k;
                     }
-                    let s = match self.mode {
-                        Mode::Pulse => v.pulse.next() * env,
-                        Mode::Wave => v.wave.next() * wave_vol * v.vel,
+                    // Volume goes in ahead of the band-limiting, in time with the waveform.
+                    let (pg, wg) = (env * v.rel, wave_vol * v.vel * v.rel);
+                    *x += match self.mode {
+                        Mode::Pulse => v.pulse.next_with_gain(pg),
+                        Mode::Wave => v.wave.next_with_gain(wg),
                         Mode::Both => {
-                            0.6 * (v.pulse.next() * env + v.wave.next() * wave_vol * v.vel)
+                            v.pulse.next_with_gain(0.6 * pg) + v.wave.next_with_gain(0.6 * wg)
                         }
-                        Mode::Noise => v.noise.next() * env,
+                        Mode::Noise => v.noise.next() * pg,
                     };
-                    *x += s * v.rel;
                 }
                 // A decayed hardware envelope silences the channel for good.
                 if v.vol == 0 && !self.env.1 && self.mode != Mode::Wave && self.env.2 > 0 {
@@ -789,11 +790,20 @@ mod tests {
         l
     }
 
-    /// Frequency from upward zero crossings.
+    /// Frequency from rising edges: up through 30 % of the peak after being below 10 %, so
+    /// the band-limited edges' ringing does not count twice.
     fn hz(x: &[f32]) -> f32 {
-        let ups: Vec<usize> = (1..x.len())
-            .filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0)
-            .collect();
+        let pk = x.iter().fold(0f32, |m, v| m.max(*v));
+        let mut armed = false;
+        let mut ups = vec![];
+        for (i, &v) in x.iter().enumerate() {
+            if v < 0.1 * pk {
+                armed = true;
+            } else if armed && v >= 0.3 * pk {
+                armed = false;
+                ups.push(i);
+            }
+        }
         if ups.len() < 2 {
             return 0.0;
         }

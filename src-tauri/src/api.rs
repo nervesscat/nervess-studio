@@ -8,8 +8,8 @@ use axum::http::{Method, Request};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use studio_server::state::AppState;
-use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Manager, Wry};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 use tower::ServiceExt;
 
 /// `method path` with an optional JSON body → the JSON reply, or the route's `error` message.
@@ -53,6 +53,50 @@ pub fn spawn_call(app: &AppHandle, method: Method, path: &'static str, body: Opt
             error_dialog(&app, e);
         }
     });
+}
+
+/// Imports MIDI and WAV files into the open project at the playhead (MIDI from the start of
+/// its bar, each sample on a new audio track), or keeps them for when the studio has started.
+pub fn import_files(app: &AppHandle, paths: Vec<PathBuf>) {
+    let Some(shell) = app.try_state::<Shell>() else {
+        if let Some(pending) = app.try_state::<crate::Pending>() {
+            pending.0.lock().unwrap().extend(paths);
+        }
+        return;
+    };
+    let state = shell.state.clone();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for path in paths {
+            let (route, body) = import_request(&state, &path);
+            if let Err(e) = call(&state, Method::POST, route, Some(body)).await {
+                error_dialog(&app, format!("{}: {e}", path.display()));
+            }
+        }
+    });
+}
+
+fn import_request(state: &AppState, path: &std::path::Path) -> (&'static str, Value) {
+    let at = state.audio.lock().unwrap().status().position_beats.max(0.0);
+    let (num, den) = state
+        .studio
+        .lock()
+        .unwrap()
+        .session
+        .project()
+        .time_signature;
+    import_body(path, at, num as f64 * 4.0 / den.max(1) as f64)
+}
+
+fn import_body(path: &std::path::Path, at: f64, bar: f64) -> (&'static str, Value) {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("wave") {
+        let body = json!({ "path": path, "start": at, "add_track": true });
+        ("/api/import/audio", body)
+    } else {
+        let bar_start = (at / bar + 1e-9).floor() * bar;
+        ("/api/import/midi", json!({ "path": path, "at": bar_start }))
+    }
 }
 
 /// Opens a project file, or keeps it for when the studio has started.
@@ -109,6 +153,17 @@ pub fn save(app: &AppHandle) {
 
 /// File › Save As…: a native save dialog, named after the project.
 pub fn save_as_dialog(app: &AppHandle) {
+    let handle = app.clone();
+    save_as_builder(app).save_file(move |file| {
+        if let Some(path) = file.and_then(|f| f.into_path().ok()) {
+            let body = json!({ "path": path });
+            spawn_call(&handle, Method::POST, "/api/files/save-as", Some(body));
+        }
+    });
+}
+
+/// The Save As dialog, in the project's folder (or the projects folder) and named after it.
+pub fn save_as_builder(app: &AppHandle) -> FileDialogBuilder<Wry> {
     let shell = app.state::<Shell>();
     let (name, dir) = {
         let s = shell.state.studio.lock().unwrap();
@@ -120,19 +175,12 @@ pub fn save_as_dialog(app: &AppHandle) {
         (s.session.project().name.clone(), dir)
     };
     let _ = std::fs::create_dir_all(&dir);
-    let handle = app.clone();
     app.dialog()
         .file()
         .set_title("Save project as")
         .add_filter(FILTER.0, FILTER.1)
         .set_directory(dir)
         .set_file_name(format!("{}.{}", file_stem(&name), FILTER.1[0]))
-        .save_file(move |file| {
-            if let Some(path) = file.and_then(|f| f.into_path().ok()) {
-                let body = json!({ "path": path });
-                spawn_call(&handle, Method::POST, "/api/files/save-as", Some(body));
-            }
-        });
 }
 
 /// A file name from a project name: characters no file system accepts become `_`.
@@ -175,6 +223,19 @@ mod tests {
             let err = call(&st, Method::POST, "/api/files/save", None).await;
             assert!(err.unwrap_err().contains("save-as"));
         });
+    }
+
+    #[test]
+    fn imports_go_to_the_playhead() {
+        let (route, body) = import_body(std::path::Path::new("/a/kick.wav"), 5.5, 4.0);
+        assert_eq!(route, "/api/import/audio");
+        assert_eq!(
+            (body["start"].as_f64(), body["add_track"].as_bool()),
+            (Some(5.5), Some(true))
+        );
+        let (route, body) = import_body(std::path::Path::new("/a/riff.MID"), 5.5, 4.0);
+        assert_eq!(route, "/api/import/midi");
+        assert_eq!(body["at"].as_f64(), Some(4.0));
     }
 
     #[test]

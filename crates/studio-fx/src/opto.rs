@@ -12,7 +12,7 @@ use studio_dsp::follower::{
 };
 use studio_dsp::oversample::Oversampler;
 use studio_dsp::saturate::{tanh_fast, tube};
-use studio_dsp::{Biquad, OnePole};
+use studio_dsp::{Biquad, OnePole, Smoother};
 
 const MODES: &[&str] = &["Compress", "Limit"];
 /// The 2x oversampler's latency plus room: the dry path's delay buffer.
@@ -182,7 +182,8 @@ pub struct Opto {
     // Derived.
     /// The two stages of the static curve, in series: the ratio rises with level.
     curve: [GainComputer; 2],
-    makeup: f32,
+    /// Linear output gain, smoothed per sample so automating it does not step per block.
+    makeup: Smoother,
     /// Tube drive and its small-signal slope, so the colour does not change the level.
     drive: f32,
     norm: f32,
@@ -211,7 +212,7 @@ impl Opto {
             color: 0.3,
             mix: 1.0,
             curve: [GainComputer::default(); 2],
-            makeup: 1.0,
+            makeup: Smoother::new(1.0, 10.0, sr),
             drive: 1.0,
             norm: 1.0,
             att: time_coeff(10.0, sr),
@@ -225,6 +226,7 @@ impl Opto {
             pos: 0,
         };
         o.update();
+        o.makeup.snap();
         o
     }
 
@@ -259,7 +261,7 @@ impl Opto {
                 },
             ]
         };
-        self.makeup = db_to_gain(self.gain_db);
+        self.makeup.target = db_to_gain(self.gain_db);
         self.drive = 1.0 + 0.5 * self.color;
         let d = 1e-3;
         let slope =
@@ -314,8 +316,7 @@ impl Opto {
 
     /// The compressor, detecting on `key` when given (a sidechain) or on the input.
     fn run(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
-        let (mix, makeup, color, drive, norm) =
-            (self.mix, self.makeup, self.color, self.drive, self.norm);
+        let (mix, color, drive, norm) = (self.mix, self.color, self.drive, self.norm);
         let lat = self.ch[0].os.latency();
         for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let (kl, kr) = match key {
@@ -330,7 +331,7 @@ impl Opto {
             let k = if kl.abs() > kr.abs() { kl } else { kr };
             let level = lin_to_db(self.light.process(k));
             let red = self.cell_step(self.target(level));
-            let g = db_to_lin(-red) * makeup;
+            let g = db_to_lin(-red) * self.makeup.next();
 
             let (pos, back) = (self.pos, (self.pos + DRY_LEN - lat) % DRY_LEN);
             self.pos = (pos + 1) % DRY_LEN;
@@ -394,6 +395,7 @@ impl Effect for Opto {
         self.light.reset();
         self.cell = Cell::default();
         self.ch.iter_mut().for_each(Channel::reset);
+        self.makeup.snap();
     }
 
     fn latency(&self) -> usize {

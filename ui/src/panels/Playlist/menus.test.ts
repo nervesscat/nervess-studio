@@ -43,6 +43,19 @@ describe("trackMenu", () => {
     item(menu, "Delete").run!();
     expect(d.run).toHaveBeenLastCalledWith({ type: "remove_track", track: 3 });
   });
+  it("freezes and unfreezes through the studio, for tracks that make sound", () => {
+    const freeze = vi.fn();
+    const d = { ...deps(), freeze };
+    item(trackMenu(track, 0, 1, d), "Freeze").run!();
+    expect(freeze).toHaveBeenLastCalledWith(true);
+    const frozen = { ...track, frozen: "frozen/song-lead-3-r4.wav" };
+    expect(item(trackMenu(frozen, 0, 1, d), "Freeze")).toBeUndefined();
+    item(trackMenu(frozen, 0, 1, d), "Unfreeze").run!();
+    expect(freeze).toHaveBeenLastCalledWith(false);
+    expect(d.run).not.toHaveBeenCalled();
+    expect(item(trackMenu({ ...track, kind: "group" }, 0, 1, d), "Freeze")).toBeUndefined();
+    expect(item(trackMenu(track, 0, 1, deps()), "Freeze")).toBeUndefined();
+  });
   it("offers the instrument only when there is one", () => {
     expect(item(trackMenu(track, 0, 1, deps()), "Open instrument")).toBeUndefined();
   });
@@ -112,5 +125,44 @@ describe("clipMenu", () => {
       notes: [],
       transform: { op: "transpose", semitones: 12 },
     });
+  });
+  it("offers fade curves, reverse, normalize and remove DC for audio clips only", () => {
+    const d = deps();
+    const a: Clip = {
+      id: 5,
+      track: 1,
+      name: "vox",
+      start: 0,
+      length: 4,
+      content: { type: "audio", source: "v.wav", offset_seconds: 0, gain_db: 0, fade_in_beats: 0, fade_out_beats: 0 },
+    };
+    const b: Clip = { ...a, id: 6, start: 4 };
+    const m = clip(1, 0, 4);
+    const menu = clipMenu(a, [a, b, m], 0, 4, d);
+    const fadeIn = item(menu, "Fade in curve").items!;
+    expect(item(fadeIn, "Linear").checked).toBe(true);
+    item(fadeIn, "S-curve").run!();
+    expect(d.run).toHaveBeenLastCalledWith(
+      { type: "set_audio_clip_props", clip: 5, fade_in_curve: "s_curve" },
+      { type: "set_audio_clip_props", clip: 6, fade_in_curve: "s_curve" },
+    );
+    item(item(menu, "Fade out curve").items!, "Equal power").run!();
+    expect(d.run).toHaveBeenLastCalledWith(
+      { type: "set_audio_clip_props", clip: 5, fade_out_curve: "equal_power" },
+      { type: "set_audio_clip_props", clip: 6, fade_out_curve: "equal_power" },
+    );
+    item(menu, "Reverse").run!();
+    expect(d.run).toHaveBeenLastCalledWith(
+      { type: "set_audio_clip_props", clip: 5, reversed: true },
+      { type: "set_audio_clip_props", clip: 6, reversed: true },
+    );
+    item(menu, "Normalize").run!();
+    item(menu, "Remove DC").run!();
+    expect(d.run).toHaveBeenLastCalledWith(
+      { type: "set_audio_clip_props", clip: 5, remove_dc: true },
+      { type: "set_audio_clip_props", clip: 6, remove_dc: true },
+    );
+    const midiMenu = clipMenu(m, [m], 0, 4, d);
+    for (const label of ["Fade in curve", "Fade out curve", "Reverse", "Normalize", "Remove DC"]) expect(item(midiMenu, label)).toBeUndefined();
   });
 });

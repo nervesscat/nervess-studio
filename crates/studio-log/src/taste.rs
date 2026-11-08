@@ -49,6 +49,9 @@ pub struct TasteProfile {
     pub agents: Vec<AgentAcceptance>,
     /// What the human said, newest last.
     pub feedback: Vec<Feedback>,
+    /// How the human edits agents' values afterwards, per key (most adjusted first).
+    #[serde(default)]
+    pub adjustments: Vec<crate::adjust::AdjustHabit>,
 }
 
 /// What the profile was learnt from.
@@ -218,6 +221,9 @@ pub struct PresetTaste {
     pub kept: usize,
     /// Loaded last on a device that was removed.
     pub removed: usize,
+    /// Loaded, then swapped for another preset on the same device: tried and not kept.
+    #[serde(default)]
+    pub replaced: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -443,9 +449,63 @@ pub struct TasteBuilder {
     learner: Learner,
     /// (seq, at_ms) of every entry fed, in order: how a rewritten log is told apart.
     fed: Vec<(u64, u64)>,
+    /// Which entries are learnt from; the others are only replayed.
+    scope: Scope,
+    /// Whether the last entry fed was in scope.
+    inside: bool,
+}
+
+/// Which entries of the log a profile learns from: one project or a few (a genre is the
+/// projects tagged with it), and only what came after a reset. Entries outside it are still
+/// replayed, so the project state stays right, but teach nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Scope {
+    /// Only entries logged in these projects (by name); empty: every project.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<String>,
+    /// Only entries logged at or after this (Unix ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_ms: Option<u64>,
+}
+
+impl Scope {
+    /// Every entry.
+    pub fn all() -> Scope {
+        Scope::default()
+    }
+
+    pub fn is_all(&self) -> bool {
+        self.projects.is_empty() && self.since_ms.is_none()
+    }
+
+    /// Whether `e` is learnt from.
+    pub fn admits(&self, e: &Entry) -> bool {
+        self.since_ms.is_none_or(|t| e.at_ms >= t)
+            && (self.projects.is_empty() || self.projects.iter().any(|p| *p == e.project))
+    }
+
+    fn keeps_project(&self, name: &str) -> bool {
+        self.projects.is_empty() || self.projects.iter().any(|p| p == name)
+    }
 }
 
 impl TasteBuilder {
+    /// A builder that learns only from the entries `scope` admits.
+    pub fn scoped(scope: Scope) -> TasteBuilder {
+        let mut b = TasteBuilder {
+            scope,
+            ..Default::default()
+        };
+        // After a reset a project counts only once it is worked on again: its state as it
+        // stands still holds what was done before.
+        b.learner.require_edit = b.scope.since_ms.is_some();
+        b
+    }
+
+    pub fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
     /// Entries learnt from so far.
     pub fn fed(&self) -> usize {
         self.fed.len()
@@ -454,7 +514,14 @@ impl TasteBuilder {
     /// Learns from one more entry, the next in the log.
     pub fn feed(&mut self, e: &Entry) {
         let v = self.replay.feed(e);
-        self.learner.visit(&v);
+        let admit = self.scope.admits(e);
+        if admit {
+            self.learner.visit(&v);
+        } else if self.inside {
+            // Leaving the scope is a project boundary: what was there was kept as it was.
+            self.learner.leave(v.before);
+        }
+        self.inside = admit;
         self.fed.push((e.seq, e.at_ms));
     }
 
@@ -472,7 +539,7 @@ impl TasteBuilder {
                 })
             });
         if !same_start {
-            *self = TasteBuilder::default();
+            *self = TasteBuilder::scoped(std::mem::take(&mut self.scope));
         }
         for e in &entries[self.fed.len()..] {
             self.feed(e);
@@ -481,9 +548,11 @@ impl TasteBuilder {
 
     /// The profile as of the entries fed so far.
     pub fn profile(&self) -> TasteProfile {
-        self.learner
-            .clone()
-            .finish(self.replay.project(), self.replay.drift())
+        let mut l = self.learner.clone();
+        // A project loaded into the scope ended one outside it: that one is not learnt from.
+        l.finals.retain(|name, _| self.scope.keeps_project(name));
+        let last = self.inside.then(|| self.replay.project());
+        l.finish(last, self.replay.drift())
     }
 
     /// What became of every agent step fed so far, oldest first.
@@ -564,11 +633,19 @@ struct Learner {
     tweaks: HashMap<String, HashMap<String, usize>>,
     /// kind → preset → (browsed, loaded).
     presets: HashMap<String, HashMap<String, (usize, usize)>>,
+    /// (kind, preset) → times another preset was loaded over it on the same device.
+    replaced: HashMap<(String, String), usize>,
     /// Project name → the project as last left, and when.
     finals: BTreeMap<String, (Project, u64)>,
     open: Vec<OpenStep>,
     fates: Vec<EditFate>,
     feedback: Vec<Feedback>,
+    /// Agent values the human changed to others.
+    adjustments: Vec<crate::adjust::Adjustment>,
+    /// Keep a project's final state only once it was edited in scope (after a reset).
+    require_edit: bool,
+    /// Projects (by name) a command was applied to.
+    edited: HashSet<String>,
 }
 
 impl Learner {
@@ -576,6 +653,8 @@ impl Learner {
         let e = v.entry;
         self.entries += 1;
         let prev_ms = self.last_ms.unwrap_or(e.at_ms);
+        // Nothing was learnt before the first entry (of a scope): nothing to keep at its start.
+        let first = self.last_ms.is_none();
         match self.last_ms {
             None => {
                 self.first_ms = e.at_ms;
@@ -602,7 +681,7 @@ impl Learner {
             VisitKind::Applied { .. } => v.after.next_id < v.before.next_id,
             _ => false,
         };
-        if replaced {
+        if replaced && !first {
             self.keep_final(v.before, prev_ms);
             self.end_all_lives(v.before, prev_ms);
             self.close_fates();
@@ -615,6 +694,7 @@ impl Learner {
                 },
                 VisitKind::Applied { step, .. },
             ) => {
+                self.edited.insert(v.after.name.clone());
                 let ctype = command_type(command);
                 if human {
                     *self.human_commands.entry(ctype.clone()).or_default() += 1;
@@ -741,7 +821,11 @@ impl Learner {
                 counts.1 += 1;
                 let device = detail.get("device").and_then(|d| d.as_u64());
                 if let Some(life) = device.and_then(|d| self.lives.get_mut(&d)) {
-                    life.preset = Some(preset.to_owned());
+                    if let Some(old) = life.preset.replace(preset.to_owned()) {
+                        if old != preset {
+                            *self.replaced.entry((kind.to_owned(), old)).or_default() += 1;
+                        }
+                    }
                 }
             }
             _ => {}
@@ -749,6 +833,9 @@ impl Learner {
     }
 
     fn keep_final(&mut self, project: &Project, at_ms: u64) {
+        if self.require_edit && !self.edited.contains(&project.name) {
+            return;
+        }
         if !project.tracks.is_empty() {
             self.finals
                 .insert(project.name.clone(), (project.clone(), at_ms));
@@ -814,6 +901,8 @@ impl Learner {
         } else {
             HashSet::new()
         };
+        // One human edit is one adjustment, however many agent steps touched the field.
+        let mut recorded: Vec<Field> = Vec::new();
         for s in self.open.iter_mut().filter(|s| s.undone_by.is_none()) {
             if s.created.iter().any(|id| gone.contains(id)) {
                 s.reverted.get_or_insert(seq);
@@ -826,6 +915,29 @@ impl Learner {
                         s.reverted.get_or_insert(seq);
                     } else {
                         s.adjusted.get_or_insert(seq);
+                        // What the agent left, and what the human made of it.
+                        if recorded.contains(f) {
+                            continue;
+                        }
+                        recorded.push(f.clone());
+                        if let (Some(key), Some(from), Some(to)) =
+                            (adjust_key(v, f), value_of(v.before, f), now)
+                        {
+                            let abs = |x: f64| {
+                                if matches!(f, Field::TrackPan(_)) {
+                                    x.abs()
+                                } else {
+                                    x
+                                }
+                            };
+                            self.adjustments.push(crate::adjust::Adjustment {
+                                key,
+                                agent: s.agent.clone(),
+                                from: abs(from),
+                                to: abs(to),
+                                at_ms: v.entry.at_ms,
+                            });
+                        }
                     }
                 }
             }
@@ -853,10 +965,22 @@ impl Learner {
         self.fates.sort_by_key(|f| f.seq);
     }
 
-    fn finish(mut self, last: &Project, drift: usize) -> TasteProfile {
+    /// The log leaves the scope: ends the scoped project's lives and agent steps as `project`
+    /// has them.
+    fn leave(&mut self, project: &Project) {
+        let at = self.last_ms.unwrap_or(0);
+        self.keep_final(project, at);
+        self.end_all_lives(project, at);
+        self.close_fates();
+    }
+
+    /// The profile; `last` is the project as it is now, when the log ends inside the scope.
+    fn finish(mut self, last: Option<&Project>, drift: usize) -> TasteProfile {
         let now = self.last_ms.unwrap_or(0);
-        self.keep_final(last, now);
-        self.end_all_lives(last, now);
+        if let Some(last) = last {
+            self.keep_final(last, now);
+            self.end_all_lives(last, now);
+        }
         self.close_fates();
         let r = Recency::new(now);
         let finals: Vec<(&Project, f64)> = self
@@ -899,6 +1023,7 @@ impl Learner {
             roles: role_tastes(&finals),
             agents: self.acceptance(&r),
             feedback,
+            adjustments: crate::adjust::habits(&self.adjustments, now),
         }
     }
 
@@ -994,6 +1119,11 @@ impl Learner {
                                 loaded: *loaded,
                                 kept,
                                 removed,
+                                replaced: self
+                                    .replaced
+                                    .get(&(t.kind.clone(), name.clone()))
+                                    .copied()
+                                    .unwrap_or(0),
                             }
                         })
                         .collect();
@@ -1102,6 +1232,18 @@ fn fields(c: &Command) -> Vec<Field> {
         _ => return Vec::new(),
     };
     vec![f]
+}
+
+/// The key an adjustment of `f` is learnt under; none for switches (mute, bypass).
+fn adjust_key(v: &Visit, f: &Field) -> Option<String> {
+    Some(match f {
+        Field::Tempo => "tempo".into(),
+        Field::MasterVolume => "mix:master_level".into(),
+        Field::TrackVolume(_) => "mix:level".into(),
+        Field::TrackPan(_) => "mix:width".into(),
+        Field::Param(d, p) => format!("param:{}/{p}", v.device_kind(*d)?),
+        Field::TrackMute(_) | Field::Bypass(_) => return None,
+    })
 }
 
 fn value_of(p: &Project, f: &Field) -> Option<f64> {
@@ -1732,6 +1874,10 @@ mod tests {
         })[0];
         r.event(
             "preset_load",
+            serde_json::json!({ "device": synth, "kind": "synth.basic", "preset": "Cold Lead" }),
+        );
+        r.event(
+            "preset_load",
             serde_json::json!({ "device": synth, "kind": "synth.basic", "preset": "Warm Pad" }),
         );
         r.human(set_param(synth, "cutoff", 0.3));
@@ -1753,6 +1899,16 @@ mod tests {
         assert!((cutoff.settled.as_ref().unwrap().median - 0.35).abs() < 1e-6);
         assert_eq!(synth.presets[0].name, "Warm Pad");
         assert_eq!((synth.presets[0].loaded, synth.presets[0].kept), (1, 1));
+        let cold = synth
+            .presets
+            .iter()
+            .find(|p| p.name == "Cold Lead")
+            .unwrap();
+        assert_eq!(
+            (cold.loaded, cold.kept, cold.replaced),
+            (1, 0, 1),
+            "tried, then swapped"
+        );
         let reverb = p.device("fx.reverb").unwrap();
         assert_eq!(
             (reverb.added_by_agent, reverb.removed, reverb.kept),
@@ -2223,5 +2379,162 @@ mod tests {
         assert_eq!(b.fed(), forgotten.len());
         assert_eq!(b.profile(), TasteProfile::build(&forgotten));
         let _ = fx;
+    }
+
+    /// Two projects: a techno one at 130 with a delay, then an ambient one at 70 with a reverb
+    /// (loaded from disk a session later).
+    fn two_projects() -> (Vec<Entry>, u64) {
+        let mut r = Rig::new();
+        r.human(Command::SetProjectName {
+            name: "Techno".into(),
+        });
+        r.human(Command::SetTempo { bpm: 130.0 });
+        let t = r.track();
+        let d = r.human(add_fx(t, "fx.delay"))[0];
+        r.human(set_param(d, "mix", 0.2));
+        r.clock
+            .fetch_add(DEFAULT_SESSION_GAP_MS + 1, Ordering::Relaxed);
+        let switch = r.clock.load(Ordering::Relaxed);
+        let ambient = Project {
+            name: "Ambient".into(),
+            ..Default::default()
+        };
+        r.s.load(ambient.clone());
+        r.event("project_loaded", serde_json::json!({ "project": ambient }));
+        r.human(Command::SetTempo { bpm: 70.0 });
+        let t = r.track();
+        let v = r.human(add_fx(t, "fx.reverb"))[0];
+        r.human(set_param(v, "mix", 0.6));
+        (r.entries(), switch)
+    }
+
+    #[test]
+    fn a_scope_learns_from_its_projects_only() {
+        let (entries, switch) = two_projects();
+        let all = TasteProfile::build(&entries);
+        assert_eq!(all.tempo.as_ref().unwrap().count, 2);
+        assert!(all.device("fx.delay").is_some() && all.device("fx.reverb").is_some());
+
+        let only = |scope: Scope| {
+            let mut b = TasteBuilder::scoped(scope);
+            b.catch_up(&entries);
+            b.profile()
+        };
+        let techno = only(Scope {
+            projects: vec!["Techno".into()],
+            ..Default::default()
+        });
+        let tempo = techno.tempo.clone().unwrap();
+        assert_eq!((tempo.count, tempo.median), (1, 130.0));
+        let delay = techno.device("fx.delay").unwrap();
+        assert_eq!(delay.kept, 1, "kept as the project was left");
+        assert_eq!(
+            delay.params["mix"].settled.as_ref().unwrap().median,
+            0.2f32 as f64
+        );
+        assert!(techno.device("fx.reverb").is_none());
+
+        let ambient = only(Scope {
+            projects: vec!["Ambient".into()],
+            ..Default::default()
+        });
+        assert_eq!(ambient.tempo.as_ref().unwrap().median, 70.0);
+        assert!(ambient.device("fx.delay").is_none());
+        assert_eq!(ambient.device("fx.reverb").unwrap().kept, 1);
+
+        // A reset at the switch forgets the techno habits without touching the log.
+        let since = only(Scope {
+            since_ms: Some(switch),
+            ..Default::default()
+        });
+        assert_eq!(since.tempo.as_ref().unwrap().median, 70.0);
+        assert!(since.device("fx.delay").is_none());
+        assert_eq!(since.span.sessions, 1);
+
+        // The everything scope is the plain profile.
+        assert_eq!(only(Scope::all()), all);
+    }
+
+    #[test]
+    fn how_the_human_edits_agents_values_afterwards() {
+        let mut r = Rig::new();
+        let t = r.track();
+        for (agent, human) in [(0.5, 0.3), (0.6, 0.35), (0.45, 0.3)] {
+            let fx = r.agent(add_fx(t, "fx.delay"))[0];
+            r.agent(set_param(fx, "mix", agent));
+            r.human(set_param(fx, "mix", human));
+        }
+        // An agent level the human brings up, once: not a habit yet.
+        r.agent(Command::SetTrackVolume {
+            track: t,
+            volume_db: -12.0,
+        });
+        r.human(Command::SetTrackVolume {
+            track: t,
+            volume_db: -6.0,
+        });
+        let p = TasteProfile::build(&r.entries());
+        assert_eq!(p.adjustments.len(), 1, "{:?}", p.adjustments);
+        let h = &p.adjustments[0];
+        assert_eq!(
+            (h.key.as_str(), h.count, h.direction.as_str()),
+            ("param:fx.delay/mix", 3, "down")
+        );
+        assert!((h.to.median - 0.3).abs() < 1e-6 && (h.from.median - 0.5).abs() < 1e-6);
+        assert_eq!(h.agents, ["claude"]);
+        let b = crate::brief::brief(&p, &crate::corrections::Corrections::default());
+        let f = b.get("adjust:param:fx.delay/mix").unwrap();
+        assert!(
+            f.text
+                .starts_with("you turn agents' values down: 0.5 → 0.3 (3×)"),
+            "{}",
+            f.text
+        );
+        let e = crate::brief::explain(&p, &Default::default(), "adjust:param:fx.delay/mix");
+        assert!(e.because[0].starts_with("3 agent values changed by the human, down"));
+    }
+
+    #[test]
+    fn a_reset_does_not_learn_the_open_project_back() {
+        let mut r = Rig::new();
+        r.human(Command::SetTempo { bpm: 130.0 });
+        let t = r.track();
+        r.human(add_fx(t, "fx.delay"));
+        let reset = r.clock.load(Ordering::Relaxed);
+        r.event("play", serde_json::json!({}));
+        let since = |entries: &[Entry]| {
+            let mut b = TasteBuilder::scoped(Scope {
+                since_ms: Some(reset),
+                ..Default::default()
+            });
+            b.catch_up(entries);
+            b.profile()
+        };
+        let p = since(&r.entries());
+        assert!(
+            p.tempo.is_none() && p.mix.track_effects.is_empty(),
+            "{:?}",
+            p.tempo
+        );
+        // Worked on again after the reset, the project counts.
+        r.human(Command::SetTempo { bpm: 100.0 });
+        assert_eq!(since(&r.entries()).tempo.unwrap().median, 100.0);
+    }
+
+    #[test]
+    fn one_human_edit_is_one_adjustment() {
+        let mut r = Rig::new();
+        let t = r.track();
+        let fx = r.agent(add_fx(t, "fx.delay"))[0];
+        r.agent(set_param(fx, "mix", 0.5));
+        r.clock.fetch_add(5, Ordering::Relaxed);
+        r.agent(set_param(fx, "mix", 0.6));
+        r.human(set_param(fx, "mix", 0.3));
+        let p = TasteProfile::build(&r.entries());
+        assert!(
+            p.adjustments.is_empty(),
+            "one edit is no habit: {:?}",
+            p.adjustments
+        );
     }
 }

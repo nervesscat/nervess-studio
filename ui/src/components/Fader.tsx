@@ -43,7 +43,11 @@ export function Fader({ value, height = 140, label, disabled, onChange, onCommit
   const text = formatDb(shown);
 
   return (
-    <div className={`w-fader${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`} title={label ? `${label}: ${text}` : text}>
+    <div
+      className={`w-fader${active ? " is-active" : ""}${disabled ? " is-disabled" : ""}`}
+      title={label ? `${label}: ${text}` : text}
+      data-hint={`${label ? `${label}: ` : ""}drag or wheel to change (Shift: fine) · double-click or Alt-click: 0 dB · double-click the readout: type a value`}
+    >
       <div
         className="w-fader-track"
         style={{ height }}

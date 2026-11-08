@@ -65,15 +65,6 @@ pub fn tools() -> Vec<Tool> {
             }, "required": ["path"] }),
             call: tag_sample,
         },
-        Tool {
-            name: "load_kit",
-            description: "Load a drum kit onto a synth.drumsampler, as one undoable step: `kit` is a built-in library kit by name (\"808 Classic\", \"808 Trap\", \"808 Boom Bap\", \"909 House\", \"909 Techno\", \"707 Dance\", \"LM-1 Classic\", \"Linn Funk\", \"Lo-Fi Crunch\", \"Latin Perc\"; call with no `kit` to list them) or a folder of hits (absolute path; files named like 01 Kick, Snare, Closed Hat land on their pads). `device`: a drum sampler (id or track name); without it a new drum sampler track named after the kit is made.",
-            input_schema: || json!({ "type": "object", "properties": {
-                "kit": { "type": "string", "description": "Library kit name, or a folder path" },
-                "device": { "type": ["integer", "string"], "description": "Drum sampler device id, or a track name" },
-            } }),
-            call: load_kit,
-        },
     ]
 }
 
@@ -91,88 +82,6 @@ fn tag_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     tags.retain(|t| !remove.contains(&t.trim().to_lowercase()));
     let stored = index.set_user_tags(&e.path, &tags)?;
     Ok(json!({ "path": e.path, "name": e.name, "user_tags": stored, "tags": e.tags }))
-}
-
-fn load_kit(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
-    let manifest = studio_library::load(&ctx.data_dir);
-    let lib = studio_library::dir(&ctx.data_dir);
-    let Some(kit) = args::opt_str(a, "kit")?
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
-    else {
-        let kits: Vec<Value> = manifest
-            .iter()
-            .flat_map(|m| m.kits.iter())
-            .map(|k| json!({ "name": k.name, "tags": k.tags }))
-            .collect();
-        return Ok(json!({
-            "kits": kits,
-            "hint": if kits.is_empty() { "the built-in library is still being generated; try again shortly" } else { "load one with load_kit{kit: <name>}" },
-        }));
-    };
-    let folder = match manifest
-        .as_ref()
-        .and_then(|m| m.kits.iter().find(|k| k.name.eq_ignore_ascii_case(kit)))
-    {
-        Some(k) => k.folder.split('/').fold(lib.clone(), |p, c| p.join(c)),
-        None => {
-            let p = PathBuf::from(kit);
-            if !p.is_absolute() || !p.is_dir() {
-                return Err(format!(
-                    "{kit:?} is neither a library kit (call load_kit with no kit to list them) nor a folder"
-                ));
-            }
-            p
-        }
-    };
-    let hits = std::fs::read_dir(&folder)
-        .map_err(|e| format!("{}: {e}", folder.display()))?
-        .filter_map(|e| e.ok())
-        .filter(|e| studio_synths::sampler::is_audio_file(&e.path()))
-        .count();
-    if hits == 0 {
-        return Err(format!("{} holds no .wav or .flac files", folder.display()));
-    }
-    let name = folder
-        .file_name()
-        .map_or_else(|| kit.to_string(), |n| n.to_string_lossy().into_owned());
-    let mut plan = Plan::new(ctx);
-    let device = match a.get("device").filter(|v| !v.is_null()) {
-        Some(_) => {
-            let p = ctx.session.project();
-            let d = resolve::device_arg(p, a, "device")?;
-            let kind = p.device(d).map(|d| d.kind.clone()).unwrap_or_default();
-            if kind != "synth.drumsampler" {
-                return Err(format!(
-                    "device {d} is {kind}; kits load onto synth.drumsampler"
-                ));
-            }
-            d
-        }
-        None => {
-            let track = plan.create(Command::AddTrack {
-                name: name.clone(),
-                kind: TrackKind::Instrument,
-                color: None,
-                index: None,
-            })?;
-            plan.create(Command::SetInstrument {
-                track,
-                kind: "synth.drumsampler".into(),
-                name: None,
-            })?
-        }
-    };
-    plan.push(Command::SetDeviceData {
-        device,
-        key: "kit".into(),
-        value: folder.to_string_lossy().into_owned(),
-    })?;
-    plan.commit(ctx)?;
-    Ok(reply(
-        ctx,
-        json!({ "device": device, "kit": name, "folder": folder, "hits": hits, "hint": "pads 1..16 play on notes 36..51 (kick 36, snare 38, closed hat 42, open hat 46)" }),
-    ))
 }
 
 fn the_index(ctx: &Ctx) -> std::sync::Arc<Index> {
@@ -599,24 +508,6 @@ mod tests {
         assert_eq!(p.tracks[0].name, "Groove 120 BPM");
         assert_eq!((p.clips[0].start, p.clips[0].length), (4.0, 4.0));
         assert!(placed["source"].as_str().unwrap().contains("samples"));
-        s.ok("undo", json!({}));
-        assert!(s.project().tracks.is_empty(), "one undo step");
-        let _ = std::fs::remove_dir_all(&s.data_dir);
-    }
-
-    #[test]
-    fn loads_a_folder_as_a_kit_on_a_new_track() {
-        let (mut s, music) = studio_with_samples();
-        let listed = s.ok("load_kit", json!({}));
-        assert!(listed["kits"].is_array());
-        let r = s.ok("load_kit", json!({ "kit": music }));
-        assert_eq!(r["hits"], 2);
-        let p = s.project();
-        assert_eq!(p.tracks[0].name, "music");
-        let d = p.tracks[0].instrument.as_ref().unwrap();
-        assert_eq!(d.kind, "synth.drumsampler");
-        assert!(d.data["kit"].ends_with("music"));
-        assert!(s.call("load_kit", json!({ "kit": "No Such Kit" })).is_err());
         s.ok("undo", json!({}));
         assert!(s.project().tracks.is_empty(), "one undo step");
         let _ = std::fs::remove_dir_all(&s.data_dir);

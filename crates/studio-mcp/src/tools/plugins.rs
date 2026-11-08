@@ -336,8 +336,9 @@ mod tests {
     use studio_device::{DeviceRole, Unit};
     use studio_host::{Format, ParamDesc, PluginDesc, PresetDesc};
 
-    /// Tests here replace the global plugin registry: one at a time.
-    static REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Tests here replace the global plugin registry: one at a time, with the other tests that
+    // touch it.
+    use crate::testing::PLUGIN_REGISTRY as REGISTRY;
 
     fn plugin(format: Format, id: &str, name: &str, vendor: &str, role: DeviceRole) -> PluginDesc {
         PluginDesc {

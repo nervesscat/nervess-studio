@@ -3,7 +3,7 @@
 
 TAURI ?= npx --yes @tauri-apps/cli@2
 
-.PHONY: help dev server ui ui-deps ui-build check test soak fmt desktop desktop-check bundle bundle-linux single-binary clean
+.PHONY: help dev server ui ui-deps ui-build check check-windows test soak fmt desktop desktop-check bundle bundle-linux single-binary clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -35,6 +35,9 @@ check: ui-deps ## What CI checks: fmt, clippy, tests, typecheck, UI tests
 	cargo clippy --workspace --all-targets -- -D clippy::correctness -D clippy::suspicious
 	cargo test --workspace
 	cd ui && pnpm typecheck && pnpm test
+
+check-windows: ## Cross-compile for Windows (workspace and shell) and run the tests under wine
+	scripts/check-windows.sh
 
 test: ## Rust and UI tests
 	cargo test --workspace

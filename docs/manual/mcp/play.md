@@ -2,7 +2,7 @@
 
 # `play`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Transport · `crates/studio-mcp/src/tools/transport.rs`
 
 Start playback through the studio's audio output, so the human hears the project: from `from` if given, else from the playhead. Playback loops inside the loop region when one is set (set_loop sets one, e.g. around a section). Use it to present your work to the human; to check the sound yourself, render instead (render_and_analyze, analyze_mix). Logged as a play event. Returns the transport status.
 
@@ -33,4 +33,29 @@ Start playback through the studio's audio output, so the human hears the project
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "from": "1.1"
+  },
+  "name": "play"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "loop": {
+    "bars": 4.0,
+    "from": "1.1",
+    "to": "5.1"
+  },
+  "playing": true,
+  "position": "1.1",
+  "position_beats": 0.0
+}
+```
+

@@ -179,6 +179,15 @@ enum Cmd {
         #[arg(long, value_enum, default_value = "json")]
         format: OutFormat,
     },
+    /// Show one factory preset: every parameter in its unit, and what it moves from the default.
+    Preset {
+        /// Device kind, short name or search words (synth.dx, dx, "tape echo").
+        kind: String,
+        /// Preset name (case-insensitive; a unique part also matches).
+        name: String,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
     /// List factory presets, optionally of devices matching a kind or search words.
     Presets {
         query: Option<String>,
@@ -245,6 +254,9 @@ enum Cmd {
         /// Fold to mono (both channels the same).
         #[arg(long)]
         mono: bool,
+        /// Cut silence from both ends: below this level, -60 dBFS when given without a value.
+        #[arg(long, allow_hyphen_values = true, num_args = 0..=1, default_missing_value = "-60")]
+        trim: Option<f32>,
         /// Replace an existing output file.
         #[arg(long)]
         force: bool,
@@ -917,6 +929,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 OutFormat::Md => out(&devices::devices_markdown(&infos, params)),
             }
         }
+        Cmd::Preset { kind, name, format } => {
+            let (v, md) = devices::preset_show(&kind, &name)?;
+            match format {
+                OutFormat::Json => print_json(&v),
+                OutFormat::Md => print!("{md}"),
+            }
+        }
         Cmd::Presets {
             query,
             role,
@@ -1169,6 +1188,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             gain,
             normalize,
             mono,
+            trim,
             force,
         } => {
             if interchange::handles(&input, &output) {
@@ -1184,6 +1204,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 gain_db: gain,
                 normalize_db: normalize,
                 mono,
+                trim_db: trim,
             };
             let file = convert::convert(&input, &output, &opts)?;
             print_json(&serde_json::to_value(&file)?);

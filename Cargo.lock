@@ -2271,6 +2271,7 @@ dependencies = [
  "studio-device",
  "studio-dsp",
  "studio-engine",
+ "studio-files",
  "studio-fx",
  "studio-io",
  "studio-synths",
@@ -2392,6 +2393,7 @@ name = "studio-files"
 version = "0.1.0"
 dependencies = [
  "claxon",
+ "flate2",
  "hound",
  "midly",
  "roxmltree",
@@ -2548,6 +2550,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "toml",
+ "toml_edit 0.22.27",
  "tower",
  "tracing",
  "tracing-appender",

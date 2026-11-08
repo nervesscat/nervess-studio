@@ -2,7 +2,7 @@
 
 # `duplicate_time`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Splitting, joining and time edits · `crates/studio-mcp/src/tools/edit_ops.rs`
 
 Repeat `start`..`end` (beats or "bar.beat") right after itself, `times` times (default 1), across every track: the song after it moves later and the clips and markers inside are copied into the gap. One undoable step.
 
@@ -49,4 +49,32 @@ Repeat `start`..`end` (beats or "bar.beat") right after itself, `times` times (d
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "end": "5.1",
+    "start": "1.1"
+  },
+  "name": "duplicate_time"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "created": [
+    407,
+    469,
+    475,
+    488,
+    521,
+    562
+  ],
+  "end": "9.1",
+  "revision": 44
+}
+```
+

@@ -2,7 +2,7 @@
 
 # `master_chain`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Mastering · `crates/studio-mcp/src/tools/master_chain.rs`
 
 Put a complete mastering chain on the master bus in one undoable step: `style` streaming (default), transparent, loud, club, warm, acoustic or broadcast. Devices go in mastering order (mid/side EQ, tonal EQ, glue or multiband compression, width, true-peak limiter last), each on a fitting preset. If the master already has effects, pass `replace: true` to swap them out or `append: true` to add after them. Returns the chain. Measure it with analyze_mix, then raise or lower the limiter's `input` to reach your loudness target.
 
@@ -48,4 +48,66 @@ Put a complete mastering chain on the master bus in one undoable step: `style` s
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "replace": true,
+    "style": "streaming"
+  },
+  "name": "master_chain"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "about": "balanced and open, limited to -1 dBTP for streaming platforms (aim for about -14 LUFS)",
+  "chain": [
+    {
+      "device": 614,
+      "kind": "fx.ms_eq",
+      "name": "M/S EQ",
+      "preset": "Mono Lows 120 Hz",
+      "role": "mid/side eq: mono low end"
+    },
+    {
+      "device": 615,
+      "kind": "fx.eq",
+      "name": "Parametric EQ",
+      "preset": "Master Polish",
+      "role": "tonal eq"
+    },
+    {
+      "device": 616,
+      "kind": "fx.glue",
+      "name": "Glue Compressor",
+      "preset": "Mix Bus 2:1",
+      "role": "glue compressor"
+    },
+    {
+      "device": 617,
+      "kind": "fx.imager",
+      "name": "Stereo Imager",
+      "preset": "Wide Master",
+      "role": "stereo width"
+    },
+    {
+      "device": 618,
+      "kind": "fx.master_limiter",
+      "name": "Mastering Limiter",
+      "preset": "Streaming -1 dBTP",
+      "role": "true-peak limiter"
+    }
+  ],
+  "removed": [
+    "Limiter",
+    "Parametric EQ"
+  ],
+  "revision": 48,
+  "style": "streaming"
+}
+```
+

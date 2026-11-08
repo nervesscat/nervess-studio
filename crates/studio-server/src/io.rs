@@ -59,6 +59,7 @@ impl Io {
         let (midi, audio_in, hardware) = studio_io::system_ports();
         let mut io = Self::with_ports(audio, data_dir, midi, audio_in, hardware);
         io.midi_out = studio_io::OutputPump::start(studio_io::system_outputs());
+        io.live.set_midi_outputs(studio_io::system_outputs());
         io
     }
 
@@ -99,8 +100,12 @@ impl Io {
     /// Puts the metronome and input monitoring on the engine's audio thread; again after the
     /// output is reopened (a new engine starts without them).
     pub fn install_hook(&self, audio: &Shared<Audio>) {
-        let rate = audio.lock().unwrap().sample_rate() as f32;
-        let hook = self.live.audio_hook(rate);
+        let (rate, monitor) = {
+            let a = audio.lock().unwrap();
+            (a.sample_rate(), a.monitor())
+        };
+        self.live.set_output(monitor, rate);
+        let hook = self.live.audio_hook(rate as f32);
         audio.lock().unwrap().set_hook(Some(hook));
     }
 
@@ -277,6 +282,10 @@ pub async fn run(st: AppState) {
                 eprintln!("midi rescan: {}", failed.as_deref().unwrap_or_default());
             }
             rescan_error = failed;
+        }
+        if n % 10 == 0 {
+            // Play and record lights follow the transport.
+            st.io.live.refresh_feedback();
         }
         if n % 10 == 0 && (recording || st.io.live.status().monitoring) {
             st.broadcast(&st.io.status_msg());

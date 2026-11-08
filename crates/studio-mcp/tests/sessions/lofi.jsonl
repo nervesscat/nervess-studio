@@ -1,0 +1,11 @@
+# Lo-fi hip-hop, 80 BPM in D major: lazy swung drums, ninth chords on a tine piano, a soft bass and a sleepy melody.
+{"name":"set_song","arguments":{"name":"Rainy Window","tempo":80}}
+{"name":"write_drums","arguments":{"genre":"lofi","bars":4,"preset":"Lo-fi 808","humanize":0.4}}
+{"name":"write_chords","arguments":{"track":"Piano","instrument":"fm4","preset":"Tine Piano","key":"D major","progression":"lofi","voicing":"open","humanize":0.5}}
+{"name":"write_bassline","arguments":{"track":"Bass","instrument":"mono","preset":"Sub Bass","key":"D major","progression":"lofi","style":"root"}}
+{"name":"write_melody","arguments":{"track":"Melody","instrument":"mono","preset":"Mellow Triangle Lead","key":"D major","progression":"lofi","density":0.3,"contour":"fall","seed":8,"humanize":0.4}}
+{"name":"arrange","arguments":{"sections":[{"name":"Intro","bars":4,"tracks":["Piano"]},{"name":"A","bars":8,"tracks":["Drums","Piano","Bass"]},{"name":"B","bars":8,"tracks":"all"},{"name":"A2","bars":8,"tracks":["Drums","Piano","Bass"]},{"name":"Outro","bars":4,"tracks":["Piano",{"track":"Melody","velocity":0.6}]}]}}
+{"name":"mix","arguments":{"tracks":[{"track":"Drums","volume_db":-4},{"track":"Piano","volume_db":-6},{"track":"Bass","volume_db":-6},{"track":"Melody","volume_db":-8}]}}
+{"name":"master_chain","arguments":{"style":"warm"}}
+{"name":"analyze_mix","arguments":{"tracks":false}}
+{"expect":{"master.clipped_samples":0,"master.loudness_lufs":[-24,-8]}}

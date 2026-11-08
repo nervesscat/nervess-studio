@@ -2,7 +2,7 @@
 
 # `list_sections`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Sections · `crates/studio-mcp/src/tools/sections.rs`
 
 The song's sections in order: name, marker id, start ("bar.beat" and beats), length in bars and seconds (to the next marker, the last one to the end of the song).
 
@@ -23,4 +23,37 @@ None.
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {},
+  "name": "list_sections"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "sections": [
+    {
+      "bars": 4.0,
+      "id": 303,
+      "name": "Intro",
+      "seconds": 8.6,
+      "start": "1.1",
+      "start_beats": 0.0
+    },
+    {
+      "bars": 8.0,
+      "id": 304,
+      "name": "Drop",
+      "seconds": 17.1,
+      "start": "5.1",
+      "start_beats": 16.0
+    }
+  ]
+}
+```
+

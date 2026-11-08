@@ -488,6 +488,9 @@ struct Sidechains {
     lat_in: Vec<usize>,
     lat_out: Vec<usize>,
     lat_done: Vec<bool>,
+    /// Per track index: how much later than its output latency says its signal leaves, from a
+    /// positive track delay ([`studio_core::Bus::delay_ms`]); every route out of it carries it.
+    post: Vec<usize>,
 }
 
 /// [`Sidechains::consumer_node`] of an effect on the master chain.
@@ -585,6 +588,7 @@ impl Sidechains {
             lat_in: vec![0; tracks.len()],
             lat_out: vec![0; tracks.len()],
             lat_done: vec![false; tracks.len()],
+            post: vec![0; tracks.len()],
         }
     }
 }
@@ -1136,6 +1140,7 @@ impl Renderer {
     pub fn measure_latency(&mut self) -> usize {
         let project = Arc::clone(&self.project);
         let (master, chain) = plan_latency(
+            self.sample_rate,
             &project,
             &self.tracks,
             &self.instruments,
@@ -1510,6 +1515,7 @@ impl Renderer {
         // Delay compensation: what reaches each summing point (a group, a return, the master, a
         // sidechain input) lines up with the slowest path there.
         let (max_latency, master_chain) = plan_latency(
+            self.sample_rate,
             &project,
             &self.tracks,
             &self.instruments,
@@ -1614,11 +1620,13 @@ impl Renderer {
                 .and_then(|s| s.parent)
                 .filter(|&g| self.tracks.get(g).is_some_and(|g| !g.input[0].is_empty()));
             let lat_out = sc.lat_out.get(ti).copied().unwrap_or(0);
+            let post = sc.post.get(ti).copied().unwrap_or(0);
             let delay = match (project.tracks.get(ti).map(|t| t.kind), target) {
                 (Some(TrackKind::Return), _) | (_, None) => max_latency,
                 (_, Some(g)) => sc.lat_in.get(g).copied().unwrap_or(0),
             }
             .saturating_sub(lat_out);
+            let delay = (delay + post).min(MAX_COMPENSATION - 1);
             let (Some(track), Some(state)) = (project.tracks.get(ti), self.tracks.get_mut(ti))
             else {
                 continue;
@@ -1763,7 +1771,17 @@ impl Renderer {
             bridge_step(state, self.declick_decay, fl, fr);
             store_key(&mut sc.keys, key, fl, fr);
             if sending {
-                add_sends(state, sc, lat_out, true, &mut self.returns, tl, tr, frames);
+                add_sends(
+                    state,
+                    sc,
+                    lat_out,
+                    post,
+                    true,
+                    &mut self.returns,
+                    tl,
+                    tr,
+                    frames,
+                );
             }
             // Still fading out (just muted, or soloed away): the fader and the mix go on until
             // it is silent.
@@ -1783,7 +1801,17 @@ impl Renderer {
                 );
             }
             if sending {
-                add_sends(state, sc, lat_out, false, &mut self.returns, tl, tr, frames);
+                add_sends(
+                    state,
+                    sc,
+                    lat_out,
+                    post,
+                    false,
+                    &mut self.returns,
+                    tl,
+                    tr,
+                    frames,
+                );
             }
             state
                 .compensation
@@ -2288,6 +2316,7 @@ fn add_sends(
     state: &mut TrackState,
     sc: &mut Sidechains,
     lat_out: usize,
+    post: usize,
     pre_fader: bool,
     returns: &mut [[Vec<f32>; 2]],
     tl: &[f32],
@@ -2309,6 +2338,7 @@ fn add_sends(
             .lat_in
             .get(s.target)
             .map_or(0, |l| l.saturating_sub(lat_out));
+        let delay = (delay + post).min(MAX_COMPENSATION - 1);
         sl[..frames].copy_from_slice(&tl[..frames]);
         sr[..frames].copy_from_slice(&tr[..frames]);
         line.process(delay, &mut sl[..frames], &mut sr[..frames]);
@@ -2465,6 +2495,7 @@ fn ramp(a: (f32, f32), b: (f32, f32), i: usize, frames: usize) -> (f32, f32) {
 /// the master chain's own latency. A frozen track's devices do not run, so they add none (its
 /// audio was bounced on the beat). Does not allocate.
 fn plan_latency(
+    sample_rate: f32,
     project: &Project,
     tracks: &[TrackState],
     instruments: &HashMap<Id, Box<dyn Instrument>>,
@@ -2476,6 +2507,7 @@ fn plan_latency(
     sc.lat_in.fill(0);
     sc.lat_out.fill(0);
     sc.lat_done.fill(false);
+    sc.post.fill(0);
     // Walks a chain: sets the latency before each keyed effect, and returns the chain's own
     // latency and the input latency its keys need.
     let walk = |chain: &[Device], start: usize, sc: &mut Sidechains| {
@@ -2516,8 +2548,19 @@ fn plan_latency(
             true => (0, 0),
             false => walk(&t.bus.effects, instrument, sc),
         };
+        // A track delay: a negative one is reported as latency (the rest wait for it), a
+        // positive one delays everything that leaves the track.
+        let nudge = (t.bus.delay_ms * 0.001 * sample_rate).round();
+        let (early, late) = match nudge {
+            n if n < 0.0 => ((-n as usize).min(cap), 0),
+            n if n > 0.0 => (0, (n as usize).min(cap)),
+            _ => (0, 0),
+        };
+        if let Some(p) = sc.post.get_mut(i) {
+            *p = late;
+        }
         let input = sc.lat_in[i].max(need).min(cap);
-        let out = (input + chain).min(cap);
+        let out = (input + chain + early).min(cap);
         sc.lat_in[i] = input;
         sc.lat_out[i] = out;
         sc.lat_done[i] = true;
@@ -2547,7 +2590,8 @@ fn plan_latency(
             node => sc.lat_in.get(node).copied().unwrap_or(0),
         };
         let src = sc.lat_out.get(sc.consumer_src[c]).copied().unwrap_or(0);
-        sc.delays[c] = (base + sc.pre[c]).saturating_sub(src).min(cap);
+        let post = sc.post.get(sc.consumer_src[c]).copied().unwrap_or(0);
+        sc.delays[c] = ((base + sc.pre[c]).saturating_sub(src) + post).min(cap);
     }
     (master, master_chain)
 }

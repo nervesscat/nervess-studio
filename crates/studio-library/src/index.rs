@@ -146,6 +146,9 @@ pub struct Status {
     pub library_total: usize,
     /// Bumped whenever the index changes, so clients know to refresh.
     pub revision: u64,
+    /// New or changed files the running scan analyses: done of total (0 when idle).
+    pub analysing_done: usize,
+    pub analysing_total: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -168,6 +171,9 @@ pub struct Index {
     stop: AtomicBool,
     /// Whether a scan has finished since the index was opened.
     scanned: AtomicBool,
+    /// Files being analysed by the running scan: done of total.
+    analysing_done: std::sync::atomic::AtomicUsize,
+    analysing_total: std::sync::atomic::AtomicUsize,
     user_tags: RwLock<BTreeMap<PathBuf, Vec<String>>>,
 }
 
@@ -222,6 +228,8 @@ impl Index {
             scan_lock: Mutex::new(()),
             stop: AtomicBool::new(false),
             scanned: AtomicBool::new(false),
+            analysing_done: Default::default(),
+            analysing_total: Default::default(),
         })
     }
 
@@ -322,6 +330,8 @@ impl Index {
             library_done: self.library_progress.done.load(Ordering::Relaxed),
             library_total: self.library_progress.total.load(Ordering::Relaxed),
             revision: self.revision.load(Ordering::Relaxed),
+            analysing_done: self.analysing_done.load(Ordering::Relaxed),
+            analysing_total: self.analysing_total.load(Ordering::Relaxed),
         }
     }
 
@@ -340,17 +350,43 @@ impl Index {
         let manifest = crate::load(&self.data_dir);
         let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
         let mut dirs = HashMap::new();
-        let mut changed = false;
+        let mut todo: Vec<(Place, PathBuf, FileKind)> = Vec::new();
         for place in self.places() {
-            changed |= self.scan_dir(
-                &place,
-                &place.path,
-                0,
-                manifest.as_ref(),
-                &mut seen,
-                &mut dirs,
-            );
+            let path = place.path.clone();
+            self.scan_dir(&place, &path, 0, &mut seen, &mut dirs, &mut todo);
         }
+        // Analysing is the slow part (decoding): new and changed files on a few threads.
+        self.analysing_total.store(todo.len(), Ordering::Relaxed);
+        self.analysing_done.store(0, Ordering::Relaxed);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let any = AtomicBool::new(false);
+        let threads = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .clamp(1, 4)
+            .min(todo.len().max(1));
+        std::thread::scope(|sc| {
+            for _ in 0..threads {
+                sc.spawn(|| loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((place, path, kind)) = todo.get(i) else {
+                        break;
+                    };
+                    if self.stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    if self.index_file(place, path, *kind, manifest.as_ref()) {
+                        any.store(true, Ordering::Relaxed);
+                    }
+                    // Let clients refresh as a big folder comes in, not only at the end.
+                    if self.analysing_done.fetch_add(1, Ordering::Relaxed) % 64 == 63 {
+                        self.bump();
+                    }
+                });
+            }
+        });
+        self.analysing_total.store(0, Ordering::Relaxed);
+        self.analysing_done.store(0, Ordering::Relaxed);
+        let mut changed = any.load(Ordering::Relaxed);
         {
             let mut entries = self.entries.write().unwrap();
             let before = entries.len();
@@ -366,31 +402,31 @@ impl Index {
         }
     }
 
-    /// Scans one folder and below; true when an entry was added or changed.
+    /// Walks one folder and below: every indexable file is `seen`, and the new or changed
+    /// ones (by size and modification time) go on `todo`.
     fn scan_dir(
         &self,
         place: &Place,
         dir: &Path,
         depth: usize,
-        manifest: Option<&crate::Manifest>,
         seen: &mut BTreeSet<PathBuf>,
         dirs: &mut HashMap<PathBuf, SystemTime>,
-    ) -> bool {
+        todo: &mut Vec<(Place, PathBuf, FileKind)>,
+    ) {
         if depth > MAX_DEPTH || self.stop.load(Ordering::Relaxed) {
-            return false;
+            return;
         }
         let Ok(meta) = std::fs::metadata(dir) else {
-            return false;
+            return;
         };
         if let Ok(m) = meta.modified() {
             dirs.insert(dir.to_path_buf(), m);
         }
         let Ok(read) = std::fs::read_dir(dir) else {
-            return false;
+            return;
         };
         let mut items: Vec<_> = read.filter_map(|e| e.ok()).collect();
         items.sort_by_key(|e| e.file_name());
-        let mut changed = false;
         for item in items {
             let path = item.path();
             let hidden = item.file_name().to_string_lossy().starts_with('.');
@@ -405,17 +441,29 @@ impl Index {
                     .to_string_lossy()
                     .starts_with("library.partial")
                 {
-                    changed |= self.scan_dir(place, &path, depth + 1, manifest, seen, dirs);
+                    self.scan_dir(place, &path, depth + 1, seen, dirs, todo);
                 }
             } else if let Some(kind) = kind_of(&path) {
                 if seen.len() >= MAX_FILES {
                     continue;
                 }
                 seen.insert(path.clone());
-                changed |= self.index_file(place, &path, kind, manifest);
+                if self.is_stale(place, &path) {
+                    todo.push((place.clone(), path, kind));
+                }
             }
         }
-        changed
+    }
+
+    /// Whether a file is new, changed or moved to another place since it was indexed.
+    fn is_stale(&self, place: &Place, path: &Path) -> bool {
+        let Ok(meta) = std::fs::metadata(path) else {
+            return false;
+        };
+        let modified = meta.modified().map_or(0, mtime_secs);
+        !self.entries.read().unwrap().get(path).is_some_and(|e| {
+            e.size == meta.len() && e.modified == modified && e.place == place.name
+        })
     }
 
     /// (Re)indexes one file if it is new or changed; true when it was.

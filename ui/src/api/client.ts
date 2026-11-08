@@ -77,6 +77,7 @@ import type {
   MidiInEvent,
   RecordSettings,
   RecordStopResult, MidiOutputs, InputRoute } from "./types";
+import { wakeFrames } from "../components/ticker";
 
 /** A reply's JSON body; a failed one throws its `{error}` (or status) as an Error. */
 export async function json<T>(res: Response): Promise<T> {
@@ -575,6 +576,7 @@ export function subscribe(handlers: StudioHandlers): () => void {
       } catch {
         return;
       }
+      wakeFrames();
       dispatchMessage(msg, handlers);
     };
     ws.onclose = () => {

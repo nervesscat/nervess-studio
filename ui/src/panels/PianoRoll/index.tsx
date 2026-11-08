@@ -30,6 +30,7 @@ import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialo
 import { actsOnNotes, cursorOf, TOOLS } from "./toolset";
 import { extendStroke, paintedNotes, paintSpacing, startStroke, type Stroke } from "./paint";
 import { cutCommands, muteCommands, nextTouching, notesAlong, sliceAlong, sliceNote, toggleMuted, yToQ, type Cut } from "./cutting";
+import { ControllerStrip, DEFAULT_LANE_PREFS, LaneSelect, type LanePrefs } from "./ControllerStrip";
 import { StepInput } from "./StepInput";
 import { keyHold } from "./keyHold";
 import "./pianoroll.css";
@@ -65,6 +66,8 @@ interface Prefs {
   qStrength: number;
   /** Quantise swing, 0..0.75 of a grid step on the off-beats. */
   qSwing: number;
+  /** The controller lane under the velocity lane (ControllerStrip.tsx). */
+  lanes: LanePrefs;
 }
 
 /** The piano roll for the selected MIDI clip. */
@@ -86,6 +89,7 @@ export function PianoRoll() {
     lock: false,
     qStrength: 1,
     qSwing: 0,
+    lanes: DEFAULT_LANE_PREFS,
   });
 
   if (!project) return <Hint loading title="Connecting to the studio…" />;
@@ -652,6 +656,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     setView((v) => g.clampView(fitView(v, sel.length ? sel : shown, clipLength, grid || 0.25)));
   };
 
+  const setLanes = (p: Partial<LanePrefs>) => setPrefs({ lanes: { ...prefs.lanes, ...p } });
+
   const zoom = (f: number) =>
     setView((v) => {
       const half = (v.width - g.KEYS_W) / 2;
@@ -1191,7 +1197,9 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
           onDoubleClick={onDoubleClick}
           onContextMenu={(e) => e.preventDefault()}
         />
+        <LaneSelect clip={clip} lane={prefs.lanes.lane} onPick={(lane) => setLanes({ lane })} />
       </div>
+      <ControllerStrip clip={clip} view={view} setView={setView} grid={grid} bar={bar} color={color} clipLength={clipLength} prefs={prefs.lanes} setPrefs={setLanes} />
       <AutomationLane clip={clip} track={track} view={view} grid={grid} />
       {dialogProps && dialog.kind === "quantize" && (
         <QuantizeDialog

@@ -4,7 +4,7 @@
 
 [MCP reference](README.md)
 
-Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler), checked by decoding it first. `path` is a WAV file (absolute, or relative to the data directory) or "factory:<name>" (see list_factory_samples). `slot`: "sample" (default; the sampler's single sample), "zone.<name>" (a key/velocity zone: `root` key, `lo`..`hi` keys, optional `vel_lo`..`vel_hi`), "folder" (a directory of WAVs named by note, e.g. piano_C4.wav) or "pad.1".."pad.16" (drum sampler pads; "kit" loads a folder of hits onto them). One undoable step; returns the sample's length, rate, channels and the file's root key and loop, if any.
+Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler, synth.drummachine, synth.slicer), checked by decoding it first. `path` is a WAV or FLAC file (absolute, or relative to the data directory) or "factory:<name>" (see list_factory_samples). `slot`: "sample" (default; the sampler's single sample), "zone.<name>" (a key/velocity zone: `root` key, `lo`..`hi` keys, optional `vel_lo`..`vel_hi`), "folder" (a directory of WAVs named by note, e.g. piano_C4.wav) or "pad.1".."pad.16" (drum sampler pads; "kit" loads a folder of hits onto them). The slicer takes one loop on "sample" and chops it into slices on notes 36 up (set its cuts exactly with set_device_data key "slices"). One undoable step; returns the sample's length, rate, channels and the file's root key and loop, if any.
 
 ## Arguments
 
@@ -13,7 +13,7 @@ Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler),
 | `device` | integer or string | yes | Device id, or a track name for its instrument |
 | `hi` | integer or string |  | Zone highest key; default 127 |
 | `lo` | integer or string |  | Zone lowest key; default 0 |
-| `path` | string | yes | WAV path, a folder (slot "folder"), or "factory:<name>" |
+| `path` | string | yes | WAV or FLAC path, a folder (slot "folder"), or "factory:<name>" |
 | `root` | integer or string |  | Zone root key (MIDI number or name like C4); default the file's, else 60 |
 | `slot` | string |  | "sample", "zone.<name>", "folder", "pad.<1-16>" or "kit" |
 | `vel_hi` | integer ≥ 0 ≤ 127 |  |  |
@@ -46,7 +46,7 @@ Load a sample into a sample-based instrument (synth.sampler, synth.drumsampler),
       ]
     },
     "path": {
-      "description": "WAV path, a folder (slot \"folder\"), or \"factory:<name>\"",
+      "description": "WAV or FLAC path, a folder (slot \"folder\"), or \"factory:<name>\"",
       "type": "string"
     },
     "root": {

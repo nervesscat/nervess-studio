@@ -16,7 +16,7 @@ export function DeviceFace(props: FaceProps) {
   if (!f) return null;
   if (f.face === "fm") return <FmFace {...props} />;
   if (f.face === "zones") return <ZonesFace {...props} />;
-  if (f.face === "pads") return <PadsFace {...props} pads={f.pads} />;
+  if (f.face === "pads") return <PadsFace {...props} pads={f.pads} sequencer={f.sequencer} />;
   if (f.face === "drums") return <DrumFace {...props} pads={f.pads} />;
   return <PanelFace {...props} theme={f.theme} />;
 }

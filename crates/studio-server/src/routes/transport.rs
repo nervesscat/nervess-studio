@@ -4,9 +4,14 @@
 //! - `POST /api/audition {track, pitch, velocity?, on}`: plays (or releases) a note on a
 //!   track's instrument now, for piano keys and note previews.
 //! - `GET /api/audio` → `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled,
-//!   block_frames}` (`block_frames`: frames per callback, the buffer size; 0 before it ran);
+//!   block_frames, buffer_size, latency_frames, output_latency_ms}` (`block_frames`: frames per callback, the buffer size in use; 0
+//!   before it ran; `buffer_size`: the size asked for; `latency_frames`: how far delay compensation holds the
+//!   audio back; `output_latency_ms`: render-to-speaker time as the device reports it); `GET /api/audio/devices` → `{devices, device, buffer_size}`;
 //!   `POST /api/audio {action: "reopen", silent?}` closes the output and opens it again (the
 //!   default device as it is now, or the silent clock), keeping position and playback.
+//!
+//! - `POST /api/loudness/reset` → 204: the master's integrated loudness, range and true peak
+//!   (sent as `loudness` in the meter messages) start afresh.
 //!
 //! Every transport change is also pushed to the sockets; play (with the loop region, if any),
 //! stop and auditions are logged as taste events.
@@ -29,6 +34,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/audition", post(post_audition))
         .route("/api/wheels", post(post_wheels))
         .route("/api/audio", get(get_audio).post(post_audio))
+        .route("/api/loudness/reset", post(post_loudness_reset))
+        .route("/api/audio/devices", get(get_audio_devices))
 }
 
 #[derive(Deserialize)]
@@ -45,6 +52,18 @@ enum TransportAction {
 struct TransportBody {
     action: TransportAction,
     beats: Option<f64>,
+}
+
+/// `POST /api/loudness/reset`: the master's integrated loudness, range and true peak start
+/// afresh (the meters' loudness readout, from the next audio block).
+async fn post_loudness_reset(State(st): State<AppState>) -> Response {
+    st.audio
+        .lock()
+        .unwrap()
+        .monitor()
+        .loudness()
+        .request_reset();
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn get_transport(State(st): State<AppState>) -> Response {
@@ -188,6 +207,28 @@ struct AudioBody {
     action: String,
     #[serde(default)]
     silent: Option<bool>,
+    /// An output device by name; `""` is the system's default. Left out: as before.
+    #[serde(default)]
+    device: Option<String>,
+    /// A buffer size in frames; 0 is the device's default. Left out: as before.
+    #[serde(default)]
+    buffer_size: Option<u32>,
+    /// Also write the device and buffer size to the config file, for the next start.
+    #[serde(default)]
+    remember: bool,
+}
+
+/// `{devices: [name], device, buffer_size}`: the outputs there are now, and what is asked for
+/// (`null`: the defaults). Listing asks the system, so it runs off the async threads.
+async fn get_audio_devices() -> Response {
+    match tokio::task::spawn_blocking(crate::transport::output_devices).await {
+        Ok(devices) => {
+            let (device, buffer_size) = crate::transport::output_choice();
+            Json(json!({ "devices": devices, "device": device, "buffer_size": buffer_size }))
+                .into_response()
+        }
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Response {
@@ -201,6 +242,33 @@ async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Res
             crate::transport::AudioMode::Auto
         }
     });
+    if b.device.is_some() || b.buffer_size.is_some() {
+        let (device, buffer) = crate::transport::output_choice();
+        let device = match b.device {
+            Some(d) if d.is_empty() => None,
+            Some(d) => Some(d),
+            None => device,
+        };
+        let buffer = match b.buffer_size {
+            Some(0) => None,
+            Some(n) => Some(n),
+            None => buffer,
+        };
+        st.studio.lock().unwrap().session.note_event(
+            &Actor::human(),
+            Source::Ui,
+            "audio_output",
+            json!({ "device": device, "buffer_size": buffer }),
+        );
+        crate::transport::set_output(device, buffer);
+    }
+    if b.remember {
+        let (device, buffer) = crate::transport::output_choice();
+        let file = crate::config::active_file();
+        if let Err(e) = crate::config::remember_audio(&file, device.as_deref(), buffer) {
+            return error(StatusCode::INTERNAL_SERVER_ERROR, e);
+        }
+    }
     let st2 = st.clone();
     if let Err(e) = tokio::task::spawn_blocking(move || crate::transport::reopen(&st2, mode)).await
     {
@@ -210,13 +278,21 @@ async fn post_audio(State(st): State<AppState>, Json(b): Json<AudioBody>) -> Res
 }
 
 async fn get_audio(State(st): State<AppState>) -> Json<Value> {
+    Json(audio_json(&st))
+}
+
+/// `GET /api/audio`'s answer (also the MCP `get_audio_status` tool's).
+pub fn audio_json(st: &AppState) -> Value {
     let mut a = st.audio.lock().unwrap();
     let stalled = a.stalled();
     let t = a.monitor().transport();
     let mut v = serde_json::to_value(a.info()).unwrap_or(Value::Null);
     v["cpu_load"] = json!(t.cpu_load);
+    v["buffer_size"] = json!(crate::transport::output_choice().1);
     v["xruns"] = json!(t.xruns);
     v["block_frames"] = json!(a.monitor().block_frames());
+    v["latency_frames"] = json!(t.latency_frames);
+    v["output_latency_ms"] = json!(a.monitor().output_latency_ms(a.sample_rate()));
     v["stalled"] = json!(stalled);
-    Json(v)
+    v
 }

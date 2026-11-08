@@ -1,13 +1,15 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
-import type { AudioClipProps, Clip, Id, Marker, Note, SamplePeaks, Track } from "../../api/types";
+import type { AudioClipProps, Clip, Id, Marker, MeterChange, Note, SamplePeaks, Track, Warp } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
+import { gridLines, meterRuns } from "../../lib/meter";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { flagWidth, MARKER_STRIP } from "./markers";
 import { peaksFor } from "../../lib/peaks";
+import { warpBadge, warpMap } from "../../lib/warp";
 import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx } from "./waveform";
 import { DEFAULT_PROPS, type FadeEdge, type Fades } from "../AudioClip/geometry";
-import { clipColumns, clipPeak, normalizeGain, type ClipWave } from "../AudioClip/wave";
+import { clipColumns, clipPeak, clipRms, normalizeGainFor, type ClipWave } from "../AudioClip/wave";
 import { crossfades, fadeCurvePoints, handleX, HANDLE_PX, overlapsByIndex, playedFades, shapeColumns, showsHandles, type Crossfade } from "./fades";
 
 export interface Palette {
@@ -87,6 +89,8 @@ export interface LanesScene {
   height: number;
   view: View;
   sig: TimeSig;
+  /** Time signature changes after the start: bar lines follow them. */
+  meters?: readonly MeterChange[];
   /** Project tempo: audio clips' waveforms are laid out in seconds. */
   bpm: number;
   tracks: readonly Track[];
@@ -166,11 +170,10 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
   // Grid
   const bar = beatsPerBar(s.sig);
   const step = gridStep(v.pxPerBeat, bar);
-  const first = Math.floor(v.scrollX / v.pxPerBeat / step) * step;
-  const last = (v.scrollX + w) / v.pxPerBeat;
-  for (let b = first; b <= last; b += step) {
+  const runs = meterRuns(s.sig, s.meters);
+  const lines = gridLines(runs, v.scrollX / v.pxPerBeat - step, (v.scrollX + w) / v.pxPerBeat, step, Math.round(step / bar));
+  for (const { beat: b, bar: isBar } of lines) {
     const x = Math.round(beatToX(b, v)) + 0.5;
-    const isBar = Math.abs(b / bar - Math.round(b / bar)) < 1e-6;
     ctx.fillStyle = isBar ? p.lineStrong : p.line;
     ctx.globalAlpha = isBar ? 1 : 0.55;
     ctx.fillRect(x - 0.5, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
@@ -269,7 +272,19 @@ function drawClip(
   ctx.clip();
   if (r.w > 18 && head >= 9) {
     ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,.88)";
-    ctx.fillText(d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern"), r.x + 4, r.y + 2);
+    // A linked clip (one pattern shared by its copies) wears a link mark before its name.
+    const name = d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern");
+    const label = d.clip.link !== undefined ? `∞ ${name}` : name;
+    ctx.fillText(label, r.x + 4, r.y + 2);
+    // A warped or transposed audio clip says so at the strip's right end, room permitting.
+    const badge = d.clip.content.type === "audio" ? warpBadge(d.clip.content.warp) : "";
+    if (badge) {
+      const bw = ctx.measureText(badge).width;
+      if (r.w > ctx.measureText(label).width + bw + 16) {
+        ctx.fillStyle = "rgba(255,255,255,.6)";
+        ctx.fillText(badge, r.x + r.w - bw - 4, r.y + 2);
+      }
+    }
   }
   // Content preview
   const top = r.y + head + 2;
@@ -349,7 +364,7 @@ function drawClip(
  */
 function drawWaveform(
   ctx: CanvasRenderingContext2D,
-  audio: { source: string; offset_seconds: number; gain_db: number; props?: AudioClipProps },
+  audio: { source: string; offset_seconds: number; gain_db: number; props?: AudioClipProps; warp?: Warp },
   length: number,
   fades: Fades,
   r: Rect,
@@ -378,14 +393,25 @@ function drawWaveform(
   }
   if (!peaks) return;
   const props = audio.props ?? DEFAULT_PROPS;
+  const warp = audio.warp?.enabled && !props.reversed ? warpMap(audio.warp, audio.offset_seconds, s.bpm) : null;
   const wave: ClipWave = {
     secondsPerPx: spp,
     offsetSeconds: audio.offset_seconds,
     clipSeconds: (length * 60) / (s.bpm || 120),
     reversed: props.reversed,
     reverseAnchor: props.reverse_anchor,
+    // A warped clip's sample is drawn through its warp, as it plays.
+    secondsAt: warp ? (px) => warp.secondsAt(px / s.view.pxPerBeat) : undefined,
   };
-  const norm = props.normalize ? normalizeGain(true, props.normalize_peak_db, cachedPeak(peaks, wave)) : 1;
+  const mode = props.normalize_mode ?? "peak";
+  const norm = props.normalize
+    ? normalizeGainFor(true, {
+        mode,
+        peakDb: props.normalize_peak_db,
+        loudnessDb: props.normalize_loudness_db ?? DEFAULT_PROPS.normalize_loudness_db!,
+        ...cachedLevels(peaks, wave, mode !== "peak"),
+      })
+    : 1;
   const raw = clipColumns(peaks, wave, Math.max(0, -x0), Math.min(r.w, s.width - x0), step);
   const cols = shapeColumns(
     raw,
@@ -418,16 +444,19 @@ export function takeBadge(clip: Pick<Clip, "takes" | "active_take">): string | n
   return `${at < 0 ? "?" : at + 1}/${takes.length}`;
 }
 
-/** `clipPeak` per peaks and file span: normalize needs it every frame, the span rarely changes. */
-const peakCache = new WeakMap<SamplePeaks, Map<string, number>>();
-function cachedPeak(peaks: SamplePeaks, w: ClipWave): number {
-  let m = peakCache.get(peaks);
-  if (!m) peakCache.set(peaks, (m = new Map()));
-  const k = `${w.offsetSeconds}|${w.clipSeconds}|${w.reversed}|${w.reverseAnchor}`;
+/**
+ * `clipPeak` (and `clipRms` when `rms` is asked for) per peaks and file span: normalize needs
+ * them every frame, the span rarely changes.
+ */
+const levelCache = new WeakMap<SamplePeaks, Map<string, { peak: number; rms: number }>>();
+function cachedLevels(peaks: SamplePeaks, w: ClipWave, rms: boolean): { peak: number; rms: number } {
+  let m = levelCache.get(peaks);
+  if (!m) levelCache.set(peaks, (m = new Map()));
+  const k = `${w.offsetSeconds}|${w.clipSeconds}|${w.reversed}|${w.reverseAnchor}|${rms}`;
   let v = m.get(k);
   if (v === undefined) {
     if (m.size > 256) m.clear();
-    v = clipPeak(peaks, w);
+    v = { peak: clipPeak(peaks, w), rms: rms ? clipRms(peaks, w) : 0 };
     m.set(k, v);
   }
   return v;
@@ -519,6 +548,7 @@ export interface RulerScene {
   height: number;
   view: View;
   sig: TimeSig;
+  meters?: readonly MeterChange[];
   loop: [number, number] | null;
   /** Beat under the pointer, drawn as a faint line. */
   hover?: number | null;
@@ -555,21 +585,20 @@ export function drawRuler(ctx: CanvasRenderingContext2D, s: RulerScene) {
   const bar = beatsPerBar(s.sig);
   const every = labelEvery(v.pxPerBeat, bar);
   const step = gridStep(v.pxPerBeat, bar, 6);
-  const first = Math.floor(v.scrollX / v.pxPerBeat / step) * step;
-  const last = (v.scrollX + w) / v.pxPerBeat;
+  const runs = meterRuns(s.sig, s.meters);
+  const lines = gridLines(runs, v.scrollX / v.pxPerBeat - step, (v.scrollX + w) / v.pxPerBeat, step, Math.round(step / bar));
   ctx.font = "10px 'JetBrains Mono', ui-monospace, monospace";
   ctx.textBaseline = "top";
-  for (let b = first; b <= last; b += step) {
+  for (const { beat: b, bar: isBar, number } of lines) {
     const x = Math.round(beatToX(b, v)) + 0.5;
-    const barNo = b / bar;
-    const isBar = Math.abs(barNo - Math.round(barNo)) < 1e-6;
-    const labelled = isBar && Math.round(barNo) % every === 0;
+    const barNo = number - 1;
+    const labelled = isBar && barNo % every === 0;
     ctx.fillStyle = labelled ? p.muted : p.line;
     const tick = labelled ? markersTop - LOOP_STRIP : isBar ? 8 : 4;
     ctx.fillRect(x - 0.5, markersTop - tick, 1, tick);
     if (labelled) {
       ctx.fillStyle = p.text;
-      ctx.fillText(String(Math.round(barNo) + 1), x + 3, LOOP_STRIP + 2);
+      ctx.fillText(String(number), x + 3, LOOP_STRIP + 2);
     }
   }
   drawMarkerStrip(ctx, s, markersTop, p);

@@ -4,7 +4,7 @@
 //! The measurements here ([`Profile`]) are shared with the mix doctor in `mixfix.rs`. Nothing in
 //! the project changes: the mix is rendered offline from a clone.
 
-use super::analysis::{db, lufs, DOMINANT_WITHIN_DB};
+use super::analysis::{db, lufs, par_map, DOMINANT_WITHIN_DB};
 use super::render::{range, SAMPLE_RATE};
 use crate::{args, Ctx, Tool};
 use serde_json::{json, Value};
@@ -294,7 +294,9 @@ struct Suggestion {
     diff_db: f32,
 }
 
-fn compare_to_reference(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+/// The reference the `path`, `ref_from_seconds` and `ref_seconds` arguments pick, imported into
+/// `references/`, with where it now lives. Fails for a missing, unreadable or silent one.
+pub(crate) fn load_reference(ctx: &Ctx, a: &Value) -> Result<(Stereo, PathBuf), String> {
     let given = args::str(a, "path")?;
     let found = reference_path(ctx, given)?;
     let audio = studio_engine::wav::read(&found)
@@ -308,10 +310,15 @@ fn compare_to_reference(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             "the reference has nothing from {ref_from} s (it is shorter)"
         ));
     }
-    let rp = Profile::measure(&reference);
-    if rp.loudness_lufs.is_none() {
+    if studio_engine::analysis::loudness_lufs(&reference).is_none() {
         return Err("the reference is silent in that range".into());
     }
+    Ok((reference, imported))
+}
+
+fn compare_to_reference(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let (reference, imported) = load_reference(ctx, a)?;
+    let rp = Profile::measure(&reference);
 
     let (from, seconds) = range(a)?;
     let per_track = args::bool_or(a, "tracks", true)?;
@@ -323,17 +330,15 @@ fn compare_to_reference(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     }
     // Where each track sits, for naming who carries a band.
     let carriers: Vec<(String, Vec<&'static str>)> = if per_track {
-        sounding_tracks(p)
-            .into_iter()
-            .map(|id| {
-                let alone =
-                    studio_engine::render(&isolate(p, id), SAMPLE_RATE, from, Some(mix.seconds()));
-                (
-                    name_of(p, id),
-                    dominant_bands(&spectrum_bands(&alone), DOMINANT_WITHIN_DB),
-                )
-            })
-            .collect()
+        // Each track alone renders side by side.
+        let secs = mix.seconds();
+        par_map(&sounding_tracks(p), |&id| {
+            let alone = studio_engine::render(&isolate(p, id), SAMPLE_RATE, from, Some(secs));
+            (
+                name_of(p, id),
+                dominant_bands(&spectrum_bands(&alone), DOMINANT_WITHIN_DB),
+            )
+        })
     } else {
         Vec::new()
     };

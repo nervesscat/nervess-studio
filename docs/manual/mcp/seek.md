@@ -2,7 +2,7 @@
 
 # `seek`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Transport · `crates/studio-mcp/src/tools/transport.rs`
 
 Move the playhead to `to`, playing or not. Returns the transport status.
 
@@ -36,4 +36,29 @@ Move the playhead to `to`, playing or not. Returns the transport status.
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "to": "5.1"
+  },
+  "name": "seek"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "loop": {
+    "bars": 4.0,
+    "from": "1.1",
+    "to": "5.1"
+  },
+  "playing": true,
+  "position": "5.1",
+  "position_beats": 16.0
+}
+```
+

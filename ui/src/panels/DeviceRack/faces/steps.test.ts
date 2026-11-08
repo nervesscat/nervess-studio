@@ -32,7 +32,7 @@ describe("drum face model", () => {
   it("the drum sampler's 16 pads play GM notes 36..51", () => {
     const params = [p("p1_tune", "Tune", "Pad 1"), p("p1_level", "Level", "Pad 1"), p("p16_tune", "Tune", "Pad 16"), p("gain", "Gain", "")];
     const info = { kind: "synth.drumsampler", name: "Drum Sampler", role: "instrument" as const, category: "", description: "", params };
-    expect(faceFor(info)?.face).toBe("drums");
+    expect(faceFor(info)?.face).toBe("pads");
     const l = drumLayout(params, FACE_HINTS["synth.drumsampler"].pads);
     expect(l.pads.map((x) => [x.name, x.note])).toEqual([["Pad 1", 36], ["Pad 16", 51]]);
   });

@@ -8,7 +8,12 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | Control | What it does |
 | --- | --- |
 | **+ Instrument** / **+ Audio** | Add an instrument track / audio track (named *Track n* / *Audio n*) and select it. |
-| **Narrow** | Narrow strips, to fit more tracks. |
+| **+ VCA** | Add a VCA fader, with the selected track on it. |
+| **Solo clear** | Lit while anything is soloed; clears every solo (solo-safe tracks stay safe). |
+| **Store** / scene / **Recall** / **Update** / **×** | Mixer scenes: *Store* keeps every level, pan, mute, solo, trim, width, polarity, send, VCA and the master level as a new scene; *Recall* sets the console back to the chosen scene in one undo step (its tooltip says how many strips change); *Update* overwrites it with the console as it is; *×* removes it. |
+| Pan law | How every pan knob shares a channel: *0 dB (comp.)* (the default: centre at unity, hard sides +3 dB), *−3 dB*, *−4.5 dB*, *−6 dB* (linear) or *Balance* (centre at unity on both sides, turning only turns the other side down). |
+| **Trk** / **Grp** / **Ret** / **VCA** | Which strips the mixer shows: instrument and audio tracks, groups, returns, VCA faders (remembered; outlined while something is hidden). Sends still reach hidden returns. |
+| **Narrow** | Narrow strips, to fit more tracks (the width knob hides). |
 | **Reset peaks** | Clear every strip's peak readout. |
 
 ## A strip, top to bottom
@@ -16,14 +21,23 @@ F9 (or Alt+2) shows it in the editor area; Ctrl+Alt+3 gives it half the window.
 | Part | Use |
 | --- | --- |
 | Colour | Click to pick the track colour. |
-| Name | Double-click to rename. Drag the name onto another strip to reorder tracks (left or right half of the target). |
+| Name | Double-click to rename. Drag the name onto another strip to reorder tracks (left or right half of the target). A letter badge shows its link group. |
+| Trim · **Ø** · Width | Input trim (−24..+24 dB, before the inserts), polarity flip, and stereo width after the inserts (0% mono, 100% as is, 200% wide). |
+| link · vca | The fader link group (A–H): linked faders move by the same number of dB, and a plain click on mute or solo sets the whole group, each as one undo step. The VCA the track is on (shown once there is a VCA). |
 | Instrument slot | The track's instrument; click to open it in the [device rack](device-rack.md). |
 | Inserts | The effect chain, in order. Click an insert to open it in the rack; click its dot to bypass / enable it; drag it up or down to reorder; right-click to remove. |
 | Add an effect (menu) | Appends an effect to this chain. |
 | Pan | Double-click centres. Not on the master. |
-| **M** / **S** / **●** | Mute, solo, record arm (not on the master). Ctrl-click (or Alt-click) **M** mutes every other track and unmutes this one; Ctrl-click **S** solos only this track, or clears all solos if it already was the only one. |
+| **M** / **S** / **●** | Mute, solo, record arm (not on the master; arm sets the track that records). Ctrl-click (or Alt-click) **M** mutes every other track and unmutes this one; Ctrl-click **S** solos only this track, or clears all solos if it already was the only one; Shift-click **S** makes the track solo safe (a dashed outline): other solos never silence it. |
+| **IN** | On an armed audio track: input monitoring, hear the selected audio input through it (the studio's one monitoring switch; disabled until an audio input is chosen in the Input tab). |
 | Peak readout | Highest peak since reset, in dB; click to reset. |
 | Fader + meter | Volume on a console curve, down to −inf. Double-click: 0 dB; double-click the readout to type (`-6`, `-inf`); Shift-drag for fine moves. |
+
+**VCA strips** sit after the returns: a VCA's fader adds its level to every track on it and
+its **M** mutes them, without moving their own faders, so their balance stays. Its list shows
+the tracks on it; *+ sel* / *− sel* puts the selected track on it or takes it off. Double-click
+its name to rename, right-click to remove (its tracks keep their faders). *spill* shows only its tracks
+(with the groups they sit in and the returns) until clicked again (*all*).
 
 Strips of tracks that cannot be heard (muted, or silenced by another track's solo) are dimmed.
 Every change is a command: undoable and in the action log. Turning a solo on is also logged
@@ -31,7 +45,7 @@ as a `solo_listen` event.
 
 The meters and peak readouts read the studio's live meter stream. The studio does not play
 audio live yet ([Transport](transport.md#playback)), so they stay at silence for now; use the
-[WAV bounce](files.md#bounce-to-wav) results (peak and RMS per file) to check levels.
+[export](files.md#export-audio) loudness reports to check levels.
 
 ## Keys (mixer focused)
 
@@ -40,6 +54,8 @@ audio live yet ([Transport](transport.md#playback)), so they stay at silence for
 | ← / → | Select the previous / next track |
 | M | Mute / unmute the selected track |
 | S | Solo / unsolo the selected track |
+| Shift+1 … Shift+9 | Recall mixer scene 1–9 (in the order they were stored) |
+| Shift+0 | Store the console as a new scene |
 
 ## Words
 

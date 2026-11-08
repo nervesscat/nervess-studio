@@ -2,21 +2,22 @@
 
 # `apply_groove`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Groove · `crates/studio-mcp/src/tools/music_groove.rs`
 
-Put a clip's notes on a groove in one undoable step. `groove` is a template: straight, mpc_54 .. mpc_75 (MPC-style 16th swing, any percent 50..75; 66 is a triplet shuffle), swing8_58 / swing8_66 (8th swing), shuffle, laid_back (backbeat drags), push (offbeats rush). Or `from_clip`: take the timing and accents a human played in another clip (on a `grid`, default 1/16, over `cycle`, default one bar) and give them to this one, so a bass sits with the drummer. Amounts: `quantize` (0..1, default 1: first pull notes to the grid), `timing` (0..1, default 1, of the groove's offsets), `velocity` (0..1, default 1 for from_clip, 0.5 for templates, of its accents). Examples: {"clip":5,"groove":"mpc_62"}; {"clip":"Bass","from_clip":"Drums","quantize":0.5}. Returns the groove's per-step offsets (beats) and velocity weights.
+Put a clip's notes (or every clip on `track`) on a groove in one undoable step. `groove` is a template: straight, mpc_54 .. mpc_75 (MPC-style 16th swing, any percent 50..75; 66 is a triplet shuffle), swing8_58 / swing8_66 (8th swing), shuffle, laid_back (backbeat drags), push (offbeats rush). Or `from_clip`: take the timing and accents a human played in another clip (on a `grid`, default 1/16, over `cycle`, default one bar) and give them to this one, so a bass sits with the drummer. Amounts: `quantize` (0..1, default 1: first pull notes to the grid), `timing` (0..1, default 1, of the groove's offsets), `velocity` (0..1, default 1 for from_clip, 0.5 for templates, of its accents). Examples: {"clip":5,"groove":"mpc_62"}; {"clip":"Bass","from_clip":"Drums","quantize":0.5}. Returns the groove's per-step offsets (beats) and velocity weights.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `clip` | integer or string | yes |  |
+| `clip` | integer or string |  |  |
 | `cycle` | number or string |  | from_clip: groove length, default one bar |
 | `from_clip` | integer or string |  |  |
 | `grid` | number or string |  |  |
 | `groove` | string |  | One of straight, mpc_54, mpc_58, mpc_62, mpc_66, mpc_71, mpc_75, swing8_58, swing8_66, shuffle, laid_back, push |
 | `quantize` | number |  |  |
 | `timing` | number |  |  |
+| `track` | integer or string |  | Instead of `clip`: every note clip on this track |
 | `velocity` | number |  |  |
 
 <details><summary>Input schema</summary>
@@ -59,13 +60,17 @@ Put a clip's notes on a groove in one undoable step. `groove` is a template: str
     "timing": {
       "type": "number"
     },
+    "track": {
+      "description": "Instead of `clip`: every note clip on this track",
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
     "velocity": {
       "type": "number"
     }
   },
-  "required": [
-    "clip"
-  ],
   "type": "object"
 }
 ```
@@ -74,4 +79,38 @@ Put a clip's notes on a groove in one undoable step. `groove` is a template: str
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "clip": 307,
+    "groove": "mpc_58"
+  },
+  "name": "apply_groove"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "clip": 307,
+  "groove": {
+    "from": "mpc_58",
+    "grid": 0.25,
+    "offsets": [
+      0.0,
+      0.04
+    ],
+    "velocities": [
+      1.0,
+      0.85
+    ]
+  },
+  "notes": 40,
+  "revision": 46,
+  "text": "A4:0.425@0.725 0=F4@0.853 r:0.075 B4:0.425@0.59 0.5=G4@0.694 r:0.075 G4:0.9@0.633 1=E4@0.744 r:0.1 F4:0.425@0.68 2=D4 r:0.075 E4:0.425@0.593 2.5=C4@0.698 r:0.075 F4:0.9@0.637 3=D4@0.749 r:0.1 C4:0.425@0.711 4=A3@0.836 r:0.075 B3:0.425@0.581 4.5=G3@0.683 r:0.075 G3:0.425@0.663 5=E3@0.779 r:0.075 A3:1.35@0.595 5.5=F3@0.699 r:0.15 B3:0.9@0.625 7=G3@0.735 r:0.1 B3:0.425@0.704 8=G3@0.829 r:0.075 D4:0.425@0.606 8.5=B3@0.713 r:0.075 E4:0.9@0.628 9=C4@0.738 r:0.1 B3:0.425@0.669 10=G3@0.788 r:0.075 A3:0.425@0.589 10.5=F3@0.693 r:0.075 G3:1.35@0.657 11=E3@0.772 r:0.15 B3:0.425@0.595 12.5=G3@0.7 r:0.075 C4:0.9@0.634 13=A3@0.745 r:0.1 G4:2@0.701 14=E4@0.824"
+}
+```
+

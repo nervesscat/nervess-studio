@@ -2,6 +2,7 @@
 // layout hint. Faces never list a device's params themselves: they arrange what it describes.
 
 import type { DeviceInfo, ParamInfo } from "../../../api/types";
+import { samplerPads } from "./pads";
 import { drumLayout } from "./steps";
 
 export interface FmOperator {
@@ -43,18 +44,24 @@ export function fmLayout(params: readonly ParamInfo[]): FmLayout | null {
   return { algorithm, feedback, ops: [...ops.values()].sort((a, b) => a.op - b.op), globals };
 }
 
-export type FaceKind = "fm" | "panel" | "drums";
+export type FaceKind = "fm" | "panel" | "drums" | "pads" | "zones";
 
 /** Optional hints a device kind can carry: which face, and a panel's look. */
 export interface FaceHint {
   face?: FaceKind | "none";
   /** A panel's colour scheme, after the instrument it is styled on. */
-  theme?: "juno" | "moog" | "prophet" | "chip";
+  theme?: "juno" | "moog" | "prophet" | "oberheim" | "yamaha" | "korg" | "chip";
   /**
    * Drum faces: the notes that play each sound, keyed by the sound's param group. The first is
    * what a new step writes; the rest are aliases a step also shows (GM 35 and 36 are both kick).
    */
   pads?: Record<string, number[]>;
+  /**
+   * Pad faces of a device with its own step sequencer: the choice param that picks the playing
+   * pattern (its choices name the patterns) and the data key prefix each pattern's text is
+   * stored under (`pattern.` + name).
+   */
+  sequencer?: { param: string; data: string };
 }
 
 /**
@@ -65,11 +72,30 @@ export const FACE_HINTS: Record<string, FaceHint> = {
   "synth.poly": { face: "panel", theme: "juno" },
   "synth.mono": { face: "panel", theme: "moog" },
   "synth.prophet": { face: "panel", theme: "prophet" },
+  "synth.obx": { face: "panel", theme: "oberheim" },
+  "synth.cs80": { face: "panel", theme: "yamaha" },
+  "synth.jupiter": { face: "panel", theme: "juno" },
+  "synth.ms20": { face: "panel", theme: "korg" },
+  "synth.polysix": { face: "panel", theme: "korg" },
+  "synth.memorymoog": { face: "panel", theme: "moog" },
+  "synth.matrix": { face: "panel", theme: "oberheim" },
+  "synth.acid": { face: "panel", theme: "juno" },
+  "synth.sh101": { face: "panel", theme: "juno" },
+  "synth.odyssey": { face: "panel", theme: "prophet" },
+  "synth.taurus": { face: "panel", theme: "moog" },
+  "synth.monopoly": { face: "panel", theme: "korg" },
+  "synth.alphajuno": { face: "panel", theme: "juno" },
+  "synth.proone": { face: "panel", theme: "prophet" },
+  "synth.jx8p": { face: "panel", theme: "juno" },
+  "synth.sem": { face: "panel", theme: "oberheim" },
   "synth.strings": { face: "panel", theme: "juno" },
   "synth.chip": { face: "panel", theme: "chip" },
   "synth.gameboy": { face: "panel", theme: "chip" },
   "synth.sid": { face: "panel", theme: "chip" },
   "synth.amiga": { face: "panel", theme: "chip" },
+  // Zone maps: keys across, velocity up (their zones are data entries, not params).
+  "synth.sampler": { face: "zones" },
+  "synth.multisampler": { face: "zones" },
   "synth.drums": {
     face: "drums",
     pads: {
@@ -77,10 +103,16 @@ export const FACE_HINTS: Record<string, FaceHint> = {
       "Low Tom": [43, 41], "Mid Tom": [47, 45], "High Tom": [48, 50], Cowbell: [56], Crash: [49, 57],
     },
   },
-  // Pad n plays on note 35 + n (GM 36..51).
+  // Pad n plays on note 35 + n (GM 36..51); a pad grid with the step grid on a second tab.
   "synth.drumsampler": {
-    face: "drums",
+    face: "pads",
     pads: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`Pad ${i + 1}`, [36 + i]])),
+  },
+  // The same pads, and patterns A..H for its built-in sequencer.
+  "synth.drummachine": {
+    face: "pads",
+    pads: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`Pad ${i + 1}`, [36 + i]])),
+    sequencer: { param: "pattern", data: "pattern." },
   },
 };
 
@@ -88,9 +120,11 @@ export const FACE_HINTS: Record<string, FaceHint> = {
 export function faceFor(
   info: DeviceInfo,
   hints: Record<string, FaceHint> = FACE_HINTS,
-): { face: FaceKind; theme?: FaceHint["theme"]; pads?: FaceHint["pads"] } | null {
+): { face: FaceKind; theme?: FaceHint["theme"]; pads?: FaceHint["pads"]; sequencer?: FaceHint["sequencer"] } | null {
   const hint = hints[info.kind];
   if (hint?.face === "none") return null;
+  if (hint?.face === "zones") return { face: "zones" };
+  if (hint?.face === "pads") return samplerPads(info.params, hint.pads).length > 0 ? { face: "pads", pads: hint.pads, sequencer: hint.sequencer } : null;
   if (hint?.face === "drums") return drumLayout(info.params, hint.pads).pads.some((p) => p.note !== null) ? { face: "drums", pads: hint.pads } : null;
   if (hint?.face === "fm" || (!hint?.face && fmLayout(info.params))) return fmLayout(info.params) ? { face: "fm" } : null;
   if (hint?.face === "panel") return { face: "panel", theme: hint.theme };

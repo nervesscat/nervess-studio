@@ -10,7 +10,9 @@ use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, T
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
-use studio_core::{apply, Beats, ClipContent, Command, Id, NoteSpec, Project, TrackKind};
+use studio_core::{
+    apply, Beats, ClipContent, Command, ControlPoint, Controller, Id, NoteSpec, Project, TrackKind,
+};
 
 /// Ticks per quarter note in exported files.
 pub const PPQ: u16 = 480;
@@ -26,7 +28,7 @@ pub struct ImportOptions {
     pub instrument: Option<String>,
     /// Instrument for General MIDI drum-channel tracks (default `synth.drums` if registered).
     pub drum_instrument: Option<String>,
-    /// Take the file's tempo and time signature (default: when importing at beat 0 into a
+    /// Take the file's tempo, time signature and markers (default: when importing at beat 0 into a
     /// project without clips).
     pub set_tempo: Option<bool>,
 }
@@ -37,8 +39,12 @@ pub struct Import {
     pub commands: Vec<Command>,
     pub tracks: usize,
     pub notes: usize,
+    /// Controller messages (CC, pitch bend, channel aftertouch) brought in as clip lanes.
+    pub controller_events: usize,
     pub tempo_bpm: Option<f64>,
     pub length_beats: Beats,
+    /// Marker meta events brought in as markers (with the tempo, into an empty project).
+    pub markers: usize,
 }
 
 /// A part of the file that becomes one track: one MIDI track's notes on one channel.
@@ -46,6 +52,8 @@ struct Part {
     name: String,
     channel: u8,
     notes: Vec<NoteSpec>,
+    /// Each controller's messages as (beat, value in the lane's range), in time order.
+    controllers: BTreeMap<Controller, Vec<(Beats, f32)>>,
 }
 
 /// Reads a standard MIDI file into commands that add it to `project`.
@@ -60,6 +68,8 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
     let mut tempos: Vec<(u64, u32)> = Vec::new();
     // Every time signature as (tick, numerator, denominator), in time order.
     let mut meters: Vec<(u64, u8, u8)> = Vec::new();
+    // Every marker (and cue point) as (tick, text), in time order.
+    let mut markers: Vec<(u64, String)> = Vec::new();
     for track in &smf.tracks {
         let mut tick: u64 = 0;
         for ev in track {
@@ -71,12 +81,20 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                         meters.push((tick, n, den));
                     }
                 }
+                TrackEventKind::Meta(MetaMessage::Marker(t) | MetaMessage::CuePoint(t)) => {
+                    let t = String::from_utf8_lossy(t).trim().to_string();
+                    if !t.is_empty() {
+                        markers.push((tick, t));
+                    }
+                }
                 _ => {}
             }
         }
     }
     tempos.sort_by_key(|(tick, _)| *tick);
     meters.sort_by_key(|(tick, ..)| *tick);
+    markers.sort();
+    markers.dedup();
     let bpm_of = |us: u32| 60_000_000.0 / us.max(1) as f64;
     let file_bpm = tempos.first().map(|(_, us)| bpm_of(*us));
     let ticks_per_beat = match smf.header.timing {
@@ -101,6 +119,8 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         // Open notes per (channel, key), first in first out so overlapping repeats pair in order.
         let mut open: BTreeMap<(u8, u8), VecDeque<(u64, u8)>> = BTreeMap::new();
         let mut by_channel: BTreeMap<u8, Vec<NoteSpec>> = BTreeMap::new();
+        type Lanes = BTreeMap<Controller, Vec<(Beats, f32)>>;
+        let mut lanes_by_channel: BTreeMap<u8, Lanes> = BTreeMap::new();
         for ev in track {
             tick += ev.delta.as_int() as u64;
             match ev.kind {
@@ -112,6 +132,14 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 }
                 TrackEventKind::Midi { channel, message } => {
                     let ch = channel.as_int();
+                    if let Some((c, v)) = controller_value(message) {
+                        lanes_by_channel
+                            .entry(ch)
+                            .or_default()
+                            .entry(c)
+                            .or_default()
+                            .push((tick as f64 / ticks_per_beat, v));
+                    }
                     match message {
                         MidiMessage::NoteOn { key, vel } if vel.as_int() > 0 => {
                             open.entry((ch, key.as_int()))
@@ -146,8 +174,13 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                     .push(note(key, on, vel, off));
             }
         }
+        // A channel with only controller data is a part too (a bend or CC lane on its own).
+        for ch in lanes_by_channel.keys() {
+            by_channel.entry(*ch).or_default();
+        }
         let several = by_channel.len() > 1;
         for (ch, mut notes) in by_channel {
+            let controllers = lanes_by_channel.remove(&ch).unwrap_or_default();
             notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
             let base = name.clone().unwrap_or_else(|| {
                 if ch == DRUM_CHANNEL {
@@ -165,11 +198,12 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 name,
                 channel: ch,
                 notes,
+                controllers,
             });
         }
     }
     if parts.is_empty() {
-        return Err(invalid("no notes in the file".into()));
+        return Err(invalid("no notes or controller data in the file".into()));
     }
 
     let melodic = opts
@@ -194,6 +228,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         .set_tempo
         .unwrap_or(opts.at == 0.0 && project.clips.is_empty());
     let mut tempo_bpm = None;
+    let mut markers_added = 0;
     if set_tempo {
         let round = |bpm: f64| (bpm * 1000.0).round() / 1000.0;
         if let Some(bpm) = file_bpm.filter(|b| (20.0..=999.0).contains(b)) {
@@ -240,19 +275,38 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
             }
             meter = Some((numerator, denominator));
         }
+        // Markers become the project's markers (a MIDI file of a whole song has its sections).
+        for (tick, name) in &markers {
+            run(
+                &mut scratch,
+                Command::AddMarker {
+                    beat: opts.at + *tick as f64 / ticks_per_beat,
+                    name: Some(name.clone()),
+                    color: None,
+                },
+            )?;
+            markers_added += 1;
+        }
     }
 
     let (num, den) = scratch.time_signature;
     let bar = (num.max(1) as f64 * 4.0 / den.max(1) as f64).max(0.25);
     let mut notes_total = 0;
+    let mut controller_total = 0;
     let mut length_beats: Beats = 0.0;
     for part in &parts {
         let end = part
             .notes
             .iter()
             .map(|n| n.start + n.length)
+            .chain(
+                part.controllers
+                    .values()
+                    .flat_map(|v| v.last().map(|(b, _)| b + 1.0 / 64.0)),
+            )
             .fold(0.0, f64::max);
         let length = ((end / bar).ceil() * bar).max(bar);
+        controller_total += part.controllers.values().map(Vec::len).sum::<usize>();
         length_beats = length_beats.max(length);
         notes_total += part.notes.len();
 
@@ -289,26 +343,144 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 name: Some(part.name.clone()),
             },
         )?[0];
-        run(
-            &mut scratch,
-            Command::AddNotes {
-                clip,
-                notes: part.notes.clone(),
-            },
-        )?;
+        if !part.notes.is_empty() {
+            run(
+                &mut scratch,
+                Command::AddNotes {
+                    clip,
+                    notes: part.notes.clone(),
+                },
+            )?;
+        }
+        for (controller, values) in &part.controllers {
+            run(
+                &mut scratch,
+                Command::SetControllerLane {
+                    clip,
+                    controller: *controller,
+                    points: step_points(values),
+                },
+            )?;
+        }
     }
 
     Ok(Import {
         commands,
         tracks: parts.len(),
         notes: notes_total,
+        controller_events: controller_total,
         tempo_bpm,
         length_beats,
+        markers: markers_added,
     })
 }
 
+/// A controller message as the lane it belongs to and its value in that lane's range. Mode
+/// messages (CC 120-127: all notes off, reset) are not controller data.
+fn controller_value(m: MidiMessage) -> Option<(Controller, f32)> {
+    Some(match m {
+        MidiMessage::Controller { controller, value } if controller.as_int() < 120 => (
+            Controller::Cc {
+                number: controller.as_int(),
+            },
+            value.as_int() as f32 / 127.0,
+        ),
+        MidiMessage::PitchBend { bend } => (Controller::PitchBend, bend.as_int() as f32 / 8192.0),
+        MidiMessage::ChannelAftertouch { vel } => {
+            (Controller::Aftertouch, vel.as_int() as f32 / 127.0)
+        }
+        _ => return None,
+    })
+}
+
+/// Messages as a lane that holds each value until the next one: a step at every message (two
+/// points on its beat: the value before, then the new one).
+fn step_points(values: &[(Beats, f32)]) -> Vec<ControlPoint> {
+    let mut points: Vec<ControlPoint> = Vec::with_capacity(values.len() * 2);
+    for &(beat, value) in values {
+        match points.last() {
+            Some(last) if last.value == value => continue,
+            Some(last) if last.beat == beat => {
+                // Several messages on one tick: the last one counts.
+                let n = points.len();
+                points[n - 1].value = value;
+                continue;
+            }
+            Some(last) => {
+                let held = last.value;
+                points.push(ControlPoint { beat, value: held });
+            }
+            None => {}
+        }
+        points.push(ControlPoint { beat, value });
+    }
+    points
+}
+
+/// A lane as the messages that play it, in its own beats: one at each step and at the start,
+/// and along a slope one each time the 7-bit (or 14-bit, for bend) value changes, at most one
+/// every 1/64 beat.
+pub(crate) fn lane_messages(
+    controller: Controller,
+    points: &[ControlPoint],
+    length: Beats,
+) -> Vec<(Beats, MidiMessage)> {
+    let to_message = |v: f32| match controller {
+        Controller::PitchBend => MidiMessage::PitchBend {
+            bend: midly::PitchBend::from_int(
+                ((v.clamp(-1.0, 1.0) * 8192.0).round() as i16).clamp(-8192, 8191),
+            ),
+        },
+        Controller::Aftertouch => MidiMessage::ChannelAftertouch {
+            vel: u7::new((v.clamp(0.0, 1.0) * 127.0).round() as u8),
+        },
+        Controller::Cc { number } => MidiMessage::Controller {
+            controller: u7::new(number.min(119)),
+            value: u7::new((v.clamp(0.0, 1.0) * 127.0).round() as u8),
+        },
+    };
+    let mut out: Vec<(Beats, MidiMessage)> = Vec::new();
+    let mut push = |out: &mut Vec<(Beats, MidiMessage)>, beat: Beats, v: f32| {
+        if beat >= length {
+            return;
+        }
+        let m = to_message(v);
+        if out.last().is_some_and(|(_, last)| *last == m) {
+            return;
+        }
+        out.push((beat.max(0.0), m));
+    };
+    let Some(first) = points.first() else {
+        return out;
+    };
+    // Before its first point a lane holds that value: from the clip's start, unless that is
+    // the controller's rest value anyway (then from where the lane begins).
+    let start = if first.value == controller.neutral() {
+        first.beat
+    } else {
+        0.0
+    };
+    push(&mut out, start, first.value);
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if b.beat <= a.beat || a.value == b.value {
+            push(&mut out, b.beat, b.value);
+            continue;
+        }
+        let step = 1.0 / 64.0;
+        let mut t = a.beat + step;
+        while t < b.beat {
+            let v = a.value + (b.value - a.value) * ((t - a.beat) / (b.beat - a.beat)) as f32;
+            push(&mut out, t, v);
+            t += step;
+        }
+        push(&mut out, b.beat, b.value);
+    }
+    out
+}
+
 /// The first of `preferred` that is registered, else the first registered synth.
-fn default_instrument(preferred: &[&str]) -> Option<String> {
+pub(crate) fn default_instrument(preferred: &[&str]) -> Option<String> {
     let infos = studio_engine::device_infos();
     preferred
         .iter()
@@ -334,7 +506,7 @@ pub fn import_file(project: &Project, path: &Path, opts: &ImportOptions) -> Resu
 }
 
 /// Writes the project's MIDI clips as a standard MIDI file (format 1, [`PPQ`] ticks per beat):
-/// a conductor track with tempo and time signature, then one track per instrument track with
+/// a conductor track with tempo, time signature and markers, then one track per instrument track with
 /// notes (only `tracks`, when given). Notes past a clip's end are cut to it.
 pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
     let ppq = PPQ as f64;
@@ -364,6 +536,12 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
                 MetaMessage::TimeSignature(c.numerator, pow, 24, 8),
             )
         }))
+        .chain(
+            project
+                .markers
+                .iter()
+                .map(|m| (to_tick(m.beat), MetaMessage::Marker(m.name.as_bytes()))),
+        )
         .collect();
     changes.sort_by_key(|(t, _)| *t);
     let mut tick = 0u64;
@@ -387,7 +565,23 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
             .instrument
             .as_ref()
             .is_some_and(|d| d.kind.contains("drum"));
-        let ch = if is_drums {
+        // A track that plays a hardware synth (synth.external) goes out on that synth's
+        // channel, with its bank and program at the start, so a hardware sequencer plays it
+        // the same.
+        let external = track
+            .instrument
+            .as_ref()
+            .filter(|d| d.kind == "synth.external");
+        let param = |id: &str| external.and_then(|d| d.params.get(id).copied());
+        let ch = if let Some(d) = external {
+            (d.params
+                .get("channel")
+                .copied()
+                .unwrap_or(1.0)
+                .round()
+                .clamp(1.0, 16.0) as u8)
+                - 1
+        } else if is_drums {
             DRUM_CHANNEL
         } else {
             let c = channel;
@@ -397,39 +591,80 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
             }
             c
         };
-        // (tick, is_on, key, vel): note-offs sort before note-ons at the same tick.
-        let mut events: Vec<(u64, bool, u8, u8)> = Vec::new();
+        // (tick, order, message): at one tick note-offs go first, then controller data (so a
+        // bend is in place for the note), then note-ons.
+        let mut events: Vec<(u64, u8, MidiMessage)> = Vec::new();
         for clip in project.clips.iter().filter(|c| c.track == track.id) {
             let ClipContent::Midi { notes } = &clip.content else {
                 continue;
             };
+            for lane in &clip.controllers {
+                for (beat, m) in lane_messages(lane.controller, &lane.points, clip.length) {
+                    events.push((to_tick(clip.start + beat), 1, m));
+                }
+            }
             for n in notes.iter().filter(|n| n.start < clip.length) {
                 let on = to_tick(clip.start + n.start);
                 let off = to_tick(clip.start + (n.start + n.length).min(clip.length)).max(on + 1);
                 let vel = (n.velocity.clamp(0.0, 1.0) * 127.0).round().max(1.0) as u8;
-                let key = n.pitch.min(127);
-                events.push((on, true, key, vel));
-                events.push((off, false, key, 0));
+                let key = u7::new(n.pitch.min(127));
+                events.push((
+                    on,
+                    2,
+                    MidiMessage::NoteOn {
+                        key,
+                        vel: u7::new(vel),
+                    },
+                ));
+                let off_msg = MidiMessage::NoteOff {
+                    key,
+                    vel: u7::new(64),
+                };
+                events.push((off, 0, off_msg));
             }
         }
         if events.is_empty() && tracks.is_none() {
             continue;
         }
-        events.sort_by_key(|&(t, on, key, _)| (t, on, key));
+        // Stable: messages of one kind at one tick keep their order (a lane's steps).
+        events.sort_by_key(|&(t, order, m)| {
+            let key = match m {
+                MidiMessage::NoteOn { key, .. } | MidiMessage::NoteOff { key, .. } => key.as_int(),
+                _ => 0,
+            };
+            (t, order, key)
+        });
+        let midi_at_start = |message| TrackEvent {
+            delta: u28::new(0),
+            kind: TrackEventKind::Midi {
+                channel: u4::new(ch),
+                message,
+            },
+        };
+        let mut patch = Vec::new();
+        if let Some(bank) = param("bank").map(|b| b.round() as u16).filter(|b| *b > 0) {
+            let b = bank - 1;
+            for (controller, value) in [(0u8, (b >> 7) as u8), (32, (b & 0x7f) as u8)] {
+                patch.push(midi_at_start(MidiMessage::Controller {
+                    controller: u7::new(controller),
+                    value: u7::new(value & 0x7f),
+                }));
+            }
+        }
+        if let Some(program) = param("program")
+            .map(|p| p.round() as u16)
+            .filter(|p| *p > 0)
+        {
+            patch.push(midi_at_start(MidiMessage::ProgramChange {
+                program: u7::new((program - 1).min(127) as u8),
+            }));
+        }
         let mut evs = vec![meta(MetaMessage::TrackName(track.name.as_bytes()))];
+        evs.extend(patch);
         let mut last = 0u64;
-        for (t, on, key, vel) in events {
+        for (t, _, message) in events {
             let delta = u28::new((t - last).min(0x0FFF_FFFF) as u32);
             last = t;
-            let (key, vel) = (u7::new(key), u7::new(vel));
-            let message = if on {
-                MidiMessage::NoteOn { key, vel }
-            } else {
-                MidiMessage::NoteOff {
-                    key,
-                    vel: u7::new(64),
-                }
-            };
             evs.push(TrackEvent {
                 delta,
                 kind: TrackEventKind::Midi {

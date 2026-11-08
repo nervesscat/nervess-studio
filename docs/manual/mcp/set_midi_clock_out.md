@@ -4,19 +4,33 @@
 
 [MCP reference](README.md)
 
-Send MIDI clock (24 a beat, with Start / Stop / Song Position) to output `port`, so drum machines and sequencers follow the studio's tempo and transport; `port: null` stops. Only available inside the studio.
+Send MIDI clock (24 a beat, with Start / Stop / Song Position) to output `port`, so drum machines and sequencers follow the studio's tempo and transport; `port: null` stops. `mtc` ("24", "25", "29.97" or "30", or null to stop) also sends MIDI Time Code on the same output while the transport plays, for gear that follows timecode; it needs a clock port. Give `port`, `mtc`, or both. Only available inside the studio.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `port` | string or null | yes |  |
+| `mtc` | string or null: "24", "25", "29.97", "30", null |  |  |
+| `port` | string or null |  |  |
 
 <details><summary>Input schema</summary>
 
 ```json
 {
   "properties": {
+    "mtc": {
+      "enum": [
+        "24",
+        "25",
+        "29.97",
+        "30",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "port": {
       "type": [
         "string",
@@ -24,9 +38,6 @@ Send MIDI clock (24 a beat, with Start / Stop / Song Position) to output `port`,
       ]
     }
   },
-  "required": [
-    "port"
-  ],
   "type": "object"
 }
 ```

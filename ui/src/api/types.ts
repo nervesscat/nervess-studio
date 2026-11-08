@@ -981,6 +981,7 @@ export interface IoStatus {
   learn: MappingTarget | null;
   /** The MIDI output the studio sends its clock to (the studio as clock master). */
   clock_out?: string | null;
+  clock_out_mtc?: string | null;
   /** Step input while on (`studio_io::StepInput`). */
   step_input?: StepInput | null;
   /** Notes played while not recording that a capture would land (`POST /api/io/capture`). */

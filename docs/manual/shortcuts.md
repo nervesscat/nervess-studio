@@ -45,7 +45,7 @@ How keys resolve:
 | Ctrl+O | Open project… (*in fields*) |
 | Ctrl+S | Save project (*in fields*) |
 | Ctrl+Shift+S | Save as… (*in fields*) |
-| Ctrl+I | Import MIDI or audio… |
+| Ctrl+I | Import MIDI, audio or DAWproject… |
 | Ctrl+Shift+E | Export… |
 
 ### View

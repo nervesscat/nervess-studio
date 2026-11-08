@@ -78,6 +78,18 @@ export function MidiSync({ io }: { io: IoStatus }) {
       <div className="io-inline">
         <Select<string> value={master?.port ?? ""} options={inputs} title="Follow an input's MIDI clock, Start / Stop and Song Position" onChange={(p) => call(() => api.io.setClockIn(p || null))} />
         {master && (
+          <Select<string>
+            value={master.timecode ? "timecode" : "clock"}
+            options={[
+              { value: "clock", label: "MIDI clock" },
+              { value: "timecode", label: "MIDI Time Code" },
+            ]}
+            width={120}
+            title="Follow the master's MIDI clock, or its MIDI Time Code (the position of the timecode, with its own start and stop)"
+            onChange={(m) => call(() => api.io.setTimecodeIn(m === "timecode"))}
+          />
+        )}
+        {master && (
           <span className="io-last" data-testid="clock-in-state">
             {master.bpm !== null ? `${master.bpm.toFixed(1)} BPM` : "no clock"} · {master.running ? "running" : "stopped"}
           </span>

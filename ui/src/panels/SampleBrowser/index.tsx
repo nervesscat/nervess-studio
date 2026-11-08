@@ -4,9 +4,11 @@ import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus } from "..
 import { beatsPerBar, snapTo } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
 import { placeSample, setSamplePayload } from "../Browser/samples";
-import { ALL_KEYS, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, subfolders, type View } from "./model";
+import { ALL_KEYS, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
 import { onPreview, preview, stopPreview } from "./preview";
 import { Thumb } from "./Thumb";
+import { folderPath, loadIntoSelected, loadKit, selectedSampler } from "./actions";
+import { openContextMenu } from "../../overlays/ContextMenu/menu";
 import "./sampleBrowser.css";
 
 const SETTINGS = "nervess.sampleBrowser";
@@ -101,7 +103,12 @@ export function SampleBrowser() {
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      const req = view.kind === "recent" ? browserApi.recent().then((r) => ({ total: r.length, entries: r })) : browserApi.search(query);
+      const req =
+        view.kind === "recent"
+          ? browserApi.recent().then((r) => ({ total: r.length, entries: r }))
+          : view.kind === "similar"
+            ? browserApi.similar(view.path)
+            : browserApi.search(query);
       req
         .then((r) => {
           if (!live) return;
@@ -137,9 +144,12 @@ export function SampleBrowser() {
 
   const play = useCallback(
     (e: BrowserEntry) => {
-      if (e.kind !== "audio") return;
       const st = useStudio.getState();
-      const plan = previewPlan(e, bpm, { tempo: settings.sync, key: settings.keySync, projectKey: settings.projectKey });
+      // MIDI previews are rendered at the file's own tempo, through the default instruments.
+      const plan =
+        e.kind === "midi"
+          ? { rate: 1, preservePitch: true, loop: false, label: "" }
+          : previewPlan(e, bpm, { tempo: settings.sync, key: settings.keySync, projectKey: settings.projectKey });
       // A synced loop joins a playing transport on its next bar.
       const bar = beatsPerBar(st.project?.time_signature ?? [4, 4]);
       const delay = st.transport.playing && settings.sync && e.loop && e.bpm ? secondsToNextBar(currentBeat(), bpm, bar) : 0;
@@ -170,6 +180,17 @@ export function SampleBrowser() {
     void browserApi.favourite(e.path, on).catch(() => {});
   };
 
+  const editTags = async (e: BrowserEntry) => {
+    const text = window.prompt(`Tags for “${e.name}” (comma-separated):`, (e.user_tags ?? []).join(", "));
+    if (text === null) return;
+    try {
+      const r = await browserApi.setUserTags(e.path, splitTags(text));
+      setEntries((list) => list.map((x) => (x.path === e.path ? { ...x, user_tags: r.user_tags } : x)));
+    } catch (err) {
+      useStudio.getState().setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const onKey = (ev: React.KeyboardEvent) => {
     const i = entries.findIndex((e) => e.path === cursor);
     switch (ev.key) {
@@ -189,6 +210,14 @@ export function SampleBrowser() {
       case "f":
       case "F":
         if (current) toggleFav(current);
+        break;
+      case "s":
+      case "S":
+        if (current?.kind === "audio") setView({ kind: "similar", path: current.path, name: current.name });
+        break;
+      case "t":
+      case "T":
+        if (current) void editTags(current);
         break;
       case "Escape":
         stopPreview();
@@ -220,6 +249,39 @@ export function SampleBrowser() {
   };
 
   const sortBy = (s: NonNullable<BrowserQuery["sort"]>) => setSort(s);
+
+  const kitMenu = (ev: React.MouseEvent, place: string, rel: string) => {
+    const p = places.find((x) => x.name === place);
+    if (!p) return;
+    ev.preventDefault();
+    const st = useStudio.getState();
+    const onSelected = selectedSampler(st.project, st.selectedDevice)?.kind === "synth.drumsampler";
+    const name = rel.split("/").pop() || place;
+    openContextMenu(ev.clientX, ev.clientY, [
+      { label: onSelected ? `Load “${name}” as the selected drum sampler's kit` : `New drum sampler with the “${name}” kit`, run: () => void loadKit(folderPath(p, rel), name) },
+      { label: "Copy folder path", run: () => void navigator.clipboard?.writeText(folderPath(p, rel)) },
+    ]);
+  };
+
+  const rowMenu = (ev: React.MouseEvent, e: BrowserEntry) => {
+    ev.preventDefault();
+    setCursor(e.path);
+    const st = useStudio.getState();
+    const sampler = selectedSampler(st.project, st.selectedDevice);
+    openContextMenu(ev.clientX, ev.clientY, [
+      { label: "Preview", keys: "Space", run: () => play(e) },
+      { label: "Place at the playhead", keys: "Enter", run: () => place(e) },
+      {
+        label: sampler ? (sampler.kind === "synth.sampler" ? `Load into ${sampler.name}` : `Load onto a pad of ${sampler.name}`) : "Load into the selected sampler",
+        disabled: !sampler || e.kind !== "audio",
+        run: () => void loadIntoSelected(e),
+      },
+      { label: e.favourite ? "Remove from favourites" : "Add to favourites", keys: "F", run: () => toggleFav(e) },
+      { label: "Edit tags…", keys: "T", run: () => void editTags(e) },
+      { label: "Find similar sounds", keys: "S", disabled: e.kind !== "audio", run: () => setView({ kind: "similar", path: e.path, name: e.name }) },
+      { label: "Copy path", run: () => void navigator.clipboard?.writeText(e.path) },
+    ]);
+  };
   const generating = status && status.library_total > 0;
   const crumbs = folder ? folder.split("/") : [];
 
@@ -268,22 +330,40 @@ export function SampleBrowser() {
           +
         </button>
       </div>
+      {view.kind === "similar" && (
+        <div className="sb-folders">
+          Sounds like <b>{view.name}</b>{" "}
+          <button className="sb-crumb" onClick={() => setView({ kind: "place", place: "Library" })}>
+            ✕
+          </button>
+        </div>
+      )}
       {view.kind === "place" && (folders.length > 0 || crumbs.length > 0) && (
         <div className="sb-folders">
-          <button className="sb-crumb" onClick={() => setView({ kind: "place", place: view.place })}>
+          <button className="sb-crumb" onClick={() => setView({ kind: "place", place: view.place })} onContextMenu={(ev) => kitMenu(ev, view.place, "")}>
             {view.place}
           </button>
           {crumbs.map((c, i) => (
             <span key={i}>
               {" / "}
-              <button className="sb-crumb" onClick={() => setView({ kind: "place", place: view.place, folder: crumbs.slice(0, i + 1).join("/") })}>
+              <button
+                className="sb-crumb"
+                onClick={() => setView({ kind: "place", place: view.place, folder: crumbs.slice(0, i + 1).join("/") })}
+                onContextMenu={(ev) => kitMenu(ev, view.place, crumbs.slice(0, i + 1).join("/"))}
+              >
                 {c}
               </button>
             </span>
           ))}
           <div className="sb-subfolders">
             {folders.map((f) => (
-              <button key={f} className="sb-folder" onClick={() => setView({ kind: "place", place: view.place, folder: f })}>
+              <button
+                key={f}
+                className="sb-folder"
+                onClick={() => setView({ kind: "place", place: view.place, folder: f })}
+                onContextMenu={(ev) => kitMenu(ev, view.place, f)}
+                title="Right-click: load as a drum kit"
+              >
                 {f.split("/").pop()}
               </button>
             ))}
@@ -382,7 +462,8 @@ export function SampleBrowser() {
             }}
             onClick={() => select(e)}
             onDoubleClick={() => place(e)}
-            title={`${e.place}/${e.rel}\n${e.tags.join(", ")}\nClick: preview · Double-click or Enter: place at the playhead · Drag onto the playlist · F: favourite`}
+            onContextMenu={(ev) => rowMenu(ev, e)}
+            title={`${e.place}/${e.rel}\n${e.tags.join(", ")}${e.user_tags?.length ? `\nYour tags: ${e.user_tags.join(", ")}` : ""}\nClick: preview · Double-click or Enter: place at the playhead · Drag onto the playlist · F: favourite · Right-click: more`}
           >
             <button
               className={`sb-fav${e.favourite ? " on" : ""}`}
@@ -395,7 +476,14 @@ export function SampleBrowser() {
               {e.favourite ? "★" : "☆"}
             </button>
             <span className={`sb-icon ${e.kind === "midi" ? "midi" : e.loop ? "loop" : "shot"}`}>{e.kind === "midi" ? "♫" : e.loop ? "∞" : "•"}</span>
-            <span className="sb-name">{e.name}</span>
+            <span className="sb-name">
+              {e.name}
+              {e.user_tags?.map((t) => (
+                <span key={t} className="sb-utag">
+                  {t}
+                </span>
+              ))}
+            </span>
             {e.kind === "audio" ? <Thumb path={e.path} modified={e.modified} /> : <span className="sb-thumb" />}
             <span className="sb-bpm">{e.bpm ? fmtBpm(e.bpm) : ""}</span>
             <span className="sb-key">{e.key ?? ""}</span>

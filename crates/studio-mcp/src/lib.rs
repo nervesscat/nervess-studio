@@ -108,6 +108,11 @@ pub trait Host {
         Err("no live meters here: this MCP server is not running inside the studio".into())
     }
 
+    /// What the realtime engine's devices and tracks cost right now.
+    fn cpu(&mut self) -> Result<LiveCpu, String> {
+        Err("no live CPU meters here: this MCP server is not running inside the studio".into())
+    }
+
     /// The audio output as `GET /api/audio` reports it: device, sample rate, DSP load, dropouts,
     /// and whatever else the studio measures (latency, realtime scheduling).
     fn audio_status(&mut self) -> Result<Value, String> {
@@ -149,7 +154,7 @@ pub trait Host {
     }
 
     /// MIDI hardware: `what` is "outputs" (the output ports), "clock_out" ({port}), "mtc_out"
-    /// ({mtc}), "clock_in" ({port}),
+    /// ({mtc}), "clock_in" ({port}), "timecode_in" ({follow}),
     /// "input_route" ({id, channels, block, channel, transpose, thru}) or "monitor" ({since}).
     fn midi_io(&mut self, _what: &str, _args: &Value) -> Result<Value, String> {
         Err("MIDI hardware is only available inside the studio".into())
@@ -178,6 +183,21 @@ pub struct LiveMeters {
     pub master: MeterLevel,
     /// Whether the master went over full scale since the last read.
     pub clipped: bool,
+}
+
+/// The realtime engine's CPU meters, as [`Host::cpu`] reads them: render time as a share of
+/// the audio deadline (1.0 = all of it), smoothed over about 0.3 s.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LiveCpu {
+    pub playing: bool,
+    /// The whole engine (every track, the master and the output).
+    pub engine: f64,
+    /// By device id: an instrument (with its note handling) or one effect.
+    pub devices: Vec<(studio_core::Id, f64)>,
+    /// By track id: everything the track rendered.
+    pub tracks: Vec<(studio_core::Id, f64)>,
+    /// The master chain.
+    pub master: f64,
 }
 
 pub type ToolFn = fn(&mut Ctx, &Value) -> Result<Value, String>;
@@ -366,10 +386,12 @@ fn dispatch(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
     })
 }
 
+/// A result as the text an agent reads: compact JSON, since every character is a token it pays
+/// for and indentation is a third of a pretty-printed reply.
 fn text_of(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        _ => serde_json::to_string_pretty(v).unwrap_or_default(),
+        _ => serde_json::to_string(v).unwrap_or_default(),
     }
 }
 
@@ -412,5 +434,23 @@ mod guard_tests {
         for msg in [ping, note, answer] {
             assert_eq!(invalid_request(&msg), None, "{msg}");
         }
+    }
+}
+
+#[cfg(test)]
+mod result_text_tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_result_reads_as_compact_json_of_its_structured_content() {
+        let mut session = Session::new(Project::default());
+        let mut ctx = Ctx::new(&mut session, Actor::agent("t"), std::env::temp_dir());
+        let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "set_song", "arguments": { "tempo": 120 } } });
+        let reply = handle(&mut ctx, &msg).unwrap();
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(!text.contains('\n') && !text.contains("  "), "{text}");
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(parsed, reply["result"]["structuredContent"]);
     }
 }

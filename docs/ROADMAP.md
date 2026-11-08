@@ -30,7 +30,7 @@ authoritative lists of instruments, effects and agent tools.
       copy/paste) and in the piano roll
 - [ ] Knobs that follow their automation while playing, and a write mode that records moves
 - [x] An offline time-stretch and pitch-shift engine in `studio-dsp`
-- [ ] Warping audio clips to the tempo (clips still play at their own speed)
+- [x] Warping audio clips to the tempo: warp markers, stretch modes, pitch, quantize
 - [ ] Clip pitch shift, reverse, and audio editing beyond trim, gain line and fades
 - [ ] Choosing the live sample rate (the engine follows the device; `nervess render --rate`
       sets it for offline renders)
@@ -108,8 +108,8 @@ authoritative lists of instruments, effects and agent tools.
 - [x] Sound in words: `apply_adjective` (brighter, warmer, more space...), `describe_sound`
 - [x] Taste profile learnt incrementally from the action log; an inbox for the human's requests
 - [x] Agent kit: a Claude Code plugin, example agents in Python and TypeScript, an agent guide
-- [ ] Connecting an MCP client in one step (today: copy the JSON from the
-      [MCP page](manual/mcp.md))
+- [x] Connecting an MCP client in one step: `nervess mcp-config --install` registers the
+      studio with Claude Code, and the app's Connect sheet copies the JSON for other clients
 
 ## Server, files and command line
 

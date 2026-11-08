@@ -7,6 +7,7 @@
 pub mod als;
 pub mod atomic;
 pub mod bounce;
+pub mod bounce_in_place;
 pub mod browse;
 pub mod consolidate;
 pub mod dawproject;
@@ -15,6 +16,7 @@ pub mod interchange;
 pub mod media;
 pub mod midi;
 pub mod musicxml;
+pub mod musicxml_import;
 pub mod paths;
 pub mod presets;
 pub mod project;

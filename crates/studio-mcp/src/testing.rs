@@ -31,6 +31,9 @@ pub struct FakeHost {
     /// What the next capture returns, and every capture asked for: (track, start).
     pub capture: Option<crate::CapturedMidi>,
     pub captures: Vec<(Option<u64>, Option<f64>)>,
+    /// What [`crate::Host::cpu`] reports: shares by device id and by track id.
+    pub cpu: Vec<(u64, f64)>,
+    pub track_cpu: Vec<(u64, f64)>,
     /// The record settings patches merged so far.
     pub record_settings: serde_json::Map<String, serde_json::Value>,
 }
@@ -86,6 +89,16 @@ impl crate::Host for FakeHost {
             tracks: vec![(1, l), (2, l), (9999, l)],
             master: l,
             clipped: false,
+        })
+    }
+
+    fn cpu(&mut self) -> Result<crate::LiveCpu, String> {
+        Ok(crate::LiveCpu {
+            playing: self.status.is_some_and(|s| s.playing),
+            engine: 0.25,
+            devices: self.cpu.clone(),
+            tracks: self.track_cpu.clone(),
+            master: 0.0,
         })
     }
 

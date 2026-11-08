@@ -2,7 +2,7 @@ import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
-import { DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
+import { CpuShare, DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
 import { api } from "../../api/client";
 import { useStudio } from "../../store";
 import { AutoParam } from "./AutoParam";
@@ -157,6 +157,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
         <span className="rack-card-name">{device.name}</span>
         {info && info.name !== device.name && <span className="rack-card-kind">{info.name}</span>}
         <span className="rack-spacer" />
+        <CpuShare scope={{ device: device.id }} className="rack-cpu" />
         {isEffect && (info?.sidechain || device.sidechain != null) && <SidechainPicker device={device} />}
         {role === "instrument" && onSwap && (
           <DevicePicker devices={devices} role="instrument" label="⇄" title="Replace the instrument" current={device.kind} className="rack-swap" onPick={(k) => k !== device.kind && onSwap(k)} />

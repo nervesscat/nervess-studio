@@ -14,6 +14,10 @@ const SR: u32 = 48_000;
 /// maximum together is stress, not taste: loudness per extreme is `devices_render`'s job; this
 /// guards against runaway feedback.
 const PEAK: f32 = 128.0;
+/// Effects whose peak at every-parameter-at-once is designed, not runaway. `fx.linear_eq` is a
+/// finite FIR, so nothing can feed back, and six bands at +24 dB stack to about +140 dB at their
+/// overlap; the output is still checked for finite values and for the lanes reaching the sound.
+const PEAK_BY_DESIGN: &[&str] = &["fx.linear_eq"];
 
 /// Instruments that make no sound in an offline render, by design, so their lanes cannot change
 /// the render. `synth.external` sends MIDI to a hardware port, and only the live engine sends it.
@@ -142,8 +146,13 @@ fn check_with(label: &str, b: &Built, must_change: bool, problems: &mut Vec<Stri
         }
         peak = peak.max(x.abs());
     }
-    if peak > PEAK {
-        problems.push(format!("{label}: peak {peak} over {PEAK}"));
+    let ceiling = if PEAK_BY_DESIGN.contains(&label) {
+        f32::INFINITY
+    } else {
+        PEAK
+    };
+    if peak > ceiling {
+        problems.push(format!("{label}: peak {peak} over {ceiling}"));
     }
     if b.lanes > 0 && must_change {
         let plain = studio_engine::render(&b.plain, SR, 0.0, Some(1.0));

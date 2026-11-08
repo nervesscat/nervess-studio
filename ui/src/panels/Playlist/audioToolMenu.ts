@@ -1,4 +1,4 @@
-// The clip menu's audio tool items: slicing, transients and stripping silence for an audio clip,
+// The clip menu's audio tool items: slicing, transients, stripping silence and levelling for an audio clip,
 // consolidating, fading and crossfading audio clips, bouncing a track's clips to audio. Pure: each item hands a tool and its
 // arguments to `audioTool` (the server runs it as one undo step).
 
@@ -56,6 +56,7 @@ export function audioToolItems(clip: Clip, targets: Clip[], audioTool: RunAudioT
     audio && { label: "Slice to sampler", run: () => audioTool("slice_to_sampler", { clip: clip.id }) },
     audio && { label: "Transients to MIDI", run: () => audioTool("transients_to_midi", { clip: clip.id }) },
     audio && { label: "Strip silence", run: () => audioTool("strip_silence", { clip: clip.id }) },
+    audio && { label: "Level clip gain", run: () => audioTool("level_clip", { clip: clip.id }) },
     pair ? { label: "Crossfade", run: () => audioTool("crossfade_clips", { clips: [pair[0].id, pair[1].id] }) } : false,
     audioClips.length > 0 && {
       label: audioClips.length > 1 ? `Fade ${audioClips.length} selected` : "Fade selected",
@@ -64,6 +65,21 @@ export function audioToolItems(clip: Clip, targets: Clip[], audioTool: RunAudioT
         bpm,
         audioTool,
       ),
+    },
+    audioClips.length > 0 && {
+      label: audioClips.length > 1 ? `Normalize ${audioClips.length} selected` : "Normalize clip gain",
+      items: [
+        { label: "Peak to -1 dB", run: () => audioTool("normalize_clips", { clips: audioClips.map((c) => c.id), measure: "peak", target_db: -1 }) },
+        { label: "Loudness to -18 LUFS", run: () => audioTool("normalize_clips", { clips: audioClips.map((c) => c.id), measure: "lufs", target_db: -18 }) },
+        ...(audioClips.length > 1
+          ? [
+              {
+                label: "Together, loudest peak to -1 dB",
+                run: () => audioTool("normalize_clips", { clips: audioClips.map((c) => c.id), measure: "peak", target_db: -1, together: true }),
+              },
+            ]
+          : []),
+      ],
     },
     consolidatable && {
       label: all.length > 1 ? `Consolidate ${all.length} clips` : "Consolidate",

@@ -87,6 +87,42 @@ pub const KITS: &[KitSpec] = &[
         preset: "Latin Perc",
         tags: &["percussion", "latin"],
     },
+    KitSpec {
+        name: "Miami Bass",
+        kind: "synth.drums",
+        preset: "Miami Bass",
+        tags: &["808", "miami", "electro", "booty"],
+    },
+    KitSpec {
+        name: "Industrial",
+        kind: "synth.drums",
+        preset: "Industrial",
+        tags: &["industrial", "ebm", "distorted", "dark"],
+    },
+    KitSpec {
+        name: "Tight Breaks",
+        kind: "synth.drums",
+        preset: "Tight Breaks",
+        tags: &["breaks", "jungle", "dnb", "tight"],
+    },
+    KitSpec {
+        name: "909 Garage",
+        kind: "synth.drums",
+        preset: "909 Garage",
+        tags: &["909", "garage", "2-step", "uk"],
+    },
+    KitSpec {
+        name: "Gated 80s",
+        kind: "synth.drumkit",
+        preset: "Gated 80s",
+        tags: &["80s", "gated", "big", "pcm"],
+    },
+    KitSpec {
+        name: "Dungeon 4-Bit",
+        kind: "synth.drumkit",
+        preset: "Dungeon 4-Bit",
+        tags: &["8-bit", "chip", "lofi", "game"],
+    },
 ];
 
 /// The hits taken from each kit: GM note, part name, the drum sampler pad it fills, length.
@@ -464,6 +500,89 @@ const DRUM_LOOPS: &[DrumLoop] = &[
             ("..x...x.x...x.x.", 63),
             ("xoxoxoxoxoxoxoxo", 70),
             ("x...x...x...x...", 56),
+        ],
+    ),
+    // Drum & bass and jungle: the two-step kick/snare with ghost notes, and a busier break.
+    (
+        "Tight Breaks",
+        170.0,
+        "DnB",
+        0.0,
+        &[
+            ("x.........x..... ..x.......x.....", 36),
+            ("....x.......x... ....x..o....x..o", 38),
+            ("x.x.x.x.x.x.x.x.", 42),
+        ],
+    ),
+    (
+        "Tight Breaks",
+        174.0,
+        "Jungle",
+        0.04,
+        &[
+            ("x.........x..x.. ..x.......x.....", 36),
+            ("....x..o.o..x..o .o..x..o....x.oo", 38),
+            ("x.xxx.x.x.xxx.x.", 42),
+            ("x...............", 49),
+        ],
+    ),
+    (
+        "909 Garage",
+        132.0,
+        "Garage",
+        0.18,
+        &[
+            ("x.....x...x..... x......x..x.....", 36),
+            ("....x.......x...", 38),
+            ("..x...x...x...x.", 46),
+            ("x.x.x.x.x.x.x.x.", 42),
+        ],
+    ),
+    (
+        "Miami Bass",
+        130.0,
+        "Miami Bass",
+        0.0,
+        &[
+            ("x.....x.x....... x.....x...x.x...", 36),
+            ("....x.......x...", 39),
+            ("x.x.x.x.x.x.x.x.", 42),
+            ("..........x.....", 56),
+        ],
+    ),
+    (
+        "Industrial",
+        140.0,
+        "Industrial",
+        0.0,
+        &[
+            ("x...x...x...x...", 36),
+            ("....x.......x..x", 38),
+            ("..x...x...x...x.", 42),
+            ("x..x..x...x..x..", 37),
+        ],
+    ),
+    (
+        "Gated 80s",
+        100.0,
+        "Power Ballad",
+        0.0,
+        &[
+            ("x.......x.x..... x.......x.......", 36),
+            ("....x.......x...", 38),
+            ("x.x.x.x.x.x.x.x.", 42),
+            ("................ ............xxxx", 45),
+        ],
+    ),
+    (
+        "Dungeon 4-Bit",
+        150.0,
+        "Chiptune",
+        0.0,
+        &[
+            ("x.......x.x.....", 36),
+            ("....x.......x...", 38),
+            ("x.x.x.x.x.x.x.x.", 42),
         ],
     ),
 ];
@@ -1119,5 +1238,115 @@ pub fn all() -> Vec<Recipe> {
         &["zap", "laser", "chip", "8-bit"],
         Box::new(|| drop("synth.acid", "Short Pluck", 96, 36, 0.3)),
     ));
+    for (path, name, kind, preset, note, t) in [
+        (
+            "FX/Chip Laser",
+            "Chip Laser",
+            "synth.chip",
+            "Laser Zap",
+            72u8,
+            &["laser", "chip", "8-bit", "game"][..],
+        ),
+        (
+            "FX/Chip Power-Up",
+            "Chip Power-Up",
+            "synth.chip",
+            "Power-Up",
+            72,
+            &["power-up", "chip", "8-bit", "game"][..],
+        ),
+        (
+            "FX/Game Coin",
+            "Game Coin",
+            "synth.gameboy",
+            "Coin",
+            84,
+            &["coin", "game boy", "8-bit", "game"][..],
+        ),
+        (
+            "FX/Game Sweep Zap",
+            "Game Sweep Zap",
+            "synth.gameboy",
+            "Sweep Zap",
+            72,
+            &["zap", "sweep", "game boy", "8-bit"][..],
+        ),
+        (
+            "FX/Metal Clank",
+            "Metal Clank",
+            "synth.chip",
+            "Metal Clank",
+            60,
+            &["metal", "clank", "chip", "hit"][..],
+        ),
+    ] {
+        out.push(fx(
+            path,
+            name,
+            "FX",
+            None,
+            None,
+            t,
+            Box::new(move || oneshot(kind, preset, &[note], 0.5, 3.0)),
+        ));
+    }
+    // Drum & bass bass loops in a key.
+    out.push(Recipe {
+        path: "Loops/Music/Growl Bass 174 BPM Em".into(),
+        name: "Growl Bass 174".into(),
+        category: "Loops",
+        tags: tags(
+            &["loop", "melodic"],
+            &["bass", "dnb", "growl", "game boy", "gameboy"],
+        ),
+        bpm: Some(174.0),
+        key: Some("Em".into()),
+        is_loop: true,
+        kit: None,
+        make: Box::new(|| {
+            let n = line(
+                174.0,
+                &[
+                    (0.0, 3.0, 28),
+                    (4.0, 1.0, 28),
+                    (6.0, 2.0, 31),
+                    (10.0, 2.0, 28),
+                    (12.0, 3.0, 26),
+                    (16.0, 3.0, 28),
+                    (20.0, 1.0, 28),
+                    (22.0, 2.0, 35),
+                    (26.0, 2.0, 33),
+                    (28.0, 3.0, 31),
+                ],
+            );
+            loop_of("synth.gameboy", "Growl Bass", 174.0, 2, &n, &[])
+        }),
+    });
+    out.push(Recipe {
+        path: "Loops/Music/Reese Bass 170 BPM Fm".into(),
+        name: "Reese Bass 170".into(),
+        category: "Loops",
+        tags: tags(
+            &["loop", "melodic"],
+            &["bass", "dnb", "reese", "dark", "memorymoog"],
+        ),
+        bpm: Some(170.0),
+        key: Some("Fm".into()),
+        is_loop: true,
+        kit: None,
+        make: Box::new(|| {
+            let n = line(
+                170.0,
+                &[
+                    (0.0, 8.0, 29),
+                    (8.0, 6.0, 32),
+                    (14.0, 2.0, 31),
+                    (16.0, 8.0, 29),
+                    (24.0, 8.0, 27),
+                ],
+            );
+            loop_of("synth.memorymoog", "Mono Thunder Bass", 170.0, 2, &n, &[])
+        }),
+    });
     out
 }

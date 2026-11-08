@@ -2,7 +2,7 @@
 
 # `insert_time`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Splitting, joining and time edits · `crates/studio-mcp/src/tools/edit_ops.rs`
 
 Open a gap of `length` (beats or "2 bars") at `at` (beats or "bar.beat") across every track: clips, markers and the loop region after it move later; a clip across `at` is cut around the gap. One undoable step.
 
@@ -43,4 +43,25 @@ Open a gap of `length` (beats or "2 bars") at `at` (beats or "bar.beat") across 
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "at": "5.1",
+    "length": "2 bars"
+  },
+  "name": "insert_time"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "at": "5.1",
+  "length": 8.0,
+  "revision": 42
+}
+```
+

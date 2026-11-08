@@ -78,6 +78,10 @@ Server to client only, one JSON object per text message:
 - `{type: "meters", tracks: {"<track id>": [l, r]}, master: [l, r]}`: linear peaks
   (1.0 = 0 dBFS) with a falling ballistic, about 20 times a second while anything sounds
   (playback, auditioned notes, effect tails), then one all-zero frame.
+- `{type: "shutdown"}` when the studio stops (after it autosaved unsaved changes); the socket
+  closes right after. The studio lets requests in flight finish for up to 5 s, then closes
+  what is still open, autosaves again and logs `session_end`. Over stdio, Ctrl-C/SIGTERM or
+  the end of stdin do the same autosave and `session_end`.
 
 ## Files
 

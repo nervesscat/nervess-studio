@@ -2,7 +2,7 @@
 
 # `rescan_plugins`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Plugins · `crates/studio-mcp/src/tools/plugins.rs`
 
 Scan the plugin folders again (after installing or removing a plugin). Only new and changed files are loaded, each in a separate scanner process, so a plugin that crashes is blocked instead of taking the studio down. Returns the plugins found and the kinds that are new.
 

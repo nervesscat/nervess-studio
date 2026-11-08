@@ -23,15 +23,15 @@ nervess studio is three things built from one checkout:
 ### Linux (Debian/Ubuntu)
 
 ```sh
-# The server (ALSA for audio output through cpal)
-sudo apt-get install -y libasound2-dev pkg-config
+# The server (ALSA, and JACK headers for cpal's JACK host, for audio output)
+sudo apt-get install -y libasound2-dev libjack-jackd2-dev pkg-config
 # The desktop app (WebKitGTK 4.1, GTK 3, tray/appindicator, bundling helpers)
 sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
   libayatana-appindicator3-dev libxdo-dev libssl-dev file patchelf xdg-utils
 ```
 
-Fedora: `alsa-lib-devel webkit2gtk4.1-devel gtk3-devel librsvg2-devel libappindicator-gtk3-devel
-libxdo-devel openssl-devel`. Arch: `alsa-lib webkit2gtk-4.1 gtk3 librsvg libappindicator-gtk3
+Fedora: `alsa-lib-devel jack-audio-connection-kit-devel webkit2gtk4.1-devel gtk3-devel librsvg2-devel libappindicator-gtk3-devel
+libxdo-devel openssl-devel`. Arch: `alsa-lib jack2 webkit2gtk-4.1 gtk3 librsvg libappindicator-gtk3
 xdotool openssl`.
 
 ### Windows
@@ -43,14 +43,27 @@ xdotool openssl`.
 - The `.msi` is built with WiX and the setup `.exe` with NSIS; the Tauri CLI downloads both on
   first use.
 
-Checking that the shell still compiles for Windows from Linux, without a Windows machine (the
-icon/manifest resource step needs mingw's `windres`):
+#### Checking Windows from Linux
+
+There is no Windows machine in the loop, so Windows is checked by cross-compiling to
+`x86_64-pc-windows-gnu` and running the test binaries under wine:
 
 ```sh
 rustup target add x86_64-pc-windows-gnu
-sudo apt-get install -y binutils-mingw-w64-x86-64
-cd src-tauri && cargo clippy --target x86_64-pc-windows-gnu --all-targets
+sudo apt-get install -y mingw-w64 wine xvfb   # wine and xvfb only for the test run
+make ui-build                                 # the shell bundles ui/dist
+make check-windows
 ```
+
+`make check-windows` (`scripts/check-windows.sh`) runs clippy over the workspace and the desktop
+shell for Windows, so `cfg(windows)` code is compiled and linted, then `cargo test --workspace`
+with wine as the runner (under `xvfb-run` when there is no display: the plugin editor tests
+open real Win32 windows). `WINDOWS_TESTS=0` compiles only; `WINDOWS_SHELL=0` skips the shell.
+The shell's icon/manifest resource step uses mingw's `windres`, which `mingw-w64` provides.
+
+Under wine, the C runtime is wine's, not Microsoft's: a test that differs only there (a libm
+corner case, say) is a wine artefact, not a Windows bug, and should compare against a reference
+that does not depend on the C runtime.
 
 ## The studio server and the UI (any platform)
 

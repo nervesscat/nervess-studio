@@ -70,8 +70,9 @@ Choose the clock in *MIDI sync*:
   jitter, and a real tempo change is followed within a beat or two.
 
 MIDI Time Code (24, 25, 29.97 drop-frame and 30 fps) can go out with the clock: from an agent,
-`set_midi_clock_out` takes an `mtc` rate. It is sent while the transport plays, from a full
-frame where playback starts or jumps. The panel does not offer it yet, and following MTC is
+`set_midi_clock_out` takes an `mtc` rate, and the MIDI sync panel has a *MIDI Time Code* menu
+(24, 25, 29.97 drop-frame or 30 fps; it is enabled once a clock output is chosen). It is sent
+while the transport plays, from a full frame where playback starts or jumps. Following MTC is
 not built in: the studio follows MIDI clock only.
 
 ## MIDI files

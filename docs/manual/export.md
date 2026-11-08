@@ -2,7 +2,7 @@
 
 Getting a song out of the studio: a mix to send, stems for a collaborator or a mastering
 engineer, MIDI for another DAW, and a check that the file meets its delivery target. The
-dialog's every option is described in [Files](files.md#bounce-to-wav); this page is the
+dialog's every option is described in [Files](files.md#export-audio); this page is the
 workflow, from the UI and from the command line.
 
 ## From the UI

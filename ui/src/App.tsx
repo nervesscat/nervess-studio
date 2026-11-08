@@ -23,6 +23,7 @@ import { UndoHistory } from "./overlays/UndoHistory";
 import { ContextMenuHost } from "./overlays/ContextMenu";
 import { AskAgent } from "./overlays/AskAgent";
 import { ConnectAgent } from "./overlays/ConnectAgent";
+import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
 import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
@@ -93,6 +94,7 @@ export function App() {
       <AskAgent />
       <ConnectAgent />
       <Welcome />
+      <Preferences />
     </>
   );
 }

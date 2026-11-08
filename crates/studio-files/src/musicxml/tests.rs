@@ -264,7 +264,7 @@ fn compressed_mxl() {
     // The mimetype comes first and is stored, as the format asks.
     {
         let mut first = zip.by_index(0).unwrap();
-        assert_eq!(first.name(), "mimetype");
+        assert_eq!(first.name().unwrap(), "mimetype");
         assert_eq!(first.compression(), zip::CompressionMethod::Stored);
         let mut s = String::new();
         first.read_to_string(&mut s).unwrap();

@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// Bumped whenever the recipes change, so an older library is regenerated.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The manifest's file name inside the library folder.
 pub const MANIFEST: &str = "library.json";
 
@@ -109,6 +109,7 @@ pub fn ensure(data_dir: &Path, progress: &Progress) -> std::io::Result<Manifest>
 /// never leaves half a library behind.
 pub fn generate(data_dir: &Path, progress: &Progress) -> std::io::Result<Manifest> {
     let target = dir(data_dir);
+    sweep_partials(data_dir, std::time::Duration::from_secs(3600));
     let tmp = data_dir.join(format!("library.partial-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
@@ -172,6 +173,30 @@ pub fn generate(data_dir: &Path, progress: &Progress) -> std::io::Result<Manifes
     std::fs::rename(&tmp, &target)?;
     save_kit_presets(data_dir, &manifest);
     Ok(manifest)
+}
+
+/// Removes `library.partial-*` folders not touched for `age`: generations a process left
+/// behind when it exited mid-way (a short-lived CLI or MCP session).
+pub fn sweep_partials(data_dir: &Path, age: std::time::Duration) {
+    let Ok(dir) = std::fs::read_dir(data_dir) else {
+        return;
+    };
+    let mine = format!("library.partial-{}", std::process::id());
+    for e in dir.filter_map(|e| e.ok()) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("library.partial-") || name == mine {
+            continue;
+        }
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|d| d >= age);
+        if old {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// Renders one recipe to FLAC; `None` when it came out silent (a kit without that sound).

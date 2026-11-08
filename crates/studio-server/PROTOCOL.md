@@ -87,7 +87,10 @@ Server to client only, one JSON object per text message:
   and about 30 times a second while playing.
 - `{type: "meters", tracks: {"<track id>": [l, r]}, master: [l, r]}`: linear peaks
   (1.0 = 0 dBFS) with a falling ballistic, about 20 times a second while anything sounds
-  (playback, auditioned notes, effect tails), then one all-zero frame.
+  (playback, auditioned notes, effect tails), then one all-zero frame. With them,
+  `cpu: {devices: {"<device id>": share}, tracks: {"<track id>": share}, master: share}`:
+  what each device, track and the master chain costs the audio thread, as a share of the
+  block's deadline (0.031 = 3.1%), smoothed over about 0.3 s; shares under 0.05% are left out.
 - `{type: "shutdown"}` when the studio stops (after it autosaved unsaved changes); the socket
   closes right after. The studio lets requests in flight finish for up to 5 s, then closes
   what is still open, autosaves again and logs `session_end`. Over stdio, Ctrl-C/SIGTERM or
@@ -153,5 +156,6 @@ The same tools run over stdin/stdout with `nervess-studio --stdio`.
 Inside the studio (HTTP and stdio) the transport tools (`play`, `stop`, `seek`,
 `transport_status`) and the live tools drive the running engine: `get_meters` reads the
 meters (peak and RMS in dBFS per track and master, and whether the master clipped since the
-last call), `audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear
+last call), `get_cpu` names the heaviest devices and tracks (percent of the audio deadline),
+`audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear
 (HTTP only: over stdio there is no audio output). Both are logged as the agent's events.

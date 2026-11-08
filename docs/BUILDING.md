@@ -23,15 +23,15 @@ nervess studio is three things built from one checkout:
 ### Linux (Debian/Ubuntu)
 
 ```sh
-# The server (ALSA for audio output through cpal)
-sudo apt-get install -y libasound2-dev pkg-config
+# The server (ALSA, and JACK headers for cpal's JACK host, for audio output)
+sudo apt-get install -y libasound2-dev libjack-jackd2-dev pkg-config
 # The desktop app (WebKitGTK 4.1, GTK 3, tray/appindicator, bundling helpers)
 sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
   libayatana-appindicator3-dev libxdo-dev libssl-dev file patchelf xdg-utils
 ```
 
-Fedora: `alsa-lib-devel webkit2gtk4.1-devel gtk3-devel librsvg2-devel libappindicator-gtk3-devel
-libxdo-devel openssl-devel`. Arch: `alsa-lib webkit2gtk-4.1 gtk3 librsvg libappindicator-gtk3
+Fedora: `alsa-lib-devel jack-audio-connection-kit-devel webkit2gtk4.1-devel gtk3-devel librsvg2-devel libappindicator-gtk3-devel
+libxdo-devel openssl-devel`. Arch: `alsa-lib jack2 webkit2gtk-4.1 gtk3 librsvg libappindicator-gtk3
 xdotool openssl`.
 
 ### Windows

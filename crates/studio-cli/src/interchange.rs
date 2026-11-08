@@ -22,7 +22,11 @@ enum Format {
 
 fn format(path: &Path) -> Option<Format> {
     if let Some(f) = Foreign::of_path(path) {
-        return Some(Format::Foreign(f));
+        // A score is read (imported) and written (exported) by the same variant.
+        return Some(match f {
+            Foreign::MusicXml => Format::MusicXml,
+            f => Format::Foreign(f),
+        });
     }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     match ext.as_str() {
@@ -35,11 +39,13 @@ fn format(path: &Path) -> Option<Format> {
 
 /// Whether `input → output` is a project conversion (rather than audio).
 pub fn handles(input: &Path, output: &Path) -> bool {
-    matches!(format(input), Some(Format::Nervess | Format::Foreign(_)))
-        || matches!(
-            format(output),
-            Some(Format::Foreign(Foreign::DawProject) | Format::MusicXml)
-        )
+    matches!(
+        format(input),
+        Some(Format::Nervess | Format::Foreign(_) | Format::MusicXml)
+    ) || matches!(
+        format(output),
+        Some(Format::Foreign(Foreign::DawProject) | Format::MusicXml)
+    )
 }
 
 /// Converts a project file. Audio a `.dawproject` carries is unpacked next to a `.nervess`
@@ -62,8 +68,8 @@ pub fn convert(input: &Path, output: &Path, force: bool) -> Result<Value> {
         )
     })?;
     match (from, to) {
-        (Format::Midi | Format::MusicXml, _) => {
-            bail!("MIDI files become projects with `nervess midi`; MusicXML is written, not read")
+        (Format::Midi, _) => {
+            bail!("MIDI files become projects with `nervess midi`, not `convert`")
         }
         (_, Format::Foreign(f)) if f != Foreign::DawProject => {
             bail!(

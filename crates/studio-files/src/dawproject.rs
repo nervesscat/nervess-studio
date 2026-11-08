@@ -5,7 +5,8 @@
 //! Export writes the whole project: the track tree (groups nest their tracks, returns are
 //! effect channels), each channel's devices, fader, pan, mute, solo and sends, the master,
 //! MIDI and audio clips (audio with its offset as a warp and its fades), tempo, tempo changes,
-//! time signature and markers. Built-in devices are `BuiltinDevice`s with the device id
+//! time signature, markers, and automation lanes (track volume and pan, master volume, device
+//! parameters) as `Points` on the parameters they move. Built-in devices are `BuiltinDevice`s with the device id
 //! `nervess:<kind>`, their parameters listed for other hosts and their full settings in a JSON
 //! state file, so nervess-studio reads them back exactly. CLAP and VST3 plugins are `ClapPlugin`
 //! / `Vst3Plugin` with their saved state (`.clap-preset`, `.vstpreset`).
@@ -14,8 +15,9 @@
 //! the file's contents, built against a scratch copy so their ids line up when the caller runs
 //! them as one `Session::execute_batch` (one undo step). The embedded audio files are written
 //! to [`ImportOptions::audio_dir`]. Nested clip timelines (Bitwig's clips of audio events),
-//! clips in seconds, loops and warps are flattened onto the arrangement; what the model cannot
-//! hold (per-note expression, automation, time-stretching) is reported in
+//! clips in seconds, loops and warps are flattened onto the arrangement; automation of faders,
+//! pans and device parameters becomes lanes (holds as steps); what the model cannot
+//! hold (per-note expression, mute automation, time-stretching) is reported in
 //! [`Import::warnings`].
 
 use crate::{io_err, Error, Result};
@@ -25,7 +27,8 @@ use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use studio_core::{
-    apply, Beats, ClipContent, Command, Device, Id, NoteSpec, Project, Track, TrackKind,
+    apply, AutomationLane, AutomationPoint, AutomationTarget, Beats, ClipContent, Command, Device,
+    Id, NoteSpec, Project, Track, TrackKind,
 };
 use studio_device::{DeviceRole, ParamInfo, Unit};
 use studio_host::state::{self as plugin_state, CONTROLLER_STATE_KEY, STATE_KEY};
@@ -171,7 +174,7 @@ struct Exporter<'a> {
     next_id: u64,
 }
 
-impl Exporter<'_> {
+impl<'a> Exporter<'a> {
     fn fresh_id(&mut self, prefix: &str) -> String {
         self.next_id += 1;
         format!("{prefix}{}", self.next_id)
@@ -179,6 +182,19 @@ impl Exporter<'_> {
 
     fn real_param(&mut self, element: &str, name: &str, unit: &str, value: f64, range: (f64, f64)) {
         let id = self.fresh_id("p");
+        self.real_param_id(id, element, name, unit, value, range);
+    }
+
+    /// A parameter automation can point at, under a known id.
+    fn real_param_id(
+        &mut self,
+        id: String,
+        element: &str,
+        name: &str,
+        unit: &str,
+        value: f64,
+        range: (f64, f64),
+    ) {
         self.xml.empty(
             element,
             &[
@@ -236,14 +252,16 @@ impl Exporter<'_> {
         let master = &self.project.master;
         self.devices(None, &master.effects);
         self.bool_param("Mute", "Mute", false);
-        self.real_param(
+        self.real_param_id(
+            "master-pan".into(),
             "Pan",
             "Pan",
             "normalized",
             (master.pan as f64 + 1.0) / 2.0,
             (0.0, 1.0),
         );
-        self.real_param(
+        self.real_param_id(
+            "master-volume".into(),
             "Volume",
             "Volume",
             "linear",
@@ -294,14 +312,16 @@ impl Exporter<'_> {
         devices.extend(t.bus.effects.iter().cloned());
         self.devices(Some(t), &devices);
         self.bool_param("Mute", "Mute", t.mute);
-        self.real_param(
+        self.real_param_id(
+            format!("pan-{}", t.id),
             "Pan",
             "Pan",
             "normalized",
             (t.bus.pan as f64 + 1.0) / 2.0,
             (0.0, 1.0),
         );
-        self.real_param(
+        self.real_param_id(
+            format!("volume-{}", t.id),
             "Volume",
             "Volume",
             "linear",
@@ -388,8 +408,17 @@ impl Exporter<'_> {
                 ],
             );
             self.xml.open("Parameters", &[]);
-            for (k, v) in &d.params {
-                let pid = self.fresh_id("p");
+            // Automated parameters are listed too, so the lanes can point at them.
+            let mut params = d.params.clone();
+            for l in &self.project.automation {
+                if let AutomationTarget::DeviceParam { device, param } = &l.target {
+                    if *device == d.id && !params.contains_key(param) {
+                        params.insert(param.clone(), l.points.first().map_or(0.0, |p| p.value));
+                    }
+                }
+            }
+            for (k, v) in &params {
+                let pid = plugin_param_xml_id(d.id, k);
                 let mut attrs = vec![
                     ("id", pid),
                     ("name", k.clone()),
@@ -444,7 +473,7 @@ impl Exporter<'_> {
         if let Some(info) = info {
             self.xml.open("Parameters", &[]);
             for (i, p) in info.params.iter().enumerate() {
-                let pid = self.fresh_id("p");
+                let pid = builtin_param_xml_id(d.id, i);
                 let common = vec![
                     ("id", pid),
                     ("name", p.name.to_string()),
@@ -560,6 +589,103 @@ impl Exporter<'_> {
         found
     }
 
+    /// The automation lanes of a track's mixer and devices (`None`: the master's).
+    fn lanes_of(&self, track: Option<&Track>) -> Vec<&'a AutomationLane> {
+        let p = self.project;
+        let devices: Vec<Id> = match track {
+            Some(t) => t
+                .instrument
+                .iter()
+                .chain(&t.bus.effects)
+                .map(|d| d.id)
+                .collect(),
+            None => p.master.effects.iter().map(|d| d.id).collect(),
+        };
+        p.automation
+            .iter()
+            .filter(|l| match &l.target {
+                AutomationTarget::TrackVolume { track: id }
+                | AutomationTarget::TrackPan { track: id } => track.is_some_and(|t| t.id == *id),
+                AutomationTarget::MasterVolume => track.is_none(),
+                AutomationTarget::DeviceParam { device, .. } => devices.contains(device),
+            })
+            .filter(|l| !l.points.is_empty())
+            .collect()
+    }
+
+    /// One automation lane as `Points` on the parameter it moves.
+    fn points(&mut self, lane: &AutomationLane) {
+        let p = self.project;
+        let (target, unit, convert): (String, &str, Box<dyn Fn(f32) -> f64>) = match &lane.target {
+            AutomationTarget::TrackVolume { track } => {
+                (format!("volume-{track}"), "linear", Box::new(db_to_linear))
+            }
+            AutomationTarget::TrackPan { track } => (
+                format!("pan-{track}"),
+                "normalized",
+                Box::new(|v| (v as f64 + 1.0) / 2.0),
+            ),
+            AutomationTarget::MasterVolume => {
+                ("master-volume".into(), "linear", Box::new(db_to_linear))
+            }
+            AutomationTarget::DeviceParam { device, param } => {
+                let Some(d) = p.device(*device) else { return };
+                if d.kind.contains(':') {
+                    (
+                        plugin_param_xml_id(d.id, param),
+                        "linear",
+                        Box::new(|v| v as f64),
+                    )
+                } else {
+                    let found = studio_engine::device_info(&d.kind).and_then(|i| {
+                        i.params
+                            .iter()
+                            .position(|q| q.id == param)
+                            .map(|n| (n, unit_name(i.params[n].unit)))
+                    });
+                    let Some((n, unit)) = found else {
+                        self.report.warnings.push(format!(
+                            "automation of {:?} parameter {param:?}: no such parameter, left out",
+                            d.name
+                        ));
+                        return;
+                    };
+                    (builtin_param_xml_id(d.id, n), unit, Box::new(|v| v as f64))
+                }
+            }
+        };
+        if lane.points.iter().any(|q| q.curve != 0.0) {
+            self.report
+                .warnings
+                .push("automation curves are written as straight lines".into());
+        }
+        if !lane.enabled {
+            self.report.warnings.push(
+                "a disabled automation lane is written as an enabled one (the format has no switch)"
+                    .into(),
+            );
+        }
+        self.xml.open(
+            "Points",
+            &[
+                ("id", format!("automation{}", lane.id)),
+                ("unit", unit.into()),
+            ],
+        );
+        self.xml.empty("Target", &[("parameter", target)]);
+        for q in &lane.points {
+            self.xml.empty(
+                "RealPoint",
+                &[
+                    ("time", num(q.beat)),
+                    ("value", num(convert(q.value))),
+                    ("interpolation", "linear".into()),
+                ],
+            );
+        }
+        self.xml.close("Points");
+    }
+
     fn arrangement(&mut self) {
         let p = self.project;
         self.xml
@@ -573,7 +699,8 @@ impl Exporter<'_> {
         );
         for t in &p.tracks {
             let clips: Vec<_> = p.clips.iter().filter(|c| c.track == t.id).collect();
-            if clips.is_empty() {
+            let autos = self.lanes_of(Some(t));
+            if clips.is_empty() && autos.is_empty() {
                 continue;
             }
             let lanes = self.fresh_id("lanes");
@@ -627,7 +754,14 @@ impl Exporter<'_> {
                         fade_in_beats,
                         fade_out_beats,
                         props,
+                        warp,
                     } => {
+                        if !warp.is_plain() {
+                            self.report.warnings.push(format!(
+                                "clip {:?}: its warp (tempo-following, warp markers) and pitch are not written; it plays at its sample's own speed and pitch",
+                                c.name
+                            ));
+                        }
                         if !props.is_default() {
                             self.report.warnings.push(format!(
                                 "clip {:?}: its fade curves, reverse, normalize and gain envelope are not written (DAWproject has no place for them)",
@@ -704,6 +838,19 @@ impl Exporter<'_> {
                 }
             }
             self.xml.close("Clips");
+            for l in autos {
+                self.points(l);
+            }
+            self.xml.close("Lanes");
+        }
+        let lanes = self.lanes_of(None);
+        if !lanes.is_empty() {
+            let id = self.fresh_id("lanes");
+            self.xml
+                .open("Lanes", &[("id", id), ("track", MASTER_TRACK.into())]);
+            for l in lanes {
+                self.points(l);
+            }
             self.xml.close("Lanes");
         }
         self.xml.close("Lanes");
@@ -742,6 +889,18 @@ impl Exporter<'_> {
         }
         self.xml.close("Arrangement");
     }
+}
+
+fn builtin_param_xml_id(device: Id, index: usize) -> String {
+    format!("device{device}-p{index}")
+}
+
+fn plugin_param_xml_id(device: Id, param: &str) -> String {
+    let safe: String = param
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("device{device}-param-{safe}")
 }
 
 fn unit_name(u: Unit) -> &'static str {
@@ -951,6 +1110,8 @@ pub struct Import {
     /// What could not be brought over, one line each.
     pub warnings: Vec<String>,
     pub length_beats: Beats,
+    /// Automation lanes brought in.
+    pub automation: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1133,6 +1294,66 @@ impl Archive {
     }
 }
 
+/// How a parameter's values in the file become an automation target's.
+#[derive(Clone, Copy, Debug)]
+enum Conv {
+    /// A fader: dB in the model.
+    Gain,
+    /// -1..1 in the model.
+    Pan,
+    /// A device parameter: times `scale`, within its range.
+    Value { scale: f64, lo: f32, hi: f32 },
+}
+
+/// A parameter automation can point at: what it moves, how, and the parameter's own unit and
+/// range in the file.
+#[derive(Clone, Debug)]
+struct TargetIn {
+    target: AutomationTarget,
+    conv: Conv,
+    unit: Option<String>,
+    min: Option<f64>,
+    max: Option<f64>,
+}
+
+type Targets = HashMap<String, TargetIn>;
+
+fn register(targets: &mut Targets, el: roxmltree::Node, target: AutomationTarget, conv: Conv) {
+    if let Some(id) = el.attribute("id") {
+        targets.insert(
+            id.to_string(),
+            TargetIn {
+                target,
+                conv,
+                unit: el.attribute("unit").map(str::to_string),
+                min: attr_f64(el, "min"),
+                max: attr_f64(el, "max"),
+            },
+        );
+    }
+}
+
+/// A value of the file (in `unit`, the points' or the parameter's) in the model's units.
+fn convert_value(t: &TargetIn, unit: Option<&str>, v: f64) -> f32 {
+    let unit = unit.or(t.unit.as_deref());
+    match t.conv {
+        Conv::Gain => match unit {
+            Some("decibel") => (v as f32).clamp(-144.0, 24.0),
+            _ => linear_to_db(v),
+        },
+        Conv::Pan => {
+            let pan = match (unit, t.min, t.max) {
+                (Some("percent"), _, _) => v / 100.0,
+                (Some("linear"), Some(lo), _) if lo < 0.0 => v,
+                (_, Some(lo), Some(hi)) if hi > lo => (v - lo) / (hi - lo) * 2.0 - 1.0,
+                _ => v * 2.0 - 1.0,
+            };
+            pan.clamp(-1.0, 1.0) as f32
+        }
+        Conv::Value { scale, lo, hi } => ((v * scale) as f32).clamp(lo, hi),
+    }
+}
+
 struct Importer<'a> {
     archive: &'a Archive,
     opts: &'a ImportOptions,
@@ -1148,6 +1369,9 @@ struct Importer<'a> {
     loops: usize,
     /// Audio files already extracted: archive path → file written.
     extracted: HashMap<String, PathBuf>,
+    targets: &'a Targets,
+    /// Automation by target: (beat, value, holds until the next point).
+    lanes: Vec<(AutomationTarget, Vec<(f64, f32, bool)>)>,
 }
 
 impl Importer<'_> {
@@ -1195,9 +1419,54 @@ impl Importer<'_> {
                     }
                 }
             }
-            "Points" => self.automation_lanes += 1,
+            "Points" => self.points(node, &ctx),
             "ClipSlot" | "Video" => {}
             _ => {}
+        }
+    }
+
+    /// An automation lane: kept when it moves a parameter the model can automate.
+    fn points(&mut self, node: roxmltree::Node, ctx: &Ctx) {
+        let target = child(node, "Target")
+            .and_then(|t| t.attribute("parameter"))
+            .and_then(|id| self.targets.get(id))
+            .cloned();
+        let Some(target) = target else {
+            self.automation_lanes += 1;
+            return;
+        };
+        let unit = node.attribute("unit");
+        let mut points = Vec::new();
+        for pt in node.children().filter(|c| c.is_element()) {
+            let Some(t) = attr_f64(pt, "time") else {
+                continue;
+            };
+            let v = match pt.attribute("value").map(str::trim) {
+                Some("true") => 1.0,
+                Some("false") => 0.0,
+                Some(v) => match v.parse::<f64>() {
+                    Ok(v) if v.is_finite() => v,
+                    _ => continue,
+                },
+                None => continue,
+            };
+            let beat = ctx.map.to_abs(&self.tm, t);
+            if beat < ctx.lo - 1e-9 || beat > ctx.hi + 1e-9 {
+                continue;
+            }
+            let hold = pt.attribute("interpolation") == Some("hold")
+                || matches!(
+                    pt.tag_name().name(),
+                    "BoolPoint" | "EnumPoint" | "IntegerPoint"
+                );
+            points.push((beat, convert_value(&target, unit, v), hold));
+        }
+        if points.is_empty() {
+            return;
+        }
+        match self.lanes.iter_mut().find(|(t, _)| *t == target.target) {
+            Some((_, pts)) => pts.extend(points),
+            None => self.lanes.push((target.target, points)),
         }
     }
 
@@ -1640,6 +1909,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
     };
     let mut warnings: Vec<String> = Vec::new();
     let mut plugins: Vec<String> = Vec::new();
+    let mut targets: Targets = HashMap::new();
 
     if whole {
         if let Some(name) = &title {
@@ -1822,8 +2092,19 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                          track: Option<Id>,
                          ch: roxmltree::Node,
                          warnings: &mut Vec<String>,
-                         plugins: &mut Vec<String>|
+                         plugins: &mut Vec<String>,
+                         targets: &mut Targets|
      -> Result<()> {
+        if let Some(v) = child(ch, "Volume") {
+            let target = match track {
+                Some(track) => AutomationTarget::TrackVolume { track },
+                None => AutomationTarget::MasterVolume,
+            };
+            register(targets, v, target, Conv::Gain);
+        }
+        if let (Some(p), Some(track)) = (child(ch, "Pan"), track) {
+            register(targets, p, AutomationTarget::TrackPan { track }, Conv::Pan);
+        }
         if let Some(v) = child(ch, "Volume").and_then(volume_db) {
             match track {
                 Some(track) => {
@@ -2041,6 +2322,62 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 .copied(),
             };
             let Some(device) = created else { continue };
+            // What automation can point at on this device.
+            let info = studio_engine::device_info(&kind);
+            let value_of = |info_p: &ParamInfo, scale: f64| Conv::Value {
+                scale,
+                lo: info_p.min,
+                hi: info_p.max,
+            };
+            for p in child(d, "Parameters")
+                .into_iter()
+                .flat_map(|ps| ps.children().filter(|c| c.is_element()))
+            {
+                let Some(pid) = p.attribute("parameterID").map(str::trim) else {
+                    continue;
+                };
+                if kind.contains(':') {
+                    let conv = Conv::Value {
+                        scale: 1.0,
+                        lo: f32::MIN,
+                        hi: f32::MAX,
+                    };
+                    let target = AutomationTarget::DeviceParam {
+                        device,
+                        param: pid.to_string(),
+                    };
+                    register(targets, p, target, conv);
+                } else if let Some(info_p) = pid
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| info.and_then(|info| info.params.get(i)))
+                    .filter(|_| device_id.starts_with(BUILTIN_PREFIX))
+                {
+                    let target = AutomationTarget::DeviceParam {
+                        device,
+                        param: info_p.id.to_string(),
+                    };
+                    register(targets, p, target, value_of(info_p, 1.0));
+                }
+            }
+            if let (Some(g), Some(info)) = (GENERICS.iter().find(|g| g.element == element), info) {
+                for (field, param, unit) in g.fields {
+                    let (Some(f), Some(info_p)) =
+                        (child(d, field), info.params.iter().find(|p| p.id == *param))
+                    else {
+                        continue;
+                    };
+                    let scale = match unit {
+                        FieldUnit::MsAsSeconds => 1000.0,
+                        _ => 1.0,
+                    };
+                    let target = AutomationTarget::DeviceParam {
+                        device,
+                        param: info_p.id.to_string(),
+                    };
+                    register(targets, f, target, value_of(info_p, scale));
+                }
+            }
             if !params.is_empty() {
                 run(scratch, Command::SetParams { device, params })?;
             }
@@ -2074,12 +2411,21 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 ch,
                 &mut warnings,
                 &mut plugins,
+                &mut targets,
             )?;
         }
     }
     if whole {
         if let Some(m) = master.and_then(|m| doc.get_node(m)) {
-            channel_setup(&mut scratch, &mut run, None, m, &mut warnings, &mut plugins)?;
+            channel_setup(
+                &mut scratch,
+                &mut run,
+                None,
+                m,
+                &mut warnings,
+                &mut plugins,
+                &mut targets,
+            )?;
         }
     }
     // Sends, now that every return exists.
@@ -2131,6 +2477,8 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         warnings: Vec::new(),
         expression_notes: 0,
         automation_lanes: 0,
+        targets: &targets,
+        lanes: Vec::new(),
         stretched: 0,
         loops: 0,
         extracted: HashMap::new(),
@@ -2240,6 +2588,37 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
             },
         )?;
     }
+    let lanes = std::mem::take(&mut im.lanes);
+    let mut automation = 0;
+    for (target, mut pts) in lanes {
+        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut points: Vec<AutomationPoint> = Vec::with_capacity(pts.len() * 2);
+        for (i, &(beat, value, hold)) in pts.iter().enumerate() {
+            let beat = (beat + at).max(0.0);
+            points.push(AutomationPoint {
+                beat,
+                value,
+                curve: 0.0,
+            });
+            // A step: the value holds up to the next point, then jumps.
+            if let Some(&(next, nv, _)) = pts.get(i + 1).filter(|_| hold) {
+                if nv != value {
+                    points.push(AutomationPoint {
+                        beat: (next + at).max(0.0),
+                        value,
+                        curve: 0.0,
+                    });
+                }
+            }
+        }
+        let cmd = Command::AddAutomationLane { target, points };
+        if apply(&mut scratch.clone(), &cmd).is_ok() {
+            run(&mut scratch, cmd)?;
+            automation += 1;
+        } else {
+            im.automation_lanes += 1;
+        }
+    }
     if whole {
         let markers = std::mem::take(&mut im.markers);
         for (beat, name, color) in markers {
@@ -2296,6 +2675,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
         plugins,
         warnings,
         length_beats,
+        automation,
     })
 }
 

@@ -186,12 +186,15 @@ pub struct Settings {
     pub interval_secs: u64,
     /// Autosave this long after the last edit (0: only on the interval).
     pub idle_secs: u64,
+    /// How many previous versions each save keeps next to the project (0: none).
+    pub backups_keep: usize,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: true,
+            backups_keep: project::BACKUP_LIMIT,
             interval_secs: 120,
             idle_secs: 10,
         }
@@ -211,6 +214,7 @@ impl Settings {
                 .interval_secs
                 .clamp(Self::MIN_INTERVAL, Self::MAX_INTERVAL),
             idle_secs: self.idle_secs.min(Self::MAX_INTERVAL),
+            backups_keep: self.backups_keep.min(project::BACKUP_MAX),
         }
     }
 }
@@ -234,7 +238,8 @@ pub fn set_default_settings(data_dir: &Path, s: Settings) {
 }
 
 /// The settings in effect: the defaults ([`set_default_settings`], else [`Settings::default`]),
-/// then the settings file's values, then the environment's overrides.
+/// then the settings file's values, then the environment's overrides. Also makes
+/// [`project::save`] keep `backups_keep` versions.
 pub fn load_settings(data_dir: &Path) -> Settings {
     let base = defaults()
         .lock()
@@ -255,6 +260,9 @@ pub fn load_settings(data_dir: &Path) -> Settings {
         if let Some(v) = f.get("idle_secs").and_then(|v| v.as_u64()) {
             s.idle_secs = v;
         }
+        if let Some(v) = f.get("backups_keep").and_then(|v| v.as_u64()) {
+            s.backups_keep = v as usize;
+        }
     }
     let env = |k: &str| {
         std::env::var(k)
@@ -267,7 +275,10 @@ pub fn load_settings(data_dir: &Path) -> Settings {
     if let Some(v) = env("NERVESS_AUTOSAVE_IDLE") {
         s.idle_secs = v;
     }
-    s.clamped()
+    let s = s.clamped();
+    // Saves keep as many versions as the settings say.
+    project::set_backup_limit(s.backups_keep);
+    s
 }
 
 pub fn save_settings(data_dir: &Path, s: Settings) -> Result<Settings> {
@@ -318,6 +329,7 @@ mod tests {
                 enabled: false,
                 interval_secs: 0,
                 idle_secs: 99_999,
+                ..Settings::default()
             },
         )
         .unwrap();

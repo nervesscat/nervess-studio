@@ -1,0 +1,556 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Ableton MajorVersion="5" MinorVersion="11.0_11300" SchemaChangeCount="3" Creator="Ableton Live 11.3.13" Revision="5ac24cad7c51ea0671d49e6b4885371f15b57c1e">
+	<LiveSet>
+		<NextPointeeId Value="30000" />
+		<OverwriteProtectionNumber Value="2819" />
+		<LomId Value="0" />
+		<LomIdView Value="0" />
+		<Tracks>
+			<GroupTrack Id="10">
+				<LomId Value="0" />
+				<LomIdView Value="0" />
+				<IsContentSelectedInDocument Value="false" />
+				<PreferredContentViewMode Value="0" />
+				<TrackDelay>
+					<Value Value="0" />
+					<IsValueSampleBased Value="false" />
+				</TrackDelay>
+				<Name>
+					<EffectiveName Value="Drums" />
+					<UserName Value="Drums" />
+					<Annotation Value="" />
+					<MemorizedFirstClipName Value="" />
+				</Name>
+				<Color Value="14" />
+				<AutomationEnvelopes>
+					<Envelopes />
+				</AutomationEnvelopes>
+				<TrackGroupId Value="-1" />
+				<TrackUnfolded Value="true" />
+				<DeviceChain>
+					<Mixer>
+						<LomId Value="0" />
+						<Sends />
+						<Speaker>
+							<LomId Value="0" />
+							<Manual Value="true" />
+							<AutomationTarget Id="16001">
+								<LockEnvelope Value="0" />
+							</AutomationTarget>
+						</Speaker>
+						<SoloSink Value="false" />
+						<PanMode Value="0" />
+						<Pan>
+							<LomId Value="0" />
+							<Manual Value="0" />
+						</Pan>
+						<Volume>
+							<LomId Value="0" />
+							<Manual Value="1" />
+						</Volume>
+					</Mixer>
+					<DeviceChain>
+						<Devices />
+						<SignalModulations />
+					</DeviceChain>
+				</DeviceChain>
+			</GroupTrack>
+			<AudioTrack Id="11">
+				<LomId Value="0" />
+				<Name>
+					<EffectiveName Value="Kick" />
+					<UserName Value="Kick" />
+					<Annotation Value="" />
+				</Name>
+				<Color Value="23" />
+				<AutomationEnvelopes>
+					<Envelopes>
+						<AutomationEnvelope Id="0">
+							<EnvelopeTarget>
+								<PointeeId Value="16010" />
+							</EnvelopeTarget>
+							<Automation>
+								<Events>
+									<FloatEvent Id="1" Time="-63072000" Value="1" />
+									<FloatEvent Id="2" Time="8" Value="0.5" />
+								</Events>
+							</Automation>
+						</AutomationEnvelope>
+					</Envelopes>
+				</AutomationEnvelopes>
+				<TrackGroupId Value="10" />
+				<DeviceChain>
+					<Mixer>
+						<Sends>
+							<TrackSendHolder Id="0">
+								<Send>
+									<LomId Value="0" />
+									<Manual Value="0.0003162277571" />
+								</Send>
+								<Active Value="true" />
+							</TrackSendHolder>
+						</Sends>
+						<Speaker>
+							<Manual Value="true" />
+						</Speaker>
+						<SoloSink Value="false" />
+						<Pan>
+							<Manual Value="0" />
+						</Pan>
+						<Volume>
+							<Manual Value="0.5011872336" />
+							<AutomationTarget Id="16010">
+								<LockEnvelope Value="0" />
+							</AutomationTarget>
+						</Volume>
+					</Mixer>
+					<MainSequencer>
+						<LomId Value="0" />
+						<ClipSlotList>
+							<ClipSlot Id="0">
+								<LomId Value="0" />
+								<ClipSlot>
+									<Value />
+								</ClipSlot>
+							</ClipSlot>
+						</ClipSlotList>
+						<Sample>
+							<ArrangerAutomation>
+								<Events>
+									<AudioClip Id="0" Time="0">
+										<LomId Value="0" />
+										<CurrentStart Value="0" />
+										<CurrentEnd Value="3" />
+										<Loop>
+											<LoopStart Value="1" />
+											<LoopEnd Value="4" />
+											<StartRelative Value="0" />
+											<LoopOn Value="false" />
+											<OutMarker Value="4" />
+											<HiddenLoopStart Value="0" />
+											<HiddenLoopEnd Value="4" />
+										</Loop>
+										<Name Value="kick loop" />
+										<Annotation Value="" />
+										<Color Value="23" />
+										<Disabled Value="false" />
+										<SampleRef>
+											<FileRef>
+												<RelativePathType Value="3" />
+												<RelativePath Value="Samples/Imported/kick loop.wav" />
+												<Path Value="/Users/someone/Music/Song Project/Samples/Imported/kick loop.wav" />
+												<Type Value="1" />
+												<LivePackName Value="" />
+												<LivePackId Value="" />
+												<OriginalFileSize Value="352844" />
+												<OriginalCrc Value="25081" />
+											</FileRef>
+											<LastModDate Value="1700000000" />
+											<DefaultDuration Value="90000" />
+											<DefaultSampleRate Value="48000" />
+										</SampleRef>
+										<Fades>
+											<FadeInLength Value="0.5" />
+											<FadeOutLength Value="0.25" />
+											<ClipFadesAreInitialized Value="true" />
+											<CrossfadeInState Value="0" />
+											<FadeInCurveSkew Value="0" />
+											<FadeInCurveSlope Value="0" />
+											<FadeOutCurveSkew Value="0" />
+											<FadeOutCurveSlope Value="0" />
+											<IsDefaultFadeIn Value="false" />
+											<IsDefaultFadeOut Value="false" />
+										</Fades>
+										<PitchCoarse Value="0" />
+										<PitchFine Value="0" />
+										<SampleVolume Value="1" />
+										<WarpMarkers>
+											<WarpMarker Id="0" SecTime="0" BeatTime="0" />
+											<WarpMarker Id="1" SecTime="1.875" BeatTime="4" />
+										</WarpMarkers>
+										<WarpMode Value="0" />
+										<IsWarped Value="true" />
+									</AudioClip>
+									<AudioClip Id="1" Time="16">
+										<CurrentStart Value="16" />
+										<CurrentEnd Value="24" />
+										<Loop>
+											<LoopStart Value="0" />
+											<LoopEnd Value="4" />
+											<StartRelative Value="2" />
+											<LoopOn Value="true" />
+										</Loop>
+										<Name Value="kick loop" />
+										<Disabled Value="false" />
+										<SampleRef>
+											<FileRef>
+												<RelativePathType Value="3" />
+												<RelativePath Value="Samples/Imported/kick loop.wav" />
+												<Path Value="/Users/someone/Music/Song Project/Samples/Imported/kick loop.wav" />
+											</FileRef>
+										</SampleRef>
+										<PitchCoarse Value="0" />
+										<PitchFine Value="0" />
+										<SampleVolume Value="1" />
+										<WarpMarkers>
+											<WarpMarker Id="0" SecTime="0" BeatTime="0" />
+											<WarpMarker Id="1" SecTime="2" BeatTime="4" />
+										</WarpMarkers>
+										<IsWarped Value="true" />
+									</AudioClip>
+								</Events>
+							</ArrangerAutomation>
+						</Sample>
+					</MainSequencer>
+					<DeviceChain>
+						<Devices>
+							<Compressor2 Id="0">
+								<LomId Value="0" />
+								<On>
+									<Manual Value="true" />
+								</On>
+							</Compressor2>
+						</Devices>
+					</DeviceChain>
+				</DeviceChain>
+			</AudioTrack>
+			<AudioTrack Id="14">
+				<Name>
+					<EffectiveName Value="Vocal" />
+					<UserName Value="" />
+				</Name>
+				<Color Value="1" />
+				<TrackGroupId Value="-1" />
+				<DeviceChain>
+					<Mixer>
+						<Sends>
+							<TrackSendHolder Id="0">
+								<Send>
+									<Manual Value="0.5011872336" />
+								</Send>
+								<Active Value="true" />
+							</TrackSendHolder>
+						</Sends>
+						<Speaker>
+							<Manual Value="true" />
+						</Speaker>
+						<Pan>
+							<Manual Value="0.25" />
+						</Pan>
+						<Volume>
+							<Manual Value="1" />
+						</Volume>
+					</Mixer>
+					<MainSequencer>
+						<Sample>
+							<ArrangerAutomation>
+								<Events>
+									<AudioClip Id="0" Time="8">
+										<CurrentStart Value="8" />
+										<CurrentEnd Value="16" />
+										<Loop>
+											<LoopStart Value="2" />
+											<LoopEnd Value="30" />
+											<StartRelative Value="0" />
+											<LoopOn Value="false" />
+										</Loop>
+										<Name Value="" />
+										<Disabled Value="false" />
+										<SampleRef>
+											<FileRef>
+												<RelativePathType Value="0" />
+												<RelativePath Value="" />
+												<Path Value="/nowhere/vocals/lead take 3.wav" />
+											</FileRef>
+										</SampleRef>
+										<Fades>
+											<FadeInLength Value="0" />
+											<FadeOutLength Value="0.5" />
+										</Fades>
+										<PitchCoarse Value="2" />
+										<PitchFine Value="0" />
+										<SampleVolume Value="0.5011872336" />
+										<WarpMarkers>
+											<WarpMarker Id="0" SecTime="0" BeatTime="0" />
+										</WarpMarkers>
+										<IsWarped Value="false" />
+									</AudioClip>
+								</Events>
+							</ArrangerAutomation>
+						</Sample>
+					</MainSequencer>
+				</DeviceChain>
+			</AudioTrack>
+			<MidiTrack Id="12">
+				<LomId Value="0" />
+				<Name>
+					<EffectiveName Value="Bass" />
+					<UserName Value="Bass" />
+				</Name>
+				<Color Value="99" />
+				<TrackGroupId Value="-1" />
+				<DeviceChain>
+					<Mixer>
+						<Sends>
+							<TrackSendHolder Id="0">
+								<Send>
+									<Manual Value="0.2511886432" />
+								</Send>
+								<Active Value="false" />
+							</TrackSendHolder>
+						</Sends>
+						<Speaker>
+							<Manual Value="false" />
+						</Speaker>
+						<SoloSink Value="true" />
+						<Pan>
+							<Manual Value="-0.5" />
+						</Pan>
+						<Volume>
+							<Manual Value="1" />
+						</Volume>
+					</Mixer>
+					<MainSequencer>
+						<ClipSlotList>
+							<ClipSlot Id="0">
+								<ClipSlot>
+									<Value>
+										<MidiClip Id="9" Time="0">
+											<CurrentStart Value="0" />
+											<CurrentEnd Value="4" />
+											<Name Value="session idea" />
+										</MidiClip>
+									</Value>
+								</ClipSlot>
+							</ClipSlot>
+						</ClipSlotList>
+						<ClipTimeable>
+							<ArrangerAutomation>
+								<Events>
+									<MidiClip Id="0" Time="0">
+										<LomId Value="0" />
+										<CurrentStart Value="0" />
+										<CurrentEnd Value="8" />
+										<Loop>
+											<LoopStart Value="0" />
+											<LoopEnd Value="4" />
+											<StartRelative Value="0" />
+											<LoopOn Value="true" />
+											<OutMarker Value="4" />
+										</Loop>
+										<Name Value="bass riff" />
+										<Color Value="23" />
+										<Disabled Value="false" />
+										<Notes>
+											<KeyTracks>
+												<KeyTrack Id="0">
+													<Notes>
+														<MidiNoteEvent Time="0" Duration="1" Velocity="100" OffVelocity="64" IsEnabled="true" NoteId="1" />
+														<MidiNoteEvent Time="2" Duration="3" Velocity="127" OffVelocity="64" IsEnabled="true" NoteId="2" />
+													</Notes>
+													<MidiKey Value="36" />
+												</KeyTrack>
+												<KeyTrack Id="1">
+													<Notes>
+														<MidiNoteEvent Time="1" Duration="0.5" Velocity="64" OffVelocity="64" IsEnabled="false" NoteId="3" />
+													</Notes>
+													<MidiKey Value="43" />
+												</KeyTrack>
+											</KeyTracks>
+											<PerNoteEventStore>
+												<EventLists />
+											</PerNoteEventStore>
+										</Notes>
+									</MidiClip>
+									<MidiClip Id="1" Time="8">
+										<CurrentStart Value="8" />
+										<CurrentEnd Value="12" />
+										<Loop>
+											<LoopStart Value="1" />
+											<LoopEnd Value="5" />
+											<StartRelative Value="0" />
+											<LoopOn Value="false" />
+										</Loop>
+										<Name Value="" />
+										<Disabled Value="false" />
+										<Notes>
+											<KeyTracks>
+												<KeyTrack Id="0">
+													<Notes>
+														<MidiNoteEvent Time="0.5" Duration="0.25" Velocity="90" IsEnabled="true" />
+														<MidiNoteEvent Time="1" Duration="0.5" Velocity="63.5" IsEnabled="true" />
+													</Notes>
+													<MidiKey Value="60" />
+												</KeyTrack>
+											</KeyTracks>
+										</Notes>
+									</MidiClip>
+									<MidiClip Id="2" Time="12">
+										<CurrentStart Value="12" />
+										<CurrentEnd Value="16" />
+										<Name Value="muted" />
+										<Disabled Value="true" />
+									</MidiClip>
+								</Events>
+							</ArrangerAutomation>
+						</ClipTimeable>
+					</MainSequencer>
+					<DeviceChain>
+						<Devices>
+							<PluginDevice Id="0">
+								<PluginDesc>
+									<Vst3PluginInfo Id="0">
+										<Name Value="Serum" />
+										<Uid />
+									</Vst3PluginInfo>
+								</PluginDesc>
+							</PluginDevice>
+							<AuPluginDevice Id="1">
+								<PluginDesc>
+									<AuPluginInfo Id="0">
+										<Name Value="Pro-Q 3" />
+										<Manufacturer Value="FabFilter" />
+									</AuPluginInfo>
+								</PluginDesc>
+							</AuPluginDevice>
+							<AudioEffectGroupDevice Id="2">
+								<Branches>
+									<AudioEffectBranch Id="0">
+										<DeviceChain>
+											<AudioToAudioDeviceChain>
+												<Devices>
+													<Eq8 Id="0" />
+												</Devices>
+											</AudioToAudioDeviceChain>
+										</DeviceChain>
+									</AudioEffectBranch>
+								</Branches>
+							</AudioEffectGroupDevice>
+						</Devices>
+					</DeviceChain>
+				</DeviceChain>
+			</MidiTrack>
+			<ReturnTrack Id="13">
+				<Name>
+					<EffectiveName Value="A-Reverb" />
+					<UserName Value="" />
+				</Name>
+				<Color Value="13" />
+				<TrackGroupId Value="-1" />
+				<DeviceChain>
+					<Mixer>
+						<Sends>
+							<TrackSendHolder Id="0">
+								<Send>
+									<Manual Value="0.0003162277571" />
+								</Send>
+								<Active Value="false" />
+							</TrackSendHolder>
+						</Sends>
+						<Speaker>
+							<Manual Value="true" />
+						</Speaker>
+						<Volume>
+							<Manual Value="1" />
+						</Volume>
+					</Mixer>
+					<DeviceChain>
+						<Devices>
+							<Reverb Id="0" />
+						</Devices>
+					</DeviceChain>
+				</DeviceChain>
+			</ReturnTrack>
+		</Tracks>
+		<MasterTrack>
+			<LomId Value="0" />
+			<Name>
+				<EffectiveName Value="Master" />
+				<UserName Value="" />
+			</Name>
+			<Color Value="-1" />
+			<AutomationEnvelopes>
+				<Envelopes>
+					<AutomationEnvelope Id="0">
+						<EnvelopeTarget>
+							<PointeeId Value="8" />
+						</EnvelopeTarget>
+						<Automation>
+							<Events>
+								<FloatEvent Id="1" Time="-63072000" Value="128" />
+								<FloatEvent Id="2" Time="32" Value="128" />
+								<FloatEvent Id="3" Time="32" Value="140" />
+							</Events>
+						</Automation>
+					</AutomationEnvelope>
+				</Envelopes>
+			</AutomationEnvelopes>
+			<TrackGroupId Value="-1" />
+			<DeviceChain>
+				<Mixer>
+					<Sends />
+					<Speaker>
+						<Manual Value="true" />
+					</Speaker>
+					<Pan>
+						<Manual Value="0" />
+					</Pan>
+					<Volume>
+						<Manual Value="0.7079457844" />
+					</Volume>
+					<Tempo>
+						<LomId Value="0" />
+						<Manual Value="128" />
+						<MidiControllerRange>
+							<Min Value="60" />
+							<Max Value="200" />
+						</MidiControllerRange>
+						<AutomationTarget Id="8">
+							<LockEnvelope Value="0" />
+						</AutomationTarget>
+					</Tempo>
+					<TimeSignature>
+						<LomId Value="0" />
+						<Manual Value="200" />
+						<AutomationTarget Id="9">
+							<LockEnvelope Value="0" />
+						</AutomationTarget>
+					</TimeSignature>
+				</Mixer>
+				<DeviceChain>
+					<Devices>
+						<Limiter Id="0" />
+					</Devices>
+				</DeviceChain>
+			</DeviceChain>
+		</MasterTrack>
+		<Locators>
+			<Locators>
+				<Locator Id="0">
+					<LomId Value="0" />
+					<Time Value="0" />
+					<Name Value="Intro" />
+					<Annotation Value="" />
+					<IsSongStart Value="false" />
+				</Locator>
+				<Locator Id="1">
+					<LomId Value="0" />
+					<Time Value="16" />
+					<Name Value="Drop" />
+					<Annotation Value="" />
+					<IsSongStart Value="false" />
+				</Locator>
+			</Locators>
+		</Locators>
+		<Transport>
+			<PhaseNudgeTempo Value="10" />
+			<LoopOn Value="true" />
+			<LoopStart Value="8" />
+			<LoopLength Value="16" />
+			<LoopIsSongStart Value="false" />
+			<CurrentTime Value="0" />
+			<PunchIn Value="false" />
+			<PunchOut Value="false" />
+		</Transport>
+	</LiveSet>
+</Ableton>

@@ -6,6 +6,7 @@ pub use crate::controllers::{ControlPoint, Controller, ControllerLane};
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
+use crate::warp::Warp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -48,6 +49,36 @@ pub struct Project {
     /// `time_signature` is the meter at the start; each change holds until the next.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meter_changes: Vec<MeterChange>,
+    /// Credits and notes about the song (not used for sound).
+    #[serde(default, skip_serializing_if = "ProjectInfo::is_empty")]
+    pub info: ProjectInfo,
+}
+
+/// What the human says about the song: credits, its key and genre, free notes and tags. The
+/// studio never reads these for sound; bounces and lists show them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectInfo {
+    pub artist: String,
+    pub genre: String,
+    /// As the human writes it, e.g. "F minor".
+    pub key: String,
+    /// Free text: ideas, lyrics, to-dos.
+    pub notes: String,
+    pub tags: Vec<String>,
+}
+
+impl ProjectInfo {
+    /// Longest notes kept, in bytes.
+    pub const MAX_NOTES: usize = 64 * 1024;
+    /// Longest artist, genre or key, in characters.
+    pub const MAX_FIELD: usize = 200;
+    /// Most tags kept.
+    pub const MAX_TAGS: usize = 32;
+
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
 }
 
 fn is_default_law(law: &PanLaw) -> bool {
@@ -72,6 +103,7 @@ impl Default for Project {
             metronome: Metronome::default(),
             pan_law: PanLaw::default(),
             meter_changes: Vec::new(),
+            info: ProjectInfo::default(),
         }
     }
 }
@@ -364,6 +396,10 @@ pub struct Bus {
     /// Stereo width after the effect chain, before pan: 0 is mono, 1 as is, 2 twice as wide.
     #[serde(default = "unity", skip_serializing_if = "is_unity")]
     pub width: f32,
+    /// Sums the channel to mono after its width, before its pan (on the master: after its
+    /// effects, the whole mix in mono).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mono: bool,
 }
 
 fn unity() -> f32 {
@@ -383,6 +419,7 @@ impl Default for Bus {
             trim_db: 0.0,
             phase_invert: false,
             width: 1.0,
+            mono: false,
         }
     }
 }
@@ -468,6 +505,9 @@ pub enum ClipContent {
         /// Fade curves, reverse, normalize, DC removal and the gain envelope.
         #[serde(default, skip_serializing_if = "AudioClipProps::is_default")]
         props: AudioClipProps,
+        /// Tempo-following, warp markers and pitch (see [`crate::warp`]).
+        #[serde(default, skip_serializing_if = "Warp::is_plain")]
+        warp: Warp,
     },
 }
 

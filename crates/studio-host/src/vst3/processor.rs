@@ -14,10 +14,10 @@ use studio_device::{DeviceInfo, Effect, Instrument};
 use vst3::ComWrapper;
 use vst3::Steinberg::kResultOk;
 use vst3::Steinberg::Vst::{
-    AudioBusBuffers, AudioBusBuffers__type0, Chord, Event, Event_::EventTypes_, Event__type0,
-    FrameRate, IAudioProcessorTrait, IEventList, IParameterChanges, NoteOffEvent, NoteOnEvent,
-    ParamID, ProcessContext, ProcessContext_::StatesAndFlags_, ProcessData, ProcessModes_,
-    SymbolicSampleSizes_,
+    AudioBusBuffers, AudioBusBuffers__type0, Chord, ControllerNumbers_, Event, Event_::EventTypes_,
+    Event__type0, FrameRate, IAudioProcessorTrait, IEventList, IParameterChanges, NoteOffEvent,
+    NoteOnEvent, ParamID, ProcessContext, ProcessContext_::StatesAndFlags_, ProcessData,
+    ProcessModes_, SymbolicSampleSizes_,
 };
 
 pub(crate) const MAX_FRAMES: usize = 1024;
@@ -210,6 +210,13 @@ pub(crate) struct Processor {
     scales: Vec<(ParamID, Scale)>,
     context: ProcessContext,
     held: [bool; 128],
+    /// The parameters the plugin maps the pitch wheel and the mod wheel to, if any.
+    bend_param: Option<ParamID>,
+    mod_param: Option<ParamID>,
+    /// Where the transport is (beats) for the block about to run, when it plays: taken by each
+    /// block, so a block nobody gave a position to runs stopped.
+    position: Option<f64>,
+    sample_rate: f64,
     /// The states last loaded from or handed to the project, to report only changes.
     state: Option<Vec<u8>>,
     controller_state: Option<Vec<u8>>,
@@ -274,6 +281,8 @@ impl Processor {
             },
             samplesToNextClock: 0,
         };
+        let bend_param = plugin.midi_param(ControllerNumbers_::kPitchBend as i16);
+        let mod_param = plugin.midi_param(ControllerNumbers_::kCtrlModWheel as i16);
         let plugin = Arc::new(plugin);
         let shared = Shared::new(
             tag,
@@ -308,6 +317,10 @@ impl Processor {
             scales,
             context,
             held: [false; 128],
+            bend_param,
+            mod_param,
+            position: None,
+            sample_rate: sample_rate as f64,
             state: None,
             controller_state: None,
         })
@@ -432,6 +445,47 @@ impl Processor {
         }
     }
 
+    /// The pitch wheel (-1..1) as the value of the parameter the plugin maps it to.
+    fn pitch_bend(&mut self, bend: f32) {
+        if let (Some(id), true) = (self.bend_param, bend.is_finite()) {
+            self.changes
+                .set(id, ((bend.clamp(-1.0, 1.0) + 1.0) * 0.5) as f64);
+        }
+    }
+
+    /// The mod wheel (0..1) as the value of the parameter the plugin maps it to.
+    fn mod_wheel(&mut self, amount: f32) {
+        if let (Some(id), true) = (self.mod_param, amount.is_finite()) {
+            self.changes.set(id, amount.clamp(0.0, 1.0) as f64);
+        }
+    }
+
+    /// Fills the process context for the coming block: playing at the position the engine
+    /// gave, or stopped when it gave none.
+    fn update_context(&mut self) {
+        match self.position.take() {
+            Some(beats) if beats.is_finite() => {
+                self.context.state |= (StatesAndFlags_::kPlaying
+                    | StatesAndFlags_::kProjectTimeMusicValid
+                    | StatesAndFlags_::kBarPositionValid)
+                    as u32;
+                self.set_beats(beats);
+                self.context.projectTimeSamples =
+                    (beats * 60.0 / self.context.tempo * self.sample_rate).round() as i64;
+            }
+            _ => self.context.state &= !(StatesAndFlags_::kPlaying as u32),
+        }
+    }
+
+    fn set_beats(&mut self, beats: f64) {
+        let c = &mut self.context;
+        // Quarter notes per bar.
+        let bar = (c.timeSigNumerator.max(1) as f64 * 4.0 / c.timeSigDenominator.max(1) as f64)
+            .max(f64::EPSILON);
+        c.projectTimeMusic = beats;
+        c.barPositionMusic = (beats / bar).floor() * bar;
+    }
+
     /// Whether the plugin has a sidechain input bus.
     pub(crate) fn has_sidechain(&self) -> bool {
         !self.inputs.aux.is_empty()
@@ -457,6 +511,7 @@ impl Processor {
         let changes = &self.changes;
         self.shared.edits.take_forward(|id, v| changes.set(id, v));
         let frames = left.len().min(right.len());
+        self.update_context();
         let mut at = 0;
         while at < frames {
             let n = (frames - at).min(MAX_FRAMES);
@@ -524,8 +579,9 @@ impl Processor {
         self.context.projectTimeSamples += n as i64;
         self.context.continousTimeSamples += n as i64;
         if self.context.state & StatesAndFlags_::kPlaying as u32 != 0 {
-            self.context.projectTimeMusic +=
-                n as f64 * self.context.tempo / 60.0 / self.context.sampleRate;
+            let beats = self.context.projectTimeMusic
+                + n as f64 * self.context.tempo / 60.0 / self.context.sampleRate;
+            self.set_beats(beats);
         }
         if r != kResultOk {
             return;
@@ -575,6 +631,12 @@ impl Instrument for Vst3Instrument {
     fn all_notes_off(&mut self) {
         self.0.all_notes_off();
     }
+    fn pitch_bend(&mut self, bend: f32) {
+        self.0.pitch_bend(bend);
+    }
+    fn mod_wheel(&mut self, amount: f32) {
+        self.0.mod_wheel(amount);
+    }
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.0.run(left, right, true, None);
     }
@@ -589,15 +651,7 @@ impl Instrument for Vst3Instrument {
     fn set_position(&mut self, beats: Option<f64>) {
         // The plugin's own sequencer or arpeggiator follows the song; `run_chunk` advances the
         // position through the block.
-        let c = &mut self.0.context;
-        let flags = (StatesAndFlags_::kPlaying | StatesAndFlags_::kProjectTimeMusicValid) as u32;
-        match beats {
-            Some(b) => {
-                c.state |= flags;
-                c.projectTimeMusic = b;
-            }
-            None => c.state &= !flags,
-        }
+        self.0.position = beats;
     }
     fn take_data(&mut self) -> Vec<(String, String)> {
         self.0.take_data()
@@ -642,6 +696,9 @@ impl Effect for Vst3Effect {
         if bpm > 0.0 {
             self.0.context.tempo = bpm as f64;
         }
+    }
+    fn set_position(&mut self, beats: f64) {
+        self.0.position = Some(beats);
     }
     fn set_data(&mut self, key: &str, value: &str) {
         self.0.set_data(key, value);

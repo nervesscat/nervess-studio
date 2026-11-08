@@ -91,6 +91,13 @@ mod tests {
         assert_eq!(info_flag(&args(&["song.nervess"])), None);
     }
 
+    #[test]
+    fn new_is_a_flag() {
+        assert!(wants_new(&args(&["--new"])));
+        assert!(!wants_new(&args(&["song.nervess"])));
+        assert_eq!(project_arg(args(&["--new"]), Path::new("/")), None);
+    }
+
     #[cfg(unix)]
     #[test]
     fn midi_and_wav_files_are_imported_not_opened() {

@@ -22,7 +22,8 @@ fn every_instrument_meets_the_sound_quality_limits() {
     }
     assert!(
         msg.is_empty(),
-        "sound-quality limits (see docs/sound-quality.md for how each is measured; fix the \
+        "sound-quality limits (see docs/sound-quality.md for how each is measured, and \
+         `cargo run -p studio-qa --bin sound-report -- --kind <kind>` for one device; fix the \
          device, or list a defect you cannot fix now in OPEN in crates/studio-qa/src/limits.rs):{msg}"
     );
 }
@@ -30,7 +31,8 @@ fn every_instrument_meets_the_sound_quality_limits() {
 #[test]
 fn every_instrument_makes_sound_on_the_bench() {
     for b in bench_instruments() {
-        if b.category != "Drums" {
+        // Drums may rest on the test phrase; an external instrument plays hardware over MIDI.
+        if b.category != "Drums" && b.category != "External" {
             assert!(b.rms_db > -60.0, "{} rms {} dBFS", b.kind, b.rms_db);
         }
     }

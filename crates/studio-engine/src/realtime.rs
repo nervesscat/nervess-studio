@@ -63,6 +63,8 @@ struct Shared {
     counting_in: AtomicBool,
     position: AtomicU64,
     cpu_load: AtomicU32,
+    /// How far what is heard trails the transport (delay compensation), in frames.
+    latency: AtomicU32,
     /// The highest unsmoothed load of a callback since the last reset.
     peak_load: AtomicU32,
     /// Callbacks that took longer than the audio they made lasts.
@@ -70,6 +72,9 @@ struct Shared {
     xruns: AtomicU64,
     /// The output said its device went away (unplugged, taken, the sound server restarted).
     device_lost: AtomicBool,
+    /// Frames from a callback to its first frame reaching the speakers, as the output last
+    /// reported it; 0 until it has.
+    output_latency: AtomicU32,
     non_finite: AtomicU64,
     /// Frames the output asked for in its last callback (its buffer size; 0 before the first).
     block_frames: AtomicU32,
@@ -131,6 +136,9 @@ pub struct TransportState {
     pub cpu_load: f32,
     /// Buffer under/overruns the output reported.
     pub xruns: u64,
+    /// How far what is heard trails the transport, in frames: the delay compensation the
+    /// devices' latency needs (see [`Renderer::output_latency`]).
+    pub latency_frames: u32,
 }
 
 /// A read-only view of the engine's transport and meters, cheap to clone into other threads.
@@ -145,6 +153,7 @@ impl Monitor {
             position_beats: f64::from_bits(self.0.position.load(Relaxed)),
             cpu_load: f32::from_bits(self.0.cpu_load.load(Relaxed)),
             xruns: self.0.xruns.load(Relaxed),
+            latency_frames: self.0.latency.load(Relaxed),
         }
     }
 
@@ -195,6 +204,29 @@ impl Monitor {
     /// For the output's error callback: the device is gone.
     pub fn mark_device_lost(&self) {
         self.0.device_lost.store(true, Relaxed);
+    }
+
+    /// How many frames after the engine renders them its samples reach the speakers (the
+    /// output's buffering plus the driver's and the converter's), as the device last reported
+    /// it; `None` before the first callback or when the device does not say. Recording
+    /// compensates by this plus the input's latency.
+    pub fn output_latency_frames(&self) -> Option<u32> {
+        match self.0.output_latency.load(Relaxed) {
+            0 => None,
+            f => Some(f),
+        }
+    }
+
+    /// The output latency in milliseconds at the engine's sample rate.
+    pub fn output_latency_ms(&self, sample_rate: u32) -> Option<f64> {
+        self.output_latency_frames()
+            .map(|f| f as f64 * 1000.0 / sample_rate.max(1) as f64)
+    }
+
+    /// For the output's callback: the latency it just measured. Atomic store only.
+    #[cfg_attr(not(feature = "realtime"), allow(dead_code))]
+    pub(crate) fn set_output_latency(&self, frames: u32) {
+        self.0.output_latency.store(frames, Relaxed);
     }
 
     /// For the output's error callback.
@@ -262,10 +294,12 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         counting_in: AtomicBool::new(false),
         position: AtomicU64::new(0f64.to_bits()),
         cpu_load: AtomicU32::new(0),
+        latency: AtomicU32::new(0),
         peak_load: AtomicU32::new(0),
         overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
         device_lost: AtomicBool::new(false),
+        output_latency: AtomicU32::new(0),
         non_finite: AtomicU64::new(0),
         block_frames: AtomicU32::new(0),
         monitoring: AtomicU32::new(0),
@@ -650,6 +684,8 @@ impl Processor {
         self.shared
             .block_frames
             .store(u32::try_from(frames).unwrap_or(u32::MAX), Relaxed);
+        let latency = self.renderer.output_latency().min(u32::MAX as usize) as u32;
+        self.shared.latency.store(latency, Relaxed);
     }
 
     fn receive(&mut self) {
@@ -796,6 +832,17 @@ mod tests {
             peak = buf.iter().fold(peak, |m, x| m.max(x.abs()));
         }
         peak
+    }
+
+    #[test]
+    fn output_latency_is_unknown_until_reported() {
+        let (c, _p) = channel(48_000.0);
+        let m = c.monitor();
+        assert_eq!(m.output_latency_frames(), None);
+        assert_eq!(m.output_latency_ms(48_000), None);
+        m.set_output_latency(480);
+        assert_eq!(m.output_latency_frames(), Some(480));
+        assert_eq!(m.output_latency_ms(48_000), Some(10.0));
     }
 
     #[test]

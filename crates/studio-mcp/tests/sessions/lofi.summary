@@ -1,0 +1,7 @@
+Rainy Window | 80 BPM | 4/4
+sections: Intro@0 A@16 B@48 A2@80 Outro@112
+master: fx.eq > fx.tape > fx.compressor > fx.master_limiter @ 0 dB
+"Drums" Instrument inst=synth.drums fx=[] vol=-4 sends=0 clips=3 notes=366 sum=98326c3e7a9e30c0
+"Piano" Instrument inst=synth.fm4 fx=[] vol=-6 sends=0 clips=5 notes=160 sum=4ec3c044317d4f88
+"Bass" Instrument inst=synth.mono fx=[] vol=-6 sends=0 clips=3 notes=24 sum=c8d8e3eba5f76654
+"Melody" Instrument inst=synth.mono fx=[] vol=-8 sends=0 clips=2 notes=42 sum=b0dadeea5dfd57fc

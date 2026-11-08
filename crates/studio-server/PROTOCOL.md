@@ -19,9 +19,16 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 
+`GET /api/server` answers what the process is: `{version, addr, auth, allowed_origins,
+max_body_mb, config_file, data_dir, log_dir, log_level, plugin_paths, autosave_secs,
+started_at, uptime_secs, pid, os, arch}` (never the token). `POST /api/server/log-level
+{level}` changes the server log's level until the next start (`error` … `trace`; 400 for
+another word) and answers `{level}`.
+
 ## Access (`src/security.rs`)
 
-- **Token**: with `auth_token` (config file), `--token` or `NERVESS_STUDIO_TOKEN`, every request
+- **Token**: with `auth_token` / `auth_token_file` (config file), `--token`, `--token-file` or
+  `NERVESS_STUDIO_TOKEN`, every request
   (API, `/ws`, `/mcp`, the UI) carries it as `Authorization: Bearer <token>`, `?token=<token>`
   or the `nervess_token` cookie (set by any request carrying `?token=`). Otherwise 401 with
   `WWW-Authenticate`. Binding beyond localhost (`--bind 0.0.0.0`) refuses to start without one.
@@ -31,6 +38,8 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
   one in `allowed_origins` / `--allow-origin` gets 403. Allowed origins get
   `Access-Control-Allow-Origin` (with credentials, exposing `mcp-session-id`); preflights
   are answered with 204 before the token check.
+- **Throttling**: 10 wrong or missing tokens from one IP within a minute get 429 with
+  `Retry-After` until the minute has passed (wrong attempts are logged as warnings).
 - **Body size**: bodies over `max_body_mb` / `--max-body-mb` (64 MB) get 413; sample uploads
   keep their own limit.
 
@@ -60,9 +69,10 @@ playhead, loop and meters behave the same, nothing is heard.
 | `GET /api/transport` | `{playing, position_beats}` |
 | `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
 | `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
-| `GET /api/audio` | `{device, sample_rate, channels, fallback, realtime, cpu_load, xruns, stalled, block_frames}`; `device` is null on the silent clock; `realtime` is how the audio thread is scheduled, `{realtime, policy, priority, via, error?}` (`via`: `already` when the sound server made it realtime, `direct`, `rtkit`, `off`, `none`), null on the silent clock; `block_frames` is the frames per callback (the buffer size), 0 before the first |
+| `GET /api/audio` | `{device, sample_rate, channels, fallback, realtime, cpu_load, xruns, stalled, block_frames, buffer_size, output_latency_ms}`; `device` is null on the silent clock; `output_latency_ms` is render-to-speaker time as the device reports it (null until it has); `realtime` is how the audio thread is scheduled, `{realtime, policy, priority, via, error?}` (`via`: `already` when the sound server made it realtime, `direct`, `rtkit`, `off`, `none`), null on the silent clock; `block_frames` is the frames per callback (the buffer size in use), 0 before the first; `buffer_size` the size asked for, null for the device's default |
 | `GET /api/status/disk` | `{path, free_bytes, total_bytes}`: room on the drive holding the projects folder (the status bar); the byte counts are null where the platform does not say |
-| `POST /api/audio {action: "reopen", silent?}` | closes the output and opens it again (the default device as it is now, or the silent clock with `silent: true`), keeping position and playback; answers as `GET` |
+| `GET /api/audio/devices` | `{devices: [name], device, buffer_size}`: the output devices there are now, and the device and buffer size asked for (`--audio-device`, `--buffer-size`, the config file or the last reopen; null: the defaults) |
+| `POST /api/audio {action: "reopen", silent?, device?, buffer_size?}` | closes the output and opens it again (the device asked for as it is now, or the silent clock with `silent: true`), keeping position and playback; `device` picks an output by name (`""`: the default; a missing one falls back to the default), `buffer_size` a buffer in frames (0: the device's default), both logged as `audio_output`; with `remember: true` they are also written to `[audio]` in the config file (comments and other keys kept) for the next start; answers as `GET` |
 
 When a playing device stops calling back (unplugged, taken by another program) the studio
 reopens the output by itself, on the new default device or the silent clock.
@@ -78,6 +88,10 @@ Server to client only, one JSON object per text message:
 - `{type: "meters", tracks: {"<track id>": [l, r]}, master: [l, r]}`: linear peaks
   (1.0 = 0 dBFS) with a falling ballistic, about 20 times a second while anything sounds
   (playback, auditioned notes, effect tails), then one all-zero frame.
+- `{type: "shutdown"}` when the studio stops (after it autosaved unsaved changes); the socket
+  closes right after. The studio lets requests in flight finish for up to 5 s, then closes
+  what is still open, autosaves again and logs `session_end`. Over stdio, Ctrl-C/SIGTERM or
+  the end of stdin do the same autosave and `session_end`.
 
 ## Files
 

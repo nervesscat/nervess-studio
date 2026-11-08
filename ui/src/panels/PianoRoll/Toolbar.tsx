@@ -64,6 +64,8 @@ export interface ToolbarProps {
   /** The selection's first note, or null. */
   inspected: Note | null;
   onInspect: (field: "pitch" | "start" | "length" | "velocity", value: number) => void;
+  /** More controls after Follow (step input). */
+  extra?: ReactNode;
 }
 
 const pct = (v: number) => `${v}%`;
@@ -122,6 +124,7 @@ function SubBar(p: ToolbarProps) {
       )}
       {p.setChords && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
+      {p.extra}
       <span className="pr-sep" />
       <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
         {p.chordName ?? ""}

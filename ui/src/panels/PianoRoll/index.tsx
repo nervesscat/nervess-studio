@@ -27,6 +27,7 @@ import { api } from "../../api/client";
 import { chordTrack, chordTrackText } from "./chordTrack";
 import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
 import { StepInput } from "./StepInput";
+import { keyHold } from "./keyHold";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
 import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
@@ -230,6 +231,15 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     clearTimeout(holdTimer.current);
     holdTimer.current = setTimeout(() => setOverlay(null), 1500);
   };
+
+  // The keyboard column sounds the key the pointer holds on the clip's track (see keyHold).
+  const keys = useMemo(
+    () => keyHold((pitch, on) => {
+      if (track) api.audition(track.id, pitch, on).catch(() => {});
+    }),
+    [track?.id],
+  );
+  useEffect(() => () => keys.release(), [keys]);
 
   const audition = (pitch: number, velocity = 0.8) =>
     noteEventThrottled(`audition:${pitch}`, 100, "audition", {
@@ -679,7 +689,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (region === "keys" && e.button === 0) {
       const p = g.clampPitch(g.yToPitch(y, view));
       setPressedKey(p);
-      audition(p);
+      keys.press(p);
       return begin(e, { kind: "key" }, x, y);
     }
     if (region === "ruler" && e.button === 0) {
@@ -788,7 +798,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         const p = g.clampPitch(g.yToPitch(y, view));
         if (p !== pressedKey) {
           setPressedKey(p);
-          audition(p);
+          keys.press(p);
         }
         return;
       }
@@ -867,6 +877,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     switch (d.kind) {
       case "key":
         setPressedKey(null);
+        keys.release();
         return;
       case "clipEnd":
         if (lengthPreview !== null && Math.abs(lengthPreview - clip.length) > 1e-9) {

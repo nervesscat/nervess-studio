@@ -1,8 +1,10 @@
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { formatCombo } from "../shortcuts";
 import { useStudio } from "../store";
 import { cpuBand, formatCpu } from "../panels/Transport/cpu";
 import { describeOutput, diskLevel, formatBuffer, formatBytes, formatRate, SAVE_LABEL, saveState } from "./status/format";
 import { useStatusInfo } from "./status/useStatusInfo";
+import { autosavedLabel, useAutosaved } from "./status/useAutosaved";
 import { useHoverHint } from "./status/hint";
 import "./status/status.css";
 
@@ -23,6 +25,7 @@ export function StatusBar() {
   const saveProject = useStudio((s) => s.saveProject);
   const { audio, disk } = useStatusInfo();
   const save = saveState(project?.file);
+  const autosaved = useAutosaved(!!project?.file?.dirty);
   const level = diskLevel(disk);
   const hint = useHoverHint();
   return (
@@ -49,11 +52,16 @@ export function StatusBar() {
       {project && (
         <button
           className={`status-seg status-save is-${save}`}
-          title={save === "saved" ? `Saved to ${project.file?.path}` : `${SAVE_LABEL[save]}: click to save (${formatCombo("Ctrl+S")})`}
+          title={
+            save === "saved"
+              ? `Saved to ${project.file?.path}`
+              : `${SAVE_LABEL[save]}${autosaved ? ` (${autosavedLabel(autosaved)})` : ""}: click to save (${formatCombo("Ctrl+S")})`
+          }
           onClick={() => void saveProject()}
         >
           <span className="status-led" />
           {SAVE_LABEL[save]}
+          {save !== "saved" && autosaved && <span className="status-dim"> · {autosavedLabel(autosaved)}</span>}
         </button>
       )}
       {disk && disk.free_bytes !== null && (
@@ -84,6 +92,7 @@ export function StatusBar() {
       <button className="status-hint" title="Command palette" onClick={() => setDialog("palette")}>
         <kbd>{formatCombo("Ctrl+K")}</kbd> palette
       </button>
+      <WorkspaceSwitcher />
     </footer>
   );
 }

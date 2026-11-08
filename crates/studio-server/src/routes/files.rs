@@ -51,7 +51,10 @@ pub fn autosave_if_dirty(s: &mut Studio) {
     }
     let to = s.autosave_target();
     match files::autosave_at(&to, s.path.as_deref(), s.session.project()) {
-        Ok(_) => s.autosaved_revision = s.session.revision(),
+        Ok(_) => {
+            let r = s.session.revision();
+            s.mark_autosaved(r);
+        }
         Err(e) => tracing::error!("autosave failed: {e}"),
     }
 }
@@ -251,6 +254,7 @@ async fn save_to(st: &AppState, path: PathBuf) -> Response {
         s.path = Some(path.clone());
         // Edits made while writing keep the project dirty.
         s.saved_revision = revision;
+        s.autosaved_at = None;
         if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
             tracing::warn!("recent projects: {e}");
         }

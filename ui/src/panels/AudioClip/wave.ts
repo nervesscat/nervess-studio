@@ -1,7 +1,7 @@
 // Which part of the sample the clip editor draws, and how loud: the playlist's peak-bucket
 // mapping (Playlist/waveform.ts) with the clip's reverse and normalize applied. Pure, no DOM.
 
-import type { SamplePeaks } from "../../api/types";
+import type { NormalizeMode, SamplePeaks } from "../../api/types";
 import { bucketRange, dbToGain, rangePeak, waveColumns, type WaveColumn } from "../Playlist/waveform";
 
 type Peaks = Pick<SamplePeaks, "sample_rate" | "frames_per_bucket" | "min" | "max">;
@@ -49,4 +49,42 @@ export function clipPeak(peaks: Peaks, w: ClipWave): number {
 /** The gain normalize applies (approximated from the peaks), or 1 when it is off. */
 export function normalizeGain(on: boolean, peakDb: number, peak: number): number {
   return on && peak > 1e-9 ? dbToGain(peakDb) / peak : 1;
+}
+
+/**
+ * The clip's RMS level as an amplitude, approximated from the peaks: each bucket taken as a sine
+ * of half its min-to-max swing (RMS = amplitude / √2). 0 when silent or out of range.
+ */
+export function clipRms(peaks: Peaks, w: ClipWave): number {
+  const [a, b] = fileSpan(w);
+  const r = bucketRange(0, 1, { secondsPerPx: b - a, offsetSeconds: a }, peaks);
+  if (!r || r[1] <= r[0]) return 0;
+  let sum = 0;
+  for (let i = r[0]; i < r[1]; i++) {
+    const amp = (peaks.max[i] - peaks.min[i]) / 2;
+    sum += amp * amp;
+  }
+  return Math.sqrt(sum / (r[1] - r[0]) / 2);
+}
+
+/** What normalize needs to know of a clip: its mode, levels, and measured peak / RMS amplitudes. */
+export interface NormalizeLevels {
+  mode: NormalizeMode;
+  /** The peak target (peak mode) or ceiling (rms / lufs), in dBFS. */
+  peakDb: number;
+  /** The RMS / LUFS target of the rms and lufs modes. */
+  loudnessDb: number;
+  peak: number;
+  rms: number;
+}
+
+/**
+ * The gain normalize applies, approximated from the peaks, or 1 when it is off. Peak mode brings
+ * the peak to `peakDb`; rms and lufs bring the RMS (LUFS approximated as RMS) to `loudnessDb`,
+ * the peak kept under `peakDb`, as `studio_core` does.
+ */
+export function normalizeGainFor(on: boolean, l: NormalizeLevels): number {
+  const ceiling = normalizeGain(on, l.peakDb, l.peak);
+  if (!on || l.mode === "peak" || l.peak <= 1e-9 || l.rms <= 1e-9) return ceiling;
+  return Math.min(dbToGain(l.loudnessDb) / l.rms, ceiling);
 }

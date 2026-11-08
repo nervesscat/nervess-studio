@@ -176,8 +176,9 @@ fn drum_phrase() -> Vec<(usize, u8, f32)> {
     v
 }
 
+/// Drum kits, and the slicer (its slices sit on notes 36 up, its default loop is a drum bar).
 fn is_drums(kind: &str) -> bool {
-    kind.contains("drum")
+    kind.contains("drum") || kind == "synth.slicer"
 }
 
 fn play(inst: &mut dyn Instrument, events: &[(usize, u8, f32)]) -> (Vec<f32>, Vec<f32>) {

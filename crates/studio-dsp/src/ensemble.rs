@@ -86,8 +86,8 @@ impl Ensemble {
     /// Mono in, stereo out, fully wet (the Solina has no dry path).
     #[inline]
     pub fn process(&mut self, x: f32) -> (f32, f32) {
-        self.slow.next();
-        self.fast.next();
+        self.slow.advance();
+        self.fast.advance();
         let mut taps = [0.0f32; 3];
         for (i, (line, tap)) in self.lines.iter_mut().zip(taps.iter_mut()).enumerate() {
             let offset = i as f32 / 3.0;

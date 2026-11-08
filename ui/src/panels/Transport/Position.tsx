@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { onFrame } from "../../components";
 import type { MeterChange, TempoChange } from "../../api/types";
+import { writeText } from "../../lib/frameWrite";
 import { formatPositionIn, meterRuns, parsePositionIn } from "../../lib/meter";
 import type { TimeSig } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
@@ -19,20 +20,54 @@ export function Position({ sig, bpm }: { sig: TimeSig; bpm: number }) {
   const runs = meterRuns(sig, meters);
   const main = useRef<HTMLSpanElement>(null);
   const clock = useRef<HTMLSpanElement>(null);
+  const lcdMain = useRef<HTMLCanvasElement>(null);
+  const lcdSub = useRef<HTMLCanvasElement>(null);
+  const theme = useStudio((s) => s.ui.theme);
   const [editing, setEditing] = useState<string | null>(null);
   const sigRef = useRef({ runs, bpm, changes });
   sigRef.current = { runs, bpm, changes };
 
-  useEffect(
-    () =>
-      onFrame(() => {
-        const b = currentBeat();
-        const { runs, bpm, changes } = sigRef.current;
-        if (main.current) main.current.textContent = formatPositionIn(runs, b);
-        if (clock.current) clock.current.textContent = formatClockAt(b, bpm, changes);
-      }),
-    [editing === null],
-  );
+  // The digits are drawn on canvases: changing text in the page every frame costs a layout and
+  // a repaint of the whole window, a canvas only its own pixels. One canvas per line, so each
+  // keeps its font (setting a canvas font parses it, every time). The (hidden) spans keep the text.
+  useEffect(() => {
+    const lines = [
+      { cv: lcdMain.current, span: main.current },
+      { cv: lcdSub.current, span: clock.current },
+    ].map(({ cv, span }) => {
+      const ctx = cv?.getContext("2d");
+      if (!cv || !ctx || !span) return null;
+      const s = getComputedStyle(span);
+      const dpr = window.devicePixelRatio || 1;
+      const w = cv.clientWidth;
+      const h = cv.clientHeight;
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+      ctx.fillStyle = s.color;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      if ("letterSpacing" in ctx) ctx.letterSpacing = s.letterSpacing === "normal" ? "0px" : s.letterSpacing;
+      let shown = "";
+      return (text: string) => {
+        if (text === shown) return;
+        shown = text;
+        writeText(span, text);
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillText(text, w, h / 2 + 0.5);
+      };
+    });
+    const [drawMain, drawSub] = lines;
+    if (!drawMain || !drawSub) return undefined;
+    return onFrame(() => {
+      const b = currentBeat();
+      const { runs, bpm, changes } = sigRef.current;
+      drawMain(formatPositionIn(runs, b));
+      drawSub(formatClockAt(b, bpm, changes));
+      return useStudio.getState().transport.playing ? undefined : false;
+    }, lcdMain.current);
+  }, [editing === null, theme]);
 
   if (editing !== null) {
     const done = (ok: boolean) => {
@@ -64,6 +99,8 @@ export function Position({ sig, bpm }: { sig: TimeSig; bpm: number }) {
       title="Position (bars:beats:ticks) and clock time. Click to type a position (5:3:120) or a time (1:23.5s)."
       onClick={() => setEditing(formatPositionIn(runs, currentBeat()))}
     >
+      <canvas className="tp-lcd-digits tp-lcd-digits-main" ref={lcdMain} aria-hidden="true" />
+      <canvas className="tp-lcd-digits tp-lcd-digits-sub" ref={lcdSub} aria-hidden="true" />
       <span className="tp-lcd-main" ref={main}>
         1:1:000
       </span>

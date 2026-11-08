@@ -2,7 +2,7 @@
 
 # `save_plugin_preset`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Plugins · `crates/studio-mcp/src/tools/plugins.rs`
 
 Save an LV2 plugin device's current parameter values as a user preset (a .preset.lv2 bundle in the user's LV2 folder, which other LV2 hosts see too). It then shows in list_presets / apply_preset for that plugin. A preset of the same name is replaced.
 

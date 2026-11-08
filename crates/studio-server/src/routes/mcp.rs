@@ -165,6 +165,11 @@ impl studio_mcp::Host for Host<'_> {
         Ok(crate::transport::live_meters(&monitor))
     }
 
+    fn cpu(&mut self) -> Result<studio_mcp::LiveCpu, String> {
+        let monitor = self.st.audio.lock().unwrap().monitor();
+        Ok(crate::transport::live_cpu(&monitor))
+    }
+
     fn audition(
         &mut self,
         track: studio_core::Id,
@@ -244,6 +249,42 @@ impl studio_mcp::Host for Host<'_> {
                 io.live.set_clock_out(port);
                 self.st.broadcast(&io.status_msg());
                 Ok(outputs())
+            }
+            "mtc_out" => {
+                let rate = match args.get("mtc").and_then(Value::as_str) {
+                    None => None,
+                    Some(name) => Some(
+                        studio_io::sync::MtcRate::from_name(name)
+                            .ok_or(format!("mtc {name:?}: one of 24, 25, 29.97, 30"))?,
+                    ),
+                };
+                io.live.set_clock_out_mtc(rate);
+                self.st.broadcast(&io.status_msg());
+                Ok(outputs())
+            }
+            "clock_in" => {
+                let port = args
+                    .get("port")
+                    .and_then(Value::as_str)
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_string);
+                if let Some(p) = &port {
+                    if !io.live.status().midi_inputs.iter().any(|i| &i.id == p) {
+                        return Err(format!("no MIDI input {p:?} (see list_inputs)"));
+                    }
+                }
+                io.live.set_clock_in(port);
+                self.st.broadcast(&io.status_msg());
+                Ok(json!({ "clock_in": io.live.status().clock_in }))
+            }
+            "timecode_in" => {
+                let follow = args.get("follow").and_then(Value::as_bool).unwrap_or(false);
+                if follow && io.live.status().clock_in.is_none() {
+                    return Err("choose a clock input (set_midi_clock_in with a port) first".into());
+                }
+                io.live.set_timecode_follow(follow);
+                self.st.broadcast(&io.status_msg());
+                Ok(json!({ "clock_in": io.live.status().clock_in }))
             }
             "input_route" => {
                 let id = args

@@ -27,7 +27,11 @@ const RECENT_PREFIX: &str = "recent:";
 const UI_ACTIONS: &[(&str, &str, &str)] = &[
     // (menu id, menu text, UI shortcut label)
     ("new", "New Project", "New project"),
-    ("import", "Import MIDI or Audio…", "Import MIDI or audio…"),
+    (
+        "import",
+        "Import MIDI or Audio…",
+        "Import MIDI, audio or a project (DAWproject, FL Studio)…",
+    ),
     ("export-wav", "Export Audio (WAV)…", "Export audio (WAV)…"),
     ("view-playlist", "Playlist", "Focus playlist"),
     ("view-pianoroll", "Piano Roll", "Piano roll"),
@@ -37,6 +41,89 @@ const UI_ACTIONS: &[(&str, &str, &str)] = &[
     ("view-log", "Action Log", "Action log"),
     ("view-palette", "Command Palette…", "Command palette"),
     ("help-keys", "Keyboard Map", "Keyboard map"),
+    (
+        "view-workspace-arrange",
+        "Arrange Workspace",
+        "Layout: arrange",
+    ),
+    ("view-workspace-edit", "Edit Workspace", "Layout: edit"),
+    ("view-workspace-mix", "Mix Workspace", "Layout: mix"),
+    // Insert (the track kinds are the page's own menu actions, see ui/src/desktop.ts)
+    (
+        "insert-instrument",
+        "Instrument Track",
+        "Add track: Instrument",
+    ),
+    ("insert-audio", "Audio Track", "Add track: Audio"),
+    ("insert-return", "Return Bus", "Add track: Return bus"),
+    ("insert-group", "Group Track", "Add track: Group"),
+    (
+        "insert-marker",
+        "Marker at Playhead",
+        "Add a marker at the playhead",
+    ),
+    (
+        "insert-time",
+        "Insert Time",
+        "Insert time: a gap the loop's length at its start (else a bar at the playhead)",
+    ),
+    (
+        "duplicate-time",
+        "Duplicate Time",
+        "Duplicate time: repeat the loop region (else the section) after itself",
+    ),
+    (
+        "remove-time",
+        "Remove Time",
+        "Remove time: the loop region (else the section at the playhead)",
+    ),
+    // Track
+    (
+        "track-duplicate",
+        "Duplicate Track",
+        "Duplicate the selected track (devices, clips and mixer)",
+    ),
+    (
+        "track-group",
+        "Group",
+        "Group the selected track (or the selected clips' tracks)",
+    ),
+    (
+        "track-ungroup",
+        "Ungroup",
+        "Ungroup: dissolve a group, or take a track out of one",
+    ),
+    ("track-mute", "Mute", "Mute selected track"),
+    ("track-solo", "Solo", "Solo selected track"),
+    (
+        "track-delete",
+        "Delete Track…",
+        "Delete the selected track…",
+    ),
+    // Transport
+    ("transport-play", "Play / Stop", "Play / stop"),
+    ("transport-start", "Go to Start", "Go to start"),
+    ("transport-end", "Go to Song End", "Go to the song end"),
+    ("transport-loop", "Loop", "Loop on / off"),
+    ("transport-metronome", "Metronome", "Metronome on / off"),
+    ("transport-record", "Record", "Record / stop recording"),
+    (
+        "transport-prev-marker",
+        "Previous Marker",
+        "Previous marker",
+    ),
+    ("transport-next-marker", "Next Marker", "Next marker"),
+    ("transport-tap", "Tap Tempo", "Tap tempo"),
+];
+
+/// Where the UI defines the labels above: its global and panel shortcuts, and the menu actions
+/// of its own (checked by a test, so a renamed shortcut cannot leave a dead menu item).
+#[cfg(test)]
+const UI_SOURCES: &[&str] = &[
+    include_str!("../../ui/src/shortcuts/global.ts"),
+    include_str!("../../ui/src/panels/Playlist/index.tsx"),
+    include_str!("../../ui/src/panels/Transport/index.tsx"),
+    include_str!("../../ui/src/desktop.ts"),
 ];
 
 fn ui_label(id: &str) -> Option<&'static str> {
@@ -64,6 +151,19 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         recent =
             recent.item(&MenuItemBuilder::with_id(format!("{RECENT_PREFIX}{i}"), text).build(app)?);
     }
+    if !entries.is_empty() {
+        recent = recent
+            .separator()
+            .item(&MenuItemBuilder::with_id("recent-clear", "Clear Recent Projects").build(app)?);
+    }
+    let has_file = app
+        .state::<Shell>()
+        .state
+        .studio
+        .lock()
+        .unwrap()
+        .path
+        .is_some();
 
     let file = SubmenuBuilder::new(app, "File")
         .item(&ui("new")?)
@@ -76,6 +176,11 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&ui("import")?)
         .item(&ui("export-wav")?)
         .separator()
+        .item(
+            &MenuItemBuilder::with_id("reveal", "Show Project in Folder")
+                .enabled(has_file)
+                .build(app)?,
+        )
         .item(&MenuItemBuilder::with_id("data-folder", "Show Data Folder").build(app)?)
         .separator()
         .item(
@@ -110,6 +215,10 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .item(&ui("view-palette")?)
         .separator()
+        .item(&ui("view-workspace-arrange")?)
+        .item(&ui("view-workspace-edit")?)
+        .item(&ui("view-workspace-mix")?)
+        .separator()
         .item(
             &MenuItemBuilder::with_id("zoom-in", "Zoom In")
                 .accelerator("CmdOrCtrl+=")
@@ -141,10 +250,50 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         website: Some(DOCS.into()),
         ..Default::default()
     };
+    let insert = SubmenuBuilder::new(app, "Insert")
+        .item(&ui("insert-instrument")?)
+        .item(&ui("insert-audio")?)
+        .item(&ui("insert-return")?)
+        .item(&ui("insert-group")?)
+        .separator()
+        .item(&ui("insert-marker")?)
+        .separator()
+        .item(&ui("insert-time")?)
+        .item(&ui("duplicate-time")?)
+        .item(&ui("remove-time")?)
+        .build()?;
+
+    let track = SubmenuBuilder::new(app, "Track")
+        .item(&ui("track-duplicate")?)
+        .item(&ui("track-group")?)
+        .item(&ui("track-ungroup")?)
+        .separator()
+        .item(&ui("track-mute")?)
+        .item(&ui("track-solo")?)
+        .separator()
+        .item(&ui("track-delete")?)
+        .build()?;
+
+    let transport = SubmenuBuilder::new(app, "Transport")
+        .item(&ui("transport-play")?)
+        .item(&ui("transport-start")?)
+        .item(&ui("transport-end")?)
+        .separator()
+        .item(&ui("transport-loop")?)
+        .item(&ui("transport-metronome")?)
+        .item(&ui("transport-record")?)
+        .separator()
+        .item(&ui("transport-prev-marker")?)
+        .item(&ui("transport-next-marker")?)
+        .separator()
+        .item(&ui("transport-tap")?)
+        .build()?;
+
     let help = SubmenuBuilder::new(app, "Help")
         .item(&ui("help-keys")?)
         .item(&MenuItemBuilder::with_id("agents", "Connect an Agent (MCP)…").build(app)?)
         .item(&MenuItemBuilder::with_id("docs", "Documentation").build(app)?)
+        .item(&MenuItemBuilder::with_id("log-file", "Show Log File").build(app)?)
         .separator()
         .item(&PredefinedMenuItem::about(
             app,
@@ -154,7 +303,7 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .build()?;
 
     MenuBuilder::new(app)
-        .items(&[&file, &edit, &view, &help])
+        .items(&[&file, &edit, &view, &insert, &track, &transport, &help])
         .build()
 }
 
@@ -189,9 +338,33 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         "save-as" => api::save_as_dialog(app),
         "undo" => api::undo(app),
         "redo" => api::redo(app),
+        "reveal" => {
+            let path = app
+                .state::<Shell>()
+                .state
+                .studio
+                .lock()
+                .unwrap()
+                .path
+                .clone();
+            if let Some(path) = path {
+                // Opens the folder in the file manager with the project selected.
+                if let Err(e) = app.opener().reveal_item_in_dir(&path) {
+                    crate::error_dialog(app, format!("{}: {e}", path.display()));
+                }
+            }
+        }
+        "recent-clear" => clear_recent(app),
         "data-folder" => {
             let dir = app.state::<Shell>().data_dir.clone();
             let _ = app.opener().open_path(dir.to_string_lossy(), None::<&str>);
+        }
+        "log-file" => {
+            // In the desktop's viewer for text files.
+            let path = crate::logfile::path();
+            if let Err(e) = app.opener().open_path(path.to_string_lossy(), None::<&str>) {
+                crate::error_dialog(app, format!("{}: {e}", path.display()));
+            }
         }
         "docs" => {
             let _ = app.opener().open_url(DOCS, None::<&str>);
@@ -217,8 +390,31 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
+/// Open Recent › Clear Recent Projects: the studio's list is emptied (the UI's file dialog
+/// shows the same list) and the menu rebuilt.
+fn clear_recent(app: &AppHandle) {
+    let app = app.clone();
+    let state = app.state::<Shell>().state.clone();
+    tauri::async_runtime::spawn(async move {
+        let route = "/api/files/recent/forget";
+        match api::call(
+            &state,
+            axum::http::Method::POST,
+            route,
+            Some(serde_json::json!({})),
+        )
+        .await
+        {
+            Ok(_) => {
+                let _ = install(&app);
+            }
+            Err(e) => crate::error_dialog(&app, e),
+        }
+    });
+}
+
 /// Runs the UI's own action (a global shortcut, by label) in the page.
-fn ui_action(app: &AppHandle, label: &str) {
+pub fn ui_action(app: &AppHandle, label: &str) {
     let Some(w) = app.get_webview_window(MAIN) else {
         return;
     };
@@ -292,6 +488,10 @@ pub fn follow_project(app: &AppHandle, state: AppState) {
             }
             let path = state.studio.lock().unwrap().path.clone();
             if path != last_path {
+                #[cfg(target_os = "linux")]
+                if let Some(p) = &path {
+                    crate::recent::note(&app, p.clone());
+                }
                 last_path = path;
                 let _ = install(&app);
             }
@@ -319,11 +519,12 @@ mod tests {
 
     #[test]
     fn ui_actions_name_real_ui_shortcuts() {
-        let global = include_str!("../../ui/src/shortcuts/global.ts");
         for (id, _, label) in UI_ACTIONS {
+            // As the UI writes it: `label: "…"` (JSON quoting matches the TS string for these).
+            let needle = format!("label: {label:?}");
             assert!(
-                global.contains(&format!("label: {label:?}")),
-                "menu item {id}: the UI has no shortcut labelled {label:?}"
+                UI_SOURCES.iter().any(|src| src.contains(&needle)),
+                "menu item {id}: the UI has no shortcut or menu action labelled {label:?}"
             );
         }
     }

@@ -3,7 +3,7 @@
 // a redo moves it back. Loading a project (`project_loaded`, `session_start`) clears both, as
 // `Session::load` does.
 
-import type { ActionEntry } from "../../api/types";
+import type { ActionEntry, History } from "../../api/types";
 
 /** Events after which the session's history starts afresh. */
 export const RESET_EVENTS = ["session_start", "project_loaded"];
@@ -23,6 +23,10 @@ export const HISTORY_LIMIT = 500;
  */
 export interface Step {
   entries: ActionEntry[];
+  /** From the session's own history: its label, whether it was given, how many commands. */
+  label?: string;
+  named?: boolean;
+  count?: number;
 }
 
 export interface UndoStack {
@@ -106,3 +110,29 @@ export function historyRows(s: UndoStack): HistoryRow[] {
   return rows;
 }
 
+
+/**
+ * The session's own undo history (`GET /api/history`) as an undo stack: exact, labelled, and
+ * independent of the action log (which may be paused). Each step's commands become entries so
+ * the list describes them as the action log does.
+ */
+export function fromHistory(h: History): UndoStack {
+  const steps: Step[] = h.steps.map((s, i) => ({
+    label: s.label,
+    named: s.named,
+    count: s.count,
+    entries: s.commands.map((command, j) => ({
+      seq: i * 1000 + j + 1,
+      at_ms: s.at_ms,
+      actor: s.actor,
+      source: s.source,
+      action: "command" as const,
+      command,
+      project: "",
+      tempo_bpm: 0,
+    })),
+  }));
+  const done = steps.slice(0, h.position);
+  const undone = steps.slice(h.position).reverse();
+  return { done, undone, position: h.position, fromLoad: !h.truncated };
+}

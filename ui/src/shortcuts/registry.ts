@@ -107,6 +107,11 @@ export function scopesOf(el: Element | null): string[] {
   return out;
 }
 
+/** The shortcut a key press would run where focus is now (null: none), as the listener decides. */
+export function shortcutFor(e: KeyboardEvent): Shortcut | null {
+  return resolve(registrations, scopesOf(document.activeElement), e, isTextTarget(e.target));
+}
+
 /** Installs the one window listener; returns the uninstall. */
 export function installShortcuts(): () => void {
   const onKey = (e: KeyboardEvent) => {

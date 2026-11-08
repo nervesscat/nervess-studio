@@ -304,8 +304,17 @@ fn track_block(out: &mut String, p: &Project, t: &Track, bars: usize, full: bool
                 ClipContent::Midi { notes } if notes.is_empty() => "(empty)".to_string(),
                 ClipContent::Midi { notes } => format_notes(&specs(notes)),
                 ClipContent::Audio {
-                    source, gain_db, ..
-                } => format!("audio {source}, {} dB", num(*gain_db as f64)),
+                    source,
+                    gain_db,
+                    warp,
+                    ..
+                } => {
+                    let mut s = format!("audio {source}, {} dB", num(*gain_db as f64));
+                    if let Some(w) = super::warp::summary(warp) {
+                        s.push_str(&format!(", {w}"));
+                    }
+                    s
+                }
             };
             out.push_str(&format!(
                 "- clip \"{}\" (id {}) at {}, {} bars: {}\n",

@@ -1,7 +1,10 @@
 // Paints the piano roll on one canvas: ruler, keyboard, note grid and velocity lane.
 
+import { tint } from "./ghosts";
 import type { Id, Note } from "../../api/types";
 import { drumLabel } from "./drummap";
+import type { ChordSpan } from "./chordTrack";
+import { drawChords } from "./drawChords";
 import {
   beatToX, drumW, gridBottom, inScale, isBlackKey, KEYS_W, pitchName, pitchOfRow, pitchToY, rowOfPitch, RULER_H, topRow, VEL_H, type Rect,
   type View,
@@ -37,7 +40,8 @@ export interface Scene {
   view: View;
   notes: readonly Note[];
   /** The track's other clips' notes, drawn dimmed behind (beats in this clip's time). */
-  ghosts: readonly Note[];
+  /** Other clips' notes, with their track's colour when it is known. */
+  ghosts: readonly (Note & { color?: string })[];
   selected: ReadonlySet<Id>;
   /** Track colour for the notes. */
   color: string;
@@ -65,6 +69,8 @@ export interface Scene {
   layers?: { still: readonly Note[]; moving: readonly Note[] } | null;
   /** The transport's loop region in this clip's time (beats), or null. */
   loop?: readonly [number, number] | null;
+  /** The chord track, named along the top of the grid (off: null). */
+  chords?: readonly ChordSpan[] | null;
 }
 
 export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): void {
@@ -130,9 +136,9 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
     const x1 = v.drums ? x0 + drumW(v) : beatToX(n.start + n.length, v);
     if (x1 < KEYS_W || x0 > W) continue;
     const y = pitchToY(n.pitch, v);
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fillStyle = n.color ? tint(n.color, 0.12) : "rgba(255,255,255,0.06)";
     ctx.fillRect(x0 + 0.5, y + 1, Math.max(2, x1 - x0 - 1), v.keyH - 2);
-    ctx.strokeStyle = "rgba(255,255,255,0.16)";
+    ctx.strokeStyle = n.color ? tint(n.color, 0.4) : "rgba(255,255,255,0.16)";
     ctx.strokeRect(x0 + 1, y + 1.5, Math.max(1, x1 - x0 - 2), v.keyH - 3);
   }
 
@@ -172,6 +178,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
     ctx.lineTo(px, gb);
     ctx.stroke();
   }
+  if (s.chords) drawChords(ctx, s.chords, v, pal, W);
   ctx.restore();
 
   // ---- Ruler ----

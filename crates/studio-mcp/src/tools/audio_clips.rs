@@ -88,6 +88,7 @@ pub fn describe(p: &Project, clip: Id) -> Value {
         fade_in_beats,
         fade_out_beats,
         props,
+        ..
     } = &c.content
     else {
         return Value::Null;

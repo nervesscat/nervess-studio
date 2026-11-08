@@ -13,11 +13,14 @@ import * as g from "./geometry";
 import { Toolbar, type Tool } from "./Toolbar";
 import { drumName, isDrumKind } from "./drummap";
 import { drumRows, foldRows, pitchAtRow, rowOf, sameRows, shiftRows, type RowMap } from "./rows";
+import { ArpButton } from "./ArpButton";
+import { StrumButton } from "./StrumButton";
 import { AutomationLane } from "./AutomationLane";
 import { transformArgs, type Transform } from "./transforms";
 import { api } from "../../api/client";
 import { chordTrack, chordTrackText } from "./chordTrack";
 import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
+import { StepInput } from "./StepInput";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
 import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
@@ -896,6 +899,15 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         setGhostSource={(ghostSource) => setPrefs({ ghostSource, ghosts: true })}
         chords={prefs.chords}
         setChords={(chords) => setPrefs({ chords })}
+        arp={
+          <ArpButton
+            clip={clip.id}
+            notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes}
+            run={run}
+            onDone={(ids) => setSelected(new Set(ids))}
+          />
+        }
+        strum={<StrumButton notes={selected.size ? notes.filter((n) => selected.has(n.id)) : notes} apply={updateNotes} />}
         follow={prefs.follow}
         setFollow={(follow) => setPrefs({ follow })}
         lock={prefs.lock}
@@ -904,6 +916,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         onFunction={runFunction}
         inspected={inspected ?? null}
         onInspect={inspect}
+        extra={
+          <StepInput
+            clip={clip}
+            bar={bar}
+            grid={grid}
+            cursor={cursor}
+            setCursor={setCursor}
+            run={run}
+            onAdded={(ids) => setSelected(new Set(ids))}
+          />
+        }
       />
       <div className="pr-canvas-wrap" ref={wrap}>
         <canvas

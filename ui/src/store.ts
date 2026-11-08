@@ -6,7 +6,7 @@ import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
-export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "input" | "controllers" | "midimon";
+export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon";
 
 /** Layout and editing preferences; kept in localStorage per browser. */
 export interface UiState {
@@ -77,6 +77,21 @@ const now = () => (typeof performance !== "undefined" ? performance.now() : Date
 /** A burst of seeks (held Ctrl+Arrow, typing positions) logs once, where it landed. */
 export const SEEK_LOG_MS = 400;
 let seekTimer: ReturnType<typeof setTimeout> | undefined;
+/** The loop button's toggles, one after another (see `toggleLoop`). */
+let loopQueue: Promise<void> = Promise.resolve();
+
+/** Resolves once the project in the store passes `check`, or after `ms` (the change never came). */
+function projectShows(get: () => StudioState, check: (p: Project) => boolean, ms = 1000): Promise<void> {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const look = () => {
+      const p = get().project;
+      if ((p && check(p)) || Date.now() - started >= ms) resolve();
+      else setTimeout(look, 10);
+    };
+    look();
+  });
+}
 /** The record button's toggles, one after another (see `toggleRecord`). */
 let recordQueue: Promise<void> = Promise.resolve();
 
@@ -126,6 +141,8 @@ export interface StudioState {
   ) => void;
   /** Sends commands to the studio as one undo step; the new project arrives over the socket. */
   run: (...commands: Command[]) => Promise<number[][]>;
+  /** Freezes (renders, then plays the render) or unfreezes a track; one undo step either way. */
+  freezeTrack: (track: Id, on: boolean) => Promise<void>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   /** Logs a taste event (audition, solo, preset browse...). Fire and forget. */
@@ -247,6 +264,14 @@ export const useStudio = create<StudioState>((set, get) => {
         return [];
       }
     },
+    freezeTrack: async (track, on) => {
+      try {
+        await (on ? api.freezeTrack(track) : api.unfreezeTrack(track));
+        set({ error: null });
+      } catch (e) {
+        fail(e);
+      }
+    },
     undo: async () => {
       try {
         await api.undo();
@@ -285,17 +310,22 @@ export const useStudio = create<StudioState>((set, get) => {
       set((s) => ({ transport: { ...s.transport, position_beats: b, at: now() } }));
       return transportCall("seek", b);
     },
-    toggleLoop: async () => {
-      const { project, lastLoop, run, note } = get();
-      if (!project) return;
-      if (project.loop_region) {
-        note("loop", { enabled: false, region: project.loop_region });
-        await run({ type: "set_loop_region", region: null });
-      } else {
-        const region = lastLoop ?? [0, beatsPerBar(project.time_signature) * 4];
-        note("loop", { enabled: true, region });
+    // One toggle at a time, each after the project shows the last one's change: a quick
+    // Ctrl+L, Ctrl+L used to read the loop before the first change came back, so both turned
+    // it on.
+    toggleLoop: () => {
+      const next = loopQueue.then(async () => {
+        const { project, lastLoop, run, note } = get();
+        if (!project) return;
+        const region: [number, number] | null = project.loop_region
+          ? null
+          : (lastLoop ?? [0, beatsPerBar(project.time_signature) * 4]);
+        note("loop", { enabled: region !== null, region: region ?? project.loop_region });
         await run({ type: "set_loop_region", region });
-      }
+        await projectShows(get, (p) => (p.loop_region === null) === (region === null));
+      });
+      loopQueue = next.catch(() => {});
+      return next;
     },
     setDialog: (dialog) => set({ dialog }),
     saveProject: async () => {

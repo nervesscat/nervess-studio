@@ -13,7 +13,8 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Builds the plugin library once and lays out the bundle.
+/// Builds the plugin library once and lays out the bundle. `NERVESS_TEST_LV2_PLUGIN` names a
+/// library built already (a cross-compiled run, as under wine, cannot start cargo itself).
 fn bundle() -> &'static Path {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     PATH.get_or_init(|| {
@@ -22,38 +23,10 @@ fn bundle() -> &'static Path {
             .map(PathBuf::from)
             .unwrap_or_else(|| manifest.join("../../target"))
             .join("lv2-test-plugin");
-        let out = Command::new(env!("CARGO"))
-            .current_dir(manifest)
-            .args(["build", "-p", "studio-lv2-test", "--message-format=json"])
-            .env("CARGO_TARGET_DIR", &target)
-            .output()
-            .expect("cargo runs");
-        assert!(
-            out.status.success(),
-            "building the test plugin failed:\n{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let lib = String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-            .filter(|m| {
-                m["reason"] == "compiler-artifact" && m["target"]["name"] == "nervess_test_lv2"
-            })
-            .flat_map(|m| {
-                m["filenames"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter_map(|f| f.as_str().map(PathBuf::from))
-            })
-            .find(|f| {
-                matches!(
-                    f.extension().and_then(|e| e.to_str()),
-                    Some("so" | "dylib" | "dll")
-                )
-            })
-            .expect("the build names the plugin library");
+        let lib = match std::env::var_os("NERVESS_TEST_LV2_PLUGIN") {
+            Some(prebuilt) => PathBuf::from(prebuilt),
+            None => build_library(manifest, &target),
+        };
         let dir = target
             .join(format!("bundle-{}", std::process::id()))
             .join("nervess-test.lv2");
@@ -66,6 +39,40 @@ fn bundle() -> &'static Path {
         std::fs::copy(ttl.join("plugins.ttl"), dir.join("plugins.ttl")).unwrap();
         dir
     })
+}
+
+/// Builds `studio-lv2-test` into `target` and returns its library.
+fn build_library(manifest: &Path, target: &Path) -> PathBuf {
+    let out = Command::new(env!("CARGO"))
+        .current_dir(manifest)
+        .args(["build", "-p", "studio-lv2-test", "--message-format=json"])
+        .env("CARGO_TARGET_DIR", target)
+        .output()
+        .expect("cargo runs");
+    assert!(
+        out.status.success(),
+        "building the test plugin failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "compiler-artifact" && m["target"]["name"] == "nervess_test_lv2")
+        .flat_map(|m| {
+            m["filenames"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|f| f.as_str().map(PathBuf::from))
+        })
+        .find(|f| {
+            matches!(
+                f.extension().and_then(|e| e.to_str()),
+                Some("so" | "dylib" | "dll")
+            )
+        })
+        .expect("the build names the plugin library")
 }
 
 fn find(uri: &str) -> PluginDesc {
@@ -169,6 +176,22 @@ fn the_sidechain_key_reaches_its_inputs() {
     let (mut l, mut r) = (vec![1.0; 64], vec![1.0; 64]);
     fx.process(&mut l, &mut r);
     assert!((l[0] - 1.0).abs() < 1e-6, "{}", l[0]);
+}
+
+#[test]
+fn the_transport_reaches_a_time_port() {
+    let _s = serial();
+    let mut fx = gain();
+    let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+    fx.process(&mut l, &mut r);
+    assert_eq!(fx.latency(), 32, "stopped");
+    fx.set_tempo(93.0);
+    fx.set_position(8.0);
+    fx.process(&mut l, &mut r);
+    assert_eq!(fx.latency(), 93, "playing at the tempo the engine gave");
+    // A block without a position: the transport stopped.
+    fx.process(&mut l, &mut r);
+    assert_eq!(fx.latency(), 32);
 }
 
 #[test]

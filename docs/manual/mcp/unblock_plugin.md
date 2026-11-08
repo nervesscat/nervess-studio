@@ -2,7 +2,7 @@
 
 # `unblock_plugin`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Plugins · `crates/studio-mcp/src/tools/plugins.rs`
 
 Lift a block on a plugin file (one the user blocked, or one that crashed the scanner) and scan it again. A plugin that still crashes is blocked again.
 

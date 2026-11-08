@@ -26,6 +26,7 @@ pub const DIRECT_PRIORITY: i32 = 70;
 pub const RTKIT_PRIORITY: i32 = 10;
 /// rtkit only serves threads whose process has a CPU time limit for realtime threads: a thread
 /// that spins this long without sleeping is stopped (`SIGXCPU`) instead of freezing the machine.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const RTTIME_USEC: u64 = 200_000;
 
 /// How the audio thread is scheduled.
@@ -120,8 +121,19 @@ pub fn promote_when_ready(slot: &ThreadSlot, sample_rate: u32, wait: Duration) -
     promote(tid, sample_rate)
 }
 
+/// Makes the calling thread, a worker the audio thread waits for, realtime one priority below
+/// the audio thread. For the thread's own start, not the audio path (it may wait on rtkit).
+pub fn promote_worker() -> RealtimeStatus {
+    promote_at(current_tid(), -1)
+}
+
 /// Makes thread `tid` (of this process) realtime: directly when allowed, else through rtkit.
 pub fn promote(tid: i32, _sample_rate: u32) -> RealtimeStatus {
+    promote_at(tid, 0)
+}
+
+/// [`promote`], `below` priorities lower than the audio thread's (0 or negative).
+fn promote_at(tid: i32, below: i32) -> RealtimeStatus {
     let (policy, priority) = thread_policy(tid);
     if is_realtime(policy) {
         return status(policy, priority, "already", None);
@@ -129,7 +141,7 @@ pub fn promote(tid: i32, _sample_rate: u32) -> RealtimeStatus {
     if std::env::var_os("NERVESS_NO_REALTIME").is_some_and(|v| !v.is_empty() && v != "0") {
         return status(policy, priority, "off", None);
     }
-    let direct = set_fifo(tid, direct_priority(rtprio_limit()));
+    let direct = set_fifo(tid, (direct_priority(rtprio_limit()) + below).max(1));
     let direct_err = match direct {
         Ok(()) => {
             let (p, prio) = thread_policy(tid);
@@ -137,7 +149,7 @@ pub fn promote(tid: i32, _sample_rate: u32) -> RealtimeStatus {
         }
         Err(e) => e,
     };
-    match rtkit_promote(tid) {
+    match rtkit_promote(tid, below) {
         Ok(()) => {
             let (p, prio) = thread_policy(tid);
             if is_realtime(p) {
@@ -175,7 +187,7 @@ fn status(
 }
 
 fn is_realtime(policy: &str) -> bool {
-    matches!(policy, "fifo" | "rr")
+    matches!(policy, "fifo" | "rr" | "time_critical")
 }
 
 /// The priority to ask for directly under an `RLIMIT_RTPRIO` of `limit` (`None`: unlimited).
@@ -215,7 +227,9 @@ pub fn system_check() -> SystemCheck {
     let rtkit = rtkit_installed();
     let busctl = on_path("busctl");
     let groups = realtime_groups();
-    let possible = root || rtprio_limit != Some(0) || (rtkit && busctl);
+    // Off Linux the platform's audio API or the promotion above does it: no Linux advice.
+    let possible =
+        !cfg!(target_os = "linux") || root || rtprio_limit != Some(0) || (rtkit && busctl);
     let advice = (!possible).then(|| {
         if !rtkit {
             "install rtkit (Arch: pacman -S rtkit), or install realtime-privileges and add \
@@ -282,7 +296,7 @@ fn busctl(args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn rtkit_promote(tid: i32) -> Result<(), String> {
+fn rtkit_promote(tid: i32, below: i32) -> Result<(), String> {
     if !rtkit_installed() {
         return Err("not installed".into());
     }
@@ -296,7 +310,7 @@ fn rtkit_promote(tid: i32) -> Result<(), String> {
     .ok()
     .and_then(|o| parse_busctl_int(&o))
     .unwrap_or(RTKIT_PRIORITY as i64);
-    let prio = (max as i32).clamp(1, DIRECT_PRIORITY);
+    let prio = (max as i32 + below).clamp(1, DIRECT_PRIORITY);
     limit_rttime()?;
     let pid = std::process::id().to_string();
     busctl(&[
@@ -428,7 +442,94 @@ mod sys {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Windows: the audio thread is raised to `THREAD_PRIORITY_TIME_CRITICAL` in its own process.
+/// WASAPI's callback thread is not registered with MMCSS, so nothing else does it.
+#[cfg(windows)]
+mod sys {
+    type Handle = *mut std::ffi::c_void;
+    const THREAD_SET_INFORMATION: u32 = 0x0020;
+    const THREAD_QUERY_INFORMATION: u32 = 0x0040;
+    const THREAD_PRIORITY_HIGHEST: i32 = 2;
+    const THREAD_PRIORITY_TIME_CRITICAL: i32 = 15;
+    const THREAD_PRIORITY_ERROR_RETURN: i32 = 0x7FFF_FFFF;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentThreadId() -> u32;
+        fn OpenThread(access: u32, inherit: i32, tid: u32) -> Handle;
+        fn GetThreadPriority(thread: Handle) -> i32;
+        fn SetThreadPriority(thread: Handle, priority: i32) -> i32;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+
+    /// Runs `f` on an open handle to thread `tid`, closed afterwards.
+    fn with_thread<T>(tid: i32, access: u32, f: impl FnOnce(Handle) -> T) -> Option<T> {
+        // SAFETY: plain Win32 calls; the handle is checked for null and closed here.
+        unsafe {
+            let h = OpenThread(access, 0, tid as u32);
+            if h.is_null() {
+                return None;
+            }
+            let out = f(h);
+            CloseHandle(h);
+            Some(out)
+        }
+    }
+
+    pub fn current_tid() -> i32 {
+        // SAFETY: GetCurrentThreadId has no preconditions.
+        unsafe { GetCurrentThreadId() as i32 }
+    }
+
+    /// `time_critical` at 15, else `other` with its Win32 level.
+    pub fn thread_policy(tid: i32) -> (&'static str, i32) {
+        // SAFETY: GetThreadPriority on a handle opened by `with_thread`.
+        match with_thread(tid, THREAD_QUERY_INFORMATION, |h| unsafe {
+            GetThreadPriority(h)
+        }) {
+            Some(THREAD_PRIORITY_ERROR_RETURN) | None => ("unknown", 0),
+            Some(p) if p == THREAD_PRIORITY_TIME_CRITICAL => ("time_critical", p),
+            Some(p) => ("other", p),
+        }
+    }
+
+    /// The audio thread (`priority` at or above [`super::DIRECT_PRIORITY`]) goes time-critical;
+    /// anything asked below that goes to highest.
+    pub fn set_fifo(tid: i32, priority: i32) -> Result<(), String> {
+        let level = if priority >= super::DIRECT_PRIORITY {
+            THREAD_PRIORITY_TIME_CRITICAL
+        } else {
+            THREAD_PRIORITY_HIGHEST
+        };
+        let ok = with_thread(tid, THREAD_SET_INFORMATION, |h| {
+            // SAFETY: a valid handle from OpenThread with THREAD_SET_INFORMATION.
+            unsafe { SetThreadPriority(h, level) != 0 }
+        });
+        match ok {
+            Some(true) => Ok(()),
+            Some(false) => Err("SetThreadPriority refused".into()),
+            None => Err("OpenThread refused".into()),
+        }
+    }
+
+    pub fn rtprio_limit() -> Option<u64> {
+        None
+    }
+    pub fn memlock_limit() -> Option<u64> {
+        None
+    }
+    pub fn limit_rttime() -> Result<(), String> {
+        Err("not Linux".into())
+    }
+    pub fn is_root() -> bool {
+        false
+    }
+    pub fn realtime_groups() -> Vec<String> {
+        Vec::new()
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 mod sys {
     pub fn current_tid() -> i32 {
         1
@@ -501,6 +602,34 @@ mod tests {
             assert!(!s.realtime);
             assert_eq!(s.priority, 0);
         }
+    }
+
+    #[test]
+    fn a_worker_runs_just_below_the_audio_thread() {
+        let worker = std::thread::spawn(|| (promote_worker(), current_thread()))
+            .join()
+            .unwrap();
+        let (status, seen) = worker;
+        if cfg!(target_os = "linux") && status.realtime {
+            assert_eq!(seen.policy, "fifo");
+            assert!(seen.priority >= 1 && seen.priority < DIRECT_PRIORITY.max(2));
+        } else {
+            assert!(!seen.realtime || status.via == "already");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_audio_thread_goes_time_critical_once() {
+        let (first, second) = std::thread::spawn(|| {
+            let first = promote(current_tid(), 48_000);
+            (first, promote(current_tid(), 48_000))
+        })
+        .join()
+        .unwrap();
+        assert!(first.realtime, "{first:?}");
+        assert_eq!((first.policy, first.via), ("time_critical", "direct"));
+        assert_eq!((second.policy, second.via), ("time_critical", "already"));
     }
 
     #[test]

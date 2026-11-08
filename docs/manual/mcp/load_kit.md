@@ -66,7 +66,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
 {
-  "device": 304,
+  "device": 1444,
   "kind": "synth.drummachine",
   "pads": {
     "1": {
@@ -76,7 +76,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "3": "909 Snare",
     "7": "909 Closed Hat"
   },
-  "revision": 38
+  "revision": 57
 }
 ```
 

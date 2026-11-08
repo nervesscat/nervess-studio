@@ -24,6 +24,7 @@ mod per_track;
 mod play;
 mod qc;
 mod recordings;
+mod recover;
 mod render;
 mod replay;
 mod run;
@@ -103,6 +104,24 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// The unsaved work a studio left in its data dir (after a crash, or a quit without
+    /// saving): list it, save one to a project file (`--save N [-o file]`), or discard one.
+    Recover {
+        /// The studio's data dir (default: the platform's).
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// Save unsaved work N (as listed) to its file, or to `-o`.
+        #[arg(long, conflicts_with = "discard")]
+        save: Option<usize>,
+        /// Where `--save` writes (default: the file it belongs to, else <data>/projects).
+        #[arg(short, long, requires = "save")]
+        out: Option<PathBuf>,
+        /// Delete unsaved work N.
+        #[arg(long)]
+        discard: Option<usize>,
+        #[arg(long, value_enum, default_value = "md")]
+        format: OutFormat,
+    },
     /// List the project templates `nervess new --template` starts from.
     Templates {
         /// Only this genre.
@@ -158,6 +177,15 @@ enum Cmd {
         #[arg(long, conflicts_with = "params")]
         kinds: bool,
         #[arg(long, value_enum, default_value = "json")]
+        format: OutFormat,
+    },
+    /// Show one factory preset: every parameter in its unit, and what it moves from the default.
+    Preset {
+        /// Device kind, short name or search words (synth.dx, dx, "tape echo").
+        kind: String,
+        /// Preset name (case-insensitive; a unique part also matches).
+        name: String,
+        #[arg(long, value_enum, default_value = "md")]
         format: OutFormat,
     },
     /// List factory presets, optionally of devices matching a kind or search words.
@@ -226,6 +254,9 @@ enum Cmd {
         /// Fold to mono (both channels the same).
         #[arg(long)]
         mono: bool,
+        /// Cut silence from both ends: below this level, -60 dBFS when given without a value.
+        #[arg(long, allow_hyphen_values = true, num_args = 0..=1, default_missing_value = "-60")]
+        trim: Option<f32>,
         /// Replace an existing output file.
         #[arg(long)]
         force: bool,
@@ -750,6 +781,26 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             let saved = studio_files::project::save(&path, session.project())?;
             print_json(&json!({ "saved": saved }));
         }
+        Cmd::Recover {
+            data,
+            save,
+            out,
+            discard,
+            format,
+        } => {
+            let data = data.unwrap_or_else(studio_server::default_data_dir);
+            if let Some(n) = save {
+                print_json(&recover::save(&data, n, out)?);
+            } else if let Some(n) = discard {
+                print_json(&recover::discard(&data, n)?);
+            } else {
+                let v = recover::list(&data);
+                match format {
+                    OutFormat::Json => print_json(&v),
+                    OutFormat::Md => print!("{}", recover::markdown(&v)),
+                }
+            }
+        }
         Cmd::Templates {
             genre,
             data,
@@ -876,6 +927,13 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             match format {
                 OutFormat::Json => print_json(&devices::devices_json(&infos, params)),
                 OutFormat::Md => out(&devices::devices_markdown(&infos, params)),
+            }
+        }
+        Cmd::Preset { kind, name, format } => {
+            let (v, md) = devices::preset_show(&kind, &name)?;
+            match format {
+                OutFormat::Json => print_json(&v),
+                OutFormat::Md => print!("{md}"),
             }
         }
         Cmd::Presets {
@@ -1130,6 +1188,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
             gain,
             normalize,
             mono,
+            trim,
             force,
         } => {
             if interchange::handles(&input, &output) {
@@ -1145,6 +1204,7 @@ fn dispatch(cmd: Cmd) -> Result<i32> {
                 gain_db: gain,
                 normalize_db: normalize,
                 mono,
+                trim_db: trim,
             };
             let file = convert::convert(&input, &output, &opts)?;
             print_json(&serde_json::to_value(&file)?);

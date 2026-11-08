@@ -403,6 +403,8 @@ export type ClipContent =
       fade_out_beats: number;
       /** Left out when every property is at its default. */
       props?: AudioClipProps;
+      /** Tempo-following, warp markers and pitch; absent for a plain clip. */
+      warp?: Warp;
     };
 
 /** Mirrors `studio_core::NormalizeMode`. */
@@ -432,6 +434,33 @@ export interface AudioClipProps {
   normalize_loudness_db?: number;
   remove_dc: boolean;
   gain_envelope?: GainPoint[];
+}
+
+/** How a warped clip is stretched (`studio_core::WarpMode`). */
+export type WarpMode = "tonal" | "beats" | "repitch";
+
+/** Pins a moment of the sample to a beat of the clip (`studio_core::WarpMarker`). */
+export interface WarpMarker {
+  id: Id;
+  /** Seconds into the sample file. */
+  sample_seconds: number;
+  /** Beats from the clip's start in the arrangement. */
+  beat: Beats;
+}
+
+/** An audio clip's stretch and pitch settings (`studio_core::Warp`). */
+export interface Warp {
+  /** Follow the project's tempo. */
+  enabled: boolean;
+  original_bpm?: number;
+  mode: WarpMode;
+  /** Sorted by sample time; beats rise with it. */
+  markers?: WarpMarker[];
+  /** Semitones, -48..48. */
+  transpose: number;
+  /** -100..100. */
+  cents: number;
+  preserve_formants: boolean;
 }
 
 export interface Note {
@@ -634,6 +663,17 @@ export interface TransportState {
 /** `panic` silences every note and effect tail at once. */
 export type TransportAction = "play" | "stop" | "seek" | "toggle" | "panic";
 
+/** How the audio thread is scheduled (`studio_engine::rt::RealtimeStatus`). */
+export interface RealtimeStatus {
+  realtime: boolean;
+  /** fifo, rr, other, batch, idle or unknown. */
+  policy: string;
+  priority: number;
+  /** already (the sound server's), direct, rtkit, off (NERVESS_NO_REALTIME), none, unknown. */
+  via: string;
+  error?: string;
+}
+
 /** What the studio plays on (GET /api/audio); `device` is null on the silent clock. */
 export interface AudioInfo {
   device: string | null;
@@ -641,9 +681,13 @@ export interface AudioInfo {
   channels: number;
   /** Why there is no device, when there is none. */
   fallback: string | null;
+  /** How the audio thread is scheduled; null on the silent clock. */
+  realtime?: RealtimeStatus | null;
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** How far what is heard trails the transport: the delay compensation the devices' latency needs, in frames. */
+  latency_frames?: number;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
   /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
@@ -1083,7 +1127,9 @@ export type ServerMessage =
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame)
   | ({ type: "io" } & IoStatus)
-  | ({ type: "midi_in" } & MidiInEvent);
+  | ({ type: "midi_in" } & MidiInEvent)
+  /** The studio is stopping (it autosaved first); the socket closes next. */
+  | { type: "shutdown" };
 
 // User presets, chains and templates (studio-files `presets.rs`) and their HTTP replies.
 
@@ -1255,6 +1301,13 @@ export interface RunningPlugin {
   /** It has an editor that can be shown on this system. */
   has_editor: boolean;
   editor_open: boolean;
+  /** Runs in a host process of its own (`studio_host::sandbox`). */
+  sandboxed: boolean;
+  pid: number | null;
+  /** Its host exited or stopped answering: bypassed until reloaded. */
+  crashed: boolean;
+  /** It stopped answering (rather than exiting). */
+  hung: boolean;
 }
 
 /** Step input: notes and chords played while not recording land in `clip` at `cursor`. */

@@ -2,7 +2,7 @@
 
 # `inbox_done`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › The human's requests · `crates/studio-mcp/src/tools/inbox.rs`
 
 Mark an inbox request handled, with a short reply the human sees next to it (what you did, or why you could not).
 
@@ -39,4 +39,31 @@ Mark an inbox request handled, with a short reply the human sees next to it (wha
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "id": 1,
+    "reply": "Lowered the Bass cutoff to 450 Hz"
+  },
+  "name": "inbox_done"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "at_ms": 1767234060000,
+  "by": "human",
+  "handled": {
+    "at_ms": 1767231960000,
+    "by": "docs",
+    "reply": "Lowered the Bass cutoff to 450 Hz"
+  },
+  "id": 1,
+  "text": "make the bass a little darker"
+}
+```
+

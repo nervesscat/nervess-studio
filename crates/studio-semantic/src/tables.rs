@@ -412,6 +412,41 @@ static TABLES: &[(&str, Table)] = &[
         ],
     ),
     (
+        "synth.ms20",
+        &[
+            (Brighter, &[filter_brighter!("lp_cutoff")]),
+            (Darker, &[mul("lp_cutoff", 0.62, 150.0, 18000.0)]),
+            (
+                Warmer,
+                &[
+                    mul("lp_cutoff", 0.8, 400.0, 18000.0),
+                    add("drive", 0.1, 0.0, 0.6),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("eg2_attack", 0.4, 0.001, 10.0),
+                    mul("eg2_decay", 0.75, 0.05, 10.0),
+                    add("f_eg", 0.1, -1.0, 0.9),
+                ],
+            ),
+            (MoreSpace, &[mul("eg2_release", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[add("drive", 0.2, 0.0, 1.0), add("lp_peak", 0.1, 0.0, 0.9)],
+            ),
+            (
+                Softer,
+                &[
+                    mul("eg2_attack", 3.0, 0.01, 1.0),
+                    mul("lp_cutoff", 0.8, 400.0, 18000.0),
+                    add("drive", -0.1, 0.0, 1.0),
+                ],
+            ),
+        ],
+    ),
+    (
         "synth.poly",
         &[
             (
@@ -1426,6 +1461,49 @@ static TABLES: &[(&str, Table)] = &[
                 &[
                     add("mix", -0.08, 0.05, 1.0),
                     mul("high_cut", 0.85, 2000.0, 20_000.0),
+                ],
+            ),
+        ],
+    ),
+    (
+        "synth.sem",
+        &[
+            (
+                Brighter,
+                &[filter_brighter!("cutoff"), add("env_amt", 0.08, -1.0, 0.85)],
+            ),
+            (
+                Darker,
+                &[
+                    mul("cutoff", 0.62, 150.0, 18000.0),
+                    add("env_amt", -0.08, -1.0, 1.0),
+                ],
+            ),
+            (
+                Warmer,
+                &[
+                    mul("cutoff", 0.8, 400.0, 18000.0),
+                    add("v2_level", 0.15, 0.0, 0.9),
+                ],
+            ),
+            (
+                Punchier,
+                &[
+                    mul("e2_attack", 0.4, 0.001, 10.0),
+                    mul("e1_decay", 0.75, 0.05, 10.0),
+                    add("env_amt", 0.15, -1.0, 0.85),
+                ],
+            ),
+            (MoreSpace, &[mul("e2_decay", 1.5, 0.1, 4.0)]),
+            (
+                Dirtier,
+                &[add("resonance", 0.15, 0.0, 0.8), add("fm", 0.1, 0.0, 0.5)],
+            ),
+            (
+                Softer,
+                &[
+                    mul("e2_attack", 3.0, 0.01, 1.0),
+                    mul("cutoff", 0.8, 400.0, 18000.0),
                 ],
             ),
         ],
@@ -3043,7 +3121,13 @@ static TABLES: &[(&str, Table)] = &[
 const FM: &[&str] = &["synth.fm4", "synth.dx"];
 
 /// Devices whose moves are computed from their state (FM algorithms, pads, enabled bands).
-const COMPUTED: &[&str] = &["synth.fm4", "synth.dx", "synth.drumsampler", "fx.pro_eq"];
+const COMPUTED: &[&str] = &[
+    "synth.fm4",
+    "synth.dx",
+    "synth.drumsampler",
+    "synth.drummachine",
+    "fx.pro_eq",
+];
 
 /// Whether `kind` has a table (and so never uses the generic mapping).
 pub fn has_table(kind: &str) -> bool {
@@ -3066,6 +3150,7 @@ pub fn moves(
 ) -> Option<Vec<Move>> {
     match info.kind {
         "synth.drumsampler" => return crate::computed::drumsampler(info, values, adjective),
+        "synth.drummachine" => return crate::computed::drummachine(info, values, adjective),
         "fx.pro_eq" => return crate::computed::pro_eq(info, values, adjective),
         k if FM.contains(&k) => return fm_moves(info, values, adjective),
         _ => {}

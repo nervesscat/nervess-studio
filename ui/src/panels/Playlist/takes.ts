@@ -1,6 +1,6 @@
 // The context menu of a clip with takes (passes of a loop recording).
 
-import type { Clip, Command } from "../../api/types";
+import type { Clip, Command, Id } from "../../api/types";
 import { SEPARATOR, type MenuEntry, type MenuItem } from "../../overlays/ContextMenu/menu";
 import { useStudio } from "../../store";
 
@@ -46,4 +46,15 @@ export function takeMenu(clip: Clip, clipCount: number, removeClips: () => void,
     ...takeEntries(clip, lanes),
     { label: clipCount > 1 ? `Delete ${clipCount} clips` : "Delete clip", danger: true, run: removeClips },
   ];
+}
+
+/**
+ * The take lanes open after toggling them on the selected clips: those of them with takes open
+ * if any of them was closed, else they all close. Other clips keep their lanes.
+ */
+export function toggleSelectedLanes(open: readonly Id[], clips: readonly Clip[], selected: readonly Id[]): Id[] {
+  const withTakes = clips.filter((c) => selected.includes(c.id) && (c.takes?.length ?? 0) > 0).map((c) => c.id);
+  if (withTakes.length === 0) return [...open];
+  if (withTakes.some((id) => !open.includes(id))) return [...open, ...withTakes.filter((id) => !open.includes(id))];
+  return open.filter((id) => !withTakes.includes(id));
 }

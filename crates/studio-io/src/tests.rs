@@ -717,3 +717,111 @@ fn an_input_route_filters_remaps_and_transposes_what_plays() {
     r.midi.send("Keystation", &[0x90, 64, 100]);
     assert_eq!(*r.played.lock().unwrap(), vec![(k, 64, true)]);
 }
+
+#[test]
+fn step_input_writes_chords_at_the_cursor_and_follows_the_keys_not_the_pedal() {
+    let mut r = rig();
+    r.run(Command::AddMidiClip {
+        track: r.keys,
+        start: 4.0,
+        length: 4.0,
+        name: None,
+    });
+    let clip = r.session.project().clips[0].id;
+    let input = StepInput {
+        clip,
+        cursor: 0.0,
+        step: 0.5,
+        gate: 1.0,
+    };
+    assert!(r
+        .live
+        .set_step_input(Some(StepInput { clip: 999, ..input }))
+        .is_err());
+    r.live.set_step_input(Some(input)).unwrap();
+    r.live.connect_midi("Keystation").unwrap();
+    r.midi.send("Keystation", &[0xb0, 64, 127]); // pedal down: ignored by step input
+    for (p, on) in [
+        (60, true),
+        (64, true),
+        (60, false),
+        (64, false),
+        (67, true),
+        (67, false),
+    ] {
+        r.live.note(p, 0.8, on, None);
+    }
+    r.live.step_advance(1).unwrap(); // a rest
+    r.live.note(72, 0.8, true, None);
+    r.live.note(72, 0.0, false, None);
+    let steps: Vec<Command> = r
+        .events
+        .try_iter()
+        .filter_map(|e| match e {
+            LiveEvent::Step { command } => Some(command),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(steps.len(), 3);
+    for c in steps {
+        r.run(c);
+    }
+    let ClipContent::Midi { notes } = &r.session.project().clips[0].content else {
+        panic!()
+    };
+    let n: Vec<_> = notes.iter().map(|n| (n.pitch, n.start)).collect();
+    assert_eq!(n, vec![(60, 0.0), (64, 0.0), (67, 0.5), (72, 1.5)]);
+    assert_eq!(r.live.status().step_input.unwrap().cursor, 2.0);
+    // The clip removed: step input goes off.
+    r.run(Command::RemoveClip { clip });
+    assert!(r.live.status().step_input.is_none());
+}
+
+#[test]
+fn the_transport_follows_an_external_clock_master() {
+    use crate::sync::ClockEvent;
+    let mut r = rig();
+    r.live.connect_midi("Knobs").unwrap();
+    r.live.set_clock_in(Some("Knobs".into()));
+    r.drain();
+    // A drum machine at 100 BPM: a tick every 25 ms.
+    fn tick(r: &Rig, t: &mut u64, n: u32) {
+        for _ in 0..n {
+            *t += 25_000;
+            r.midi.send_at("Knobs", *t, &[0xf8]);
+        }
+    }
+    let mut t = 0u64;
+    tick(&r, &mut t, 48);
+    r.midi.send_at("Knobs", t, &[0xfa]);
+    tick(&r, &mut t, 24);
+    r.midi.send_at("Knobs", t, &[0xfc]);
+    let syncs: Vec<_> = r
+        .drain()
+        .into_iter()
+        .filter_map(|e| match e {
+            LiveEvent::Sync { event, bpm } => Some((event, bpm)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(syncs.len(), 2, "{syncs:?}");
+    assert_eq!(syncs[0].0, ClockEvent::Started { beat: 0.0 });
+    assert_eq!(syncs[0].1, Some(100.0));
+    assert_eq!(syncs[1].0, ClockEvent::Stopped { beat: 1.0 });
+    let st = r.live.status();
+    let c = st.clock_in.unwrap();
+    assert_eq!(
+        (c.port.as_str(), c.running, c.bpm),
+        ("Knobs", false, Some(100.0))
+    );
+    // Clock plays nothing and stays out of the monitor; Start and Stop are shown.
+    assert!(r.played.lock().unwrap().is_empty());
+    assert_eq!(r.live.midi_monitor(0).messages.len(), 2);
+    // Not the master any more: clock is ignored.
+    r.live.set_clock_in(None);
+    r.midi.send_at("Knobs", t, &[0xfa]);
+    assert!(!r
+        .drain()
+        .iter()
+        .any(|e| matches!(e, LiveEvent::Sync { .. })));
+}

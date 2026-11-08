@@ -43,7 +43,7 @@ as a `solo_listen` event.
 
 The meters and peak readouts read the studio's live meter stream. The studio does not play
 audio live yet ([Transport](transport.md#playback)), so they stay at silence for now; use the
-[WAV bounce](files.md#bounce-to-wav) results (peak and RMS per file) to check levels.
+[export](files.md#export-audio) loudness reports to check levels.
 
 ## Keys (mixer focused)
 

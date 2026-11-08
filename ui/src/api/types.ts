@@ -27,6 +27,10 @@ export interface Project {
   pan_law?: PanLaw;
   /** Credits and notes; left out while empty. */
   info?: ProjectInfo;
+  /** VCA faders; absent when there are none. */
+  vcas?: Vca[];
+  /** Mixer scenes to recall; absent when there are none. */
+  scenes?: MixerScene[];
   revision?: number;
   can_undo?: boolean;
   can_redo?: boolean;
@@ -268,6 +272,14 @@ export interface Track {
   frozen?: string;
   /** Sends to return tracks; absent when there are none. Return tracks do not send. */
   sends?: Send[];
+  /** Solo safe: other tracks' solos never silence it. Absent when not. */
+  solo_safe?: boolean;
+  /** Fader link group, 0-25 (A-Z): faders, mutes and solos of a group move together. */
+  link?: number | null;
+  /** The VCA fader it is assigned to. */
+  vca?: Id | null;
+  /** The icon it shows, by name; absent: the UI picks one from its kind and instrument. */
+  icon?: string | null;
 }
 
 /** A send from a track to a return track. */
@@ -291,6 +303,36 @@ export interface Bus {
   width?: number;
   /** Summed to mono after the width (on the master: the whole mix). Absent when not. */
   mono?: boolean;
+}
+
+/** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
+export interface Vca {
+  id: Id;
+  name: string;
+  color: string;
+  volume_db: number;
+  mute: boolean;
+}
+
+/** A mixer scene: every strip's settings at one moment (studio-core `MixerScene`). */
+export interface MixerScene {
+  id: Id;
+  name: string;
+  master_db: number;
+  strips: SceneStrip[];
+  vcas?: { vca: Id; volume_db: number; mute: boolean }[];
+}
+
+export interface SceneStrip {
+  track: Id;
+  volume_db: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  trim_db: number;
+  phase_invert: boolean;
+  width: number;
+  sends?: Send[];
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
@@ -786,9 +828,24 @@ export interface MeterFrame {
   loudness?: LoudnessReadout | null;
   /** Gain reduction (dB, > 0) by device id, while effects turn their signal down. */
   reduction?: Record<string, number>;
+  /** What the devices and tracks cost the audio thread. */
+  cpu?: CpuFrame;
   /** Each track's share of the audio deadline (1.0 = all of it) by track id; tracks costing
    * under 0.01% are left out. */
   dsp?: Record<string, number>;
+}
+
+/**
+ * Render time as a share of the block's real-time budget (0.031 = 3.1% of the deadline),
+ * smoothed over about half a second. Entries below 0.05% are left out.
+ */
+export interface CpuFrame {
+  /** By device id: an instrument (with its note handling) or one effect. */
+  devices: Record<string, number>;
+  /** By track id: everything the track rendered (instrument, clips, effects). */
+  tracks: Record<string, number>;
+  /** The master chain's effects. */
+  master: number;
 }
 
 /** The open project's file (GET /api/files/current and every files call). */
@@ -1046,6 +1103,16 @@ export interface IoStatus {
   capture_notes?: number;
   /** The MIDI input the studio follows as clock master, and what it hears from it. */
   clock_in?: { port: string; running: boolean; timecode?: boolean; bpm: number | null; beat: number } | null;
+  /** The latency audio recordings compensate, as the devices report it (`null`: not reported). */
+  latency?: RecordLatency;
+}
+
+/** What a recording moves earlier: the devices' latency, in ms (`studio_io::RecordLatency`). */
+export interface RecordLatency {
+  input_ms: number | null;
+  output_ms: number | null;
+  /** Input plus output (the manual offset is separate). */
+  compensation_ms: number;
 }
 
 /** `POST /api/io/capture` answer: the new status, the clips made and how many notes landed. */
@@ -1437,6 +1504,8 @@ export interface BrowserEntry {
   key?: string;
   loop: boolean;
   tags: string[];
+  /** The user's own tags (studio-library `Entry::user_tags`). */
+  user_tags?: string[];
   category: string;
   favourite: boolean;
 }

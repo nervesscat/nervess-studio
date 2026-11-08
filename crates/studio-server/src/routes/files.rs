@@ -49,9 +49,13 @@ pub fn autosave_if_dirty(s: &mut Studio) {
     if !s.dirty() || s.autosaved_revision == s.session.revision() {
         return;
     }
-    match files::autosave(&s.data_dir, s.path.as_deref(), s.session.project()) {
-        Ok(_) => s.autosaved_revision = s.session.revision(),
-        Err(e) => eprintln!("autosave failed: {e}"),
+    let to = s.autosave_target();
+    match files::autosave_at(&to, s.path.as_deref(), s.session.project()) {
+        Ok(_) => {
+            let r = s.session.revision();
+            s.mark_autosaved(r);
+        }
+        Err(e) => tracing::error!("autosave failed: {e}"),
     }
 }
 
@@ -147,7 +151,7 @@ async fn post_open(State(st): State<AppState>, Json(body): Json<PathBody>) -> Re
         let name = project.name.clone();
         s.load(project, Some(path.clone()), &Actor::human(), Source::Ui);
         if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
-            eprintln!("recent projects: {e}");
+            tracing::warn!("recent projects: {e}");
         }
         s.file_json()
     };
@@ -243,11 +247,16 @@ async fn save_to(st: &AppState, path: PathBuf) -> Response {
     };
     let status = {
         let mut s = st.studio.lock().unwrap();
+        // Saved: the autosave it had while untitled is saved work now.
+        if let Some(auto) = s.untitled_autosave.take() {
+            let _ = studio_files::recovery::discard(&s.data_dir, &auto);
+        }
         s.path = Some(path.clone());
         // Edits made while writing keep the project dirty.
         s.saved_revision = revision;
+        s.autosaved_at = None;
         if let Err(e) = files::add_recent(&s.data_dir, &path, &name) {
-            eprintln!("recent projects: {e}");
+            tracing::warn!("recent projects: {e}");
         }
         s.session.note_event(
             &Actor::human(),
@@ -263,7 +272,7 @@ async fn save_to(st: &AppState, path: PathBuf) -> Response {
 
 fn status_of(e: &studio_files::Error) -> StatusCode {
     match e {
-        studio_files::Error::Io { source, .. } if source.kind() == std::io::ErrorKind::NotFound => {
+        studio_files::Error::Io { io, .. } if io.kind() == std::io::ErrorKind::NotFound => {
             StatusCode::NOT_FOUND
         }
         studio_files::Error::Io { .. } => StatusCode::INTERNAL_SERVER_ERROR,

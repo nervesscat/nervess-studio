@@ -37,7 +37,8 @@ fn spawn(data: &Path) -> Studio {
             .next()
             .expect("the studio says where it listens")
             .unwrap();
-        if let Some(rest) = line.strip_prefix("nervess-studio on ") {
+        // After the log's timestamp and level, when there are any.
+        if let Some((_, rest)) = line.split_once("nervess-studio on ") {
             break rest.split_whitespace().next().unwrap().to_string();
         }
     };

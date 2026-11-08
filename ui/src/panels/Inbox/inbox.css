@@ -1,15 +1,19 @@
 .side-stack { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .side-stack > .alog { flex: 1; height: auto; }
-.inbox { flex: none; height: auto; max-height: 40%; border-bottom: 1px solid var(--line); }
-.inbox-count { margin-left: auto; font: 10px var(--mono); color: var(--muted); letter-spacing: 0; }
+.inbox, .side-stack > .inbox { flex: none; height: auto; max-height: 40%; border-bottom: 1px solid var(--line); }
+.inbox-title { width: 100%; border: 0; border-radius: 0; text-align: left; cursor: pointer; font-family: var(--font); }
+.inbox-title:focus-visible { outline: 1px solid var(--accent-2); outline-offset: -1px; }
+.inbox-caret { width: 8px; color: var(--dim); }
+.inbox.is-closed { border-bottom: 0; }
+.inbox-count { margin-left: auto; font: var(--fs-tiny) var(--mono); color: var(--muted); letter-spacing: 0; }
 .inbox-count.is-open { color: var(--accent-2); }
 .inbox-form { display: flex; gap: 4px; padding: 4px 6px; }
 .inbox-form .w-select { flex: 0 1 auto; max-width: 35%; }
-.inbox-text { flex: 1; min-width: 0; height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: 11px var(--font); user-select: text; }
+.inbox-text { flex: 1; min-width: 0; height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); font: var(--fs-small) var(--font); user-select: text; }
 .inbox-text:focus { outline: none; border-color: var(--accent-2); }
 .inbox-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0 0 2px; }
-.inbox-row { padding: 2px 6px; font-size: 11px; line-height: 15px; border-left: 2px solid var(--accent-2); }
+.inbox-row { padding: 2px 6px; font-size: var(--fs-small); line-height: 15px; border-left: 2px solid var(--accent-2); }
 .inbox-row.is-done { border-left-color: transparent; color: var(--muted); }
-.inbox-meta { margin-right: 5px; font: 9.5px var(--mono); color: var(--muted); }
+.inbox-meta { margin-right: 5px; font: var(--fs-micro) var(--mono); color: var(--muted); }
 .inbox-reply { display: block; padding-left: 10px; font-style: italic; overflow-wrap: anywhere; }
 .inbox-reply b { font-style: normal; font-weight: 600; color: var(--accent-2); }

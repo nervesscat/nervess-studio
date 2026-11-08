@@ -91,5 +91,9 @@ fn time_edits_move_the_meter_changes() {
     )
     .unwrap();
     let beats: Vec<_> = p.meter_changes.iter().map(|c| c.beat).collect();
-    assert_eq!(beats, vec![16.0]);
+    assert_eq!(beats, vec![10.0, 16.0]);
+    // The 3/4 that was set inside the cut still governs the bars after it.
+    assert_eq!(p.meter_at(9.0), (4, 4));
+    assert_eq!(p.meter_at(10.0), (3, 4));
+    assert_eq!(p.meter_at(16.0), (6, 8));
 }

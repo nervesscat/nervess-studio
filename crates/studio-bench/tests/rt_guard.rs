@@ -35,6 +35,20 @@ fn an_allocation_is_caught() {
     assert!(r.allocations >= 1, "{r}");
 }
 
+#[inline(never)]
+fn allocates_here() -> Vec<u8> {
+    std::hint::black_box(vec![7u8; 32])
+}
+
+#[test]
+fn the_first_allocation_says_where_it_came_from() {
+    let (_, r) = guarded((), |_| drop(allocates_here()));
+    let bt = r.first_allocation.expect("a backtrace").to_string();
+    assert!(bt.contains("allocates_here"), "{bt}");
+    let (_, clean) = guarded((), |_| {});
+    assert!(clean.first_allocation.is_none());
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn a_sleep_is_caught() {
@@ -48,20 +62,27 @@ fn a_sleep_is_caught() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn a_lock_that_waits_is_caught() {
+    // The first guard loads symbol tables, which takes a while: get it done first.
+    drop(guarded((), |_| {}));
     let m = Arc::new(Mutex::new(0));
     let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (contend_tx, contend_rx) = std::sync::mpsc::channel();
     let holder = m.clone();
     // Another thread holds the lock a while; the guarded thread's futex wait for it is trapped
     // (and wakes at once, so `lock` retries until the holder lets go).
     let releaser = std::thread::spawn(move || {
         let g = holder.lock().unwrap();
         held_tx.send(()).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        // Hold it until the guarded thread is about to wait for it (a loaded machine can
+        // otherwise let the guarded thread start only after the lock is free).
+        contend_rx.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
         drop(g);
     });
     held_rx.recv().unwrap();
     let m2 = m.clone();
     let (_, r) = guarded((), move |_| {
+        contend_tx.send(()).unwrap();
         *m2.lock().unwrap() += 1;
     });
     releaser.join().unwrap();
@@ -247,6 +268,9 @@ fn merge(into: &mut Report, r: Report) {
     into.allocations += r.allocations;
     into.panicked |= r.panicked;
     into.syscalls_watched |= r.syscalls_watched;
+    if into.first_allocation.is_none() {
+        into.first_allocation = r.first_allocation;
+    }
     for (nr, n) in r.syscalls {
         match into.syscalls.iter_mut().find(|s| s.0 == nr) {
             Some(s) => s.1 += n,
@@ -272,7 +296,8 @@ fn check_all(instrument: bool) {
             let (mut c, p) = channel(sr);
             c.set_project(&project);
             let (r, peak) = exercise(&mut c, p, frames, 0.4);
-            if peak == 0.0 {
+            // An external instrument plays hardware over MIDI and makes no sound itself.
+            if peak == 0.0 && info.kind != "synth.external" {
                 offenders.push(format!("{} at {sr} Hz, {frames} frames: silent", info.kind));
             }
             if !r.is_clean() {

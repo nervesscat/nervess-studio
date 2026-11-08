@@ -2,7 +2,7 @@
 
 # `snapshot_render`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Track renders, comparisons, key hints · `crates/studio-mcp/src/tools/hints.rs`
 
 Render the project (or a range) and save its measurements under `label` (letters, digits, - and _; up to 64 characters; an existing label is overwritten) in <data dir>/analysis/<label>.json, for compare_renders. Saved: master peak_db, rms_db, loudness_lufs, clipped_samples, the six band levels (rms_db and rel_db, as analyze_mix reports them), each track's solo peak_db and rms_db, the range, and the project revision. Returns the saved snapshot and its path. Nothing in the project changes.
 

@@ -11,8 +11,10 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 hound = "3"
+claxon = "0.4"
 midly = { version = "0.5", default-features = false, features = ["std"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 roxmltree = "0.20"
 studio-host.workspace = true
 studio-device.workspace = true
+flate2 = "1"

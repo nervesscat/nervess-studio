@@ -28,7 +28,7 @@ pub async fn json_errors(req: Request, next: Next) -> Response {
                 .map(|s| s.to_string())
                 .or_else(|| panic.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "unknown".into());
-            eprintln!("{what} panicked: {why}");
+            tracing::error!("{what} panicked: {why}");
             return error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("internal error in {what}: {why}"),
@@ -85,6 +85,40 @@ mod tests {
     use axum::Router;
     use serde_json::Value;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn a_panic_in_a_route_is_recorded_in_the_dev_error_log_with_its_action_seq() {
+        let dir = std::env::temp_dir().join(format!("route-errlog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("errors.jsonl");
+        studio_errors::open(&path).unwrap();
+        studio_errors::install_panic_hook();
+        studio_errors::note_action(55);
+        let app = axum::Router::new()
+            .route(
+                "/api/route-boom",
+                axum::routing::get(|| async {
+                    panic!("route kaboom");
+                    #[allow(unreachable_code)]
+                    ""
+                }),
+            )
+            .layer(axum::middleware::from_fn(super::json_errors));
+        let r = app
+            .oneshot(Request::get("/api/route-boom").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let recs = studio_errors::file::read_all(&path).unwrap();
+        let rec = recs
+            .iter()
+            .find(|r| r.message == "route kaboom")
+            .expect("a panic record for the route");
+        assert_eq!(rec.level, studio_errors::Level::Panic);
+        assert_eq!(rec.action_seq, Some(55));
+        studio_errors::close();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[tokio::test]
     async fn a_panicking_handler_answers_a_500_and_the_server_goes_on() {

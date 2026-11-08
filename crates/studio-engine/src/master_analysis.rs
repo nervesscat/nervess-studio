@@ -4,9 +4,15 @@
 //! [`Analyzer`] runs on the audio thread (fixed-size state, no allocation, no locks): each block
 //! feeds left and right through a bank of band-pass biquads and into running energy sums. The
 //! result is published through [`crate::Meters`] as atomics, like the level meters.
+//!
+//! The bank's 62 filters (31 bands, two channels) run side by side, one sample at a time
+//! across all of them, from flat arrays of coefficients and state ([`Bank`]): each filter's
+//! recurrence waits on its previous sample, so running them one after another left the CPU
+//! idle most of the time, while side by side they pipeline and vectorise. Every filter
+//! computes exactly what a [`Biquad`] would.
 
 use serde::Serialize;
-use studio_dsp::biquad::{Biquad, Shape};
+use studio_dsp::biquad::{Coeffs, Shape};
 
 /// Number of spectrum bands.
 pub const BANDS: usize = 31;
@@ -54,11 +60,79 @@ impl Default for MasterAnalysis {
     }
 }
 
+/// Filters per channel in [`Bank`]: the bands, padded to a multiple of the vector width.
+const LANES_PER_CHANNEL: usize = 32;
+const LANES: usize = 2 * LANES_PER_CHANNEL;
+
+/// The band filters as flat arrays, lane `ch * LANES_PER_CHANNEL + band`, each a transposed
+/// direct form II biquad as in [`studio_dsp::biquad::Biquad`]. Padding lanes and bands the
+/// sample rate cannot hold have zero coefficients, so they output zero.
+#[derive(Clone)]
+struct Bank {
+    b0: [f32; LANES],
+    b1: [f32; LANES],
+    b2: [f32; LANES],
+    a1: [f32; LANES],
+    a2: [f32; LANES],
+    z1: [f32; LANES],
+    z2: [f32; LANES],
+}
+
+impl Bank {
+    fn new(sr: f32) -> Self {
+        let mut bank = Self {
+            b0: [0.0; LANES],
+            b1: [0.0; LANES],
+            b2: [0.0; LANES],
+            a1: [0.0; LANES],
+            a2: [0.0; LANES],
+            z1: [0.0; LANES],
+            z2: [0.0; LANES],
+        };
+        for (b, &hz) in BAND_HZ.iter().enumerate() {
+            if hz >= sr * 0.45 {
+                continue;
+            }
+            let c = Coeffs::new(Shape::BandPass, hz, BAND_Q, 0.0, sr);
+            for ch in 0..2 {
+                let i = ch * LANES_PER_CHANNEL + b;
+                bank.b0[i] = c.b0;
+                bank.b1[i] = c.b1;
+                bank.b2[i] = c.b2;
+                bank.a1[i] = c.a1;
+                bank.a2[i] = c.a2;
+            }
+        }
+        bank
+    }
+
+    fn reset(&mut self) {
+        self.z1 = [0.0; LANES];
+        self.z2 = [0.0; LANES];
+    }
+
+    /// Runs the block through every filter; adds each lane's squared output to `energy`.
+    #[inline(never)]
+    fn run(&mut self, left: &[f32], right: &[f32], energy: &mut [f32; LANES]) {
+        let mut x = [0f32; LANES];
+        for (&l, &r) in left.iter().zip(right) {
+            x[..LANES_PER_CHANNEL].fill(l);
+            x[LANES_PER_CHANNEL..].fill(r);
+            for i in 0..LANES {
+                let y = self.b0[i] * x[i] + self.z1[i];
+                self.z1[i] = self.b1[i] * x[i] - self.a1[i] * y + self.z2[i];
+                self.z2[i] = self.b2[i] * x[i] - self.a2[i] * y;
+                energy[i] += y * y;
+            }
+        }
+    }
+}
+
 /// Audio-thread state of the master analysis.
 pub struct Analyzer {
     sample_rate: f32,
-    /// Band filters per channel; `None` for bands the sample rate cannot hold.
-    filters: [[Option<Biquad>; BANDS]; 2],
+    /// The band filters of both channels.
+    bank: Bank,
     /// Smoothed mean-square band output (both channels averaged).
     band_ms: [f32; BANDS],
     /// Running means of l·r, l², r².
@@ -71,12 +145,9 @@ pub struct Analyzer {
 impl Analyzer {
     pub fn new(sample_rate: f32) -> Self {
         let sr = sample_rate.max(1.0);
-        let band =
-            |hz: f32| (hz < sr * 0.45).then(|| Biquad::with(Shape::BandPass, hz, BAND_Q, 0.0, sr));
-        let bank = || BAND_HZ.map(band);
         Self {
             sample_rate: sr,
-            filters: [bank(), bank()],
+            bank: Bank::new(sr),
             band_ms: [0.0; BANDS],
             lr: 0.0,
             ll: 0.0,
@@ -87,9 +158,7 @@ impl Analyzer {
 
     /// Forgets everything heard so far.
     pub fn reset(&mut self) {
-        for f in self.filters.iter_mut().flatten().flatten() {
-            f.reset();
-        }
+        self.bank.reset();
         self.band_ms = [0.0; BANDS];
         self.lr = 0.0;
         self.ll = 0.0;
@@ -143,17 +212,11 @@ impl Analyzer {
         // Spectrum: mean-square band output this block, with attack/release ballistics.
         let attack = 1.0 - (-secs / BAND_ATTACK_SECONDS).exp();
         let release = 1.0 - (-secs / BAND_RELEASE_SECONDS).exp();
+        let mut energy = [0f32; LANES];
+        self.bank.run(&left[..n], &right[..n], &mut energy);
         let mut bands = [0f32; BANDS];
         for (b, out) in bands.iter_mut().enumerate() {
-            let mut sum = 0f32;
-            for (ch, input) in [&left[..n], &right[..n]].into_iter().enumerate() {
-                if let Some(f) = self.filters[ch][b].as_mut() {
-                    for &x in input {
-                        let y = f.process(x);
-                        sum += y * y;
-                    }
-                }
-            }
+            let sum = energy[b] + energy[LANES_PER_CHANNEL + b];
             let ms = sum * inv * 0.5;
             let held = &mut self.band_ms[b];
             *held += if ms > *held { attack } else { release } * (ms - *held);
@@ -245,5 +308,39 @@ mod tests {
         let m = run(&mut a, &noise, &noise);
         assert_eq!(m.bands[BANDS - 1], 0.0);
         assert!(m.bands[BANDS - 3] > 0.0);
+    }
+
+    #[test]
+    fn the_bank_filters_as_one_biquad_per_band_and_channel_would() {
+        use studio_dsp::biquad::Biquad;
+        let mut bank = Bank::new(SR);
+        let mut refs: Vec<[Biquad; 2]> = BAND_HZ
+            .iter()
+            .map(|&hz| [Biquad::with(Shape::BandPass, hz, BAND_Q, 0.0, SR); 2])
+            .collect();
+        let noise = |seed: u32| -> Vec<f32> {
+            (0..4_096u32)
+                .map(|i| {
+                    ((i.wrapping_add(seed).wrapping_mul(2_654_435_761) >> 8) as f32 / 8_388_608.0)
+                        - 1.0
+                })
+                .collect()
+        };
+        let (l, r) = (noise(1), noise(77));
+        for (bl, br) in l.chunks(256).zip(r.chunks(256)) {
+            let mut energy = [0f32; LANES];
+            bank.run(bl, br, &mut energy);
+            for (b, [fl, fr]) in refs.iter_mut().enumerate() {
+                let sq = |f: &mut Biquad, x: f32| {
+                    let y = f.process(x);
+                    y * y
+                };
+                let el = bl.iter().fold(0f32, |e, &x| e + sq(fl, x));
+                let er = br.iter().fold(0f32, |e, &x| e + sq(fr, x));
+                // The same arithmetic in the same order: bit for bit.
+                assert_eq!(energy[b], el, "band {b}, left");
+                assert_eq!(energy[LANES_PER_CHANNEL + b], er, "band {b}, right");
+            }
+        }
     }
 }

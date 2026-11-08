@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 86;
+const VARIANTS: usize = 89;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -113,6 +113,9 @@ fn variant_index(c: &Command) -> usize {
         SetPanLaw { .. } => 83,
         SetProjectInfo { .. } => 84,
         RelinkAudio { .. } => 85,
+        ClearRange { .. } => 86,
+        RemoveRange { .. } => 87,
+        CopyRange { .. } => 88,
     }
 }
 
@@ -992,6 +995,35 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 }
             }
         }
+        // Mostly a valid span on one existing track (sometimes two, a bogus one, one listed
+        // twice, or a hostile span).
+        86..=88 => {
+            let (start, end) = if s.some[1] {
+                (b0.min(b1), b0.max(b1).max(b0.min(b1) + 1.0))
+            } else {
+                (b0, b1)
+            };
+            let tracks = if s.some[2] {
+                vec![track, resolve(&s.picks[1], &ids.tracks)]
+            } else {
+                vec![track]
+            };
+            match s.variant {
+                86 => ClearRange { start, end, tracks },
+                87 => RemoveRange { start, end, tracks },
+                _ => CopyRange {
+                    start,
+                    end,
+                    tracks: vec![track],
+                    to: if s.some[0] { end } else { b0 + b1 },
+                    to_tracks: if s.flag {
+                        vec![]
+                    } else {
+                        vec![resolve(&s.picks[1], &ids.tracks)]
+                    },
+                },
+            }
+        }
         76 => {
             let (clip, take) = match (&s.picks[1], ids.takes.is_empty()) {
                 (Pick::Existing(n), false) => ids.takes[n % ids.takes.len()],
@@ -1214,6 +1246,19 @@ fn check_project(p: &Project) -> Result<(), String> {
                     bad(format!("audio clip {} offset/gain not finite", c.id));
                 }
             }
+        }
+    }
+
+    for l in &p.automation {
+        id("automation lane", l.id, &mut bad);
+        if l.points.windows(2).any(|w| w[0].beat > w[1].beat) {
+            bad(format!("automation lane {} out of order", l.id));
+        }
+        if l.points
+            .iter()
+            .any(|q| !(q.beat.is_finite() && q.beat >= 0.0 && q.value.is_finite()))
+        {
+            bad(format!("automation lane {} has a bad point", l.id));
         }
     }
 

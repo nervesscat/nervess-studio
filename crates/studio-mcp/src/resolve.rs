@@ -4,7 +4,7 @@
 //! [`crate::plan::Plan`]'s scratch copy alike. Names match case-insensitively; an ambiguous name is
 //! an error that lists the candidates with their ids.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use studio_core::{Clip, Device, Id, Project, Track};
 
 /// Where a device sits.
@@ -104,13 +104,33 @@ pub fn track_arg(p: &Project, args: &Value, key: &str) -> Result<Id, String> {
 
 /// A clip by id, or by name (unique across the project).
 pub fn clip(p: &Project, v: &Value) -> Result<Id, String> {
-    // A clip named "2024" is found by its name before clip 2024 is looked for.
     if let Some(name) = v.as_str() {
+        // A clip named "2024" is found by its name before clip 2024 is looked for.
         if p.clips
             .iter()
             .any(|c| c.name.eq_ignore_ascii_case(name.trim()))
         {
-            return pick("clip", name, p.clips.iter(), |c| &c.name, |c| c.id);
+            return pick("clip", name, p.clips.iter(), |c| &c.name, |c| c.id).map_err(|e| {
+                if e.contains(" are named ") {
+                    format!("{e}, or \"<track>/{}\" for one track's", name.trim())
+                } else {
+                    e
+                }
+            });
+        }
+        // "Chords/Bridge": the clip named Bridge on the Chords track (a section's clips share
+        // its name across tracks).
+        if let Some((t, c)) = name.split_once('/') {
+            if let Ok(track) = track(p, &json!(t)) {
+                return pick(
+                    "clip",
+                    c,
+                    p.clips.iter().filter(|x| x.track == track),
+                    |x| &x.name,
+                    |x| x.id,
+                )
+                .map_err(|e| format!("{e} on track {t:?}"));
+            }
         }
     }
     if let Some(id) = as_id(v) {
@@ -419,6 +439,38 @@ mod friendly_tests {
         s.call("update_track", json!({ "track": id, "name": "Sub" }))
             .unwrap();
         assert_eq!(s.session.project().tracks[0].name, "Sub");
+    }
+
+    #[test]
+    fn a_section_clip_is_found_by_track_and_name() {
+        let mut s = Studio::new();
+        for t in ["Drums", "Chords"] {
+            s.call(
+                "create_track",
+                json!({ "name": t, "instrument": "synth.poly" }),
+            )
+            .unwrap();
+            s.call(
+                "add_clip",
+                json!({ "track": t, "start": "1.1", "notes": "C4:1", "name": "Bridge" }),
+            )
+            .unwrap();
+        }
+        let err = s.call("humanize", json!({ "clip": "Bridge" })).unwrap_err();
+        assert!(err.contains("\"<track>/Bridge\""), "{err}");
+        s.call(
+            "transpose_in_key",
+            json!({ "clip": "Chords/Bridge", "key": "C major", "steps": 2 }),
+        )
+        .unwrap();
+        let p = s.session.project();
+        let chords = p.tracks.iter().find(|t| t.name == "Chords").unwrap().id;
+        let c = p.clips.iter().find(|c| c.track == chords).unwrap();
+        assert!(matches!(&c.content, ClipContent::Midi { notes } if notes[0].pitch == 64));
+        let err = s
+            .call("humanize", json!({ "clip": "Chords/Verse" }))
+            .unwrap_err();
+        assert!(err.contains("on track"), "{err}");
     }
 
     #[test]

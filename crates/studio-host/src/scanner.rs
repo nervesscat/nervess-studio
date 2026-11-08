@@ -31,15 +31,25 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 static SELF_SCANNER: AtomicBool = AtomicBool::new(false);
 
-/// Makes the running executable its own scanner. Call it first thing in `main`: when the
-/// process was started as a scanner it scans and exits; otherwise it returns, and later scans
+/// Makes the running executable its own scanner and plugin host ([`crate::sandbox`]). Call it
+/// first thing in `main`: when the process was started as a scanner it scans and exits (as a
+/// host, it hosts and exits); otherwise it returns, and later scans
 /// run this executable again with [`SCANNER_ARG`].
 pub fn serve_scans() {
     let args: Vec<OsString> = std::env::args_os().collect();
     if args.get(1).is_some_and(|a| a == SCANNER_ARG) {
         std::process::exit(scanner_main(&args[2..]));
     }
+    if args.get(1).is_some_and(|a| a == crate::sandbox::HOST_ARG) {
+        std::process::exit(crate::sandbox::child::main());
+    }
     SELF_SCANNER.store(true, Ordering::Relaxed);
+}
+
+/// Whether the running executable called [`serve_scans`], so it can be run as a scanner or a
+/// plugin host.
+pub fn serves_itself() -> bool {
+    SELF_SCANNER.load(Ordering::Relaxed)
 }
 
 /// The scanner side: `args` are `<clap|vst3> <path>`. Prints the result line; returns the exit

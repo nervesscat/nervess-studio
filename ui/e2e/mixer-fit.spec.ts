@@ -10,7 +10,10 @@ for (const viewport of [
   base(`mixer strips keep their names readable at ${viewport.width}x${viewport.height}`, async ({ page, request }, testInfo) => {
     await page.setViewportSize(viewport);
     expect((await request.post("/api/files/new", { data: {} })).ok()).toBe(true);
-    await page.addInitScript(() => localStorage.removeItem("nervess.ui.v1"));
+    await page.addInitScript(() => {
+      localStorage.removeItem("nervess.ui.v1");
+      localStorage.setItem("nervess.welcome.seen", "1");
+    });
     await page.goto("/");
     await expect(page.getByRole("button", { name: "+ Track" })).toBeVisible();
     await expect(page.getByText("Loading devices…")).toHaveCount(0);

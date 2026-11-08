@@ -2,16 +2,17 @@
 
 # `load_kit`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Drum machines · `crates/studio-mcp/src/tools/drums.rs`
 
-Load a drum kit onto a synth.drumsampler, as one undoable step: `kit` is a built-in library kit by name ("808 Classic", "808 Trap", "808 Boom Bap", "909 House", "909 Techno", "707 Dance", "LM-1 Classic", "Linn Funk", "Lo-Fi Crunch", "Latin Perc"; call with no `kit` to list them) or a folder of hits (absolute path; files named like 01 Kick, Snare, Closed Hat land on their pads). `device`: a drum sampler (id or track name); without it a new drum sampler track named after the kit is made.
+Load drum sounds onto the pads of synth.drummachine or synth.drumsampler. `folder` (absolute, or relative to the data directory) is a folder of WAVs laid out on the pads by leading number (01..16) or name (kick, snare, clap, hat, open hat, tom, crash, ride, ...). `pads` maps pads (1..16 or names as in program_pattern) to a WAV path, "factory:<name>" (see list_factory_samples), "" to clear the pad's sample, or for synth.drummachine a source name such as "909 Kick" or "808 Open Hat" (its synth voices and factory sounds). Every file is decoded first; one undo step.
 
 ## Arguments
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
-| `device` | integer or string |  | Drum sampler device id, or a track name |
-| `kit` | string |  | Library kit name, or a folder path |
+| `device` | integer or string | yes | Device id, or a track name for its instrument |
+| `folder` | string |  | A folder of WAVs ("" clears the kit) |
+| `pads` | object |  | pad (1..16 or name) -> WAV path, factory:<name>, a source name, or "" |
 
 <details><summary>Input schema</summary>
 
@@ -19,17 +20,24 @@ Load a drum kit onto a synth.drumsampler, as one undoable step: `kit` is a built
 {
   "properties": {
     "device": {
-      "description": "Drum sampler device id, or a track name",
+      "description": "Device id, or a track name for its instrument",
       "type": [
         "integer",
         "string"
       ]
     },
-    "kit": {
-      "description": "Library kit name, or a folder path",
+    "folder": {
+      "description": "A folder of WAVs (\"\" clears the kit)",
       "type": "string"
+    },
+    "pads": {
+      "description": "pad (1..16 or name) -> WAV path, factory:<name>, a source name, or \"\"",
+      "type": "object"
     }
   },
+  "required": [
+    "device"
+  ],
   "type": "object"
 }
 ```
@@ -38,4 +46,37 @@ Load a drum kit onto a synth.drumsampler, as one undoable step: `kit` is a built
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "device": "Beat",
+    "pads": {
+      "closed_hat": "909 Closed Hat",
+      "kick": "factory:boom",
+      "snare": "909 Snare"
+    }
+  },
+  "name": "load_kit"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "device": 1444,
+  "kind": "synth.drummachine",
+  "pads": {
+    "1": {
+      "seconds": 1.6,
+      "source": "factory:boom"
+    },
+    "3": "909 Snare",
+    "7": "909 Closed Hat"
+  },
+  "revision": 57
+}
+```
+

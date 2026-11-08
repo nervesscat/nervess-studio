@@ -1,0 +1,11 @@
+{
+  "id": "arturia.minilab",
+  "name": "Arturia MiniLab",
+  "vendor": "Arturia",
+  "match": ["MiniLab"],
+  "exclude": ["DAW"],
+  "notes": "User mode: eight encoders (CC 74, 71, 76, 77, 93, 18, 19, 16), four touch faders (CC 82, 83, 85, 17), pads on channel 10 from note 36.",
+  "knobs": { "cc": [74, 71, 76, 77, 93, 18, 19, 16] },
+  "faders": { "cc": [82, 83, 85, 17] },
+  "pads": { "notes": [36, 37, 38, 39, 40, 41, 42, 43], "channel": 10 }
+}

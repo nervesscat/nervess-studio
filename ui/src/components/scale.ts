@@ -88,9 +88,12 @@ export function formatValue(value: number, unit: Unit, choices: readonly string[
   }
 }
 
-/** Typed dB ("-6", "-6 dB", "+3", "-inf") → dB, the floor for -inf; null when unreadable. */
+/** "-3,5" → "-3.5": a decimal comma (as typed in much of Europe) between digits, when there is no point. */
+export const decimalPoint = (text: string): string => (text.includes(".") ? text : text.replace(/(\d),(\d)/, "$1.$2"));
+
+/** Typed dB ("-6", "-6 dB", "+3", "-3,5", "-inf") → dB, the floor for -inf; null when unreadable. */
 export function parseDb(text: string): number | null {
-  const t = text.trim().toLowerCase().replace(/\s*db$/, "");
+  const t = decimalPoint(text.trim().toLowerCase().replace(/\s*db$/, ""));
   if (t === "-inf" || t === "-∞" || t === "inf") return SILENT_DB;
   const v = parseFloat(t);
   return Number.isFinite(v) ? Math.max(SILENT_DB, v) : null;
@@ -102,7 +105,7 @@ export function parseDb(text: string): number | null {
  * Null when unreadable.
  */
 export function parseValue(text: string, p: ScaleParam): number | null {
-  const t = text.trim().toLowerCase();
+  const t = decimalPoint(text.trim().toLowerCase());
   if (!t) return null;
   const fit = (v: number) => (Number.isFinite(v) ? clamp(isStepped(p) ? Math.round(v) : v, p.min, p.max) : null);
   if (p.unit === "choice") {
@@ -181,7 +184,7 @@ export function faderToDb(pos: number): number {
 
 /** Typed pan → -1..1: "C", "L 32", "R100", or -100..100. Null when unreadable. */
 export function parsePan(text: string): number | null {
-  const t = text.trim().toLowerCase();
+  const t = decimalPoint(text.trim().toLowerCase());
   if (t === "c" || t === "center" || t === "centre") return 0;
   const m = /^([lr])?\s*([+-]?\d*\.?\d+)$/.exec(t);
   if (!m) return null;

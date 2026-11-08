@@ -15,10 +15,14 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Builds the test plugin once and returns its library.
+/// Builds the test plugin once and returns its library; `NERVESS_TEST_CLAP_PLUGIN` names one
+/// built already (a cross-compiled run, as under wine, cannot start cargo itself).
 pub fn plugin_path() -> &'static Path {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     PATH.get_or_init(|| {
+        if let Some(prebuilt) = std::env::var_os("NERVESS_TEST_CLAP_PLUGIN") {
+            return PathBuf::from(prebuilt);
+        }
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let target = std::env::var_os("CARGO_TARGET_DIR")
             .map(PathBuf::from)
@@ -178,6 +182,12 @@ fn gain_scales_and_its_latency_change_restarts_it() {
         fx.process(&mut l, &mut r);
     }
     assert_eq!(fx.latency(), 100);
+    let tails: Vec<Option<usize>> = live::running()
+        .into_iter()
+        .filter(|r| r.kind == "clap:nervess.test.gain")
+        .map(|r| r.tail)
+        .collect();
+    assert_eq!(tails, [Some(100)], "the delay rings on for its length");
     let mut l: Vec<f32> = (0..512).map(|i| if i == 0 { 1.0 } else { 0.0 }).collect();
     let mut r = l.clone();
     fx.process(&mut l, &mut r);
@@ -261,4 +271,36 @@ fn pitch_wheel_and_mod_wheel_reach_the_plugin_as_midi() {
         .filter(|(a, b)| (*a - *b).abs() > 0.05)
         .count();
     assert!(differs > 1000, "the mod wheel adds vibrato ({differs})");
+}
+
+#[test]
+fn values_a_plugin_changes_itself_come_back_as_edits() {
+    let _s = serial();
+    let mut a = sine();
+    a.set_param("10", 0.25);
+    a.set_param("11", -3.0);
+    let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
+    a.render(&mut l, &mut r);
+    let state = a.take_data().remove(0);
+
+    // Loading the state makes the plugin rescan its values; the control side reports the
+    // ones that changed, in studio units, under the device's tag.
+    let d = find("nervess.test.sine");
+    let tag = 0x5E7;
+    let mut b = clap::instrument(&d, leak_info(&d), 48_000.0, tag).unwrap();
+    live::take_param_edits();
+    b.set_data(&state.0, &state.1);
+    live::idle();
+    let mut edits: Vec<(String, f32)> = live::take_param_edits()
+        .into_iter()
+        .filter(|e| e.tag == tag)
+        .map(|e| (e.param, e.value))
+        .collect();
+    edits.sort_by(|x, y| x.0.cmp(&y.0));
+    assert_eq!(edits, [("10".to_string(), 0.25), ("11".to_string(), -3.0)]);
+    live::idle();
+    assert!(
+        live::take_param_edits().iter().all(|e| e.tag != tag),
+        "reported once"
+    );
 }

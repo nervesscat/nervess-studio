@@ -73,6 +73,21 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "score": 8
     },
     {
+      "category": "Analog",
+      "description": "Alpha Juno-style 6-voice DCO polysynth: pulse / PWM / pulse-saw, saw / PWM saw / notched saw, sub-oscillator and noise, 4-step HPF, resonant 24 dB low-pass, the 4-segment envelope, BBD chorus and a detuned unison stack for the rave 'Hoover'.",
+      "kind": "synth.alphajuno",
+      "matching_presets": [
+        "PWM Pad",
+        "String Machine",
+        "Sub Bass",
+        "Sweep Pad"
+      ],
+      "name": "Alpha Juno",
+      "presets": 12,
+      "role": "instrument",
+      "score": 8
+    },
+    {
       "category": "Sampler",
       "description": "Amiga/ProTracker-style 8-bit sampler: data `sample` = a WAV path (else built-in chip loops), played by period with no interpolation on 4 or 8 hard-panned channels, 6-bit volume, A500 and LED filters, tracker arpeggio, portamento, vibrato, volume slide and sample offset.",
       "kind": "synth.amiga",
@@ -100,21 +115,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "Square Bass"
       ],
       "name": "Basic",
-      "presets": 16,
-      "role": "instrument",
-      "score": 8
-    },
-    {
-      "category": "Analog",
-      "description": "CS-80-style 8-voice poly with two full layers per voice: VCO (saw, square with PWM, sine, noise), resonant high-pass into low-pass, IL/AL filter envelope and ADSR per layer; sub-osc LFO, sweeping ring modulator, touch brilliance. Brass, pads, bells, expressive leads.",
-      "kind": "synth.cs80",
-      "matching_presets": [
-        "Brass Swell",
-        "Velvet Strings",
-        "Sine Pad",
-        "Touch Keys",
-        "Breath Choir"
-      ],
-… (121 more lines)
+… (123 more lines)
 ```
 

@@ -1,16 +1,18 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Command, Id, Project } from "../../api/types";
-import { Toggle } from "../../components";
+import { Select, Toggle, useShared } from "../../components";
 import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { type ClickMode, dropIndex, isAudible, loadNarrow, muteCommands, saveNarrow, soloCommands, splitReturns } from "./helpers";
+import { loadMeterMode, METER_MODES, saveMeterMode, type MeterMode } from "./meterModes";
 import { Strip } from "./Strip";
 import "./mixer.css";
+import { Connecting } from "../../components/EmptyState";
 
-/** Space the strip uses above and below the fader (colour, name, inserts, pan, buttons, peak, the
+/** Space the strip uses above and below the fader (colour, name, inserts, pan, strip stages, buttons, peak, the
  * gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
  * wrong the strips no longer fit the panel and it scrolls. */
-const STRIP_CHROME = 226;
+const STRIP_CHROME = 252;
 /** The sends box, when there are returns to send to. */
 const SENDS_H = 66;
 
@@ -42,9 +44,14 @@ export function Mixer() {
     setNarrowState(on);
     saveNarrow(on);
   };
+  const [meterMode, setMeterModeState] = useState<MeterMode>(loadMeterMode);
+  const setMeterMode = (m: MeterMode) => {
+    setMeterModeState(m);
+    saveMeterMode(m);
+  };
   const [peakReset, setPeakReset] = useState(0);
   const split = splitReturns(project?.tracks ?? []);
-  const returnList = split.returns.map((r) => ({ id: r.id, name: r.name }));
+  const returnList = useShared(split.returns.map((r) => ({ id: r.id, name: r.name })));
   const faderHeight = Math.max(80, Math.min(320, height - STRIP_CHROME - (returnList.length ? SENDS_H : 0)));
 
   const anySolo = !!project?.tracks.some((t) => t.solo);
@@ -97,6 +104,13 @@ export function Mixer() {
           + Return
         </button>
         <span className="mx-fill" />
+        <Select
+          value={meterMode}
+          options={METER_MODES}
+          onChange={setMeterMode}
+          label="Meter mode"
+          title={`Meters: ${METER_MODES.find((m) => m.value === meterMode)?.title ?? ""} (remembered)`}
+        />
         <Toggle on={narrow} onChange={setNarrow} label="Narrow" wide title="Narrow strips (remembered)" />
         <button className="mx-head-btn" title="Reset every peak readout" onClick={() => setPeakReset((n) => n + 1)}>
           Reset peaks
@@ -104,7 +118,7 @@ export function Mixer() {
       </div>
       <div className="mx-body" ref={body}>
         {!project ? (
-          <div className="muted">Connecting to the studio…</div>
+          <Connecting />
         ) : (
           <>
             <div className="mx-tracks">
@@ -121,6 +135,7 @@ export function Mixer() {
                   solo={t.solo}
                   armed={t.armed}
                   isReturn={t.kind === "return"}
+                  monitorTrack={t}
                   sends={t.sends}
                   returns={t.kind === "return" ? undefined : returnList}
                   firstReturn={t.kind === "return" && i === split.tracks.length}
@@ -130,6 +145,7 @@ export function Mixer() {
                   narrow={narrow}
                   faderHeight={faderHeight}
                   peakReset={peakReset}
+                  meterMode={meterMode}
                   onMute={(mode) => void run(...muteCommands(project, t.id, mode))}
                   onSolo={(mode) => solo(project, t.id, mode)}
                   onDropStrip={(dragged, after) => {
@@ -154,6 +170,7 @@ export function Mixer() {
               narrow={false}
               faderHeight={faderHeight}
               peakReset={peakReset}
+              meterMode={meterMode}
             />
           </>
         )}

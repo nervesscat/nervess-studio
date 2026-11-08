@@ -310,7 +310,7 @@ pub fn tags_of(rel_path: &str) -> Vec<String> {
         (&["riser", "uplifter", "sweep", "build"], "riser"),
         (&["impact", "boom", "hit"], "impact"),
         (&["fx", "sfx"], "fx"),
-        (&["bass", "sub"], "bass"),
+        (&["bass", "sub", "808"], "bass"),
         (&["vox", "vocal", "voice", "choir"], "vocal"),
         (&["pad", "pads"], "pad"),
         (&["lead", "leads"], "lead"),

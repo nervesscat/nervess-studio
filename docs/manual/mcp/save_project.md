@@ -2,7 +2,7 @@
 
 # `save_project`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Projects, MIDI, bounces, samples · `crates/studio-mcp/src/tools/files.rs`
 
 Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. `path` is optional: absolute, relative to the studio's data directory, or a bare file name (goes in <data>/projects); ".nervess" is added when it has no extension. Default: the file the project was opened from or last saved to, when the studio knows one, else <data>/projects/<project name>.nervess (overwritten if it exists). The studio then counts the project as saved. Saving is not an edit and does not touch undo history. Returns the absolute path written, the project name and the revision saved.
 
@@ -30,4 +30,24 @@ Save the current project as a .nervess file (JSON, atomic write) and put it at t
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "path": "night-drive"
+  },
+  "name": "save_project"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "name": "Night Drive",
+  "path": "<data dir>/projects/night-drive.nervess",
+  "revision": 50
+}
+```
+

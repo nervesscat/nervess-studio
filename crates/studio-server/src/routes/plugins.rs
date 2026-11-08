@@ -13,6 +13,9 @@
 //! - `POST /api/plugins/{device}/vst3-preset {path}` loads one of those presets into the device
 //!   (its states become the device's data, one undo step) → `{device, preset, outcomes}`. A path
 //!   that is not one of the installed presets is refused (404), as is a preset for another plugin.
+//! - `POST /api/plugins/{device}/vst3-preset/save {name, overwrite?}` writes the device's current
+//!   state as a `.vstpreset` in the user's preset folder for its plugin → `{device, path}`. Refuses
+//!   to replace a file unless `overwrite`; 409 while the device has no state yet.
 //! - `GET /api/plugins/sandboxed` → `{kinds, all, host_found}`: the plugin kinds chosen to run in a
 //!   host process of their own, whether `NERVESS_STUDIO_PLUGIN_SANDBOX` runs every plugin so, and
 //!   whether a host binary is there.
@@ -30,6 +33,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use studio_core::{Actor, Command, Id, Source};
+use studio_host::state::{decode, CONTROLLER_STATE_KEY, STATE_KEY};
 use studio_host::{live, sandbox, vstpreset, Format, PluginDesc};
 
 pub fn router() -> Router<AppState> {
@@ -43,6 +47,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/plugins/{device}/vst3-presets", get(get_vst3_presets))
         .route("/api/plugins/{device}/vst3-preset", post(post_vst3_preset))
+        .route(
+            "/api/plugins/{device}/vst3-preset/save",
+            post(post_vst3_save),
+        )
 }
 
 async fn get_running() -> Json<Value> {
@@ -350,4 +358,82 @@ async fn post_vst3_preset(
         }
         Err(e) => error(StatusCode::UNPROCESSABLE_ENTITY, e),
     }
+}
+
+#[derive(Deserialize)]
+struct Vst3SaveBody {
+    name: String,
+    #[serde(default)]
+    overwrite: bool,
+}
+
+async fn post_vst3_save(
+    State(st): State<AppState>,
+    Path(device): Path<Id>,
+    Json(b): Json<Vst3SaveBody>,
+) -> Response {
+    let desc = match vst3_plugin(&st, device) {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
+    let (component, controller) = {
+        let s = st.studio.lock().unwrap();
+        let Some(d) = s.session.project().device(device) else {
+            return error(StatusCode::NOT_FOUND, format!("no device {device}"));
+        };
+        let component = d
+            .data
+            .get(STATE_KEY)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| decode(s));
+        let controller = d
+            .data
+            .get(CONTROLLER_STATE_KEY)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| decode(s));
+        (component, controller)
+    };
+    let Some(component) = component else {
+        return error(
+            StatusCode::CONFLICT,
+            "this plugin has no state yet: change something in it first",
+        );
+    };
+    let (name, overwrite) = (b.name, b.overwrite);
+    let written = tokio::task::spawn_blocking(move || -> Result<PathBuf, (StatusCode, String)> {
+        let path = vstpreset::user_path(&desc.vendor, &desc.name, &name).ok_or((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "there is no preset folder (no home directory)".to_string(),
+        ))?;
+        if path.exists() && !overwrite {
+            return Err((
+                StatusCode::CONFLICT,
+                format!("{} exists; overwrite to replace it", path.display()),
+            ));
+        }
+        let preset = vstpreset::Preset {
+            class_id: vstpreset::canonical_class_id(&desc.id),
+            component,
+            controller,
+            info: None,
+        };
+        vstpreset::write(&path, &preset).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))?;
+        Ok(path)
+    })
+    .await;
+    let path = match written {
+        Ok(Ok(path)) => path,
+        Ok(Err((status, msg))) => return error(status, msg),
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    };
+    {
+        let mut s = st.studio.lock().unwrap();
+        s.session.note_event(
+            &Actor::human(),
+            Source::Ui,
+            "save_vst3_preset",
+            json!({ "device": device, "path": path }),
+        );
+    }
+    Json(json!({ "device": device, "path": path })).into_response()
 }

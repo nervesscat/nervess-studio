@@ -3087,12 +3087,15 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         }
     }
     tempo_from(p, a, after);
+    // The meter in force at `b` (it may have been set inside the cut) carries on from `a`.
+    let after_meter = p.meter_at(b);
     p.meter_changes.retain(|c| c.beat < a || c.beat >= b);
     for c in &mut p.meter_changes {
         if c.beat >= b {
             c.beat -= d;
         }
     }
+    meter_from(p, a, after_meter);
     p.markers.retain(|m| m.beat < a || m.beat >= b);
     for m in &mut p.markers {
         if m.beat >= b {
@@ -3103,6 +3106,27 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         let map = |x: Beats| if x >= b { x - d } else { x.min(a) };
         let (s, e) = (map(s), map(e));
         p.loop_region = (e > s).then_some((s, e));
+    }
+}
+
+/// Makes the meter from `beat` on (until the next change) `meter`, adding a change if needed.
+fn meter_from(p: &mut Project, beat: Beats, meter: (u8, u8)) {
+    if p.meter_at(beat) == meter {
+        return;
+    }
+    if beat <= CUT_EPS {
+        p.time_signature = meter;
+    } else {
+        p.meter_changes.retain(|c| c.beat != beat);
+        let i = p.meter_changes.partition_point(|c| c.beat < beat);
+        p.meter_changes.insert(
+            i,
+            MeterChange {
+                beat,
+                numerator: meter.0,
+                denominator: meter.1,
+            },
+        );
     }
 }
 

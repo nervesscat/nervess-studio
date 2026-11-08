@@ -10,7 +10,7 @@
 //! not the studio. Such a file is *blocked*: kept in the cache as crashed and never loaded in
 //! the studio's process until it changes or is unblocked. The user can block files too.
 
-use crate::{clap, vst3, Format, PluginDesc};
+use crate::{clap, lv2, vst3, Format, PluginDesc};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -56,6 +56,7 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
     out.extend(env_paths(match format {
         Format::Clap => "CLAP_PATH",
         Format::Vst3 => "VST3_PATH",
+        Format::Lv2 => "LV2_PATH",
     }));
     let home = home();
     #[cfg(target_os = "linux")]
@@ -63,6 +64,16 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
         let (user, system): (&str, &[&str]) = match format {
             Format::Clap => (".clap", &["/usr/lib/clap", "/usr/local/lib/clap"]),
             Format::Vst3 => (".vst3", &["/usr/lib/vst3", "/usr/local/lib/vst3"]),
+            Format::Lv2 => (
+                ".lv2",
+                &[
+                    "/usr/lib/lv2",
+                    "/usr/local/lib/lv2",
+                    "/usr/lib/x86_64-linux-gnu/lv2",
+                    "/usr/lib/aarch64-linux-gnu/lv2",
+                    "/usr/lib64/lv2",
+                ],
+            ),
         };
         out.extend(home.map(|h| h.join(user)));
         out.extend(system.iter().map(PathBuf::from));
@@ -72,6 +83,7 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
         let dir = match format {
             Format::Clap => "Library/Audio/Plug-Ins/CLAP",
             Format::Vst3 => "Library/Audio/Plug-Ins/VST3",
+            Format::Lv2 => "Library/Audio/Plug-Ins/LV2",
         };
         out.extend(home.map(|h| h.join(dir)));
         out.push(Path::new("/").join(dir));
@@ -82,17 +94,21 @@ pub fn search_paths(format: Format) -> Vec<PathBuf> {
         let dir = match format {
             Format::Clap => "CLAP",
             Format::Vst3 => "VST3",
+            Format::Lv2 => "LV2",
         };
-        for var in ["LOCALAPPDATA", "COMMONPROGRAMFILES"] {
-            if let Some(base) = std::env::var_os(var) {
-                let base = PathBuf::from(base);
-                out.push(if var == "LOCALAPPDATA" {
-                    base.join("Programs").join("Common").join(dir)
-                } else {
-                    base.join(dir)
-                });
-            }
-        }
+        let var = |k: &str| {
+            std::env::var_os(k)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        // The user's folder: CLAP and VST3 (3.7+) use `%LOCALAPPDATA%\Programs\Common\<fmt>`,
+        // LV2 `%APPDATA%\LV2`. Then the machine's, `%COMMONPROGRAMFILES%\<fmt>`, for all three.
+        let user = match format {
+            Format::Lv2 => var("APPDATA").map(|b| b.join(dir)),
+            _ => var("LOCALAPPDATA").map(|b| b.join("Programs").join("Common").join(dir)),
+        };
+        out.extend(user);
+        out.extend(var("COMMONPROGRAMFILES").map(|b| b.join(dir)));
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     let _ = home;
@@ -396,6 +412,7 @@ pub fn describe(format: Format, path: &Path) -> Result<Vec<PluginDesc>, String> 
     match format {
         Format::Clap => clap::describe(path),
         Format::Vst3 => vst3::describe(path),
+        Format::Lv2 => lv2::describe(path),
     }
 }
 
@@ -460,6 +477,7 @@ mod tests {
             description: String::new(),
             path: path.to_path_buf(),
             params: vec![],
+            presets: vec![],
         }
     }
 
@@ -649,6 +667,11 @@ mod tests {
             let vst3 = search_paths(Format::Vst3);
             let common = std::env::var_os("COMMONPROGRAMFILES").unwrap();
             assert!(vst3.contains(&PathBuf::from(common).join("VST3")));
+        }
+        #[cfg(windows)]
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            let lv2 = search_paths(Format::Lv2);
+            assert!(lv2.contains(&PathBuf::from(appdata).join("LV2")), "{lv2:?}");
         }
         // Configured paths come before everything, for every format.
         set_extra_paths(vec![PathBuf::from("/my/plugins")]);

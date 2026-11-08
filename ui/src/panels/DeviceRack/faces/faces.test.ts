@@ -110,6 +110,10 @@ describe("face detection", () => {
     const plain: DeviceInfo = { ...fm, kind: "fx.delay", params: [p("time", "Time", "")] };
     expect(faceFor(plain)).toBeNull();
     expect(faceFor({ ...plain, kind: "synth.poly" })).toEqual({ face: "panel", theme: "juno" });
+    expect(faceFor({ ...plain, kind: "synth.obx" })).toEqual({ face: "panel", theme: "oberheim" });
+    expect(faceFor({ ...plain, kind: "synth.cs80" })).toEqual({ face: "panel", theme: "yamaha" });
+    expect(faceFor({ ...plain, kind: "synth.jupiter" })).toEqual({ face: "panel", theme: "juno" });
+    expect(faceFor({ ...plain, kind: "synth.ms20" })).toEqual({ face: "panel", theme: "korg" });
     expect(faceFor(fm, { "synth.fm4": { face: "none" } })).toBeNull();
   });
 });

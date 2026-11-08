@@ -10,14 +10,21 @@ import { ExportDialog } from "./ExportDialog";
 import { FileDialog } from "./FileDialog";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
 import { RecoverDialog } from "./RecoverDialog";
-import { FileMenu } from "./FileMenu";
+import { ImportInput } from "./ImportInput";
+import { VersionsDialog } from "./VersionsDialog";
+import { StartPage } from "../StartPage";
+import { ProjectInfoDialog } from "./ProjectInfoDialog";
 import { MetronomeControls } from "./MetronomeControls";
 import { PianoKeys } from "./PianoKeys";
+import { MediaDialog } from "./MediaDialog";
 import { Position } from "./Position";
-import { RecordButton, RecordOptions } from "./RecordControls";
-import { ViewMenu } from "./ViewMenu";
+import { CaptureButton, RecordButton, RecordOptions } from "./RecordControls";
 import { DENOMINATORS, parseTempo, pushTap, tapBpm } from "./tap";
 import "./transport.css";
+import { tip, useShortcutTips } from "../../shortcuts/tip";
+import { undoText } from "../../lib/undoLabel";
+import { Icon } from "../../components/Icon";
+
 
 const SNAPS = SNAP_OPTIONS.map((o) => ({ value: o.id, label: o.label }));
 const DENS = DENOMINATORS.map((d) => ({ value: d, label: String(d) }));
@@ -32,6 +39,7 @@ const run = (cmd: Command) => void st().run(cmd);
 
 /** The bar across the top: file, project, undo, transport, position, tempo, metre, snap, master. */
 export function TransportBar() {
+  useShortcutTips();
   const project = useStudio((s) => s.project);
   const playing = useStudio((s) => s.transport.playing);
   const snap = useStudio((s) => s.ui.snap);
@@ -68,8 +76,7 @@ export function TransportBar() {
         <span className="tp-logo" title="nervess studio">
           N
         </span>
-        <FileMenu />
-        <ViewMenu />
+        <ImportInput />
         {renaming !== null ? (
           <input
             className="tp-name-input"
@@ -105,46 +112,48 @@ export function TransportBar() {
         <button
           className="tp-btn"
           aria-label="Undo"
-          title={`Undo (${formatCombo("Ctrl+Z")})`}
+          title={tip(undoText("Undo", project?.undo_label), "Undo")}
           disabled={!project?.can_undo}
           onClick={() => void st().undo()}
         >
-          ↶
+          <Icon name="undo" />
         </button>
         <button
           className="tp-btn"
           aria-label="Redo"
-          title={`Redo (${formatCombo("Ctrl+Shift+Z")})`}
+          title={tip(undoText("Redo", project?.redo_label), "Redo")}
           disabled={!project?.can_redo}
           onClick={() => void st().redo()}
         >
-          ↷
+          <Icon name="redo" />
         </button>
       </div>
 
       <div className="tp-group">
-        <button className="tp-btn" title="Go to start (Home; End: song end)" onClick={() => void st().seek(0)}>
-          ⏮
+        <button className="tp-btn" title={`${tip("Go to start", "Go to start")}; ${tip("song end", "Go to the song end")}`} aria-label="Go to start" onClick={() => void st().seek(0)}>
+          <Icon name="toStart" />
         </button>
         <button
           className={`tp-btn tp-play${playing ? " on" : ""}`}
-          title="Play / stop (Space)"
+          title={tip("Play / stop", "Play / stop")}
           disabled={!connected}
           onClick={() => void st().togglePlay()}
         >
-          {playing ? "❚❚" : "▶"}
+          <Icon name={playing ? "pause" : "play"} />
         </button>
-        <button className="tp-btn" title="Stop; again: back to start" disabled={!connected} onClick={() => void st().stop()}>
-          ■
+        <button className="tp-btn" title="Stop; again: back to start" disabled={!connected} aria-label="Stop" onClick={() => void st().stop()}>
+          <Icon name="stop" size={12} />
         </button>
         <RecordButton />
+        <CaptureButton />
         <button
           className={`tp-btn${loop ? " on" : ""}`}
-          title={`Loop (${formatCombo("Ctrl+L")})${loop ? `: beats ${loop[0]}–${loop[1]}` : ""}`}
+          title={`${tip("Loop", "Loop on / off")}${loop ? `: beats ${loop[0]}–${loop[1]}` : ""}`}
           disabled={!project}
           onClick={() => void st().toggleLoop()}
+          aria-label="Loop"
         >
-          ⟲
+          <Icon name="loop" />
         </button>
       </div>
 
@@ -172,7 +181,7 @@ export function TransportBar() {
           />
           <span className="tp-unit">BPM</span>
         </div>
-        <button className="tp-btn tp-tap" title="Tap tempo (T)" disabled={!project} onClick={tap}>
+        <button className="tp-btn tp-tap" title={tip("Tap tempo", "Tap tempo")} disabled={!project} onClick={tap}>
           {tapped !== null ? tapped.toFixed(0) : "TAP"}
         </button>
         <div className="tp-field" title="Time signature">
@@ -196,7 +205,7 @@ export function TransportBar() {
         </div>
       </div>
 
-      <div className="tp-group">
+      <div className="tp-group tp-snap">
         <div className="tp-field" title="Snap grid (Alt while dragging bypasses it)">
           <span className="tp-unit">SNAP</span>
           <Select<SnapId> value={snap} options={SNAPS} width={96} onChange={(s) => st().setUi({ snap: s })} />
@@ -225,12 +234,16 @@ export function TransportBar() {
         />
         <Meter getLevel={masterLevel} height={34} width={16} title="Master level" />
       </div>
-      <button className="icon-btn tp-help" title="Keyboard shortcuts (F1)" onClick={() => st().setUi({ helpOpen: true })}>
-        ?
+      <button className="icon-btn tp-help" title={tip("Keyboard shortcuts", "Keyboard map")} aria-label="Keyboard shortcuts" onClick={() => st().setUi({ helpOpen: true })}>
+        <Icon name="help" />
       </button>
       <FileDialog />
       <SaveTemplateDialog />
       <RecoverDialog />
+      <VersionsDialog />
+      <StartPage />
+      <ProjectInfoDialog />
+      <MediaDialog />
       <ExportDialog />
     </div>
   );

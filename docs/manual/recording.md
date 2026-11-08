@@ -1,22 +1,85 @@
 # Recording
 
-**Live recording is not available yet.** There is no audio or MIDI input in the studio: no
-input device selection, no recording engine, and no live audio output to monitor through.
+The studio records live MIDI and audio. Press **Shift+R** (or Ctrl+R) in the
+[transport bar](transport.md) to record; press it again to stop. MIDI takes become notes in
+a clip; audio takes become WAV files in an audio clip.
 
-What exists today:
+## Getting ready
 
-| Thing | Status |
-| --- | --- |
-| Record arm on tracks (● in [playlist](playlist.md) headers and [mixer](mixer.md) strips) | Stored on the track (`set_track_armed`, undoable, saved with the project). Nothing records. |
-| Record button in the [transport bar](transport.md) (Ctrl+R) | A visual toggle in the UI only; it does not reach the studio. |
-| Metronome button (Ctrl+M) | A UI setting only; nothing clicks. |
-| Live playback | Not yet: play moves the playhead, but no audio reaches your sound card ([Transport](transport.md#playback)). |
+1. **Arm a track.** Click **●** in the [playlist](playlist.md) header or on a
+   [mixer](mixer.md) strip. Arm is stored on the track and saved with the project.
+2. **Pick inputs** in the **Input** tab: the MIDI inputs (each with its channel filter, kinds,
+   remap, transpose and thru), and the audio input and channels for audio tracks.
+3. **Check monitoring.** The Input tab's monitor is **off**, **auto** or **on**. Auto hears an
+   armed audio track's input while you record or while the transport is stopped, and not
+   during playback, so the mix is not doubled.
+4. **Set the metronome** (♩ in the transport bar, Ctrl+M). Count-in bars and pre-roll bars
+   are set there too. Click during the count-in to cancel it.
 
-How to get material in and out instead:
+## Recording
 
-- **Draw notes** in the [piano roll](piano-roll.md), or let an [agent](mcp.md) write them.
-- **Import MIDI files** recorded elsewhere: File → Import MIDI or audio… (Ctrl+I), or drop
-  `.mid` files on the playlist ([Files](files.md#midi-import)).
-- **Import WAV files** as audio clips ([Files](files.md#audio-import)). Note that audio clips do
-  not sound in renders yet: the sample player is not implemented.
-- **Bounce** the project (mix and/or stems) to WAV ([Files](files.md#bounce-to-wav)).
+- **Shift+R** starts a recording after the count-in. Press it again to stop. A quick second
+  press stops what the first one started, so a double press never leaves a recording running.
+- **Record mode** (in the transport bar):
+  - **Overdub** adds to what is on the track.
+  - **Replace** clears the recorded span first.
+  - **Takes** keeps every pass as its own take of the clip. Pick one from the clip's menu, or
+    comp them (see [Takes and comping](#takes-and-comping)).
+- **Quantise** snaps recorded notes to a grid, with a strength (%) and an option to quantise
+  note ends too.
+- **Punch in/out.** Set a loop region, then click **PUNCH**: the loop becomes the punch
+  region. Only what starts inside it is kept, cut at its end. Audio fades in and out over
+  5 ms at the punch points, so the take does not click.
+- **Pre-roll.** The studio can play a number of bars of the song before the record point, so
+  you can play into a passage with its context.
+- **Cycle merge** (the loop button in the transport bar). Off, each MIDI loop pass is a take.
+  On, the passes add up into one clip.
+- **Capture MIDI** (Shift+Alt+R) lands the last phrase you played, even when you were not
+  recording: useful for ideas you played before you pressed record.
+
+Each recording is one undo step, and it is in the action log.
+
+## Latency
+
+Recordings are placed where they were played, not where they arrived:
+
+- Devices report their own latency. The output reports the time from rendering to the
+  speakers, and each input reports the time from the microphone to the callback. The studio
+  moves audio recordings earlier by the sum of what the devices report. The Input tab and
+  `GET /api/io` show `input_ms`, `output_ms` and `compensation_ms`.
+- Some drivers misreport their latency. The **audio** and **MIDI latency compensation** fields
+  in the Input tab (0–1000 ms) add a manual offset on top. To find the right value, record the
+  metronome through a loopback cable and move the take onto the click.
+- Live notes are moved back by the MIDI offset, so a note played against the music lands on
+  the beat you heard.
+
+Agents set the same things with the record-settings MCP tool.
+
+## Takes and comping
+
+Takes are the passes of a clip. In the playlist:
+
+- **Take lanes** appear under a track when its clips have takes. **Shift+T** shows or hides
+  the lanes of the selected clips.
+- **Swipe across the lanes** to comp: the clip plays the best parts of its takes as one
+  performance.
+- Agents can rename a take and flatten a clip's takes into what it plays (`rename_take` and
+  `flatten_takes`). Both are undoable. Flattening keeps the comp or the chosen take as the
+  clip's content and drops the other takes.
+
+## Files
+
+Audio recordings are WAV files in the project's recordings folder. `nervess recordings` lists
+which of them projects use, and can prune the rest; it never removes a file a project still
+uses.
+
+## Try it locally
+
+    make dev                      # studio server on 7340, UI on http://localhost:5173
+    PROFILE=--release make dev    # real-time audio: use this for recording
+
+Arm a track, press Shift+R, play, and press it again. With takes, Shift+T shows the lanes.
+
+## Still open
+
+- Recording needs real audio or MIDI hardware, or a loopback; the cloud previews cannot run it.

@@ -1,0 +1,24 @@
+.mmon-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 24px; padding: 2px 6px 2px 8px; border-bottom: 1px solid var(--line); background: var(--panel-2); font-size: var(--fs-tiny); }
+.mmon-bar > .mmon-label { text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--muted); }
+.mmon-btn { height: 18px; font-size: var(--fs-tiny); padding: 0 6px; }
+.mmon-btn.is-on { color: var(--warn); border-color: var(--warn); }
+.mmon-kinds { display: flex; gap: 2px; }
+.mmon-kind { height: 16px; padding: 0 5px; font-size: 9.5px; line-height: 14px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; }
+.mmon-kind.is-on { color: var(--text); background: var(--panel-3); border-color: var(--muted); }
+.mmon-count { font: 9.5px var(--mono); color: var(--muted); white-space: nowrap; }
+.mmon-count.is-lost { color: var(--warn); }
+.mmon-list { flex: 1; overflow-y: auto; min-height: 0; font: 10.5px/15px var(--mono); }
+.mmon-row { display: grid; grid-template-columns: 70px minmax(60px, 140px) 72px 24px 1fr; gap: 8px; padding: 0 8px; white-space: nowrap; }
+.mmon-row > span { overflow: hidden; text-overflow: ellipsis; }
+.mmon-row:nth-child(even) { background: var(--panel-2); }
+.mmon-head { position: sticky; top: 0; z-index: 1; background: var(--panel); color: var(--muted); border-bottom: 1px solid var(--line); text-transform: uppercase; font-size: 9px; letter-spacing: .05em; }
+.mmon-time { color: var(--muted); text-align: right; }
+.mmon-port { color: var(--dim); }
+.mmon-ch { text-align: right; color: var(--muted); }
+.mmon-k-notes .mmon-kindcol { color: var(--ok); }
+.mmon-k-cc .mmon-kindcol { color: var(--accent-2); }
+.mmon-k-bend .mmon-kindcol { color: var(--accent); }
+.mmon-k-pressure .mmon-kindcol { color: var(--warn); }
+.mmon-k-program .mmon-kindcol { color: var(--text); }
+.mmon-k-other { color: var(--dim); }
+.mmon-empty { padding: 6px 8px; color: var(--dim); font: var(--fs-small) var(--font); }

@@ -22,6 +22,12 @@ pub const TOOLS: &[&str] = &[
     "transpose_in_key",
     "humanize",
     "quantize",
+    // Writers, into the clip (its notes are replaced).
+    "write_chords",
+    "write_bassline",
+    "write_arpeggio",
+    "write_melody",
+    "write_drums",
 ];
 
 pub fn router() -> Router<AppState> {
@@ -126,6 +132,22 @@ mod tests {
             let first = notes.iter().find(|n| n.start == 0.0).unwrap();
             assert_eq!(first.pitch, 64, "the pitches run backwards");
         }
+        // A writer replaces the clip's notes with the part, in the key given.
+        let (status, v) = call(
+            "/api/music/write_chords",
+            json!({ "clip": clip, "key": "A minor", "progression": "i VI III VII" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        {
+            let s = st.studio.lock().unwrap();
+            let ClipContent::Midi { notes } = &s.session.project().clips[0].content else {
+                panic!()
+            };
+            assert!(notes.len() >= 12, "four chords: {}", notes.len());
+        }
+        call("/api/undo", json!({})).await;
+
         // Not every MCP tool is offered, and a bad argument is a 400.
         let (status, _) = call("/api/music/save_project", json!({})).await;
         assert_eq!(status, StatusCode::NOT_FOUND);

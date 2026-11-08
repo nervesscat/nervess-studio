@@ -74,12 +74,37 @@ fn generates_a_library_with_kits_loops_and_presets() {
             .any(|s| s.kit.as_deref() == Some(kit) && s.tags.iter().any(|t| t == "kick"))
     };
     assert!(kick("808 Classic") && kick("909 House") && kick("707 Dance"));
-    for bpm in [90.0, 124.0, 128.0, 140.0] {
+    for bpm in [90.0, 124.0, 128.0, 140.0, 170.0, 174.0] {
         assert!(
             m.samples.iter().any(|s| s.is_loop && s.bpm == Some(bpm)),
             "no loop at {bpm}"
         );
     }
+
+    // Similar sounds: the other house beat is nearer the 128 BPM house beat than any
+    // melodic loop, and another kit's kick is near a kick.
+    let index = crate::index::Index::open(&data);
+    index.scan();
+    let path_of = |name: &str| {
+        let r = index.search(&crate::index::Query {
+            text: name.into(),
+            ..Default::default()
+        });
+        r.entries.into_iter().find(|e| e.name == name).unwrap().path
+    };
+    let near = index.similar(&path_of("House Beat 128"), 5).unwrap();
+    let names: Vec<&str> = near.iter().map(|(_, e)| e.name.as_str()).collect();
+    assert!(
+        near.iter().take(3).all(|(_, e)| e.key.is_none()),
+        "drum loops first: {names:?}"
+    );
+    assert!(names.contains(&"House Beat 124"), "{names:?}");
+    let kicks = index.similar(&path_of("909 House Kick"), 5).unwrap();
+    assert!(
+        kicks.iter().take(3).any(|(_, e)| e.name.ends_with("Kick")),
+        "{:?}",
+        kicks.iter().map(|(_, e)| &e.name).collect::<Vec<_>>()
+    );
 
     // Each kit is a drum sampler preset that loads its folder onto the pads.
     let store = studio_files::presets::PresetStore::new(&data);
@@ -100,4 +125,23 @@ fn generates_a_library_with_kits_loops_and_presets() {
     if std::env::var_os("KEEP_LIBRARY").is_none() {
         let _ = std::fs::remove_dir_all(&data);
     }
+}
+
+#[test]
+fn sweeps_partial_libraries_left_behind() {
+    let data = std::env::temp_dir().join(format!("studio-library-sweep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let stale = data.join("library.partial-1");
+    std::fs::create_dir_all(stale.join("Drums")).unwrap();
+    let keep = data.join("library");
+    std::fs::create_dir_all(&keep).unwrap();
+    // Anything older than no time at all is stale; the library itself is never touched.
+    sweep_partials(&data, std::time::Duration::ZERO);
+    assert!(!stale.exists());
+    assert!(keep.exists());
+    // A young one stays.
+    std::fs::create_dir_all(data.join("library.partial-2")).unwrap();
+    sweep_partials(&data, std::time::Duration::from_secs(3600));
+    assert!(data.join("library.partial-2").exists());
+    let _ = std::fs::remove_dir_all(&data);
 }

@@ -7,8 +7,8 @@ Exec={{exec}} %F
 Icon={{icon}}
 Terminal=false
 Categories={{categories}}
-{{#if mime_type}}MimeType={{mime_type}};
-{{/if}}StartupWMClass=nervess-studio
+MimeType={{#if mime_type}}{{mime_type}};{{/if}}audio/midi;audio/x-midi;audio/x-wav;audio/wav;audio/vnd.wave;
+StartupWMClass=nervess-studio
 Keywords=DAW;music;synth;MIDI;MCP;
 Actions=new-project;
 

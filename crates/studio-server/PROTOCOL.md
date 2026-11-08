@@ -96,6 +96,7 @@ Server to client only, one JSON object per text message:
   `cpu: {devices: {"<device id>": share}, tracks: {"<track id>": share}, master: share}`:
   what each device, track and the master chain costs the audio thread, as a share of the
   block's deadline (0.031 = 3.1%), smoothed over about 0.3 s; shares under 0.05% are left out.
+- Clients only ping and close; a client message over 64 KB closes the socket.
 - `{type: "shutdown"}` when the studio stops (after it autosaved unsaved changes); the socket
   closes right after. The studio lets requests in flight finish for up to 5 s, then closes
   what is still open, autosaves again and logs `session_end`. Over stdio, Ctrl-C/SIGTERM or

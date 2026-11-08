@@ -2,9 +2,9 @@
 
 # `running_plugins`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Plugins · `crates/studio-mcp/src/tools/plugins.rs`
 
-Hosted plugin devices running in the project now: device id, kind, latency in samples, whether the plugin has an editor that can be shown here, and whether it is open.
+Hosted plugin devices running in the project now: device id, kind, latency in samples, tail (samples it rings on after silence; null: for ever), whether the plugin has an editor that can be shown here, and whether it is open. For a plugin running in its own host process (sandboxed): its pid and whether that process crashed or hung; a crashed effect passes its input through and a crashed instrument is silent until reload_plugin. Also says whether sandboxing is on.
 
 ## Arguments
 

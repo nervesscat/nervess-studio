@@ -7,6 +7,10 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use studio_core::{Actor, Project, Session};
 
+/// Tests that change the process-wide plugin registry (`studio_host::set_plugins`) or rely on it
+/// being empty hold this, so they do not see each other's plugins.
+pub static PLUGIN_REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub struct Studio {
     pub session: Session,
     pub data_dir: PathBuf,
@@ -27,6 +31,8 @@ pub struct FakeHost {
     /// What the next capture returns, and every capture asked for: (track, start).
     pub capture: Option<crate::CapturedMidi>,
     pub captures: Vec<(Option<u64>, Option<f64>)>,
+    /// The record settings patches merged so far.
+    pub record_settings: serde_json::Map<String, serde_json::Value>,
 }
 
 impl crate::Host for FakeHost {
@@ -60,6 +66,13 @@ impl crate::Host for FakeHost {
 
     fn project_loaded(&mut self) {
         self.loads += 1;
+    }
+
+    fn record_settings(&mut self, patch: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let obj = patch.as_object().ok_or("not an object")?;
+        self.record_settings
+            .extend(obj.iter().map(|(k, v)| (k.clone(), v.clone())));
+        Ok(serde_json::json!({ "settings": self.record_settings }))
     }
 
     /// Every track of the project at -6 dB peak, plus one the project does not have.

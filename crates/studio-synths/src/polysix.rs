@@ -13,7 +13,8 @@ use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
 use studio_dsp::{
-    Adsr, Allpass1, Bbd, Drift, Ensemble, Glide, Lfo, LfoShape, OnePole, OtaLowpass, Vco,
+    Adsr, Allpass1, Bbd, Drift, Ensemble, Glide, Lfo, LfoShape, OnePole, OtaLowpass, Oversampler,
+    Vco, BLEP_LATENCY,
 };
 
 pub static INFO: DeviceInfo = DeviceInfo {
@@ -80,6 +81,8 @@ const VOICES: usize = 6;
 const CONTROL: usize = 16;
 /// Scales the voice mix so one full note peaks around 0.2 (a six-note chord stays under 1).
 const MIX: f32 = 0.2;
+/// Room for the VCA delay ([`BLEP_LATENCY`] plus the 2x oversampler's latency).
+const VCA_DELAY_MAX: usize = 32;
 /// Keys the Unison and Chord Memory modes remember, for returning to an earlier held key.
 const MAX_KEYS: usize = 16;
 /// Notes a memorised chord can hold (one per voice).
@@ -111,6 +114,12 @@ struct Voice {
     sub: Vco,
     noise: u32,
     filter: OtaLowpass,
+    /// Runs the filter at 2x: its input saturation would alias at the base rate.
+    os: Oversampler,
+    /// The VCA gain, delayed by the VCO's and the oversampler's latency so the envelope meets
+    /// the note it shapes.
+    vca_delay: [f32; VCA_DELAY_MAX],
+    vca_pos: usize,
     env: Adsr,
     gate: Adsr,
     env_value: f32,
@@ -134,6 +143,9 @@ impl Voice {
             sub: Vco::default(),
             noise: seed,
             filter: OtaLowpass::default(),
+            os: Oversampler::new(2),
+            vca_delay: [0.0; VCA_DELAY_MAX],
+            vca_pos: 0,
             env: Adsr::default(),
             gate: Adsr::default(),
             env_value: 0.0,
@@ -227,7 +239,7 @@ impl Effects {
                 (0.7 * x + 0.7 * l, 0.7 * x + 0.7 * r)
             }
             2 => {
-                self.phase_lfo.next();
+                self.phase_lfo.advance();
                 if self.phase_counter == 0 {
                     // Sweep 250 Hz up by one to five octaves; the right side a quarter turn on.
                     let span = 1.0 + 4.0 * self.intensity;
@@ -813,9 +825,11 @@ impl Instrument for Polysix {
                     + self.vel_filter * (v.velocity - 1.0) * VEL_FILTER_OCT
                     + v.cut_drift
                     + wheel_open;
-                v.filter
-                    .set(self.cutoff * octaves.exp2(), self.resonance, self.sr);
+                // At the oversampled rate, with the cutoff capped as at the base rate.
+                let fc = (self.cutoff * octaves.exp2()).min(self.sr * 0.45);
+                v.filter.set(fc, self.resonance, 2.0 * self.sr);
                 let amp = (1.0 - self.vel_sens * (1.0 - v.velocity)) * MIX * v.uni_gain;
+                let latency = (BLEP_LATENCY + v.os.latency()).min(VCA_DELAY_MAX);
 
                 let mut e = v.env_value;
                 for out in buf.iter_mut().take(len) {
@@ -829,7 +843,12 @@ impl Instrument for Polysix {
                     if self.noise > 0.0 {
                         x += v.white() * self.noise;
                     }
-                    *out += v.filter.process(x) * g * amp;
+                    let filter = &mut v.filter;
+                    let y = v.os.process(x, |x| filter.process(x));
+                    // The gain from `latency` samples ago, in time with `y`.
+                    v.vca_delay[v.vca_pos] = g;
+                    v.vca_pos = (v.vca_pos + 1) % latency;
+                    *out += y * v.vca_delay[v.vca_pos] * amp;
                 }
                 v.env_value = e;
             }

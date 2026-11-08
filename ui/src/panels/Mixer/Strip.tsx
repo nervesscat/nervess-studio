@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
 import type { Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
-import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../components";
+import { Fader, Learnable, PanKnob, Toggle, memoLatest } from "../../components";
 import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
 import { clickMode, insertDropCommands, levelFrom, slotName, type ClickMode } from "./helpers";

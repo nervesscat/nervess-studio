@@ -3,8 +3,9 @@
 //!   the raw body (or JSON `{path, at?, whole_project?}`, the format from the extension). Adds
 //!   it as one batch of commands, one undo step → `{format, application, name, tempo_bpm,
 //!   tracks, clips, notes, plugins, warnings, outcomes, path}`.
-//! - `POST /api/export/musicxml {path?, tracks?, grid?}`: the MIDI clips as a MusicXML score,
-//!   written to `path` (→ `{path, parts, measures, notes}`) or answered as the file.
+//! - `POST /api/export/musicxml {path?, tracks?, grid?, compressed?}`: the MIDI clips as a MusicXML
+//!   score, written to `path` (→ `{path, parts, measures, notes}`) or answered as the file. With
+//!   `compressed` (or a `.mxl` path) it is the compressed `.mxl` zip instead of plain XML.
 
 use super::error;
 use crate::routes::files::resolve;
@@ -135,6 +136,9 @@ struct ScoreBody {
     path: Option<String>,
     tracks: Option<Vec<Id>>,
     grid: Option<u32>,
+    /// A compressed `.mxl` (a zip holding the score) rather than plain `.musicxml`. A `path`
+    /// ending in `.mxl` is compressed too.
+    compressed: Option<bool>,
 }
 
 async fn post_musicxml(State(st): State<AppState>, body: Option<Json<ScoreBody>>) -> Response {
@@ -147,14 +151,41 @@ async fn post_musicxml(State(st): State<AppState>, body: Option<Json<ScoreBody>>
         tracks: body.tracks,
         grid: body.grid.unwrap_or(4).clamp(1, 32),
     };
-    let (xml, report) = musicxml::export(&project, &opts);
+    let path_compressed = body
+        .path
+        .as_deref()
+        .is_some_and(|p| p.to_ascii_lowercase().ends_with(".mxl"));
+    let compressed = body.compressed.unwrap_or(false) || path_compressed;
     let target = body.path.filter(|p| !p.trim().is_empty()).map(|p| {
         let mut path = resolve(&data_dir, &p);
         if path.extension().is_none() {
-            path.set_extension(musicxml::EXTENSION);
+            path.set_extension(if compressed {
+                musicxml::COMPRESSED_EXTENSION
+            } else {
+                musicxml::EXTENSION
+            });
         }
         path
     });
+    let (bytes, report) = if compressed {
+        match musicxml::export_mxl(&project, &opts) {
+            Ok(v) => v,
+            Err(e) => return error(StatusCode::UNPROCESSABLE_ENTITY, e),
+        }
+    } else {
+        let (xml, report) = musicxml::export(&project, &opts);
+        (xml.into_bytes(), report)
+    };
+    let ext = if compressed {
+        musicxml::COMPRESSED_EXTENSION
+    } else {
+        musicxml::EXTENSION
+    };
+    let mime = if compressed {
+        "application/vnd.recordare.musicxml"
+    } else {
+        "application/vnd.recordare.musicxml+xml"
+    };
     st.studio.lock().unwrap().session.note_event(
         &Actor::human(),
         Source::Ui,
@@ -163,22 +194,19 @@ async fn post_musicxml(State(st): State<AppState>, body: Option<Json<ScoreBody>>
     );
     let Some(path) = target else {
         let name = studio_files::project::file_stem(&project.name);
-        let disposition = format!("attachment; filename=\"{name}.{}\"", musicxml::EXTENSION);
+        let disposition = format!("attachment; filename=\"{name}.{ext}\"");
         return (
             [
-                (
-                    header::CONTENT_TYPE,
-                    "application/vnd.recordare.musicxml+xml".to_string(),
-                ),
+                (header::CONTENT_TYPE, mime.to_string()),
                 (header::CONTENT_DISPOSITION, disposition),
             ],
-            xml,
+            bytes,
         )
             .into_response();
     };
     let written = {
         let path = path.clone();
-        tokio::task::spawn_blocking(move || studio_files::write_atomic(&path, xml.as_bytes())).await
+        tokio::task::spawn_blocking(move || studio_files::write_atomic(&path, &bytes)).await
     };
     match written {
         Ok(Ok(())) => {
@@ -273,6 +301,25 @@ mod tests {
         assert!(std::str::from_utf8(&xml)
             .unwrap()
             .contains("<step>E</step>"));
+
+        // Compressed: the same score as a `.mxl` zip, answered as the file.
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::post("/api/export/musicxml")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"compressed":true}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(resp.headers()[header::CONTENT_DISPOSITION]
+            .to_str()
+            .unwrap()
+            .ends_with(".mxl\""));
+        let zip = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        assert!(zip.starts_with(b"PK"));
 
         // A DAWproject of the same project, uploaded with its format named.
         let (bytes, _) = studio_files::dawproject::export(&project, None).unwrap();

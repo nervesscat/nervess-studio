@@ -1011,6 +1011,8 @@ export interface ScoreExportOptions {
   tracks?: Id[];
   /** Grid steps per quarter note: 4 = sixteenths. */
   grid?: number;
+  /** The compressed `.mxl` (a zip holding the score) rather than plain `.musicxml`. */
+  compressed?: boolean;
 }
 
 /** POST /api/import/audio query. */

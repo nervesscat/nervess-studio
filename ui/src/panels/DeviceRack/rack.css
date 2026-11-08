@@ -54,3 +54,7 @@ button.rack-group-name:hover { color: var(--text); }
 
 .rack-key { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; color: var(--text-dim); margin-right: 4px; }
 .rack-key .w-select { max-width: 96px; }
+/* A hosted plugin whose host process crashed: what happened, and Reload. */
+.rack-plugin-crash { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--line); color: var(--danger); font-size: 11px; }
+.rack-plugin-crash-text { font-weight: 600; }
+.rack-plugin-crash-error { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -21,7 +21,7 @@ Check a download with `sha256sum -c SHA256SUMS --ignore-missing`.
 ## Run from source
 
 Rust stable, Node 22+ and pnpm (`corepack enable`); on Linux also
-`sudo apt-get install -y libasound2-dev pkg-config`. Then:
+`sudo apt-get install -y libasound2-dev libjack-jackd2-dev pkg-config`. Then:
 
 ```sh
 make dev        # studio server on :7340 + UI with hot reload on http://localhost:5173

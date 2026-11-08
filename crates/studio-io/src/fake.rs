@@ -201,6 +201,21 @@ impl FakeMidiOut {
         f
     }
 
+    /// The messages sent to `port` since the last take, oldest first; forgets them.
+    pub fn take(&self, port: &str) -> Vec<Vec<u8>> {
+        let mut sent = self.sent.lock().unwrap();
+        let mut mine = Vec::new();
+        sent.retain(|(p, b, _)| {
+            if p == port {
+                mine.push(b.clone());
+                false
+            } else {
+                true
+            }
+        });
+        mine
+    }
+
     /// Every message sent so far: (port, bytes, when it left).
     pub fn sent(&self) -> Vec<(String, Vec<u8>, std::time::Instant)> {
         self.sent.lock().unwrap().clone()

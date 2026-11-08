@@ -11,7 +11,7 @@ Snap a clip's (or every clip on `track`'s) note starts to a `grid` (beats or a n
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `all_named` | boolean |  | With a clip name: every clip of that name (a pattern and its copies from repeat or duplicate_clip), as one undo step |
-| `clip` | one of several |  | Clip id or name, or a list of them |
+| `clip` | one of several |  | Clip id or name ("Chords/Bridge" for one track's clip of a name), or a list of them |
 | `ends` | boolean |  |  |
 | `grid` | number or string |  | Grid step; lengths: beats (0.5) or note values (1/2 = 2 beats, 1/4 = 1 beat, 1/8 = 0.5, 1/16 = 0.25) |
 | `strength` | number |  |  |
@@ -45,7 +45,7 @@ Snap a clip's (or every clip on `track`'s) note starts to a `grid` (beats or a n
           "type": "array"
         }
       ],
-      "description": "Clip id or name, or a list of them"
+      "description": "Clip id or name (\"Chords/Bridge\" for one track's clip of a name), or a list of them"
     },
     "ends": {
       "type": "boolean"

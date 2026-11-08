@@ -22,7 +22,7 @@ use studio_core::*;
 // compile until it is listed here, and `the_generator_builds_every_variant` then fails until
 // `build` can make it.
 
-const VARIANTS: usize = 89;
+const VARIANTS: usize = 113;
 
 fn variant_index(c: &Command) -> usize {
     use Command::*;
@@ -116,11 +116,37 @@ fn variant_index(c: &Command) -> usize {
         ClearRange { .. } => 86,
         RemoveRange { .. } => 87,
         CopyRange { .. } => 88,
+        SetAudioWarp { .. } => 89,
+        SetAudioPitch { .. } => 90,
+        AddWarpMarker { .. } => 91,
+        MoveWarpMarker { .. } => 92,
+        RemoveWarpMarker { .. } => 93,
+        RenameTake { .. } => 94,
+        FlattenTakes { .. } => 95,
+        SetChannelMono { .. } => 96,
+        SetTrackSoloSafe { .. } => 97,
+        SetTrackLink { .. } => 98,
+        AddVca { .. } => 99,
+        RemoveVca { .. } => 100,
+        RenameVca { .. } => 101,
+        SetVcaVolume { .. } => 102,
+        SetVcaMute { .. } => 103,
+        SetTrackVca { .. } => 104,
+        SaveMixerScene { .. } => 105,
+        RecallMixerScene { .. } => 106,
+        RenameMixerScene { .. } => 107,
+        RemoveMixerScene { .. } => 108,
+        SetTrackIcon { .. } => 109,
+        BounceToTrack { .. } => 110,
+        SetNotesMuted { .. } => 111,
+        SetTrackDelay { .. } => 112,
     }
 }
 
 /// Variants that create things, weighted up so sequences build a project worth editing.
-const CREATING: &[usize] = &[4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59];
+const CREATING: &[usize] = &[
+    4, 9, 20, 21, 28, 29, 33, 35, 38, 39, 43, 46, 47, 55, 59, 91, 99, 105,
+];
 
 // ---------------------------------------------------------------------------------------------
 // Seeds: the random part of a command. `build` turns one into a command against the current
@@ -445,9 +471,32 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
     let device = resolve(&s.picks[0], &ids.devices);
     let effect = resolve(&s.picks[0], &ids.effects);
     let marker = resolve(&s.picks[0], &ids.markers);
+    let vcas: Vec<Id> = p.vcas.iter().map(|v| v.id).collect();
+    let vca = resolve(&s.picks[1], &vcas);
+    let scenes: Vec<Id> = p.scenes.iter().map(|v| v.id).collect();
+    let scene = resolve(&s.picks[1], &scenes);
     let lanes: Vec<Id> = p.automation.iter().map(|l| l.id).collect();
     let lane = resolve(&s.picks[1], &lanes);
     let kind = kinds[s.kind % kinds.len()].clone();
+    // An audio clip (on a MIDI clip the warp commands only ever fail), and one of its markers.
+    let audio_clip = resolve(
+        &match s.picks[0] {
+            Pick::Bogus(id) if !s.flag => Pick::Existing(id as usize),
+            ref other => other.clone(),
+        },
+        &p.clips
+            .iter()
+            .filter(|c| matches!(c.content, ClipContent::Audio { .. }))
+            .map(|c| c.id)
+            .collect::<Vec<_>>(),
+    );
+    let warp_marker = match p.clip(audio_clip).map(|c| &c.content) {
+        Some(ClipContent::Audio { warp, .. }) => resolve(
+            &s.picks[1],
+            &warp.markers.iter().map(|m| m.id).collect::<Vec<_>>(),
+        ),
+        _ => resolve(&s.picks[1], &[]),
+    };
     let name = opt(s.some[0], s.text.clone());
     let [b0, b1] = s.beats;
     let notes: Vec<NoteSpec> = s.notes.iter().map(note_spec).collect();
@@ -1084,6 +1133,51 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
             notes: Some(s.text.clone()),
             tags: s.flag.then(|| vec![s.text.clone(), "demo".into()]),
         },
+        97 => SetTrackSoloSafe {
+            track,
+            safe: s.flag,
+        },
+        98 => SetTrackLink {
+            track,
+            link: opt(s.some[0], s.u8s[0] % 32),
+        },
+        99 => AddVca {
+            name,
+            tracks: if s.flag { vec![track] } else { vec![] },
+        },
+        100 => RemoveVca { vca },
+        101 => RenameVca {
+            vca,
+            name: s.text.clone(),
+        },
+        102 => SetVcaVolume {
+            vca,
+            volume_db: s.level,
+        },
+        103 => SetVcaMute { vca, mute: s.flag },
+        104 => SetTrackVca {
+            track,
+            vca: opt(s.some[0], vca),
+        },
+        105 => SaveMixerScene {
+            name,
+            scene: opt(s.some[1], scene),
+        },
+        106 => RecallMixerScene { scene },
+        107 => RenameMixerScene {
+            scene,
+            name: s.text.clone(),
+        },
+        108 => RemoveMixerScene { scene },
+        109 => SetTrackIcon {
+            track,
+            icon: opt(s.some[0], s.text.clone()),
+        },
+        // `track: None` is the master.
+        96 => SetChannelMono {
+            track: opt(s.some[0], track),
+            mono: s.flag,
+        },
         85 => RelinkAudio {
             from: if s.flag {
                 "vox.wav".into()
@@ -1091,6 +1185,78 @@ fn build(s: &Seed, p: &Project, kinds: &[String]) -> Command {
                 s.text.clone()
             },
             to: s.text.clone(),
+        },
+        89 => SetAudioWarp {
+            clip: audio_clip,
+            enabled: opt(s.some[0], s.flag || s.index % 3 != 0),
+            original_bpm: opt(s.some[1], if s.index % 4 == 0 { b0 } else { 96.0 }),
+            mode: opt(s.some[2], WarpMode::ALL[s.kind % 3]),
+        },
+        90 => SetAudioPitch {
+            clip: audio_clip,
+            transpose: opt(s.some[0], if s.index % 4 == 0 { s.level } else { 3.0 }),
+            cents: opt(s.some[1], if s.index % 4 == 0 { s.level } else { -25.0 }),
+            preserve_formants: opt(s.some[2], s.flag),
+        },
+        91 => AddWarpMarker {
+            clip: audio_clip,
+            sample_seconds: if s.index % 4 == 0 { b0 } else { b0.abs() % 8.0 },
+            beat: opt(s.some[1], b1),
+            snap: opt(s.some[2], if s.index % 4 == 0 { b1 } else { 0.25 }),
+        },
+        92 => MoveWarpMarker {
+            clip: audio_clip,
+            marker: warp_marker,
+            beat: b1,
+            sample_seconds: opt(
+                s.some[1],
+                if s.index % 4 == 0 { b0 } else { b0.abs() % 8.0 },
+            ),
+            snap: opt(s.some[2], 0.5),
+        },
+        93 => RemoveWarpMarker {
+            clip: audio_clip,
+            marker: warp_marker,
+        },
+        94 | 95 => {
+            let (clip, take) = match (&s.picks[1], ids.takes.is_empty()) {
+                (Pick::Existing(n), false) => ids.takes[n % ids.takes.len()],
+                (pick, _) => (clip, resolve(pick, &[])),
+            };
+            if s.variant % VARIANTS == 94 {
+                RenameTake {
+                    clip,
+                    take,
+                    name: s.text.clone(),
+                }
+            } else {
+                FlattenTakes { clip }
+            }
+        }
+        110 => BounceToTrack {
+            tracks: if s.flag {
+                vec![track]
+            } else {
+                vec![track, resolve(&s.picks[1], &ids.tracks)]
+            },
+            start: b0,
+            length: b1,
+            source: s.text.clone(),
+            name,
+            mute_sources: s.some[1],
+        },
+        111 => SetNotesMuted {
+            clip: note_clip,
+            notes: if s.some[0] {
+                vec![note]
+            } else {
+                vec![note, u64::MAX]
+            },
+            muted: s.flag,
+        },
+        112 => SetTrackDelay {
+            track,
+            delay_ms: s.level,
         },
         _ => unreachable!(),
     }
@@ -1126,6 +1292,8 @@ fn check_project(p: &Project) -> Result<(), String> {
             && (-1.0..=1.0).contains(&b.pan)
             && (-24.0..=24.0).contains(&b.trim_db)
             && (0.0..=2.0).contains(&b.width)
+            && (-studio_core::MAX_TRACK_DELAY_MS..=studio_core::MAX_TRACK_DELAY_MS)
+                .contains(&b.delay_ms)
     };
     if !bus_ok(&p.master) {
         bad(format!(
@@ -1143,6 +1311,15 @@ fn check_project(p: &Project) -> Result<(), String> {
             bad(format!("{what} id {id} >= next_id {}", p.next_id));
         }
     };
+    for sc in &p.scenes {
+        id("scene", sc.id, &mut bad);
+    }
+    for v in &p.vcas {
+        id("vca", v.id, &mut bad);
+        if !(v.volume_db.is_finite() && (-144.0..=24.0).contains(&v.volume_db)) {
+            bad(format!("vca {} volume {}", v.id, v.volume_db));
+        }
+    }
     let mut devices: Vec<&Device> = p.master.effects.iter().collect();
     for t in &p.tracks {
         id("track", t.id, &mut bad);
@@ -1151,6 +1328,12 @@ fn check_project(p: &Project) -> Result<(), String> {
                 "track {} volume {} pan {}",
                 t.id, t.bus.volume_db, t.bus.pan
             ));
+        }
+        if t.vca.is_some_and(|v| p.vca(v).is_none()) {
+            bad(format!("track {} on a missing VCA {:?}", t.id, t.vca));
+        }
+        if t.link.is_some_and(|l| l > 25) {
+            bad(format!("track {} link group {:?}", t.id, t.link));
         }
         if t.kind != TrackKind::Instrument && t.instrument.is_some() {
             bad(format!("{:?} track {} has an instrument", t.kind, t.id));
@@ -1240,10 +1423,31 @@ fn check_project(p: &Project) -> Result<(), String> {
             ClipContent::Audio {
                 offset_seconds,
                 gain_db,
+                warp,
                 ..
             } => {
                 if !(offset_seconds.is_finite() && gain_db.is_finite()) {
                     bad(format!("audio clip {} offset/gain not finite", c.id));
+                }
+                let bpm_ok = warp
+                    .original_bpm
+                    .is_none_or(|b| (20.0..=999.0).contains(&b));
+                let pitch_ok = (-48.0..=48.0).contains(&warp.transpose)
+                    && (-100.0..=100.0).contains(&warp.cents);
+                let markers_ok =
+                    warp.markers.iter().all(|m| {
+                        m.sample_seconds.is_finite() && m.beat.is_finite() && m.id < p.next_id
+                    }) && warp.markers.windows(2).all(|w| {
+                        w[0].sample_seconds < w[1].sample_seconds && w[0].beat < w[1].beat
+                    }) && warp
+                        .markers
+                        .iter()
+                        .map(|m| m.id)
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                        == warp.markers.len();
+                if !(bpm_ok && pitch_ok && markers_ok) {
+                    bad(format!("audio clip {} warp: {warp:?}", c.id));
                 }
             }
         }
@@ -1430,7 +1634,7 @@ fn furnished() -> Project {
             track: None,
         },
     );
-    run(
+    let vox_clip = run(
         &mut s,
         AddAudioClip {
             track: vox,
@@ -1439,7 +1643,28 @@ fn furnished() -> Project {
             source: "vox.wav".into(),
             name: None,
         },
+    )[0];
+    // Warped, with markers to move and remove.
+    run(
+        &mut s,
+        SetAudioWarp {
+            clip: vox_clip,
+            enabled: Some(true),
+            original_bpm: Some(100.0),
+            mode: None,
+        },
     );
+    for (sample_seconds, beat) in [(0.5, 1.0), (2.0, 4.0)] {
+        run(
+            &mut s,
+            AddWarpMarker {
+                clip: vox_clip,
+                sample_seconds,
+                beat: Some(beat),
+                snap: None,
+            },
+        );
+    }
     run(
         &mut s,
         AddMarker {
@@ -1518,6 +1743,20 @@ fn furnished() -> Project {
             target: MappingTarget::TrackVolume { track: lead },
             min: None,
             max: None,
+        },
+    );
+    run(
+        &mut s,
+        AddVca {
+            name: None,
+            tracks: vec![lead],
+        },
+    );
+    run(
+        &mut s,
+        SaveMixerScene {
+            name: None,
+            scene: None,
         },
     );
     s.project().clone()
@@ -1861,7 +2100,7 @@ fn run(runner: &mut TestRunner, strategy: impl Strategy<Value = (bool, Vec<Op>)>
 
 #[test]
 fn random_command_sequences_keep_every_property() {
-    let mut r = runner(256);
+    let mut r = runner(384);
     run(
         &mut r,
         (

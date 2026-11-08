@@ -18,8 +18,8 @@
 | Transport bar (top) | [transport.md](transport.md) |
 | Browser (left pane) | [browser.md](browser.md) |
 | Playlist (centre) | [playlist.md](playlist.md) |
-| Editor area (under the playlist): Piano roll, Mixer, Device rack | [piano-roll.md](piano-roll.md), [mixer.md](mixer.md), [device-rack.md](device-rack.md) |
-| Action log (right pane) | [action-log.md](action-log.md) |
+| Editor area (under the playlist): Piano roll, Mixer, Device rack, Presets | [piano-roll.md](piano-roll.md), [mixer.md](mixer.md), [device-rack.md](device-rack.md), [presets.md](presets.md) |
+| Right pane: Agent inbox, Agent panel (Alt+5), Action log | [agent-panel.md](agent-panel.md), [action-log.md](action-log.md) |
 
 The window title shows the project name, with `●` in front while there are unsaved changes.
 Errors appear as a toast at the bottom for five seconds (click to dismiss).

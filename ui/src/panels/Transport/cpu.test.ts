@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AudioInfo } from "../../api/types";
 import { cpuBand, describeAudio, formatCpu, smoothLoad } from "./cpu";
 
-const info: AudioInfo = { device: "Built-in", sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.3, xruns: 1, stalled: false, block_frames: 256 };
+const info: AudioInfo = { device: "Built-in", sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.3, xruns: 1, stalled: false, block_frames: 256, buffer_size: null };
 
 describe("transport CPU gauge", () => {
   it("bands the load", () => {
@@ -27,10 +27,22 @@ describe("transport CPU gauge", () => {
   it("describes the device, the silent clock and dropouts", () => {
     expect(describeAudio(info, 0.3)).toContain("Built-in, 48.0 kHz, 2 ch");
     expect(describeAudio(info, 0.3)).toContain("1 dropout since");
+    expect(describeAudio(info, 0.3)).not.toContain("normal priority");
+    const normal = { realtime: false, policy: "other", priority: 0, via: "none", error: "no rtkit" };
+    expect(describeAudio({ ...info, realtime: normal }, 0.3)).toContain("normal priority");
+    const fifo = { realtime: true, policy: "fifo", priority: 70, via: "direct" };
+    expect(describeAudio({ ...info, realtime: fifo }, 0.3)).not.toContain("normal priority");
+    expect(describeAudio(info, 0.3)).not.toContain("ms out");
+    expect(describeAudio({ ...info, output_latency_ms: 10.66 }, 0.3)).toContain("2 ch, 10.7 ms out");
+    expect(describeAudio({ ...info, host: "jack" }, 0.3)).toContain("Built-in via JACK, 48.0 kHz");
     const silent = describeAudio({ ...info, device: null, fallback: "no device", xruns: 0, stalled: true }, 0);
     expect(silent).toContain("Silent clock (no audio device: no device)");
     expect(silent).toContain("0 dropouts");
     expect(silent).toContain("reopening");
     expect(describeAudio(null, 0)).toContain("not reachable");
+  });
+  it("says how much delay compensation holds the audio back", () => {
+    expect(describeAudio({ ...info, latency_frames: 96 }, 0)).toContain("Delay compensation: 2.0 ms (96 samples)");
+    expect(describeAudio({ ...info, latency_frames: 0 }, 0)).not.toContain("Delay compensation");
   });
 });

@@ -20,7 +20,8 @@ pub fn tools() -> Vec<Tool> {
                     "name": { "type": "string" },
                     "tempo": { "type": "number", "minimum": 20, "maximum": 999 },
                     "time_signature": { "type": ["string", "array"], "description": "\"4/4\", \"3/4\", \"7/8\" or [7, 8]" },
-                    "loop": { "type": ["object", "null"], "properties": { "from": { "type": ["number", "string"] }, "to": { "type": ["number", "string"] } } }
+                    "loop": { "type": ["object", "null"], "properties": { "from": { "type": ["number", "string"] }, "to": { "type": ["number", "string"] } } },
+                    "apply_taste": { "type": "boolean", "description": "Fill a tempo and time signature you leave out from the human's taste (their pins first); default false" }
                 }
             }),
             call: set_song,
@@ -56,6 +57,28 @@ pub fn tools() -> Vec<Tool> {
 }
 
 fn set_song(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
+    let mut applied = serde_json::Map::new();
+    let filled;
+    let args = if crate::tools::taste_apply::wanted(args) {
+        let (tempo, ts) = crate::tools::taste_apply::Taste::load(ctx).song();
+        let mut a = args.clone();
+        if a.get("tempo").is_none_or(Value::is_null) {
+            if let Some(t) = tempo {
+                a["tempo"] = json!(t);
+                applied.insert("tempo".into(), json!(t));
+            }
+        }
+        if a.get("time_signature").is_none_or(Value::is_null) {
+            if let Some(ts) = ts {
+                a["time_signature"] = json!(ts);
+                applied.insert("time_signature".into(), json!(ts));
+            }
+        }
+        filled = a;
+        &filled
+    } else {
+        args
+    };
     let mut bpb = beats_per_bar(ctx.session.project().time_signature);
     let mut commands = Vec::new();
     if let Some(name) = args::opt_str(args, "name")? {
@@ -94,15 +117,16 @@ fn set_song(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     crate::plan::run(ctx, commands)?;
     let p = ctx.session.project();
     let bpb = beats_per_bar(p.time_signature);
-    Ok(reply(
-        ctx,
-        json!({
-            "name": p.name,
-            "tempo": p.tempo_bpm,
-            "time_signature": format!("{}/{}", p.time_signature.0, p.time_signature.1),
-            "loop": p.loop_region.map(|(a, b)| json!({ "from": format_position(a, bpb), "to": format_position(b, bpb) })),
-        }),
-    ))
+    let mut out = json!({
+        "name": p.name,
+        "tempo": p.tempo_bpm,
+        "time_signature": format!("{}/{}", p.time_signature.0, p.time_signature.1),
+        "loop": p.loop_region.map(|(a, b)| json!({ "from": format_position(a, bpb), "to": format_position(b, bpb) })),
+    });
+    if !applied.is_empty() {
+        out["taste_applied"] = Value::Object(applied);
+    }
+    Ok(reply(ctx, out))
 }
 
 fn time_signature(v: &Value) -> Result<(u8, u8), String> {

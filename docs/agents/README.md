@@ -144,7 +144,7 @@ Prompts (`prompts/get`): `make_a_track` (genre, mood, key, bars, tempo), `mix_ch
 | User presets | `list_user_presets`, `save_preset`, `apply_user_preset`, `rename_preset`, `delete_preset`, `favourite_preset`, `list_chain_presets`, `save_chain_preset`, `apply_chain_preset`, `list_templates`, `save_template`, `new_from_template` |
 | Mixer | `get_mix`, `mix` |
 | Automation | `list_automation`, `set_automation`, `add_automation_points`, `clear_automation`, `enable_automation`, `automate_lfo`, `automate_ramp` |
-| Transport and live | `transport_status`, `play`, `stop`, `seek`, `get_meters`, `audition` |
+| Transport and live | `transport_status`, `play`, `stop`, `seek`, `get_meters`, `get_cpu`, `audition` |
 | Listening | `render_and_analyze`, `analyze_mix`, `spectrum`, `render_track`, `key_hint`, `snapshot_render`, `compare_renders` |
 | Files | `save_project`, `open_project`, `new_project`, `list_projects`, `import_midi`, `export_midi`, `bounce`, `import_sample` |
 | Taste and the log | `read_actions`, `query_actions`, `list_sessions`, `taste_profile`, `taste_for_device`, `recent_feedback`, `log_feedback`, `logging`, `forget_actions`, `replay_log`, `suggest_from_taste` |

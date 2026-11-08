@@ -5,7 +5,9 @@ use crate::midi::{MidiCallback, MidiConnection, MidiInputs, MidiPortInfo};
 use crate::IoError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc;
+use std::sync::Arc;
 use std::thread::JoinHandle;
 
 fn dev(e: impl std::fmt::Display) -> IoError {
@@ -85,12 +87,14 @@ impl MidiInputs for MidirInputs {
     }
 }
 
-/// Audio inputs through cpal's default host. Each stream lives on its own thread (cpal
-/// streams cannot move between threads everywhere), so the handle is `Send`.
+/// Audio inputs through the audio API the output plays through (cpal's default host until the
+/// output has opened), so input and output share a clock where the API has one (JACK). Each
+/// stream lives on its own thread (cpal streams cannot move between threads everywhere), so the
+/// handle is `Send`.
 pub struct CpalInputs;
 
 fn input_devices() -> Result<Vec<(String, cpal::Device)>, IoError> {
-    let host = cpal::default_host();
+    let host = studio_engine::output::input_host();
     let devices: Vec<cpal::Device> = host.input_devices().map_err(dev)?.collect();
     let names = devices
         .iter()
@@ -125,11 +129,13 @@ impl AudioInputs for CpalInputs {
         on_samples: AudioCallback,
     ) -> Result<Box<dyn AudioStream>, IoError> {
         let device = device.to_string();
+        let latency = Arc::new(AtomicU32::new(0));
+        let lat = latency.clone();
         let (ready_tx, ready_rx) = mpsc::channel();
         let (stop_tx, stop_rx) = mpsc::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("studio-audio-in".into())
-            .spawn(move || match open_input(&device, on_samples) {
+            .spawn(move || match open_input(&device, on_samples, lat) {
                 Ok((stream, rate, channels)) => {
                     let _ = ready_tx.send(Ok((rate, channels)));
                     let _ = stop_rx.recv();
@@ -146,6 +152,7 @@ impl AudioInputs for CpalInputs {
         Ok(Box::new(CpalStream {
             rate,
             channels,
+            latency,
             stop: Some(stop_tx),
             thread: Some(thread),
         }))
@@ -155,6 +162,8 @@ impl AudioInputs for CpalInputs {
 struct CpalStream {
     rate: u32,
     channels: u16,
+    /// The input latency in frames the callback last measured (0: not yet).
+    latency: Arc<AtomicU32>,
     stop: Option<mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -167,6 +176,13 @@ impl AudioStream for CpalStream {
     fn channels(&self) -> u16 {
         self.channels
     }
+
+    fn latency_frames(&self) -> Option<u32> {
+        match self.latency.load(Relaxed) {
+            0 => None,
+            f => Some(f),
+        }
+    }
 }
 
 impl Drop for CpalStream {
@@ -178,7 +194,11 @@ impl Drop for CpalStream {
     }
 }
 
-fn open_input(device: &str, cb: AudioCallback) -> Result<(cpal::Stream, u32, u16), IoError> {
+fn open_input(
+    device: &str,
+    cb: AudioCallback,
+    latency: Arc<AtomicU32>,
+) -> Result<(cpal::Stream, u32, u16), IoError> {
     let (_, d) = input_devices()?
         .into_iter()
         .find(|(id, _)| id == device)
@@ -188,11 +208,11 @@ fn open_input(device: &str, cb: AudioCallback) -> Result<(cpal::Stream, u32, u16
     let config = supported.config();
     let (rate, channels) = (config.sample_rate, config.channels);
     let stream = match format {
-        SampleFormat::F32 => build::<f32>(&d, config, cb),
-        SampleFormat::F64 => build::<f64>(&d, config, cb),
-        SampleFormat::I16 => build::<i16>(&d, config, cb),
-        SampleFormat::I32 => build::<i32>(&d, config, cb),
-        SampleFormat::U16 => build::<u16>(&d, config, cb),
+        SampleFormat::F32 => build::<f32>(&d, config, cb, latency),
+        SampleFormat::F64 => build::<f64>(&d, config, cb, latency),
+        SampleFormat::I16 => build::<i16>(&d, config, cb, latency),
+        SampleFormat::I32 => build::<i32>(&d, config, cb, latency),
+        SampleFormat::U16 => build::<u16>(&d, config, cb, latency),
         other => {
             return Err(IoError::Device(format!(
                 "unsupported sample format {other}"
@@ -207,18 +227,25 @@ fn build<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mut cb: AudioCallback,
+    latency: Arc<AtomicU32>,
 ) -> Result<cpal::Stream, IoError>
 where
     T: SizedSample,
     f32: FromSample<T>,
 {
     let channels = config.channels as usize;
+    let rate = config.sample_rate;
     // Converted into a buffer sized here: no allocation in the callback.
     let mut scratch = vec![0f32; 8192 * channels.max(1)];
     device
         .build_input_stream::<T, _, _>(
             config,
-            move |data: &[T], _| {
+            move |data: &[T], info: &cpal::InputCallbackInfo| {
+                let t = info.timestamp();
+                if let Some(d) = t.callback.checked_duration_since(t.capture) {
+                    let f = (d.as_secs_f64() * rate as f64).round() as u32;
+                    latency.store(f.max(1), Relaxed);
+                }
                 for chunk in data.chunks(scratch.len()) {
                     let buf = &mut scratch[..chunk.len()];
                     for (o, s) in buf.iter_mut().zip(chunk) {

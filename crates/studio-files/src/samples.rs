@@ -122,6 +122,12 @@ pub struct Peaks {
 /// sample so long it would exceed [`MAX_PEAK_BUCKETS`]). Streams the samples: nothing but the
 /// peaks is kept in memory.
 pub fn peaks(path: &Path, per_second: u32) -> Result<Peaks> {
+    Ok(peak_levels(path, &[per_second])?.remove(0))
+}
+
+/// [`peaks`] at several resolutions from one read of the file (a waveform's zoom levels): the
+/// decoding, not the bucketing, is what costs. One [`Peaks`] per entry of `levels`, in order.
+pub fn peak_levels(path: &Path, levels: &[u32]) -> Result<Vec<Peaks>> {
     let invalid = |reason: String| Error::Invalid {
         path: path.to_path_buf(),
         reason,
@@ -130,7 +136,8 @@ pub fn peaks(path: &Path, per_second: u32) -> Result<Peaks> {
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("flac"))
     {
-        return flac_peaks(path, per_second);
+        // FLAC decodes once per level (the one-read sharing is WAV's).
+        return levels.iter().map(|&l| flac_peaks(path, l)).collect();
     }
     let file = std::fs::File::open(path).map_err(io_err(path))?;
     let r = hound::WavReader::new(std::io::BufReader::new(file))
@@ -140,24 +147,34 @@ pub fn peaks(path: &Path, per_second: u32) -> Result<Peaks> {
         return Err(invalid("no audio".into()));
     }
     let frames = r.duration() as u64;
-    let mut fpb = (spec.sample_rate / per_second.clamp(1, spec.sample_rate)).max(1) as u64;
-    fpb = fpb.max(frames.div_ceil(MAX_PEAK_BUCKETS as u64));
-    let buckets = frames.div_ceil(fpb) as usize;
-    let mut out = Peaks {
-        seconds: frames as f64 / spec.sample_rate as f64,
-        sample_rate: spec.sample_rate,
-        channels: spec.channels,
-        frames,
-        frames_per_bucket: fpb as u32,
-        min: vec![0.0; buckets],
-        max: vec![0.0; buckets],
-    };
-    let per_bucket = fpb * spec.channels as u64;
+    let mut outs: Vec<Peaks> = levels
+        .iter()
+        .map(|&per_second| {
+            let mut fpb = (spec.sample_rate / per_second.clamp(1, spec.sample_rate)).max(1) as u64;
+            fpb = fpb.max(frames.div_ceil(MAX_PEAK_BUCKETS as u64));
+            let buckets = frames.div_ceil(fpb) as usize;
+            Peaks {
+                seconds: frames as f64 / spec.sample_rate as f64,
+                sample_rate: spec.sample_rate,
+                channels: spec.channels,
+                frames,
+                frames_per_bucket: fpb as u32,
+                min: vec![0.0; buckets],
+                max: vec![0.0; buckets],
+            }
+        })
+        .collect();
+    let per_bucket: Vec<u64> = outs
+        .iter()
+        .map(|o| o.frames_per_bucket as u64 * spec.channels as u64)
+        .collect();
     let mut put = |i: u64, v: f32| {
-        let b = (i / per_bucket) as usize;
-        if b < buckets {
-            out.min[b] = out.min[b].min(v);
-            out.max[b] = out.max[b].max(v);
+        for (o, &n) in outs.iter_mut().zip(&per_bucket) {
+            let b = (i / n) as usize;
+            if b < o.min.len() {
+                o.min[b] = o.min[b].min(v);
+                o.max[b] = o.max[b].max(v);
+            }
         }
     };
     let bad = |e: hound::Error| invalid(e.to_string());
@@ -175,9 +192,45 @@ pub fn peaks(path: &Path, per_second: u32) -> Result<Peaks> {
         }
     }
     let round = |v: &mut f32| *v = (v.clamp(-1.0, 1.0) * 1000.0).round() / 1000.0;
-    out.min.iter_mut().for_each(round);
-    out.max.iter_mut().for_each(round);
-    Ok(out)
+    for o in &mut outs {
+        o.min.iter_mut().for_each(round);
+        o.max.iter_mut().for_each(round);
+    }
+    Ok(outs)
+}
+
+/// Magic at the start of [`Peaks::to_bytes`].
+pub const PEAKS_MAGIC: &[u8; 4] = b"NPK1";
+
+impl Peaks {
+    /// The peaks as compact bytes for the browser (`GET /api/samples/peaks?format=bin`), a
+    /// fraction of their JSON and read without parsing, all little-endian:
+    /// `"NPK1"`, u32 sample_rate, u32 channels, u32 frames_per_bucket, u32 buckets,
+    /// u32 reserved (0), f64 frames, then `buckets` i16 minima and `buckets` i16 maxima
+    /// (value × 32767). 32 bytes of header keep the i16 arrays aligned.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let n = self.min.len();
+        let mut out = Vec::with_capacity(32 + n * 4);
+        out.extend_from_slice(PEAKS_MAGIC);
+        for v in [
+            self.sample_rate,
+            self.channels as u32,
+            self.frames_per_bucket,
+            n as u32,
+            0,
+        ] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&(self.frames as f64).to_le_bytes());
+        let q = |v: f32| ((v.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes();
+        for &v in &self.min {
+            out.extend_from_slice(&q(v));
+        }
+        for &v in &self.max {
+            out.extend_from_slice(&q(v));
+        }
+        out
+    }
 }
 
 fn flac_peaks(path: &Path, per_second: u32) -> Result<Peaks> {
@@ -399,6 +452,42 @@ mod tests {
         );
         assert!(p.min.iter().all(|&v| (v + 0.25).abs() < 2e-3));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn levels_from_one_read_match_each_level_alone() {
+        let dir = std::env::temp_dir().join(format!("studio-peak-levels-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let info = import(&dir, "ramp.wav", &wav(30_000)).unwrap();
+        let both = peak_levels(&info.path, &[100, 1000]).unwrap();
+        assert_eq!(both[0], peaks(&info.path, 100).unwrap());
+        assert_eq!(both[1], peaks(&info.path, 1000).unwrap());
+        assert_eq!(both[1].frames_per_bucket, 44);
+    }
+
+    #[test]
+    fn peaks_as_bytes_are_a_header_then_i16_minima_and_maxima() {
+        let p = Peaks {
+            seconds: 0.5,
+            sample_rate: 48_000,
+            channels: 2,
+            frames: 24_000,
+            frames_per_bucket: 480,
+            min: vec![-1.0, -0.5, 0.0],
+            max: vec![1.0, 0.5, 0.25],
+        };
+        let b = p.to_bytes();
+        assert_eq!(&b[..4], PEAKS_MAGIC);
+        assert_eq!(b.len(), 32 + 3 * 4);
+        let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+        assert_eq!(
+            (u32_at(4), u32_at(8), u32_at(12), u32_at(16)),
+            (48_000, 2, 480, 3)
+        );
+        assert_eq!(f64::from_le_bytes(b[24..32].try_into().unwrap()), 24_000.0);
+        let i16_at = |i: usize| i16::from_le_bytes(b[i..i + 2].try_into().unwrap());
+        assert_eq!((i16_at(32), i16_at(34), i16_at(36)), (-32767, -16384, 0));
+        assert_eq!((i16_at(38), i16_at(40), i16_at(42)), (32767, 16384, 8192));
     }
 
     #[test]

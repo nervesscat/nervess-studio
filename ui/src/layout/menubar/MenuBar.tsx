@@ -5,7 +5,7 @@ import type { FileEntry } from "../../api/types";
 import { download, fileSafe } from "../../lib/files";
 import { toast } from "../../overlays/toasts";
 import { showWelcome } from "../../overlays/Welcome/seen";
-import { formatCombo, listShortcuts, onShortcutsChange } from "../../shortcuts";
+import { formatCombo, listShortcuts, onShortcutsChange, shortcutFor } from "../../shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { useStudio } from "../../store";
 import { focusArea } from "../focus";
@@ -79,6 +79,23 @@ const actions: MenuActions = {
       fail(e);
     }
   },
+  exportDawProject: async () => {
+    try {
+      download(await api.exportDawProject(), `${fileSafe(st().project?.name ?? "")}.dawproject`);
+      st().note("dawproject_export", null);
+    } catch (e) {
+      fail(e);
+    }
+  },
+  exportScore: async (compressed = false) => {
+    try {
+      const ext = compressed ? "mxl" : "musicxml";
+      download(await api.exportMusicXml({ compressed }), `${fileSafe(st().project?.name ?? "")}.${ext}`);
+      st().note("musicxml_export", null);
+    } catch (e) {
+      fail(e);
+    }
+  },
 };
 
 /**
@@ -105,6 +122,11 @@ export function MenuBar() {
     hasProject: !!s.project,
     hasTrack: !!s.project?.tracks.some((t) => t.id === s.selectedTrack),
     dirty: !!s.project?.file?.dirty,
+    // Unknown (an older studio) counts as possible: the key works and says so if not.
+    canUndo: s.project?.can_undo !== false,
+    canRedo: s.project?.can_redo !== false,
+    undoLabel: s.project?.undo_label ?? null,
+    redoLabel: s.project?.redo_label ?? null,
     })),
   );
   // The recent list, re-read whenever another project file opens or one is saved.
@@ -136,9 +158,50 @@ export function MenuBar() {
 
   const openRef = useRef(open);
   openRef.current = open;
+  // Alt pressed and released on its own focuses the bar (and again leaves it), as on desktop
+  // apps; Escape goes back to where focus was.
+  const before = useRef<HTMLElement | null>(null);
   useEffect(() => {
+    let altAlone = false;
+    const titleList = () => Object.values(titles.current).filter((b): b is HTMLButtonElement => !!b);
+    const inBar = () => document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("menubar-title");
+    const leave = () => {
+      const b = before.current;
+      before.current = null;
+      if (b?.isConnected) b.focus({ preventScroll: true });
+      else (document.activeElement as HTMLElement | null)?.blur();
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key !== "Alt" || !altAlone) return;
+      altAlone = false;
+      if (openRef.current) return;
+      e.preventDefault();
+      if (inBar()) return leave();
+      before.current = document.activeElement as HTMLElement | null;
+      titleList()[0]?.focus();
+    };
+    const onDown = () => (altAlone = false);
+    window.addEventListener("keyup", onUp, true);
+    window.addEventListener("pointerdown", onDown, true);
     const onKey = (e: KeyboardEvent) => {
+      altAlone = e.key === "Alt" && !e.repeat;
       const cur = openRef.current;
+      // Focus on a title, no menu open: the arrows move along the bar, Escape leaves it.
+      if (!cur && inBar()) {
+        const list = titleList();
+        const i = list.indexOf(document.activeElement as HTMLButtonElement);
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          list[(i + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length]?.focus();
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return leave();
+        }
+      }
       // Along the bar while a menu is open. Capture phase, registered before the menu's own
       // listener, so this runs first; the bar's menus have no submenus for the arrows to enter.
       if (cur && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -151,6 +214,9 @@ export function MenuBar() {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.length === 1 && !e.repeat) {
         const id = menuForMnemonic(menus(), e.code.startsWith("Key") ? e.code.slice(3) : e.key);
         if (!id) return;
+        // A key the focused panel binds wins over the menu's letter: Alt+H is Humanise in the
+        // piano roll, Alt+R ripple in the playlist.
+        if (!cur && shortcutFor(e)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         if (cur === id) closeContextMenu();
@@ -158,7 +224,11 @@ export function MenuBar() {
       }
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onUp, true);
+      window.removeEventListener("pointerdown", onDown, true);
+    };
   }, []);
 
   return (

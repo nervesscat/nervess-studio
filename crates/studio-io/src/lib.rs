@@ -35,12 +35,16 @@ pub mod sync;
 #[cfg(test)]
 mod controller_tests;
 #[cfg(test)]
+mod hui_tests;
+#[cfg(test)]
+mod mcu_tests;
+#[cfg(test)]
 mod tests;
 
 pub use audio::{AudioInputInfo, AudioInputs, InputChannels};
 pub use live::{
     AudioInputChoice, Clock, ClockReading, ControllerStatus, ControllersStatus, IoStatus, Live,
-    LiveConfig, LiveEvent, NoNotes, NoteSink, RecordStart, RecordState, Recorded,
+    LiveConfig, LiveEvent, NoNotes, NoteSink, RecordLatency, RecordStart, RecordState, Recorded,
 };
 pub use midi::{MidiInputs, MidiMessage, MidiPortInfo};
 pub use midi_out::{MidiOutputs, OutputPump};

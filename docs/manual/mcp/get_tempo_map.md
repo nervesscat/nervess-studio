@@ -2,7 +2,7 @@
 
 # `get_tempo_map`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Tempo map · `crates/studio-mcp/src/tools/tempo_map.rs`
 
 The project's tempo map: `bpm` (the starting tempo) and `changes`, each {at ("bar.beat"), beat, bpm, seconds (clock time it happens)}, in order; plus the song's length in beats and seconds through the map. A project without changes plays at `bpm` throughout.
 
@@ -23,4 +23,78 @@ None.
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {},
+  "name": "get_tempo_map"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "bpm": 112.0,
+  "changes": [
+    {
+      "at": "5.1",
+      "beat": 16.0,
+      "bpm": 120.0,
+      "seconds": 8.57
+    },
+    {
+      "at": "9.2",
+      "beat": 33.0,
+      "bpm": 117.5,
+      "seconds": 17.07
+    },
+    {
+      "at": "9.3",
+      "beat": 34.0,
+      "bpm": 115.0,
+      "seconds": 17.58
+    },
+    {
+      "at": "9.4",
+      "beat": 35.0,
+      "bpm": 112.5,
+      "seconds": 18.1
+    },
+    {
+      "at": "10.1",
+      "beat": 36.0,
+      "bpm": 110.0,
+      "seconds": 18.64
+    },
+    {
+      "at": "10.2",
+      "beat": 37.0,
+      "bpm": 107.5,
+      "seconds": 19.18
+    },
+    {
+      "at": "10.3",
+      "beat": 38.0,
+      "bpm": 105.0,
+      "seconds": 19.74
+    },
+    {
+      "at": "10.4",
+      "beat": 39.0,
+      "bpm": 102.5,
+      "seconds": 20.31
+    },
+    {
+      "at": "11.1",
+      "beat": 40.0,
+      "bpm": 100.0,
+      "seconds": 20.9
+    }
+  ],
+  "length_beats": 64.0,
+  "length_seconds": 35.3
+… (1 more lines)
+```
+

@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 pub const USAGE: &str = "\
 nervess-studio-desktop: the nervess studio app
 
-Usage: nervess-studio-desktop [project.nervess]
+Usage: nervess-studio-desktop [project.nervess | --new]
 
   project.nervess   open this project (in the running window, if the app is already open)
+  --new             start a new project (in the running window: it asks about unsaved changes)
   -h, --help        this help
   -V, --version     the version
 
@@ -29,6 +30,11 @@ pub fn info_flag(args: &[String]) -> Option<String> {
     } else {
         None
     }
+}
+
+/// `--new`: a new project (the launcher's "New Project" action).
+pub fn wants_new(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--new")
 }
 
 /// The project file named on the command line: the first argument that is not a flag, resolved
@@ -63,6 +69,13 @@ mod tests {
             .unwrap()
             .starts_with("nervess-studio-desktop "));
         assert_eq!(info_flag(&args(&["song.nervess"])), None);
+    }
+
+    #[test]
+    fn new_is_a_flag() {
+        assert!(wants_new(&args(&["--new"])));
+        assert!(!wants_new(&args(&["song.nervess"])));
+        assert_eq!(project_arg(args(&["--new"]), Path::new("/")), None);
     }
 
     #[cfg(unix)]

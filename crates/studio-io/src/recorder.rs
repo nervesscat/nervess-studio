@@ -22,7 +22,41 @@ pub struct RecordSettings {
     pub punch: Option<(Beats, Beats)>,
     /// Count in with the metronome's `count_in_bars` first.
     pub count_in: bool,
+    /// When the selected audio input is heard.
+    pub monitor: MonitorMode,
+    /// Latency compensation for recorded audio, in ms: what was played along to the speakers
+    /// arrives this late (output plus input latency), so it lands this much earlier.
+    pub audio_offset_ms: f64,
+    /// The same for live MIDI notes (usually just the output latency).
+    pub midi_offset_ms: f64,
+    /// Pre-roll: recording from a stop plays this many bars before the record point first
+    /// (the song, not a click), and keeps only what is played from the point on. Replaces the
+    /// count-in when set.
+    pub pre_roll_bars: u32,
+    /// Cycle merge: a MIDI loop recording adds each pass to the ones before (building a drum
+    /// loop pass by pass) instead of keeping each pass as a take.
+    pub loop_merge: bool,
 }
+
+/// Pre-roll is at most this many bars.
+pub const MAX_PRE_ROLL_BARS: u32 = 16;
+
+/// When the selected audio input is heard through the speakers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MonitorMode {
+    /// Never: for hardware monitoring or a mixer that already sends the input to headphones.
+    #[default]
+    Off,
+    /// While an audio track is armed, unless the transport plays without recording (then the
+    /// track's recorded audio is heard instead, as a tape machine does).
+    Auto,
+    /// Always.
+    On,
+}
+
+/// Latency compensation is capped at one second; more is a mistake, not a sound card.
+pub const MAX_OFFSET_MS: f64 = 1000.0;
 
 impl Default for RecordSettings {
     fn default() -> Self {
@@ -31,15 +65,97 @@ impl Default for RecordSettings {
             quantize: None,
             punch: None,
             count_in: true,
+            monitor: MonitorMode::Off,
+            audio_offset_ms: 0.0,
+            midi_offset_ms: 0.0,
+            pre_roll_bars: 0,
+            loop_merge: false,
         }
     }
 }
 
 impl RecordSettings {
+    /// These settings with the fields of `patch` (a JSON object) changed: absent fields stay,
+    /// `null` clears `quantize` and `punch`. The UI and agents both edit settings this way.
+    pub fn patched(&self, patch: &serde_json::Value) -> Result<Self, String> {
+        let obj = patch
+            .as_object()
+            .ok_or("record settings are an object of the fields to change")?;
+        let mut s = *self;
+        for (k, v) in obj {
+            fn take<T: serde::de::DeserializeOwned>(
+                k: &str,
+                v: &serde_json::Value,
+            ) -> Result<T, String> {
+                serde_json::from_value(v.clone()).map_err(|e| format!("`{k}`: {e}"))
+            }
+            match k.as_str() {
+                "mode" => s.mode = take(k, v)?,
+                "quantize" => {
+                    let q: Option<Quantize> = take(k, v)?;
+                    if q.is_some_and(|q| !q.valid()) {
+                        return Err("quantize needs a grid > 0".into());
+                    }
+                    s.quantize = q;
+                }
+                "punch" => {
+                    let p: Option<(Beats, Beats)> = take(k, v)?;
+                    if p.is_some_and(|(a, b)| {
+                        !(a.is_finite() && b.is_finite() && b > a && a >= 0.0)
+                    }) {
+                        return Err("punch needs 0 <= in < out".into());
+                    }
+                    s.punch = p;
+                }
+                "count_in" => s.count_in = take(k, v)?,
+                "loop_merge" => s.loop_merge = take(k, v)?,
+                "pre_roll_bars" => {
+                    let bars: u32 = take(k, v)?;
+                    if bars > MAX_PRE_ROLL_BARS {
+                        return Err(format!("pre_roll_bars is 0..{MAX_PRE_ROLL_BARS}"));
+                    }
+                    s.pre_roll_bars = bars;
+                }
+                "monitor" => s.monitor = take(k, v)?,
+                "audio_offset_ms" | "midi_offset_ms" => {
+                    let ms: f64 = take(k, v)?;
+                    if !(0.0..=MAX_OFFSET_MS).contains(&ms) {
+                        return Err(format!("`{k}` is 0..{MAX_OFFSET_MS} ms"));
+                    }
+                    if k == "audio_offset_ms" {
+                        s.audio_offset_ms = ms;
+                    } else {
+                        s.midi_offset_ms = ms;
+                    }
+                }
+                _ => return Err(format!("unknown record setting `{k}`")),
+            }
+        }
+        Ok(s)
+    }
+
+    /// The audio latency compensation in seconds, kept in range.
+    pub fn audio_offset_seconds(&self) -> f64 {
+        offset(self.audio_offset_ms)
+    }
+
+    /// The MIDI latency compensation in seconds, kept in range.
+    pub fn midi_offset_seconds(&self) -> f64 {
+        offset(self.midi_offset_ms)
+    }
+
     /// The punch region if it is a real span.
     pub fn punch(&self) -> Option<(Beats, Beats)> {
         self.punch
             .filter(|(a, b)| a.is_finite() && b.is_finite() && b > a)
+    }
+}
+
+fn offset(ms: f64) -> f64 {
+    if ms.is_finite() {
+        ms.clamp(0.0, MAX_OFFSET_MS) / 1000.0
+    } else {
+        0.0
     }
 }
 
@@ -68,6 +184,8 @@ pub struct MidiRecorder {
     held: Vec<(u8, Beats, f32)>,
     last: Beats,
     wrapped: bool,
+    /// The transport got to the start (it runs up to it during a pre-roll).
+    reached: bool,
 }
 
 impl MidiRecorder {
@@ -88,6 +206,7 @@ impl MidiRecorder {
             held: Vec::new(),
             last: start,
             wrapped: false,
+            reached: false,
         }
     }
 
@@ -113,6 +232,13 @@ impl MidiRecorder {
     /// a new pass. Called by `note_on`/`note_off`, and should be called regularly while
     /// recording so a pass with nothing played in it still counts.
     pub fn observe(&mut self, beat: Beats) {
+        // Before the start (a pre-roll) nothing counts, not even a jump back.
+        if !self.reached {
+            if beat + EPS < self.start - EARLY {
+                return;
+            }
+            self.reached = true;
+        }
         if let Some((a, b)) = self.loop_region {
             if beat + EPS < self.last && beat < b && self.last >= a {
                 // Wrapped: what is held ends at the loop end.
@@ -220,6 +346,14 @@ impl MidiRecorder {
             })
             .filter(|t| !t.is_empty())
             .collect();
+        // Cycle merge: every pass adds up into one.
+        let takes = if self.settings.loop_merge && takes.len() > 1 {
+            let mut all: Vec<NoteSpec> = takes.into_iter().flatten().collect();
+            all.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
+            vec![all]
+        } else {
+            takes
+        };
         if takes.is_empty() {
             return Vec::new();
         }
@@ -288,6 +422,63 @@ mod tests {
         assert!((t[0][1].length - 0.5).abs() < 1e-9);
         assert_eq!(t[1].len(), 1);
         assert_eq!(t[1][0].pitch, 64);
+    }
+
+    #[test]
+    fn cycle_merge_adds_the_loop_passes_into_one() {
+        let settings = RecordSettings {
+            loop_merge: true,
+            ..RecordSettings::default()
+        };
+        let mut r = MidiRecorder::new(vec![1], 0.0, settings, Some((0.0, 4.0)));
+        r.note_on(36, 1.0, 0.0); // kick on the first pass
+        r.note_off(36, 0.25);
+        r.observe(3.9);
+        r.note_on(38, 1.0, 1.0); // snare on the second
+        r.note_off(38, 1.25);
+        r.observe(3.9);
+        r.note_on(42, 1.0, 0.5); // hat on the third
+        r.note_off(42, 0.75);
+        let cmds = r.finish(1.0);
+        let (start, length, t) = takes(&cmds);
+        assert_eq!(
+            (start, length, t.len()),
+            (0.0, 4.0, 1),
+            "one take: the passes merged"
+        );
+        let n: Vec<_> = t[0].iter().map(|n| (n.pitch, n.start)).collect();
+        assert_eq!(n, vec![(36, 0.0), (42, 0.5), (38, 1.0)]);
+        assert!(
+            RecordSettings::default()
+                .patched(&serde_json::json!({ "loop_merge": true }))
+                .unwrap()
+                .loop_merge
+        );
+    }
+
+    #[test]
+    fn settings_patch_changes_only_what_is_given() {
+        let s = RecordSettings::default()
+            .patched(
+                &serde_json::json!({ "monitor": "auto", "punch": [1.0, 3.0], "midi_offset_ms": 8 }),
+            )
+            .unwrap();
+        assert_eq!(
+            (s.monitor, s.punch, s.midi_offset_ms),
+            (MonitorMode::Auto, Some((1.0, 3.0)), 8.0)
+        );
+        assert!(s.count_in);
+        let s = s.patched(&serde_json::json!({ "punch": null })).unwrap();
+        assert_eq!(s.punch, None);
+        for bad in [
+            serde_json::json!({ "punch": [3.0, 1.0] }),
+            serde_json::json!({ "audio_offset_ms": 5000 }),
+            serde_json::json!({ "monitor": "loud" }),
+            serde_json::json!({ "nope": 1 }),
+            serde_json::json!([]),
+        ] {
+            assert!(s.patched(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

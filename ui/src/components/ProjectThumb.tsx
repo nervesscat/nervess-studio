@@ -6,7 +6,7 @@ export function ProjectThumb({ rows, width = 96, height = 40 }: { rows: ThumbRow
   const h = height / n;
   return (
     <svg className="project-thumb" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden>
-      <rect width={width} height={height} fill="var(--bg-2, #111)" />
+      <rect width={width} height={height} fill="var(--panel-2)" />
       {rows.map((r, i) =>
         r.clips.map(([a, b], j) => (
           <rect

@@ -75,6 +75,7 @@ impl ServerInfo {
 pub fn router(info: ServerInfo) -> Router {
     Router::new()
         .route("/api/server", get(get_server))
+        .route(crate::security::HEALTH_PATH, get(get_health))
         .route("/api/server/log-level", post(post_log_level))
         .with_state(Arc::new(info))
 }
@@ -91,6 +92,16 @@ async fn post_log_level(Json(b): Json<LevelBody>) -> Response {
         Err(e) if e.starts_with('"') => crate::routes::error(StatusCode::BAD_REQUEST, e),
         Err(e) => crate::routes::error(StatusCode::CONFLICT, e),
     }
+}
+
+/// `{ok, version, uptime_secs}`: the studio is up and answering. No token needed, so it says
+/// nothing else.
+async fn get_health(State(info): State<Arc<ServerInfo>>) -> Json<Value> {
+    Json(json!({
+        "ok": true,
+        "version": info.version,
+        "uptime_secs": info.started.elapsed().as_secs(),
+    }))
 }
 
 async fn get_server(State(info): State<Arc<ServerInfo>>) -> Json<Value> {

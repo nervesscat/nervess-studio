@@ -130,3 +130,25 @@ export function secondsToNextBar(beat: number, bpm: number, beatsPerBar: number)
 
 /** The tempos within 6% of `bpm`, for the "near the project tempo" filter. */
 export const tempoRange = (bpm: number): [number, number] => [Math.round(bpm * 0.94 * 10) / 10, Math.round(bpm * 1.06 * 10) / 10];
+
+/** The row a list key moves the cursor to, from row `i` (-1: none) of `n`; null for other keys. `page` rows for PageUp and PageDown. */
+export function listStep(key: string, i: number, n: number, page = 10): number | null {
+  if (n <= 0) return null;
+  const last = n - 1;
+  switch (key) {
+    case "ArrowDown":
+      return Math.min(last, i + 1);
+    case "ArrowUp":
+      return Math.max(0, i - 1);
+    case "Home":
+      return 0;
+    case "End":
+      return last;
+    case "PageDown":
+      return Math.min(last, Math.max(0, i) + page);
+    case "PageUp":
+      return Math.max(0, i - page);
+    default:
+      return null;
+  }
+}

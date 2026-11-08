@@ -303,6 +303,8 @@ export interface Bus {
   width?: number;
   /** Summed to mono after the width (on the master: the whole mix). Absent when not. */
   mono?: boolean;
+  /** Track delay in ms, -100..100: later when positive, earlier when negative (absent: 0). */
+  delay_ms?: number;
 }
 
 /** A VCA fader: adds its level to (and its mute mutes) the tracks assigned to it, without moving their faders. */
@@ -993,7 +995,7 @@ export interface DawProjectImportResult {
 
 /** POST /api/import/project query (studio-server `routes/interchange.rs`). */
 export interface ProjectImportOptions {
-  /** `dawproject` or `flp`; default from `name`'s extension. */
+  /** `dawproject`, `flp`, `als`, `rpp` or `musicxml`; default from `name`'s extension. */
   format?: string;
   at?: Beats;
   whole_project?: boolean;
@@ -1003,7 +1005,7 @@ export interface ProjectImportOptions {
 
 /** What a project import brought in (studio-files `interchange::Summary`). */
 export interface ProjectImportResult extends DawProjectImportResult {
-  format: "daw_project" | "flp" | "musicxml";
+  format: "daw_project" | "flp" | "musicxml" | "als" | "rpp";
 }
 
 /** POST /api/export/musicxml body. */
@@ -1011,6 +1013,8 @@ export interface ScoreExportOptions {
   tracks?: Id[];
   /** Grid steps per quarter note: 4 = sixteenths. */
   grid?: number;
+  /** The compressed `.mxl` (a zip holding the score) rather than plain `.musicxml`. */
+  compressed?: boolean;
 }
 
 /** POST /api/import/audio query. */

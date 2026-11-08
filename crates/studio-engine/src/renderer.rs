@@ -914,6 +914,9 @@ pub struct Renderer {
     declick_decay: f32,
     /// Latency at the master's input in the last block, in frames.
     latency: usize,
+    /// The same plus the master chain's own latency: how far what is heard trails the
+    /// transport.
+    output_latency: usize,
     /// The tempo the effects were last told (NaN: tell them on the next block).
     effect_tempo: f64,
     /// Workers that render tracks alongside the audio thread; none renders them in turn.
@@ -984,6 +987,7 @@ impl Renderer {
             fade_step: 1.0 / (MUTE_FADE_SECONDS * sample_rate.max(1.0)),
             declick_decay: (-1.0 / (DECLICK_SECONDS * sample_rate.max(1.0))).exp(),
             latency: 0,
+            output_latency: 0,
             effect_tempo: f64::NAN,
             pool: None,
             skip_unheard: false,
@@ -1055,6 +1059,45 @@ impl Renderer {
     /// chain's own latency).
     pub fn latency(&self) -> usize {
         self.latency
+    }
+
+    /// How far what is heard trails the transport, in frames: [`Renderer::latency`] plus the
+    /// master chain's own latency. An offline render drops this many frames from its start, so
+    /// a bounce begins on the beat.
+    pub fn output_latency(&self) -> usize {
+        self.output_latency
+    }
+
+    /// Works out the delay compensation for the devices as they are now, without rendering
+    /// (the next block does it again), and returns [`Renderer::output_latency`]. Does not
+    /// allocate.
+    pub fn measure_latency(&mut self) -> usize {
+        let project = Arc::clone(&self.project);
+        let (master, chain) = plan_latency(
+            &project,
+            &self.tracks,
+            &self.instruments,
+            &self.effects,
+            &mut self.sidechains,
+        );
+        self.latency = master;
+        self.output_latency = master + chain;
+        self.output_latency
+    }
+
+    /// Per track, in project order: (id, latency at its input, latency at its output before
+    /// the fader), in frames from the transport, as of the last block (or
+    /// [`Renderer::measure_latency`]). Its output is then delayed to line up with the rest of
+    /// what reaches its group or the master.
+    pub fn track_latencies(&self) -> impl Iterator<Item = (Id, usize, usize)> + '_ {
+        let sc = &self.sidechains;
+        self.tracks.iter().enumerate().map(move |(i, t)| {
+            (
+                t.id,
+                sc.lat_in.get(i).copied().unwrap_or(0),
+                sc.lat_out.get(i).copied().unwrap_or(0),
+            )
+        })
     }
 
     /// The project snapshot being rendered.
@@ -1342,7 +1385,7 @@ impl Renderer {
         let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
         // Delay compensation: what reaches each summing point (a group, a return, the master, a
         // sidechain input) lines up with the slowest path there.
-        let max_latency = plan_latency(
+        let (max_latency, master_chain) = plan_latency(
             &project,
             &self.tracks,
             &self.instruments,
@@ -1350,6 +1393,7 @@ impl Renderer {
             &mut self.sidechains,
         );
         self.latency = max_latency;
+        self.output_latency = max_latency + master_chain;
         // Soloing a return keeps every source sending to it, so its wet signal is heard alone.
         let solo_return = project
             .tracks
@@ -1474,6 +1518,7 @@ impl Renderer {
                 let active = on || state.heard > 0.0;
                 if active {
                     crate::strip::apply_width(track.bus.width, rl, rr);
+                    crate::channel::apply_mono(track.bus.mono, rl, rr);
                     let law = project.pan_law;
                     let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                     glide_gains(&mut state.gain, a, b, self.glide, rl, rr);
@@ -1586,6 +1631,7 @@ impl Renderer {
             let fading = state.heard > 0.0;
             if audible || sending || fading {
                 crate::strip::apply_width(track.bus.width, &mut tl[..frames], &mut tr[..frames]);
+                crate::channel::apply_mono(track.bus.mono, &mut tl[..frames], &mut tr[..frames]);
                 let law = project.pan_law;
                 let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                 glide_gains(
@@ -1642,6 +1688,7 @@ impl Renderer {
             ml,
             mr,
         );
+        crate::channel::apply_mono(project.master.mono, ml, mr);
         let master = |beat: Option<f64>| {
             let vol = beat.and_then(|b| self.automation.master_volume(b));
             db_to_gain(vol.unwrap_or(project.master.volume_db))
@@ -2217,15 +2264,16 @@ fn ramp(a: (f32, f32), b: (f32, f32), i: usize, frames: usize) -> (f32, f32) {
 /// sidechain input) lines up with the slowest path that reaches it: each track's output, each
 /// send and each key is delayed by how much earlier it arrives than that. A key that arrives
 /// later than the signal it keys holds that track's input back instead. Device latencies are
-/// read afresh every block, so a latency that changes keeps everything aligned. Does not
-/// allocate.
+/// read afresh every block, so a latency that changes keeps everything aligned. Also returns
+/// the master chain's own latency. A frozen track's devices do not run, so they add none (its
+/// audio was bounced on the beat). Does not allocate.
 fn plan_latency(
     project: &Project,
     tracks: &[TrackState],
     instruments: &HashMap<Id, Box<dyn Instrument>>,
     effects: &HashMap<Id, Box<dyn Effect>>,
     sc: &mut Sidechains,
-) -> usize {
+) -> (usize, usize) {
     let cap = MAX_COMPENSATION - 1;
     let n = project.tracks.len().min(tracks.len()).min(sc.lat_in.len());
     sc.lat_in.fill(0);
@@ -2257,7 +2305,9 @@ fn plan_latency(
             continue;
         }
         let t = &project.tracks[i];
+        let frozen = t.frozen.is_some();
         let instrument = match t.kind {
+            _ if frozen => 0,
             TrackKind::Instrument => t
                 .instrument
                 .as_ref()
@@ -2265,7 +2315,10 @@ fn plan_latency(
                 .map_or(0, |d| d.latency()),
             _ => 0,
         };
-        let (chain, need) = walk(&t.bus.effects, instrument, sc);
+        let (chain, need) = match frozen {
+            true => (0, 0),
+            false => walk(&t.bus.effects, instrument, sc),
+        };
         let input = sc.lat_in[i].max(need).min(cap);
         let out = (input + chain).min(cap);
         sc.lat_in[i] = input;
@@ -2289,7 +2342,7 @@ fn plan_latency(
             }
         }
     }
-    let (_, need) = walk(&project.master.effects, 0, sc);
+    let (master_chain, need) = walk(&project.master.effects, 0, sc);
     let master = master.max(need).min(cap);
     for c in 0..sc.consumer_ids.len() {
         let base = match sc.consumer_node[c] {
@@ -2299,7 +2352,7 @@ fn plan_latency(
         let src = sc.lat_out.get(sc.consumer_src[c]).copied().unwrap_or(0);
         sc.delays[c] = (base + sc.pre[c]).saturating_sub(src).min(cap);
     }
-    master
+    (master, master_chain)
 }
 
 #[cfg(test)]

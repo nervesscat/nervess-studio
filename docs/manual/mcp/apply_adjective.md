@@ -2,7 +2,7 @@
 
 # `apply_adjective`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Sound by words · `crates/studio-mcp/src/tools/semantic.rs`
 
 Change a sound by a word, in one undoable step: brighter, darker, warmer, punchier, wider, more_space, dirtier or softer (synonyms like "airy", "fatter", "roomier", "gritty", "gentler" work). On a `device` it moves that device's parameters along its own musical mapping (a synth's filter and envelopes, a reverb's mix and decay, an EQ's bands); on a `track` (or "master") it moves every enabled device on it (`children: true` on a group also reaches the tracks inside), and more space also turns up its sends to reverb and delay returns (2 dB a step, reported in `sends`). `amount` scales the step: 1 (default) is one clear, tasteful step, 0.5 a nudge, 2 a big move, negative the other way; values never leave a musical range. Several at once in a phrase, with degrees: "a bit warmer and much wider", "less dirty". `to` (0..1) moves to a position along one word's axis instead of by a step (0.8 for quite bright). `dry_run: true` only reports. `listen: true` also renders the track alone before and after (from its first clip, `seconds` long, default 4) and reports the measured change: level, brightness (high-frequency share), stereo width, tail and each band in dB; it works with `dry_run` too, so you can hear a word before using it. Returns each changed parameter with its old and new value, `at_limit` when another step would change nothing, and what to add when nothing on the track answers to the word.
 
@@ -84,4 +84,50 @@ Change a sound by a word, in one undoable step: brighter, darker, warmer, punchi
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "adjective": "darker",
+    "amount": 0.5,
+    "track": "Sub"
+  },
+  "name": "apply_adjective"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "adjective": "darker",
+  "amount": 0.5,
+  "changed": [
+    {
+      "changes": [
+        {
+          "from": 0.4,
+          "name": "Contour Amount",
+          "param": "contour",
+          "to": 0.35,
+          "unit": "normal"
+        },
+        {
+          "from": 1500.0,
+          "name": "Cutoff",
+          "param": "cutoff",
+          "to": 1181.1,
+          "unit": "hz"
+        }
+      ],
+      "device": 89,
+      "kind": "synth.mono",
+      "mapping": "table",
+      "name": "Mono"
+    }
+  ],
+  "revision": 45
+}
+```
+

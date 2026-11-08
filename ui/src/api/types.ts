@@ -289,6 +289,8 @@ export interface Bus {
   phase_invert?: boolean;
   /** Stereo width after the effects: 0 mono, 1 as is, 2 twice as wide. Absent at 1. */
   width?: number;
+  /** Summed to mono after the width (on the master: the whole mix). Absent when not. */
+  mono?: boolean;
 }
 
 /** How pan knobs share a channel between left and right (studio-core `PanLaw`). */
@@ -686,6 +688,10 @@ export interface AudioInfo {
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** How far what is heard trails the transport: the delay compensation the devices' latency needs, in frames. */
+  latency_frames?: number;
+  /** Render to speakers in ms, as the device reports it (null until it has). */
+  output_latency_ms?: number | null;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
   /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
@@ -775,6 +781,32 @@ export interface MidiImportResult {
   controller_events?: number;
   tempo_bpm?: number;
   length_beats?: number;
+}
+
+/** POST /api/import/dawproject query (studio-server `routes/dawproject.rs`). */
+export interface DawProjectImportOptions {
+  /** Where the clips start, in beats. */
+  at?: Beats;
+  /** Take the name, tempo map, markers and master too (default: when the project is empty). */
+  whole_project?: boolean;
+  /** The file's name, for the folder its audio is unpacked to. */
+  name?: string;
+}
+
+/** What a DAWproject import brought in (studio-files `dawproject::Import`). */
+export interface DawProjectImportResult {
+  application?: string | null;
+  name?: string | null;
+  tracks: number;
+  clips: number;
+  notes: number;
+  tempo_bpm?: number | null;
+  length_beats?: number;
+  /** Plugins the file uses (`clap:<id>`, `vst3:<id>`). */
+  plugins: string[];
+  /** What could not be brought over, one line each. */
+  warnings: string[];
+  audio_dir?: string | null;
 }
 
 /** POST /api/import/audio query. */
@@ -1125,7 +1157,9 @@ export type ServerMessage =
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame)
   | ({ type: "io" } & IoStatus)
-  | ({ type: "midi_in" } & MidiInEvent);
+  | ({ type: "midi_in" } & MidiInEvent)
+  /** The studio is stopping (it autosaved first); the socket closes next. */
+  | { type: "shutdown" };
 
 // User presets, chains and templates (studio-files `presets.rs`) and their HTTP replies.
 

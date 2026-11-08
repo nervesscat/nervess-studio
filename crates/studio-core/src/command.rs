@@ -168,6 +168,12 @@ pub enum Command {
         track: Id,
         width: f32,
     },
+    /// Sums a channel to mono, after its width and before its pan (`track: None` is the
+    /// master: the whole mix in mono, a mono compatibility check).
+    SetChannelMono {
+        track: Option<Id>,
+        mono: bool,
+    },
     /// The mixer's pan law, for every pan knob.
     SetPanLaw {
         law: PanLaw,
@@ -529,6 +535,16 @@ pub enum Command {
     CompTakes {
         clip: Id,
         segments: Vec<CompSegment>,
+    },
+    /// Renames one of a clip's takes.
+    RenameTake {
+        clip: Id,
+        take: Id,
+        name: String,
+    },
+    /// Commits what plays: the clip keeps its content and drops all its takes.
+    FlattenTakes {
+        clip: Id,
     },
     /// Maps a controller CC to a target (MIDI learn). A mapping for the same CC and channel is
     /// replaced. `min`/`max`: the part of the target's range swept, 0..1 (default 0 and 1).
@@ -1046,6 +1062,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             check_finite(*width)?;
             track_mut(p, *track)?.bus.width = width.clamp(0.0, 2.0)
         }
+        SetChannelMono { track, mono } => match track {
+            Some(t) => track_mut(p, *t)?.bus.mono = *mono,
+            None => p.master.mono = *mono,
+        },
         SetPanLaw { law } => p.pan_law = *law,
         SetSend {
             track,
@@ -1855,6 +1875,8 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         CompTakes { clip, segments } => {
             crate::comp::comp_takes(p, *clip, segments, &mut out.created)?
         }
+        RenameTake { clip, take, name } => crate::comp::rename_take(p, *clip, *take, name)?,
+        FlattenTakes { clip } => crate::comp::flatten_takes(p, *clip)?,
         AddMidiMapping {
             channel,
             cc,

@@ -83,6 +83,8 @@ export function pastePlan(
                 reverse_anchor: props.reverse_anchor,
                 normalize: props.normalize,
                 normalize_peak_db: props.normalize_peak_db,
+                normalize_mode: props.normalize_mode,
+                normalize_loudness_db: props.normalize_loudness_db,
                 remove_dc: props.remove_dc,
               },
               ...(props.gain_envelope?.length

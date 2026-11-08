@@ -21,6 +21,7 @@ const OUTPUTS = [
 export function MetronomeControls() {
   const m = useStudio((s) => s.project?.metronome);
   const countIn = useStudio((s) => s.io?.settings.count_in);
+  const preRoll = useStudio((s) => s.io?.settings.pre_roll_bars);
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   if (!m) return null;
@@ -56,6 +57,15 @@ export function MetronomeControls() {
             </label>
           )}
         </div>
+        {preRoll !== undefined && (
+          <>
+            <span className="w-pop-label">Pre-roll</span>
+            <div className="w-pop-row" title="Recording from a stop plays this many bars of the song first (instead of the count-in) and keeps what is played from the record point">
+              <NumberDrag value={preRoll} min={0} max={16} step={1} width={30} onCommit={(pre_roll_bars) => void st().ioCall(() => api.io.settings({ pre_roll_bars }))} />
+              <span className="w-pop-label">bars{preRoll > 0 ? " (replaces the count-in)" : ""}</span>
+            </div>
+          </>
+        )}
         <span className="w-pop-label">When</span>
         <label className="w-pop-row">
           <input type="checkbox" checked={m.only_while_recording} onChange={(e) => void set({ only_while_recording: e.target.checked })} />

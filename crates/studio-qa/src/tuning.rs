@@ -173,7 +173,10 @@ pub const MAX_RATE_CENTROID: f32 = 1.12;
 /// Instruments excused from the tuning limit, with why.
 pub const TUNING_EXEMPT: &[(&str, &str)] = &[];
 /// Instruments excused from the sample-rate limits, with why.
-pub const RATE_EXEMPT: &[(&str, &str)] = &[];
+pub const RATE_EXEMPT: &[(&str, &str)] = &[(
+    "synth.external",
+    "makes no sound itself: it sends MIDI to a hardware synth, and its audio comes back through an input",
+)];
 
 /// What an instrument misses: (check, detail).
 pub fn tuning_failures(b: &TuningBench) -> Vec<(&'static str, String)> {

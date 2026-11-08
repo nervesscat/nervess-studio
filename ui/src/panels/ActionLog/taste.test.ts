@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editLine, percent, segments, topDevices, type DeviceTaste, type EditFate } from "./taste";
+import { editLine, lately, percent, segments, topDevices, type DeviceTaste, type EditFate } from "./taste";
 
 describe("taste view helpers", () => {
   it("bar segments skip empty counts and add up to one", () => {
@@ -21,5 +21,11 @@ describe("taste view helpers", () => {
     expect(topDevices([d("a", 2), d("b", 0), d("c", 1)]).map((x) => x.kind)).toEqual(["a", "c"]);
     expect(percent(0.456)).toBe("46%");
     expect(percent(2)).toBe("100%");
+  });
+
+  it("habits read where the human is lately", () => {
+    const st = { count: 3, min: 90, max: 128, median: 92, mean: 103 };
+    expect(lately({ ...st, recent: 127 })).toBe(127);
+    expect(lately(st)).toBe(92);
   });
 });

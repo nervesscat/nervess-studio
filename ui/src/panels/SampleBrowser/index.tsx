@@ -4,10 +4,10 @@ import type { BrowserEntry, BrowserPlace, BrowserQuery, BrowserStatus } from "..
 import { beatsPerBar, snapTo } from "../../lib/time";
 import { currentBeat, useStudio } from "../../store";
 import { placeSample, setSamplePayload } from "../Browser/samples";
-import { ALL_KEYS, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
-import { onPreview, preview, stopPreview } from "./preview";
+import { ALL_KEYS, tempoRange, fmtBpm, fmtSeconds, previewPlan, queryFor, secondsToNextBar, splitTags, subfolders, type View } from "./model";
+import { onPreview, preview, previewProgress, stopPreview } from "./preview";
 import { Thumb } from "./Thumb";
-import { folderPath, loadIntoSelected, loadKit, selectedSampler } from "./actions";
+import { folderPath, loadIntoSelected, loadKit, loadMultisample, selectedSampler } from "./actions";
 import { openContextMenu } from "../../overlays/ContextMenu/menu";
 import "./sampleBrowser.css";
 
@@ -43,6 +43,7 @@ export function SampleBrowser() {
   const [allTags, setAllTags] = useState<{ tag: string; count: number }[]>([]);
   const [loops, setLoops] = useState<boolean | undefined>(undefined);
   const [keyFilter, setKeyFilter] = useState("");
+  const [nearTempo, setNearTempo] = useState(false);
   const [sort, setSort] = useState<BrowserQuery["sort"]>("name");
   const [entries, setEntries] = useState<BrowserEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -76,7 +77,13 @@ export function SampleBrowser() {
     const tick = () =>
       browserApi
         .status()
-        .then((s) => live && setStatus((old) => (old && old.revision === s.revision && old.library_done === s.library_done && old.scanning === s.scanning ? old : s)))
+        .then(
+          (s) =>
+            live &&
+            setStatus((old) =>
+              old && old.revision === s.revision && old.library_done === s.library_done && old.scanning === s.scanning && old.analysing_done === s.analysing_done ? old : s,
+            ),
+        )
         .catch(() => {});
     void tick();
     const id = setInterval(tick, 2000);
@@ -96,8 +103,8 @@ export function SampleBrowser() {
   }, [revision]);
 
   const query = useMemo(
-    () => queryFor(view, text, { tags, loops, key: keyFilter || undefined, sort }),
-    [view, text, tags, loops, keyFilter, sort],
+    () => queryFor(view, text, { tags, loops, key: keyFilter || undefined, sort, bpm: nearTempo ? tempoRange(bpm) : null }),
+    [view, text, tags, loops, keyFilter, sort, nearTempo, bpm],
   );
 
   useEffect(() => {
@@ -255,10 +262,15 @@ export function SampleBrowser() {
     if (!p) return;
     ev.preventDefault();
     const st = useStudio.getState();
-    const onSelected = selectedSampler(st.project, st.selectedDevice)?.kind === "synth.drumsampler";
+    const selKind = selectedSampler(st.project, st.selectedDevice)?.kind;
+    const onSelected = selKind === "synth.drumsampler";
     const name = rel.split("/").pop() || place;
     openContextMenu(ev.clientX, ev.clientY, [
       { label: onSelected ? `Load “${name}” as the selected drum sampler's kit` : `New drum sampler with the “${name}” kit`, run: () => void loadKit(folderPath(p, rel), name) },
+      {
+        label: selKind === "synth.sampler" ? `Load “${name}” into the selected sampler (note-named zones)` : `New sampler with “${name}” as note-named zones`,
+        run: () => void loadMultisample(folderPath(p, rel), name),
+      },
       { label: "Copy folder path", run: () => void navigator.clipboard?.writeText(folderPath(p, rel)) },
     ]);
   };
@@ -382,6 +394,12 @@ export function SampleBrowser() {
             <option key={k}>{k}</option>
           ))}
         </select>
+        <button className={`sb-tag${sort === "taste" ? " on" : ""}`} onClick={() => setSort(sort === "taste" ? "name" : "taste")} title="For you: samples most like your favourites and recently used ones first">
+          ✦ For you
+        </button>
+        <label className="sb-toggle" title={`Only samples within 6% of the project tempo (${Math.round(bpm)} BPM)`}>
+          <input type="checkbox" checked={nearTempo} onChange={(e) => setNearTempo(e.target.checked)} /> ≈BPM
+        </label>
         <label className="sb-toggle" title="Previews of loops follow the project tempo (time-stretched, pitch kept)">
           <input type="checkbox" checked={settings.sync} onChange={(e) => setSettings({ sync: e.target.checked })} /> Sync
         </label>
@@ -491,6 +509,7 @@ export function SampleBrowser() {
           </div>
         ))}
       </div>
+      {current && current.kind === "audio" && <Detail entry={current} playing={playing === current.path} />}
       <div className="sb-status">
         {generating ? (
           <span>
@@ -506,10 +525,30 @@ export function SampleBrowser() {
         ) : (
           <span>
             {total} {total === 1 ? "file" : "files"}
-            {status?.scanning ? " · scanning…" : ""}
+            {status?.analysing_total ? ` · analysing ${status.analysing_done}/${status.analysing_total}…` : status?.scanning ? " · scanning…" : ""}
           </span>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The selected sample's waveform, wide, with the preview's playhead. */
+function Detail({ entry, playing }: { entry: BrowserEntry; playing: boolean }) {
+  const [progress, setProgress] = useState<number | null>(null);
+  useEffect(() => {
+    if (!playing) return setProgress(null);
+    let id = 0;
+    const tick = () => {
+      setProgress(previewProgress());
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [playing]);
+  return (
+    <div className="sb-detail" title="Click a row to preview; the bar shows where it is">
+      <Thumb path={entry.path} modified={entry.modified} buckets={200} progress={progress} className="sb-wave" />
     </div>
   );
 }

@@ -229,11 +229,7 @@ pub fn validate(p: &Project, base: Option<&Path>) -> Validation {
                 }
             }
             ClipContent::Audio { source, .. } => {
-                let path = Path::new(source);
-                let path = match c.base {
-                    Some(b) if path.is_relative() => b.join(path),
-                    _ => path.to_path_buf(),
-                };
+                let path = studio_engine::sample_paths::resolve(c.base, source);
                 if !path.exists() {
                     c.warn(&at, format!("audio file {source:?} not found"));
                 }

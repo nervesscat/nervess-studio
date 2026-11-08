@@ -58,6 +58,14 @@ describe("menu bar", () => {
     expect(item(menus, "edit", "Redo").disabled).toBe(true);
   });
 
+  it("names the step undo and redo would make", () => {
+    const menus = buildMenus(fromGlobal(), { ...state, undoLabel: "Set track volume", redoLabel: null }, actions);
+    expect(item(menus, "edit", "Undo set track volume").disabled).toBeFalsy();
+    expect(item(menus, "edit", "Redo").disabled).toBe(true);
+    const none = buildMenus(fromGlobal(), { ...state, canUndo: false, undoLabel: null }, actions);
+    expect(item(none, "edit", "Undo").disabled).toBe(true);
+  });
+
   it("runs the shortcut an item names", () => {
     const shortcuts = fromGlobal();
     const menus = buildMenus(shortcuts, state, actions);

@@ -12,6 +12,7 @@ agent, is one undoable step and lands in the action log.
 | [Playlist](playlist.md) | Tracks, clips, ruler, loop region, markers, zoom, drag and drop. |
 | [Piano roll](piano-roll.md) | Drawing and editing notes, chords, scales, quantise, note functions, velocity. |
 | [Mixer](mixer.md) | Channel strips, faders, pan, mute/solo, inserts, master. |
+| [Routing](routing.md) | Outputs, groups, sends, returns, sidechains, stereo tools, track delay, delay compensation, the routing matrix. |
 | [Device rack](device-rack.md) | A track's instrument and effect chain: parameters, presets, faces. |
 | [Sound macros](macros.md) | Brighter, warmer, more space...: changing a sound in words, on a device or a whole track. |
 | [Browser](browser.md) | Finding instruments, effects and presets and adding them. |

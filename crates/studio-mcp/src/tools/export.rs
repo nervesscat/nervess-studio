@@ -146,6 +146,7 @@ fn options(p: &Project, args: &Value, path: Option<&Path>) -> Result<ExportOptio
         bit_depth,
         sample_rate: args::opt_u64(args, "sample_rate")?.map_or(d.sample_rate, |r| r as u32),
         render_rate: args::opt_u64(args, "render_rate")?.map(|r| r as u32),
+        bitrate_kbps: args::opt_u64(args, "bitrate_kbps")?.map(|r| r as u32),
         dither: enum_arg::<Dither>(args, "dither")?.unwrap_or(d.dither),
         normalize,
         tail_seconds: args::f64_or(args, "tail_seconds", d.tail_seconds)?,

@@ -19,7 +19,8 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 
-`GET /api/server` answers what the process is: `{version, addr, auth, allowed_origins,
+`GET /api/health` answers `{ok: true, version, uptime_secs}`, without the token (for
+supervisors and load balancers). `GET /api/server` answers what the process is: `{version, addr, auth, allowed_origins,
 max_body_mb, config_file, data_dir, log_dir, log_level, plugin_paths, autosave_secs,
 started_at, uptime_secs, pid, os, arch}` (never the token). `POST /api/server/log-level
 {level}` changes the server log's level until the next start (`error` … `trace`; 400 for

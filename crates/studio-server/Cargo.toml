@@ -15,6 +15,7 @@ studio-mcp.workspace = true
 studio-files.workspace = true
 studio-library.workspace = true
 hound = "3"
+studio-export.workspace = true
 studio-host = { workspace = true, features = ["editor"] }
 studio-semantic.workspace = true
 studio-io.workspace = true

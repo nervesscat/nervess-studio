@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import type { AutosaveSettings, UnsavedWork } from "../../api/types";
 import { useStudio } from "../../store";
 import { contents, fromMinutes, newerBy, shouldAskToRecover, toMinutes } from "./unsaved";
+import { Icon } from "../../components/Icon";
 
 const when = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -71,8 +72,8 @@ export function RecoverDialog() {
       >
         <div className="help-head">
           {crashed ? "Recover unsaved work?" : "Unsaved work and autosave"}
-          <button className="icon-btn" onClick={close}>
-            ×
+          <button className="icon-btn" title="Close (Esc)" aria-label="Close" onClick={close}>
+            <Icon name="close" size={12} />
           </button>
         </div>
         <div className="fd-body">
@@ -149,7 +150,21 @@ export function RecoverDialog() {
                   if (Number.isFinite(v) && v >= 0) change({ idle_secs: Math.round(v) });
                 }}
               />
-              <span>s after the last edit (0: off)</span>
+              <span>s after the last edit (0: off).</span>
+              <span>Keep</span>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={settings.backups_keep}
+                title="Previous versions each save keeps in Backup/ next to the project"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v) && v >= 0) change({ backups_keep: Math.min(100, Math.round(v)) });
+                }}
+              />
+              <span>previous versions of each project (0: none)</span>
             </div>
           )}
           {error && <div className="fd-error">{error}</div>}

@@ -34,20 +34,26 @@ export interface MenuActions {
   addTrack: (kind: "instrument" | "audio" | "return" | "group") => void;
   deleteTrack: () => void;
   openDocs: () => void;
-  connectAgent: () => void;
   openRecent: (path: string) => void;
   exportMidi: () => void;
   /** File's sheets with no key: save as template, unsaved work and autosave. */
   saveTemplate: () => void;
   unsavedWork: () => void;
+  audioFiles: () => void;
   previousVersions: () => void;
   startPage: () => void;
+  projectInfo: () => void;
+  saveCopy: () => void;
+  revert: () => void;
+  /** Help → Show welcome screen again (where the welcome overlay is mounted). */
+  showWelcome?: () => void;
 }
 
 export interface TopMenu {
   id: string;
   label: string;
-  /** The letter underlined for Alt+letter (none of them a key a panel binds with Alt). */
+  /** The letter underlined for Alt+letter. Where focus is, a panel's own Alt shortcut for the same
+   * letter wins (MenuBar), so a menu letter never takes a panel's key. */
   mnemonic: string;
   items: MenuEntry[];
 }
@@ -97,7 +103,11 @@ export function buildMenus(
         sc("Save project", { label: state.dirty ? "Save project ●" : "Save project", disabled: noProject }),
         "Save as…",
         { label: "Save as template…", disabled: noProject, run: actions.saveTemplate },
+        { label: "Audio files (missing, relink)…", disabled: noProject, run: actions.audioFiles },
         { label: "Previous versions…", disabled: noProject, run: actions.previousVersions },
+        { label: "Project info and notes…", disabled: noProject, run: actions.projectInfo },
+        { label: "Save a copy…", disabled: noProject, run: actions.saveCopy },
+        { label: "Revert to saved", disabled: noProject, run: actions.revert },
         { label: "Unsaved work and autosave…", run: actions.unsavedWork },
         { label: "Start page…", run: actions.startPage },
         SEPARATOR,
@@ -147,6 +157,7 @@ export function buildMenus(
         sc("Layout: arrange", { label: "Workspace: Arrange" }),
         sc("Layout: edit", { label: "Workspace: Edit" }),
         sc("Layout: mix", { label: "Workspace: Mix" }),
+        sc("Layout: sound design", { label: "Workspace: Sound design" }),
         sc("Reset layout", { label: "Reset layout" }),
         SEPARATOR,
         sc("Zoom in"),
@@ -225,9 +236,10 @@ export function buildMenus(
       items: list([
         sc("Keyboard map", { label: "Keyboard map" }),
         sc("Command palette", { label: "Find any action…" }),
+        actions.showWelcome && { label: "Show welcome screen again", run: actions.showWelcome },
         SEPARATOR,
         "Ask the agent…",
-        { label: "Connect an agent (MCP)…", run: actions.connectAgent },
+        sc("Connect an agent…", { label: "Connect an agent (MCP)…" }),
         { label: "Documentation", run: actions.openDocs },
       ]),
     },

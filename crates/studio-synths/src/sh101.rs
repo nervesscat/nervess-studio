@@ -10,7 +10,7 @@ use crate::wheels::{self, Wheels};
 use studio_device::{
     db_to_gain, midi_to_hz, DeviceInfo, DeviceRole, Instrument, ParamInfo, Preset, Unit,
 };
-use studio_dsp::{Adsr, DcBlocker, Glide, OtaLowpass, Vco};
+use studio_dsp::{Adsr, Blep, DcBlocker, Glide, OtaLowpass, Oversampler, Vco, BLEP_LATENCY};
 
 pub static INFO: DeviceInfo = DeviceInfo {
     kind: "synth.sh101",
@@ -74,6 +74,8 @@ pub static INFO: DeviceInfo = DeviceInfo {
     ],
 };
 
+/// Room for the VCA delay ([`BLEP_LATENCY`] plus the 2x oversampler's latency).
+const VCA_DELAY_MAX: usize = 32;
 const CONTROL: usize = 8;
 const STACK: usize = 16;
 const MIX: f32 = 0.4;
@@ -86,7 +88,14 @@ pub struct Sh101 {
     vco: Vco,
     /// The sub-oscillator's flip-flop divider: counts VCO cycles.
     divider: u8,
+    sub_blep: Blep,
     filter: OtaLowpass,
+    /// The filter's saturating loop runs 2x oversampled so its harmonics do not fold back.
+    os: Oversampler,
+    /// The VCA gain, delayed by the VCO's and the oversampler's latency so the envelope meets
+    /// the sound it was meant for.
+    vca_delay: [f32; VCA_DELAY_MAX],
+    vca_pos: usize,
     env: Adsr,
     glide: Glide,
     wheels: Wheels,
@@ -138,7 +147,11 @@ impl Sh101 {
             sr: sample_rate,
             vco: Vco::default(),
             divider: 0,
+            sub_blep: Blep::default(),
             filter: OtaLowpass::default(),
+            os: Oversampler::new(2),
+            vca_delay: [0.0; VCA_DELAY_MAX],
+            vca_pos: 0,
             env: Adsr::default(),
             glide: Glide::new(48.0),
             wheels: Wheels::new(control_rate),
@@ -193,6 +206,34 @@ impl Sh101 {
     }
 
     #[inline]
+    /// The sub-oscillator's level now: flip-flops off the VCO, one octave down a square
+    /// toggling every cycle, two down every other cycle; the pulse sub is high one cycle in four.
+    fn sub_level(&self) -> f32 {
+        match self.sub_mode {
+            0 => {
+                if self.divider & 1 == 0 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            1 => {
+                if self.divider & 2 == 0 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            _ => {
+                if self.divider & 3 == 0 {
+                    1.0
+                } else {
+                    -0.5
+                }
+            }
+        }
+    }
+
     fn noise(&mut self) -> f32 {
         let mut x = self.noise_state;
         x ^= x << 13;
@@ -435,47 +476,29 @@ impl Instrument for Sh101 {
                 + self.lfo_filter * lfo * 3.0
                 + self.kbd * (pitch - 60.0) / 12.0
                 - self.vel_filter * VEL_FILTER_OCT * (1.0 - self.velocity);
+            // At the oversampled rate, with the cutoff capped as at the base rate.
             self.filter.set(
-                self.cutoff * oct.clamp(-12.0, 12.0).exp2(),
+                (self.cutoff * oct.clamp(-12.0, 12.0).exp2()).min(sr * 0.45),
                 self.resonance * 0.98,
-                sr,
+                2.0 * sr,
             );
             let vel = 1.0 - self.vel_sens * (1.0 - self.velocity);
             let gain = OUT * self.gain * vel;
             let [saw_l, pulse_l, sub_l, noise_l] = self.levels;
             for i in start..start + len {
                 let o = self.vco.next();
-                if o.wrapped.is_some() {
+                let sub = self.sub_blep.push(self.sub_level());
+                if let Some(past) = o.wrapped {
+                    // The flip-flops toggle on the VCO's wrap: a band-limited edge, in time with
+                    // the (equally late) VCO outputs.
+                    let before = self.sub_level();
                     self.divider = self.divider.wrapping_add(1);
+                    self.sub_blep.step(past, self.sub_level() - before);
                 }
-                // Flip-flops off the VCO: one octave down is a square toggling every cycle,
-                // two down every other cycle; the pulse sub is high one cycle in four.
-                let sub = match self.sub_mode {
-                    0 => {
-                        if self.divider & 1 == 0 {
-                            1.0
-                        } else {
-                            -1.0
-                        }
-                    }
-                    1 => {
-                        if self.divider & 2 == 0 {
-                            1.0
-                        } else {
-                            -1.0
-                        }
-                    }
-                    _ => {
-                        if self.divider & 3 == 0 {
-                            1.0
-                        } else {
-                            -0.5
-                        }
-                    }
-                };
                 let noise = self.noise();
                 let x = (o.saw * saw_l + o.pulse * pulse_l + sub * sub_l + noise * noise_l) * MIX;
-                let y = self.filter.process(x);
+                let filter = &mut self.filter;
+                let y = self.os.process(x, |x| filter.process(x));
                 self.env_value = self.env.next();
                 let target = if self.gate { 1.0 } else { 0.0 };
                 self.gate_amp += (target - self.gate_amp) * 0.01;
@@ -484,6 +507,11 @@ impl Instrument for Sh101 {
                 } else {
                     self.env_value
                 };
+                // The gain from `latency` samples ago, in time with `y`.
+                let latency = (BLEP_LATENCY + self.os.latency()).min(VCA_DELAY_MAX);
+                self.vca_delay[self.vca_pos] = amp;
+                self.vca_pos = (self.vca_pos + 1) % latency;
+                let amp = self.vca_delay[self.vca_pos];
                 let s = self.dc.process(y * amp * gain);
                 left[i] += s;
                 right[i] += s;

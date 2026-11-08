@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Note } from "../../api/types";
 import { NumberDrag, Select, Toggle } from "../../components";
 import { NOTE_NAMES, pitchName, SCALES, SNAPS } from "./geometry";
@@ -26,6 +27,7 @@ export interface ToolbarProps {
   bar: number;
   onLength: (beats: number) => void;
   onQuantise: () => void;
+  onQuantiseDialog: () => void;
   /** Quantise strength 0..1 and swing 0..0.75 (fractions of a grid step). */
   qStrength: number;
   setQStrength: (v: number) => void;
@@ -46,6 +48,16 @@ export interface ToolbarProps {
   setDrums: (on: boolean) => void;
   /** The hovered row's drum name, in drum map mode. */
   rowName: string | null;
+  /** Where ghosts come from, and the choices (see ghosts.ts). */
+  ghostSource?: string;
+  ghostSources?: { value: string; label: string }[];
+  setGhostSource?: (s: string) => void;
+  chords?: boolean;
+  setChords?: (on: boolean) => void;
+  /** The arpeggiator's button (see ArpButton). */
+  arp?: ReactNode;
+  /** The strum settings' button (see StrumButton). */
+  strum?: ReactNode;
   follow: boolean;
   setFollow: (on: boolean) => void;
   onFunction: (fn: NoteFunction) => void;
@@ -95,7 +107,12 @@ function SubBar(p: ToolbarProps) {
           </option>
         ))}
       </select>
-      <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show the track's other clips behind" />
+      {p.arp}
+      {p.strum}
+      <Toggle on={p.ghosts} onChange={p.setGhosts} label="Ghosts" wide title="Show other clips' notes behind" />
+      {p.ghostSources && p.setGhostSource && (
+        <Select value={p.ghostSource ?? "track"} options={p.ghostSources} onChange={p.setGhostSource} title="Ghost notes from" />
+      )}
       <Toggle on={p.fold || p.drums} onChange={p.setFold} label="Fold" wide disabled={p.drums} title="Show only the rows of the pitches the clip uses" />
       <Toggle on={p.drums} onChange={p.setDrums} label="Drums" wide title="Drum map: General MIDI drum names, the kit's rows, notes as hits" />
       {p.drums && (
@@ -103,6 +120,7 @@ function SubBar(p: ToolbarProps) {
           {p.rowName ?? ""}
         </span>
       )}
+      {p.setChords && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
       <span className="pr-sep" />
       <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
@@ -180,6 +198,9 @@ function MainBar(p: ToolbarProps) {
       </label>
       <button className="pr-btn" title="Quantise the selection, or every note, to the grid (Q; Shift+Q also ends)" onClick={p.onQuantise}>
         Quantise
+      </button>
+      <button className="pr-btn" title="Quantise with grid, strength, swing, window and what moves (Alt+Q)" aria-label="Quantise…" onClick={p.onQuantiseDialog}>
+        …
       </button>
       <label className="pr-field" title="Quantise strength: how far notes move toward the grid">
         Str

@@ -233,8 +233,9 @@ enum Cmd {
         #[arg(long)]
         tracks: bool,
     },
-    /// Convert an audio file between WAV and FLAC, bit depths and sample rates, or a project
-    /// between .nervess and .dawproject (Bitwig, Studio One, Cubase), or to .mid.
+    /// Convert an audio file between WAV and FLAC, bit depths and sample rates, or a project:
+    /// .nervess and .dawproject (Bitwig, Studio One, Cubase) both ways, .flp (FL Studio) in,
+    /// .mid or .musicxml (a score) out.
     Convert {
         input: PathBuf,
         /// The output file; its extension (.wav or .flac) sets the format.

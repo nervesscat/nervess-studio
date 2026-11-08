@@ -13,6 +13,7 @@ pub mod files;
 pub mod freeze;
 pub mod history;
 pub mod inbox;
+pub mod interchange;
 pub mod io;
 pub mod log;
 pub mod mcp;
@@ -62,6 +63,7 @@ pub fn app(state: AppState) -> Router {
         .merge(controllers::router())
         .merge(midi::router())
         .merge(dawproject::router())
+        .merge(interchange::router())
         .merge(music::router())
         .merge(bounce::router())
         .merge(freeze::router())

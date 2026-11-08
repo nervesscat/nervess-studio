@@ -10,6 +10,7 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `apply_taste` | boolean |  | Fill what you leave out from the human's taste (instrument, settled parameters, level, pan: get_taste lists them); what you pass wins. Default false |
 | `clip_name` | string |  | Name of the first clip |
 | `color` | string |  | Hex colour, e.g. #4ea1d3 |
 | `grid` | object or string |  | Step rows {"kick": "x...x...", "C2": "x.x."}, or one row string with `pitch` |
@@ -35,6 +36,10 @@ Create a track in one undoable step: its instrument (a kind like "synth.fm4", a 
 ```json
 {
   "properties": {
+    "apply_taste": {
+      "description": "Fill what you leave out from the human's taste (instrument, settled parameters, level, pan: get_taste lists them); what you pass wins. Default false",
+      "type": "boolean"
+    },
     "clip_name": {
       "description": "Name of the first clip",
       "type": "string"

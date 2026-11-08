@@ -1,4 +1,4 @@
-//! WAV files.
+//! WAV files (and reading FLAC).
 
 use crate::Stereo;
 use std::path::Path;
@@ -19,8 +19,24 @@ pub fn write(path: &Path, audio: &Stereo) -> Result<(), hound::Error> {
     w.finalize()
 }
 
-/// Reads a WAV file as stereo float (mono is duplicated).
+/// Reads a WAV (or, by its extension, FLAC) file as stereo float (mono is duplicated).
 pub fn read(path: &Path) -> Result<Stereo, hound::Error> {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("flac"))
+    {
+        let b = studio_synths::sampler::load_flac(path)
+            .map_err(|e| hound::Error::IoError(std::io::Error::other(e)))?;
+        return Ok(Stereo {
+            sample_rate: b.rate as u32,
+            right: if b.right.is_empty() {
+                b.left.clone()
+            } else {
+                b.right
+            },
+            left: b.left,
+        });
+    }
     let mut r = hound::WavReader::open(path)?;
     let spec = r.spec();
     let samples: Vec<f32> = match spec.sample_format {

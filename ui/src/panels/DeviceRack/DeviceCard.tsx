@@ -2,13 +2,17 @@ import { deviceMenu } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useState } from "react";
 import type { Device, DeviceInfo, Id, ParamInfo } from "../../api/types";
-import { DevicePicker, Learnable, LearnDevice, NumberDrag, ParamControl, Toggle, noteEvent } from "../../components";
+import { DevicePicker, Learnable, LearnDevice, NumberDrag, Toggle, noteEvent, memoLatest } from "../../components";
 import { api } from "../../api/client";
 import { useStudio } from "../../store";
+import { AutoParam } from "./AutoParam";
 import { DeviceViewStrip } from "../../devices";
 import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
+import { MidiOutPort } from "./MidiOutPort";
+import { SidechainPicker } from "./SidechainPicker";
+import { PluginCrashStrip } from "./PluginCrash";
 import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 
 export interface DeviceCardProps {
@@ -54,7 +58,10 @@ let copied: { kind: string; params: Record<string, number> } | null = null;
 const abSlots = new Map<Id, AbState>();
 
 /** One device in the rack: header (power, name, presets, tools, order, remove) and its params. */
-export function DeviceCard({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
+/** Re-renders only when its device or info changes (memoLatest): edits elsewhere skip the card. */
+export const DeviceCard = memoLatest(DeviceCardView, "DeviceCard");
+
+function DeviceCardView({ device, info, role, index = 0, count = 0, selected, onDropDevice, onSwap }: DeviceCardProps) {
   const run = useStudio((s) => s.run);
   const select = useStudio((s) => s.select);
   const devices = useStudio((s) => s.devices);
@@ -149,6 +156,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
         <span className="rack-card-name">{device.name}</span>
         {info && info.name !== device.name && <span className="rack-card-kind">{info.name}</span>}
         <span className="rack-spacer" />
+        {isEffect && (info?.sidechain || device.sidechain != null) && <SidechainPicker device={device} />}
         {role === "instrument" && onSwap && (
           <DevicePicker devices={devices} role="instrument" label="⇄" title="Replace the instrument" current={device.kind} className="rack-swap" onPick={(k) => k !== device.kind && onSwap(k)} />
         )}
@@ -260,6 +268,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
           ✕
         </button>
       </div>
+      {hosted && <PluginCrashStrip device={device} />}
       {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
         <LearnDevice.Provider value={device.id}>
@@ -274,6 +283,7 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
                 set={(p, value) => void run({ type: "set_param", device: device.id, param: p.id, value })}
                 setMany={moveTo}
                 usual={(p) => usual[p.id]}
+                control={(p, size) => <AutoParam key={p.id} device={device} info={info} param={p} size={size} usual={usual[p.id]} />}
               />
             )}
             {info && !showFace && info.params.length > 0 && (
@@ -290,7 +300,8 @@ export function DeviceCard({ device, info, role, index = 0, count = 0, selected,
               />
             )}
             {!info && <UnknownParams device={device} />}
-            <DataFields device={device} />
+            <MidiOutPort device={device} />
+          <DataFields device={device} />
           </div>
         </LearnDevice.Provider>
       )}
@@ -386,7 +397,7 @@ function KnobGroups({ device, info, usual, filter, setFilter, closed, setClosed,
                       if (isChanged(device, p)) onCommit(p, p.default);
                     }}
                   >
-                    <ParamControl param={p} value={paramValue(device, p)} usual={usual[p.id]} onCommit={(value) => onCommit(p, value)} />
+                    <AutoParam device={device} info={info} param={p} usual={usual[p.id]} />
                   </div>
                 ))}
               </div>

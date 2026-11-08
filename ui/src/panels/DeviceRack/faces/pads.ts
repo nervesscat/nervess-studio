@@ -14,7 +14,7 @@ export interface SamplerPad {
   note: number;
   /** Every param of the pad, in the order the device describes them. */
   params: ParamInfo[];
-  /** Its factory sound choice and choke group choice, when the device has them. */
+  /** Its factory sound (or source) choice and choke group choice, when the device has them. */
   sound?: ParamInfo;
   choke?: ParamInfo;
 }
@@ -37,7 +37,7 @@ export function samplerPads(params: readonly ParamInfo[], padNotes: Record<strin
       group: g.name,
       note: padNotes[g.name]?.[0] ?? firstNote + n - 1,
       params: g.params,
-      sound: prefixed("sound"),
+      sound: prefixed("sound") ?? prefixed("source"),
       choke: prefixed("choke"),
     });
   }

@@ -10,6 +10,9 @@ export interface ParamControlProps {
   value: number;
   size?: number;
   disabled?: boolean;
+  /** Driven by an automation lane: marked, with `title` saying so. */
+  automated?: boolean;
+  title?: string;
   onChange?: (value: number) => void;
   onCommit: (value: number) => void;
   /** The value the human usually settles on (knobs show it as a tick). */
@@ -25,10 +28,10 @@ export function ParamControl(props: ParamControlProps) {
   );
 }
 
-function ParamWidget({ param: p, value, size, disabled, onChange, onCommit, usual }: ParamControlProps) {
+function ParamWidget({ param: p, value, size, disabled, automated, title, onChange, onCommit, usual }: ParamControlProps) {
   if (p.unit === "toggle") {
     return (
-      <div className="w-param w-param-toggle" title={p.name}>
+      <div className={`w-param w-param-toggle${automated ? " is-automated" : ""}`} title={title ?? p.name}>
         <Toggle on={value >= 0.5} label={value >= 0.5 ? "On" : "Off"} wide disabled={disabled} onChange={(on) => onCommit(on ? 1 : 0)} />
         <div className="w-param-label">{p.name}</div>
       </div>
@@ -36,7 +39,7 @@ function ParamWidget({ param: p, value, size, disabled, onChange, onCommit, usua
   }
   if (p.unit === "choice") {
     return (
-      <div className="w-param w-param-choice" title={p.name}>
+      <div className={`w-param w-param-choice${automated ? " is-automated" : ""}`} title={title ?? p.name}>
         <Select
           value={Math.round(value)}
           options={p.choices.map((label, i) => ({ value: i, label }))}
@@ -59,6 +62,8 @@ function ParamWidget({ param: p, value, size, disabled, onChange, onCommit, usua
       label={p.name}
       size={size}
       disabled={disabled}
+      automated={automated}
+      title={title}
       onChange={onChange}
       onCommit={onCommit}
       usual={usual}

@@ -1,0 +1,81 @@
+{
+  "format": "nervess-studio",
+  "project": {
+    "clips": [
+      {
+        "content": {
+          "fade_in_beats": 0.0,
+          "fade_out_beats": 0.0,
+          "gain_db": 0.0,
+          "offset_seconds": 0.0,
+          "source": "samples\\drums\\loop.wav",
+          "type": "audio"
+        },
+        "id": 2,
+        "length": 2.0,
+        "name": "loop",
+        "start": 0.0,
+        "track": 1
+      },
+      {
+        "content": {
+          "fade_in_beats": 0.0,
+          "fade_out_beats": 0.0,
+          "gain_db": 0.0,
+          "offset_seconds": 0.0,
+          "source": "C:\\Users\\me\\Music\\Moved\\samples\\hit.wav",
+          "type": "audio"
+        },
+        "id": 3,
+        "length": 2.0,
+        "name": "hit",
+        "start": 2.0,
+        "track": 1
+      }
+    ],
+    "loop_region": null,
+    "markers": [],
+    "master": {
+      "effects": [],
+      "pan": 0.0,
+      "volume_db": 0.0
+    },
+    "metronome": {
+      "accent": true,
+      "count_in_bars": 1,
+      "enabled": false,
+      "only_while_recording": false,
+      "output": {
+        "type": "master"
+      },
+      "sound": "click",
+      "volume_db": -6.0
+    },
+    "midi_mappings": [],
+    "name": "Moved Between Machines",
+    "next_id": 4,
+    "tempo_bpm": 120.0,
+    "time_signature": [
+      4,
+      4
+    ],
+    "tracks": [
+      {
+        "armed": false,
+        "bus": {
+          "effects": [],
+          "pan": 0.0,
+          "volume_db": 0.0
+        },
+        "color": "#e0a030",
+        "id": 1,
+        "instrument": null,
+        "kind": "audio",
+        "mute": false,
+        "name": "Loops",
+        "solo": false
+      }
+    ]
+  },
+  "version": 1
+}

@@ -23,6 +23,18 @@ describe("waveform maths", () => {
     expect(peakLevel(0.0001)).toBe(1000);
   });
 
+  it("maps a warped clip's columns through its warp", () => {
+    // Twice as slow over its first 10 px, then at its own speed.
+    const secondsAt = (px: number) => (px < 10 ? px * 0.01 : 0.1 + (px - 10) * 0.02);
+    const map = { secondsPerPx: 0.02, offsetSeconds: 0, secondsAt };
+    expect(bucketRange(0, 1, map, peaks)).toEqual([0, 1]);
+    expect(bucketRange(10, 11, map, peaks)).toEqual([10, 12]);
+    // Past the sample's end (1 s, at px 55) nothing is drawn.
+    const cols = waveColumns(peaks, map, 0, 80, 1);
+    expect(cols.length).toBe(55);
+    expect(cols[54].hi).toBeCloseTo(0.99);
+  });
+
   it("maps a pixel column to the buckets it covers, after the clip's offset", () => {
     const map = { secondsPerPx: 0.02, offsetSeconds: 0 };
     expect(bucketRange(0, 1, map, peaks)).toEqual([0, 2]);

@@ -30,6 +30,8 @@
 .mx-pan { display: flex; justify-content: center; height: 42px; }
 .mx-pan-spacer { height: 42px; }
 .mx-buttons { display: flex; justify-content: center; gap: 2px; height: 18px; }
+.mx-stereo { display: flex; justify-content: center; align-items: center; gap: 1px; height: 22px; }
+.mx-stereo .w-toggle { min-width: 0; padding: 0 2px; font-size: 9px; }
 .mx-fader { display: flex; justify-content: center; align-items: flex-start; gap: 2px; }
 
 .mixer { outline: none; }
@@ -68,6 +70,9 @@
 .mx-scale-tick span { position: absolute; left: 4px; top: -5px; font: 7.5px/9px var(--mono); color: var(--muted); white-space: nowrap; }
 .mx-readouts { display: flex; justify-content: center; gap: 2px; }
 .mx-readouts .mx-peak { align-self: auto; }
+.mx-cpu { min-width: 0; align-self: center; text-align: right; }
+.mx-cpu:empty { display: none; }
+.mx-strip.is-narrow .mx-cpu { display: none; }
 .mx-clip { height: 14px; padding: 0 3px; font: 600 var(--fs-nano)/12px var(--mono); color: var(--dim); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
 .mx-clip.is-hot { color: #fff; background: var(--danger); border-color: var(--danger); }
 .mx-insert-tools { display: flex; gap: 2px; align-items: center; }
@@ -79,3 +84,61 @@
 
 .mx-fold { border: 0; background: none; color: var(--text-dim); font: 9px var(--font); padding: 0 2px 0 0; cursor: pointer; }
 .mx-fold:hover { color: var(--text); }
+
+/* ---- Insert A/B ---- */
+.mx-insert-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mx-ab { flex: none; padding: 0 2px; font: 600 8px/11px var(--mono); color: var(--dim); border: 1px solid var(--line); border-radius: 2px; visibility: hidden; cursor: pointer; }
+.mx-insert:hover .mx-ab, .mx-ab.is-set { visibility: visible; }
+.mx-ab.is-b { color: var(--bg); background: var(--accent-2); border-color: var(--accent-2); }
+
+/* ---- Output selector ---- */
+.mx-output { flex: none; width: 100%; height: 16px; padding: 0 2px; font-size: 10px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; cursor: pointer; }
+.mx-output:disabled { color: var(--dim); cursor: default; }
+.mx-output option { background: var(--panel); color: var(--text); }
+
+/* ---- Master section (beside the master strip) ---- */
+.mx-master-section { flex: none; width: 92px; display: flex; flex-direction: column; gap: 3px; padding: 6px 4px; background: var(--panel); border-left: 1px solid var(--line); overflow: hidden; }
+.mx-ms-head { display: flex; justify-content: space-between; align-items: center; font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.mx-ms-reset { height: 14px; padding: 0 3px; font-size: 8.5px; line-height: 12px; text-transform: none; letter-spacing: 0; }
+.mx-ms-loud { display: grid; grid-template-columns: auto 1fr; gap: 1px 3px; padding: 2px 3px; background: var(--lcd-bg); border: 1px solid var(--line); border-radius: 2px; margin-bottom: 4px; }
+.mx-ms-cell { display: contents; }
+.mx-ms-k { font: 9px/13px var(--mono); color: var(--dim); }
+.mx-ms-v { font: 600 10.5px/13px var(--mono); color: var(--text-bright); text-align: right; }
+.mx-ms-val { font: 9.5px var(--mono); color: var(--text); text-transform: none; letter-spacing: 0; }
+.mx-master-section .mt-corr { height: 12px; }
+.mx-ms-scale { display: flex; justify-content: space-between; font: 8px var(--mono); color: var(--dim); }
+
+/* ---- Console row: trim, polarity, width, link group, VCA ---- */
+.mx-console { flex: none; height: 36px; display: flex; flex-direction: column; gap: 1px; }
+.mx-console-spacer { flex: none; height: 36px; }
+.mx-console-knobs { display: flex; justify-content: center; align-items: center; gap: 3px; height: 20px; }
+.mx-console-knobs .w-knob-label { display: none; }
+.mx-console-knobs .w-toggle { height: 15px; min-width: 15px; padding: 0 2px; font-size: 10px; line-height: 13px; }
+.mx-console-assign { display: flex; gap: 2px; }
+.mx-mini { flex: 1; min-width: 0; height: 14px; padding: 0 2px; font: 9px var(--mono); color: var(--dim); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; appearance: none; text-align: center; cursor: pointer; }
+.mx-mini.is-set { color: var(--text); border-color: var(--accent-2); }
+.mx-mini option { background: var(--panel); color: var(--text); }
+.mx-link-badge { margin-left: 3px; padding: 0 2px; font: 600 8px/10px var(--mono); color: var(--bg); background: var(--accent-2); border-radius: 2px; vertical-align: 1px; }
+.mx-solo { display: contents; }
+.mx-solo.is-safe .w-toggle { box-shadow: inset 0 0 0 1px var(--accent-2); border-style: dashed; }
+.mx-solo-clear.is-lit { color: var(--bg); background: var(--accent-2); }
+.mx-scenes { display: inline-flex; align-items: center; gap: 2px; }
+.mx-scene-pick { height: 20px; max-width: 96px; font-size: 11px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 2px; }
+
+/* ---- VCA strips ---- */
+.mx-strip.is-vca { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+.mx-strip.is-first-vca { margin-left: 6px; }
+.mx-vca-members { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; padding: 1px; background: var(--bg); border: 1px solid var(--line); border-radius: 2px; font-size: 9px; }
+.mx-vca-member { padding: 0 2px; border-left: 3px solid; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mx-vca-assign { height: 16px; font-size: 9px; }
+
+/* ---- Track icons ---- */
+.mx-icon { position: relative; display: inline-flex; vertical-align: -2px; margin-right: 3px; color: var(--muted); cursor: pointer; }
+.mx-icon.is-set { color: var(--text); }
+.mx-icon:hover { color: var(--accent-2); }
+.mx-icon select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.mx-vca-spill { height: 16px; font-size: 9px; }
+.mx-vca-spill.is-on { color: var(--bg); background: var(--accent); }
+.mx-views { display: inline-flex; gap: 1px; padding: 1px; border: 1px solid transparent; border-radius: 3px; }
+.mx-views.is-filtered { border-color: var(--accent); }
+.mx-views .w-toggle { height: 18px; font-size: 9.5px; }

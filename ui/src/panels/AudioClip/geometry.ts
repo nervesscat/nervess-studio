@@ -1,7 +1,7 @@
 // The audio clip editor's pure parts: view mapping, fade curves, the gain lane's dB scale, the
 // gain envelope (hit-testing, add / move / remove) and the commands an edit sends. No DOM.
 
-import type { AudioClipProps, Beats, Clip, Command, FadeCurve, GainPoint, Id } from "../../api/types";
+import type { AudioClipProps, Beats, Clip, Command, FadeCurve, GainPoint, Id, NormalizeMode } from "../../api/types";
 
 /** Height of the ruler strip over the waveform. */
 export const RULER_H = 18;
@@ -65,6 +65,16 @@ export const FADE_CURVES: readonly { value: FadeCurve; label: string }[] = [
   { value: "s_curve", label: "S-curve" },
 ];
 
+export const NORMALIZE_MODES: readonly { value: NormalizeMode; label: string }[] = [
+  { value: "peak", label: "Peak" },
+  { value: "rms", label: "RMS" },
+  { value: "lufs", label: "LUFS" },
+];
+
+/** The range of normalize's peak level / ceiling and loudness target, in dB (dBFS or LUFS). */
+export const NORMALIZE_MIN_DB = -60;
+export const NORMALIZE_MAX_DB = 0;
+
 /** A fade-in's gain `x` (0..1) of the way through it; a fade-out plays `curveGain(c, 1 - x)`. */
 export function curveGain(curve: FadeCurve, x: number): number {
   const t = clamp(Number.isFinite(x) ? x : 0, 0, 1);
@@ -90,6 +100,8 @@ export const DEFAULT_PROPS: AudioClipProps = {
   reverse_anchor: 0,
   normalize: false,
   normalize_peak_db: 0,
+  normalize_mode: "peak",
+  normalize_loudness_db: -18,
   remove_dc: false,
   gain_envelope: [],
 };
@@ -274,9 +286,24 @@ export const fadeCommand = (clip: Id, edge: FadeEdge, beats: Beats): Command => 
 export const gainCommand = (clip: Id, db: number): Command => ({ type: "set_audio_clip", clip, gain_db: tidyDb(db) });
 
 export type PropsChange = Partial<
-  Pick<AudioClipProps, "fade_in_curve" | "fade_out_curve" | "reversed" | "normalize" | "normalize_peak_db" | "remove_dc">
+  Pick<
+    AudioClipProps,
+    "fade_in_curve" | "fade_out_curve" | "reversed" | "normalize" | "normalize_peak_db" | "normalize_mode" | "normalize_loudness_db" | "remove_dc"
+  >
 >;
-export const propsCommand = (clip: Id, change: PropsChange): Command => ({ type: "set_audio_clip_props", clip, ...change });
+/** One `set_audio_clip_props`; normalize's levels clamp to their range, to a tenth of a dB. */
+export function propsCommand(clip: Id, change: PropsChange): Command {
+  const cmd: Command = { type: "set_audio_clip_props", clip, ...change };
+  for (const k of ["normalize_peak_db", "normalize_loudness_db"] as const) {
+    const v = change[k];
+    if (v !== undefined) cmd[k] = tidyNormalizeDb(v);
+  }
+  return cmd;
+}
+
+/** A normalize level clamped to `NORMALIZE_MIN_DB..NORMALIZE_MAX_DB`, to a tenth of a dB (NaN: 0). */
+export const tidyNormalizeDb = (db: number) =>
+  Number.isNaN(db) ? 0 : Math.round(clamp(db, NORMALIZE_MIN_DB, NORMALIZE_MAX_DB) * 10) / 10 || 0;
 
 /** Splits `clip` at song beat `at`, or null when that is not inside it. */
 export function splitCommand(clip: Pick<Clip, "id" | "start" | "length">, at: Beats): Command | null {

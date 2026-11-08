@@ -1,15 +1,24 @@
 import { useRef, useState } from "react";
 import { meters } from "../../api/client";
-import type { Bus, Device, DeviceInfo, Id, Send, Track } from "../../api/types";
-import { Fader, Learnable, Meter, PanKnob, Toggle, memoLatest } from "../../components";
+import type { Bus, Device, DeviceInfo, Id, Project, Send, Track } from "../../api/types";
+import { CpuShare, Fader, Learnable, PanKnob, Toggle, memoLatest } from "../../components";
+import { Dsp } from "./Dsp";
 import { useStudio } from "../../store";
-import { clickMode, insertDropCommands, levelFrom, meterTicks, slotName, tickLabel, type ClickMode } from "./helpers";
+import { clickMode, insertDropCommands, levelFrom, slotName, type ClickMode } from "./helpers";
+import { modeTicks, rmsFrom, scaleTitle, type MeterMode } from "./meterModes";
+import { ModeMeter } from "./ModeMeter";
 import { Clip } from "./Clip";
 import { InsertAb } from "./InsertAb";
+import { ConsoleRow } from "./ConsoleRow";
+import { Icon, ICON_NAMES, ICONS, trackIcon } from "./icons";
+import { linkLetter } from "./console";
 import { Monitor } from "./Monitor";
 import { Peak } from "./Peak";
 import { Sends } from "./Sends";
+import { Stereo } from "./Stereo";
 import { Words } from "./Words";
+import { insertMenu } from "./insertMenu";
+import { openContextMenu } from "../../overlays/ContextMenu";
 
 export interface StripProps {
   /** Track id, or null for master. */
@@ -25,6 +34,8 @@ export interface StripProps {
   isReturn?: boolean;
   /** No sends of its own but others have them: keep the fader level with theirs. */
   alignSends?: boolean;
+  /** Master: leave room level with the tracks' console rows. */
+  alignConsole?: boolean;
   /** The first return strip (a divider before it). */
   firstReturn?: boolean;
   /** This track's sends and the returns it can send to (none for master and returns). */
@@ -36,12 +47,25 @@ export interface StripProps {
   narrow: boolean;
   faderHeight: number;
   peakReset: number;
+  /** How the meter reads (peak, RMS, K-scale…): the mixer header picks it for every strip. */
+  meterMode?: MeterMode;
   onMute?: (mode: ClickMode) => void;
   onSolo?: (mode: ClickMode) => void;
   /** The track, for its input monitor switch (shown on armed audio tracks). */
   monitorTrack?: Track;
+  /** Where the track goes (absent for master): the group it feeds, or null for master, and the
+   * groups it may feed. A return always goes to the master and shows it disabled. */
+  output?: { group: Id | null; targets: readonly { id: Id; name: string }[] };
+  onOutput?: (group: Id | null) => void;
   /** Strip drag-and-drop: `after` = dropped on the right half. */
   onDropStrip?: (dragged: Id, after: boolean) => void;
+  /** The track itself and the project, for the console row (trim, polarity, width, link, VCA). */
+  model?: { track: Track; project: Project };
+  /** Solo safe: shown on the solo button; Shift-click toggles it. */
+  soloSafe?: boolean;
+  onSoloSafe?: (safe: boolean) => void;
+  /** A fader move; defaults to setting this strip's own volume (links move a group). */
+  onVolume?: (db: number) => void;
 }
 
 const STRIP_TYPE = "application/x-nervess-strip";
@@ -62,6 +86,7 @@ function StripView(p: StripProps) {
   const colorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const isMaster = p.track === null;
   const key = p.track ?? "master";
+  const mode = p.meterMode ?? "peak";
 
   const pick = (device?: Id) =>
     select(isMaster ? { selectedDevice: device ?? null } : { selectedTrack: p.track, ...(device !== undefined ? { selectedDevice: device } : {}) });
@@ -151,9 +176,14 @@ function StripView(p: StripProps) {
           title={isMaster ? "Master" : `${p.name}: drag to reorder, double-click to rename`}
           onDoubleClick={() => !isMaster && setRenaming(p.name)}
         >
+          {p.model && <IconPick track={p.model.track} />}
           {p.name}
+          {p.model?.track.link != null && <span className="mx-link-badge" title={`Link group ${linkLetter(p.model.track.link)}`}>{linkLetter(p.model.track.link)}</span>}
         </div>
       )}
+
+      {p.model && <ConsoleRow track={p.model.track} project={p.model.project} narrow={p.narrow} />}
+      {isMaster && p.alignConsole && <div className="mx-console-spacer" />}
 
       <div
         className="mx-inserts"
@@ -180,11 +210,13 @@ function StripView(p: StripProps) {
             key={d.id}
             draggable
             className={`mx-insert${d.bypass ? " is-bypassed" : ""}${selectedDevice === d.id ? " is-selected" : ""}`}
-            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click to remove`}
+            title={`${slotName(d, devices)}${d.bypass ? " (bypassed)" : ""}: click to open, drag to reorder or onto another strip (Alt-drag copies), right-click for more`}
             onClick={() => openDevice(d.id)}
             onContextMenu={(e) => {
               e.preventDefault();
-              void run({ type: "remove_device", device: d.id });
+              const info = devices.find((x) => x.kind === d.kind);
+              const items = insertMenu(d, info, i, p.bus.effects.length, (...c) => void run(...c), () => openDevice(d.id));
+              openContextMenu(e.clientX, e.clientY, items);
             }}
             onDragStart={(e) => {
               e.stopPropagation();
@@ -229,6 +261,8 @@ function StripView(p: StripProps) {
         )}
       </div>
 
+      <Stereo track={p.track} name={p.name} bus={p.bus} />
+
       {p.track !== null && p.returns && p.returns.length > 0 ? (
         <Sends track={p.track} trackName={p.name} sends={p.sends ?? []} returns={p.returns} />
       ) : (
@@ -242,7 +276,15 @@ function StripView(p: StripProps) {
               <Toggle on={!!p.mute} label="M" color="var(--accent)" title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)" onChange={(_, e) => p.onMute?.(clickMode(e))} />
             </Learnable>
             <Learnable target={{ type: "track_solo", track: p.track }} altClick={false}>
-              <Toggle on={!!p.solo} label="S" color="var(--accent-2)" title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)" onChange={(_, e) => p.onSolo?.(clickMode(e))} />
+              <span className={`mx-solo${p.soloSafe ? " is-safe" : ""}`}>
+                <Toggle
+                  on={!!p.solo}
+                  label="S"
+                  color="var(--accent-2)"
+                  title={`Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks, Shift-click: solo safe${p.soloSafe ? ", now on" : ""})`}
+                  onChange={(_, e) => (e.shiftKey ? p.onSoloSafe?.(!p.soloSafe) : p.onSolo?.(clickMode(e)))}
+                />
+              </span>
             </Learnable>
             {!p.isReturn && (
               <Learnable target={{ type: "track_armed", track: p.track }} altClick={false}>
@@ -263,6 +305,8 @@ function StripView(p: StripProps) {
       <div className="mx-readouts">
         <Peak meterKey={key} resetToken={p.peakReset} />
         {isMaster && <Clip resetToken={p.peakReset} />}
+        {p.track !== null && <Dsp track={p.track} />}
+        <CpuShare scope={{ track: key }} className="mx-cpu" />
       </div>
       <div className="mx-fader">
         <Learnable target={p.track === null ? { type: "master_volume" } : { type: "track_volume", track: p.track }}>
@@ -271,24 +315,73 @@ function StripView(p: StripProps) {
             height={p.faderHeight}
             label={p.name}
             onCommit={(volume_db) =>
-              void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db })
+              p.onVolume ? p.onVolume(volume_db) : void run(isMaster ? { type: "set_master_volume", volume_db } : { type: "set_track_volume", track: p.track, volume_db })
             }
           />
         </Learnable>
-        <Meter height={p.faderHeight} width={isMaster ? 14 : 10} getLevel={() => levelFrom(meters.latest, meters.at, performance.now(), key)} />
-        <MeterScale height={p.faderHeight} labels={!p.narrow} />
+        <ModeMeter
+          mode={mode}
+          height={p.faderHeight}
+          width={isMaster ? 14 : 10}
+          resetToken={p.peakReset}
+          getPeak={() => levelFrom(meters.latest, meters.at, performance.now(), key)}
+          getRms={() => rmsFrom(meters.latest, meters.at, performance.now(), key)}
+        />
+        <MeterScale mode={mode} height={p.faderHeight} labels={!p.narrow} />
       </div>
+      {p.output && (
+        <select
+          className="mx-output"
+          aria-label={`${p.name} output`}
+          title={p.isReturn ? "Output: returns always go to the master" : "Output: the master, or a group track"}
+          value={p.output.group === null ? "" : String(p.output.group)}
+          disabled={p.isReturn}
+          onChange={(e) => p.onOutput?.(e.target.value === "" ? null : Number(e.target.value))}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <option value="">Master</option>
+          {p.output.targets.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }
 
-/** dB marks beside the meter, on the meter's own (linear-in-dB) scale. */
-function MeterScale({ height, labels }: { height: number; labels: boolean }) {
+/** A strip's icon; its menu picks another, or Auto (guessed from the track). */
+function IconPick({ track }: { track: Track }) {
+  const run = useStudio((s) => s.run);
+  const shown = trackIcon(track);
   return (
-    <div className={`mx-scale${labels ? "" : " is-bare"}`} style={{ height }} aria-hidden>
-      {meterTicks(height).map(({ db, y }) => (
-        <div key={db} className={`mx-scale-tick${db === 0 ? " is-unity" : ""}`} style={{ top: y }}>
-          {labels && <span>{tickLabel(db)}</span>}
+    <label className={`mx-icon${track.icon ? " is-set" : ""}`} title={`Icon: ${ICONS[shown].label}${track.icon ? "" : " (auto)"}`} onDoubleClick={(e) => e.stopPropagation()}>
+      <Icon name={shown} />
+      <select
+        aria-label={`${track.name} icon`}
+        value={track.icon ?? ""}
+        onKeyDown={(e) => e.stopPropagation()}
+        onChange={(e) => void run({ type: "set_track_icon", track: track.id, icon: e.target.value || null })}
+      >
+        <option value="">Auto</option>
+        {ICON_NAMES.map((n) => (
+          <option key={n} value={n}>
+            {ICONS[n].label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Marks beside the meter on the selected mode's own (linear-in-dB) scale: dB, or K units. */
+function MeterScale({ mode, height, labels }: { mode: MeterMode; height: number; labels: boolean }) {
+  return (
+    <div className={`mx-scale${labels ? "" : " is-bare"}`} style={{ height }} data-testid="mixer-scale" data-mode={mode} title={scaleTitle(mode)} aria-hidden>
+      {modeTicks(mode, height).map(({ value, zero, label, y }) => (
+        <div key={value} className={`mx-scale-tick${zero ? " is-unity" : ""}`} style={{ top: y }}>
+          {labels && <span>{label}</span>}
         </div>
       ))}
     </div>

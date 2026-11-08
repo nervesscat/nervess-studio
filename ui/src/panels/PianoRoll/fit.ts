@@ -1,0 +1,34 @@
+// Zoom to fit: the view that shows the given notes (or the clip) whole, with a little room.
+
+import type { Note } from "../../api/types";
+import { gridBottom, KEYS_W, RULER_H, type View } from "./geometry";
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Zoom limits, as the wheel allows them (pixels per beat, pixels per row). */
+export const BEAT_PX = [6, 960] as const;
+export const KEY_H = [5, 36] as const;
+
+/**
+ * The view that frames `notes` (none: the clip's `length` and the pitches around C4): their time
+ * span with a grid step's margin each side, and, unless rows are folded, their pitch range with
+ * two rows of room. Width and height stay as they are.
+ */
+export function fitView(v: View, notes: readonly Note[], length: number, margin = 0.25): View {
+  const span = notes.length
+    ? [Math.min(...notes.map((n) => n.start)), Math.max(...notes.map((n) => n.start + n.length))]
+    : [0, length];
+  const s = Math.max(0, span[0] - margin);
+  const e = Math.max(s + margin, span[1] + margin);
+  const beatPx = clamp((v.width - KEYS_W - 8) / (e - s), BEAT_PX[0], BEAT_PX[1]);
+  if (v.rows) return { ...v, beatPx, scrollBeat: s };
+  const lo = notes.length ? Math.min(...notes.map((n) => n.pitch)) : 54;
+  const hi = notes.length ? Math.max(...notes.map((n) => n.pitch)) : 66;
+  const height = gridBottom(v) - RULER_H;
+  const rows = hi - lo + 1 + 4;
+  const keyH = clamp(Math.floor(height / rows), KEY_H[0], KEY_H[1]);
+  const shown = height / keyH;
+  // Centre the range in the rows that fit.
+  const topPitch = (lo + hi) / 2 + shown / 2;
+  return { ...v, beatPx, keyH, scrollBeat: s, topPitch };
+}

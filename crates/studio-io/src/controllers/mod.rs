@@ -3,6 +3,7 @@
 //! ([`library`]), what their actions do in the studio ([`surface`]: the focused device, the
 //! track bank, the drum pads, the transport) and soft takeover ([`pickup`]).
 
+pub mod feedback;
 pub mod library;
 pub mod pickup;
 pub mod profile;

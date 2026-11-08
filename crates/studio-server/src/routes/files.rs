@@ -272,7 +272,7 @@ async fn save_to(st: &AppState, path: PathBuf) -> Response {
 
 fn status_of(e: &studio_files::Error) -> StatusCode {
     match e {
-        studio_files::Error::Io { source, .. } if source.kind() == std::io::ErrorKind::NotFound => {
+        studio_files::Error::Io { io, .. } if io.kind() == std::io::ErrorKind::NotFound => {
             StatusCode::NOT_FOUND
         }
         studio_files::Error::Io { .. } => StatusCode::INTERNAL_SERVER_ERROR,

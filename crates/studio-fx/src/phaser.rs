@@ -286,7 +286,7 @@ impl Effect for Phaser {
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = self.stages;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            self.lfo.next();
+            self.lfo.advance();
             if self.countdown == 0 {
                 self.update_coefs();
                 self.countdown = CONTROL_EVERY;

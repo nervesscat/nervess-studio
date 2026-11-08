@@ -26,6 +26,7 @@ import {
 import "./presets.css";
 import { presetRowMenu } from "./menu";
 import { openContextMenu } from "../../overlays/ContextMenu";
+import { EmptyState } from "../../components/EmptyState";
 
 export type PresetTab = "devices" | "chains" | "templates";
 const TABS: PresetTab[] = ["devices", "chains", "templates"];
@@ -57,6 +58,8 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
 
   const [tab, setTab] = useState<PresetTab>(initialTab);
   const [filter, setFilter] = useState<PresetFilter>(NO_FILTER);
+  /** The user presets, chains and templates have been asked for once. */
+  const [loaded, setLoaded] = useState(false);
   const [user, setUser] = useState<ListedUserPreset[]>([]);
   const [chains, setChains] = useState<ChainPreset[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -68,6 +71,7 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
 
   const reload = useCallback(async () => {
     const [p, c, t] = await Promise.allSettled([api.presets.list(), api.chains.list(), api.templates.list()]);
+    setLoaded(true);
     if (p.status === "fulfilled") {
       setUser(p.value.presets ?? []);
       setFavourites(new Set(p.value.favourites ?? []));
@@ -523,7 +527,17 @@ export function Presets({ initialTab = "devices" }: PresetsProps) {
       {offline && <div className="ps-offline">{offline}</div>}
 
       <div className="ps-list" role="listbox" aria-label={TAB_LABELS[TABS.indexOf(tab)]}>
-        {rows.length ? rows : <div className="muted">Nothing matches.</div>}
+        {rows.length ? (
+          rows
+        ) : !loaded && tab !== "devices" ? (
+          <EmptyState loading title="Loading…" />
+        ) : JSON.stringify(filter) !== JSON.stringify(NO_FILTER) ? (
+          <EmptyState title="Nothing matches" hint="Nothing here fits the search and filters." actions={<button onClick={() => setFilter(NO_FILTER)}>Clear filters</button>} />
+        ) : tab === "chains" ? (
+          <EmptyState glyph="⧉" title="No chains yet" hint="Select a track and use Save track chain… below to keep its effects as a chain for other tracks." />
+        ) : (
+          <EmptyState title="Nothing here yet" />
+        )}
       </div>
 
       {audition && (

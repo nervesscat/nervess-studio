@@ -306,6 +306,7 @@ Sent with `initialize`; what an agent reads first:
 | [`list_track_presets`](list_track_presets.md) | The saved track presets: name, tags, category, track kind, instrument, effects and how many clips each holds. |
 | [`add_track_from_preset`](add_track_from_preset.md) | Add a new track from a track preset (name), in one undoable step: its instrument, effects, mixer and sends (to the returns of the same names here), and its clips (if it kept any) from `at` (beats or "bar.beat", default the start). |
 | [`delete_track_preset`](delete_track_preset.md) | Delete a saved track preset by name. |
+| [`get_latency`](get_latency.md) | Delay compensation at a glance (at 48 kHz): for each track the latency at its input and output and what its own devices add (frames and ms), when everything reaches the master, and how far the mix trails the transport (`output`). |
 | [`save_project`](save_project.md) | Save the current project as a .nervess file (JSON, atomic write) and put it at the top of the recent projects. |
 | [`open_project`](open_project.md) | Open a saved project file and make it the current project. |
 | [`new_project`](new_project.md) | Start a new, empty project (120 bpm, 4/4 unless given) and make it current. |

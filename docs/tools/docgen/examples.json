@@ -37,6 +37,7 @@
   { "tool": "edit_device", "arguments": { "device": "Pads/1", "bypass": true } },
   { "tool": "set_device_data", "arguments": { "device": "Pads/1", "key": "note", "value": "doubled in the chorus" } },
   { "tool": "get_mix" },
+  { "tool": "get_latency" },
   { "tool": "get_routing" },
   { "tool": "mix", "arguments": { "tracks": [ { "track": "Drums", "volume_db": -2 }, { "track": "Sub", "volume_db": -6, "pan": 0 } ], "master_volume_db": -1 } },
   { "tool": "undo" },

@@ -788,6 +788,9 @@ export interface MeterFrame {
   reduction?: Record<string, number>;
   /** What the devices and tracks cost the audio thread. */
   cpu?: CpuFrame;
+  /** Each track's share of the audio deadline (1.0 = all of it) by track id; tracks costing
+   * under 0.01% are left out. */
+  dsp?: Record<string, number>;
 }
 
 /**

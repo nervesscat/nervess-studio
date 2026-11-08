@@ -274,6 +274,7 @@ function StripView(p: StripProps) {
       <div className="mx-readouts">
         <Peak meterKey={key} resetToken={p.peakReset} />
         {isMaster && <Clip resetToken={p.peakReset} />}
+        {p.track !== null && <Dsp track={p.track} />}
         <CpuShare scope={{ track: key }} className="mx-cpu" />
       </div>
       <div className="mx-fader">

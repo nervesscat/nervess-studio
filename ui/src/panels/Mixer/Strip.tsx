@@ -41,6 +41,10 @@ export interface StripProps {
   /** This track's sends and the returns it can send to (none for master and returns). */
   sends?: readonly Send[];
   returns?: readonly { id: Id; name: string }[];
+  /** Groups: whether the tracks inside are folded away, how many sit directly in it, and the toggle. */
+  folded?: boolean;
+  foldCount?: number;
+  onFold?: () => void;
   /** Dimmed: muted, or silenced by another track's solo. */
   silent?: boolean;
   selected: boolean;
@@ -176,6 +180,20 @@ function StripView(p: StripProps) {
           title={isMaster ? "Master" : `${p.name}: drag to reorder, double-click to rename`}
           onDoubleClick={() => !isMaster && setRenaming(p.name)}
         >
+          {p.folded !== undefined && (
+            <button
+              className="mx-fold"
+              title={p.folded ? `Show the ${p.foldCount ?? 0} tracks inside` : "Fold the tracks inside away"}
+              aria-label={p.folded ? `Unfold ${p.name}` : `Fold ${p.name}`}
+              aria-expanded={!p.folded}
+              onClick={(e) => {
+                e.stopPropagation();
+                p.onFold?.();
+              }}
+            >
+              {p.folded ? `▸${p.foldCount ?? 0}` : "▾"}
+            </button>
+          )}
           {p.model && <IconPick track={p.model.track} />}
           {p.name}
           {p.model?.track.link != null && <span className="mx-link-badge" title={`Link group ${linkLetter(p.model.track.link)}`}>{linkLetter(p.model.track.link)}</span>}

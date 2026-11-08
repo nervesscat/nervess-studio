@@ -55,7 +55,11 @@ async fn main() -> anyhow::Result<()> {
         None => {}
     }
     let opts = load(args);
-    let _log = studio_server::logging::init(&opts.log_level, Some(&opts.log_dir()));
+    let _log = studio_server::logging::init_keeping(
+        &opts.log_level,
+        Some(&opts.log_dir()),
+        opts.log_keep_days,
+    );
     run(&opts, |_| {}, shutdown_signal()).await
 }
 

@@ -28,7 +28,8 @@ a clip; audio takes become WAV files in an audio clip.
 - **Quantise** snaps recorded notes to a grid, with a strength (%) and an option to quantise
   note ends too.
 - **Punch in/out.** Set a loop region, then click **PUNCH**: the loop becomes the punch
-  region. Only what starts inside it is kept, cut at its end.
+  region. Only what starts inside it is kept, cut at its end. Audio fades in and out over
+  5 ms at the punch points, so the take does not click.
 - **Pre-roll.** The studio can play a number of bars of the song before the record point, so
   you can play into a passage with its context.
 - **Cycle merge** (the loop button in the transport bar). Off, each MIDI loop pass is a take.
@@ -81,5 +82,4 @@ Arm a track, press Shift+R, play, and press it again. With takes, Shift+T shows 
 
 ## Still open
 
-- Audio takes are cut hard at the punch edges: there is no crossfade yet.
 - Recording needs real audio or MIDI hardware, or a loopback; the cloud previews cannot run it.

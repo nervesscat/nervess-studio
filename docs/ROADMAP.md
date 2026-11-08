@@ -30,7 +30,7 @@ authoritative lists of instruments, effects and agent tools.
       copy/paste) and in the piano roll
 - [ ] Knobs that follow their automation while playing, and a write mode that records moves
 - [x] An offline time-stretch and pitch-shift engine in `studio-dsp`
-- [ ] Warping audio clips to the tempo (clips still play at their own speed)
+- [x] Warping audio clips to the tempo: warp markers, stretch modes, pitch, quantize
 - [ ] Clip pitch shift, reverse, and audio editing beyond trim, gain line and fades
 - [ ] Choosing the live sample rate (the engine follows the device; `nervess render --rate`
       sets it for offline renders)

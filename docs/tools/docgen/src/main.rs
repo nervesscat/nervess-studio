@@ -397,6 +397,7 @@ fn areas() -> Vec<(&'static str, &'static str, Vec<studio_mcp::Tool>)> {
         ("live", "Live meters and auditions", live::tools()),
         ("drums", "Drum machines", drums::tools()),
         ("mixer", "Mixer", mixer::tools()),
+        ("autocomp", "Auto compression", autocomp::tools()),
         ("stereomap", "Stereo map", stereomap::tools()),
         ("gainstage", "Gain staging", gainstage::tools()),
         ("phase", "Phase between tracks", phase::tools()),

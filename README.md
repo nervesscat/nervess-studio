@@ -21,7 +21,7 @@ Check a download with `sha256sum -c SHA256SUMS --ignore-missing`.
 ## Run from source
 
 Rust stable, Node 22+ and pnpm (`corepack enable`); on Linux also
-`sudo apt-get install -y libasound2-dev pkg-config`. Then:
+`sudo apt-get install -y libasound2-dev libjack-jackd2-dev pkg-config`. Then:
 
 ```sh
 make dev        # studio server on :7340 + UI with hot reload on http://localhost:5173
@@ -46,13 +46,13 @@ packaging and releases:
 ## Features
 
 **Sound**
-- 27 built-in instruments, retro first: FM (DX7-style 6-operator with SysEx import, 4-operator,
+- Built-in instruments, retro first: FM (DX7-style 6-operator with SysEx import, 4-operator,
   CZ phase distortion), analog polys in the spirit of the Juno, Prophet-5, OB-X, Memorymoog,
-  Matrix-6, CS-80 and Mono/Poly, monos after the Minimoog, SH-101 and TB-303, vector,
+  Matrix-6, CS-80 and Mono/Poly and JX-8P, monos after the Minimoog, SH-101 and TB-303, vector,
   PPG-style wavetable, additive, string machine and brass, tonewheel organ, chips (NES 2A03,
   Game Boy, SID, Amiga), 808/909 synthesis, an LM-style PCM kit, a 16-pad drum sampler and a
-  WAV multisample sampler with SP-1200/MPC60 modes.
-- 54 built-in effects: reverbs (spring, plate, hall, shimmer, gated), delays and tape echo,
+  WAV multisample sampler with SP-1200, MPC60, S950 and Mirage modes.
+- Built-in effects: reverbs (spring, plate, hall, shimmer, gated), delays and tape echo,
   choruses (BBD, CE-1, Dimension D), flanger, phasers, rotary, ring mod, shifters, compressors
   (VCA/FET, opto, glue, multiband), limiters, clipper, gate, ducker, de-esser, EQs (parametric,
   eight-band, Pultec-style, dynamic, mid/side), console and channel strip, filters, vocoder,
@@ -60,7 +60,8 @@ packaging and releases:
   [device reference](docs/manual/devices/README.md) is generated from the code, so it always
   lists exactly what is there.
 - Presets for every device, tagged for search.
-- CLAP and VST3 plugin hosting: scan, load, process, parameters, saved state, editor windows.
+- CLAP, VST3 and LV2 plugin hosting: scan, load, process, parameters, saved state, editor
+  windows (CLAP, VST3), presets (LV2 bundles and user presets), optionally out of process.
 
 **Editing**
 - Playlist with tracks, groups, clips, markers, sections and a loop region; piano roll with
@@ -68,11 +69,13 @@ packaging and releases:
   knobs generated from each device's parameters, presets, A/B and sound macros (brighter,
   warmer, more space...); browser, meters, action log, command palette and a rebindable keymap.
 - Every edit is a command: one undo history for the human and the agents alike.
-- Realtime playback on the default audio device, audio clips, a tempo map, track freeze; offline
+- Realtime playback (device and buffer set in the config file), audio clips, a tempo map,
+  automation lanes (drawn in the playlist and piano roll), track freeze; offline
   render and bounce of the mix and stems.
-- Project files with autosave, recovery and backups; MIDI import/export; WAV import.
-- Live MIDI and audio input, recording and MIDI learn in the studio and over MCP (recording
-  from the UI is not wired up yet: see the [roadmap](docs/ROADMAP.md)).
+- Project files with autosave, crash recovery and backups; linked clips; MIDI import/export; WAV import.
+- Live MIDI and audio input and recording: count-in, overdub/replace, punch, quantise, takes,
+  MIDI learn, the computer keyboard as piano (hardware ports need the `hardware` build
+  feature for now: see the [roadmap](docs/ROADMAP.md)).
 
 **Agents**
 - An MCP server (HTTP and stdio) with tools for tracks, clips, notes, devices, presets and the mix,
@@ -87,7 +90,7 @@ packaging and releases:
 
 - [Instruments and effects](docs/manual/devices/README.md): every parameter and preset, generated from the code
 - [MCP reference](docs/manual/mcp/README.md): every tool with its schema and an example, generated from the server
-- [Getting started](docs/manual/getting-started.md): install, first run, a first sound
+- [Getting started](docs/manual/getting-started.md): install, first run, a first sound; [troubleshooting](docs/manual/troubleshooting.md) when something does not work
 - [User manual](docs/manual/README.md), [agent guide](docs/agents/README.md), [developer guide](docs/developer/README.md)
 - [The `nervess` command line](crates/studio-cli/README.md)
 - [Architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md)

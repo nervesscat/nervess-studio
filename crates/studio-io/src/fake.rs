@@ -55,11 +55,16 @@ impl FakeMidi {
 
     /// Sends raw bytes from port `id`, as a controller would. Returns whether it was open.
     pub fn send(&self, id: &str, bytes: &[u8]) -> bool {
+        self.send_at(id, 0, bytes)
+    }
+
+    /// As [`FakeMidi::send`], stamped `micros` as a backend stamps arrival times.
+    pub fn send_at(&self, id: &str, micros: u64, bytes: &[u8]) -> bool {
         let mut open = self.open.lock().unwrap();
         let mut sent = false;
         for (port, _, cb) in open.iter_mut() {
             if port == id {
-                cb(0, bytes);
+                cb(micros, bytes);
                 sent = true;
             }
         }
@@ -194,6 +199,21 @@ impl FakeMidiOut {
             });
         }
         f
+    }
+
+    /// The messages sent to `port` since the last take, oldest first; forgets them.
+    pub fn take(&self, port: &str) -> Vec<Vec<u8>> {
+        let mut sent = self.sent.lock().unwrap();
+        let mut mine = Vec::new();
+        sent.retain(|(p, b, _)| {
+            if p == port {
+                mine.push(b.clone());
+                false
+            } else {
+                true
+            }
+        });
+        mine
     }
 
     /// Every message sent so far: (port, bytes, when it left).

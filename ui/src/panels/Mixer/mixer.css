@@ -71,6 +71,10 @@
 .mx-readouts { display: flex; justify-content: center; gap: 2px; }
 .mx-readouts .mx-peak { align-self: auto; }
 .mx-clip { height: 14px; padding: 0 3px; font: 600 var(--fs-nano)/12px var(--mono); color: var(--dim); background: var(--bg); border: 1px solid var(--line); border-radius: 2px; }
+.mx-dsp { font: var(--fs-nano)/14px var(--mono); color: var(--dim); min-width: 0; }
+.mx-dsp:empty { display: none; }
+.mx-dsp[data-band="mid"] { color: var(--warn, #d9a400); }
+.mx-dsp[data-band="high"] { color: var(--danger); font-weight: 600; }
 .mx-clip.is-hot { color: #fff; background: var(--danger); border-color: var(--danger); }
 .mx-insert-tools { display: flex; gap: 2px; align-items: center; }
 .mx-insert-tools .mx-add { flex: 1; min-width: 0; }

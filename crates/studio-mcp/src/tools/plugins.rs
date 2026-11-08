@@ -52,8 +52,17 @@ pub fn tools() -> Vec<Tool> {
             call: unblock_plugin,
         },
         Tool {
+            name: "save_plugin_preset",
+            description: "Save an LV2 plugin device's current parameter values as a user preset (a .preset.lv2 bundle in the user's LV2 folder, which other LV2 hosts see too). It then shows in list_presets / apply_preset for that plugin. A preset of the same name is replaced.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "device": { "type": "integer" },
+                "name": { "type": "string" },
+            }, "required": ["device", "name"] }),
+            call: save_plugin_preset,
+        },
+        Tool {
             name: "running_plugins",
-            description: "Hosted plugin devices running in the project now: device id, kind, latency in samples, whether the plugin has an editor that can be shown here, and whether it is open.",
+            description: "Hosted plugin devices running in the project now: device id, kind, latency in samples, tail (samples it rings on after silence; null: for ever), whether the plugin has an editor that can be shown here, and whether it is open.",
             input_schema: || json!({ "type": "object", "properties": {} }),
             call: running_plugins,
         },
@@ -84,6 +93,7 @@ fn running_plugins(_: &mut Ctx, _: &Value) -> Result<Value, String> {
                 "device": r.tag,
                 "kind": r.kind,
                 "latency": r.latency,
+                "tail": r.tail,
                 "has_editor": live::has_editor(r.tag),
                 "editor_open": live::editor_open(r.tag),
             })
@@ -104,6 +114,44 @@ fn hosted_device(ctx: &Ctx, a: &Value) -> Result<(u64, String), String> {
         return Err(format!("device {id} ({}) is not a plugin", d.kind));
     }
     Ok((id, d.kind.clone()))
+}
+
+fn save_plugin_preset(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let (id, kind) = hosted_device(ctx, a)?;
+    let name = args::str(a, "name")?;
+    let desc = studio_host::plugin(&kind).ok_or_else(|| format!("{kind} is not installed"))?;
+    if desc.format != studio_host::Format::Lv2 {
+        return Err(format!(
+            "{} is a {} plugin: saving user presets is for LV2 plugins",
+            desc.name,
+            desc.format.label()
+        ));
+    }
+    let device = ctx.session.project().device(id).ok_or("no such device")?;
+    let params: Vec<(String, f32)> = desc
+        .params
+        .iter()
+        .map(|p| {
+            let v = device.params.get(&p.id).copied().unwrap_or(p.default);
+            (p.id.clone(), v)
+        })
+        .collect();
+    let path = studio_host::lv2::user_presets::save_preset(&desc, name, &params)?;
+    studio_host::refresh_presets();
+    let actor = ctx.actor.clone();
+    ctx.session.note_event(
+        &actor,
+        Source::Mcp,
+        "plugin_preset_saved",
+        json!({ "device": id, "kind": kind, "preset": name.trim() }),
+    );
+    Ok(json!({
+        "device": id,
+        "kind": kind,
+        "preset": name.trim(),
+        "path": path,
+        "presets": studio_host::presets(&kind).len(),
+    }))
 }
 
 fn open_plugin_editor(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
@@ -199,7 +247,7 @@ fn get_plugin(_: &mut Ctx, a: &Value) -> Result<Value, String> {
     let devices: Vec<Value> = live::running()
         .into_iter()
         .filter(|r| r.kind == kind)
-        .map(|r| json!({ "device": r.tag, "latency": r.latency }))
+        .map(|r| json!({ "device": r.tag, "latency": r.latency, "tail": r.tail }))
         .collect();
     let mut v = plugin_json(&p);
     v["description"] = json!(p.description);

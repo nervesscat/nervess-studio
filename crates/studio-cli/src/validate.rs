@@ -265,6 +265,81 @@ pub fn validate(p: &Project, base: Option<&Path>) -> Validation {
     }
 }
 
+/// The commands that repair what can be repaired: parameters out of range (clamped) or not
+/// finite (back to the default), clips on missing tracks (removed), sends to tracks that are
+/// gone or not returns (removed). Each with a line saying what it fixes.
+pub fn fixes(p: &Project) -> Vec<(studio_core::Command, String)> {
+    use studio_core::Command;
+    let mut out = Vec::new();
+    let mut devices: Vec<(String, &Device)> = Vec::new();
+    for t in &p.tracks {
+        let at = format!("track {} ({})", t.id, t.name);
+        devices.extend(t.instrument.iter().map(|d| (at.clone(), d)));
+        devices.extend(t.bus.effects.iter().map(|d| (at.clone(), d)));
+    }
+    devices.extend(p.master.effects.iter().map(|d| ("master".to_string(), d)));
+    for (at, d) in devices {
+        let Some(info) = studio_engine::device_info(&d.kind) else {
+            continue;
+        };
+        let mut params = std::collections::BTreeMap::new();
+        let mut what = Vec::new();
+        for (id, v) in &d.params {
+            let Some(pi) = info.params.iter().find(|pi| pi.id == id) else {
+                continue;
+            };
+            let fixed = if !v.is_finite() {
+                pi.default
+            } else {
+                v.clamp(pi.min, pi.max)
+            };
+            if fixed != *v {
+                params.insert(id.clone(), fixed);
+                what.push(format!("{id} {v} -> {fixed}"));
+            }
+        }
+        if !params.is_empty() {
+            out.push((
+                Command::SetParams {
+                    device: d.id,
+                    params,
+                },
+                format!("{at}, {} ({}): {}", d.name, d.kind, what.join(", ")),
+            ));
+        }
+    }
+    for c in &p.clips {
+        if !p.tracks.iter().any(|t| t.id == c.track) {
+            out.push((
+                Command::RemoveClip { clip: c.id },
+                format!(
+                    "clip {} ({}): on missing track {}, removed",
+                    c.id, c.name, c.track
+                ),
+            ));
+        }
+    }
+    for t in &p.tracks {
+        for s in &t.sends {
+            let ok = p
+                .tracks
+                .iter()
+                .any(|r| r.id == s.target && r.kind == TrackKind::Return)
+                && t.kind != TrackKind::Return;
+            if !ok {
+                out.push((
+                    Command::RemoveSend {
+                        track: t.id,
+                        target: s.target,
+                    },
+                    format!("track {} ({}): send to {} removed", t.id, t.name, s.target),
+                ));
+            }
+        }
+    }
+    out
+}
+
 pub fn markdown(file: &str, v: &Validation) -> String {
     let mut s = format!(
         "{file}: {} ({} tracks, {} clips, {} notes; {} errors, {} warnings)\n",
@@ -320,6 +395,46 @@ mod tests {
         let v = validate(&with_track(), None);
         assert!(v.ok, "{:?}", v.problems);
         assert_eq!(v.errors, 0);
+    }
+
+    #[test]
+    fn fixes_clamp_params_and_drop_dangling_clips() {
+        let mut p = with_track();
+        let dev = p.tracks[0].instrument.as_ref().unwrap().id;
+        apply(
+            &mut p,
+            &Command::SetParam {
+                device: dev,
+                param: "cutoff".into(),
+                value: 1.0e9,
+            },
+        )
+        .unwrap();
+        p.clips.push(studio_core::Clip {
+            id: p.next_id,
+            track: 999,
+            name: "lost".into(),
+            start: 0.0,
+            length: 4.0,
+            content: ClipContent::Midi { notes: vec![] },
+            takes: Vec::new(),
+            active_take: None,
+            link: None,
+            controllers: Vec::new(),
+        });
+        p.next_id += 1;
+        let f = fixes(&p);
+        assert_eq!(f.len(), 2, "{f:?}");
+        let mut s = studio_core::Session::new(p);
+        s.execute_batch(
+            &studio_core::Actor::human(),
+            studio_core::Source::Script,
+            f.into_iter().map(|(c, _)| c).collect(),
+        )
+        .unwrap();
+        let v = validate(s.project(), None);
+        assert!(v.ok, "{:?}", v.problems);
+        assert_eq!(v.warnings, 0, "{:?}", v.problems);
     }
 
     #[test]

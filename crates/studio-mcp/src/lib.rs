@@ -38,6 +38,9 @@ pub struct Ctx<'a> {
     /// Where the edits come from in the action log: the MCP, or the UI when the studio runs a
     /// tool for the human (the audio clip actions).
     pub source: studio_core::Source,
+    /// The tool being called (empty outside a tool call): an undo step a tool makes out of
+    /// several commands is named after it.
+    pub tool: &'static str,
 }
 
 impl<'a> Ctx<'a> {
@@ -49,6 +52,7 @@ impl<'a> Ctx<'a> {
             data_dir,
             host: None,
             source: studio_core::Source::Mcp,
+            tool: "",
         }
     }
 }
@@ -136,6 +140,19 @@ pub trait Host {
     /// How many notes a capture would take now, when the studio has live input.
     fn capture_notes(&mut self) -> Option<usize> {
         None
+    }
+
+    /// The human's live inputs as the studio sees them (MIDI and audio inputs, what is
+    /// connected, record settings, whether a recording runs), or `None` without live input.
+    fn live_inputs(&self) -> Option<Value> {
+        None
+    }
+
+    /// MIDI hardware: `what` is "outputs" (the output ports), "clock_out" ({port}), "clock_in"
+    /// ({port}),
+    /// "input_route" ({id, channels, block, channel, transpose, thru}) or "monitor" ({since}).
+    fn midi_io(&mut self, _what: &str, _args: &Value) -> Result<Value, String> {
+        Err("MIDI hardware is only available inside the studio".into())
     }
 }
 
@@ -255,21 +272,28 @@ fn dispatch(ctx: &mut Ctx, msg: &Value) -> Option<Value> {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match tools::all().into_iter().find(|t| t.name == name) {
-                Some(t) => Ok(match (t.call)(ctx, &args) {
-                    // A text answer (describe_project) reads as is; its structured form is
-                    // `{"text": ...}`, since structured content must be an object.
-                    Ok(Value::String(s)) => json!({
-                        "content": [{ "type": "text", "text": s }],
-                        "structuredContent": { "text": s },
-                    }),
-                    Ok(v) => json!({
-                        "content": [{ "type": "text", "text": text_of(&v) }],
-                        "structuredContent": v,
-                    }),
-                    Err(e) => {
-                        json!({ "content": [{ "type": "text", "text": e }], "isError": true })
-                    }
-                }),
+                Some(t) => Ok(
+                    match {
+                        ctx.tool = t.name;
+                        let out = (t.call)(ctx, &args);
+                        ctx.tool = "";
+                        out
+                    } {
+                        // A text answer (describe_project) reads as is; its structured form is
+                        // `{"text": ...}`, since structured content must be an object.
+                        Ok(Value::String(s)) => json!({
+                            "content": [{ "type": "text", "text": s }],
+                            "structuredContent": { "text": s },
+                        }),
+                        Ok(v) => json!({
+                            "content": [{ "type": "text", "text": text_of(&v) }],
+                            "structuredContent": v,
+                        }),
+                        Err(e) => {
+                            json!({ "content": [{ "type": "text", "text": e }], "isError": true })
+                        }
+                    },
+                ),
                 None => Err((-32602, format!("unknown tool {name}"))),
             }
         }

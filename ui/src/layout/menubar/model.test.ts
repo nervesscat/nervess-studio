@@ -15,20 +15,24 @@ const state: MenuState = {
   hasProject: true,
   hasTrack: false,
   dirty: false,
+  canUndo: true,
+  canRedo: false,
   recent: [{ name: "Neon Drive", path: "/p/neon.nervess" }],
 };
 const actions: MenuActions = {
   addTrack: vi.fn(),
   deleteTrack: vi.fn(),
   openDocs: vi.fn(),
-  connectAgent: vi.fn(),
   openRecent: vi.fn(),
   exportMidi: vi.fn(),
   saveTemplate: vi.fn(),
   unsavedWork: vi.fn(),
+  audioFiles: vi.fn(),
   previousVersions: vi.fn(),
   startPage: vi.fn(),
   projectInfo: vi.fn(),
+  saveCopy: vi.fn(),
+  revert: vi.fn(),
 };
 const fromGlobal = (): MenuShortcut[] =>
   globalShortcuts().map((d) => ({ label: d.label, keys: Array.isArray(d.keys) ? d.keys : [d.keys], run: vi.fn() }));
@@ -50,6 +54,8 @@ describe("menu bar", () => {
     expect(file.filter((i) => i.disabled).map((i) => i.label)).toEqual(["Recent projects"]);
     expect(item(menus, "transport", "Play").keys).toBe("Space");
     expect(item(menus, "edit", "Undo").disabled).toBeFalsy();
+    // Nothing to redo: greyed out, as the transport's redo button is.
+    expect(item(menus, "edit", "Redo").disabled).toBe(true);
   });
 
   it("runs the shortcut an item names", () => {

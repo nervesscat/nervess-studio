@@ -20,12 +20,17 @@ export interface TrackMenuDeps {
   noteSolo: () => void;
   /** Colours every track by its type, in one undo step. */
   colorAll?: () => void;
+  /** Freezes (true) or unfreezes (false) the track through the studio, which renders it. */
+  freeze?: (on: boolean) => void;
   /** Saves the track as a track preset (with its clips: a track template). */
   savePreset?: (keepClips: boolean) => void;
   /** The saved track presets, to add one as a new track below this one. */
   presets?: readonly string[];
   addPreset?: (name: string) => void;
 }
+
+/** Tracks that can be frozen: those that make their own sound. */
+export const canFreeze = (track: Track) => track.kind === "instrument" || track.kind === "audio";
 
 export function trackMenu(track: Track, index: number, count: number, d: TrackMenuDeps): MenuEntry[] {
   const id = track.id;
@@ -43,6 +48,11 @@ export function trackMenu(track: Track, index: number, count: number, d: TrackMe
       },
     },
     { label: "Record arm", checked: track.armed, run: () => d.run({ type: "set_track_armed", track: id, armed: !track.armed }) },
+    d.freeze &&
+      canFreeze(track) &&
+      (track.frozen
+        ? { label: "Unfreeze", run: () => d.freeze!(false) }
+        : { label: "Freeze (render to audio)", run: () => d.freeze!(true) }),
     SEPARATOR,
     d.colorAll && { label: "Colour all tracks by type", run: d.colorAll },
     SEPARATOR,
@@ -133,6 +143,9 @@ export interface ClipMenuDeps {
   remove?: (ids: number[]) => void;
   /** The project's next id, so "Duplicate linked" can link the copy it makes in the same batch. */
   nextId?: number;
+  /** Selects clips (for "Select linked copies"), and every clip of the project to find them in. */
+  selectClips?: (ids: number[]) => void;
+  allClips?: readonly Clip[];
   /** Runs a server-side audio tool (slicing, consolidate, bounce); without it those items are left out. */
   audioTool?: RunAudioTool;
   /** The project's tempo, for the audio tools' millisecond fades (default 120). */
@@ -181,7 +194,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
         d.run(...copies.flat());
       },
     },
-    ...linkItems(clip, targets, span, d.nextId, d.run, d.ask),
+    ...linkItems(clip, targets, span, d.nextId, d.run, d.ask, d.selectClips, d.allClips),
     many && {
       label: `Join ${targets.length} clips`,
       disabled: !joinable(targets),

@@ -1,5 +1,6 @@
 use super::*;
 use studio_core::Send as TrackSend;
+use studio_core::{Actor, Session, Source};
 
 const BITWIG_EXAMPLE: &str = include_str!("../../fixtures/dawproject/bitwig-5.0-example.xml");
 const FEATURES: &str = include_str!("../../fixtures/dawproject/features.xml");
@@ -312,6 +313,52 @@ fn rich_project(dir: &Path) -> Project {
             fade_out_beats: Some(1.0),
         },
     );
+    let lane = |p: &mut Project, target: AutomationTarget, pts: &[(f64, f32)]| {
+        let points = pts
+            .iter()
+            .map(|&(beat, value)| AutomationPoint {
+                beat,
+                value,
+                curve: 0.0,
+            })
+            .collect();
+        run(p, Command::AddAutomationLane { target, points });
+    };
+    lane(
+        &mut p,
+        AutomationTarget::TrackVolume { track: lead },
+        &[(0.0, -24.0), (8.0, 0.0)],
+    );
+    lane(
+        &mut p,
+        AutomationTarget::TrackPan { track: lead },
+        &[(0.0, -1.0), (4.0, 0.5)],
+    );
+    lane(&mut p, AutomationTarget::MasterVolume, &[(16.0, -3.0)]);
+    lane(
+        &mut p,
+        AutomationTarget::DeviceParam {
+            device: inst,
+            param: param.id.into(),
+        },
+        &[(0.0, param.min), (12.0, param.max)],
+    );
+    lane(
+        &mut p,
+        AutomationTarget::DeviceParam {
+            device: comp,
+            param: "threshold".into(),
+        },
+        &[(2.0, -40.0), (6.0, -20.0)],
+    );
+    lane(
+        &mut p,
+        AutomationTarget::DeviceParam {
+            device: plugin,
+            param: "9".into(),
+        },
+        &[(0.0, 0.0), (1.0, 1.0)],
+    );
     run(
         &mut p,
         Command::AddMarker {
@@ -466,6 +513,44 @@ fn round_trip_keeps_the_project() {
         std::fs::read(dir.join("loop.wav")).unwrap()
     );
 
+    // Automation, target by target, keyed by names so the two projects' ids need not match.
+    assert_eq!(import.automation, 6);
+    let named = |p: &Project| {
+        let mut back: BTreeMap<Id, String> = BTreeMap::new();
+        for t in &p.tracks {
+            back.insert(t.id, t.name.clone());
+            for d in t.instrument.iter().chain(&t.bus.effects) {
+                back.insert(d.id, format!("{}/{}", t.name, d.kind));
+            }
+        }
+        for d in &p.master.effects {
+            back.insert(d.id, format!("master/{}", d.kind));
+        }
+        let mut out: Vec<(String, Vec<(f64, f32)>)> = p
+            .automation
+            .iter()
+            .map(|l| {
+                let key = match &l.target {
+                    AutomationTarget::TrackVolume { track } => format!("vol {}", back[track]),
+                    AutomationTarget::TrackPan { track } => format!("pan {}", back[track]),
+                    AutomationTarget::MasterVolume => "master".into(),
+                    AutomationTarget::DeviceParam { device, param } => {
+                        format!("{} {param}", back[device])
+                    }
+                };
+                let pts = l
+                    .points
+                    .iter()
+                    .map(|q| (q.beat, (q.value * 1000.0).round() / 1000.0))
+                    .collect();
+                (key, pts)
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    };
+    assert_eq!(named(&p), named(&src));
+
     let markers: Vec<_> = p
         .markers
         .iter()
@@ -489,6 +574,110 @@ fn round_trip_keeps_the_project() {
             .map(|c| (c.start, c.length))
             .collect::<Vec<_>>()
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_warped_clip_exports_its_warp_markers_as_warp_points() {
+    let dir = tmp("warp");
+    std::fs::write(dir.join("loop.wav"), wav(4.0, 48_000)).unwrap();
+    let mut s = Session::new(Project::default());
+    let me = Actor::human();
+    let t = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddTrack {
+                name: "Loop".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let c = s
+        .execute(
+            &me,
+            Source::Ui,
+            Command::AddAudioClip {
+                track: t,
+                start: 4.0,
+                length: 4.0,
+                source: "loop.wav".into(),
+                name: None,
+            },
+        )
+        .unwrap()
+        .created[0];
+    let warp = [
+        Command::SetAudioWarp {
+            clip: c,
+            enabled: Some(true),
+            original_bpm: Some(60.0),
+            mode: None,
+        },
+        Command::AddWarpMarker {
+            clip: c,
+            sample_seconds: 0.0,
+            beat: Some(0.0),
+            snap: None,
+        },
+        // The sample's first second over the clip's first beat, its next over three.
+        Command::AddWarpMarker {
+            clip: c,
+            sample_seconds: 1.0,
+            beat: Some(1.0),
+            snap: None,
+        },
+        Command::AddWarpMarker {
+            clip: c,
+            sample_seconds: 2.0,
+            beat: Some(4.0),
+            snap: None,
+        },
+    ];
+    s.execute_batch(&me, Source::Ui, warp.to_vec()).unwrap();
+    let (bytes, report) = export(s.project(), Some(&dir)).unwrap();
+    assert!(report
+        .warnings
+        .iter()
+        .all(|w| !w.contains("Loop") || !w.contains("warp")));
+    let archive = Archive::read(&bytes).unwrap();
+    let xml = std::str::from_utf8(archive.get("project.xml").unwrap()).unwrap();
+    let doc = roxmltree::Document::parse(xml).unwrap();
+    let points: Vec<(f64, f64)> = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("Warp"))
+        .map(|w| {
+            (
+                attr_f64(w, "time").unwrap(),
+                attr_f64(w, "contentTime").unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(points, vec![(0.0, 0.0), (1.0, 1.0), (4.0, 2.0)]);
+    // And back: the clip comes in warped, with a marker on each point.
+    let opts = ImportOptions {
+        audio_dir: dir.join("in"),
+        ..Default::default()
+    };
+    let import = import(&Project::default(), &bytes, &opts).unwrap();
+    let mut p = Project::default();
+    run_all(&mut p, &import);
+    let ClipContent::Audio { warp, .. } = &p.clips[0].content else {
+        panic!()
+    };
+    assert!(warp.enabled);
+    let back: Vec<(f64, f64)> = warp
+        .markers
+        .iter()
+        .map(|m| (m.beat, m.sample_seconds))
+        .collect();
+    assert_eq!(back.len(), 3, "{back:?}");
+    for ((b, s), (eb, es)) in back.iter().zip([(0.0, 0.0), (1.0, 1.0), (4.0, 2.0)]) {
+        assert!(close(*b, eb) && close(*s, es), "{back:?}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -613,7 +802,14 @@ fn reads_the_official_bitwig_example() {
     assert_eq!(*offset_seconds, 0.0);
     assert!(source.ends_with("Drumfunk3 170bpm.wav"));
     assert!(Path::new(source).exists());
-    // 8 beats at 149 BPM is 3.22 s of a 2.82 s loop: stretched, which nervess cannot do.
+    // 8 beats at 149 BPM is 3.22 s of a 2.82 s loop: stretched, so it comes in warped, its
+    // markers on the file's warp points (the loop's end on the clip's last beat).
+    let ClipContent::Audio { warp, .. } = &a[0].content else {
+        panic!()
+    };
+    assert!(warp.enabled, "{warp:?}");
+    let last = warp.markers.last().unwrap();
+    assert!((last.beat - a[0].length).abs() < 1e-6, "{warp:?}");
     assert!(
         import.warnings.iter().any(|w| w.contains("time-stretched")),
         "{:?}",
@@ -693,10 +889,45 @@ fn reads_every_feature_of_the_schema() {
         "Arpeggiator",
         "Limiter",
         "per-note expression",
-        "automation lane",
+        // The mute lane: the model automates volume, pan and device parameters.
+        "1 automation lane(s)",
     ] {
         assert!(w.contains(expect), "no warning about {expect}: {w}");
     }
+
+    // Automation: fader (linear gain into dB), pan with steps, a generic compressor's
+    // threshold and release (seconds into ms), the master.
+    assert_eq!(import.automation, 5);
+    let lane = |target: AutomationTarget| {
+        p.lane_for(&target)
+            .unwrap_or_else(|| panic!("no lane for {target:?}"))
+            .points
+            .iter()
+            .map(|q| (q.beat, q.value))
+            .collect::<Vec<_>>()
+    };
+    let vol = lane(AutomationTarget::TrackVolume { track: t1.id });
+    assert_eq!(vol.len(), 2);
+    assert_eq!(vol[0], (0.0, -144.0));
+    assert!(vol[1].0 == 8.0 && vol[1].1.abs() < 1e-4);
+    assert_eq!(
+        lane(AutomationTarget::TrackPan { track: t1.id }),
+        [(0.0, -1.0), (4.0, -1.0), (4.0, 1.0)]
+    );
+    assert_eq!(
+        lane(AutomationTarget::DeviceParam {
+            device: comp.id,
+            param: "threshold".into()
+        }),
+        [(0.0, -30.0), (16.0, -10.0)]
+    );
+    let rel = lane(AutomationTarget::DeviceParam {
+        device: comp.id,
+        param: "release".into(),
+    });
+    assert!((rel[0].1 - 100.0).abs() < 1e-3);
+    let master = lane(AutomationTarget::MasterVolume);
+    assert!(master[0].1.abs() < 1e-4 && (master[1].1 + 6.0206).abs() < 1e-3);
 
     // Clips: notes cut at the clip's end, a loop unrolled, an alias clip played.
     let c = clips_on(&p, t1.id);
@@ -846,5 +1077,65 @@ fn open_makes_a_project_and_export_file_writes_one() {
     assert_eq!(p.name, src.name);
     assert_eq!(p.tracks.len(), 4);
     assert_eq!(import.clips, 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn meter_changes_and_song_info_go_out_and_come_back() {
+    let mut src = Project::default();
+    for cmd in [
+        Command::SetTimeSignature {
+            numerator: 4,
+            denominator: 4,
+        },
+        Command::AddMeterChange {
+            beat: 16.0,
+            numerator: 7,
+            denominator: 8,
+        },
+        Command::AddMeterChange {
+            beat: 23.0,
+            numerator: 4,
+            denominator: 4,
+        },
+        Command::SetProjectInfo {
+            artist: Some("The Nervess".into()),
+            genre: Some("Synthwave".into()),
+            key: None,
+            notes: Some("Bridge needs a fill".into()),
+            tags: None,
+        },
+    ] {
+        apply(&mut src, &cmd).unwrap();
+    }
+    let (bytes, _) = export(&src, None).unwrap();
+    let archive = Archive::read(&bytes).unwrap();
+    let meta = std::str::from_utf8(archive.get("metadata.xml").unwrap()).unwrap();
+    assert!(
+        meta.contains("<Artist>The Nervess</Artist>") && meta.contains("<Genre>Synthwave</Genre>")
+    );
+    let xml = std::str::from_utf8(archive.get("project.xml").unwrap()).unwrap();
+    assert!(xml.contains("<TimeSignaturePoint time=\"16.0\" numerator=\"7\" denominator=\"8\"/>"));
+
+    let dir = tmp("meters");
+    let opts = ImportOptions {
+        audio_dir: dir.clone(),
+        ..Default::default()
+    };
+    let im = import(&Project::default(), &bytes, &opts).unwrap();
+    let mut p = Project::default();
+    run_all(&mut p, &im);
+    assert_eq!(p.time_signature, (4, 4));
+    assert_eq!(p.meter_changes, src.meter_changes);
+    assert_eq!(p.info.artist, "The Nervess");
+    assert_eq!(p.info.genre, "Synthwave");
+    assert_eq!(p.info.notes, "Bridge needs a fill");
+
+    // Our own "Made with" comment is not taken for the song's notes.
+    let (plain, _) = export(&Project::default(), None).unwrap();
+    let im = import(&Project::default(), &plain, &opts).unwrap();
+    let mut q = Project::default();
+    run_all(&mut q, &im);
+    assert!(q.info.notes.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }

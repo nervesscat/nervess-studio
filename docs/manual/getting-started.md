@@ -35,13 +35,15 @@ Check a download with `sha256sum -c SHA256SUMS --ignore-missing`. There is no ma
 | Need | For | Notes |
 | --- | --- | --- |
 | Rust stable | the studio | via [rustup](https://rustup.rs) |
-| `libasound2-dev pkg-config` | Linux audio (ALSA) | `sudo apt-get install -y libasound2-dev pkg-config` |
+| `libasound2-dev libjack-jackd2-dev pkg-config` | Linux audio (ALSA, JACK headers) | `sudo apt-get install -y libasound2-dev libjack-jackd2-dev pkg-config` |
 | Node.js 22+ and pnpm | the UI | `corepack enable` gives the pnpm version pinned in `ui/package.json` |
 | WebKitGTK | the desktop app on Linux only | see [BUILDING.md](../BUILDING.md) |
 
 Optionally, the command line tool: `cargo install --path crates/studio-cli` gives `nervess`.
 
 ## First run
+
+<a id="run-the-studio"></a>
 
 From a release, start the app (or the server binary). From source:
 
@@ -54,13 +56,30 @@ The studio prints one line, e.g.
 and the UI opens on http://localhost:5173 (the dev server) or http://127.0.0.1:7340 (a built UI).
 The status bar says **Connected** once the UI reaches the studio.
 
-- The studio listens on 127.0.0.1 only. Stop it with Ctrl+C: unsaved changes are autosaved first.
+- By default the studio listens on 127.0.0.1 only (`--bind` with `--token` opens it to other
+  machines). Stop it with Ctrl+C: unsaved changes are autosaved first.
 - It keeps its files in the **data dir**: `~/.local/share/nervess-studio` on Linux,
-  `%APPDATA%\nervess-studio` on Windows, or `--data <dir>` (see [Files](files.md)).
+  `%APPDATA%\nervess-studio` on Windows, or `--data <dir>` ([below](#the-data-dir)).
+- The first time, a **welcome** sheet shows the audio output, the demo songs and a five-step
+  tour of the window (Help → **Show welcome screen again** brings it back).
 - On a blank project the **start page** opens by itself (also File → **Start page…**): recent
   projects with a thumbnail, an empty project, templates by genre, and the demo songs (six
   songs made by an agent, see [demos](../../demos/README.md)). Open a demo and press
   **Space** for a first listen.
+
+### The data dir
+
+`--data`, else `$XDG_DATA_HOME/nervess-studio` or `~/.local/share/nervess-studio` on Linux,
+`~/Library/Application Support/nervess-studio` on macOS, `%APPDATA%\nervess-studio` on Windows.
+
+| Path | Contents |
+| --- | --- |
+| `actions.jsonl` | The [action log](action-log.md): every edit and event, one JSON line each. |
+| `projects/` | Where relative project, MIDI and WAV paths go. |
+| `autosave/` | Autosaves (`<name>.nervess`). |
+| `recent.json` | Recent projects (up to 10). |
+| `samples/` | Imported WAV files. |
+| `bounces/` | WAV bounces made without a path (from the HTTP API). |
 
 Flags for the server, after `--` with cargo (`cargo run -p studio-server -- --port 7341`):
 
@@ -114,7 +133,7 @@ in use, the buffer and any dropouts.
 - With no usable device, the studio runs on a silent clock: the playhead moves and renders
   work, but you hear nothing. `--no-audio` (or `enabled = false` under `[audio]`) asks for that
   on purpose.
-- You can always hear a project without a device: File → **Export audio (WAV)…**
+- You can always hear a project without a device: File → **Export…**
   (Ctrl+Shift+E), or `nervess render song.nervess -o song.wav`.
 
 ## Connect a MIDI keyboard
@@ -154,7 +173,7 @@ piano (A W S E D… from C; Z / X octave, C / V velocity), with any build.
    (try *Plate* on the chords). The ≈ button next to a strip's + opens a word box: type `brighter`
    or `more space` to change a sound in words.
 8. **Save and export.** **Ctrl+S** saves (`<data dir>/projects/<name>.nervess`);
-   **Ctrl+Shift+E** bounces the mix (and stems) to WAV.
+   **Ctrl+Shift+E** exports the mix, stems or sections (WAV, FLAC, MP3, Ogg, Opus) with a loudness report.
 
 Every step is in the [Action log](action-log.md), and **Ctrl+Z** undoes it one step at a time.
 
@@ -170,6 +189,10 @@ Then ask Claude Code something like *"add a dusty lo-fi piano part over my drums
 mix it under the beat"*. Its edits appear live in the UI, are in the action log with the
 agent's name, and **Ctrl+Z** undoes them like your own. The repository's agent kit (`agent/`)
 adds a Claude Code plugin with ready-made commands for composing and mixing.
+
+Without a running studio, Claude Code can start one of its own over stdio (no UI, the agent
+works on its own project): `nervess mcp-config --for claude` prints the `claude mcp add` line
+with the binary's full path, and `nervess mcp-config` an `mcpServers` entry for other clients.
 
 Claude Desktop, other clients, stdio and the full tool list: [Agents (MCP)](mcp.md) and the
 [MCP tool reference](mcp/README.md).

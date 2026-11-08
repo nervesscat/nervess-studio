@@ -6,6 +6,7 @@ pub use crate::controllers::{ControlPoint, Controller, ControllerLane};
 pub use crate::live::{
     AudioTake, ClickOutput, ClickSound, MappingTarget, Metronome, MidiMapping, RecordMode, Take,
 };
+use crate::warp::Warp;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -51,6 +52,49 @@ pub struct Project {
     /// Credits and notes about the song (not used for sound).
     #[serde(default, skip_serializing_if = "ProjectInfo::is_empty")]
     pub info: ProjectInfo,
+    /// VCA faders: each moves the level of the tracks assigned to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vcas: Vec<Vca>,
+    /// Mixer scenes: snapshots of the console to recall.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<MixerScene>,
+}
+
+/// A mixer scene: every strip's settings (not its effects) at one moment, recalled in one step.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MixerScene {
+    pub id: Id,
+    pub name: String,
+    pub master_db: f32,
+    pub strips: Vec<SceneStrip>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vcas: Vec<SceneVca>,
+}
+
+/// One track's strip in a [`MixerScene`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SceneStrip {
+    pub track: Id,
+    pub volume_db: f32,
+    pub pan: f32,
+    pub mute: bool,
+    pub solo: bool,
+    #[serde(default)]
+    pub trim_db: f32,
+    #[serde(default)]
+    pub phase_invert: bool,
+    #[serde(default = "unity")]
+    pub width: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sends: Vec<Send>,
+}
+
+/// One VCA fader in a [`MixerScene`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SceneVca {
+    pub vca: Id,
+    pub volume_db: f32,
+    pub mute: bool,
 }
 
 /// What the human says about the song: credits, its key and genre, free notes and tags. The
@@ -80,6 +124,18 @@ impl ProjectInfo {
     }
 }
 
+/// A VCA fader: it adds its level to every track assigned to it (and its mute mutes them)
+/// without moving their own faders, so their balance stays as it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Vca {
+    pub id: Id,
+    pub name: String,
+    pub color: String,
+    pub volume_db: f32,
+    #[serde(default)]
+    pub mute: bool,
+}
+
 fn is_default_law(law: &PanLaw) -> bool {
     *law == PanLaw::default()
 }
@@ -103,6 +159,8 @@ impl Default for Project {
             pan_law: PanLaw::default(),
             meter_changes: Vec::new(),
             info: ProjectInfo::default(),
+            vcas: Vec::new(),
+            scenes: Vec::new(),
         }
     }
 }
@@ -120,6 +178,18 @@ impl Project {
 
     pub fn track_mut(&mut self, id: Id) -> Option<&mut Track> {
         self.tracks.iter_mut().find(|t| t.id == id)
+    }
+
+    pub fn vca(&self, id: Id) -> Option<&Vca> {
+        self.vcas.iter().find(|v| v.id == id)
+    }
+
+    /// The level a track's VCA adds to its fader (0 dB without one), and whether it mutes it.
+    pub fn vca_gain(&self, track: &Track) -> (f32, bool) {
+        match track.vca.and_then(|v| self.vca(v)) {
+            Some(v) => (v.volume_db, v.mute),
+            None => (0.0, false),
+        }
     }
 
     pub fn clip(&self, id: Id) -> Option<&Clip> {
@@ -366,6 +436,21 @@ pub struct Track {
     /// Sends to return tracks, at most one per return. Return tracks do not send.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<Send>,
+    /// Solo safe: another track's solo never silences this one (a reverb return, a click).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub solo_safe: bool,
+    /// The fader link group it is in (0-25, shown as A-Z): moving one fader of the group moves
+    /// the others by as much, and mute and solo follow each other. The mixer does this as one
+    /// batch of commands; the engine knows nothing of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<u8>,
+    /// The VCA fader it is assigned to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vca: Option<Id>,
+    /// The icon the mixer and playlist show for it, by name ("kick", "bass", "vocal", ...);
+    /// none means the UI picks one from the track's kind and instrument.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// A send from a track to a return track.
@@ -395,6 +480,14 @@ pub struct Bus {
     /// Stereo width after the effect chain, before pan: 0 is mono, 1 as is, 2 twice as wide.
     #[serde(default = "unity", skip_serializing_if = "is_unity")]
     pub width: f32,
+    /// Sums the channel to mono after its width, before its pan (on the master: after its
+    /// effects, the whole mix in mono).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mono: bool,
+    /// Nudges the channel in time, in milliseconds (-100..100): later when positive, earlier
+    /// when negative (everything else is held back by delay compensation to make room).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub delay_ms: f32,
 }
 
 fn unity() -> f32 {
@@ -405,6 +498,9 @@ fn is_unity(v: &f32) -> bool {
     *v == 1.0
 }
 
+/// The furthest a track delay nudges a channel, either way, in milliseconds.
+pub const MAX_TRACK_DELAY_MS: f32 = 100.0;
+
 impl Default for Bus {
     fn default() -> Self {
         Self {
@@ -414,6 +510,8 @@ impl Default for Bus {
             trim_db: 0.0,
             phase_invert: false,
             width: 1.0,
+            mono: false,
+            delay_ms: 0.0,
         }
     }
 }
@@ -499,6 +597,9 @@ pub enum ClipContent {
         /// Fade curves, reverse, normalize, DC removal and the gain envelope.
         #[serde(default, skip_serializing_if = "AudioClipProps::is_default")]
         props: AudioClipProps,
+        /// Tempo-following, warp markers and pitch (see [`crate::warp`]).
+        #[serde(default, skip_serializing_if = "Warp::is_plain")]
+        warp: Warp,
     },
 }
 
@@ -512,6 +613,9 @@ pub struct Note {
     pub length: Beats,
     /// 0 to 1.
     pub velocity: f32,
+    /// A muted note stays in the clip (drawn hollow in the piano roll) but does not play.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
 }
 
 /// A value that changes over the arrangement: breakpoints for one target.

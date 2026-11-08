@@ -161,7 +161,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "suggest_from_taste",
-            description: "Concrete starting points from the human's taste, before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.",
+            description: "Concrete starting points from the human's taste (their pins first), before you add a part or set up a device: for a role (bass, lead, pad, drums, keys...) the instruments, effect chains, level, pan and note range they use; for a device kind where its parameters settle and which presets they keep; with neither, tempo, time signature, key and the scale the human writes in (pass it as the key) for a new project. Each value comes with its evidence and confidence (low, medium, high), plus what to avoid (devices they remove, kinds of agent edit they undo, what they said they dislike) and their own words on it. Markdown by default; format json for the figures.",
             input_schema: || {
                 json!({
                     "type": "object",
@@ -203,9 +203,17 @@ fn with_builder<R>(ctx: &Ctx, entries: &[Entry], f: impl FnOnce(&TasteBuilder) -
     f(b)
 }
 
-/// The taste profile from the whole log.
+/// The taste profile from the whole log, as the human corrected it (since a reset, forgotten
+/// facts left out).
 pub(crate) fn profile(ctx: &Ctx) -> TasteProfile {
-    with_builder(ctx, &log_entries(ctx), TasteBuilder::profile)
+    let c = studio_log::corrections::Corrections::load(&log_path(ctx));
+    let mut p = if c.reset_at_ms.is_some() {
+        super::taste_brief::scoped_profile(ctx, &c.scope(None, None))
+    } else {
+        with_builder(ctx, &log_entries(ctx), TasteBuilder::profile)
+    };
+    c.apply(&mut p);
+    p
 }
 
 fn query_actions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
@@ -232,7 +240,8 @@ fn list_sessions(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 
 fn taste_profile(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let profile = profile(ctx);
-    let md = taste_md::to_markdown(&profile);
+    let corrections = studio_log::corrections::Corrections::load(&log_path(ctx));
+    let md = taste_md::to_markdown_corrected(&profile, &corrections);
     let mut saved = None;
     if args.get("save").and_then(Value::as_bool).unwrap_or(false) {
         let path = ctx.data_dir.join("taste.md");
@@ -457,8 +466,8 @@ fn suggest_from_taste(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
         role: s("role"),
         kind: s("kind"),
     };
-    let profile = TasteProfile::build(&log_entries(ctx));
-    let found = suggest::suggest(&profile, &req);
+    let mut found = suggest::suggest(&profile(ctx), &req);
+    studio_log::corrections::Corrections::load(&log_path(ctx)).apply_to_suggestions(&mut found);
     match args
         .get("format")
         .and_then(Value::as_str)

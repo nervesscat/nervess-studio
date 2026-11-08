@@ -7,12 +7,12 @@ changes, render_and_analyze gives levels, clipping and the loudness over time, a
 loudness, frequency balance and level of each track and section, spectrum the bands of one track, and tempo_hint the \
 tempo of a sample or loop before you use it. Lay out the song with set_sections (or arrange from a loop), shape its \
 tempo with set_tempo_map, and bus tracks together with group_tracks. Every action you \
-take is logged next to the human's, and the human's taste is learnt from it: taste_profile says what they keep, \
-undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) \
+take is logged next to the human's, and the human's taste is learnt from it: get_taste gives it in a few keyed lines \
+with evidence counts (explain_taste says why one holds), taste_profile in full what they keep, undo and like; suggest_from_taste gives concrete starting points (instrument, preset, settings, levels, note range) \
 before you add a part or set up a device; recent_feedback shows which of your edits they undid or changed; \
 log_feedback records what they tell you they like or dislike. \
 Audio clips: edit_audio_clip sets gain, fades and their curves, reverse, normalize and DC removal; \
-fade_clips fades many at once, crossfade_clips makes a crossfade at an edit point; \
+normalize_clips matches or normalizes many clips by peak, RMS or LUFS, fade_clips fades many at once, crossfade_clips makes a crossfade at an edit point; \
 set_clip_gain_envelope draws clip gain over time and level_clip rides it toward a level; trim_audio_clip trims to zero crossings and slips; \
 detect_transients, slice_clip, transients_to_midi and slice_to_sampler cut loops at their hits; \
 strip_silence removes the silence between phrases; \

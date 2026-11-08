@@ -50,7 +50,17 @@ pub fn all() -> Vec<Resource> {
             name: "taste profile",
             description: "What the human's action log says they like, as markdown: tempos, keys, devices, presets, parameter ranges, what they keep and undo (same as taste_profile).",
             mime_type: "text/markdown",
-            read: |ctx| Ok(studio_log::taste_md::to_markdown(&crate::tools::taste::profile(ctx))),
+            read: |ctx| {
+                let c = studio_log::corrections::Corrections::load(&crate::tools::taste::log_path(ctx));
+                Ok(studio_log::taste_md::to_markdown_corrected(&crate::tools::taste::profile(ctx), &c))
+            },
+        },
+        Resource {
+            uri: "studio://taste/brief",
+            name: "taste brief",
+            description: "The human's taste in a few lines, one keyed fact each with its evidence count and confidence, their pins and forgets applied (same as get_taste).",
+            mime_type: "text/plain",
+            read: |ctx| Ok(studio_log::brief::to_text(&crate::tools::taste_brief::current_brief(ctx))),
         },
         Resource {
             uri: "studio://taste/profile",

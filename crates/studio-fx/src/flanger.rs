@@ -267,7 +267,7 @@ impl Effect for Flanger {
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let manual = self.manual.next();
             let depth = self.depth.next();
-            self.lfo.next();
+            self.lfo.advance();
             let mods = [self.lfo.value_at(0.0), self.lfo.value_at(offset)];
             for (k, x) in [l, r].into_iter().enumerate() {
                 let c = &mut self.ch[k];

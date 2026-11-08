@@ -8,11 +8,13 @@ use std::cell::Cell;
 use std::ffi::{c_char, c_void};
 use std::ptr;
 use vst3::Steinberg::Vst::{
-    BusDirection, BusDirections_, BusInfo, BusTypes_, Event, Event_::EventTypes_, IAudioProcessor,
-    IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait, IEditController,
-    IEditControllerTrait, IEventListTrait, IParamValueQueueTrait, IParameterChangesTrait, IoMode,
-    MediaType, MediaTypes_, ParamID, ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_,
-    ProcessData, ProcessSetup, RoutingInfo, SpeakerArr, SpeakerArrangement, String128, TChar,
+    BusDirection, BusDirections_, BusInfo, BusTypes_, ControllerNumbers_, Event,
+    Event_::EventTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler,
+    IComponentTrait, IEditController, IEditControllerTrait, IEventListTrait, IMidiMapping,
+    IMidiMappingTrait, IParamValueQueueTrait, IParameterChangesTrait, IoMode, MediaType,
+    MediaTypes_, ParamID, ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_,
+    ProcessContext_::StatesAndFlags_, ProcessData, ProcessSetup, RoutingInfo, SpeakerArr,
+    SpeakerArrangement, String128, TChar,
 };
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, tresult, FIDString,
@@ -348,6 +350,8 @@ struct Synth {
     core: Core,
     level: Cell<f64>,
     wave: Cell<f64>,
+    bend: Cell<f64>,
+    modw: Cell<f64>,
 }
 
 impl Default for Synth {
@@ -356,6 +360,8 @@ impl Default for Synth {
             core: Core::default(),
             level: Cell::new(0.5),
             wave: Cell::new(0.5),
+            bend: Cell::new(0.5),
+            modw: Cell::new(0.0),
         }
     }
 }
@@ -388,9 +394,14 @@ impl Synth {
         self.core.take_input(data, |id, v| match id {
             3 => self.level.set(v),
             4 => self.wave.set(v),
+            BEND_PARAM => self.bend.set(v),
+            MOD_PARAM => self.modw.set(v),
             _ => {}
         });
-        let v = self.core.held.get() as f64 * (self.level.get() + self.wave.get() / 10.0);
+        // The pitch wheel (centred at 0.5) and the mod wheel offset the output.
+        let v = self.core.held.get() as f64 * (self.level.get() + self.wave.get() / 10.0)
+            + (self.bend.get() - 0.5)
+            + self.modw.get();
         for c in channels(&*data.outputs, data.numSamples as usize) {
             c.fill(v as f32);
         }
@@ -405,7 +416,32 @@ struct SynthController {
 }
 
 impl Class for SynthController {
-    type Interfaces = (IEditController,);
+    type Interfaces = (IEditController, IMidiMapping);
+}
+
+/// The hidden parameters the fake synth maps the pitch wheel and the mod wheel to.
+pub(crate) const BEND_PARAM: ParamID = 6;
+pub(crate) const MOD_PARAM: ParamID = 7;
+
+impl IMidiMappingTrait for SynthController {
+    unsafe fn getMidiControllerAssignment(
+        &self,
+        bus: int32,
+        channel: i16,
+        controller: i16,
+        id: *mut ParamID,
+    ) -> tresult {
+        let to = match controller as i32 {
+            c if c == ControllerNumbers_::kPitchBend as i32 => BEND_PARAM,
+            c if c == ControllerNumbers_::kCtrlModWheel as i32 => MOD_PARAM,
+            _ => return kResultFalse,
+        };
+        if bus != 0 || channel != 0 {
+            return kResultFalse;
+        }
+        *id = to;
+        kResultOk
+    }
 }
 
 impl IPluginBaseTrait for SynthController {
@@ -417,10 +453,24 @@ impl IPluginBaseTrait for SynthController {
     }
 }
 
-const SYNTH_PARAMS: [(ParamID, &str, i32, f64, i32); 3] = [
+const SYNTH_PARAMS: [(ParamID, &str, i32, f64, i32); 5] = [
     (3, "Level", 0, 0.5, ParameterFlags_::kCanAutomate as i32),
     (5, "Secret", 0, 0.0, ParameterFlags_::kIsHidden as i32),
     (4, "Wave", 2, 0.5, ParameterFlags_::kIsList as i32),
+    (
+        BEND_PARAM,
+        "Pitch Bend",
+        0,
+        0.5,
+        ParameterFlags_::kIsHidden as i32,
+    ),
+    (
+        MOD_PARAM,
+        "Mod Wheel",
+        0,
+        0.0,
+        ParameterFlags_::kIsHidden as i32,
+    ),
 ];
 const GAIN_PARAMS: [(ParamID, &str, i32, f64, i32); 1] =
     [(10, "Gain", 0, 0.5, ParameterFlags_::kCanAutomate as i32)];
@@ -518,6 +568,12 @@ impl SynthController {
 
 controller!(SynthController, SYNTH_PARAMS);
 
+thread_local! {
+    /// What the last block of a fake gain on this thread was told of the transport:
+    /// (playing, project time in quarter notes, bar start).
+    pub(crate) static LAST_CONTEXT: Cell<Option<(bool, f64, f64)>> = const { Cell::new(None) };
+}
+
 struct Gain {
     core: Core,
     gain: Cell<f64>,
@@ -559,6 +615,14 @@ impl Gain {
         kResultOk
     }
     unsafe fn run(&self, data: &ProcessData) {
+        let c = &*data.processContext;
+        LAST_CONTEXT.with(|l| {
+            l.set(Some((
+                c.state & StatesAndFlags_::kPlaying as u32 != 0,
+                c.projectTimeMusic,
+                c.barPositionMusic,
+            )))
+        });
         self.core.take_input(data, |id, v| {
             if id == 10 {
                 self.gain.set(v)

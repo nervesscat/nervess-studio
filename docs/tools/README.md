@@ -7,7 +7,10 @@
 - `docs/manual/mcp/`: the MCP reference, from the server's own `tools/list`, `resources/list` and
   `prompts/list`, with an example call per tool. The examples in `docgen/examples.json` run in
   order against a fresh session (`"as": "human"` plays the human's part, `"shown": false` runs a
-  call without listing it, `"volatile": true` shows only the result's shape, for measurements).
+  call without listing it, `"volatile": true` shows only the result's shape, for measurements; `"steady": {"/pointer": value}`
+pins a clock reading the call takes; `{"human_request": "text"}` posts a request to the agents'
+inbox as the human). The transport, live and file tools run against a stand-in host: its
+transport keeps a playhead, its meters are silent and auditions play nothing.
 
 ```sh
 cargo run --manifest-path docs/tools/docgen/Cargo.toml             # rewrite the pages

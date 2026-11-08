@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { Clip, Marker, Track } from "../../api/types";
 import { onFrame } from "../../components";
-import { currentBeat } from "../../store";
+import { glideX } from "../../lib/frameWrite";
+import { currentBeat, useStudio } from "../../store";
 import { palette } from "./draw";
 import { overviewLanes, ovX, scrollForDrag, scrollForPress, viewportBox, type OverviewScale } from "./overview";
 
@@ -36,6 +37,8 @@ export function SongOverview(props: Props) {
   const head = useRef<HTMLDivElement>(null);
   const scale: OverviewScale = { width, beats };
   const box = viewportBox(scrollX, viewW, pxPerBeat, scale);
+  // A theme change repaints the strip in the new colours.
+  const theme = useStudio((s) => s.ui.theme);
 
   useEffect(() => {
     const c = ref.current;
@@ -72,14 +75,17 @@ export function SongOverview(props: Props) {
       ctx.fillStyle = m.color || p.marker;
       ctx.fillRect(Math.round(ovX(m.beat, s)), 0, 1, OVERVIEW_H);
     }
-  }, [width, beats, tracks, clips, markers, loop]);
+  }, [width, beats, tracks, clips, markers, loop, theme]);
 
   // The playhead moves every frame without repainting the strip.
   useEffect(
     () =>
       onFrame(() => {
-        if (head.current) head.current.style.transform = `translateX(${Math.round(ovX(currentBeat(), { width, beats }))}px)`;
-      }),
+        const st = useStudio.getState();
+        const v = st.transport.playing && beats > 0 ? ((st.project?.tempo_bpm ?? 120) / 60_000) * (width / beats) : 0;
+        glideX(head.current, ovX(currentBeat(), { width, beats }), v);
+        return st.transport.playing ? undefined : false;
+      }, head.current?.parentElement),
     [width, beats],
   );
 

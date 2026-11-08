@@ -253,3 +253,39 @@ fn an_empty_project_is_one_empty_bar_and_files_are_written() {
         .contains("score-partwise"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn compressed_mxl() {
+    use std::io::Read;
+    let p = project((4, 4), &[(60, 0.0, 1.0)]);
+    let (bytes, report) = export_mxl(&p, &ExportOptions::default()).unwrap();
+    assert_eq!(report.notes, 1);
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    // The mimetype comes first and is stored, as the format asks.
+    {
+        let mut first = zip.by_index(0).unwrap();
+        assert_eq!(first.name().unwrap(), "mimetype");
+        assert_eq!(first.compression(), zip::CompressionMethod::Stored);
+        let mut s = String::new();
+        first.read_to_string(&mut s).unwrap();
+        assert_eq!(s, "application/vnd.recordare.musicxml");
+    }
+    let mut container = String::new();
+    zip.by_name("META-INF/container.xml")
+        .unwrap()
+        .read_to_string(&mut container)
+        .unwrap();
+    assert!(container.contains("full-path=\"score.musicxml\""));
+    let mut score = String::new();
+    zip.by_name("score.musicxml")
+        .unwrap()
+        .read_to_string(&mut score)
+        .unwrap();
+    check(&score);
+
+    let dir = std::env::temp_dir().join(format!("nervess-mxl-{}", std::process::id()));
+    let file = dir.join("score.MXL");
+    export_file(&p, &ExportOptions::default(), &file).unwrap();
+    assert_eq!(&std::fs::read(&file).unwrap()[..2], b"PK");
+    let _ = std::fs::remove_dir_all(&dir);
+}

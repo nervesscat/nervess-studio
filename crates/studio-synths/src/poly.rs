@@ -89,6 +89,45 @@ const VEL_FILTER_OCT: f32 = 3.0;
 /// Keys the Mono and Legato modes remember, for returning to an earlier held key.
 const MAX_KEYS: usize = 16;
 
+/// The voices sounding in one control block, in voice order, with their gains: what the
+/// audio-rate loop runs side by side.
+struct Lanes {
+    n: usize,
+    voice: [usize; VOICES],
+    mid: [f32; VOICES],
+    side: [f32; VOICES],
+    /// The envelope's last value, written back to the voice after the block.
+    env: [f32; VOICES],
+    /// The voice's VCA delay length.
+    latency: [usize; VOICES],
+}
+
+impl Default for Lanes {
+    fn default() -> Self {
+        Self {
+            n: 0,
+            voice: [0; VOICES],
+            mid: [0.0; VOICES],
+            side: [0.0; VOICES],
+            env: [0.0; VOICES],
+            latency: [1; VOICES],
+        }
+    }
+}
+
+impl Lanes {
+    fn push(&mut self, voice: usize, mid: f32, side: f32, env: f32, latency: usize) {
+        if self.n < VOICES {
+            self.voice[self.n] = voice;
+            self.mid[self.n] = mid;
+            self.side[self.n] = side;
+            self.env[self.n] = env;
+            self.latency[self.n] = latency;
+            self.n += 1;
+        }
+    }
+}
+
 struct Voice {
     pitch: u8,
     velocity: f32,
@@ -608,7 +647,10 @@ impl Instrument for Poly {
             let mut side = [0.0f32; CONTROL];
             let env_sign = if self.env_neg { -1.0 } else { 1.0 };
             let vca_gate = self.vca_gate;
-            for v in self.voices.iter_mut() {
+            // Control rate first, per voice; then the audio-rate loop runs every sounding
+            // voice side by side, one sample at a time (see `Lanes`).
+            let mut lanes = Lanes::default();
+            for (vi, v) in self.voices.iter_mut().enumerate() {
                 let latency = (BLEP_LATENCY + v.os.latency()).min(VCA_DELAY_MAX);
                 let active = if vca_gate {
                     v.gate.is_active()
@@ -655,9 +697,20 @@ impl Instrument for Poly {
                 let amp = amp * v.uni_gain;
                 let (mid_amp, side_amp) = (amp * 0.5 * (gl + gr), amp * 0.5 * (gl - gr));
 
-                let mut e = v.env_value;
-                for (out, out_side) in buf.iter_mut().zip(side.iter_mut()).take(len) {
-                    e = v.env.next();
+                lanes.push(vi, mid_amp, side_amp, v.env_value, latency);
+            }
+            // Each voice's oversampled filter is a long chain of dependent steps; running the
+            // voices side by side lets the CPU overlap them. Per voice the arithmetic is
+            // unchanged, and each sample still sums the voices in voice order, so the output is
+            // the same.
+            let (sub_level, use_saw, use_pulse, noise) =
+                (self.sub, self.saw, self.pulse, self.noise);
+            for (out, out_side) in buf.iter_mut().zip(side.iter_mut()).take(len) {
+                for k in 0..lanes.n {
+                    let v = &mut self.voices[lanes.voice[k]];
+                    let latency = lanes.latency[k];
+                    let e = v.env.next();
+                    lanes.env[k] = e;
                     let g = if vca_gate { v.gate.next() } else { e };
                     let o = v.dco.next();
                     let sub = v.sub.push(if v.sub_low { -1.0 } else { 1.0 });
@@ -665,15 +718,15 @@ impl Instrument for Poly {
                         v.sub_low = !v.sub_low;
                         v.sub.step(past, if v.sub_low { -2.0 } else { 2.0 });
                     }
-                    let mut x = sub * self.sub;
-                    if self.saw {
+                    let mut x = sub * sub_level;
+                    if use_saw {
                         x += o.saw;
                     }
-                    if self.pulse {
+                    if use_pulse {
                         x += o.pulse;
                     }
-                    if self.noise > 0.0 {
-                        x += v.white() * self.noise;
+                    if noise > 0.0 {
+                        x += v.white() * noise;
                     }
                     let filter = &mut v.filter;
                     let y = v.os.process(x, |x| filter.process(x));
@@ -681,10 +734,12 @@ impl Instrument for Poly {
                     v.vca_delay[v.vca_pos] = g;
                     v.vca_pos = (v.vca_pos + 1) % latency;
                     let y = y * v.vca_delay[v.vca_pos];
-                    *out += y * mid_amp;
-                    *out_side += y * side_amp;
+                    *out += y * lanes.mid[k];
+                    *out_side += y * lanes.side[k];
                 }
-                v.env_value = e;
+            }
+            for k in 0..lanes.n {
+                self.voices[lanes.voice[k]].env_value = lanes.env[k];
             }
 
             // The chorus mixes its dry signal at 0.6 beside the wet; the side matches its power.

@@ -31,20 +31,31 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 static SELF_SCANNER: AtomicBool = AtomicBool::new(false);
 
-/// Makes the running executable its own scanner. Call it first thing in `main`: when the
-/// process was started as a scanner it scans and exits; otherwise it returns, and later scans
+/// Makes the running executable its own scanner and plugin host ([`crate::sandbox`]). Call it
+/// first thing in `main`: when the process was started as a scanner it scans and exits (as a
+/// host, it hosts and exits); otherwise it returns, and later scans
 /// run this executable again with [`SCANNER_ARG`].
 pub fn serve_scans() {
     let args: Vec<OsString> = std::env::args_os().collect();
     if args.get(1).is_some_and(|a| a == SCANNER_ARG) {
         std::process::exit(scanner_main(&args[2..]));
     }
+    if args.get(1).is_some_and(|a| a == crate::sandbox::HOST_ARG) {
+        std::process::exit(crate::sandbox::child::main());
+    }
     SELF_SCANNER.store(true, Ordering::Relaxed);
+}
+
+/// Whether the running executable called [`serve_scans`], so it can be run as a scanner or a
+/// plugin host.
+pub fn serves_itself() -> bool {
+    SELF_SCANNER.load(Ordering::Relaxed)
 }
 
 /// The scanner side: `args` are `<clap|vst3> <path>`. Prints the result line; returns the exit
 /// code (0 when there is a result, even a failure to describe).
 pub fn scanner_main(args: &[OsString]) -> i32 {
+    no_error_dialogs();
     let format = args
         .first()
         .and_then(|f| f.to_str())
@@ -65,6 +76,27 @@ pub fn scanner_main(args: &[OsString]) -> i32 {
         0
     } else {
         3
+    }
+}
+
+/// On Windows, a plugin that crashes the scanner, or needs a DLL that is not there, would
+/// otherwise put up a system dialog ("... has stopped working", "The code execution cannot
+/// proceed") and hold the scan until someone clicks it or the timeout kills it. With these
+/// error modes the scanner just fails, and the failure is reported like any other.
+fn no_error_dialogs() {
+    #[cfg(windows)]
+    {
+        const SEM_FAILCRITICALERRORS: u32 = 0x0001;
+        const SEM_NOGPFAULTERRORBOX: u32 = 0x0002;
+        const SEM_NOOPENFILEERRORBOX: u32 = 0x8000;
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn SetErrorMode(mode: u32) -> u32;
+        }
+        // SAFETY: sets this process's error mode; no pointers involved.
+        unsafe {
+            SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+        }
     }
 }
 
@@ -120,20 +152,28 @@ pub fn describe_with(
     path: &Path,
     timeout: Duration,
 ) -> Result<Vec<PluginDesc>, ScanFailure> {
-    let mut child = Command::new(scanner)
+    let mut command = Command::new(scanner);
+    command
         .arg(SCANNER_ARG)
         .arg(format.prefix())
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            format!(
-                "could not start the plugin scanner {}: {e}",
-                scanner.display()
-            )
-        })?;
+        .stderr(Stdio::piped());
+    // The scanner is a console program: from the desktop app (no console) Windows would open a
+    // console window for every plugin scanned.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command.spawn().map_err(|e| {
+        format!(
+            "could not start the plugin scanner {}: {e}",
+            scanner.display()
+        )
+    })?;
     let out = drain(child.stdout.take().expect("piped"));
     let err = drain(child.stderr.take().expect("piped"));
     let start = Instant::now();
@@ -248,5 +288,20 @@ mod tests {
         let args = [OsString::from("clap"), f.into_os_string()];
         assert_eq!(scanner_main(&args), 0);
         assert_eq!(scanner_main(&[OsString::from("au")]), 2);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    #[test]
+    fn the_scanner_turns_off_crash_and_missing_dll_dialogs() {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetErrorMode() -> u32;
+        }
+        super::no_error_dialogs();
+        // SAFETY: reads this process's error mode.
+        let mode = unsafe { GetErrorMode() };
+        assert_eq!(mode & 0x8003, 0x8003, "error mode {mode:#x}");
     }
 }

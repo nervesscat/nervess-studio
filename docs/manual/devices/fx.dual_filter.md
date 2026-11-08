@@ -80,7 +80,7 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | --- | --- | --- |
 | Band Window | band pass, telephone, serial, mid-range | routing Serial, a_mode Low Pass, a_slope 24 dB, a_cutoff 3000 Hz, b_mode High Pass, b_slope 24 dB, b_cutoff 400 Hz |
 | Breathing Window | sweep, serial, lfo, pad | routing Serial, a_cutoff 2500 Hz, a_resonance 40 %, b_cutoff 300 Hz, b_resonance 40 %, lfo_shape Triangle, lfo_rate 0.1 Hz, lfo_a 1.5, lfo_b 1.5 |
-| Formant Pair | vocal, formant, parallel, band pass | routing Parallel, a_mode Band Pass, a_cutoff 700 Hz, a_resonance 75 %, b_mode Band Pass, b_cutoff 1200 Hz, b_resonance 75 %, lfo_rate 0.4 Hz, lfo_a 0.6, lfo_b 1 |
+| Formant Pair | vocal, formant, parallel, band pass | routing Parallel, a_mode Band Pass, a_cutoff 700 Hz, a_resonance 75 %, b_mode Band Pass, b_cutoff 1200 Hz, b_resonance 75 %, lfo_rate 0.4 Hz, lfo_a 0.6, lfo_b 1, output 4 dB |
 | Stereo Scissors | stereo, split, sync, wide | routing Split L/R, a_mode Low Pass, a_cutoff 1200 Hz, a_resonance 50 %, b_mode Low Pass, b_cutoff 1200 Hz, b_resonance 50 %, lfo_sync on, lfo_div 1/4, lfo_a 2, lfo_b -2 |
 | Clean Sides | mid/side, mastering, stereo, subtle | routing Split M/S, a_mode Low Pass, a_cutoff 20000 Hz, a_resonance 0 %, b_mode High Pass, b_cutoff 200 Hz, b_resonance 0 % |
 | Envelope Twins | envelope, funk, auto-wah, parallel | routing Parallel, a_mode Low Pass, a_cutoff 300 Hz, a_resonance 60 %, b_mode Band Pass, b_cutoff 900 Hz, b_resonance 60 %, env_sens 9 dB, env_a 3, env_b 2, env_release 180 ms |

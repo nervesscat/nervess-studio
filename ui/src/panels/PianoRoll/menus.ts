@@ -4,7 +4,9 @@
 
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
 import { FUNCTIONS, type NoteFunction } from "./tools";
-import { TRANSFORMS, type Transform } from "./transforms";
+import { SELECT_ENTRIES, type SelectEntry } from "./selectBy";
+import { GENERATORS, TRANSFORMS, type Transform } from "./transforms";
+import { LENGTH_ENTRIES, type LengthOp } from "./lengths";
 
 export interface NoteActions {
   remove: () => void;
@@ -15,11 +17,23 @@ export interface NoteActions {
   selectAll: () => void;
   transpose: (semitones: number) => void;
   quantise: (ends: boolean) => void;
+  /** Opens the Quantise or Humanise dialog on the selection (or every note). */
+  dialog: (kind: "quantize" | "humanize") => void;
   apply: (fn: NoteFunction) => void;
   velocity: (v: number) => void;
+  /** The Time submenu: repeat to fill, insert or remove a grid step (or a bar) at the cursor. */
+  time?: (op: TimeOp) => void;
+  /** Loops the transport over the selection (or the clip). */
+  loop?: () => void;
+  /** Selects by a rule (the Select submenu). */
+  selectBy?: (entry: SelectEntry) => void;
   /** Runs a music tool on the whole clip (the Transform submenu). */
   transform?: (t: Transform) => void;
+  /** The Length submenu. */
+  length?: (op: LengthOp) => void;
 }
+
+export type TimeOp = "fill" | "insertStep" | "removeStep" | "insertBar" | "removeBar";
 
 export const VELOCITIES = [0.25, 0.5, 0.75, 1] as const;
 
@@ -33,6 +47,7 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
     { label: "Paste at the cursor", keys: "Ctrl+V", disabled: !canPaste, run: () => act().paste() },
     !none && { label: "Duplicate", keys: "Ctrl+D", run: () => act().duplicate() },
     none && { label: "Select all", keys: "Ctrl+A", run: () => act().selectAll() },
+    { label: "Select", items: SELECT_ENTRIES.map((e) => ({ label: e.label, run: () => act().selectBy?.(e) })) },
     SEPARATOR,
     !none && { label: "Octave up", keys: "Shift+↑", run: () => act().transpose(12) },
     !none && { label: "Octave down", keys: "Shift+↓", run: () => act().transpose(-12) },
@@ -41,10 +56,29 @@ export function noteMenu(count: number, canPaste: boolean, act: () => NoteAction
       items: VELOCITIES.map((v) => ({ label: `${Math.round(v * 100)}%`, run: () => act().velocity(v) })),
     },
     { label: none ? "Quantise all" : "Quantise", keys: "Q", run: () => act().quantise(false) },
+    {
+      label: "Time",
+      items: [
+        { label: none ? "Repeat the notes to fill the clip" : "Repeat the selection to fill the clip", run: () => act().time?.("fill") },
+        SEPARATOR,
+        { label: "Insert a grid step at the cursor", run: () => act().time?.("insertStep") },
+        { label: "Remove a grid step at the cursor", run: () => act().time?.("removeStep") },
+        { label: "Insert a bar at the cursor", run: () => act().time?.("insertBar") },
+        { label: "Remove a bar at the cursor", run: () => act().time?.("removeBar") },
+      ],
+    },
+    { label: none ? "Loop the clip" : "Loop the selection", keys: "Ctrl+L", run: () => act().loop?.() },
+    { label: "Quantise…", keys: "Alt+Q", run: () => act().dialog("quantize") },
+    { label: "Humanise…", keys: "Alt+H", run: () => act().dialog("humanize") },
+    { label: "Length", items: LENGTH_ENTRIES.map((e) => ({ label: e.label, run: () => act().length?.(e.op) })) },
     { label: "Functions", items: FUNCTIONS.map((fn) => ({ label: fn, run: () => act().apply(fn) })) },
     {
       label: "Transform clip",
       items: TRANSFORMS.map((g) => ({ label: g.label, items: g.items.map((t) => ({ label: t.label, run: () => act().transform?.(t) })) })),
+    },
+    {
+      label: "Generate (replaces the notes)",
+      items: GENERATORS.map((g) => ({ label: g.label, items: g.items.map((t) => ({ label: t.label, run: () => act().transform?.(t) })) })),
     },
     SEPARATOR,
     !none && { label: `Delete ${notes}`, keys: "Del", danger: true, run: () => act().remove() },

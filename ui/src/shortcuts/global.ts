@@ -2,6 +2,7 @@ import type { Command } from "../api/types";
 import { focusArea } from "../layout/focus";
 import { layoutPatch, type LayoutPreset } from "../layout/presets";
 import { applyWorkspace } from "../layout/workspaceController";
+import { toggleDock } from "../layout/dock";
 import { nextTheme } from "../layout/theme";
 import { beatsPerBar } from "../lib/time";
 import { newProject, openImport } from "../panels/Transport/actions";
@@ -55,7 +56,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+S", label: "Save project", group: "File", inInputs: true, run: () => void st().saveProject() },
     { keys: "Ctrl+Shift+S", label: "Save as…", group: "File", inInputs: true, run: () => st().setDialog("saveAs") },
     { keys: "Ctrl+I", label: "Import MIDI, audio or DAWproject…", group: "File", run: openImport },
-    { keys: "Ctrl+Shift+E", label: "Export audio (WAV)…", group: "File", run: () => st().setDialog("export") },
+    { keys: "Ctrl+Shift+E", label: "Export…", group: "File", run: () => st().setDialog("export") },
 
     // View (FL's F-keys)
     { keys: "F5", label: "Focus playlist", group: "View", run: () => focusArea("playlist") },
@@ -98,6 +99,7 @@ export function globalShortcuts(): Shortcut[] {
     { keys: "Ctrl+Alt+4", label: "Layout: sound design", group: "Layout", run: () => applyWorkspace("sound") },
     { keys: "Ctrl+Shift+F", label: "Hide / show side panes", group: "Layout", run: () => applyLayout("focus") },
     { keys: "Ctrl+Alt+0", label: "Reset layout", group: "Layout", run: () => applyLayout("reset") },
+    { keys: "Ctrl+Alt+S", label: "Swap the side panes (browser ⇄ log)", group: "Layout", run: toggleDock },
   ];
 }
 

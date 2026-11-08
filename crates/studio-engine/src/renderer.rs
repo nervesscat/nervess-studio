@@ -16,6 +16,7 @@ use crate::samples::{AudioClipPlan, FrozenPlan, SampleCache};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ptr::NonNull;
 use std::sync::Arc;
+use std::time::Instant;
 use studio_core::{ClipContent, Controller, Device, Id, Project, TrackKind};
 use studio_device::{db_to_gain, DeviceInfo, Effect, Instrument, ParamInfo};
 
@@ -34,6 +35,40 @@ const SLEEP_AFTER_SECONDS: f32 = 10.0;
 /// because a decaying feedback path can settle into a limit cycle at the smallest normal floats
 /// and never reach it.
 const SILENCE: f32 = 1e-10;
+/// Seconds the CPU meters average over (see [`CpuMeter`]).
+const CPU_SECONDS: f32 = 0.3;
+
+/// Turns a device's render time in one block into its smoothed share of that block's
+/// real-time budget (1.0 = the whole deadline): the per-device and per-track CPU meters.
+#[derive(Clone, Copy)]
+struct CpuMeter {
+    /// Smoothing step for this block (one-pole, [`CPU_SECONDS`]).
+    k: f32,
+    /// The budget's reciprocal, per nanosecond.
+    per_ns: f32,
+}
+
+impl CpuMeter {
+    fn new(frames: usize, sample_rate: f64) -> Self {
+        let budget_ns = frames as f64 / sample_rate.max(1.0) * 1e9;
+        Self {
+            k: (frames as f32 / (sample_rate as f32 * CPU_SECONDS)).min(1.0),
+            per_ns: (1.0 / budget_ns.max(1.0)) as f32,
+        }
+    }
+
+    fn add(&self, slot: &mut f32, ns: f32) {
+        *slot += self.k * (ns * self.per_ns - *slot);
+    }
+}
+
+/// Nanoseconds since `t`, which moves on to now: one clock read per measured device.
+fn lap(t: &mut Instant) -> f32 {
+    let now = Instant::now();
+    let ns = now.duration_since(*t).as_nanos() as f32;
+    *t = now;
+    ns
+}
 
 /// Loads a hosted plugin for a `clap:` / `vst3:` kind. A failure is reported once (the host
 /// remembers it and does not retry until a rescan) and leaves the slot silent.
@@ -134,6 +169,13 @@ struct TrackState {
     /// tracks render in parallel: the most expensive go first, so no thread is left with a
     /// heavy track at the end of the block.
     cost: f32,
+    /// CPU meters (see [`CpuMeter`]): the instrument's share of the block budget (with its
+    /// note handling), each effect's by its place in `bus.effects` (bypassed ones stay 0), and
+    /// the whole track's (instrument, clips, effects; a group's or return's own chain).
+    /// Sized off the audio thread.
+    inst_cpu: f32,
+    fx_cpu: Vec<f32>,
+    cpu: f32,
     /// Whether the track may sleep (see [`SLEEP_AFTER_SECONDS`]): only built-in devices, whose
     /// silence in means silence out, and no audio clips.
     can_sleep: bool,
@@ -159,7 +201,8 @@ struct TrackState {
 /// belong to it alone, so whichever thread renders the track has them to itself.
 struct Lane {
     instrument: Option<NonNull<dyn Instrument>>,
-    effects: Vec<NonNull<dyn Effect>>,
+    /// With each effect's place in the track's `bus.effects` (its CPU meter slot).
+    effects: Vec<(NonNull<dyn Effect>, usize)>,
 }
 
 // SAFETY: the pointees are `Send` devices owned by the renderer, used by one thread at a time.
@@ -233,6 +276,9 @@ impl TrackState {
             input: [Vec::new(), Vec::new()],
             frozen: None,
             cost: 0.0,
+            inst_cpu: 0.0,
+            fx_cpu: Vec::new(),
+            cpu: 0.0,
             can_sleep: false,
             quiet_frames: 0,
             buf: std::array::from_fn(|_| vec![0.0; BLOCK]),
@@ -251,6 +297,14 @@ impl TrackState {
         self.can_sleep && self.quiet_frames >= sleep_after
     }
 
+    /// A block in which the track's devices did not run: their CPU meters fall.
+    fn devices_idle(&mut self, meter: CpuMeter) {
+        meter.add(&mut self.inst_cpu, 0.0);
+        for c in &mut self.fx_cpu {
+            meter.add(c, 0.0);
+        }
+    }
+
     /// One state per track of `project`, with its note index.
     fn for_project(project: &Project) -> Vec<Self> {
         let mut tracks: Vec<Self> = project
@@ -259,6 +313,7 @@ impl TrackState {
             .map(|t| {
                 let mut s = Self::new(t.id);
                 s.lane.effects.reserve_exact(t.bus.effects.len());
+                s.fx_cpu = vec![0.0; t.bus.effects.len()];
                 // Hosted plugins may make sound on their own (an internal sequencer, a drone).
                 s.can_sleep = t.kind == TrackKind::Instrument
                     && t.instrument
@@ -357,11 +412,13 @@ fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
                 .collect()
         })
         .collect();
+    // A solo-safe track is heard through any solo, as if soloed, without starting one.
+    let kept = |t: &studio_core::Track| t.solo || t.solo_safe;
     let soloed: Vec<bool> = (0..tracks.len())
         .map(|i| {
-            tracks[i].solo
-                || ancestors[i].iter().any(|&a| tracks[a].solo)
-                || (0..tracks.len()).any(|j| tracks[j].solo && ancestors[j].contains(&i))
+            kept(&tracks[i])
+                || ancestors[i].iter().any(|&a| kept(&tracks[a]))
+                || (0..tracks.len()).any(|j| kept(&tracks[j]) && ancestors[j].contains(&i))
         })
         .collect();
     let solo_source = tracks.iter().any(|t| t.solo && t.kind != TrackKind::Return);
@@ -374,7 +431,11 @@ fn track_states(project: &Project) -> (Vec<TrackState>, Vec<usize>) {
             if t.kind == TrackKind::Return {
                 return st;
             }
-            let muted = t.mute || ancestors[i].iter().any(|&a| tracks[a].mute);
+            let muted = t.mute
+                || project.vca_gain(t).1
+                || ancestors[i]
+                    .iter()
+                    .any(|&a| tracks[a].mute || project.vca_gain(&tracks[a]).1);
             st.parent = ancestors[i].first().copied();
             st.audible = !muted && (!(solo_source || solo_return) || soloed[i]);
             // Where a new track starts; a track that stays keeps fading from where it was.
@@ -548,6 +609,8 @@ pub struct Prepared {
     /// Room for the order the leaf tracks render in, one entry per instrument or audio track.
     jobs: Vec<u32>,
     automation: Automation,
+    /// CPU meter slots for the master chain's effects.
+    master_cpu: Vec<f32>,
 }
 
 impl Prepared {
@@ -571,6 +634,7 @@ pub struct Garbage {
     sidechains: Sidechains,
     jobs: Vec<u32>,
     automation: Automation,
+    master_cpu: Vec<f32>,
 }
 
 /// The control side of the sync: remembers what the renderer holds, so each update only creates
@@ -652,6 +716,7 @@ impl Syncer {
                 .filter(|&i| renders_early(&project.tracks[i as usize]))
                 .collect(),
             automation: Automation::default(),
+            master_cpu: vec![0.0; project.master.effects.len()],
         };
         for &i in &p.jobs {
             p.tracks[i as usize].early = true;
@@ -926,6 +991,10 @@ pub struct Renderer {
     automation: Automation,
     /// Leave out tracks that cannot change the output (see [`Renderer::skip_unheard`]).
     skip_unheard: bool,
+    /// CPU meters of the master chain: each effect's by its place in `master.effects`, and the
+    /// whole chain's (see [`CpuMeter`]).
+    master_fx_cpu: Vec<f32>,
+    master_cpu: f32,
     /// The pool serves a realtime callback: fan out only when the block's work needs it (see
     /// [`FAN_OUT_SHARE`]).
     realtime_pool: bool,
@@ -997,6 +1066,8 @@ impl Renderer {
             events: Vec::with_capacity(MAX_EVENTS),
             scratch: std::array::from_fn(|_| vec![0.0; BLOCK]),
             automation: Automation::default(),
+            master_fx_cpu: Vec::new(),
+            master_cpu: 0.0,
         }
     }
 
@@ -1020,15 +1091,6 @@ impl Renderer {
     /// workers run at the callback's priority.
     pub fn set_realtime_threads(&mut self, threads: usize) {
         self.make_pool(threads, true);
-        self.measure_costs = true;
-    }
-
-    /// What each track's instrument, clips and effects cost to render, in ns per block
-    /// (smoothed), in the order of [`Renderer::track_levels`]. Measured when rendering in
-    /// parallel and always on a realtime renderer; 0 for tracks rendered in the ordered pass
-    /// (returns, groups, frozen and sidechained tracks). Does not allocate.
-    pub fn track_costs(&self) -> impl Iterator<Item = (Id, f32)> + '_ {
-        self.tracks.iter().map(|t| (t.id, t.cost))
     }
 
     fn make_pool(&mut self, threads: usize, realtime: bool) {
@@ -1152,8 +1214,13 @@ impl Renderer {
             }
         }
         // Tracks that stay keep their sounding notes.
-        for new in &mut p.tracks {
-            if let Some(old) = self.tracks.iter_mut().find(|o| o.id == new.id) {
+        for (ni, new) in p.tracks.iter_mut().enumerate() {
+            if let Some((oi, old)) = self
+                .tracks
+                .iter_mut()
+                .enumerate()
+                .find(|(_, o)| o.id == new.id)
+            {
                 std::mem::swap(&mut new.sounding, &mut old.sounding);
                 new.chase = old.chase;
                 // Controllers keep what they were sent; one whose lanes are gone stays listed
@@ -1182,6 +1249,23 @@ impl Renderer {
                 }
                 new.level = old.level;
                 new.cost = old.cost;
+                // CPU meters follow their devices (moved, or the chain edited around them).
+                let (nt, ot) = (p.project.tracks.get(ni), self.project.tracks.get(oi));
+                if let (Some(nt), Some(ot)) = (nt, ot) {
+                    new.cpu = old.cpu;
+                    let same = |a: &Option<Device>, b: &Option<Device>| {
+                        a.as_ref().map(|d| d.id) == b.as_ref().map(|d| d.id)
+                    };
+                    if same(&nt.instrument, &ot.instrument) {
+                        new.inst_cpu = old.inst_cpu;
+                    }
+                    carry_cpu(
+                        &nt.bus.effects,
+                        &mut new.fx_cpu,
+                        &ot.bus.effects,
+                        &old.fx_cpu,
+                    );
+                }
                 new.gain = old.gain;
                 new.heard = old.heard;
                 new.last = old.last;
@@ -1189,6 +1273,13 @@ impl Renderer {
                 new.declick = !same_chain(&self.project, &p.project, new.id);
             }
         }
+        let (new_master, old_master) = (&p.project.master.effects, &self.project.master.effects);
+        carry_cpu(
+            new_master,
+            &mut p.master_cpu,
+            old_master,
+            &self.master_fx_cpu,
+        );
         let (new, old) = (&mut p.sidechains, &mut self.sidechains);
         for (id, line) in new.consumer_ids.iter().zip(&mut new.lines) {
             if line.is_unallocated() {
@@ -1226,6 +1317,7 @@ impl Renderer {
             sidechains: std::mem::replace(&mut self.sidechains, p.sidechains),
             jobs: std::mem::replace(&mut self.jobs, p.jobs),
             automation: std::mem::replace(&mut self.automation, p.automation),
+            master_cpu: std::mem::replace(&mut self.master_fx_cpu, p.master_cpu),
         };
         self.link_lanes();
         garbage
@@ -1247,9 +1339,12 @@ impl Renderer {
                     .get_mut(&d.id)
                     .map(|i| NonNull::from(i.as_mut()));
             }
-            for d in track.bus.effects.iter().filter(|d| !d.bypass) {
+            for (i, d) in track.bus.effects.iter().enumerate() {
+                if d.bypass {
+                    continue;
+                }
                 if let Some(fx) = self.effects.get_mut(&d.id) {
-                    lane.effects.push(NonNull::from(fx.as_mut()));
+                    lane.effects.push((NonNull::from(fx.as_mut()), i));
                 }
             }
         }
@@ -1340,6 +1435,34 @@ impl Renderer {
             .filter(|(_, db)| *db > 0.0)
     }
 
+    /// What each device costs: (device id, smoothed share of the block's real-time budget),
+    /// for every instrument and effect of the project, the master chain's last. Does not
+    /// allocate.
+    pub fn device_cpu(&self) -> impl Iterator<Item = (Id, f32)> + '_ {
+        let tracks = self.project.tracks.iter().zip(&self.tracks);
+        let tracks = tracks.flat_map(|(t, s)| {
+            let inst = (t.kind == TrackKind::Instrument)
+                .then_some(t.instrument.as_ref())
+                .flatten();
+            let inst = inst.map(|d| (d.id, s.inst_cpu));
+            let fx = t.bus.effects.iter().zip(&s.fx_cpu);
+            inst.into_iter().chain(fx.map(|(d, c)| (d.id, *c)))
+        });
+        let master = self.project.master.effects.iter().zip(&self.master_fx_cpu);
+        tracks.chain(master.map(|(d, c)| (d.id, *c)))
+    }
+
+    /// What each track costs in all (its instrument, clips and effects; a group's or a return's
+    /// own chain), as a smoothed share of the block's real-time budget. Does not allocate.
+    pub fn track_cpu(&self) -> impl Iterator<Item = (Id, f32)> + '_ {
+        self.tracks.iter().map(|t| (t.id, t.cpu))
+    }
+
+    /// What the master chain costs, as [`Renderer::track_cpu`].
+    pub fn master_cpu(&self) -> f32 {
+        self.master_cpu
+    }
+
     /// Renders `left.len()` frames (at most [`BLOCK`]) starting at `start_beats`, adding the mix
     /// into `left`/`right`, at the tempo at `start_beats`. Does not allocate. Size blocks with
     /// [`tempo_span`] so none crosses a tempo change.
@@ -1383,6 +1506,7 @@ impl Renderer {
             i.set_position(start);
         }
         let beats_per_frame = tempo / 60.0 / self.sample_rate as f64;
+        let meter = CpuMeter::new(frames, self.sample_rate as f64);
         // Delay compensation: what reaches each summing point (a group, a return, the master, a
         // sidechain input) lines up with the slowest path there.
         let (max_latency, master_chain) = plan_latency(
@@ -1511,15 +1635,21 @@ impl Renderer {
                 };
                 let (rl, rr) = (&mut rl[..frames], &mut rr[..frames]);
                 crate::strip::apply_input(&track.bus, rl, rr);
-                run_chain(&track.bus.effects, &mut self.effects, sc, rl, rr);
+                let t0 = Instant::now();
+                let mut t = t0;
+                let costs = (&mut state.fx_cpu[..], meter, &mut t);
+                run_chain(&track.bus.effects, &mut self.effects, sc, rl, rr, costs);
+                meter.add(&mut state.cpu, t.duration_since(t0).as_nanos() as f32);
                 bridge_step(state, self.declick_decay, rl, rr);
                 store_key(&mut sc.keys, key, rl, rr);
-                let on = !track.mute && (!solo_return || track.solo);
+                let (vca_db, vca_mute) = project.vca_gain(track);
+                let on =
+                    !track.mute && !vca_mute && (!solo_return || track.solo || track.solo_safe);
                 let active = on || state.heard > 0.0;
                 if active {
                     crate::strip::apply_width(track.bus.width, rl, rr);
                     crate::channel::apply_mono(track.bus.mono, rl, rr);
-                    let law = project.pan_law;
+                    let law = (project.pan_law, vca_db);
                     let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                     glide_gains(&mut state.gain, a, b, self.glide, rl, rr);
                     fade_heard(&mut state.heard, on, self.fade_step, rl, rr);
@@ -1543,6 +1673,8 @@ impl Renderer {
                 tl[..frames].copy_from_slice(&state.buf[0][..frames]);
                 tr[..frames].copy_from_slice(&state.buf[1][..frames]);
             } else {
+                let t0 = Instant::now();
+                let mut t = t0;
                 if track.kind == TrackKind::Group {
                     // A group plays what its tracks sent it this block.
                     tl[..frames].copy_from_slice(&state.input[0][..frames]);
@@ -1587,6 +1719,7 @@ impl Renderer {
                             }
                         }
                         inst.render(&mut tl[pos..frames], &mut tr[pos..frames]);
+                        meter.add(&mut state.inst_cpu, lap(&mut t));
                     }
                 }
                 if let (false, Some(start)) = (frozen, start) {
@@ -1609,16 +1742,22 @@ impl Renderer {
                         .process(wait, &mut tl[..frames], &mut tr[..frames]);
                 }
                 // A frozen track's audio already went through its trim and effects.
-                if !frozen {
+                if frozen {
+                    state.devices_idle(meter);
+                    lap(&mut t);
+                } else {
                     crate::strip::apply_input(&track.bus, &mut tl[..frames], &mut tr[..frames]);
+                    lap(&mut t);
                     run_chain(
                         &track.bus.effects,
                         &mut self.effects,
                         sc,
                         &mut tl[..frames],
                         &mut tr[..frames],
+                        (&mut state.fx_cpu[..], meter, &mut t),
                     );
                 }
+                meter.add(&mut state.cpu, t.duration_since(t0).as_nanos() as f32);
             }
             let (fl, fr) = (&mut tl[..frames], &mut tr[..frames]);
             bridge_step(state, self.declick_decay, fl, fr);
@@ -1632,7 +1771,7 @@ impl Renderer {
             if audible || sending || fading {
                 crate::strip::apply_width(track.bus.width, &mut tl[..frames], &mut tr[..frames]);
                 crate::channel::apply_mono(track.bus.mono, &mut tl[..frames], &mut tr[..frames]);
-                let law = project.pan_law;
+                let law = (project.pan_law, project.vca_gain(track).0);
                 let (a, b) = fader_gains(&self.automation, ti, track, law, start, end);
                 glide_gains(
                     &mut state.gain,
@@ -1679,7 +1818,18 @@ impl Renderer {
         }
 
         let (ml, mr) = (&mut left[..frames], &mut right[..frames]);
-        run_chain(&project.master.effects, &mut self.effects, sc, ml, mr);
+        let t0 = Instant::now();
+        let mut t = t0;
+        run_chain(
+            &project.master.effects,
+            &mut self.effects,
+            sc,
+            ml,
+            mr,
+            (&mut self.master_fx_cpu[..], meter, &mut t),
+        );
+        let ns = t.duration_since(t0).as_nanos() as f32;
+        meter.add(&mut self.master_cpu, ns);
         bridge(
             &mut self.master_last,
             &mut self.master_offset,
@@ -1781,6 +1931,9 @@ fn render_track(
     sample_rate: f64,
     sleep_after: u32,
 ) {
+    let meter = CpuMeter::new(frames, sample_rate);
+    let t0 = Instant::now();
+    let mut t = t0;
     let asleep = state.asleep(sleep_after);
     let [mut tl, mut tr] = std::mem::take(&mut state.buf);
     tl[..frames].fill(0.0);
@@ -1802,6 +1955,8 @@ fn render_track(
         state.quiet_frames = state.quiet_frames.saturating_add(frames as u32);
         state.events = events;
         state.buf = [tl, tr];
+        state.devices_idle(meter);
+        meter.add(&mut state.cpu, 0.0);
         return;
     }
     if let Some(inst) = state.lane.instrument {
@@ -1836,6 +1991,7 @@ fn render_track(
             inst.render(&mut tl[pos..to], &mut tr[pos..to]);
             pos = to;
         }
+        meter.add(&mut state.inst_cpu, lap(&mut t));
     }
     // Back in its place whether or not there was an instrument: dropping it here would free
     // (and the next block's events allocate) on the audio thread.
@@ -1845,13 +2001,21 @@ fn render_track(
         for clip in &state.audio {
             clip.render(seconds, sample_rate, &mut tl[..frames], &mut tr[..frames]);
         }
+        if !state.audio.is_empty() {
+            lap(&mut t);
+        }
     }
     crate::strip::apply_input(bus, &mut tl[..frames], &mut tr[..frames]);
-    for fx in &state.lane.effects {
+    for &(fx, i) in &state.lane.effects {
         // SAFETY: see `Lane`.
         let fx = unsafe { &mut *fx.as_ptr() };
         fx.process(&mut tl[..frames], &mut tr[..frames]);
+        let ns = lap(&mut t);
+        if let Some(c) = state.fx_cpu.get_mut(i) {
+            meter.add(c, ns);
+        }
     }
+    meter.add(&mut state.cpu, t.duration_since(t0).as_nanos() as f32);
     if state.can_sleep {
         let silent = nothing_to_play
             && tl[..frames].iter().all(|&x| x.abs() <= SILENCE)
@@ -1970,7 +2134,7 @@ fn schedule_notes(
                     break;
                 }
                 let off = clip.start + (n.start + n.length).min(clip.length);
-                if n.start >= clip.length || off <= start + 2.0 * half {
+                if n.muted || n.start >= clip.length || off <= start + 2.0 * half {
                     continue;
                 }
                 if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
@@ -2006,7 +2170,7 @@ fn schedule_notes(
             if on >= end {
                 break;
             }
-            if n.start >= clip.length {
+            if n.muted || n.start >= clip.length {
                 continue;
             }
             if events.len() >= MAX_EVENTS - 1 || sounding.len() >= MAX_SOUNDING {
@@ -2040,39 +2204,71 @@ fn schedule_notes(
 
 /// Runs an effect chain in place. Effects with a sidechain source that listen to a key get that
 /// track's key buffer.
+/// `cpu`: each effect's CPU meter slot (by its place in `chain`), the block's meter, and the
+/// clock, which moves on to the end of the last effect run.
 fn run_chain(
     chain: &[Device],
     effects: &mut HashMap<Id, Box<dyn Effect>>,
     sc: &mut Sidechains,
     left: &mut [f32],
     right: &mut [f32],
+    (costs, meter, t): (&mut [f32], CpuMeter, &mut Instant),
 ) {
     let n = left.len().min(right.len());
-    for d in chain {
+    for (i, d) in chain.iter().enumerate() {
         if d.bypass {
             continue;
         }
         let Some(fx) = effects.get_mut(&d.id) else {
             continue;
         };
-        let key = d
-            .sidechain
-            .and_then(|t| sc.keys.get(*sc.slots.get(&t)?))
-            .filter(|_| fx.accepts_sidechain());
-        let Some([kl, kr]) = key else {
-            fx.process(left, right);
+        run_device(d, fx.as_mut(), sc, n, left, right);
+        let ns = lap(t);
+        if let Some(c) = costs.get_mut(i) {
+            meter.add(c, ns);
+        }
+    }
+}
+
+/// One effect on the signal (fed its sidechain key when it takes one), as [`run_chain`] runs it.
+fn run_device(
+    d: &Device,
+    fx: &mut dyn Effect,
+    sc: &mut Sidechains,
+    n: usize,
+    left: &mut [f32],
+    right: &mut [f32],
+) {
+    let key = d
+        .sidechain
+        .and_then(|t| sc.keys.get(*sc.slots.get(&t)?))
+        .filter(|_| fx.accepts_sidechain());
+    let Some([kl, kr]) = key else {
+        fx.process(left, right);
+        return;
+    };
+    // The key, delayed to line up with the signal here (see `plan_latency`).
+    let [sl, sr] = &mut sc.scratch;
+    match sc.consumers.get(&d.id) {
+        Some(&c) if sl.len() >= n && sr.len() >= n => {
+            sl[..n].copy_from_slice(&kl[..n]);
+            sr[..n].copy_from_slice(&kr[..n]);
+            sc.lines[c].process(sc.delays[c], &mut sl[..n], &mut sr[..n]);
+            fx.process_sidechain(left, right, &sl[..n], &sr[..n]);
+        }
+        _ => fx.process_sidechain(left, right, &kl[..n], &kr[..n]),
+    }
+}
+
+/// Carries a chain's CPU meters over to the next snapshot by device id (off the audio thread's
+/// hot path, but in [`Renderer::apply`]: no allocation). Bypassed effects start again from 0.
+fn carry_cpu(new: &[Device], new_cpu: &mut [f32], old: &[Device], old_cpu: &[f32]) {
+    for (d, c) in new.iter().zip(new_cpu) {
+        if d.bypass {
             continue;
-        };
-        // The key, delayed to line up with the signal here (see `plan_latency`).
-        let [sl, sr] = &mut sc.scratch;
-        match sc.consumers.get(&d.id) {
-            Some(&c) if sl.len() >= n && sr.len() >= n => {
-                sl[..n].copy_from_slice(&kl[..n]);
-                sr[..n].copy_from_slice(&kr[..n]);
-                sc.lines[c].process(sc.delays[c], &mut sl[..n], &mut sr[..n]);
-                fx.process_sidechain(left, right, &sl[..n], &sr[..n]);
-            }
-            _ => fx.process_sidechain(left, right, &kl[..n], &kr[..n]),
+        }
+        if let Some(j) = old.iter().position(|o| o.id == d.id) {
+            *c = old_cpu.get(j).copied().unwrap_or(0.0);
         }
     }
 }
@@ -2124,12 +2320,13 @@ fn add_sends(
 }
 
 /// A track's (left, right) fader gains at the start and the end of a block: its lane values
-/// while the transport plays (`start`/`end` given), its fader and pan otherwise, by `law`.
+/// while the transport plays (`start`/`end` given), its fader and pan otherwise; `law` is the
+/// pan law and the dB its VCA adds.
 fn fader_gains(
     automation: &Automation,
     index: usize,
     track: &studio_core::Track,
-    law: studio_core::PanLaw,
+    (law, vca_db): (studio_core::PanLaw, f32),
     start: Option<f64>,
     end: Option<f64>,
 ) -> ((f32, f32), (f32, f32)) {
@@ -2139,7 +2336,7 @@ fn fader_gains(
         crate::strip::pan_law_gains(
             law,
             pan.unwrap_or(track.bus.pan),
-            db_to_gain(vol.unwrap_or(track.bus.volume_db)),
+            db_to_gain(vol.unwrap_or(track.bus.volume_db) + vca_db),
         )
     };
     (at(start), at(end))
@@ -2366,6 +2563,107 @@ mod tests {
             .created
     }
 
+    /// A track playing a chord on `synth` through `effect`: (track, instrument, effect).
+    fn chord_through(s: &mut Session, synth: &str, effect: &str) -> (Id, Id, Id) {
+        let t = run(
+            s,
+            Command::AddTrack {
+                name: synth.into(),
+                kind: TrackKind::Instrument,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let inst = run(
+            s,
+            Command::SetInstrument {
+                track: t,
+                kind: synth.into(),
+                name: None,
+            },
+        )[0];
+        let fx = run(
+            s,
+            Command::AddEffect {
+                track: Some(t),
+                kind: effect.into(),
+                index: None,
+                name: None,
+            },
+        )[0];
+        let c = run(
+            s,
+            Command::AddMidiClip {
+                track: t,
+                start: 0.0,
+                length: 4.0,
+                name: None,
+            },
+        )[0];
+        let notes = [48, 55, 60, 64, 67, 72]
+            .map(|pitch| NoteSpec {
+                pitch,
+                start: 0.0,
+                length: 4.0,
+                velocity: 0.8,
+            })
+            .to_vec();
+        run(s, Command::AddNotes { clip: c, notes });
+        (t, inst, fx)
+    }
+
+    #[test]
+    fn heavier_devices_read_a_higher_cpu_share() {
+        let mut s = Session::new(Project::default());
+        let (heavy_t, heavy_i, heavy_fx) = chord_through(&mut s, "synth.additive", "fx.hall");
+        let (light_t, light_i, light_fx) = chord_through(&mut s, "synth.amiga", "fx.utility");
+        let master_fx = run(
+            &mut s,
+            Command::AddEffect {
+                track: None,
+                kind: "fx.glue".into(),
+                index: None,
+                name: None,
+            },
+        )[0];
+        let mut sy = Syncer::new(48_000.0);
+        let mut r = Renderer::new(48_000.0);
+        drop(r.apply(sy.prepare(s.project())));
+        let (mut l, mut rr) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        let bpf = s.project().tempo_bpm / 60.0 / 48_000.0;
+        // Half a second, past the meters' smoothing.
+        for b in 0..94 {
+            l.fill(0.0);
+            rr.fill(0.0);
+            r.render_block((b * BLOCK) as f64 * bpf, &mut l, &mut rr);
+        }
+        let dev: HashMap<Id, f32> = r.device_cpu().collect();
+        let trk: HashMap<Id, f32> = r.track_cpu().collect();
+        assert!(dev[&heavy_i] > 2.0 * dev[&light_i], "{dev:?}");
+        assert!(dev[&heavy_fx] > 2.0 * dev[&light_fx], "{dev:?}");
+        assert!(trk[&heavy_t] > 2.0 * trk[&light_t], "{trk:?}");
+        // A track's total covers its devices; the master chain is measured too.
+        assert!(
+            trk[&heavy_t] >= 0.9 * (dev[&heavy_i] + dev[&heavy_fx]),
+            "{trk:?} {dev:?}"
+        );
+        assert!(dev[&master_fx] > 0.0 && r.master_cpu() >= 0.9 * dev[&master_fx]);
+        assert!(dev.values().all(|c| c.is_finite() && *c >= 0.0));
+
+        // An edit elsewhere keeps the meters where they were; a bypassed effect reads 0.
+        run(
+            &mut s,
+            Command::SetBypass {
+                device: light_fx,
+                bypass: true,
+            },
+        );
+        drop(r.apply(sy.prepare(s.project())));
+        let after: HashMap<Id, f32> = r.device_cpu().collect();
+        assert_eq!(after[&heavy_fx], dev[&heavy_fx]);
+        assert_eq!(after[&light_fx], 0.0);
+    }
+
     /// A track with synth.basic and one long note from beat 0.
     fn held_note() -> (Session, Id, Id) {
         let mut s = Session::new(Project::default());
@@ -2448,6 +2746,37 @@ mod tests {
         assert!(live.is_finite() && live < 4.0, "{live}");
     }
 
+    #[test]
+    fn a_muted_note_makes_no_sound() {
+        let bpf = 120.0 / 60.0 / 48_000.0;
+        // From the start (the main loop) and from beat 4, inside the note (the chase).
+        let peak = |s: &Session, from: f64| {
+            let mut sy = Syncer::new(48_000.0);
+            let mut r = Renderer::new(48_000.0);
+            drop(r.apply(sy.prepare(s.project())));
+            (0..20)
+                .map(|i| block(&mut r, from + (i * BLOCK) as f64 * bpf))
+                .fold(0f32, f32::max)
+        };
+        let (mut s, _, _) = held_note();
+        assert!(peak(&s, 0.0) > 0.01, "the note plays");
+        assert!(peak(&s, 4.0) > 0.01, "the note is chased");
+        let (clip, note) = match &s.project().clips[0].content {
+            ClipContent::Midi { notes } => (s.project().clips[0].id, notes[0].id),
+            _ => unreachable!(),
+        };
+        run(
+            &mut s,
+            Command::SetNotesMuted {
+                clip,
+                notes: vec![note],
+                muted: true,
+            },
+        );
+        assert_eq!(peak(&s, 0.0), 0.0, "muted from the start");
+        assert_eq!(peak(&s, 4.0), 0.0, "muted when chased");
+    }
+
     fn block(r: &mut Renderer, beats: f64) -> f32 {
         let (mut l, mut rr) = ([0f32; BLOCK], [0f32; BLOCK]);
         r.render_block(beats, &mut l, &mut rr);
@@ -2475,7 +2804,7 @@ mod tests {
             }
             for n in notes {
                 let on = clip.start + n.start;
-                if n.start >= clip.length || on < start || on >= end {
+                if n.muted || n.start >= clip.length || on < start || on >= end {
                     continue;
                 }
                 let at = ((on - start) / bpf) as usize;
@@ -3153,6 +3482,65 @@ mod tests {
                 assert!(ret < 1e-5, "post-fader: {ret}");
             }
         }
+    }
+
+    #[test]
+    fn a_solo_safe_track_stays_through_another_solo() {
+        let (mut s, t, ret) = with_return(0.0, false);
+        let other = run(
+            &mut s,
+            Command::AddTrack {
+                name: "B".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetTrackSolo {
+                track: other,
+                solo: true,
+            },
+        );
+        let (track, _, _) = peaks(&s, t, ret);
+        assert!(track < 1e-6, "silenced by the solo: {track}");
+        run(
+            &mut s,
+            Command::SetTrackSoloSafe {
+                track: t,
+                safe: true,
+            },
+        );
+        let (track, _, _) = peaks(&s, t, ret);
+        assert!(track > 0.01, "solo safe: {track}");
+    }
+
+    #[test]
+    fn a_vca_moves_its_tracks_and_its_mute_mutes_them() {
+        let (s, t, ret) = with_return(0.0, false);
+        let (track, _, _) = peaks(&s, t, ret);
+        let (mut s, t, ret) = with_return(0.0, false);
+        let vca = run(
+            &mut s,
+            Command::AddVca {
+                name: None,
+                tracks: vec![t],
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetVcaVolume {
+                vca,
+                volume_db: -6.0206,
+            },
+        );
+        let (down, _, _) = peaks(&s, t, ret);
+        assert!((down - track / 2.0).abs() < 1e-3, "{track} -> {down}");
+        assert_eq!(s.project().track(t).unwrap().bus.volume_db, 0.0);
+        run(&mut s, Command::SetVcaMute { vca, mute: true });
+        let (muted, _, _) = peaks(&s, t, ret);
+        assert!(muted < 1e-6, "{muted}");
     }
 
     #[test]

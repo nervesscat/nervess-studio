@@ -395,7 +395,21 @@ pub async fn run_stdio_until(
     shutdown: impl std::future::Future<Output = ()>,
 ) -> anyhow::Result<()> {
     let _lock = datalock::DataLock::acquire(&opts.data, "MCP over stdio")?;
+    apply_process_settings(opts);
     stdio::run_until(open_studio(opts)?, shutdown).await
+}
+
+/// The settings that live process-wide rather than in the studio: where settings are written
+/// back to, the extra plugin folders and the audio output asked for. Both the HTTP server and
+/// MCP over stdio start with them.
+fn apply_process_settings(opts: &Options) {
+    config::set_active_file(
+        opts.config_file
+            .clone()
+            .unwrap_or_else(config::default_config_path),
+    );
+    studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
+    transport::set_output(opts.audio_device.clone(), opts.buffer_size);
 }
 
 /// A listen failure that says what to do: a taken port is usually another studio.
@@ -471,13 +485,7 @@ pub async fn start(opts: &Options) -> anyhow::Result<Running> {
     let listener = tokio::net::TcpListener::bind(SocketAddr::new(opts.bind, opts.port))
         .await
         .map_err(|e| bind_error(SocketAddr::new(opts.bind, opts.port), e))?;
-    config::set_active_file(
-        opts.config_file
-            .clone()
-            .unwrap_or_else(config::default_config_path),
-    );
-    studio_host::scan::set_extra_paths(opts.plugin_paths.clone());
-    transport::set_output(opts.audio_device.clone(), opts.buffer_size);
+    apply_process_settings(opts);
     let lock =
         datalock::DataLock::acquire(&opts.data, &format!("on http://{}", listener.local_addr()?))?;
     transport::set_backend(opts.audio_host.clone(), opts.sample_rate);

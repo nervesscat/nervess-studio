@@ -19,7 +19,8 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 
-`GET /api/server` answers what the process is: `{version, addr, auth, allowed_origins,
+`GET /api/health` answers `{ok: true, version, uptime_secs}`, without the token (for
+supervisors and load balancers). `GET /api/server` answers what the process is: `{version, addr, auth, allowed_origins,
 max_body_mb, config_file, data_dir, log_dir, log_level, plugin_paths, autosave_secs,
 started_at, uptime_secs, pid, os, arch}` (never the token). `POST /api/server/log-level
 {level}` changes the server log's level until the next start (`error` … `trace`; 400 for
@@ -40,6 +41,10 @@ another word) and answers `{level}`.
   are answered with 204 before the token check.
 - **Throttling**: 10 wrong or missing tokens from one IP within a minute get 429 with
   `Retry-After` until the minute has passed (wrong attempts are logged as warnings).
+- **Headers**: answers carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, and API answers `Cache-Control: no-store` (unless the route
+  set its own). A page (not `/api`, `/ws`, `/mcp`) opened with `?token=` answers 303 to the same
+  URL without the token, with the cookie set.
 - **Body size**: bodies over `max_body_mb` / `--max-body-mb` (64 MB) get 413; sample uploads
   keep their own limit.
 
@@ -87,7 +92,10 @@ Server to client only, one JSON object per text message:
   and about 30 times a second while playing.
 - `{type: "meters", tracks: {"<track id>": [l, r]}, master: [l, r]}`: linear peaks
   (1.0 = 0 dBFS) with a falling ballistic, about 20 times a second while anything sounds
-  (playback, auditioned notes, effect tails), then one all-zero frame.
+  (playback, auditioned notes, effect tails), then one all-zero frame. With them,
+  `cpu: {devices: {"<device id>": share}, tracks: {"<track id>": share}, master: share}`:
+  what each device, track and the master chain costs the audio thread, as a share of the
+  block's deadline (0.031 = 3.1%), smoothed over about 0.3 s; shares under 0.05% are left out.
 - `{type: "shutdown"}` when the studio stops (after it autosaved unsaved changes); the socket
   closes right after. The studio lets requests in flight finish for up to 5 s, then closes
   what is still open, autosaves again and logs `session_end`. Over stdio, Ctrl-C/SIGTERM or
@@ -153,5 +161,6 @@ The same tools run over stdin/stdout with `nervess-studio --stdio`.
 Inside the studio (HTTP and stdio) the transport tools (`play`, `stop`, `seek`,
 `transport_status`) and the live tools drive the running engine: `get_meters` reads the
 meters (peak and RMS in dBFS per track and master, and whether the master clipped since the
-last call), `audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear
+last call), `get_cpu` names the heaviest devices and tracks (percent of the audio deadline),
+`audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear
 (HTTP only: over stdio there is no audio output). Both are logged as the agent's events.

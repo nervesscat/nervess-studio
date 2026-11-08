@@ -77,7 +77,7 @@ fn host_key(id: cpal::HostId) -> String {
 /// when a client can connect and has an output (cpal says JACK always is: it cannot tell).
 pub fn hosts() -> Vec<HostInfo> {
     let available = cpal::available_hosts();
-    let default = cpal::default_host().id();
+    let default = crate::audio_host::host().id();
     cpal::ALL_HOSTS
         .iter()
         .map(|&id| HostInfo {
@@ -93,37 +93,54 @@ fn has_output(id: cpal::HostId) -> bool {
     cpal::host_from_id(id).is_ok_and(|h| h.default_output_device().is_some())
 }
 
+/// The audio API the output last opened on (`None` before it has): audio inputs open on the
+/// same one, so that on JACK (or PipeWire's JACK) input and output run on one clock.
+static ACTIVE_HOST: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// The audio API the output last opened on.
+pub fn active_host() -> Option<String> {
+    ACTIVE_HOST
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+/// The host inputs should use: the one the output plays through, else the default.
+pub fn input_host() -> cpal::Host {
+    pick_host(active_host().as_deref())
+}
+
 /// The host named `want` (any case), or the default host when `want` is `None` or is not
 /// available (with a warning).
-fn pick_host(want: Option<&str>) -> cpal::Host {
+pub fn pick_host(want: Option<&str>) -> cpal::Host {
     let Some(want) = want.filter(|w| !w.is_empty()) else {
-        return cpal::default_host();
+        return crate::audio_host::host();
     };
     let found = cpal::available_hosts()
         .into_iter()
         .find(|&id| host_key(id) == want.to_ascii_lowercase());
     match found.map(cpal::host_from_id) {
         Some(Ok(h))
-            if h.default_output_device().is_some() || h.id() == cpal::default_host().id() =>
+            if h.default_output_device().is_some() || h.id() == crate::audio_host::host().id() =>
         {
             h
         }
         Some(Ok(_)) => {
             eprintln!("audio output: the {want} host has no output (is its server running?); using the default");
-            cpal::default_host()
+            crate::audio_host::host()
         }
         Some(Err(e)) => {
             eprintln!("audio output: the {want} host did not open ({e}); using the default");
-            cpal::default_host()
+            crate::audio_host::host()
         }
         None => {
             eprintln!("audio output: no {want:?} host is available; using the default");
-            cpal::default_host()
+            crate::audio_host::host()
         }
     }
 }
 
-/// The names of the output devices on the default host.
+/// The names of the output devices on the studio's audio host ([`crate::audio_host`]).
 pub fn output_device_names() -> Vec<String> {
     output_device_names_on(None)
 }
@@ -318,6 +335,7 @@ fn open(
 ) -> Result<(cpal::Stream, Controller, OutputInfo, Arc<ThreadSlot>), EngineError> {
     let host = pick_host(asked.host.as_deref());
     let host_name = host_key(host.id());
+    *ACTIVE_HOST.write().unwrap_or_else(|e| e.into_inner()) = Some(host_name.clone());
     let named = asked.device.as_deref().and_then(|want| {
         let found = host
             .output_devices()
@@ -463,10 +481,17 @@ mod tests {
     }
 
     #[test]
+    fn inputs_use_the_default_host_until_the_output_opens() {
+        if active_host().is_none() {
+            assert_eq!(input_host().id(), crate::audio_host::host().id());
+        }
+    }
+
+    #[test]
     fn an_unknown_host_falls_back_to_the_default() {
-        assert_eq!(pick_host(Some("nope")).id(), cpal::default_host().id());
-        assert_eq!(pick_host(Some("")).id(), cpal::default_host().id());
-        assert_eq!(pick_host(None).id(), cpal::default_host().id());
+        assert_eq!(pick_host(Some("nope")).id(), crate::audio_host::host().id());
+        assert_eq!(pick_host(Some("")).id(), crate::audio_host::host().id());
+        assert_eq!(pick_host(None).id(), crate::audio_host::host().id());
     }
 
     #[test]

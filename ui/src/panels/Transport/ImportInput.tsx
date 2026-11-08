@@ -8,7 +8,7 @@ export function ImportInput() {
     <input
       className="fm-import"
       type="file"
-      accept=".mid,.midi,audio/midi,.wav,audio/wav,.dawproject"
+      accept=".mid,.midi,audio/midi,.wav,audio/wav,.dawproject,.flp,.musicxml,.mxl"
       multiple
       hidden
       onChange={(e) => {

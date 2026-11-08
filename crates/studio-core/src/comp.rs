@@ -23,6 +23,9 @@ pub struct CompSegment {
 
 const EPS: f64 = 1e-9;
 
+/// The fade at each seam where two audio pieces meet, so a cut does not click.
+const SEAM_SECONDS: f64 = 0.005;
+
 /// The segments checked, clamped to the clip and sorted; overlapping segments are an error.
 fn checked(clip: &Clip, segments: &[CompSegment]) -> Result<Vec<CompSegment>, CommandError> {
     let invalid = |m: String| Err(CommandError::Invalid(m));
@@ -105,18 +108,25 @@ fn comp_midi(
         };
         for n in notes {
             if n.start >= s.start - EPS && n.start < s.end - EPS {
-                picked.push((n.pitch, n.start, n.length.min(s.end - n.start), n.velocity));
+                picked.push((
+                    n.pitch,
+                    n.start,
+                    n.length.min(s.end - n.start),
+                    n.velocity,
+                    n.muted,
+                ));
             }
         }
     }
     let mut notes: Vec<Note> = picked
         .into_iter()
-        .map(|(pitch, start, length, velocity)| Note {
+        .map(|(pitch, start, length, velocity, muted)| Note {
             id: p.alloc_id(),
             pitch,
             start,
             length,
             velocity,
+            muted,
         })
         .collect();
     notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.pitch.cmp(&b.pitch)));
@@ -163,12 +173,32 @@ fn comp_audio(
     let mut pieces = Vec::with_capacity(segments.len());
     for s in segments {
         let shift = p.beats_to_seconds(original.start + s.start) - t0;
+        // The clip's own edges keep their fades; each seam gets a short one, at most half a piece.
+        let piece_start = original.start + s.start;
+        let seam = (p.seconds_to_beats(p.beats_to_seconds(piece_start) + SEAM_SECONDS)
+            - piece_start)
+            .min((s.end - s.start) / 2.0);
+        let keeps_start = s.start <= EPS;
+        let keeps_end = s.end >= original.length - EPS;
         let mut takes = Vec::with_capacity(original.takes.len());
         let mut active = None;
         for t in &original.takes {
             let mut content = t.content.clone();
             match &mut content {
-                ClipContent::Audio { offset_seconds, .. } => *offset_seconds += shift,
+                ClipContent::Audio {
+                    offset_seconds,
+                    fade_in_beats,
+                    fade_out_beats,
+                    ..
+                } => {
+                    *offset_seconds += shift;
+                    if !keeps_start {
+                        *fade_in_beats = seam;
+                    }
+                    if !keeps_end {
+                        *fade_out_beats = seam;
+                    }
+                }
                 ClipContent::Midi { .. } => {
                     return Err(CommandError::Invalid(
                         "an audio clip's takes must be audio".into(),
@@ -474,6 +504,21 @@ mod tests {
         assert_eq!((a.start, a.length, b.start, b.length), (4.0, 2.0, 8.0, 4.0));
         assert!((offset(a) - 0.0).abs() < 1e-9);
         assert!((offset(b) - (10.0 + 4.0 * beat)).abs() < 1e-9);
+        // The clip's own start keeps its fade-in; the seam at the cut gets a short fade-out
+        // on the left piece and fade-in on the right, and the clip's end keeps its fade-out.
+        let fades = |c: &Clip| match c.content {
+            ClipContent::Audio {
+                fade_in_beats,
+                fade_out_beats,
+                ..
+            } => (fade_in_beats, fade_out_beats),
+            _ => panic!(),
+        };
+        let ((a_in, a_out), (b_in, b_out)) = (fades(a), fades(b));
+        assert_eq!(a_in, 0.0);
+        assert!(a_out > 0.0 && a_out < 1.0, "{a_out}");
+        assert!(b_in > 0.0 && b_in < 1.0, "{b_in}");
+        assert_eq!(b_out, 0.0);
         // Each piece still has both takes, shifted to its span, and plays the one it was given.
         assert_eq!(b.takes.len(), 2);
         assert_eq!(b.active_take, Some(b.takes[1].id));

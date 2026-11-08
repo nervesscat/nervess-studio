@@ -42,11 +42,12 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "set_midi_clock_in",
-            description: "Follow an external clock master on MIDI input `port` (an id from list_inputs, connected): its Start / Continue start the transport where the master is (taking the master's tempo when it differs), Stop stops it, Song Position moves it. `port: null` goes back to the studio's own clock. Answers what the studio hears from the master (running, bpm). Only available inside the studio.",
+            description: "Follow an external clock master on MIDI input `port` (an id from list_inputs, connected): its Start / Continue start the transport where the master is (taking the master's tempo when it differs), Stop stops it, Song Position moves it. `port: null` goes back to the studio's own clock. `timecode: true` follows the master's MIDI Time Code instead of its clock (the transport plays where its timecode says, and seeks when it drifts; needs a port). Answers what the studio hears from the master (running, bpm, timecode). Only available inside the studio.",
             input_schema: || json!({ "type": "object", "properties": {
                 "port": { "type": ["string", "null"] },
+                "timecode": { "type": "boolean", "description": "Follow MIDI Time Code, not the clock (default false)" },
             }, "required": ["port"] }),
-            call: |ctx, a| io(ctx, "clock_in", a),
+            call: set_midi_clock_in,
         },
         Tool {
             name: "set_input_route",
@@ -93,6 +94,14 @@ fn set_midi_clock_out(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
         out = io(ctx, "mtc_out", a)?;
     }
     Ok(out)
+}
+
+fn set_midi_clock_in(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let out = io(ctx, "clock_in", a)?;
+    match a.get("timecode").and_then(Value::as_bool) {
+        Some(follow) => io(ctx, "timecode_in", &json!({ "follow": follow })),
+        None => Ok(out),
+    }
 }
 
 fn set_external_instrument(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {

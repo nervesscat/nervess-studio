@@ -2,17 +2,21 @@
 
 pub mod audio_tools;
 pub mod bounce;
+pub mod bounce_in_place;
 pub mod browse;
 pub mod browser;
 pub mod controllers;
 pub mod copy;
 pub mod dawproject;
 pub mod demos;
+pub mod dev_errors;
 pub mod errors;
+pub mod export;
 pub mod files;
 pub mod freeze;
 pub mod history;
 pub mod inbox;
+pub mod interchange;
 pub mod io;
 pub mod log;
 pub mod mcp;
@@ -50,6 +54,7 @@ pub fn app(state: AppState) -> Router {
         .merge(history::router())
         .merge(transport::router())
         .merge(log::router())
+        .merge(dev_errors::router())
         .merge(files::router())
         .merge(demos::router())
         .merge(browse::router())
@@ -62,10 +67,13 @@ pub fn app(state: AppState) -> Router {
         .merge(controllers::router())
         .merge(midi::router())
         .merge(dawproject::router())
+        .merge(interchange::router())
         .merge(music::router())
         .merge(bounce::router())
         .merge(freeze::router())
         .merge(audio_tools::router())
+        .merge(export::router())
+        .merge(bounce_in_place::router())
         .merge(samples::router())
         .merge(browser::router())
         .merge(presets::router())

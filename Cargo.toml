@@ -21,6 +21,7 @@ studio-synths = { path = "crates/studio-synths" }
 studio-fx = { path = "crates/studio-fx" }
 studio-engine = { path = "crates/studio-engine" }
 studio-log = { path = "crates/studio-log" }
+studio-errors = { path = "crates/studio-errors" }
 studio-mcp = { path = "crates/studio-mcp" }
 studio-files = { path = "crates/studio-files" }
 studio-music = { path = "crates/studio-music" }

@@ -27,6 +27,7 @@ import { Preferences } from "./overlays/Preferences";
 import { Toasts } from "./overlays/Toasts";
 import { Welcome } from "./overlays/Welcome";
 import { Presets } from "./panels/Presets";
+import { receiveExportMessage } from "./panels/Export/job";
 import { Taste } from "./panels/Taste";
 
 /** The window title: project name and an unsaved-changes mark. Its own component, so the first
@@ -48,6 +49,7 @@ export function App() {
       project: s.setProject,
       transport: s.setTransport,
       io: s.setIo,
+      export: receiveExportMessage,
       connection: (connected) => {
         s.setConnected(connected);
         // Ask again on every (re)connect: the studio may have been restarted or upgraded.

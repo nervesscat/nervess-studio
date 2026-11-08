@@ -10,6 +10,23 @@ export const isAudioFile = (f: File) => /\.(wav|wave)$/i.test(f.name) || /^audio
 
 export const isDawProjectFile = (f: File) => /\.dawproject$/i.test(f.name);
 
+/** Other DAWs' projects the studio reads besides DAWproject (FL Studio), and MusicXML scores. */
+export const isOtherProjectFile = (f: File) => /\.(flp|musicxml|mxl)$/i.test(f.name);
+
+/** Imports an FL Studio project at `at` beats (into an empty project: the whole song). */
+export async function importOtherProject(f: File, at = 0): Promise<boolean> {
+  const st = useStudio.getState();
+  try {
+    const r = await api.importProject(f, { at, name: f.name });
+    st.note("project_import", { file: f.name, format: r.format, at, tracks: r.tracks, clips: r.clips, warnings: r.warnings.length });
+    if (r.warnings.length) st.setError(dawProjectSummary(f.name, r));
+    return true;
+  } catch (e) {
+    st.setError(`${f.name}: ${e instanceof Error ? e.message : e}`);
+    return false;
+  }
+}
+
 /** One line on a DAWproject import: what came in, and what did not. */
 export function dawProjectSummary(file: string, r: DawProjectImportResult): string {
   const from = r.application ? ` from ${r.application}` : "";
@@ -74,8 +91,12 @@ export async function importFiles(
       await importDawProject(f, where.midiAt);
       continue;
     }
+    if (isOtherProjectFile(f)) {
+      await importOtherProject(f, where.midiAt);
+      continue;
+    }
     if (!isAudioFile(f)) {
-      st.setError(`${f.name}: import MIDI (.mid), WAV (.wav) or DAWproject (.dawproject) files`);
+      st.setError(`${f.name}: import MIDI (.mid), WAV (.wav), DAWproject (.dawproject), FL Studio (.flp) or MusicXML (.musicxml) files`);
       continue;
     }
     try {

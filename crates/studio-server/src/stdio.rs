@@ -144,6 +144,10 @@ impl studio_mcp::Host for Host<'_> {
     fn meters(&mut self) -> Result<studio_mcp::LiveMeters, String> {
         Ok(crate::transport::live_meters(&self.transport.monitor()))
     }
+
+    fn cpu(&mut self) -> Result<studio_mcp::LiveCpu, String> {
+        Ok(crate::transport::live_cpu(&self.transport.monitor()))
+    }
 }
 
 #[cfg(test)]

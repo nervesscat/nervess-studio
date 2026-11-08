@@ -246,7 +246,7 @@ Go down the list until you hear something:
    playhead. Check mute and solo on the track headers and in the [Mixer](mixer.md) (a solo
    elsewhere silences this track), the track and master faders, and that the instrument and
    its effects are not bypassed (the power button in the [Device rack](device-rack.md)).
-4. **Does it render?** `nervess render song.nervess` (or File → Export audio (WAV)…) writes a
+4. **Does it render?** `nervess render song.nervess` (or File → Export…) writes a
    file and reports its peak. A render with sound and a silent playback means the problem is
    the output, not the song; a silent render means the song.
 5. **Is the system muted?** Check the system volume and the device's own mixer
@@ -328,4 +328,4 @@ keyboard (A W S E D F T G Y H U J K O L P ;, Z/X octave, C/V velocity), with or 
   it at that address), or pick another port with `--port <n>` (`--port 0` picks any free one).
 - **The UI says `Offline: reconnecting…`:** the studio process is not running or is on another
   port; start it, or open the address its startup line prints.
-- **Live recording:** see [Recording](recording.md) for what exists today.
+- **Recording:** see [Recording](recording.md), including the latency settings for recordings that sit late.

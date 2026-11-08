@@ -18,6 +18,11 @@
 .pl-track.is-selected { background: var(--panel-3); }
 .pl-track.is-drop { box-shadow: inset 0 2px 0 var(--accent); }
 .pl-track.is-implicit-mute .pl-track-name { color: var(--dim); }
+/* Frozen: its devices are idle, so the header reads as dimmed, with a snowflake to unfreeze. */
+.pl-track.is-frozen :is(.pl-swatch, .pl-track-num, .pl-track-name, .pl-track-dev) { opacity: 0.55; }
+.pl-frozen { flex: none; padding: 0 2px; border: 0; background: none; color: var(--accent-2); font-size: var(--fs-small); line-height: 1; cursor: pointer; }
+.pl-frozen.is-busy { animation: pl-frozen-spin 1.2s linear infinite; cursor: wait; }
+@keyframes pl-frozen-spin { to { transform: rotate(360deg); } }
 .pl-swatch { flex: none; width: 6px; align-self: stretch; cursor: pointer; position: relative; }
 .pl-swatch input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; padding: 0; border: 0; cursor: pointer; }
 .pl-swatch:hover { width: 9px; }

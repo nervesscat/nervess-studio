@@ -8,6 +8,7 @@ export const TABS: { id: BottomTab; label: string; shortcut?: string }[] = [
   { id: "mixer", label: "Mixer" },
   { id: "rack", label: "Device rack" },
   { id: "presets", label: "Presets" },
+  { id: "taste", label: "Profile", shortcut: "Taste profile" },
   { id: "input", label: "Input", shortcut: "Input (MIDI, audio, mappings)" },
   { id: "controllers", label: "Controllers", shortcut: "Controllers (scripts, test, what the knobs control)" },
   { id: "midimon", label: "MIDI monitor" },

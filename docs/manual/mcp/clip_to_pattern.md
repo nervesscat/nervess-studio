@@ -89,12 +89,12 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
 
 ```json
 {
-  "device": 304,
+  "device": 1444,
   "hint": "notes outside 36..51 or past the pattern's length were left out",
   "key": "pattern.C",
   "notes_taken": 15,
   "pattern": "C",
-  "revision": 40,
+  "revision": 59,
   "skipped": 14,
   "text": "length=16 rate=1/16 swing=50 accent=50 flam=20\n1:x...x...x...x...\n3:....X.......X...\n7:x.x.x.x.x.x.x.xx"
 }

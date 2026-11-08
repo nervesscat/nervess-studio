@@ -686,6 +686,10 @@ export interface AudioInfo {
   /** Render time over the time the audio covers (1.0 = the deadline). */
   cpu_load: number;
   xruns: number;
+  /** How far what is heard trails the transport: the delay compensation the devices' latency needs, in frames. */
+  latency_frames?: number;
+  /** Render to speakers in ms, as the device reports it (null until it has). */
+  output_latency_ms?: number | null;
   /** Playing, but the device stopped calling back (it is being reopened). */
   stalled: boolean;
   /** Frames per callback the output last asked for (its buffer size); 0 before it ran. */
@@ -1125,7 +1129,9 @@ export type ServerMessage =
   | ({ type: "transport" } & TransportState)
   | ({ type: "meters" } & MeterFrame)
   | ({ type: "io" } & IoStatus)
-  | ({ type: "midi_in" } & MidiInEvent);
+  | ({ type: "midi_in" } & MidiInEvent)
+  /** The studio is stopping (it autosaved first); the socket closes next. */
+  | { type: "shutdown" };
 
 // User presets, chains and templates (studio-files `presets.rs`) and their HTTP replies.
 

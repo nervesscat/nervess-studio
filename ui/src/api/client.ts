@@ -97,6 +97,10 @@ export const api = {
   music: (tool: string, args: Record<string, unknown>) => post(`/api/music/${tool}`, args).then((r) => json<Record<string, unknown>>(r)),
   undo: () => post("/api/undo").then((r) => json<{ undone: boolean }>(r)),
   redo: () => post("/api/redo").then((r) => json<{ redone: boolean }>(r)),
+  /** Renders a track to `frozen/<file>.wav` and plays that instead of its devices (one undo step). */
+  freezeTrack: (track: Id) => post("/api/tracks/freeze", { track }).then((r) => json<{ track: Id; source: string }>(r)),
+  /** Back to running the track's devices; the frozen file stays. */
+  unfreezeTrack: (track: Id) => post("/api/tracks/unfreeze", { track }).then((r) => json<{ track: Id }>(r)),
   /** The labelled undo history and where the session stands in it. */
   history: () => fetch("/api/history").then((r) => json<History>(r)),
   /** Undoes or redoes until `position` steps of the history are applied. */

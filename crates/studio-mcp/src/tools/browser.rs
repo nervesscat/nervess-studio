@@ -460,9 +460,10 @@ fn place_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             let device = resolve::device_arg(p, a, "device")?;
             let kind = p.device(device).map(|d| d.kind.clone()).unwrap_or_default();
             let key = if target == "pad" {
-                if kind != "synth.drumsampler" {
+                if !studio_library::KIT_KINDS.contains(&kind.as_str()) {
                     return Err(format!(
-                        "device {device} is {kind}; pads are on synth.drumsampler"
+                        "device {device} is {kind}; pads are on {}",
+                        studio_library::KIT_KINDS.join(" or ")
                     ));
                 }
                 let pad = match args::opt_u64(a, "pad")? {
@@ -473,7 +474,7 @@ fn place_sample(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                 format!("pad.{pad}")
             } else {
                 if kind != "synth.sampler" {
-                    return Err(format!("device {device} is {kind}; target \"sampler\" takes synth.sampler (use \"pad\" for synth.drumsampler)"));
+                    return Err(format!("device {device} is {kind}; target \"sampler\" takes synth.sampler (use \"pad\" for a drum sampler or drum machine)"));
                 }
                 "sample".to_string()
             };

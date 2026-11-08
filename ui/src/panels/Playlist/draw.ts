@@ -1,11 +1,16 @@
 // Canvas painting for the playlist: lanes with grid and clips, and the ruler.
 
-import type { Clip, Id, Marker, Note, Track } from "../../api/types";
+import type { AudioClipProps, Clip, Id, Marker, MeterChange, Note, SamplePeaks, Track, Warp } from "../../api/types";
 import { beatsPerBar, type TimeSig } from "../../lib/time";
+import { gridLines, meterRuns } from "../../lib/meter";
 import { beatToX, clipRect, gainY, gridStep, labelEvery, noteRange, rowTop, type Rect, type View } from "./geometry";
 import { flagWidth, MARKER_STRIP } from "./markers";
 import { peaksFor } from "../../lib/peaks";
-import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx, waveColumns } from "./waveform";
+import { warpMap } from "../../lib/warp";
+import { dbToGain, PEAK_LEVELS, peakLevel, secondsPerPx } from "./waveform";
+import { DEFAULT_PROPS, type FadeEdge, type Fades } from "../AudioClip/geometry";
+import { clipColumns, clipPeak, clipRms, normalizeGainFor, type ClipWave } from "../AudioClip/wave";
+import { crossfades, fadeCurvePoints, handleX, HANDLE_PX, overlapsByIndex, playedFades, shapeColumns, showsHandles, type Crossfade } from "./fades";
 
 export interface Palette {
   bg: string;
@@ -65,6 +70,8 @@ export interface ClipDraw {
   shift?: number;
   /** While dragging an audio clip's gain line: the gain shown. */
   gain?: number;
+  /** While dragging a fade handle: that fade's length shown. */
+  fade?: { edge: FadeEdge; beats: number };
 }
 
 /** A clip inside a group, as drawn on the group's lane: one thin lane per track that has clips. */
@@ -82,6 +89,8 @@ export interface LanesScene {
   height: number;
   view: View;
   sig: TimeSig;
+  /** Time signature changes after the start: bar lines follow them. */
+  meters?: readonly MeterChange[];
   /** Project tempo: audio clips' waveforms are laid out in seconds. */
   bpm: number;
   tracks: readonly Track[];
@@ -96,6 +105,8 @@ export interface LanesScene {
   markers?: readonly Marker[];
   /** The clips inside each group, drawn small on the group's own lane. */
   overview?: readonly OverviewBar[];
+  /** The clip under the pointer: audio clips show their fade handles on hover. */
+  hoverClip?: Id | null;
 }
 
 export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
@@ -159,11 +170,10 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
   // Grid
   const bar = beatsPerBar(s.sig);
   const step = gridStep(v.pxPerBeat, bar);
-  const first = Math.floor(v.scrollX / v.pxPerBeat / step) * step;
-  const last = (v.scrollX + w) / v.pxPerBeat;
-  for (let b = first; b <= last; b += step) {
+  const runs = meterRuns(s.sig, s.meters);
+  const lines = gridLines(runs, v.scrollX / v.pxPerBeat - step, (v.scrollX + w) / v.pxPerBeat, step, Math.round(step / bar));
+  for (const { beat: b, bar: isBar } of lines) {
     const x = Math.round(beatToX(b, v)) + 0.5;
-    const isBar = Math.abs(b / bar - Math.round(b / bar)) < 1e-6;
     ctx.fillStyle = isBar ? p.lineStrong : p.line;
     ctx.globalAlpha = isBar ? 1 : 0.55;
     ctx.fillRect(x - 0.5, 0, 1, Math.min(h, Math.max(0, lanesBottom)));
@@ -183,14 +193,24 @@ export function drawLanes(ctx: CanvasRenderingContext2D, s: LanesScene) {
   // Clips
   ctx.font = "600 10px Inter, system-ui, sans-serif";
   ctx.textBaseline = "top";
-  for (const d of s.clips) {
+  // Where audio clips overlap on a lane the engine crossfades them: their fades grow to match.
+  const xfades = crossfades(s.clips);
+  const overlaps = overlapsByIndex(xfades);
+  s.clips.forEach((d, i) => {
     const t = s.tracks[d.row];
-    if (!t) continue;
+    if (!t) return;
     const r = clipRect({ start: d.start, length: d.length }, d.row, v);
-    if (r.x > w || r.x + r.w < 0 || r.y > h || r.y + r.h < 0) continue;
-    drawClip(ctx, d, r, t, s.selected.has(d.clip.id), p, s);
-    if (d.clip.content.type === "audio" && !d.ghost) drawGainLine(ctx, r, d.gain ?? d.clip.content.gain_db, d.gain !== undefined, p);
-  }
+    if (r.x > w || r.x + r.w < 0 || r.y > h || r.y + r.h < 0) return;
+    const a = d.clip.content.type === "audio" ? d.clip.content : null;
+    const fades = a ? playedFades(a, overlaps.get(i), d.fade) : null;
+    const sel = s.selected.has(d.clip.id);
+    drawClip(ctx, d, r, t, sel, p, s, fades);
+    if (a && !d.ghost) {
+      drawGainLine(ctx, r, d.gain ?? a.gain_db, d.gain !== undefined, p);
+      if (showsHandles(r) && (sel || d.clip.id === s.hoverClip || d.fade)) drawFadeHandles(ctx, r, d, v.pxPerBeat, p);
+    }
+  });
+  for (const x of xfades) drawCrossfade(ctx, x, s, p);
 
   // Marquee
   if (s.marquee) {
@@ -232,6 +252,7 @@ function drawClip(
   selected: boolean,
   p: Palette,
   s: LanesScene,
+  fades: Fades | null,
 ) {
   const color = t.color || p.accent;
   const muted = t.mute;
@@ -251,7 +272,9 @@ function drawClip(
   ctx.clip();
   if (r.w > 18 && head >= 9) {
     ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,.88)";
-    ctx.fillText(d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern"), r.x + 4, r.y + 2);
+    // A linked clip (one pattern shared by its copies) wears a link mark before its name.
+    const name = d.clip.name || (d.clip.content.type === "audio" ? "Audio" : "Pattern");
+    ctx.fillText(d.clip.link !== undefined ? `∞ ${name}` : name, r.x + 4, r.y + 2);
   }
   // Content preview
   const top = r.y + head + 2;
@@ -295,10 +318,27 @@ function drawClip(
       // A trim or gain drag in progress shows the sound where it will be.
       const a = d.clip.content;
       const offset = Math.max(0, a.offset_seconds + ((d.shift ?? 0) * 60) / (s.bpm || 120));
-      drawWaveform(ctx, { ...a, offset_seconds: offset, gain_db: d.gain ?? a.gain_db }, r, top, ch, color, s);
+      const f = fades ?? playedFades(a);
+      drawWaveform(ctx, { ...a, offset_seconds: offset, gain_db: d.gain ?? a.gain_db }, d.length, f, r, top, ch, color, s);
+      if (!d.ghost) drawFades(ctx, { x: r.x, y: top, w: r.w, h: ch }, f, d.length, s.view.pxPerBeat);
     }
   }
   ctx.restore();
+  // Takes badge (a loop recording's passes): "2/3", right of the title strip
+  const label = takeBadge(d.clip);
+  if (label && r.w > 40 && head >= 9) {
+    ctx.save();
+    ctx.font = "600 9px 'JetBrains Mono', ui-monospace, monospace";
+    const bw = ctx.measureText(label).width + 6;
+    const bx = r.x + r.w - bw - 2;
+    ctx.fillStyle = "rgba(0,0,0,.55)";
+    roundRect(ctx, bx, r.y + 1.5, bw, head - 3, 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, bx + 3, r.y + head / 2 + 0.5);
+    ctx.restore();
+  }
   // Outline
   ctx.strokeStyle = selected ? "#fff" : shade(color, -0.25);
   ctx.lineWidth = 1;
@@ -307,13 +347,16 @@ function drawClip(
 }
 
 /**
- * An audio clip's waveform from its sample's peaks, anchored at the clip's start and played from
- * `offset_seconds`, scaled by the clip's gain. Only the visible columns are drawn, one per device
- * pixel. A centre line stands in while the peaks load.
+ * An audio clip's waveform as it plays: from its sample's peaks, anchored at the clip's start and
+ * played from `offset_seconds` (backwards when reversed), scaled by the clip's gain, normalize,
+ * gain envelope and fades. Only the visible columns are drawn, one per device pixel. A centre
+ * line stands in while the peaks load.
  */
 function drawWaveform(
   ctx: CanvasRenderingContext2D,
-  audio: { source: string; offset_seconds: number; gain_db: number },
+  audio: { source: string; offset_seconds: number; gain_db: number; props?: AudioClipProps; warp?: Warp },
+  length: number,
+  fades: Fades,
   r: Rect,
   top: number,
   ch: number,
@@ -339,13 +382,39 @@ function drawWaveform(
     return;
   }
   if (!peaks) return;
-  const cols = waveColumns(
-    peaks,
-    { secondsPerPx: spp, offsetSeconds: audio.offset_seconds },
-    Math.max(0, -x0),
-    Math.min(r.w, s.width - x0),
+  const props = audio.props ?? DEFAULT_PROPS;
+  const warp = audio.warp?.enabled && !props.reversed ? warpMap(audio.warp, audio.offset_seconds, s.bpm) : null;
+  const wave: ClipWave = {
+    secondsPerPx: spp,
+    offsetSeconds: audio.offset_seconds,
+    clipSeconds: (length * 60) / (s.bpm || 120),
+    reversed: props.reversed,
+    reverseAnchor: props.reverse_anchor,
+    // A warped clip's sample is drawn through its warp, as it plays.
+    secondsAt: warp ? (px) => warp.secondsAt(px / s.view.pxPerBeat) : undefined,
+  };
+  const mode = props.normalize_mode ?? "peak";
+  const norm = props.normalize
+    ? normalizeGainFor(true, {
+        mode,
+        peakDb: props.normalize_peak_db,
+        loudnessDb: props.normalize_loudness_db ?? DEFAULT_PROPS.normalize_loudness_db!,
+        ...cachedLevels(peaks, wave, mode !== "peak"),
+      })
+    : 1;
+  const raw = clipColumns(peaks, wave, Math.max(0, -x0), Math.min(r.w, s.width - x0), step);
+  const cols = shapeColumns(
+    raw,
+    {
+      gain: dbToGain(audio.gain_db) * norm,
+      fades,
+      length,
+      pxPerBeat: s.view.pxPerBeat,
+      offsetSeconds: audio.offset_seconds,
+      secondsPerPx: spp,
+      envelope: props.gain_envelope,
+    },
     step,
-    dbToGain(audio.gain_db),
   );
   ctx.fillStyle = shade(color, 0.4);
   ctx.beginPath();
@@ -357,11 +426,119 @@ function drawWaveform(
   ctx.fill();
 }
 
+/** "2/3" for a clip playing its second of three takes; null with fewer than two. */
+export function takeBadge(clip: Pick<Clip, "takes" | "active_take">): string | null {
+  const takes = clip.takes ?? [];
+  if (takes.length < 2) return null;
+  const at = takes.findIndex((t) => t.id === clip.active_take);
+  return `${at < 0 ? "?" : at + 1}/${takes.length}`;
+}
+
+/**
+ * `clipPeak` (and `clipRms` when `rms` is asked for) per peaks and file span: normalize needs
+ * them every frame, the span rarely changes.
+ */
+const levelCache = new WeakMap<SamplePeaks, Map<string, { peak: number; rms: number }>>();
+function cachedLevels(peaks: SamplePeaks, w: ClipWave, rms: boolean): { peak: number; rms: number } {
+  let m = levelCache.get(peaks);
+  if (!m) levelCache.set(peaks, (m = new Map()));
+  const k = `${w.offsetSeconds}|${w.clipSeconds}|${w.reversed}|${w.reverseAnchor}|${rms}`;
+  let v = m.get(k);
+  if (v === undefined) {
+    if (m.size > 256) m.clear();
+    v = { peak: clipPeak(peaks, w), rms: rms ? clipRms(peaks, w) : 0 };
+    m.set(k, v);
+  }
+  return v;
+}
+
+/** A clip's fades over its body: the faded part shaded, the curve drawn on top. */
+function drawFades(ctx: CanvasRenderingContext2D, body: Rect, f: Fades, length: number, pxPerBeat: number) {
+  if (body.h < 4) return;
+  for (const edge of ["in", "out"] as const) {
+    const pts = fadeCurvePoints(body, edge, f, length, pxPerBeat);
+    if (pts.length < 2) continue;
+    // The shaded part is above the curve: from the curve back along the top of the body.
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const [x, y] of pts) ctx.lineTo(x, y);
+    const last = pts[pts.length - 1];
+    if (edge === "in") ctx.lineTo(pts[0][0], body.y);
+    else ctx.lineTo(last[0], body.y);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(0,0,0,.35)";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const [x, y] of pts) ctx.lineTo(x, y);
+    ctx.strokeStyle = "rgba(255,255,255,.7)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+}
+
+/** The two fade handles: small squares on the clip's top edge at each fade's end. */
+function drawFadeHandles(ctx: CanvasRenderingContext2D, r: Rect, d: ClipDraw, pxPerBeat: number, p: Palette) {
+  if (d.clip.content.type !== "audio") return;
+  const a = d.clip.content;
+  for (const edge of ["in", "out"] as const) {
+    const beats = d.fade?.edge === edge ? d.fade.beats : edge === "in" ? a.fade_in_beats : a.fade_out_beats;
+    const cx = handleX(r, edge, beats, pxPerBeat);
+    const x = Math.round(cx - HANDLE_PX / 2);
+    const y = Math.round(r.y);
+    ctx.fillStyle = d.fade?.edge === edge ? p.accent : "#fff";
+    ctx.fillRect(x, y, HANDLE_PX, HANDLE_PX);
+    ctx.fillStyle = "rgba(0,0,0,.6)";
+    ctx.fillRect(x + 1, y + 1, HANDLE_PX - 2, HANDLE_PX - 2);
+    ctx.fillStyle = d.fade?.edge === edge ? p.accent : "#fff";
+    ctx.fillRect(x + 2, y + 2, HANDLE_PX - 4, HANDLE_PX - 4);
+  }
+}
+
+/** An automatic crossfade: the overlap tinted, the earlier clip's fade-out and the later's fade-in as an X. */
+function drawCrossfade(ctx: CanvasRenderingContext2D, x: Crossfade, s: LanesScene, p: Palette) {
+  const a = s.clips[x.a];
+  const b = s.clips[x.b];
+  if (a.clip.content.type !== "audio" || b.clip.content.type !== "audio") return;
+  const v = s.view;
+  const r = clipRect({ start: x.start, length: x.end - x.start }, x.row, v);
+  if (r.x > s.width || r.x + r.w < 0 || r.y > s.height || r.y + r.h < 0 || r.w < 2) return;
+  const head = Math.min(14, r.h / 3);
+  const body: Rect = { x: r.x, y: r.y + head + 2, w: r.w, h: r.h - head - 4 };
+  if (body.h < 4) return;
+  const overlaps = overlapsByIndex([x]);
+  const fa = playedFades(a.clip.content, overlaps.get(x.a), a.fade);
+  const fb = playedFades(b.clip.content, overlaps.get(x.b), b.fade);
+  // Each curve in its own clip's frame, then only the part over the overlap is kept.
+  const out = fadeCurvePoints({ ...body, x: beatToX(a.start, v) }, "out", fa, a.length, v.pxPerBeat);
+  const inn = fadeCurvePoints({ ...body, x: beatToX(b.start, v) }, "in", fb, b.length, v.pxPerBeat);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(r.x, r.y, r.w, r.h);
+  ctx.clip();
+  ctx.fillStyle = "rgba(255,255,255,.07)";
+  ctx.fillRect(r.x, body.y, r.w, body.h);
+  ctx.lineWidth = 1.25;
+  for (const [pts, style] of [
+    [out, "rgba(255,255,255,.8)"],
+    [inn, p.text],
+  ] as const) {
+    if (pts.length < 2) continue;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const [px, py] of pts) ctx.lineTo(px, py);
+    ctx.strokeStyle = style;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export interface RulerScene {
   width: number;
   height: number;
   view: View;
   sig: TimeSig;
+  meters?: readonly MeterChange[];
   loop: [number, number] | null;
   /** Beat under the pointer, drawn as a faint line. */
   hover?: number | null;
@@ -398,21 +575,20 @@ export function drawRuler(ctx: CanvasRenderingContext2D, s: RulerScene) {
   const bar = beatsPerBar(s.sig);
   const every = labelEvery(v.pxPerBeat, bar);
   const step = gridStep(v.pxPerBeat, bar, 6);
-  const first = Math.floor(v.scrollX / v.pxPerBeat / step) * step;
-  const last = (v.scrollX + w) / v.pxPerBeat;
+  const runs = meterRuns(s.sig, s.meters);
+  const lines = gridLines(runs, v.scrollX / v.pxPerBeat - step, (v.scrollX + w) / v.pxPerBeat, step, Math.round(step / bar));
   ctx.font = "10px 'JetBrains Mono', ui-monospace, monospace";
   ctx.textBaseline = "top";
-  for (let b = first; b <= last; b += step) {
+  for (const { beat: b, bar: isBar, number } of lines) {
     const x = Math.round(beatToX(b, v)) + 0.5;
-    const barNo = b / bar;
-    const isBar = Math.abs(barNo - Math.round(barNo)) < 1e-6;
-    const labelled = isBar && Math.round(barNo) % every === 0;
+    const barNo = number - 1;
+    const labelled = isBar && barNo % every === 0;
     ctx.fillStyle = labelled ? p.muted : p.line;
     const tick = labelled ? markersTop - LOOP_STRIP : isBar ? 8 : 4;
     ctx.fillRect(x - 0.5, markersTop - tick, 1, tick);
     if (labelled) {
       ctx.fillStyle = p.text;
-      ctx.fillText(String(Math.round(barNo) + 1), x + 3, LOOP_STRIP + 2);
+      ctx.fillText(String(number), x + 3, LOOP_STRIP + 2);
     }
   }
   drawMarkerStrip(ctx, s, markersTop, p);

@@ -66,6 +66,14 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "role": "instrument"
   },
   {
+    "category": "External",
+    "description": "Plays a hardware synth over MIDI: notes, wheels, program and bank on a port and channel, with a delay to line it up. Makes no sound itself; record or monitor the synth through an audio input.",
+    "kind": "synth.external",
+    "name": "External Instrument",
+    "presets": 0,
+    "role": "instrument"
+  },
+  {
     "category": "Analog",
     "description": "Mono/Poly-style four-VCO synth: Mono (four VCOs stacked), Poly (each VCO a voice), Unison/Share; Sync and X-Mod effects with an envelope sweep, 24 dB filter. Fat leads, sync sweeps, x-mod bells, four-voice pads, arps.",
     "kind": "synth.monopoly",
@@ -79,6 +87,14 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "kind": "synth.chip",
     "name": "Chip 2A03",
     "presets": 16,
+    "role": "instrument"
+  },
+  {
+    "category": "Analog",
+    "description": "Pro-One-style monosynth: two VCOs with sync, a low-freq Osc B, noise, 24 dB filter, two ADSRs and the Pro-One mod panel (filter env, Osc B and LFO, direct or by wheel, into osc pitch, PW and filter), glide, arpeggiator.",
+    "kind": "synth.proone",
+    "name": "Pro-One",
+    "presets": 10,
     "role": "instrument"
   },
   {
@@ -98,24 +114,8 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
     "role": "instrument"
   },
   {
-    "category": "Organ",
-    "description": "Tonewheel drawbar organ (B-3 style) with percussion, vibrato/chorus scanner, key click, overdrive and a rotary speaker, with an optional pedal-bass split (16'/8' pedal drawbars below a split key). Jazz, gospel, rock, soul.",
-    "kind": "synth.organ",
-    "name": "Organ",
-    "presets": 18,
-    "role": "instrument"
-  },
-  {
     "category": "Analog",
-    "description": "Memorymoog-style 6-voice poly: three VCOs per voice with sync and a low-freq VCO-3, noise, 24 dB Moog ladder, filter and loudness contours, poly-mod, LFO, mono/unison, glide. Huge basses, brass, leads, warm pads.",
-    "kind": "synth.memorymoog",
-    "name": "Memorymoog",
-    "presets": 12,
-    "role": "instrument"
-  },
-  {
-    "category": "Analog",
-    "description": "Juno-style 8-voice polysynth: DCO saw/pulse/sub/noise, resonant 4-pole low-pass, one ADSR, delayed LFO, up to 4-voice stereo unison and the lush BBD chorus I/II.",
-… (158 more lines)
+    "description": "ARP Odyssey-style duophonic synth: VCO-1 takes the low key and VCO-2 the high one, hard sync, ring mod, noise, sample & hold, high-pass into a choice of Rev 1/2/3 low-pass, ADSR and AR. Sync leads, duo lines, bells, S/H bubbles.",
+… (254 more lines)
 ```
 

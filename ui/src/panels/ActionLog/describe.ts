@@ -131,6 +131,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Tempo → ${trimNum(num(f.bpm) ?? 0)} BPM`;
     case "set_time_signature":
       return `Time signature → ${f.numerator}/${f.denominator}`;
+    case "add_meter_change":
+      return `Time signature → ${f.numerator}/${f.denominator} at ${where(num(f.beat) ?? 0, ctx)}`;
+    case "remove_meter_change":
+      return `Removed the meter change at ${where(num(f.beat) ?? 0, ctx)}`;
     case "set_loop_region": {
       const r = f.region as [number, number] | null;
       return r ? `Loop ${where(r[0], ctx)} → ${where(r[1], ctx)}` : "Loop off";
@@ -157,6 +161,14 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `${onOff(f.armed, "Armed", "Disarmed")} ${track()}`;
     case "set_master_volume":
       return `Master volume → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_track_trim":
+      return `${track()} trim → ${formatDb(num(f.trim_db) ?? 0)}`;
+    case "set_track_phase":
+      return `${onOff(f.invert, "Flipped the polarity of", "Restored the polarity of")} ${track()}`;
+    case "set_track_width":
+      return `${track()} width → ${Math.round((num(f.width) ?? 1) * 100)}%`;
+    case "set_pan_law":
+      return `Pan law → ${str(f.law) ?? "?"}`;
     case "set_instrument":
       return `${track()} instrument → ${kindName(f.kind, ctx)}`;
     case "add_effect":
@@ -212,7 +224,7 @@ export function describeCommand(c: Command, ctx: Context): string {
     case "record_midi": {
       const takes = (f.takes ?? []) as unknown[][];
       const notes = takes.length ? takes[takes.length - 1].length : 0;
-      const how = f.mode === "replace" ? "Recorded (replace)" : "Recorded";
+      const how = f.mode === "replace" ? "Recorded (replace)" : f.mode === "takes" ? "Recorded a take" : "Recorded";
       const passes = takes.length > 1 ? `, ${plural(takes.length, "take")}` : "";
       return `${how} ${plural(notes, "note")} on ${track()} at ${where(num(f.start) ?? 0, ctx)}${passes}`;
     }
@@ -224,6 +236,12 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Picked a take of ${clip()}`;
     case "remove_take":
       return `Removed a take of ${clip()}`;
+    case "rename_take":
+      return `Renamed a take of ${clip()} to "${String(f.name ?? "")}"`;
+    case "flatten_takes":
+      return `Flattened the takes of ${clip()}`;
+    case "comp_takes":
+      return `Comped ${clip()} from ${plural(((f.segments ?? []) as unknown[]).length, "part")}`;
     case "add_midi_mapping":
       return `Mapped CC ${num(f.cc) ?? "?"} to ${mappingTarget(f.target, ctx)}`;
     case "remove_midi_mapping":
@@ -254,6 +272,12 @@ export function describeCommand(c: Command, ctx: Context): string {
       };
       return what[str(t.op) ?? ""] ?? `Transformed ${which} of ${clip()}`;
     }
+    case "clear_range":
+      return `Cleared ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} on ${plural(((f.tracks ?? []) as unknown[]).length, "track")}`;
+    case "remove_range":
+      return `Ripple-deleted ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} on ${plural(((f.tracks ?? []) as unknown[]).length, "track")}`;
+    case "copy_range":
+      return `Copied ${where(num(f.start) ?? 0, ctx)} to ${where(num(f.end) ?? 0, ctx)} of ${plural(((f.tracks ?? []) as unknown[]).length, "track")} to ${where(num(f.to) ?? 0, ctx)}`;
     case "insert_time":
       return `Inserted ${span(num(f.length) ?? 0, ctx)} at ${where(num(f.at) ?? 0, ctx)}`;
     case "remove_time":

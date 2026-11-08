@@ -63,12 +63,18 @@ struct Shared {
     counting_in: AtomicBool,
     position: AtomicU64,
     cpu_load: AtomicU32,
+    /// How far what is heard trails the transport (delay compensation), in frames.
+    latency: AtomicU32,
     /// The highest unsmoothed load of a callback since the last reset.
     peak_load: AtomicU32,
     /// Callbacks that took longer than the audio they made lasts.
     overloads: AtomicU64,
     xruns: AtomicU64,
+    /// The output said its device went away (unplugged, taken, the sound server restarted).
+    device_lost: AtomicBool,
     non_finite: AtomicU64,
+    /// Frames the output asked for in its last callback (its buffer size; 0 before the first).
+    block_frames: AtomicU32,
     /// The [`MonitorControls`] in effect, as bits (mono, dim, cut).
     monitoring: AtomicU32,
     meters: Meters,
@@ -127,6 +133,9 @@ pub struct TransportState {
     pub cpu_load: f32,
     /// Buffer under/overruns the output reported.
     pub xruns: u64,
+    /// How far what is heard trails the transport, in frames: the delay compensation the
+    /// devices' latency needs (see [`Renderer::output_latency`]).
+    pub latency_frames: u32,
 }
 
 /// A read-only view of the engine's transport and meters, cheap to clone into other threads.
@@ -141,11 +150,17 @@ impl Monitor {
             position_beats: f64::from_bits(self.0.position.load(Relaxed)),
             cpu_load: f32::from_bits(self.0.cpu_load.load(Relaxed)),
             xruns: self.0.xruns.load(Relaxed),
+            latency_frames: self.0.latency.load(Relaxed),
         }
     }
 
     pub fn meters(&self) -> &Meters {
         &self.0.meters
+    }
+
+    /// Frames per callback the output last asked for: its buffer size, 0 before it ran.
+    pub fn block_frames(&self) -> u32 {
+        self.0.block_frames.load(Relaxed)
     }
 
     /// The highest load of a single callback since [`Monitor::reset_dsp_peak`] (1.0 = it took
@@ -176,6 +191,16 @@ impl Monitor {
     /// a count that keeps rising points at a device that keeps blowing up.
     pub fn non_finite_blocks(&self) -> u64 {
         self.0.non_finite.load(Relaxed)
+    }
+
+    /// The output's device went away: it will not call back again, so it must be reopened.
+    pub fn device_lost(&self) -> bool {
+        self.0.device_lost.load(Relaxed)
+    }
+
+    /// For the output's error callback: the device is gone.
+    pub fn mark_device_lost(&self) {
+        self.0.device_lost.store(true, Relaxed);
     }
 
     /// For the output's error callback.
@@ -243,10 +268,13 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         counting_in: AtomicBool::new(false),
         position: AtomicU64::new(0f64.to_bits()),
         cpu_load: AtomicU32::new(0),
+        latency: AtomicU32::new(0),
         peak_load: AtomicU32::new(0),
         overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
+        device_lost: AtomicBool::new(false),
         non_finite: AtomicU64::new(0),
+        block_frames: AtomicU32::new(0),
         monitoring: AtomicU32::new(0),
         meters: Meters::default(),
     });
@@ -475,6 +503,8 @@ impl Processor {
     /// Fills an interleaved output buffer of `channels` channels (left, right, then silence; a
     /// mono output gets the sum).
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
+        // Devices that play hardware (an external instrument) send from here and only here.
+        studio_device::midi_out::set_live_thread(true);
         let t0 = Instant::now();
         self.receive();
         let channels = channels.max(1);
@@ -567,6 +597,10 @@ impl Processor {
                     Meters::fall(n, sr as f32)
                 },
             );
+            self.shared.meters.publish_costs(
+                self.renderer.track_costs(),
+                n as f32 * 1e9 / sr.max(1.0) as f32,
+            );
             let analysis = self.analyzer.process(&self.left[..n], &self.right[..n]);
             self.shared.meters.publish_analysis(&analysis);
             let dst = &mut out[done * channels..(done + n) * channels];
@@ -620,6 +654,11 @@ impl Processor {
             .position
             .store((self.position - self.pre_roll).to_bits(), Relaxed);
         self.shared.cpu_load.store(self.cpu_load.to_bits(), Relaxed);
+        self.shared
+            .block_frames
+            .store(u32::try_from(frames).unwrap_or(u32::MAX), Relaxed);
+        let latency = self.renderer.output_latency().min(u32::MAX as usize) as u32;
+        self.shared.latency.store(latency, Relaxed);
     }
 
     fn receive(&mut self) {
@@ -872,6 +911,19 @@ mod tests {
     }
 
     #[test]
+    fn a_playing_track_reports_its_share_of_the_deadline() {
+        let (s, t) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        c.play();
+        pump(&mut p, 0.25);
+        let dsp = c.monitor().meters().dsp();
+        let share = dsp.get(&t).copied().unwrap_or(0.0);
+        assert!(share > 0.0 && share < 1.0, "{dsp:?}");
+        assert!(c.monitor().meters().frame().dsp.contains_key(&t));
+    }
+
+    #[test]
     fn monitor_controls_change_the_speakers_but_not_the_meters_or_cue() {
         let (s, _) = project();
         let (mut c, mut p) = channel(48_000.0);
@@ -936,6 +988,20 @@ mod tests {
     }
 
     #[test]
+    fn the_monitor_reports_the_outputs_block_size() {
+        let (s, _) = project();
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_project(s.project());
+        assert_eq!(c.monitor().block_frames(), 0);
+        let mut buf = vec![0f32; 2 * 128];
+        p.process(&mut buf, 2);
+        assert_eq!(c.monitor().block_frames(), 128);
+        let mut buf = vec![0f32; 2 * 512];
+        p.process(&mut buf, 2);
+        assert_eq!(c.monitor().block_frames(), 512);
+    }
+
+    #[test]
     fn a_callback_past_its_deadline_counts_as_an_overload() {
         let (s, _) = project();
         let (mut c, mut p) = channel(48_000.0);
@@ -989,6 +1055,8 @@ mod tests {
             },
         );
         c.set_project(s.project());
+        // The mute fades out over a few milliseconds (no click), then it is silent.
+        pump(&mut p, 0.02);
         assert_eq!(pump(&mut p, 0.05), 0.0, "muted");
         // Far more updates than the ring holds: they queue, and arrive in order.
         for i in 0..(RING * 2) {
@@ -1253,6 +1321,86 @@ mod tests {
             c.poll();
             peak = pump(&mut p, 0.02);
         }
+        std::fs::remove_dir_all(dir).ok();
+    }
+    #[test]
+    fn a_transposed_clip_plays_its_background_render_at_its_pitch() {
+        let dir = std::env::temp_dir().join(format!("studio-rt-stretch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone: Vec<f32> = (0..4 * 48_000)
+            .map(|i| (i as f32 * 220.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5)
+            .collect();
+        let sample = crate::Stereo {
+            sample_rate: 48_000,
+            left: tone.clone(),
+            right: tone,
+        };
+        crate::wav::write(&dir.join("tone.wav"), &sample).unwrap();
+        let mut s = Session::new(Project::default());
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Audio".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let clip = run(
+            &mut s,
+            Command::AddAudioClip {
+                track: t,
+                start: 0.0,
+                length: 8.0,
+                source: "tone.wav".into(),
+                name: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetAudioPitch {
+                clip,
+                transpose: Some(12.0),
+                cents: None,
+                preserve_formants: None,
+            },
+        );
+        // Loop the clip's first half, so the playhead waits for the decode and the render.
+        run(
+            &mut s,
+            Command::SetLoopRegion {
+                region: Some((0.0, 4.0)),
+            },
+        );
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_sample_dir(Some(dir.clone()));
+        c.set_project(s.project());
+        c.play();
+        let t0 = std::time::Instant::now();
+        while pump(&mut p, 0.02) < 0.2 {
+            assert!(t0.elapsed().as_secs() < 30, "the render never arrived");
+            c.poll();
+        }
+        // The left channel's pitch over half a second, from the mean period between rising zero
+        // crossings: 440 Hz, an octave up. Periods far off one (the loop wrap's join) are left out,
+        // so it does not matter where the window falls.
+        let mut buf = vec![0f32; 1024];
+        let mut left: Vec<f32> = Vec::new();
+        for _ in 0..(0.5 * 48_000.0 / 512.0) as usize {
+            p.process(&mut buf, 2);
+            left.extend(buf.iter().step_by(2).copied());
+        }
+        let rising: Vec<usize> = (1..left.len())
+            .filter(|&i| left[i - 1] < 0.0 && left[i] >= 0.0)
+            .collect();
+        let periods: Vec<f64> = rising
+            .windows(2)
+            .map(|w| (w[1] - w[0]) as f64)
+            .filter(|&d| (80.0..140.0).contains(&d))
+            .collect();
+        assert!(periods.len() > 150, "{} periods", periods.len());
+        let hz = 48_000.0 * periods.len() as f64 / periods.iter().sum::<f64>();
+        assert!((hz - 440.0).abs() < 2.0, "{hz:.1} Hz");
         std::fs::remove_dir_all(dir).ok();
     }
 }

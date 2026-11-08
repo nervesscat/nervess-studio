@@ -34,6 +34,7 @@ describe("transport CPU gauge", () => {
     expect(describeAudio({ ...info, realtime: fifo }, 0.3)).not.toContain("normal priority");
     expect(describeAudio(info, 0.3)).not.toContain("ms out");
     expect(describeAudio({ ...info, output_latency_ms: 10.66 }, 0.3)).toContain("2 ch, 10.7 ms out");
+    expect(describeAudio({ ...info, host: "jack" }, 0.3)).toContain("Built-in via JACK, 48.0 kHz");
     const silent = describeAudio({ ...info, device: null, fallback: "no device", xruns: 0, stalled: true }, 0);
     expect(silent).toContain("Silent clock (no audio device: no device)");
     expect(silent).toContain("0 dropouts");

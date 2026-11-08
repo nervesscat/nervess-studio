@@ -45,8 +45,8 @@ Recordings are placed where they were played, not where they arrived:
 
 - Devices report their own latency. The output reports the time from rendering to the
   speakers, and each input reports the time from the microphone to the callback. The studio
-  moves audio recordings earlier by the sum of what the devices report. The Input tab and
-  `GET /api/io` show `input_ms`, `output_ms` and `compensation_ms`.
+  moves audio recordings earlier by the sum of what the devices report. The Input tab shows
+  the two values, and `GET /api/io` has them as `latency`.
 - Some drivers misreport their latency. The **audio** and **MIDI latency compensation** fields
   in the Input tab (0–1000 ms) add a manual offset on top. To find the right value, record the
   metronome through a loopback cable and move the take onto the click.
@@ -62,7 +62,7 @@ Takes are the passes of a clip. In the playlist:
 - **Take lanes** appear under a track when its clips have takes. **Shift+T** shows or hides
   the lanes of the selected clips.
 - **Swipe across the lanes** to comp: the clip plays the best parts of its takes as one
-  performance.
+  performance. An audio comp fades out and in over 5 ms at each cut, so the cut does not click.
 - Agents can rename a take and flatten a clip's takes into what it plays (`rename_take` and
   `flatten_takes`). Both are undoable. Flattening keeps the comp or the chosen take as the
   clip's content and drops the other takes.

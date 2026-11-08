@@ -165,6 +165,11 @@ impl studio_mcp::Host for Host<'_> {
         Ok(crate::transport::live_meters(&monitor))
     }
 
+    fn cpu(&mut self) -> Result<studio_mcp::LiveCpu, String> {
+        let monitor = self.st.audio.lock().unwrap().monitor();
+        Ok(crate::transport::live_cpu(&monitor))
+    }
+
     fn audition(
         &mut self,
         track: studio_core::Id,
@@ -269,6 +274,15 @@ impl studio_mcp::Host for Host<'_> {
                     }
                 }
                 io.live.set_clock_in(port);
+                self.st.broadcast(&io.status_msg());
+                Ok(json!({ "clock_in": io.live.status().clock_in }))
+            }
+            "timecode_in" => {
+                let follow = args.get("follow").and_then(Value::as_bool).unwrap_or(false);
+                if follow && io.live.status().clock_in.is_none() {
+                    return Err("choose a clock input (set_midi_clock_in with a port) first".into());
+                }
+                io.live.set_timecode_follow(follow);
                 self.st.broadcast(&io.status_msg());
                 Ok(json!({ "clock_in": io.live.status().clock_in }))
             }

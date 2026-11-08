@@ -1,4 +1,5 @@
 import type {
+  SandboxChoice,
   TrackPreset,
   ActionEntry,
   Beats,
@@ -47,6 +48,10 @@ import type {
   Id,
   BounceOptions,
   BounceResult,
+  ExportFormat,
+  ExportJob,
+  ExportMessage,
+  ExportRequest,
   MidiImportOptions,
   DawProjectImportOptions,
   DawProjectImportResult,
@@ -94,6 +99,13 @@ const post = (url: string, body?: unknown) =>
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body ?? {}),
+  });
+
+const put = (url: string, body: unknown) =>
+  fetch(url, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
 
 /**
@@ -304,6 +316,14 @@ export const api = {
   },
   /** Bounces the mix and/or stems to WAV files on the studio's disk. */
   exportWav: (opts: BounceOptions) => post("/api/export/wav", opts).then((r) => json<BounceResult>(r)),
+  /** Audio export jobs: progress and the result arrive on the socket as `{type:"export"}`. */
+  export: {
+    formats: () => fetch("/api/export/formats").then((r) => json<{ formats: ExportFormat[] }>(r)).then((b) => b.formats),
+    /** Starts a job (202). */
+    start: (req: ExportRequest) => post("/api/export", req).then((r) => json<{ job: number }>(r)),
+    cancel: (job: number) => post(`/api/export/${job}/cancel`).then((r) => json<{ ok: boolean }>(r)),
+    jobs: () => fetch("/api/export/jobs").then((r) => json<{ jobs: ExportJob[] }>(r)).then((b) => b.jobs),
+  },
   /** Renders the project offline (from `from_beats`, for `seconds`) and analyses it; null on failure. */
   render: (opts: { from_beats?: number; seconds?: number } = {}) =>
     post("/api/render", opts).then((r) => json<Analysis | null>(r)),
@@ -315,6 +335,11 @@ export const api = {
     /** Restarts a sandboxed plugin's host process (one that crashed) with its last settings. */
     reload: (device: number) =>
       post(`/api/plugins/${device}/reload`).then((r) => json<{ device: number; reloaded: number; pid: number | null; latency: number | null }>(r)),
+    /** The plugin kinds chosen to run in a host process of their own. */
+    sandbox: () => fetch("/api/plugins/sandboxed").then((r) => json<SandboxChoice>(r)),
+    /** Chooses (or un-chooses) a plugin kind for a host process of its own, from its next load on. */
+    setSandbox: (kind: string, on: boolean) =>
+      put("/api/plugins/sandboxed", { kind, on }).then((r) => json<{ kind: string; on: boolean; kinds: string[] }>(r)),
   },
 
   /** Device presets the user saved, and every favourite. */
@@ -382,6 +407,7 @@ export const api = {
     setClockIn: (port: string | null) => post("/api/io/midi/clock-in", { port }).then((r) => json<IoStatus>(r)),
     setClockOut: (port: string | null) => post("/api/io/midi/clock-out", { port }).then((r) => json<IoStatus>(r)),
     setMtcOut: (rate: string | null) => post("/api/io/midi/mtc-out", { rate }).then((r) => json<IoStatus>(r)),
+    setTimecodeIn: (follow: boolean) => post("/api/io/midi/timecode-in", { follow }).then((r) => json<IoStatus>(r)),
     connectMidi: (id: string) => post("/api/io/midi/connect", { id }).then((r) => json<IoStatus>(r)),
     /** Sets what an input lets through: channel filter, kinds dropped, remap, transpose, thru. */
     setInputRoute: (id: string, route: Partial<InputRoute>) => post("/api/io/midi/route", { id, route }).then((r) => json<IoStatus>(r)),
@@ -446,7 +472,7 @@ export function meterFrameOf(msg: Partial<MeterFrame>): MeterFrame {
     master_analysis: msg.master_analysis,
     loudness: msg.loudness,
     reduction: msg.reduction,
-    dsp: msg.dsp,
+    cpu: msg.cpu,
   };
 }
 
@@ -476,6 +502,7 @@ export interface StudioHandlers {
   meters?: (m: MeterFrame) => void;
   io?: (s: IoStatus) => void;
   midiIn?: (e: MidiInEvent) => void;
+  export?: (m: ExportMessage) => void;
   connection?: (connected: boolean) => void;
   /** The studio said it is stopping; reconnecting continues until it is back. */
   shutdown?: () => void;
@@ -516,6 +543,9 @@ export function dispatchMessage(msg: ServerMessage, handlers: StudioHandlers) {
       for (const l of midiListeners) l(e);
       break;
     }
+    case "export":
+      handlers.export?.(msg);
+      break;
     case "shutdown":
       handlers.shutdown?.();
       break;

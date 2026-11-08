@@ -548,6 +548,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (edit.remove.length) cmds.push({ type: "remove_notes", clip: clip.id, notes: edit.remove });
     if (op.startsWith("insert") && g.endOf(edit.update) > clipLength) cmds.push({ type: "resize_clip", clip: clip.id, length: Math.ceil(g.endOf(edit.update) / bar - 1e-9) * bar });
     if (cmds.length) await run(...cmds);
+  };
+
   /** A music tool over the whole clip, in the highlighted key (one undo step in the studio). */
   const runTransform = async (t: Transform) => {
     try {

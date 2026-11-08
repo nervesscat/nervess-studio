@@ -161,6 +161,8 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `${onOff(f.armed, "Armed", "Disarmed")} ${track()}`;
     case "set_master_volume":
       return `Master volume → ${formatDb(num(f.volume_db) ?? 0)}`;
+    case "set_channel_mono":
+      return `${f.track == null ? "Master" : track()} ${onOff(f.mono, "in mono", "in stereo")}`;
     case "set_track_trim":
       return `${track()} trim → ${formatDb(num(f.trim_db) ?? 0)}`;
     case "set_track_phase":
@@ -236,6 +238,10 @@ export function describeCommand(c: Command, ctx: Context): string {
       return `Picked a take of ${clip()}`;
     case "remove_take":
       return `Removed a take of ${clip()}`;
+    case "rename_take":
+      return `Renamed a take of ${clip()} to "${String(f.name ?? "")}"`;
+    case "flatten_takes":
+      return `Flattened the takes of ${clip()}`;
     case "comp_takes":
       return `Comped ${clip()} from ${plural(((f.segments ?? []) as unknown[]).length, "part")}`;
     case "add_midi_mapping":

@@ -296,10 +296,16 @@ fn list_clips(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
                     }
                 }
                 ClipContent::Audio {
-                    source, gain_db, ..
+                    source,
+                    gain_db,
+                    warp,
+                    ..
                 } => {
                     v["source"] = json!(source);
                     v["gain_db"] = json!(gain_db);
+                    if let Some(w) = super::warp::brief(warp) {
+                        v["warp"] = w;
+                    }
                 }
             }
             v

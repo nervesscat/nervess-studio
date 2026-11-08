@@ -26,9 +26,12 @@
     "longDescription": "nervess studio: retro synths and effects, plugin hosting, a dense professional UI, and an MCP server through which agents compose, edit and mix.",
     "copyright": "nervesscat",
     "icon": [
+      "icons/16x16.png",
       "icons/32x32.png",
+      "icons/48x48.png",
+      "icons/64x64.png",
       "icons/128x128.png",
-      "icons/128x128@2x.png",
+      "icons/256x256.png",
       "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
@@ -45,6 +48,29 @@
         "description": "nervess studio project",
         "role": "Editor",
         "mimeType": "application/x-nervess-project"
+      },
+      {
+        "ext": [
+          "mid",
+          "midi",
+          "smf"
+        ],
+        "name": "MIDI file",
+        "description": "MIDI file",
+        "role": "Editor",
+        "mimeType": "audio/midi",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "wav",
+          "wave"
+        ],
+        "name": "WAV audio",
+        "description": "WAV audio",
+        "role": "Editor",
+        "mimeType": "audio/x-wav",
+        "rank": "Alternate"
       }
     ],
     "linux": {
@@ -63,6 +89,18 @@
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
+      },
+      "wix": {
+        "upgradeCode": "fd93ce9d-b712-5722-ab08-05e3c6a8137e",
+        "language": "en-US"
+      },
+      "nsis": {
+        "installMode": "both",
+        "installerIcon": "icons/icon.ico",
+        "startMenuFolder": "nervess studio",
+        "languages": [
+          "English"
+        ]
       }
     }
   },

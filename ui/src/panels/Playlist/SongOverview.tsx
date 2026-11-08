@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Clip, Marker, Track } from "../../api/types";
 import { onFrame } from "../../components";
+import { glideX } from "../../lib/frameWrite";
 import { currentBeat, useStudio } from "../../store";
 import { palette } from "./draw";
 import { overviewLanes, ovX, scrollForDrag, scrollForPress, viewportBox, type OverviewScale } from "./overview";
@@ -80,8 +81,11 @@ export function SongOverview(props: Props) {
   useEffect(
     () =>
       onFrame(() => {
-        if (head.current) head.current.style.transform = `translateX(${Math.round(ovX(currentBeat(), { width, beats }))}px)`;
-      }),
+        const st = useStudio.getState();
+        const v = st.transport.playing && beats > 0 ? ((st.project?.tempo_bpm ?? 120) / 60_000) * (width / beats) : 0;
+        glideX(head.current, ovX(currentBeat(), { width, beats }), v);
+        return st.transport.playing ? undefined : false;
+      }, head.current?.parentElement),
     [width, beats],
   );
 

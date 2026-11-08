@@ -19,9 +19,16 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
 
 `tests/protocol.rs` and `tests/live.rs` exercise all of this over real sockets.
 
+`GET /api/server` answers what the process is: `{version, addr, auth, allowed_origins,
+max_body_mb, config_file, data_dir, log_dir, log_level, plugin_paths, autosave_secs,
+started_at, uptime_secs, pid, os, arch}` (never the token). `POST /api/server/log-level
+{level}` changes the server log's level until the next start (`error` … `trace`; 400 for
+another word) and answers `{level}`.
+
 ## Access (`src/security.rs`)
 
-- **Token**: with `auth_token` (config file), `--token` or `NERVESS_STUDIO_TOKEN`, every request
+- **Token**: with `auth_token` / `auth_token_file` (config file), `--token`, `--token-file` or
+  `NERVESS_STUDIO_TOKEN`, every request
   (API, `/ws`, `/mcp`, the UI) carries it as `Authorization: Bearer <token>`, `?token=<token>`
   or the `nervess_token` cookie (set by any request carrying `?token=`). Otherwise 401 with
   `WWW-Authenticate`. Binding beyond localhost (`--bind 0.0.0.0`) refuses to start without one.
@@ -31,6 +38,8 @@ the route's shape (422), unknown routes (404), methods a route does not take (40
   one in `allowed_origins` / `--allow-origin` gets 403. Allowed origins get
   `Access-Control-Allow-Origin` (with credentials, exposing `mcp-session-id`); preflights
   are answered with 204 before the token check.
+- **Throttling**: 10 wrong or missing tokens from one IP within a minute get 429 with
+  `Retry-After` until the minute has passed (wrong attempts are logged as warnings).
 - **Body size**: bodies over `max_body_mb` / `--max-body-mb` (64 MB) get 413; sample uploads
   keep their own limit.
 
@@ -60,8 +69,10 @@ playhead, loop and meters behave the same, nothing is heard.
 | `GET /api/transport` | `{playing, position_beats}` |
 | `POST /api/audition {track, pitch, velocity?, on}` | `{ok}`; plays (`on: true`) or releases a note on the track's instrument now |
 | `POST /api/wheels {track, bend?, mod_wheel?}` | `{ok}`; moves the track instrument's pitch wheel (`bend` -1..1, held until moved again) and/or mod wheel (`mod_wheel` 0..1) |
-| `GET /api/audio` | `{device, sample_rate, channels, fallback, cpu_load, xruns, stalled}`; `device` is null on the silent clock |
-| `POST /api/audio {action: "reopen", silent?}` | closes the output and opens it again (the default device as it is now, or the silent clock with `silent: true`), keeping position and playback; answers as `GET` |
+| `GET /api/audio` | `{device, sample_rate, channels, fallback, realtime, cpu_load, xruns, stalled, block_frames, buffer_size, output_latency_ms}`; `device` is null on the silent clock; `output_latency_ms` is render-to-speaker time as the device reports it (null until it has); `realtime` is how the audio thread is scheduled, `{realtime, policy, priority, via, error?}` (`via`: `already` when the sound server made it realtime, `direct`, `rtkit`, `off`, `none`), null on the silent clock; `block_frames` is the frames per callback (the buffer size in use), 0 before the first; `buffer_size` the size asked for, null for the device's default |
+| `GET /api/status/disk` | `{path, free_bytes, total_bytes}`: room on the drive holding the projects folder (the status bar); the byte counts are null where the platform does not say |
+| `GET /api/audio/devices` | `{devices: [name], device, buffer_size}`: the output devices there are now, and the device and buffer size asked for (`--audio-device`, `--buffer-size`, the config file or the last reopen; null: the defaults) |
+| `POST /api/audio {action: "reopen", silent?, device?, buffer_size?}` | closes the output and opens it again (the device asked for as it is now, or the silent clock with `silent: true`), keeping position and playback; `device` picks an output by name (`""`: the default; a missing one falls back to the default), `buffer_size` a buffer in frames (0: the device's default), both logged as `audio_output`; with `remember: true` they are also written to `[audio]` in the config file (comments and other keys kept) for the next start; answers as `GET` |
 
 When a playing device stops calling back (unplugged, taken by another program) the studio
 reopens the output by itself, on the new default device or the silent clock.
@@ -76,7 +87,14 @@ Server to client only, one JSON object per text message:
   and about 30 times a second while playing.
 - `{type: "meters", tracks: {"<track id>": [l, r]}, master: [l, r]}`: linear peaks
   (1.0 = 0 dBFS) with a falling ballistic, about 20 times a second while anything sounds
-  (playback, auditioned notes, effect tails), then one all-zero frame.
+  (playback, auditioned notes, effect tails), then one all-zero frame. With them,
+  `cpu: {devices: {"<device id>": share}, tracks: {"<track id>": share}, master: share}`:
+  what each device, track and the master chain costs the audio thread, as a share of the
+  block's deadline (0.031 = 3.1%), smoothed over about 0.3 s; shares under 0.05% are left out.
+- `{type: "shutdown"}` when the studio stops (after it autosaved unsaved changes); the socket
+  closes right after. The studio lets requests in flight finish for up to 5 s, then closes
+  what is still open, autosaves again and logs `session_end`. Over stdio, Ctrl-C/SIGTERM or
+  the end of stdin do the same autosave and `session_end`.
 
 ## Files
 
@@ -84,10 +102,15 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/files/current` | `{path, name, dirty, revision, projects_dir, recovery}`; `recovery` is a newer autosave of this project or null |
+| `GET /api/files/current` | `{path, name, dirty, revision, autosaved_at, projects_dir, recovery}` (`autosaved_at`: unix seconds of the last autosave of the unsaved changes, or null); `recovery` is a newer autosave of this project or null |
 | `GET /api/files/recent`, `GET /api/files/autosaves` | `[{path, name, at}]`, newest first |
 | `POST /api/files/recent/forget {path?}` | the recent list after taking `path` off it (the file stays), or after clearing it without `path` |
 | `GET /api/files/backups` | the open project's backups, `[{path, name, at}]` newest first: each save keeps the version it replaces in `Backup/` next to the file (the last 10); open one with `POST /api/files/open` |
+| `GET /api/files/versions` | the open project's previous versions with what each holds, `[{path, at, summary}]` newest first (`summary`: `{name, tempo_bpm, time_signature, tracks, clips, length_beats, duration_secs, thumbnail}`, null when unreadable) |
+| `POST /api/files/versions/restore {path}` | opens that previous version as unsaved changes to the open file (unsaved changes are autosaved first); the file status; 404 for anything but a version of the open file |
+| `GET /api/start` | the start page: `{recent: [{path, name, at, summary}]}` (`summary` as for versions; null for an unreadable file) |
+| `GET /api/files/browse?dir=` | a folder for the Open and Save dialogs: `{dir, parent, entries: [{name, path, kind: "folder" or "project", bytes, modified}], places: [{name, path}]}`; default the projects folder |
+| `POST /api/files/folder {path}` | makes the folder (and its parents); its listing |
 | `POST /api/files/new {name?}` | the file status; unsaved changes are autosaved first |
 | `POST /api/files/open {path}` | the file status |
 | `POST /api/files/recover` | opens the newer autosave, keeping the file it belongs to, unsaved |
@@ -96,8 +119,22 @@ Relative paths resolve inside `<data>/projects`; absolute paths are used as give
 | `POST /api/files/unsaved/open {autosave}` | opens that autosave as unsaved changes to its `source` file; the file status |
 | `POST /api/files/unsaved/discard {autosave?}` | deletes that autosave (all of them without `autosave`); the unsaved list |
 | `POST /api/files/unsaved/dismiss` | forgets the crash, keeping the autosaves; the unsaved list |
+| `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs, backups_keep}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); each save keeps `backups_keep` previous versions (0-100, 0: none); a POST changes any of them and keeps them for later sessions |
 | `GET /api/files/autosave-settings`, `POST` the same | `{enabled, interval_secs, idle_secs}`: autosave at most every `interval_secs` and `idle_secs` after the last edit (0: interval only); a POST changes any of them and keeps them for later sessions |
+| `POST /api/files/save-copy {path}` | writes the project to another file, leaving the open file and the unsaved mark as they were; `{path}`; 409 for the project's own file |
+| `POST /api/files/revert` | opens the project's file again, dropping the changes since the last save (autosaved first); the file status; 409 while it has no file |
 | `POST /api/files/save-as {path}` | the file status (`.nervess` is added when missing) |
+
+## Audio files (media)
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/media` | `{base, files, missing}`: every audio file the clips and frozen tracks play, `[{source, path, exists, bytes, uses, tracks}]`, the folder relative sources resolve in and how many are missing |
+| `POST /api/media/search {folders?}` | looks for the missing files by name (or the same stem with another audio extension) in `folders` and below (default: the project's folder and the one above, `<data>/projects`, `<data>/samples`, `~/Music`); `{folders, found: [{source, candidates}]}` |
+| `POST /api/media/consolidate {dry_run?}` | copies every audio file from outside the project's folder into `<folder>/Audio` (distinct names) and relinks the clips to the copies, one undo step; `{copies, in_pool, missing, bytes, applied}`; 409 while the project has no file |
+| `GET /api/media/unused` | `[{path, bytes}]`: files in the project's `Audio/` that neither it nor any kept version plays |
+| `POST /api/media/unused/remove {paths}` | deletes those files (only those); `{freed}` bytes |
+| `POST /api/media/relink {links: [{from, to}]}` | points every clip playing `from` at the file `to` (relative to the project's folder when inside it), one undo step; like `GET` |
 
 ## Import and export
 
@@ -119,5 +156,6 @@ The same tools run over stdin/stdout with `nervess-studio --stdio`.
 Inside the studio (HTTP and stdio) the transport tools (`play`, `stop`, `seek`,
 `transport_status`) and the live tools drive the running engine: `get_meters` reads the
 meters (peak and RMS in dBFS per track and master, and whether the master clipped since the
-last call), `audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear
+last call), `get_cpu` names the heaviest devices and tracks (percent of the audio deadline),
+`audition {track, pitches, velocity?, seconds?}` plays notes for the human to hear
 (HTTP only: over stdio there is no audio output). Both are logged as the agent's events.

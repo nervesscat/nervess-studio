@@ -1,11 +1,12 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import type { Track } from "../../api/types";
-import { meters } from "../../api/client";
-import { Knob, Meter, PanKnob, Toggle } from "../../components";
+import { api, meters } from "../../api/client";
+import { Knob, Meter, PanKnob, Toggle, memoLatest } from "../../components";
 import { useStudio } from "../../store";
 import { colorByType } from "./colors";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { trackMenu } from "./menus";
+import { clickMode, muteCommands, soloCommands } from "../Mixer/helpers";
 
 /** A meter frame older than this reads as silence. */
 const STALE_MS = 300;
@@ -27,13 +28,20 @@ interface Props {
   childCount?: number;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
+  /** Automation: lanes shown under the track, how many it has, and the show toggle. */
+  automationOpen?: boolean;
+  laneCount?: number;
+  onToggleAutomation?: () => void;
 }
 
 /** Indent per group level, px. */
 const INDENT = 12;
 
 /** One row of the playlist's track list: colour, name, instrument, mute/solo/arm, volume. */
-export function TrackHeader({
+/** Re-renders only when its data changes (memoLatest): an edit elsewhere skips the row. */
+export const TrackHeader = memoLatest(TrackHeaderView, "TrackHeader");
+
+function TrackHeaderView({
   track,
   index,
   height,
@@ -45,9 +53,19 @@ export function TrackHeader({
   childCount = 0,
   collapsed = false,
   onToggleCollapsed,
+  automationOpen = false,
+  laneCount = 0,
+  onToggleAutomation,
 }: Props) {
   const isGroup = track.kind === "group";
   const run = useStudio((s) => s.run);
+  const freezeTrack = useStudio((s) => s.freezeTrack);
+  // Freezing renders the whole track first: show it is working until the studio answers.
+  const [freezing, setFreezing] = useState(false);
+  const freeze = (on: boolean) => {
+    setFreezing(true);
+    void freezeTrack(track.id, on).finally(() => setFreezing(false));
+  };
   const select = useStudio((s) => s.select);
   const [editing, setEditing] = useState<string | null>(null);
   const compact = height < 44;
@@ -64,24 +82,34 @@ export function TrackHeader({
     select({ selectedTrack: track.id, selectedDevice: device });
     useStudio.getState().setUi({ bottomOpen: true, bottomTab: "rack" });
   };
-  const onMenu = (e: React.MouseEvent) => {
+  const onMenu = async (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("input")) return;
     e.preventDefault();
+    const { clientX, clientY } = e;
     const count = useStudio.getState().project?.tracks.length ?? index + 1;
+    const presets = await api.trackPresets.list().then((l) => l.map((p) => p.name)).catch((): string[] => []);
+    const fail = (err: unknown) => useStudio.getState().setError(err instanceof Error ? err.message : String(err));
     openContextMenu(
-      e.clientX,
-      e.clientY,
+      clientX,
+      clientY,
       trackMenu(track, index, count, {
         run: (...c) => void run(...c),
         rename: () => setEditing(track.name),
         openDevice,
         // Bound to window: a bare `confirm` called as `d.confirm(…)` throws "Illegal invocation".
         confirm: (message) => window.confirm(message),
+        freeze,
         noteSolo: () => useStudio.getState().note("solo_listen", { track: track.id }),
         colorAll: () => {
           const cmds = colorByType(useStudio.getState().project?.tracks ?? []);
           if (cmds.length) void run(...cmds);
         },
+        savePreset: (keepClips) => {
+          const name = window.prompt(keepClips ? "Track template name" : "Track preset name", track.name)?.trim();
+          if (name) void api.trackPresets.save({ track: track.id, name, keep_clips: keepClips }).catch(fail);
+        },
+        presets,
+        addPreset: (name) => void api.trackPresets.add(name, index + 1).catch(fail),
       }),
     );
   };
@@ -94,12 +122,14 @@ export function TrackHeader({
 
   return (
     <div
-      className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}${isGroup ? " is-group" : ""}`}
+      className={`pl-track${selected ? " is-selected" : ""}${implicitMute ? " is-implicit-mute" : ""}${dropTarget ? " is-drop" : ""}${isGroup ? " is-group" : ""}${track.frozen ? " is-frozen" : ""}`}
       style={{ height, paddingLeft: depth * INDENT }}
       data-depth={depth}
       data-testid="track-header"
       data-track-id={track.id}
-      onContextMenu={onMenu}
+      data-hint="Click: select · Drag: reorder · Double-click the name: rename · Right-click: track menu (colour, move, delete…)"
+      data-frozen={track.frozen ? "true" : undefined}
+      onContextMenu={(e) => void onMenu(e)}
       onPointerDown={(e) => {
         select({ selectedTrack: track.id });
         const t = e.target as HTMLElement;
@@ -128,6 +158,18 @@ export function TrackHeader({
             </button>
           ) : (
             <span className="pl-track-num">{index + 1}</span>
+          )}
+          {(track.frozen || freezing) && (
+            <button
+              className={`pl-frozen${freezing ? " is-busy" : ""}`}
+              data-testid="frozen-badge"
+              disabled={freezing}
+              title={freezing ? "Rendering the track…" : `Frozen: plays ${track.frozen} instead of its devices. Click to unfreeze`}
+              aria-label={freezing ? `Freezing ${track.name}` : `Unfreeze ${track.name}`}
+              onClick={() => freeze(false)}
+            >
+              ❄
+            </button>
           )}
           {editing !== null ? (
             <input
@@ -169,20 +211,35 @@ export function TrackHeader({
         )}
       </div>
       <div className="pl-track-ctl">
+        {onToggleAutomation && (
+          <button
+            className={`pl-auto-toggle${automationOpen ? " on" : ""}${laneCount ? " has-lanes" : ""}`}
+            title={`${automationOpen ? "Hide" : "Show"} automation (A)${laneCount ? `: ${laneCount} ${laneCount === 1 ? "lane" : "lanes"}` : ""}`}
+            aria-label={`Automation of ${track.name}`}
+            aria-pressed={automationOpen}
+            onClick={onToggleAutomation}
+          >
+            A{laneCount > 0 && <sup>{laneCount}</sup>}
+          </button>
+        )}
         <Toggle
           on={track.mute}
           label="M"
           color="var(--mute)"
-          title="Mute"
-          onChange={(mute) => void run({ type: "set_track_mute", track: track.id, mute })}
+          title="Mute (Ctrl/Cmd-click: mute all others, Alt-click: all tracks)"
+          onChange={(_, e) => {
+            const p = useStudio.getState().project;
+            if (p) void run(...muteCommands(p, track.id, clickMode(e)));
+          }}
         />
         <Toggle
           on={track.solo}
           label="S"
           color="var(--solo)"
-          title="Solo"
-          onChange={(solo) => {
-            void run({ type: "set_track_solo", track: track.id, solo });
+          title="Solo (Ctrl/Cmd-click: solo only this, Alt-click: all tracks)"
+          onChange={(solo, e) => {
+            const p = useStudio.getState().project;
+            if (p) void run(...soloCommands(p, track.id, clickMode(e)));
             if (solo) useStudio.getState().note("solo_listen", { track: track.id });
           }}
         />

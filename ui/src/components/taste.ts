@@ -2,17 +2,11 @@
 // stepping through presets, soloing to listen). Logged by the studio, never undoable.
 // Fire-and-forget: never blocks the UI, errors are swallowed.
 
+import { postEvent } from "../api/client";
+
 /** Logs `what` with `detail` through POST /api/event. */
 export function noteEvent(what: string, detail: Record<string, unknown> = {}): void {
-  try {
-    void fetch("/api/event", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ what, detail }),
-    }).catch(() => {});
-  } catch {
-    // No fetch (tests, SSR): nothing to log to.
-  }
+  postEvent(what, detail);
 }
 
 const last = new Map<string, number>();

@@ -1,8 +1,13 @@
 // Paints the piano roll on one canvas: ruler, keyboard, note grid and velocity lane.
 
+import { tint } from "./ghosts";
 import type { Id, Note } from "../../api/types";
+import { drumLabel } from "./drummap";
+import type { ChordSpan } from "./chordTrack";
+import { drawChords } from "./drawChords";
 import {
-  beatToX, gridBottom, inScale, isBlackKey, KEYS_W, MAX_PITCH, pitchName, pitchToY, RULER_H, VEL_H, type Rect, type View,
+  beatToX, drumW, gridBottom, inScale, isBlackKey, KEYS_W, pitchName, pitchOfRow, pitchToY, rowOfPitch, RULER_H, topRow, VEL_H, type Rect,
+  type View,
 } from "./geometry";
 
 export interface Palette {
@@ -35,7 +40,8 @@ export interface Scene {
   view: View;
   notes: readonly Note[];
   /** The track's other clips' notes, drawn dimmed behind (beats in this clip's time). */
-  ghosts: readonly Note[];
+  /** Other clips' notes, with their track's colour when it is known. */
+  ghosts: readonly (Note & { color?: string })[];
   selected: ReadonlySet<Id>;
   /** Track colour for the notes. */
   color: string;
@@ -61,14 +67,21 @@ export interface Scene {
    * drawn over them.
    */
   layers?: { still: readonly Note[]; moving: readonly Note[] } | null;
+  /** The transport's loop region in this clip's time (beats), or null. */
+  loop?: readonly [number, number] | null;
+  /** The chord track, named along the top of the grid (off: null). */
+  chords?: readonly ChordSpan[] | null;
 }
 
 export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): void {
   const v = s.view;
   const { width: W, height: H } = v;
   const gb = gridBottom(v);
-  const firstPitch = Math.max(0, Math.floor(v.topPitch - (gb - RULER_H) / v.keyH));
-  const lastPitch = Math.min(MAX_PITCH, Math.ceil(v.topPitch));
+  // Rows on screen (unfolded, a row is its pitch; see rows.ts).
+  const top = topRow(v);
+  const firstRow = Math.max(0, Math.floor(v.topPitch - (gb - RULER_H) / v.keyH));
+  const lastRow = Math.min(top, Math.ceil(v.topPitch));
+  const folded = !!v.rows;
   const firstBeat = v.scrollBeat;
   const lastBeat = v.scrollBeat + (W - KEYS_W) / v.beatPx;
   const scaled = s.scale !== "Chromatic";
@@ -81,7 +94,8 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.beginPath();
   ctx.rect(KEYS_W, RULER_H, W - KEYS_W, gb - RULER_H);
   ctx.clip();
-  for (let p = firstPitch; p <= lastPitch; p++) {
+  for (let r = firstRow; r <= lastRow; r++) {
+    const p = pitchOfRow(r, v);
     const y = pitchToY(p, v);
     const out = scaled && !inScale(p, s.scaleRoot, s.scale);
     const root = scaled && (((p - s.scaleRoot) % 12) + 12) % 12 === 0;
@@ -91,7 +105,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
       ctx.fillStyle = "rgba(255,255,255,0.035)";
       ctx.fillRect(KEYS_W, y, W - KEYS_W, v.keyH);
     }
-    ctx.fillStyle = p % 12 === 0 ? pal.line : "rgba(0,0,0,0.25)";
+    ctx.fillStyle = p % 12 === 0 && !folded ? pal.line : "rgba(0,0,0,0.25)";
     ctx.fillRect(KEYS_W, Math.round(y + v.keyH) - 1, W - KEYS_W, 1);
   }
 
@@ -116,24 +130,25 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
 
   // ---- Ghost notes ----
   for (const n of s.ghosts) {
-    if (n.pitch < firstPitch || n.pitch > lastPitch) continue;
+    const row = rowOfPitch(n.pitch, v);
+    if (!(row >= firstRow && row <= lastRow)) continue;
     const x0 = beatToX(n.start, v);
-    const x1 = beatToX(n.start + n.length, v);
+    const x1 = v.drums ? x0 + drumW(v) : beatToX(n.start + n.length, v);
     if (x1 < KEYS_W || x0 > W) continue;
     const y = pitchToY(n.pitch, v);
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    ctx.fillStyle = n.color ? tint(n.color, 0.12) : "rgba(255,255,255,0.06)";
     ctx.fillRect(x0 + 0.5, y + 1, Math.max(2, x1 - x0 - 1), v.keyH - 2);
-    ctx.strokeStyle = "rgba(255,255,255,0.16)";
+    ctx.strokeStyle = n.color ? tint(n.color, 0.4) : "rgba(255,255,255,0.16)";
     ctx.strokeRect(x0 + 1, y + 1.5, Math.max(1, x1 - x0 - 2), v.keyH - 3);
   }
 
   // ---- Notes ----
   const dx = KEYS_W - v.scrollBeat * v.beatPx;
   const grid = { x: KEYS_W, y: RULER_H, w: W - KEYS_W, h: gb - RULER_H };
-  const dy = pitchToY(MAX_PITCH, v);
+  const dy = RULER_H + (v.topPitch - top) * v.keyH;
   const still = s.layers ? { ...s, notes: s.layers.still } : s;
   const moving = s.layers ? { ...s, notes: s.layers.moving } : null;
-  const noteKey = [still.notes, s.selected, s.color, s.clipLength, v.beatPx, v.keyH];
+  const noteKey = [still.notes, s.selected, s.color, s.clipLength, v.beatPx, v.keyH, v.rows, v.drums];
   tiled(ctx, noteTiles, noteKey, grid, dx, dy, (c, x0, y0, x1, y1) => paintNotes(c, still, x0, y0, x1, y1));
   if (moving) direct(ctx, grid, dx, dy, (c, x0, y0, x1, y1) => paintNotes(c, moving, x0, y0, x1, y1));
 
@@ -163,6 +178,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
     ctx.lineTo(px, gb);
     ctx.stroke();
   }
+  if (s.chords) drawChords(ctx, s.chords, v, pal, W);
   ctx.restore();
 
   // ---- Ruler ----
@@ -172,6 +188,17 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.clip();
   ctx.fillStyle = pal.panel2;
   ctx.fillRect(KEYS_W, 0, W - KEYS_W, RULER_H);
+  if (s.loop) {
+    const lx0 = beatToX(s.loop[0], v);
+    const lx1 = beatToX(s.loop[1], v);
+    if (lx1 > KEYS_W && lx0 < W) {
+      ctx.fillStyle = pal.accent2;
+      ctx.globalAlpha = 0.35;
+      ctx.fillRect(lx0, 0, lx1 - lx0, RULER_H);
+      ctx.globalAlpha = 1;
+      ctx.fillRect(lx0, 0, Math.max(1, lx1 - lx0), 2);
+    }
+  }
   ctx.fillStyle = pal.line;
   ctx.fillRect(KEYS_W, RULER_H - 1, W - KEYS_W, 1);
   ctx.font = "10px sans-serif";
@@ -207,7 +234,9 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
   ctx.beginPath();
   ctx.rect(0, RULER_H, KEYS_W, gb - RULER_H);
   ctx.clip();
-  for (let p = firstPitch; p <= lastPitch; p++) {
+  if (folded) paintRowKeys(ctx, s, firstRow, lastRow, pal);
+  for (let r = firstRow; r <= lastRow && !folded; r++) {
+    const p = r;
     const y = pitchToY(p, v);
     const black = isBlackKey(p);
     const pressed = p === s.pressedKey;
@@ -257,6 +286,30 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
 
   ctx.fillStyle = pal.panel2;
   ctx.fillRect(0, 0, KEYS_W, RULER_H);
+}
+
+/**
+ * The key strip of a folded view: one labelled key per shown row (rows are not contiguous, so
+ * no piano drawing), with GM drum names in drum map mode.
+ */
+function paintRowKeys(ctx: CanvasRenderingContext2D, s: Scene, firstRow: number, lastRow: number, pal: Palette) {
+  const v = s.view;
+  ctx.font = `${Math.min(10, Math.max(7, v.keyH - 2))}px sans-serif`;
+  ctx.textBaseline = "middle";
+  for (let r = firstRow; r <= lastRow; r++) {
+    const p = pitchOfRow(r, v);
+    const y = pitchToY(p, v);
+    const black = !v.drums && isBlackKey(p);
+    ctx.fillStyle = p === s.pressedKey ? pal.accent2 : black ? "#2a2d33" : p === s.hoverPitch ? "#f2f2f2" : "#d9dbde";
+    ctx.fillRect(0, y, KEYS_W, v.keyH);
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.fillRect(0, Math.round(y + v.keyH) - 1, KEYS_W, 1);
+    if (v.keyH >= 7) {
+      ctx.fillStyle = black ? "#d9dbde" : "#333";
+      const label = (v.drums ? drumLabel(p) : null) ?? pitchName(p);
+      ctx.fillText(label, 3, y + v.keyH / 2 + 0.5, KEYS_W - 5);
+    }
+  }
 }
 
 /** Side of a cached tile, in device pixels. */
@@ -384,16 +437,36 @@ function direct(
   ctx.restore();
 }
 
-/** The clip's notes, in layer space: beat 0 at x = 0, the top of pitch 127 at y = 0. */
+/** The clip's notes, in layer space: beat 0 at x = 0, the top of the top row (127) at y = 0. */
 function paintNotes(ctx: CanvasRenderingContext2D, s: Scene, cx0: number, cy0: number, cx1: number, cy1: number) {
   const v = s.view;
+  const top = topRow(v);
+  const dw = drumW(v);
   for (const n of s.notes) {
-    const y = (MAX_PITCH - n.pitch) * v.keyH;
-    if (y + v.keyH < cy0 || y > cy1) continue;
+    const y = (top - rowOfPitch(n.pitch, v)) * v.keyH;
+    if (!(y + v.keyH >= cy0 && y <= cy1)) continue;
     const x0 = n.start * v.beatPx;
-    const x1 = (n.start + n.length) * v.beatPx;
+    const x1 = v.drums ? x0 + dw : (n.start + n.length) * v.beatPx;
     if (x1 + 2 < cx0 || x0 - 2 > cx1) continue;
     const sel = s.selected.has(n.id);
+    if (v.drums) {
+      // A hit: a diamond at the start, whatever the note's length.
+      const [cx, cy, rx, ry] = [x0 + dw / 2, y + v.keyH / 2, dw / 2, v.keyH / 2 - 1];
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - ry);
+      ctx.lineTo(cx + rx, cy);
+      ctx.lineTo(cx, cy + ry);
+      ctx.lineTo(cx - rx, cy);
+      ctx.closePath();
+      ctx.globalAlpha = (0.45 + 0.55 * n.velocity) * (n.start >= s.clipLength ? 0.4 : 1);
+      ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = sel ? "#ffffff" : "rgba(0,0,0,0.55)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      continue;
+    }
     const w = Math.max(2, x1 - x0 - 1);
     ctx.globalAlpha = (0.45 + 0.55 * n.velocity) * (n.start >= s.clipLength ? 0.4 : 1);
     ctx.fillStyle = sel ? mix(s.color, "#ffffff", 0.45) : s.color;

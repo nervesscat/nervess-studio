@@ -68,7 +68,7 @@ set_instrument{track,kind,name?}, add_effect{track:id|null for master,kind,name?
 set_param{device,param,value}, set_params{device,params:{id:value}}, set_bypass{device,bypass}, set_device_data{device,key,value:\"\" removes} (e.g. key \"sample\" = WAV path for synth.sampler), \
 add_midi_clip{track,start,length,name?}, add_audio_clip{track,start,length,source,name?}, move_clip{clip,start,track?}, resize_clip{clip,length}, rename_clip{clip,name}, duplicate_clip{clip,start?}, remove_clip{clip}, \
 add_notes{clip,notes:[{pitch,start,length,velocity?}]}, update_note{clip,note,pitch?,start?,length?,velocity?}, remove_notes{clip,notes:[ids]}, set_notes{clip,notes:[...]}, \
-select_take{clip,take}, remove_take{clip,take} (a loop recording's passes are a clip's \"takes\"), comp_takes{clip,segments:[{take,start,end}]} (beats from the clip's start), \
+select_take{clip,take}, remove_take{clip,take} (a loop recording's passes are a clip's \"takes\"), comp_takes{clip,segments:[{take,start,end}]} (beats from the clip's start), rename_take{clip,take,name}, flatten_takes{clip} (keep what plays, drop the takes), \
 add_midi_mapping{cc,channel?:0..15|null,target:{type:\"param\",device,param}|{type:\"bypass\",device}|{type:\"track_volume\"|\"track_pan\"|\"track_mute\"|\"track_solo\"|\"track_armed\",track}|{type:\"master_volume\"}|{type:\"tempo\"},min?:0..1,max?:0..1}, remove_midi_mapping{mapping}, \
 set_metronome{metronome:{enabled,volume_db,accent,sound:\"click\"|\"beep\"|\"wood\",output:{type:\"master\"}|{type:\"cue\",first},count_in_bars,only_while_recording}}. \
 Note starts are relative to the clip. Device kinds and their params: list_devices.";

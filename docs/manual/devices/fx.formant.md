@@ -16,7 +16,7 @@ In the UI, drag it from the browser onto a track's device rack or a mixer insert
 
 Parameters are set by id or name with `set_params`, in the units below (or as a percentage of the range, `"50%"`).
 
-## Parameters (10)
+## Parameters (12)
 
 ### Vowel
 
@@ -32,6 +32,8 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | --- | --- | --- | --- | --- |
 | `lfo_rate` | LFO Rate | 0.05 – 10 | 1 | Hz |
 | `lfo_depth` | LFO Depth | 0–100 % | 0 % | % (0..1) |
+| `lfo_sync` | LFO Sync | off / on | off | on/off |
+| `lfo_division` | LFO Division | 0 4 bars · 1 2 bars · 2 1 bar · 3 1/2 · 4 1/4 · 5 1/4T · 6 1/8 · 7 1/8T · 8 1/16 · 9 1/16T · 10 1/32 | 1/4 | choice |
 
 ### Envelope
 
@@ -48,7 +50,7 @@ Parameters are set by id or name with `set_params`, in the units below (or as a 
 | `output` | Output | -12 – 12 | 0 | dB |
 | `mix` | Mix | 0–100 % | 100 % | % (0..1) |
 
-## Presets (9)
+## Presets (10)
 
 Load one with `apply_preset` (every parameter goes back to its default, then the preset's values are set), or from the device rack's preset menu.
 
@@ -62,4 +64,5 @@ Load one with `apply_preset` (every parameter goes back to its default, then the
 | Tiny Mouth | high, cartoon, vocal, lofi | vowel 1, shift 9 semitones, resonance 65 % |
 | Giant Mouth | low, dark, monster, bass | vowel 4, shift -10 semitones, resonance 70 %, output 3 dB |
 | Ee-Oo Wobble | wobble, lfo, bass, dubstep | vowel 2, lfo_rate 4 Hz, lfo_depth 75 %, drive 50 %, resonance 80 % |
+| Synced Talker | sync, talking, rhythmic, synth | vowel 2, lfo_sync on, lfo_division 1/8, lfo_depth 100 %, resonance 75 % |
 | Gentle Vowel Colour | subtle, colour, mix, drums | vowel 1, resonance 30 %, mix 40 % |

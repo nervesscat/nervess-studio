@@ -75,10 +75,9 @@ export function FileMenu() {
           <div className="fm-sep" />
           {item("Save", "Ctrl+S", () => st().saveProject())}
           {item("Save as…", "Ctrl+Shift+S", () => st().setDialog("saveAs"))}
-          {item("Save as template…", null, () => st().setDialog("saveTemplate"))}
           {item("Unsaved work and autosave…", null, () => st().setDialog("unsaved"))}
           <div className="fm-sep" />
-          {item("Import MIDI or audio…", "Ctrl+I", openImport)}
+          {item("Import MIDI, audio or DAWproject…", "Ctrl+I", openImport)}
           {item("Export MIDI", null, async () => {
             try {
               download(await api.exportMidi(), `${fileSafe(st().project?.name ?? "")}.mid`);
@@ -86,7 +85,7 @@ export function FileMenu() {
               fail(e);
             }
           })}
-          {item("Export audio (WAV)…", "Ctrl+Shift+E", () => st().setDialog("export"))}
+          {item("Export audio…", "Ctrl+Shift+E", () => st().setDialog("export"))}
           <div className="fm-sep" />
           {item("Keyboard shortcuts", "F1", () => st().setUi({ helpOpen: true }))}
         </div>

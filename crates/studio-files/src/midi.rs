@@ -480,7 +480,7 @@ pub(crate) fn lane_messages(
 }
 
 /// The first of `preferred` that is registered, else the first registered synth.
-fn default_instrument(preferred: &[&str]) -> Option<String> {
+pub(crate) fn default_instrument(preferred: &[&str]) -> Option<String> {
     let infos = studio_engine::device_infos();
     preferred
         .iter()
@@ -565,7 +565,23 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
             .instrument
             .as_ref()
             .is_some_and(|d| d.kind.contains("drum"));
-        let ch = if is_drums {
+        // A track that plays a hardware synth (synth.external) goes out on that synth's
+        // channel, with its bank and program at the start, so a hardware sequencer plays it
+        // the same.
+        let external = track
+            .instrument
+            .as_ref()
+            .filter(|d| d.kind == "synth.external");
+        let param = |id: &str| external.and_then(|d| d.params.get(id).copied());
+        let ch = if let Some(d) = external {
+            (d.params
+                .get("channel")
+                .copied()
+                .unwrap_or(1.0)
+                .round()
+                .clamp(1.0, 16.0) as u8)
+                - 1
+        } else if is_drums {
             DRUM_CHANNEL
         } else {
             let c = channel;
@@ -618,7 +634,33 @@ pub fn export(project: &Project, tracks: Option<&[Id]>) -> Vec<u8> {
             };
             (t, order, key)
         });
+        let midi_at_start = |message| TrackEvent {
+            delta: u28::new(0),
+            kind: TrackEventKind::Midi {
+                channel: u4::new(ch),
+                message,
+            },
+        };
+        let mut patch = Vec::new();
+        if let Some(bank) = param("bank").map(|b| b.round() as u16).filter(|b| *b > 0) {
+            let b = bank - 1;
+            for (controller, value) in [(0u8, (b >> 7) as u8), (32, (b & 0x7f) as u8)] {
+                patch.push(midi_at_start(MidiMessage::Controller {
+                    controller: u7::new(controller),
+                    value: u7::new(value & 0x7f),
+                }));
+            }
+        }
+        if let Some(program) = param("program")
+            .map(|p| p.round() as u16)
+            .filter(|p| *p > 0)
+        {
+            patch.push(midi_at_start(MidiMessage::ProgramChange {
+                program: u7::new((program - 1).min(127) as u8),
+            }));
+        }
         let mut evs = vec![meta(MetaMessage::TrackName(track.name.as_bytes()))];
+        evs.extend(patch);
         let mut last = 0u64;
         for (t, _, message) in events {
             let delta = u28::new((t - last).min(0x0FFF_FFFF) as u32);

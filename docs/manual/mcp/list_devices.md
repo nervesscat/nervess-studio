@@ -116,6 +116,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
   {
     "category": "Analog",
     "description": "ARP Odyssey-style duophonic synth: VCO-1 takes the low key and VCO-2 the high one, hard sync, ring mod, noise, sample & hold, high-pass into a choice of Rev 1/2/3 low-pass, ADSR and AR. Sync leads, duo lines, bells, S/H bubbles.",
-… (230 more lines)
+… (254 more lines)
 ```
 

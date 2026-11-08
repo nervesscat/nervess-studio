@@ -7,7 +7,14 @@ import { expect, expectProject, project, test } from "./fixtures";
 
 /** The project without what a save/open legitimately changes (file state, undo history, revision). */
 const content = (p: Project) => {
-  const { file: _f, can_undo: _u, can_redo: _r, revision: _v, ...rest } = p as Project & { can_undo?: boolean; can_redo?: boolean; revision?: number };
+  // Session state, not the project: undo history (and its labels) does not survive an open.
+  const { file: _f, can_undo: _u, can_redo: _r, undo_label: _ul, redo_label: _rl, revision: _v, ...rest } = p as Project & {
+    can_undo?: boolean;
+    can_redo?: boolean;
+    undo_label?: string | null;
+    redo_label?: string | null;
+    revision?: number;
+  };
   return rest;
 };
 

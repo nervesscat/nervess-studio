@@ -421,41 +421,23 @@ impl Effect for Filter {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let g = self.drive;
-        let driven = g > 1.001;
-        let norm = 1.0 / g.sqrt();
-        // Pull the input down as resonance rises so the peak does not explode.
-        let pad = 1.0 - 0.5 * self.resonance;
-        let mix = self.mix;
-        let modulated = self.depth != 0.0 || self.env_amount != 0.0;
-        let lat = self.latency();
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let env = self.follower.process(l.abs().max(r.abs()));
-            if modulated {
-                if self.countdown == 0 {
-                    self.countdown = SUB_BLOCK;
-                    self.modulate(env);
-                }
-                self.countdown -= 1;
-            }
-            let (mut a, mut b) = (*l * pad, *r * pad);
-            let (mut dl, mut dr) = (*l, *r);
-            if driven {
-                a = self.ch[0].os.process(a, |v| tanh_fast(v * g)) * norm;
-                b = self.ch[1].os.process(b, |v| tanh_fast(v * g)) * norm;
-                // The dry path waits for the oversampler.
-                let (pos, back) = (self.pos, (self.pos + DRY_LEN - lat) % DRY_LEN);
-                self.ch[0].dry[pos] = dl;
-                self.ch[1].dry[pos] = dr;
-                dl = self.ch[0].dry[back];
-                dr = self.ch[1].dry[back];
-                self.pos = (pos + 1) % DRY_LEN;
-            }
-            let ya = safety(self.run(0, a));
-            let yb = safety(self.run(1, b));
-            *l = dl + (ya - dl) * mix;
-            *r = dr + (yb - dr) * mix;
-        }
+        self.run_block(left, right, None);
+    }
+
+    /// With a sidechain, the envelope follower listens to the key instead of the input: a kick
+    /// can open (or, with a negative amount, close) the filter on a pad.
+    fn accepts_sidechain(&self) -> bool {
+        true
+    }
+
+    fn process_sidechain(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        key_left: &[f32],
+        key_right: &[f32],
+    ) {
+        self.run_block(left, right, Some((key_left, key_right)));
     }
 
     fn reset(&mut self) {
@@ -482,6 +464,52 @@ impl Effect for Filter {
 
     fn presets(&self) -> &'static [Preset] {
         PRESETS
+    }
+}
+
+impl Filter {
+    /// The block, with the envelope follower listening to `key` (a sidechain) when given,
+    /// else to the input.
+    fn run_block(&mut self, left: &mut [f32], right: &mut [f32], key: Option<(&[f32], &[f32])>) {
+        let g = self.drive;
+        let driven = g > 1.001;
+        let norm = 1.0 / g.sqrt();
+        // Pull the input down as resonance rises so the peak does not explode.
+        let pad = 1.0 - 0.5 * self.resonance;
+        let mix = self.mix;
+        let modulated = self.depth != 0.0 || self.env_amount != 0.0;
+        let lat = self.latency();
+        for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            let detect = match key {
+                Some((kl, kr)) => kl[i].abs().max(kr[i].abs()),
+                None => l.abs().max(r.abs()),
+            };
+            let env = self.follower.process(detect);
+            if modulated {
+                if self.countdown == 0 {
+                    self.countdown = SUB_BLOCK;
+                    self.modulate(env);
+                }
+                self.countdown -= 1;
+            }
+            let (mut a, mut b) = (*l * pad, *r * pad);
+            let (mut dl, mut dr) = (*l, *r);
+            if driven {
+                a = self.ch[0].os.process(a, |v| tanh_fast(v * g)) * norm;
+                b = self.ch[1].os.process(b, |v| tanh_fast(v * g)) * norm;
+                // The dry path waits for the oversampler.
+                let (pos, back) = (self.pos, (self.pos + DRY_LEN - lat) % DRY_LEN);
+                self.ch[0].dry[pos] = dl;
+                self.ch[1].dry[pos] = dr;
+                dl = self.ch[0].dry[back];
+                dr = self.ch[1].dry[back];
+                self.pos = (pos + 1) % DRY_LEN;
+            }
+            let ya = safety(self.run(0, a));
+            let yb = safety(self.run(1, b));
+            *l = dl + (ya - dl) * mix;
+            *r = dr + (yb - dr) * mix;
+        }
     }
 }
 
@@ -580,6 +608,28 @@ mod tests {
         f.reset();
         f.process(&mut l, &mut r);
         assert!((lat..x.len()).all(|i| (l[i] - x[i - lat]).abs() < 1e-6));
+    }
+
+    #[test]
+    fn a_sidechain_key_drives_the_envelope() {
+        // A quiet 2 kHz tone under a shut low pass: a loud key opens it, silence keeps it shut.
+        let n = 19_200;
+        let x: Vec<f32> = (0..n)
+            .map(|i| 0.05 * (TAU * 2000.0 * i as f32 / SR).sin())
+            .collect();
+        let energy = |key: f32| {
+            let mut f = Filter::new(SR);
+            assert!(f.accepts_sidechain());
+            f.set_param("slope", 1.0);
+            f.set_param("cutoff", 200.0);
+            f.set_param("env_amount", 4.0);
+            f.set_param("env_sens", 6.0);
+            let k = vec![key; n];
+            let (mut l, mut r) = (x.clone(), x.clone());
+            f.process_sidechain(&mut l, &mut r, &k, &k);
+            l[n / 2..].iter().map(|v| v * v).sum::<f32>()
+        };
+        assert!(energy(0.9) > 30.0 * energy(0.0));
     }
 
     #[test]

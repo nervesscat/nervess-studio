@@ -23,15 +23,15 @@ nervess studio is three things built from one checkout:
 ### Linux (Debian/Ubuntu)
 
 ```sh
-# The server (ALSA for audio output through cpal)
-sudo apt-get install -y libasound2-dev pkg-config
+# The server (ALSA, and JACK headers for cpal's JACK host, for audio output)
+sudo apt-get install -y libasound2-dev libjack-jackd2-dev pkg-config
 # The desktop app (WebKitGTK 4.1, GTK 3, tray/appindicator, bundling helpers)
 sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
   libayatana-appindicator3-dev libxdo-dev libssl-dev file patchelf xdg-utils
 ```
 
-Fedora: `alsa-lib-devel webkit2gtk4.1-devel gtk3-devel librsvg2-devel libappindicator-gtk3-devel
-libxdo-devel openssl-devel`. Arch: `alsa-lib webkit2gtk-4.1 gtk3 librsvg libappindicator-gtk3
+Fedora: `alsa-lib-devel jack-audio-connection-kit-devel webkit2gtk4.1-devel gtk3-devel librsvg2-devel libappindicator-gtk3-devel
+libxdo-devel openssl-devel`. Arch: `alsa-lib jack2 webkit2gtk-4.1 gtk3 librsvg libappindicator-gtk3
 xdotool openssl`.
 
 ### Windows
@@ -47,14 +47,27 @@ xdotool openssl`.
   change, or Windows treats the next version as a different app and installs it beside the old
   one instead of upgrading.
 
-Checking that the shell still compiles for Windows from Linux, without a Windows machine (the
-icon/manifest resource step needs mingw's `windres`):
+#### Checking Windows from Linux
+
+There is no Windows machine in the loop, so Windows is checked by cross-compiling to
+`x86_64-pc-windows-gnu` and running the test binaries under wine:
 
 ```sh
 rustup target add x86_64-pc-windows-gnu
-sudo apt-get install -y binutils-mingw-w64-x86-64
-cd src-tauri && cargo clippy --target x86_64-pc-windows-gnu --all-targets
+sudo apt-get install -y mingw-w64 wine xvfb   # wine and xvfb only for the test run
+make ui-build                                 # the shell bundles ui/dist
+make check-windows
 ```
+
+`make check-windows` (`scripts/check-windows.sh`) runs clippy over the workspace and the desktop
+shell for Windows, so `cfg(windows)` code is compiled and linted, then `cargo test --workspace`
+with wine as the runner (under `xvfb-run` when there is no display: the plugin editor tests
+open real Win32 windows). `WINDOWS_TESTS=0` compiles only; `WINDOWS_SHELL=0` skips the shell.
+The shell's icon/manifest resource step uses mingw's `windres`, which `mingw-w64` provides.
+
+Under wine, the C runtime is wine's, not Microsoft's: a test that differs only there (a libm
+corner case, say) is a wine artefact, not a Windows bug, and should compare against a reference
+that does not depend on the C runtime.
 
 ## The studio server and the UI (any platform)
 
@@ -102,10 +115,33 @@ To check a bundle comes up without a display, `scripts/smoke-desktop.sh <the .Ap
 checks that the studio serves the bundled UI and answers `/api/project`, and leaves the log and
 a screenshot behind; `desktop.yml` runs it on both Linux bundles.
 
+`scripts/check-desktop-linux.sh <app>` checks the desktop integration headless (a virtual X
+server and a private D-Bus session): media keys through MPRIS with `playerctl`, a second
+launch handing its project to the running window, `--new`, and Ctrl+Q asking about unsaved
+changes. Run it on a debug build after changing `src-tauri/`; it needs `xdotool` and
+`playerctl` besides `xvfb`.
+`make desktop-check` builds the debug app and runs this, `smoke-desktop.sh` and (with `weston`)
+`smoke-wayland.sh` on it.
+
 `scripts/smoke-wayland.sh <app> [scale]` does the same under Wayland: it starts a headless
 Weston with a HiDPI output (scale 2 unless given), runs the app there as a native Wayland client
 (no `DISPLAY`, so no XWayland fallback) and checks the studio answers and the screenshot is drawn
 at the output's full resolution. Needs `weston` (`apt-get install weston`).
+
+On Arch Linux (and Manjaro, EndeavourOS), build a pacman package instead:
+
+```sh
+sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 alsa-lib librsvg cargo cargo-tauri nodejs pnpm
+cd src-tauri/linux/arch && makepkg -si
+```
+
+`src-tauri/linux/arch/PKGBUILD` builds the checkout's current commit (commit first) and installs
+what the `.deb` does plus `nervess-studio`, the server without a window. Copied out of the
+checkout (an AUR package), it clones GitHub instead.
+
+With the NVIDIA driver the app turns off WebKitGTK's DMA-BUF renderer
+(`WEBKIT_DISABLE_DMABUF_RENDERER=1`), which otherwise leaves the window blank under Wayland;
+set that variable yourself to decide, or `NERVESS_STUDIO_GPU=default` to keep WebKit's choice.
 
 Building an AppImage downloads `linuxdeploy` from GitHub on first use. Under WSL, or anywhere
 FUSE is missing, run the AppImage with `--appimage-extract-and-run`.

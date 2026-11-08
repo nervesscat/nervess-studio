@@ -13,7 +13,7 @@ use studio_engine::transients::{self, Settings, Transient};
 use studio_engine::Stereo;
 
 /// Rate clips are rendered at for analysis and slices.
-const RATE: u32 = 48_000;
+pub(crate) const RATE: u32 = 48_000;
 /// The sampler's keys run from here up, one slice each.
 const FIRST_NOTE: u8 = 36;
 
@@ -87,7 +87,7 @@ pub(crate) fn sample_dir(ctx: &Ctx) -> PathBuf {
         .unwrap_or_else(|| data.join("projects"))
 }
 
-fn audio_clip(p: &Project, a: &Value) -> Result<Clip, String> {
+pub(crate) fn audio_clip(p: &Project, a: &Value) -> Result<Clip, String> {
     let id = resolve::clip_arg(p, a, "clip")?;
     let c = p.clip(id).ok_or("no such clip")?;
     match c.content {
@@ -96,7 +96,7 @@ fn audio_clip(p: &Project, a: &Value) -> Result<Clip, String> {
     }
 }
 
-fn clip_audio(ctx: &Ctx, clip: &Clip) -> Result<Stereo, String> {
+pub(crate) fn clip_audio(ctx: &Ctx, clip: &Clip) -> Result<Stereo, String> {
     let mut cache = SampleCache::new();
     cache.set_base_dir(Some(sample_dir(ctx)));
     render_clip(ctx.session.project(), clip, RATE, &mut cache).ok_or_else(|| {
@@ -130,7 +130,7 @@ fn settings(a: &Value) -> Result<Settings, String> {
 }
 
 /// The song beat `seconds` into `clip`.
-fn beat_at(p: &Project, clip: &Clip, seconds: f64) -> Beats {
+pub(crate) fn beat_at(p: &Project, clip: &Clip, seconds: f64) -> Beats {
     p.seconds_to_beats(p.beats_to_seconds(clip.start) + seconds)
 }
 

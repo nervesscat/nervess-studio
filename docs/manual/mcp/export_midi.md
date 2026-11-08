@@ -2,7 +2,7 @@
 
 # `export_midi`
 
-[MCP reference](README.md)
+[MCP reference](README.md) › Projects, MIDI, bounces, samples · `crates/studio-mcp/src/tools/files.rs`
 
 Write the project's MIDI clips as a standard MIDI file (format 1, 480 ticks per beat, tempo and time signature in a conductor track, one track per instrument track; notes past a clip's end are cut). `tracks` limits it to some tracks (ids or names; default every instrument track). `path` is absolute or relative to the data directory, ".mid" added when it has no extension; default <data>/midi/<project name>.mid (overwritten). Not an edit. Returns the absolute path, the tracks written and the note count.
 
@@ -41,4 +41,49 @@ Write the project's MIDI clips as a standard MIDI file (format 1, 480 ticks per 
 
 ## Example
 
-No example yet.
+Call (`tools/call` params):
+
+```json
+{
+  "arguments": {
+    "path": "midi/night-drive.mid"
+  },
+  "name": "export_midi"
+}
+```
+
+Result (`structuredContent`; `content[0].text` carries the same as text):
+
+```json
+{
+  "notes": 403,
+  "path": "<data dir>/midi/night-drive.mid",
+  "tracks": [
+    {
+      "id": 1,
+      "name": "Drums"
+    },
+    {
+      "id": 65,
+      "name": "Bass"
+    },
+    {
+      "id": 73,
+      "name": "Pads"
+    },
+    {
+      "id": 88,
+      "name": "Sub"
+    },
+    {
+      "id": 305,
+      "name": "Lead"
+    },
+    {
+      "id": 348,
+      "name": "Perc"
+    }
+  ]
+}
+```
+

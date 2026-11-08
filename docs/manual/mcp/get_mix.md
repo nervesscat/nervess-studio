@@ -45,6 +45,7 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
         "name": "Limiter"
       }
     ],
+    "mono": false,
     "volume_db": 0.0
   },
   "revision": 26,
@@ -59,6 +60,12 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "return": false,
       "sends": [],
       "solo": false,
+      "strip": {
+        "mono": false,
+        "phase_invert": false,
+        "trim_db": 0.0,
+        "width": 1.0
+      },
       "volume_db": 0.0
     },
     {
@@ -71,6 +78,12 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
       "return": false,
       "sends": [],
       "solo": false,
+      "strip": {
+        "mono": false,
+        "phase_invert": false,
+        "trim_db": 0.0,
+        "width": 1.0
+      },
       "volume_db": -4.0
     },
     {
@@ -82,19 +95,6 @@ Result (`structuredContent`; `content[0].text` carries the same as text):
           "kind": "fx.chorus",
           "name": "BBD Chorus"
         }
-      ],
-      "id": 73,
-      "mute": false,
-      "name": "Pads",
-      "pan": 0.0,
-      "return": false,
-      "sends": [],
-      "solo": false,
-      "volume_db": 0.0
-    },
-    {
-      "audible": true,
-      "effects": [],
-… (23 more lines)
+… (54 more lines)
 ```
 

@@ -1,0 +1,14 @@
+# Liquid drum and bass, 174 BPM in D minor: breaks, a reese-style bass, pads and an arpeggio, with a drop and a breakdown.
+{"name":"set_song","arguments":{"name":"Tidal","tempo":174}}
+{"name":"write_drums","arguments":{"genre":"dnb","bars":4,"preset":"Tight Breaks"}}
+{"name":"write_bassline","arguments":{"track":"Bass","instrument":"mono","preset":"Wobble Bass","key":"D minor","progression":"epic_minor","style":"root_fifth","beats_per_chord":"2 bars"}}
+{"name":"write_chords","arguments":{"track":"Pad","instrument":"poly","preset":"Sweep Pad","key":"D minor","progression":"epic_minor","beats_per_chord":"2 bars"}}
+{"name":"write_arpeggio","arguments":{"track":"Arp","instrument":"poly","preset":"Saw Arp Pluck","key":"D minor","progression":"epic_minor","beats_per_chord":"2 bars","mode":"updown","rate":"1/16","octaves":2,"octave":4,"gate":0.5}}
+{"name":"arrange","arguments":{"source_bars":8,"sections":[{"name":"Intro","bars":8,"tracks":["Pad","Arp"]},{"name":"Drop","bars":16,"tracks":"all"},{"name":"Breakdown","bars":8,"tracks":["Pad",{"track":"Arp","velocity":0.6}]},{"name":"Drop 2","bars":16,"tracks":"all"},{"name":"Outro","bars":8,"tracks":["Drums","Pad"]}]}}
+{"expect":{"ends":"57.1"}}
+{"name":"create_track","arguments":{"name":"Verb","kind":"return"}}
+{"name":"add_effect","arguments":{"track":"Verb","effect":"fx.hall"}}
+{"name":"mix","arguments":{"tracks":[{"track":"Drums","volume_db":-2},{"track":"Bass","volume_db":-6},{"track":"Pad","volume_db":-12,"sends":[{"to":"Verb","level_db":-10}]},{"track":"Arp","volume_db":-14,"pan":-0.3,"sends":[{"to":"Verb","level_db":-12}]}]}}
+{"name":"master_chain","arguments":{"style":"loud"}}
+{"name":"analyze_mix","arguments":{"tracks":false}}
+{"expect":{"master.clipped_samples":0,"master.loudness_lufs":[-16,-5]}}

@@ -10,8 +10,8 @@ export const isAudioFile = (f: File) => /\.(wav|wave)$/i.test(f.name) || /^audio
 
 export const isDawProjectFile = (f: File) => /\.dawproject$/i.test(f.name);
 
-/** Other DAWs' projects the studio reads besides DAWproject (FL Studio), and MusicXML scores. */
-export const isOtherProjectFile = (f: File) => /\.(flp|musicxml|mxl)$/i.test(f.name);
+/** Other DAWs' projects the studio reads besides DAWproject (FL Studio, Ableton Live, REAPER), and MusicXML scores. */
+export const isOtherProjectFile = (f: File) => /\.(flp|als|rpp|musicxml|mxl)$/i.test(f.name);
 
 /** Imports an FL Studio project at `at` beats (into an empty project: the whole song). */
 export async function importOtherProject(f: File, at = 0): Promise<boolean> {
@@ -96,7 +96,7 @@ export async function importFiles(
       continue;
     }
     if (!isAudioFile(f)) {
-      st.setError(`${f.name}: import MIDI (.mid), WAV (.wav), DAWproject (.dawproject), FL Studio (.flp) or MusicXML (.musicxml) files`);
+      st.setError(`${f.name}: import MIDI (.mid), WAV (.wav), DAWproject (.dawproject), FL Studio (.flp), Ableton Live (.als), REAPER (.rpp) or MusicXML (.musicxml) files`);
       continue;
     }
     try {

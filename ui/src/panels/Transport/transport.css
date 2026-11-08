@@ -62,6 +62,13 @@
 .tp-cpu.xrun .tp-cpu-xruns { color: var(--on-accent); background: var(--danger); border-color: var(--danger); }
 .tp-cpu.stalled { border-color: var(--warn); }
 
+/* Audio settings */
+.as-dialog { width: min(440px, calc(100vw - 32px)); }
+.as-body { display: flex; flex-direction: column; gap: 8px; }
+.as-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; }
+.as-row select { min-width: 0; }
+.as-hint, .as-now { font-size: var(--fs-small); }
+
 /* Unsaved work */
 .rd-item { grid-template-columns: 1fr 2fr auto auto; height: 28px; align-items: center; }
 .rd-actions { display: flex; gap: 4px; }

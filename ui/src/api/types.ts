@@ -1387,8 +1387,30 @@ export interface ExportStems {
 }
 
 /** `POST /api/export` body. `path` is a file or folder for a mix, a folder for stems; absent: the server's default. */
-export interface ExportRequest {
+/** An export preset (`GET /api/export/presets`): a full set of options to start from. */
+export interface ExportPreset {
+  id: string;
+  name: string;
+  description: string;
   kind: "mix" | "stems";
+  options: {
+    range: ExportRange;
+    format: ExportFormatId;
+    bit_depth: ExportBitDepth;
+    bitrate_kbps?: number | null;
+    sample_rate: number;
+    render_rate?: number | null;
+    dither: "none" | "tpdf" | "shaped";
+    normalize: ExportNormalize;
+    tail_seconds: number;
+    wrap_tail: boolean;
+    channels: "mono" | "stereo";
+  };
+  stems?: ExportStems;
+}
+
+export interface ExportRequest {
+  kind: "mix" | "stems" | "sections";
   path?: string;
   range: ExportRange;
   format: string;
@@ -1401,6 +1423,7 @@ export interface ExportRequest {
   tail_seconds: number;
   channels: "mono" | "stereo";
   metadata: ExportMetadata;
+  wrap_tail?: boolean;
   stems?: ExportStems;
 }
 

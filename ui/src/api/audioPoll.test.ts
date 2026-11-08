@@ -4,7 +4,7 @@ const audio = vi.fn();
 vi.mock("./client", () => ({ api: { audio: () => audio() } }));
 const { publishAudio, subscribeAudio } = await import("./audioPoll");
 
-const info = { device: null, sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.1, xruns: 0, stalled: false, block_frames: 256 };
+const info = { device: null, sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.1, xruns: 0, stalled: false, block_frames: 256, buffer_size: null };
 
 describe("shared audio poll", () => {
   afterEach(() => vi.useRealTimers());

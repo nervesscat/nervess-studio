@@ -18,6 +18,8 @@ export interface ToolbarProps {
   setRoot: (r: number) => void;
   scale: string;
   setScale: (s: string) => void;
+  /** Sets root and scale from the clip's notes. */
+  onDetectKey?: () => void;
   /** Drawing, dragging and arrow keys stay on the scale. */
   lock: boolean;
   setLock: (on: boolean) => void;
@@ -187,6 +189,11 @@ function MainBar(p: ToolbarProps) {
         <Select value={p.root} options={NOTE_NAMES.map((n, i) => ({ value: i, label: n }))} onChange={p.setRoot} width={46} />
         <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} />
       </label>
+      {p.onDetectKey && (
+        <button className="pr-btn" title="Detect the key and scale from the clip's notes" onClick={p.onDetectKey}>
+          Detect
+        </button>
+      )}
       <Toggle
         on={p.lock && p.scale !== "Chromatic"}
         onChange={p.setLock}

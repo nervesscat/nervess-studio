@@ -339,6 +339,35 @@ pub enum Command {
         start: Beats,
         end: Beats,
     },
+    /// Range (razor) edits: `start..end` on the tracks listed only. A range holds the parts of
+    /// the tracks' clips inside it (clips are cut at its edges) and their automation (volume,
+    /// pan and the params of their devices); markers, tempo and other tracks stay as they are.
+    /// Clears the range: what it holds goes, nothing moves; automation keeps its values at the
+    /// edges.
+    ClearRange {
+        start: Beats,
+        end: Beats,
+        tracks: Vec<Id>,
+    },
+    /// Ripple delete: clears the range, then what follows on those tracks moves earlier to
+    /// close the gap.
+    RemoveRange {
+        start: Beats,
+        end: Beats,
+        tracks: Vec<Id>,
+    },
+    /// Copies the range so it starts at `to`, replacing what was there for as long: onto the
+    /// same tracks, or one for one onto `to_tracks` (each of its source's kind). Device
+    /// automation follows to the device in the same place when it is the same kind of device.
+    /// Copy-and-clear is a cut and paste; a copy right after the range duplicates it.
+    CopyRange {
+        start: Beats,
+        end: Beats,
+        tracks: Vec<Id>,
+        to: Beats,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        to_tracks: Vec<Id>,
+    },
     /// Moves `start..end` (a section: "swap the verse and the chorus") so it begins where `to`
     /// is in the song as it stands; `to` lies outside the stretch. The gap it leaves closes, the
     /// song opens up where it lands, and its clips and markers go with it. Tempo changes stay
@@ -409,6 +438,12 @@ pub enum Command {
     SetClipGainEnvelope {
         clip: Id,
         points: Vec<crate::audio_clip::GainPoint>,
+    },
+    /// Points every audio clip that plays `from` at `to` instead (a moved or collected file,
+    /// or a missing one found again), as one undo step.
+    RelinkAudio {
+        from: String,
+        to: String,
     },
     // Live input and recording (see `live.rs`)
     /// A MIDI recording on `track`, as one undo step. It lands in the MIDI clip under `start`
@@ -591,6 +626,16 @@ pub fn apply(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
 fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
     use Command::*;
     let mut out = Outcome::default();
+    // A routing change may not close a loop (one already in an opened project is let be).
+    let reroutes = matches!(
+        cmd,
+        SetTrackGroup { .. }
+            | GroupTracks { .. }
+            | SetSend { .. }
+            | SetSidechain { .. }
+            | MoveEffectToTrack { .. }
+    );
+    let looped_before = reroutes && crate::routing::feedback(p).is_some();
     match cmd {
         SetProjectName { name } => p.name = name.clone(),
         SetProjectInfo {
@@ -1442,6 +1487,19 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             }
             sort_markers(p);
         }
+        ClearRange { start, end, tracks } => {
+            crate::range::clear(p, *start, *end, tracks, &mut out.created)?
+        }
+        RemoveRange { start, end, tracks } => {
+            crate::range::remove(p, *start, *end, tracks, &mut out.created)?
+        }
+        CopyRange {
+            start,
+            end,
+            tracks,
+            to,
+            to_tracks,
+        } => crate::range::copy(p, *start, *end, tracks, *to, to_tracks, &mut out.created)?,
         MoveTime { start, end, to } => {
             check_time(*start, end - start)?;
             check_time(*to, end - start)?;
@@ -1602,6 +1660,25 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
             transform_notes(&mut changed, &chosen, transform)?;
             *midi_notes(p, *clip)? = changed;
         }
+        RelinkAudio { from, to } => {
+            if to.trim().is_empty() {
+                return Err(CommandError::Invalid("relink to an empty path".into()));
+            }
+            let mut found = false;
+            for c in &mut p.clips {
+                if let ClipContent::Audio { source, .. } = &mut c.content {
+                    if source == from {
+                        source.clone_from(to);
+                        found = true;
+                    }
+                }
+            }
+            if !found {
+                return Err(CommandError::Invalid(format!(
+                    "no audio clip plays {from:?}"
+                )));
+            }
+        }
         SetAudioClip {
             clip,
             offset_seconds,
@@ -1761,6 +1838,14 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
         RemoveTrack { .. } | RemoveDevice { .. } | SetInstrument { .. }
     ) {
         live::prune_mappings(p);
+    }
+    if reroutes && !looped_before {
+        if let Some(cycle) = crate::routing::feedback(p) {
+            return Err(CommandError::Invalid(format!(
+                "that would feed a signal back into itself: {}",
+                crate::routing::describe_loop(p, &cycle)
+            )));
+        }
     }
     Ok(out)
 }
@@ -2173,12 +2258,12 @@ fn sort_markers(p: &mut Project) {
 }
 
 /// Clips closer than this to a cut are not cut (no sliver clips from rounding).
-const CUT_EPS: Beats = 1e-6;
+pub(crate) const CUT_EPS: Beats = 1e-6;
 
 /// The part of `c` between song beats `from` and `to` as a clip of its own (the same id if
 /// given, else a new one): MIDI keeps the notes starting inside, shortened to the end; audio
 /// starts that much later in its sample.
-fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> Clip {
+pub(crate) fn slice(p: &mut Project, c: &Clip, from: Beats, to: Beats, id: Option<Id>) -> Clip {
     let id = id.unwrap_or_else(|| p.alloc_id());
     let cut = from - c.start;
     let length = to - from;
@@ -2397,8 +2482,9 @@ fn remove_time(p: &mut Project, a: Beats, b: Beats) {
         if end <= a + CUT_EPS {
             p.clips.push(c);
         } else if c.start >= b - CUT_EPS {
+            // Within CUT_EPS of `b` it may start a hair before it: never before `a`.
             p.clips.push(Clip {
-                start: c.start - d,
+                start: (c.start - d).max(a),
                 ..c
             });
         } else {
@@ -2465,7 +2551,7 @@ fn tempo_from(p: &mut Project, beat: Beats, bpm: f64) {
 /// moving by it keeps every beat distinct in f64.
 const MAX_SONG_BEATS: Beats = 1e7;
 
-fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
+pub(crate) fn check_time(start: Beats, length: Beats) -> Result<(), CommandError> {
     check_span(start, length)?;
     if start + length > MAX_SONG_BEATS {
         return Err(CommandError::Invalid(format!(

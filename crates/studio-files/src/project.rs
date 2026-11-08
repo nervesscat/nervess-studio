@@ -1,6 +1,8 @@
 //! Project documents: save/open as JSON with a format version, autosave, recent projects.
 //!
-//! A project file is `{"format": "nervess-studio", "version": N, "project": {...}}`. Files written
+//! A project file is `{"format": "nervess-studio", "version": N, "saved_with": "nervess-studio
+//! 0.1.0", "project": {...}}` (`saved_with`, the build that wrote it, since 0.1.0; for people
+//! and error messages, never for deciding how to read the file). Files written
 //! before the format had a header (a bare `Project`) open as version 0. Opening migrates older
 //! versions forward; a file from a newer build is refused rather than half-read.
 
@@ -14,6 +16,8 @@ pub const FORMAT: &str = "nervess-studio";
 /// The format version this build writes. Bump it with a step in [`migrate`] when the saved shape
 /// of the project changes in a way serde defaults cannot absorb.
 pub const VERSION: u32 = 1;
+/// The build that writes project files, as their header's `saved_with` says.
+pub const SAVED_WITH: &str = concat!("nervess-studio ", env!("CARGO_PKG_VERSION"));
 /// The extension given to project files saved without one.
 pub const EXTENSION: &str = "nervess";
 /// How many recent projects are remembered.
@@ -40,7 +44,12 @@ pub fn backup_limit() -> usize {
 
 /// The project file as JSON text.
 pub fn to_json(project: &Project) -> String {
-    let doc = json!({ "format": FORMAT, "version": VERSION, "project": project });
+    let doc = json!({
+        "format": FORMAT,
+        "version": VERSION,
+        "saved_with": SAVED_WITH,
+        "project": project,
+    });
     serde_json::to_string_pretty(&doc).unwrap_or_default()
 }
 
@@ -51,6 +60,7 @@ pub fn from_json(path: &Path, text: &str) -> Result<Project> {
         reason,
     };
     let doc: Value = serde_json::from_str(text).map_err(|e| not_project(e.to_string()))?;
+    let written_by = saved_with(&doc);
     let (version, project) = match doc.get("format") {
         Some(f) if f == FORMAT => {
             let version = doc
@@ -72,10 +82,18 @@ pub fn from_json(path: &Path, text: &str) -> Result<Project> {
         return Err(Error::TooNew {
             path: path.to_path_buf(),
             version,
+            saved_with: written_by,
         });
     }
     let project = migrate(project, version);
     serde_json::from_value(project).map_err(|e| not_project(e.to_string()))
+}
+
+/// The build a file's header says wrote it.
+pub fn saved_with(doc: &Value) -> Option<String> {
+    doc.get("saved_with")
+        .and_then(Value::as_str)
+        .map(String::from)
 }
 
 /// Brings a saved project from `version` up to [`VERSION`], one step at a time.
@@ -353,12 +371,19 @@ pub fn recent(data_dir: &Path) -> Vec<FileEntry> {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
-    list.into_iter().filter(|e| e.path.is_file()).collect()
+    // Lists written before paths were kept plain may hold verbatim (`\\?\`) Windows paths.
+    list.into_iter()
+        .map(|mut e| {
+            e.path = crate::paths::plain(e.path);
+            e
+        })
+        .filter(|e| e.path.is_file())
+        .collect()
 }
 
 /// Puts `path` at the top of the recent projects.
 pub fn add_recent(data_dir: &Path, path: &Path, name: &str) -> Result<()> {
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = crate::paths::canonical(path);
     let mut list = recent(data_dir);
     list.retain(|e| e.path != path);
     list.insert(
@@ -380,7 +405,7 @@ pub fn forget_recent(data_dir: &Path, path: Option<&Path>) -> Result<()> {
     let mut list = recent(data_dir);
     match path {
         Some(p) => {
-            let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            let p = crate::paths::canonical(p);
             list.retain(|e| e.path != p);
         }
         None => list.clear(),
@@ -429,7 +454,7 @@ mod tests {
         assert_eq!(recent(&dir).len(), 2);
         forget_recent(&dir, Some(&a)).unwrap();
         let left: Vec<_> = recent(&dir).into_iter().map(|e| e.path).collect();
-        assert_eq!(left, [std::fs::canonicalize(&b).unwrap()]);
+        assert_eq!(left, [crate::paths::canonical(&b)]);
         assert!(a.is_file(), "the file itself stays");
         forget_recent(&dir, None).unwrap();
         assert!(recent(&dir).is_empty());
@@ -521,6 +546,8 @@ mod tests {
         let doc: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(doc["format"], FORMAT);
         assert_eq!(doc["version"], VERSION);
+        assert_eq!(doc["saved_with"], SAVED_WITH);
+        assert!(SAVED_WITH.starts_with("nervess-studio 0."));
         assert_eq!(open(&path).unwrap(), p);
 
         add_recent(&dir, &path, "Song").unwrap();
@@ -539,8 +566,22 @@ mod tests {
         let newer = json!({ "format": FORMAT, "version": VERSION + 1, "project": p }).to_string();
         assert!(matches!(
             from_json(Path::new("new.nervess"), &newer),
-            Err(Error::TooNew { .. })
+            Err(Error::TooNew {
+                saved_with: None,
+                ..
+            })
         ));
+        // The error names the build that wrote the file, when the file says.
+        let newer = json!({
+            "format": FORMAT,
+            "version": VERSION + 1,
+            "saved_with": "nervess-studio 9.1.0",
+            "project": p,
+        });
+        let e = from_json(Path::new("new.nervess"), &newer.to_string()).unwrap_err();
+        let msg = e.to_string();
+        assert!(msg.contains("saved by nervess-studio 9.1.0"), "{msg}");
+        assert!(msg.contains(SAVED_WITH), "{msg}");
         assert!(from_json(Path::new("x.json"), r#"{"hello": 1}"#).is_err());
     }
 

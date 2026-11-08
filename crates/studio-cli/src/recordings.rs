@@ -16,7 +16,7 @@ pub struct Row {
 }
 
 fn canonical(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+    studio_files::paths::canonical(p)
 }
 
 /// Every audio file `p` plays or keeps as a take, resolved against `project_dir`.

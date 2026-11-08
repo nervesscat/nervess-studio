@@ -2,13 +2,16 @@
 //! the pads of `synth.drummachine` and `synth.drumsampler`. Every edit is a `SetDeviceData` (or
 //! `SetParam`) command, one undo step per call.
 
+use crate::notation::{beats_per_bar, position_arg};
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
-use studio_core::{Command, Id, Project};
-use studio_synths::drummachine::pattern::{self, Hit, Pattern, MAX_STEPS, NAMES, PADS, RATES};
-use studio_synths::drummachine::SOURCES;
+use studio_core::{ClipContent, Command, Id, NoteSpec, Project};
+use studio_synths::drummachine::pattern::{
+    self, Hit, Pattern, MAX_STEPS, NAMES, PADS, PATTERNS, RATES,
+};
+use studio_synths::drummachine::{FIRST_NOTE, SOURCES};
 use studio_synths::factory;
 use studio_synths::sampler::load_source;
 
@@ -53,6 +56,32 @@ pub fn tools() -> Vec<Tool> {
                 "pads": { "type": "object", "description": "pad (1..16 or name) -> WAV path, factory:<name>, a source name, or \"\"" },
             }, "required": ["device"] }),
             call: load_kit,
+        },
+        Tool {
+            name: "pattern_to_clip",
+            description: "Write one of synth.drummachine's patterns out as a MIDI clip on its track, so it can be edited note by note: pad n on note 35+n (36..51), accents at full velocity and plain hits at 100, a flam as a soft grace note then the hit, swing applied, and chances rolled with the device's `seed` as the sequencer would play them. `repeats` passes (default 1; with chances each pass rolls again), starting at `at` (beats or \"bar.beat\", default 1.1). The sequencer is switched off so the pattern does not play twice, unless `keep_sequencer`. One undo step; returns the clip and its note count.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "device": { "type": ["integer", "string"], "description": "Device id, or a track name for its instrument" },
+                "pattern": { "type": "string", "description": "A..H (or 1..8); default the `pattern` param's" },
+                "at": { "type": ["number", "string"], "description": "Clip start, beats or \"bar.beat\"; default the song start" },
+                "repeats": { "type": "integer", "minimum": 1, "maximum": 64 },
+                "name": { "type": "string" },
+                "keep_sequencer": { "type": "boolean" },
+            }, "required": ["device"] }),
+            call: pattern_to_clip,
+        },
+        Tool {
+            name: "clip_to_pattern",
+            description: "Capture a MIDI clip's drum notes (36..51, pad n = note 35+n) into one of synth.drummachine's patterns: each note lands on its nearest step at `rate` (default 1/16) from the clip's start; velocity 0.9 and over is an accent, two notes of a pad in one step a flam. `length` defaults to the clip's length in steps (at most 64). The machine is the clip's track instrument unless `device` names another. One undo step; returns the stored pattern text.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "clip": { "type": ["integer", "string"], "description": "Clip id or name" },
+                "device": { "type": ["integer", "string"], "description": "A synth.drummachine; default the clip's track's instrument" },
+                "pattern": { "type": "string", "description": "A..H (or 1..8); default A" },
+                "rate": { "type": "string", "enum": ["1/8", "1/8t", "1/16", "1/16t", "1/32", "1/32t"] },
+                "length": { "type": "integer", "minimum": 1, "maximum": 64 },
+                "select": { "type": "boolean", "description": "Also make it the playing pattern; default true" },
+            }, "required": ["clip"] }),
+            call: clip_to_pattern,
         },
     ]
 }
@@ -506,6 +535,204 @@ fn load_kit(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     ))
 }
 
+/// A machine's stored pattern by index (an empty one when unset or unreadable).
+fn stored_pattern(p: &Project, device: Id, index: usize) -> Pattern {
+    p.device(device)
+        .and_then(|d| d.data.get(&format!("pattern.{}", NAMES[index])))
+        .and_then(|t| pattern::parse(t).ok())
+        .unwrap_or_default()
+}
+
+/// A device parameter's value, or its default.
+fn param_of(p: &Project, device: Id, id: &str) -> f32 {
+    let d = p.device(device);
+    d.and_then(|d| d.params.get(id).copied())
+        .or_else(|| studio_device::default_of(&studio_synths::drummachine::INFO, id))
+        .unwrap_or(0.0)
+}
+
+fn pattern_to_clip(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let p = ctx.session.project();
+    let (device, _) = drum_device(p, a, &[MACHINE])?;
+    let track = p
+        .tracks
+        .iter()
+        .find(|t| t.instrument.as_ref().is_some_and(|d| d.id == device))
+        .map(|t| t.id)
+        .ok_or("the drum machine must be a track's instrument to get a clip")?;
+    let index = match args::opt_str(a, "pattern")? {
+        Some(_) => pattern_arg(a)?,
+        None => (param_of(p, device, "pattern").round().max(0.0) as usize).min(PATTERNS - 1),
+    };
+    let pat = stored_pattern(p, device, index);
+    if !pat.has_hits() {
+        return Err(format!(
+            "pattern {} has no hits: program it with program_pattern first",
+            NAMES[index]
+        ));
+    }
+    let at = position_arg(a, "at", beats_per_bar(p.time_signature))?.unwrap_or(0.0);
+    if !(at.is_finite() && at >= 0.0) {
+        return Err(format!(
+            "`at` is a position at or after the song start, got {at}"
+        ));
+    }
+    let repeats = args::opt_u64(a, "repeats")?.unwrap_or(1);
+    if !(1..=64).contains(&repeats) {
+        return Err(format!("`repeats` is 1..64, got {repeats}"));
+    }
+    let seed = param_of(p, device, "seed").round().clamp(0.0, 999.0) as u32;
+    let bpm = p.tempo_at(at);
+    let mut patterns: [Pattern; PATTERNS] = Default::default();
+    patterns[index] = pat.clone();
+    let len = pat.beats() * repeats as f64;
+    let gate = 0.5 * pat.step_beats();
+    let mut notes = Vec::new();
+    // The sequencer's own timeline: the same hits, flams and dice as it would play.
+    pattern::triggers(&patterns, &[index as u8], index, seed, bpm, 0.0, len, |t| {
+        let velocity = if t.gain > 1.0 { 1.0 } else { t.velocity };
+        notes.push(NoteSpec {
+            pitch: FIRST_NOTE + t.pad,
+            start: t.at,
+            length: gate,
+            velocity,
+        });
+    });
+    notes.sort_by(|x, y| x.start.total_cmp(&y.start).then(x.pitch.cmp(&y.pitch)));
+    let count = notes.len();
+    let name = args::opt_str(a, "name")?
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("Pattern {}", NAMES[index]));
+    let mut plan = Plan::new(ctx);
+    let clip = plan.create(Command::AddMidiClip {
+        track,
+        start: at,
+        length: len,
+        name: Some(name.clone()),
+    })?;
+    plan.push(Command::AddNotes { clip, notes })?;
+    let keep = args::bool_or(a, "keep_sequencer", false)?;
+    if !keep {
+        plan.push(Command::SetParam {
+            device,
+            param: "seq".into(),
+            value: 0.0,
+        })?;
+    }
+    plan.commit(ctx)?;
+    let out = json!({
+        "clip": clip,
+        "name": name,
+        "track": track,
+        "pattern": NAMES[index].to_string(),
+        "start": at,
+        "length": len,
+        "notes": count,
+        "sequencer": if keep { "on" } else { "off (the clip plays the pattern now)" },
+    });
+    Ok(reply(ctx, out))
+}
+
+fn clip_to_pattern(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let p = ctx.session.project();
+    let clip_id = resolve::clip_arg(p, a, "clip")?;
+    let clip = p.clip(clip_id).ok_or("no such clip")?;
+    let ClipContent::Midi { notes } = &clip.content else {
+        return Err(format!(
+            "clip {clip_id} is audio; capture takes a MIDI clip"
+        ));
+    };
+    let (device, _) = if args::has(a, "device") {
+        drum_device(p, a, &[MACHINE])?
+    } else {
+        let d = p
+            .track(clip.track)
+            .and_then(|t| t.instrument.as_ref())
+            .ok_or("the clip's track has no instrument: name a synth.drummachine as `device`")?;
+        if d.kind != MACHINE {
+            return Err(format!(
+                "the clip's track plays {}; name a synth.drummachine as `device`",
+                d.kind
+            ));
+        }
+        (d.id, d.kind.clone())
+    };
+    let index = pattern_arg(a)?;
+    let mut pat = Pattern::default();
+    if let Some(r) = args::opt_str(a, "rate")? {
+        pat.rate = RATES
+            .iter()
+            .position(|(n, _)| n.eq_ignore_ascii_case(r))
+            .ok_or_else(|| format!("`rate` is one of 1/8 1/8t 1/16 1/16t 1/32 1/32t, got {r:?}"))?;
+    }
+    let step = pat.step_beats();
+    pat.length = match args::opt_u64(a, "length")? {
+        Some(n) if (1..=MAX_STEPS as u64).contains(&n) => n as usize,
+        Some(n) => return Err(format!("`length` is 1..{MAX_STEPS} steps, got {n}")),
+        None => ((clip.length / step).round() as usize).clamp(1, MAX_STEPS),
+    };
+    let (mut taken, mut outside) = (0, 0);
+    for n in notes {
+        let Some(pad) = n
+            .pitch
+            .checked_sub(FIRST_NOTE)
+            .map(usize::from)
+            .filter(|&p| p < PADS)
+        else {
+            outside += 1;
+            continue;
+        };
+        let k = (n.start / step).round();
+        if k < 0.0 || k as usize >= pat.length {
+            outside += 1;
+            continue;
+        }
+        let s = &mut pat.steps[pad][k as usize];
+        let accent = n.velocity >= 0.9 || s.hit.accent();
+        s.hit = match (s.hit, accent) {
+            (Hit::Off, false) => Hit::Hit,
+            (Hit::Off, true) => Hit::Accent,
+            (_, false) => Hit::Flam,
+            (_, true) => Hit::AccentFlam,
+        };
+        taken += 1;
+    }
+    if taken == 0 {
+        return Err(format!(
+            "clip {clip_id} has no drum notes (36..51) inside the pattern's {} steps",
+            pat.length
+        ));
+    }
+    let text = pattern::format(&pat);
+    let key = format!("pattern.{}", NAMES[index]);
+    let mut plan = Plan::new(ctx);
+    plan.push(Command::SetDeviceData {
+        device,
+        key: key.clone(),
+        value: text.clone(),
+    })?;
+    if args::bool_or(a, "select", true)? {
+        plan.push(Command::SetParam {
+            device,
+            param: "pattern".into(),
+            value: index as f32,
+        })?;
+    }
+    plan.commit(ctx)?;
+    let mut out = json!({
+        "device": device,
+        "pattern": NAMES[index].to_string(),
+        "key": key,
+        "text": text,
+        "notes_taken": taken,
+    });
+    if outside > 0 {
+        out["skipped"] = json!(outside);
+        out["hint"] = json!("notes outside 36..51 or past the pattern's length were left out");
+    }
+    Ok(reply(ctx, out))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::testing::Studio;
@@ -667,5 +894,66 @@ mod tests {
                 json!({ "device": "Kit", "pads": { "clap": "909 Clap" } })
             )
             .is_err());
+    }
+
+    #[test]
+    fn a_pattern_becomes_a_clip_and_a_clip_becomes_a_pattern() {
+        let mut s = machine();
+        s.ok(
+            "program_pattern",
+            json!({ "device": "Beat", "swing": 60, "steps": {
+                "kick": "x...x...x...x...", "snare": "....X.......f...",
+                "closed_hat": [{ "prob": 0 }, 0, { "prob": 0 }],
+            } }),
+        );
+        let v = s.ok(
+            "pattern_to_clip",
+            json!({ "device": "Beat", "repeats": 2, "at": "2.1" }),
+        );
+        // Per pass: 4 kicks, an accent, a flam (two notes); the 0 % hats never play.
+        assert_eq!(v["notes"], 14);
+        assert_eq!(v["start"], 4.0);
+        assert_eq!(v["length"], 8.0);
+        let p = s.project();
+        let clip = p.clips.iter().find(|c| c.track == p.tracks[0].id).unwrap();
+        let studio_core::ClipContent::Midi { notes } = &clip.content else {
+            panic!()
+        };
+        let snare: Vec<(f64, f32)> = notes
+            .iter()
+            .filter(|n| n.pitch == 38)
+            .map(|n| (n.start, n.velocity))
+            .collect();
+        assert_eq!(snare[0], (1.0, 1.0), "the accent at full velocity");
+        // The flam on step 13 (even, so not swung): a soft grace note then the hit.
+        assert_eq!(snare[1].0, 3.0);
+        assert!(snare[2].0 > 3.0 && snare[2].1 > snare[1].1, "{snare:?}");
+        let instrument = s.project().tracks[0].instrument.clone().unwrap();
+        assert_eq!(
+            instrument.params.get("seq"),
+            Some(&0.0),
+            "the clip plays it now"
+        );
+
+        // Back into pattern C: the same steps (the swing is not a step, it is undone).
+        let c = clip.id;
+        let v = s.ok(
+            "clip_to_pattern",
+            json!({ "clip": c, "pattern": "C", "length": 16 }),
+        );
+        let text = v["text"].as_str().unwrap();
+        assert!(text.contains("\n1:x...x...x...x..."), "{text}");
+        assert!(text.contains("\n3:....X.......f..."), "{text}");
+        s.ok("undo", json!({}));
+        s.ok("undo", json!({}));
+        assert!(s.project().clips.is_empty());
+        assert!(
+            s.call(
+                "pattern_to_clip",
+                json!({ "device": "Beat", "pattern": "D" })
+            )
+            .is_err(),
+            "an empty pattern"
+        );
     }
 }

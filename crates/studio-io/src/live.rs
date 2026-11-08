@@ -18,6 +18,7 @@ use crate::audio::{
 };
 use crate::capture::{self, CaptureBuffer};
 use crate::controllers::feedback::{self, Feedback, TransportLights};
+use crate::controllers::hui::HuiSurface;
 use crate::controllers::mcu::McuSurface;
 use crate::controllers::{self, Library, Outcome, Protocol, Surface, SurfaceView, TransportAction};
 use crate::hook::{live_audio, LiveAudioControl};
@@ -262,6 +263,8 @@ struct Inner {
     surfaces: HashMap<String, Surface>,
     /// Mackie Control surfaces, by port id.
     mcus: HashMap<String, McuSurface>,
+    /// HUI surfaces, by port id.
+    huis: HashMap<String, HuiSurface>,
     /// Scripts chosen by hand, by port id (`None`: no script, plain MIDI).
     assigned: HashMap<String, Option<String>>,
     surface_focus: controllers::Focus,
@@ -349,6 +352,7 @@ impl Live {
             library: Library::default(),
             surfaces: HashMap::new(),
             mcus: HashMap::new(),
+            huis: HashMap::new(),
             assigned: HashMap::new(),
             surface_focus: controllers::Focus::default(),
             step: None,
@@ -578,6 +582,7 @@ impl Live {
             let conn = at.map(|at| i.connections.remove(at));
             i.surfaces.remove(port);
             i.mcus.remove(port);
+            i.huis.remove(port);
             i.feedback.remove(port);
             let _ = i.tx.send(LiveEvent::Status);
             conn
@@ -762,7 +767,11 @@ impl Live {
             .iter()
             .map(|(p, _)| {
                 let s = i.surfaces.get(&p.id);
-                let mcu = i.mcus.get(&p.id).map(|m| m.profile.id.clone());
+                let mcu = i
+                    .mcus
+                    .get(&p.id)
+                    .map(|m| m.profile.id.clone())
+                    .or_else(|| i.huis.get(&p.id).map(|h| h.profile.id.clone()));
                 ControllerStatus {
                     port: p.id.clone(),
                     script: s.map(|s| s.profile.id.clone()).or(mcu),
@@ -839,6 +848,10 @@ impl Live {
         // Mackie Control surfaces get the bytes whole (sysex included).
         if i.mcus.contains_key(port) {
             i.mcu(port, bytes);
+            return;
+        }
+        if i.huis.contains_key(port) {
+            i.hui(port, bytes);
             return;
         }
         let mut buf = [0u8; 3];
@@ -1302,7 +1315,12 @@ impl Inner {
         };
         self.surfaces.remove(&port.id);
         self.mcus.remove(&port.id);
+        self.huis.remove(&port.id);
         match profile {
+            Some(p) if p.protocol == Protocol::Hui => {
+                self.huis
+                    .insert(port.id.clone(), HuiSurface::new(p.clone()));
+            }
             Some(p) if p.protocol == Protocol::Mackie => {
                 self.mcus
                     .insert(port.id.clone(), McuSurface::new(p.clone()));
@@ -1342,6 +1360,12 @@ impl Inner {
         for (port, (out, fb)) in self.feedback.iter_mut() {
             if let Some(m) = self.mcus.get_mut(port) {
                 for msg in m.feedback(&self.surface_focus, &self.project, lights, &lookup) {
+                    let _ = out.send(&msg);
+                }
+                continue;
+            }
+            if let Some(h) = self.huis.get_mut(port) {
+                for msg in h.feedback(&self.surface_focus, &self.project, lights, &lookup) {
                     let _ = out.send(&msg);
                 }
                 continue;
@@ -1416,6 +1440,22 @@ impl Inner {
                     self.send_feedback();
                 }
             }
+        }
+    }
+
+    /// One message from a HUI surface.
+    fn hui(&mut self, port: &str, bytes: &[u8]) {
+        let project = self.project.clone();
+        let devices = &self.devices;
+        let lookup = |k: &str| devices(k);
+        let Some(h) = self.huis.get_mut(port) else {
+            return;
+        };
+        let outcomes = h.handle(bytes, &mut self.surface_focus, &project, &lookup);
+        let focus_moved = outcomes.contains(&Outcome::Focus);
+        self.run_outcomes(outcomes);
+        if !focus_moved {
+            self.send_feedback();
         }
     }
 

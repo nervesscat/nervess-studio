@@ -594,7 +594,7 @@ fn import_sample(ctx: &mut Ctx, args: &Value) -> Result<Value, String> {
 mod tests {
     use crate::testing::Studio;
     use serde_json::json;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use studio_core::ClipContent;
 
     fn note_count(s: &Studio) -> usize {
@@ -753,7 +753,17 @@ mod tests {
             json!({ "path": wav, "track": "Loops", "start": 4 }),
         );
         let stored = v["sample"]["path"].as_str().unwrap();
-        assert!(stored.contains("/samples/in-"));
+        let stored_path = Path::new(stored);
+        assert!(
+            stored_path.parent().unwrap().ends_with("samples"),
+            "{stored}"
+        );
+        assert!(stored_path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("in-"));
         let clip = s.project().clip(v["clip"].as_u64().unwrap()).unwrap();
         assert_eq!(clip.start, 4.0);
         // The bounce is the one-bar clip with no tail: 2 s, which is 4 beats at 120 bpm.

@@ -39,18 +39,51 @@ xdotool openssl`.
 - Rust with the MSVC toolchain (`rustup default stable-x86_64-pc-windows-msvc`) and the
   "Desktop development with C++" workload of Visual Studio Build Tools.
 - WebView2 is part of Windows 10/11; the installers bootstrap it where it is missing.
-- Audio goes through WASAPI (cpal's default Windows host): nothing extra to install.
-- The `.msi` is built with WiX and the setup `.exe` with NSIS; the Tauri CLI downloads both on
-  first use.
+- Audio goes through WASAPI (cpal's default Windows host): nothing extra to install. WASAPI
+  is opened in shared mode (cpal has no exclusive mode); for the lowest latency, use ASIO.
+- ASIO is an opt-in build, because Steinberg's SDK is not shipped with the source. With the
+  `asio` feature the studio plays and records through ASIO whenever an ASIO driver is installed
+  (the interface vendor's, or ASIO4ALL), and through WASAPI otherwise; `NERVESS_NO_ASIO=1`
+  keeps such a build on WASAPI. At startup it says when it uses ASIO, or why it does not.
 
-Checking that the shell still compiles for Windows from Linux, without a Windows machine (the
-icon/manifest resource step needs mingw's `windres`):
+  ```powershell
+  # The ASIO SDK (https://www.steinberg.net/asiosdk), unzipped, and LLVM for bindgen
+  winget install LLVM.LLVM
+  $env:CPAL_ASIO_DIR = "C:\sdk\asiosdk_2.3.3"
+  cargo build --release -p studio-server --features asio   # the server
+  cd src-tauri; cargo tauri build --features asio            # the desktop app
+  ```
+
+  `studio-engine`, `studio-server`, `studio-cli` and the desktop shell all have the `asio`
+  feature; it does nothing on other platforms.
+- The `.msi` is built with WiX and the setup `.exe` with NSIS; the Tauri CLI downloads both on
+  first use. The setup `.exe` asks whether to install for the current user (no admin rights)
+  or for everyone, and puts its shortcut in a "nervess studio" Start menu folder. The MSI's
+  upgrade code is pinned in `tauri.conf.json` (`bundle.windows.wix.upgradeCode`): it must never
+  change, or Windows treats the next version as a different app and installs it beside the old
+  one instead of upgrading.
+
+#### Checking Windows from Linux
+
+There is no Windows machine in the loop, so Windows is checked by cross-compiling to
+`x86_64-pc-windows-gnu` and running the test binaries under wine:
 
 ```sh
 rustup target add x86_64-pc-windows-gnu
-sudo apt-get install -y binutils-mingw-w64-x86-64
-cd src-tauri && cargo clippy --target x86_64-pc-windows-gnu --all-targets
+sudo apt-get install -y mingw-w64 wine xvfb   # wine and xvfb only for the test run
+make ui-build                                 # the shell bundles ui/dist
+make check-windows
 ```
+
+`make check-windows` (`scripts/check-windows.sh`) runs clippy over the workspace and the desktop
+shell for Windows, so `cfg(windows)` code is compiled and linted, then `cargo test --workspace`
+with wine as the runner (under `xvfb-run` when there is no display: the plugin editor tests
+open real Win32 windows). `WINDOWS_TESTS=0` compiles only; `WINDOWS_SHELL=0` skips the shell.
+The shell's icon/manifest resource step uses mingw's `windres`, which `mingw-w64` provides.
+
+Under wine, the C runtime is wine's, not Microsoft's: a test that differs only there (a libm
+corner case, say) is a wine artefact, not a Windows bug, and should compare against a reference
+that does not depend on the C runtime.
 
 ## The studio server and the UI (any platform)
 
@@ -103,6 +136,8 @@ server and a private D-Bus session): media keys through MPRIS with `playerctl`, 
 launch handing its project to the running window, `--new`, and Ctrl+Q asking about unsaved
 changes. Run it on a debug build after changing `src-tauri/`; it needs `xdotool` and
 `playerctl` besides `xvfb`.
+`make desktop-check` builds the debug app and runs this, `smoke-desktop.sh` and (with `weston`)
+`smoke-wayland.sh` on it.
 
 `scripts/smoke-wayland.sh <app> [scale]` does the same under Wayland: it starts a headless
 Weston with a HiDPI output (scale 2 unless given), runs the app there as a native Wayland client

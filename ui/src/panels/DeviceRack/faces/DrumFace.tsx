@@ -4,7 +4,7 @@ import { ParamControl, Segmented, noteEventThrottled, onFrame } from "../../../c
 import { beatsPerBar } from "../../../lib/time";
 import { currentBeat, useStudio } from "../../../store";
 import type { FaceHint } from "./detect";
-import { PAGE, accentStep, clearRow, drumLayout, newPatternStart, padRow, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
+import { ACCENT, PAGE, VELOCITY, accentStep, clearRow, drumLayout, newPatternStart, padRow, patternClip, playStep, stepCount, toggleStep, type Pad } from "./steps";
 import type { FaceProps } from "./types";
 
 /** The playhead's step in `clip`, updated only when it moves to another step. */
@@ -73,7 +73,13 @@ export function DrumFace({ device, info, value, set, usual, control: rackControl
     const cmd = toggleStep(clip, pad, step, accent);
     if (!cmd) return;
     void run(cmd);
-    if (cmd.type === "add_notes") noteEventThrottled(`audition:${pad.note}`, 100, "audition", { device: device.id, kind: device.kind, pitch: pad.note });
+    if (cmd.type === "add_notes")
+      noteEventThrottled(`audition:${pad.note}`, 100, "audition", {
+        device: device.id,
+        kind: device.kind,
+        pitch: pad.note,
+        velocity: accent ? ACCENT : VELOCITY,
+      });
   };
 
   const moveFocus = (r: number, s: number) => {

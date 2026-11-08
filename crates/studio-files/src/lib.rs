@@ -10,6 +10,8 @@ pub mod bounce;
 pub mod browse;
 pub mod consolidate;
 pub mod dawproject;
+pub mod flp;
+pub mod interchange;
 pub mod media;
 pub mod midi;
 pub mod musicxml;
@@ -17,6 +19,7 @@ pub mod paths;
 pub mod presets;
 pub mod project;
 pub mod recovery;
+pub mod rpp;
 pub mod samples;
 pub mod summary;
 pub mod track_presets;
@@ -27,11 +30,10 @@ use std::path::{Path, PathBuf};
 /// Every failure of this crate, with the file it concerns.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("{path}: {source}")]
-    Io {
-        path: PathBuf,
-        source: std::io::Error,
-    },
+    // Not named `source`: thiserror would make that field the error's source, and the CLI
+    // prints the chain too, so the message would show the OS error twice.
+    #[error("{path}: {io}")]
+    Io { path: PathBuf, io: std::io::Error },
     #[error("{path}: not a nervess-studio project ({reason})")]
     NotAProject { path: PathBuf, reason: String },
     #[error(
@@ -53,9 +55,9 @@ pub enum Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub(crate) fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
-    move |source| Error::Io {
+    move |io| Error::Io {
         path: path.to_path_buf(),
-        source,
+        io,
     }
 }
 
@@ -70,4 +72,24 @@ pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error as _;
+
+    #[test]
+    fn a_missing_file_says_the_os_error_once() {
+        let path = Path::new("nope.nervess");
+        let err = std::fs::read_to_string(path)
+            .map_err(io_err(path))
+            .unwrap_err();
+        let text = err.to_string();
+        assert_eq!(text.matches("No such file").count(), 1, "{text}");
+        assert!(
+            err.source().is_none(),
+            "the OS error is in the message, not the chain"
+        );
+    }
 }

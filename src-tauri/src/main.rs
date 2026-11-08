@@ -15,6 +15,7 @@ mod appid;
 mod args;
 mod audio;
 mod close;
+mod console;
 mod drop;
 #[cfg(target_os = "linux")]
 mod gpu;
@@ -46,8 +47,9 @@ pub const MAIN: &str = "main";
 
 fn main() {
     // Before the single-instance plugin, so `--version` never hands itself to a running window.
-    // (Release builds on Windows have no console, so there it prints only when redirected.)
     if let Some(text) = args::info_flag(&std::env::args().skip(1).collect::<Vec<_>>()) {
+        // Release builds on Windows start without a console: print to the terminal's.
+        console::attach_parent();
         print!("{text}");
         return;
     }
@@ -60,11 +62,15 @@ fn main() {
         // First, so a second launch hands over its arguments before it builds anything.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             focus(app);
+            let imports = args::import_args(argv.iter().skip(1).cloned(), Path::new(&cwd));
             if let Some(path) = args::project_arg(argv.iter().skip(1).cloned(), Path::new(&cwd)) {
                 api::open_project(app, path);
             } else if args::wants_new(&argv) {
                 // As File › New Project: the UI asks first if there are unsaved changes.
                 menu::ui_action(app, "New project");
+            }
+            if !imports.is_empty() {
+                api::import_files(app, imports);
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -72,9 +78,11 @@ fn main() {
         .plugin(window_state())
         .setup(|app| {
             let handle = app.handle().clone();
-            app.manage(Pending::default());
             let cwd = std::env::current_dir().unwrap_or_default();
             let project = args::project_arg(std::env::args().skip(1), &cwd);
+            // MIDI and WAV files to import once the studio is up.
+            let imports = args::import_args(std::env::args().skip(1), &cwd);
+            app.manage(Pending(Mutex::new(imports)));
             // The window comes up at once with the splash; the studio loads behind it and the
             // window moves to the UI when it serves.
             WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
@@ -106,8 +114,8 @@ fn main() {
         });
 }
 
-/// Project files asked for (a second launch, the file manager) before the studio served: opened
-/// once it does.
+/// Project files to open and MIDI or WAV files to import, asked for (the command line, a second
+/// launch, the file manager) before the studio served: handled once it does.
 #[derive(Default)]
 pub struct Pending(pub Mutex<Vec<PathBuf>>);
 
@@ -134,8 +142,13 @@ async fn boot(app: AppHandle, project: Option<PathBuf>) {
     }
     menu::follow_project(&app, state.clone());
     let pending = std::mem::take(&mut *app.state::<Pending>().0.lock().unwrap());
-    for path in pending {
+    let (imports, projects): (Vec<_>, Vec<_>) =
+        pending.into_iter().partition(|p| args::is_import(p));
+    for path in projects {
         api::open_project(&app, path);
+    }
+    if !imports.is_empty() {
+        api::import_files(&app, imports);
     }
     audio::check(&app, &state);
     #[cfg(target_os = "linux")]

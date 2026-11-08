@@ -371,3 +371,82 @@ fn a_master_effect_keyed_from_a_track_lines_up_with_the_mix() {
     assert_eq!(hits(&l), vec![NOTE_FRAME + 60]);
     assert_eq!(hits(&rr), vec![NOTE_FRAME + 60]);
 }
+
+#[test]
+fn track_latencies_report_each_input_and_output() {
+    let (rig, _) = routed();
+    let mut r = rig.renderer();
+    assert_eq!(r.measure_latency(), 70);
+    let lat: Vec<(usize, usize)> = r.track_latencies().map(|(_, i, o)| (i, o)).collect();
+    // Project order: the group, a inside it, b, the return.
+    assert_eq!(lat, vec![(20, 50), (0, 20), (0, 0), (20, 70)]);
+}
+
+#[test]
+fn a_bounce_starts_on_the_beat_whatever_the_lookahead() {
+    let mut s = Session::new(Project::default());
+    let me = Actor::agent("test");
+    let mut run = |c: Command| s.execute(&me, Source::Api, c).unwrap().created;
+    let t = run(Command::AddTrack {
+        name: "A".into(),
+        kind: TrackKind::Instrument,
+        color: None,
+        index: None,
+    })[0];
+    run(Command::SetInstrument {
+        track: t,
+        kind: "synth.basic".into(),
+        name: None,
+    });
+    let c = run(Command::AddMidiClip {
+        track: t,
+        start: 0.0,
+        length: 2.0,
+        name: None,
+    })[0];
+    run(Command::AddNotes {
+        clip: c,
+        notes: vec![NoteSpec {
+            pitch: 60,
+            start: NOTE,
+            length: 0.5,
+            velocity: 0.8,
+        }],
+    });
+    let onset = |s: &Session| {
+        let audio = crate::render(s.project(), 48_000, 0.0, Some(1.0));
+        assert_eq!(audio.left.len(), 48_000);
+        audio.left.iter().position(|x| x.abs() > 1e-4).unwrap()
+    };
+    let dry = onset(&s);
+    // Lookahead limiters on the track and on the master.
+    for track in [Some(t), None] {
+        s.execute(
+            &me,
+            Source::Api,
+            Command::AddEffect {
+                track,
+                kind: "fx.limiter".into(),
+                index: None,
+                name: None,
+            },
+        )
+        .unwrap();
+    }
+    assert!((NOTE_FRAME..NOTE_FRAME + 8).contains(&dry), "{dry}");
+    assert_eq!(onset(&s), dry);
+}
+
+#[test]
+fn a_frozen_track_adds_no_latency_of_its_own() {
+    let mut rig = Rig::new();
+    let a = rig.clicker();
+    rig.lag(Some(a), 40);
+    rig.clicker();
+    rig.run(Command::FreezeTrack {
+        track: a,
+        source: "missing.wav".into(),
+    });
+    let mut r = rig.renderer();
+    assert_eq!(r.measure_latency(), 0);
+}

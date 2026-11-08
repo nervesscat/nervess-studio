@@ -18,6 +18,8 @@ export interface ToolbarProps {
   setRoot: (r: number) => void;
   scale: string;
   setScale: (s: string) => void;
+  /** Sets root and scale from the clip's notes. */
+  onDetectKey?: () => void;
   /** Drawing, dragging and arrow keys stay on the scale. */
   lock: boolean;
   setLock: (on: boolean) => void;
@@ -64,6 +66,8 @@ export interface ToolbarProps {
   /** The selection's first note, or null. */
   inspected: Note | null;
   onInspect: (field: "pitch" | "start" | "length" | "velocity", value: number) => void;
+  /** More controls after Follow (step input). */
+  extra?: ReactNode;
 }
 
 const pct = (v: number) => `${v}%`;
@@ -122,6 +126,7 @@ function SubBar(p: ToolbarProps) {
       )}
       {p.setChords && <Toggle on={!!p.chords} onChange={p.setChords} label="Chords" wide title="Name the chords along the top of the grid" />}
       <Toggle on={p.follow} onChange={p.setFollow} label="Follow" wide color="var(--accent-2)" title="Scroll with the playhead" />
+      {p.extra}
       <span className="pr-sep" />
       <span className="pr-chord" title="The chord the selection spells" aria-live="polite">
         {p.chordName ?? ""}
@@ -184,6 +189,11 @@ function MainBar(p: ToolbarProps) {
         <Select value={p.root} options={NOTE_NAMES.map((n, i) => ({ value: i, label: n }))} onChange={p.setRoot} width={46} />
         <Select value={p.scale} options={Object.keys(SCALES).map((s) => ({ value: s, label: s }))} onChange={p.setScale} />
       </label>
+      {p.onDetectKey && (
+        <button className="pr-btn" title="Detect the key and scale from the clip's notes" onClick={p.onDetectKey}>
+          Detect
+        </button>
+      )}
       <Toggle
         on={p.lock && p.scale !== "Chromatic"}
         onChange={p.setLock}

@@ -20,12 +20,12 @@
 .rack-btn:hover:not(:disabled), .rack-fold:hover { color: var(--text); border-color: var(--line); }
 .rack-btn:disabled { opacity: .3; cursor: default; }
 .rack-remove:hover:not(:disabled) { color: var(--danger); }
-.rack-presets { max-width: 130px; }
 .rack-swap { max-width: 110px; }
 
 .rack-card-body { display: flex; gap: 10px; padding: 6px 8px 8px; overflow: auto; min-height: 0; }
 /* A card wider than the rack scrolls inside, so its header (presets, tools) stays in view. */
 .rack-card-head { min-width: 0; overflow: hidden; }
+.rack-cpu { padding: 0 2px; }
 .rack-group { display: flex; flex-direction: column; gap: 4px; padding-right: 10px; border-right: 1px solid var(--line); }
 .rack-group:last-child { border-right: 0; padding-right: 0; }
 .rack-group-name { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
@@ -52,7 +52,7 @@ button.rack-group-name:hover { color: var(--text); }
 .rack-param { position: relative; }
 .rack-param.is-changed::after { content: ""; position: absolute; top: 0; right: 0; width: 4px; height: 4px; border-radius: 50%; background: var(--accent-2); pointer-events: none; }
 
-.rack-key { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; color: var(--text-dim); margin-right: 4px; }
+.rack-key { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-tiny); color: var(--muted); margin-right: 4px; }
 .rack-key .w-select { max-width: 96px; }
 /* A hosted plugin whose host process crashed: what happened, and Reload. */
 .rack-plugin-crash { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--line); color: var(--danger); font-size: 11px; }

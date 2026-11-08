@@ -1,4 +1,4 @@
-//! MusicXML export (`.musicxml`, uncompressed `score-partwise` 4.0): the project's MIDI clips
+//! MusicXML export (`.musicxml`, `score-partwise` 4.0; or compressed, `.mxl`): the project's MIDI clips
 //! as a score that MuseScore, Sibelius, Dorico, Finale and others open. One part per instrument
 //! track (or the tracks chosen), in the project's time signature, tempo (and tempo changes) as
 //! metronome marks, markers as rehearsal marks.
@@ -494,8 +494,56 @@ pub fn export(project: &Project, opts: &ExportOptions) -> (String, Export) {
     (out, report)
 }
 
-/// [`export`] to a file (written atomically).
+/// The compressed form's extension: a zip of the score and a container naming it.
+pub const COMPRESSED_EXTENSION: &str = "mxl";
+
+/// [`export`] as a compressed `.mxl`: a zip whose first entry is the `mimetype`, stored, then
+/// `META-INF/container.xml` naming the score, then the score (deflated), as MusicXML 4.0 asks.
+pub fn export_mxl(project: &Project, opts: &ExportOptions) -> Result<(Vec<u8>, Export)> {
+    use std::io::Write;
+    let (xml, report) = export(project, opts);
+    let err = |e: String| crate::Error::Invalid {
+        path: "mxl".into(),
+        reason: e,
+    };
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let deflated = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let mut put = |name: &str, opts, bytes: &[u8]| -> Result<()> {
+        zip.start_file(name, opts).map_err(|e| err(e.to_string()))?;
+        zip.write_all(bytes).map_err(|e| err(e.to_string()))
+    };
+    put("mimetype", stored, b"application/vnd.recordare.musicxml")?;
+    put(
+        "META-INF/container.xml",
+        deflated,
+        concat!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+            "<container>\n",
+            "  <rootfiles>\n",
+            "    <rootfile full-path=\"score.musicxml\" media-type=\"application/vnd.recordare.musicxml+xml\"/>\n",
+            "  </rootfiles>\n",
+            "</container>\n"
+        )
+        .as_bytes(),
+    )?;
+    put("score.musicxml", deflated, xml.as_bytes())?;
+    let bytes = zip.finish().map_err(|e| err(e.to_string()))?.into_inner();
+    Ok((bytes, report))
+}
+
+/// [`export`] to a file (written atomically): compressed when the path ends in `.mxl`.
 pub fn export_file(project: &Project, opts: &ExportOptions, path: &Path) -> Result<Export> {
+    let compressed = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(COMPRESSED_EXTENSION));
+    if compressed {
+        let (bytes, report) = export_mxl(project, opts)?;
+        crate::write_atomic(path, &bytes)?;
+        return Ok(report);
+    }
     let (xml, report) = export(project, opts);
     crate::write_atomic(path, xml.as_bytes())?;
     Ok(report)

@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 pub const USAGE: &str = "\
 nervess-studio-desktop: the nervess studio app
 
-Usage: nervess-studio-desktop [project.nervess | --new]
+Usage: nervess-studio-desktop [project.nervess | --new] [file.mid | file.wav]...
 
   project.nervess   open this project (in the running window, if the app is already open)
+  file.mid file.wav import MIDI and WAV files into the open project at the playhead
   --new             start a new project (in the running window: it asks about unsaved changes)
   -h, --help        this help
   -V, --version     the version
@@ -37,12 +38,32 @@ pub fn wants_new(args: &[String]) -> bool {
     args.iter().any(|a| a == "--new")
 }
 
-/// The project file named on the command line: the first argument that is not a flag, resolved
-/// against `cwd` when relative. `file://` URLs (some launchers pass those) become paths.
+/// MIDI and WAV files ("Open With" from the file manager): imported into the open project
+/// rather than opened as one.
+pub fn is_import(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    ["mid", "midi", "smf", "wav", "wave"]
+        .iter()
+        .any(|x| ext.eq_ignore_ascii_case(x))
+}
+
+/// The MIDI and WAV files named on the command line, in order.
+pub fn import_args(args: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<PathBuf> {
+    paths(args, cwd).filter(|p| is_import(p)).collect()
+}
+
+/// The project file named on the command line: the first argument that is not a flag (nor a
+/// MIDI or WAV file to import), resolved against `cwd` when relative. `file://` URLs (some
+/// launchers pass those) become paths.
 pub fn project_arg(args: impl IntoIterator<Item = String>, cwd: &Path) -> Option<PathBuf> {
+    paths(args, cwd).find(|p| !is_import(p))
+}
+
+fn paths(args: impl IntoIterator<Item = String>, cwd: &Path) -> impl Iterator<Item = PathBuf> {
+    let cwd = cwd.to_path_buf();
     args.into_iter()
         .filter(|a| !a.is_empty() && !a.starts_with('-'))
-        .map(|a| {
+        .map(move |a| {
             let url = a
                 .starts_with("file:")
                 .then(|| tauri::Url::parse(&a).ok())
@@ -50,8 +71,7 @@ pub fn project_arg(args: impl IntoIterator<Item = String>, cwd: &Path) -> Option
             url.and_then(|u| u.to_file_path().ok())
                 .unwrap_or_else(|| PathBuf::from(a))
         })
-        .map(|p| if p.is_absolute() { p } else { cwd.join(p) })
-        .next()
+        .map(move |p| if p.is_absolute() { p } else { cwd.join(p) })
 }
 
 #[cfg(test)]
@@ -76,6 +96,25 @@ mod tests {
         assert!(wants_new(&args(&["--new"])));
         assert!(!wants_new(&args(&["song.nervess"])));
         assert_eq!(project_arg(args(&["--new"]), Path::new("/")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn midi_and_wav_files_are_imported_not_opened() {
+        let cwd = Path::new("/music");
+        let a = args(&["kick.WAV", "song.nervess", "riff.mid"]);
+        assert_eq!(
+            import_args(a.clone(), cwd),
+            vec![
+                PathBuf::from("/music/kick.WAV"),
+                PathBuf::from("/music/riff.mid")
+            ]
+        );
+        assert_eq!(
+            project_arg(a, cwd),
+            Some(PathBuf::from("/music/song.nervess"))
+        );
+        assert_eq!(project_arg(args(&["kick.wav"]), cwd), None);
     }
 
     #[cfg(unix)]

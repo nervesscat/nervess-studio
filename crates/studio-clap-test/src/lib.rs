@@ -13,7 +13,8 @@
 //!   modulation, globally and per note (by note id, or key/channel); the tuning and volume note
 //!   expressions work too. Voices are rendered through the host's `clap.thread-pool` when it
 //!   offers one, one task per voice. A released note ends at once and is reported with a
-//!   `NOTE_END` event. `clap.tail` reports 0 (no release tail).
+//!   `NOTE_END` event. MIDI pitch bend (±2 semitones) and mod wheel (vibrato) work too.
+//!   `clap.tail` reports 0 (no release tail); the gain's tail is its delay.
 //!
 //! Everything a test may want to check is observable from audio or host callbacks; nothing here
 //! talks to the studio directly.
@@ -39,14 +40,15 @@ use clap_sys::ext::note_ports::{
     CLAP_NOTE_DIALECT_MIDI,
 };
 use clap_sys::ext::params::{
-    clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE,
-    CLAP_PARAM_IS_AUTOMATABLE_PER_CHANNEL, CLAP_PARAM_IS_AUTOMATABLE_PER_KEY,
-    CLAP_PARAM_IS_AUTOMATABLE_PER_NOTE_ID, CLAP_PARAM_IS_MODULATABLE,
-    CLAP_PARAM_IS_MODULATABLE_PER_CHANNEL, CLAP_PARAM_IS_MODULATABLE_PER_KEY,
-    CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID, CLAP_PARAM_IS_STEPPED,
+    clap_host_params, clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS,
+    CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_AUTOMATABLE_PER_CHANNEL,
+    CLAP_PARAM_IS_AUTOMATABLE_PER_KEY, CLAP_PARAM_IS_AUTOMATABLE_PER_NOTE_ID,
+    CLAP_PARAM_IS_MODULATABLE, CLAP_PARAM_IS_MODULATABLE_PER_CHANNEL,
+    CLAP_PARAM_IS_MODULATABLE_PER_KEY, CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID,
+    CLAP_PARAM_IS_STEPPED, CLAP_PARAM_RESCAN_VALUES,
 };
 use clap_sys::ext::state::{clap_host_state, clap_plugin_state, CLAP_EXT_STATE};
-use clap_sys::ext::tail::{clap_plugin_tail, CLAP_EXT_TAIL};
+use clap_sys::ext::tail::{clap_host_tail, clap_plugin_tail, CLAP_EXT_TAIL};
 use clap_sys::ext::thread_pool::{
     clap_host_thread_pool, clap_plugin_thread_pool, CLAP_EXT_THREAD_POOL,
 };
@@ -183,6 +185,7 @@ struct Voice {
     note_id: i32,
     velocity: f64,
     phase: f64,
+    vibrato: f64,
     /// Per-note values and modulation.
     level_mod: f64,
     detune_mod: f64,
@@ -222,6 +225,9 @@ struct Plug {
     task_frames: usize,
     pool: *const clap_host_thread_pool,
     pool_used: bool,
+    /// MIDI pitch bend (semitones, ±2) and mod wheel (0..1: vibrato depth, up to ±0.5 st).
+    bend: f64,
+    wheel: f64,
     /// State changed since the host was last told.
     dirty: AtomicBool,
 }
@@ -290,6 +296,8 @@ unsafe extern "C" fn create_plugin(
         task_frames: 0,
         pool: null(),
         pool_used: false,
+        bend: 0.0,
+        wheel: 0.0,
         dirty: AtomicBool::new(false),
     }));
     p.plugin.plugin_data = (p as *mut Plug).cast();
@@ -318,6 +326,15 @@ unsafe extern "C" fn activate(p: *const clap_plugin, sr: f64, _min: u32, max: u3
     p.delay_at = 0;
     p.voice_buf = vec![0.0; VOICES * max as usize];
     p.active = true;
+    if !p.sine {
+        // The tail follows the latency the gain was activated with.
+        if let Some(changed) = host_ext::<clap_host_tail>(p.host, CLAP_EXT_TAIL)
+            .as_ref()
+            .and_then(|t| t.changed)
+        {
+            changed(p.host);
+        }
+    }
     true
 }
 
@@ -438,6 +455,11 @@ impl Plug {
                         self.note_on(-1, channel, key, m.data[2] as f64 / 127.0)
                     }
                     0x80 | 0x90 => self.note_off(-1, channel, key, h.time, out),
+                    0xE0 => {
+                        let v = (m.data[2] as i32) << 7 | m.data[1] as i32;
+                        self.bend = (v - 8192) as f64 / 8192.0 * 2.0;
+                    }
+                    0xB0 if m.data[1] == 1 => self.wheel = m.data[2] as f64 / 127.0,
                     _ => {}
                 }
             }
@@ -526,11 +548,19 @@ impl Plug {
             + voice.detune_value.unwrap_or(p.detune)
             + p.detune_mod
             + voice.detune_mod
-            + voice.tuning;
+            + voice.tuning
+            + p.bend;
         let inc = 440.0 * 2f64.powf(semis / 12.0) / p.sample_rate;
+        let (depth, vib_inc) = (p.wheel * 0.5, 6.0 / p.sample_rate);
         for s in buf.iter_mut() {
             *s = (level * (voice.phase * std::f64::consts::TAU).sin()) as f32;
-            voice.phase = (voice.phase + inc).fract();
+            let vib = if depth > 0.0 {
+                2f64.powf(depth * (voice.vibrato * std::f64::consts::TAU).sin() / 12.0)
+            } else {
+                1.0
+            };
+            voice.phase = (voice.phase + inc * vib).fract();
+            voice.vibrato = (voice.vibrato + vib_inc).fract();
         }
     }
 
@@ -902,8 +932,14 @@ static LATENCY: clap_plugin_latency = clap_plugin_latency {
     get: Some(latency_get),
 };
 
-unsafe extern "C" fn tail_get(_: *const clap_plugin) -> u32 {
-    0
+/// The gain's delay rings on for its latency; the sine stops at once.
+unsafe extern "C" fn tail_get(p: *const clap_plugin) -> u32 {
+    let p = plug(p);
+    if p.sine {
+        0
+    } else {
+        p.active_latency as u32
+    }
 }
 
 static TAIL: clap_plugin_tail = clap_plugin_tail {
@@ -958,6 +994,13 @@ unsafe extern "C" fn state_load(p: *const clap_plugin, s: *const clap_istream) -
     }
     let a = f64::from_le_bytes(bytes[1..9].try_into().unwrap());
     let b = f64::from_le_bytes(bytes[9..17].try_into().unwrap());
+    if let Some(rescan) = host_ext::<clap_host_params>(p.host, CLAP_EXT_PARAMS)
+        .as_ref()
+        .and_then(|h| h.rescan)
+    {
+        // Loading a state changes values the host shows: it should read them again.
+        rescan(p.host, CLAP_PARAM_RESCAN_VALUES);
+    }
     if p.sine {
         p.level = a;
         p.detune = b;

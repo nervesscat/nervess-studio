@@ -79,8 +79,8 @@ async fn get_devices() -> Json<Value> {
 }
 
 /// Every device type with its presets (`presets: [{name, tags, params: {id: value}}]`, empty
-/// when it ships none). Built-in devices are instantiated once to read them; hosted plugins
-/// list none yet.
+/// when it ships none; hosted plugins add `plugin: {format, vendor, version}`). Built-in devices are instantiated once to read them; hosted plugins'
+/// come from their scan.
 fn devices_json() -> &'static Value {
     static DEVICES: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     DEVICES.get_or_init(|| {
@@ -88,14 +88,32 @@ fn devices_json() -> &'static Value {
             .into_iter()
             .map(|info| {
                 let presets = match info.role {
+                    _ if studio_host::is_hosted_kind(info.kind) => {
+                        Some(studio_host::presets(info.kind))
+                    }
                     DeviceRole::Instrument => {
                         studio_synths::create(info.kind, 48_000.0).map(|d| d.presets())
                     }
                     _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.presets()),
                 }
                 .unwrap_or(&[]);
+                // Effects say whether they listen to a key, so the rack offers a picker.
+                let sidechain = match info.role {
+                    DeviceRole::Instrument => None,
+                    _ => studio_fx::create(info.kind, 48_000.0).map(|d| d.accepts_sidechain()),
+                };
                 let mut v = serde_json::to_value(info).unwrap_or(Value::Null);
                 v["presets"] = presets.iter().map(preset_json).collect();
+                if let Some(sc) = sidechain {
+                    v["sidechain"] = json!(sc);
+                }
+                if let Some(p) = studio_host::plugin(info.kind) {
+                    v["plugin"] = json!({
+                        "format": p.format,
+                        "vendor": p.vendor,
+                        "version": p.version,
+                    });
+                }
                 v
             })
             .collect();
@@ -202,5 +220,14 @@ mod tests {
         assert!(with["name"].is_string());
         assert!(with["tags"].is_array());
         assert!(with["params"].is_object());
+    }
+
+    #[test]
+    fn effects_say_whether_they_take_a_sidechain() {
+        let list = devices_json().as_array().unwrap();
+        let get = |kind: &str| list.iter().find(|d| d["kind"] == kind).unwrap();
+        assert_eq!(get("fx.compressor")["sidechain"], true);
+        assert_eq!(get("fx.bitcrush")["sidechain"], false);
+        assert!(get("synth.basic").get("sidechain").is_none());
     }
 }

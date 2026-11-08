@@ -1,0 +1,127 @@
+{
+  "name": "Golden",
+  "tempo_bpm": 98.0,
+  "time_signature": [
+    3,
+    4
+  ],
+  "tracks": [
+    {
+      "id": 1,
+      "name": "Lead",
+      "kind": "instrument",
+      "color": "#e0a030",
+      "instrument": {
+        "id": 2,
+        "kind": "synth.fm4",
+        "name": "synth.fm4",
+        "params": {
+          "cutoff": 0.25
+        },
+        "data": {
+          "patch": "Bright Keys"
+        },
+        "bypass": false
+      },
+      "bus": {
+        "volume_db": -3.5,
+        "pan": 0.25,
+        "effects": [
+          {
+            "id": 3,
+            "kind": "fx.chorus",
+            "name": "fx.chorus",
+            "params": {},
+            "data": {},
+            "bypass": true
+          }
+        ]
+      },
+      "mute": false,
+      "solo": false,
+      "armed": false
+    },
+    {
+      "id": 8,
+      "name": "Drums",
+      "kind": "audio",
+      "color": "#d0563b",
+      "instrument": null,
+      "bus": {
+        "volume_db": 0.0,
+        "pan": 0.0,
+        "effects": []
+      },
+      "mute": true,
+      "solo": false,
+      "armed": false
+    }
+  ],
+  "clips": [
+    {
+      "id": 4,
+      "track": 1,
+      "name": "Riff",
+      "start": 0.0,
+      "length": 4.0,
+      "content": {
+        "type": "midi",
+        "notes": [
+          {
+            "id": 5,
+            "pitch": 60,
+            "start": 0.0,
+            "length": 0.5,
+            "velocity": 0.8
+          },
+          {
+            "id": 6,
+            "pitch": 63,
+            "start": 1.0,
+            "length": 0.5,
+            "velocity": 0.6
+          },
+          {
+            "id": 7,
+            "pitch": 67,
+            "start": 2.5,
+            "length": 1.25,
+            "velocity": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "track": 8,
+      "name": "loop",
+      "start": 0.0,
+      "length": 8.0,
+      "content": {
+        "type": "audio",
+        "source": "Samples/loop.wav",
+        "offset_seconds": 0.0,
+        "gain_db": 0.0
+      }
+    }
+  ],
+  "master": {
+    "volume_db": -1.0,
+    "pan": 0.0,
+    "effects": [
+      {
+        "id": 10,
+        "kind": "fx.delay",
+        "name": "fx.delay",
+        "params": {},
+        "data": {},
+        "bypass": false
+      }
+    ]
+  },
+  "loop_region": [
+    0.0,
+    8.0
+  ],
+  "next_id": 11
+}

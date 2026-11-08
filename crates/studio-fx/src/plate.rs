@@ -145,6 +145,8 @@ const MIN_SCALE: f32 = 0.35;
 const MAX_SCALE: f32 = 1.3;
 /// Excursion of the modulated allpasses at full modulation, reference samples.
 const MOD_EXCURSION: f32 = 16.0;
+/// How long a size change takes to slide the delays, ms.
+const SIZE_GLIDE_MS: f32 = 50.0;
 
 const INPUT_DIFFUSERS: [f32; 4] = [142.0, 107.0, 379.0, 277.0];
 /// Per half: modulated allpass, delay, allpass, delay.
@@ -223,7 +225,11 @@ pub struct PlateReverb {
     modulation: f32,
     width: f32,
     mix: f32,
-    gain: f32,
+    /// Loop gain, gliding with the size so the decay follows it smoothly.
+    gain: Smoother,
+    /// Delay length scale from size, gliding so a size change slides the tank's delays (a
+    /// brief pitch bend) instead of jumping them.
+    length: Smoother,
     pre: DelayLine,
     pre_time: Smoother,
     band: OnePole,
@@ -260,7 +266,8 @@ impl PlateReverb {
             modulation: 0.3,
             width: 1.0,
             mix: 0.25,
-            gain: 0.5,
+            gain: Smoother::new(0.5, SIZE_GLIDE_MS, sample_rate),
+            length: Smoother::new(1.0, SIZE_GLIDE_MS, sample_rate),
             pre: DelayLine::with_seconds(MAX_PREDELAY_S, sample_rate),
             pre_time: Smoother::new(0.0, 50.0, sample_rate),
             band: OnePole::default(),
@@ -274,8 +281,29 @@ impl PlateReverb {
         p.band.set(12_000.0, sample_rate);
         p.set_low_cut(120.0);
         p.update();
-        p.pre_time.snap();
+        p.snap();
         p
+    }
+
+    /// Settles the glides on their targets.
+    fn snap(&mut self) {
+        self.pre_time.snap();
+        self.gain.snap();
+        self.length.snap();
+        self.set_lengths(self.length.value * self.k);
+    }
+
+    /// The tank's delay lengths for a length scale `s` (device samples per reference sample).
+    fn set_lengths(&mut self, s: f32) {
+        for (i, d) in self.diffusers.iter_mut().enumerate() {
+            d.delay = INPUT_DIFFUSERS[i] * s;
+        }
+        for (h, len) in self.halves.iter_mut().zip(HALF) {
+            h.ap1.delay = len[0] * s;
+            h.len_d1 = len[1] * s;
+            h.ap2.delay = len[2] * s;
+            h.len_d2 = len[3] * s;
+        }
     }
 
     fn set_damping(&mut self, hz: f32) {
@@ -296,22 +324,13 @@ impl PlateReverb {
 
     /// Delay lengths from size, the loop gain from decay, the predelay from time or tempo.
     fn update(&mut self) {
+        self.length.target = self.scale();
         let s = self.scale() * self.k;
-        for (i, d) in self.diffusers.iter_mut().enumerate() {
-            d.delay = INPUT_DIFFUSERS[i] * s;
-        }
-        let mut loop_samples = 0.0;
-        for (h, len) in self.halves.iter_mut().zip(HALF) {
-            h.ap1.delay = len[0] * s;
-            h.len_d1 = len[1] * s;
-            h.ap2.delay = len[2] * s;
-            h.len_d2 = len[3] * s;
-            loop_samples += len.iter().sum::<f32>() * s;
-        }
+        let loop_samples: f32 = HALF.iter().flatten().sum::<f32>() * s;
         // The decay gain is applied twice in each half, four times per trip round the figure
         // eight: -60 dB over `decay` seconds.
         let trip = loop_samples / self.sr;
-        self.gain = 10f32.powf(-3.0 * trip / (4.0 * self.decay)).min(0.9995);
+        self.gain.target = 10f32.powf(-3.0 * trip / (4.0 * self.decay)).min(0.9995);
         let ms = if self.sync {
             60_000.0 / self.bpm * DIVISION_BEATS[self.division]
         } else {
@@ -353,15 +372,22 @@ impl Effect for PlateReverb {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let s = self.scale() * self.k;
         let in_diff = [0.75, 0.75, 0.625, 0.625].map(|g| g * self.diffusion);
         let dd1 = -0.7 * self.diffusion.sqrt();
         let dd2 = (0.5 * self.diffusion.sqrt()).min(0.5);
         let excursion = MOD_EXCURSION * self.k * self.modulation;
-        let g = self.gain;
         let keep = 0.5 + 0.5 * self.width;
         let out_gain = 0.6;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            let g = self.gain.next();
+            if self.length.value != self.length.target {
+                self.length.next();
+                if (self.length.value - self.length.target).abs() < 1e-6 {
+                    self.length.snap();
+                }
+                self.set_lengths(self.length.value * self.k);
+            }
+            let s = self.length.value * self.k;
             let (dl, dr) = (*l, *r);
             self.pre.write(0.5 * (dl + dr));
             let mut x = self.pre.read(self.pre_time.next());
@@ -388,11 +414,11 @@ impl Effect for PlateReverb {
                 taps.iter()
                     .map(|&(hi, el, pos, sign)| {
                         let h = &hs[hi];
-                        let n = (pos * s) as usize;
+                        let n = pos * s;
                         sign * match el {
-                            1 => h.d1.tap(n),
-                            2 => h.ap2.line.tap(n),
-                            _ => h.d2.tap(n),
+                            1 => h.d1.read(n),
+                            2 => h.ap2.line.read(n),
+                            _ => h.d2.read(n),
                         }
                     })
                     .sum()
@@ -408,7 +434,7 @@ impl Effect for PlateReverb {
 
     fn reset(&mut self) {
         self.pre.clear();
-        self.pre_time.snap();
+        self.snap();
         self.band.reset();
         for d in &mut self.diffusers {
             d.line.clear();

@@ -1,6 +1,7 @@
 //! Recording and live input as agents see it: the metronome, controller mappings (MIDI learn), the takes of
 //! loop recordings, and what the human recorded (the action log's `recording` events, a strong
-//! taste signal: what they played, on which track, how).
+//! taste signal: what they played, on which track, how), and capture MIDI (what they played
+//! while not recording, kept after the fact).
 
 use crate::plan::{reply, Plan};
 use crate::{args, resolve, Ctx, Tool};
@@ -61,6 +62,15 @@ pub fn tools() -> Vec<Tool> {
                 "delete": { "type": "boolean" },
             }, "required": ["clip", "take"] }),
             call: choose_take,
+        },
+        Tool {
+            name: "capture_midi",
+            description: "Capture MIDI: turn the last phrase the human played on a MIDI controller or the computer keyboard while NOT recording into a clip (a recording after the fact), as one undo step. A phrase is what followed the last silence of 2 s or more. Lands on `track` (id or name) if given, else on the armed instrument tracks (else the track last played on). Played along with the transport, the notes keep the beats they were played at; played while stopped, the first note lands on `start` (beats; default the playhead on its nearest beat) and the rest follow at the tempo. The record settings' mode and quantise apply. get_live_setup's `capture_notes` says how many notes are waiting. Only available inside the studio.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "track": { "type": ["integer", "string"] },
+                "start": { "type": "number", "minimum": 0 },
+            } }),
+            call: capture_midi,
         },
         Tool {
             name: "read_recordings",
@@ -139,7 +149,15 @@ fn get_live_setup(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
                         ClipContent::Midi { notes } => Some(notes.len()),
                         ClipContent::Audio { .. } => None,
                     };
-                    json!({ "id": t.id, "name": t.name, "notes": notes })
+                    let mut v = json!({ "id": t.id, "name": t.name, "notes": notes });
+                    // A comp says which take plays where (beats from the clip's start).
+                    if !t.comp.is_empty() {
+                        let name = |id| c.takes.iter().find(|x| x.id == id).map(|x| x.name.clone());
+                        v["comp"] = t.comp.iter().map(|s| json!({
+                            "take": s.take, "take_name": name(s.take), "start": s.start, "end": s.end,
+                        })).collect::<Vec<_>>().into();
+                    }
+                    v
                 }).collect::<Vec<_>>(),
             })
         })
@@ -150,12 +168,54 @@ fn get_live_setup(ctx: &mut Ctx, _: &Value) -> Result<Value, String> {
         .filter(|t| t.armed)
         .map(|t| json!({ "id": t.id, "name": t.name, "kind": t.kind }))
         .collect();
+    let capture_notes = ctx.host.as_mut().and_then(|h| h.capture_notes());
     Ok(json!({
         "metronome": p.metronome,
         "mappings": mappings,
         "armed_tracks": armed,
         "clips_with_takes": takes,
+        "capture_notes": capture_notes,
     }))
+}
+
+fn capture_midi(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let track = match a.get("track") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(resolve::track_arg(ctx.session.project(), a, "track")?),
+    };
+    let start = match args::opt_f64(a, "start")? {
+        Some(s) if !(s.is_finite() && s >= 0.0) => return Err("start: a beat >= 0".into()),
+        s => s,
+    };
+    let host = ctx
+        .host
+        .as_mut()
+        .ok_or("no live input here: this MCP server is not running inside the studio")?;
+    let cap = host.capture_midi(track, start)?.ok_or(
+        "nothing to capture: no notes were played live since the last capture or recording",
+    )?;
+    let outcomes = crate::plan::run(ctx, cap.commands)?;
+    let created: Vec<_> = outcomes.into_iter().flat_map(|o| o.created).collect();
+    let mut detail = cap.detail;
+    detail["created"] = json!(created);
+    let actor = ctx.actor.clone();
+    ctx.session.note_event(
+        &actor,
+        studio_core::Source::Mcp,
+        "recording",
+        detail.clone(),
+    );
+    Ok(reply(
+        ctx,
+        json!({
+            "created": created,
+            "start": detail["start"],
+            "end": detail["end"],
+            "placed": detail["placed"],
+            "notes": detail["midi"]["notes"],
+            "tracks": detail["midi"]["tracks"],
+        }),
+    ))
 }
 
 fn set_metronome(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
@@ -402,6 +462,21 @@ mod tests {
         let setup = s.ok("get_live_setup", json!({}));
         let c = &setup["clips_with_takes"][0];
         assert_eq!(c["takes"][1]["notes"], 2);
+        // A comp lists where each take plays.
+        let comped = s.ok(
+            "comp_takes",
+            json!({ "clip": c["clip"], "segments": [{ "take": 1, "start": 0, "end": 2 }, { "take": 2, "start": 2, "end": 4 }] }),
+        );
+        assert_eq!(comped["clips"][0]["comp"][1]["take"], "Take 2");
+        let setup = s.ok("get_live_setup", json!({}));
+        let comp = &setup["clips_with_takes"][0]["takes"][2];
+        assert_eq!(comp["name"], "Comp");
+        assert_eq!(comp["comp"][0]["take_name"], "Take 1");
+        assert_eq!(comp["comp"][1]["end"], 4.0);
+        assert!(setup["clips_with_takes"][0]["takes"][0]
+            .get("comp")
+            .is_none());
+        let c = &setup["clips_with_takes"][0];
         let clip = c["clip"].clone();
         let out = s.ok("choose_take", json!({ "clip": clip, "take": 1 }));
         assert_eq!(out["active_take"], c["takes"][0]["id"]);
@@ -409,7 +484,7 @@ mod tests {
             "choose_take",
             json!({ "clip": clip, "take": "take 2", "delete": true }),
         );
-        assert_eq!(s.project().clips[0].takes.len(), 1);
+        assert_eq!(s.project().clips[0].takes.len(), 2, "take 1 and the comp");
         assert_eq!(s.ok("read_recordings", json!({}))["recordings"], json!([]));
         std::fs::create_dir_all(&s.data_dir).unwrap();
         let mut log = studio_log::ActionLog::open(s.data_dir.join("actions.jsonl")).unwrap();
@@ -426,5 +501,47 @@ mod tests {
         drop(log);
         let r = s.ok("read_recordings", json!({}));
         assert_eq!(r["recordings"][0]["detail"]["midi"]["notes"], 3);
+    }
+
+    #[test]
+    fn capture_midi_runs_what_the_studio_captured_as_one_undo_step() {
+        use crate::testing::FakeHost;
+        let mut s = Studio::new();
+        assert!(s.call("capture_midi", json!({})).is_err(), "no live input");
+        let t = s.ok(
+            "create_track",
+            json!({ "name": "Keys", "instrument": "basic" }),
+        )["track"]
+            .as_u64()
+            .unwrap();
+        s.host = Some(FakeHost::default());
+        assert!(s
+            .call("capture_midi", json!({}))
+            .unwrap_err()
+            .contains("nothing to capture"));
+        assert_eq!(s.ok("get_live_setup", json!({}))["capture_notes"], 0);
+        let note = NoteSpec {
+            pitch: 60,
+            start: 0.5,
+            length: 1.0,
+            velocity: 0.8,
+        };
+        s.host.as_mut().unwrap().capture = Some(crate::CapturedMidi {
+            commands: vec![Command::RecordMidi {
+                track: t,
+                start: 4.0,
+                length: 4.0,
+                mode: RecordMode::Overdub,
+                takes: vec![vec![note]],
+            }],
+            detail: json!({ "capture": true, "start": 4.0, "end": 8.0, "midi": { "notes": 1, "tracks": [t] } }),
+        });
+        let out = s.ok("capture_midi", json!({ "track": "Keys", "start": 4 }));
+        assert_eq!(out["notes"], 1);
+        assert_eq!(s.host.as_ref().unwrap().captures[1], (Some(t), Some(4.0)));
+        assert_eq!(s.project().clips[0].start, 4.0);
+        s.session.undo(&Actor::human(), Source::Ui);
+        assert!(s.project().clips.is_empty());
+        assert!(s.call("capture_midi", json!({ "start": -1 })).is_err());
     }
 }

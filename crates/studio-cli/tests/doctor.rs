@@ -19,7 +19,15 @@ fn doctor_reports_the_data_folder_and_catalogue() {
     assert_eq!(v["data"]["writable"], true, "{v}");
     assert!(v["devices"]["instruments"].as_u64().unwrap() > 0);
     assert!(v["mcp_tools"].as_u64().unwrap() > 10);
-    assert_eq!(v["plugins"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        v["plugins"].as_array().unwrap().len(),
+        3,
+        "CLAP, VST3 and LV2"
+    );
+    let rt = &v["realtime"]["system"];
+    assert!(rt["possible"].is_boolean(), "{v}");
+    assert_eq!(rt["possible"] == true, rt.get("advice").is_none(), "{v}");
+    assert!(v["realtime"]["audio_thread"].is_null(), "{v}");
     Command::cargo_bin("nervess")
         .unwrap()
         .args(["doctor", "--no-audio", "--data"])
@@ -28,6 +36,9 @@ fn doctor_reports_the_data_folder_and_catalogue() {
         .success()
         .stdout(
             predicate::str::contains("- Audio: not checked")
-                .and(predicate::str::contains("Devices:")),
+                .and(predicate::str::contains("Devices:"))
+                .and(predicate::str::contains(
+                    "- Realtime: audio thread not checked",
+                )),
         );
 }

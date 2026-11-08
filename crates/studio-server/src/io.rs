@@ -48,6 +48,8 @@ impl NoteSink for ServerNotes {
 
 pub struct Io {
     pub live: Live,
+    /// Sends what external instruments play to the MIDI output ports.
+    pub midi_out: studio_io::OutputPump,
     events: Mutex<Option<Receiver<LiveEvent>>>,
 }
 
@@ -55,7 +57,10 @@ impl Io {
     /// Live input on this build's ports (none without the `hardware` feature).
     pub fn new(audio: Arc<Shared<Audio>>, data_dir: &Path) -> Self {
         let (midi, audio_in, hardware) = studio_io::system_ports();
-        Self::with_ports(audio, data_dir, midi, audio_in, hardware)
+        let mut io = Self::with_ports(audio, data_dir, midi, audio_in, hardware);
+        io.midi_out = studio_io::OutputPump::start(studio_io::system_outputs());
+        io.live.set_midi_outputs(studio_io::system_outputs());
+        io
     }
 
     /// Live input on given ports (tests use fakes). Installs the metronome and input monitoring
@@ -80,8 +85,12 @@ impl Io {
             recordings_dir: data_dir.join("recordings"),
             hardware,
         });
+        for e in live.load_controller_scripts(&data_dir.join("controllers")) {
+            eprintln!("controller script: {e}");
+        }
         let io = Self {
             live,
+            midi_out: studio_io::OutputPump::start(Box::new(studio_io::midi_out::NoMidiOut)),
             events: Mutex::new(Some(events)),
         };
         io.install_hook(&audio);
@@ -131,7 +140,7 @@ pub fn handle(st: &AppState, e: LiveEvent) -> bool {
             }
             false
         }
-        LiveEvent::Learned { command } => {
+        LiveEvent::Learned { command } | LiveEvent::Step { command } => {
             let ok = st
                 .studio
                 .lock()
@@ -165,8 +174,67 @@ pub fn handle(st: &AppState, e: LiveEvent) -> bool {
             }));
             false
         }
+        LiveEvent::Transport(action) => {
+            crate::surface::transport(st, action);
+            true
+        }
         LiveEvent::Status => true,
+        LiveEvent::Sync { event, bpm } => {
+            follow_clock(st, event, bpm);
+            true
+        }
     }
+}
+
+/// The transport follows the clock master: it starts where the master starts (taking the
+/// master's tempo when it differs by more than half a BPM), stops when it stops, and moves
+/// where it locates.
+fn follow_clock(st: &AppState, event: studio_io::sync::ClockEvent, bpm: Option<f64>) {
+    use studio_io::sync::ClockEvent;
+    let me = Actor::human();
+    let note = |what: &str, detail: Value| {
+        st.studio
+            .lock()
+            .unwrap()
+            .session
+            .note_event(&me, Source::Ui, what, detail);
+    };
+    let t = match event {
+        ClockEvent::Started { beat } => {
+            if let Some(bpm) = bpm.filter(|b| (20.0..=999.0).contains(b)) {
+                let mut studio = st.studio.lock().unwrap();
+                if (studio.session.project().tempo_bpm - bpm).abs() > 0.5 {
+                    let ok = studio
+                        .session
+                        .execute(&me, Source::Ui, studio_core::Command::SetTempo { bpm })
+                        .is_ok();
+                    drop(studio);
+                    if ok {
+                        st.changed();
+                    }
+                }
+            }
+            let mut audio = st.audio.lock().unwrap();
+            audio.seek(beat);
+            let t = audio.play();
+            drop(audio);
+            note(
+                "play",
+                json!({ "position_beats": beat, "from": "midi_clock" }),
+            );
+            t
+        }
+        ClockEvent::Stopped { beat } => {
+            let t = st.audio.lock().unwrap().stop();
+            note(
+                "stop",
+                json!({ "position_beats": beat, "from": "midi_clock" }),
+            );
+            t
+        }
+        ClockEvent::Located { beat } => st.audio.lock().unwrap().seek(beat),
+    };
+    st.broadcast(&crate::transport::transport_msg(t));
 }
 
 /// Runs live input: every 10 ms executes what it asked for, drives recordings (`tick`), and
@@ -178,6 +246,8 @@ pub async fn run(st: AppState) {
     let mut tick = tokio::time::interval(Duration::from_millis(10));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut n = 0u64;
+    let mut seen_playing = false;
+    let mut rescan_error: Option<String> = None;
     loop {
         tick.tick().await;
         n += 1;
@@ -192,21 +262,52 @@ pub async fn run(st: AppState) {
         if dirty {
             st.broadcast(&st.io.status_msg());
         }
+        if land_if_stopped(&st, &mut seen_playing) {
+            st.broadcast(&st.io.status_msg());
+        }
         let recording = st.io.live.is_recording();
-        if recording {
-            if let Err(e) = st.io.live.tick() {
-                eprintln!("recording: {e}");
-            }
+        if let Err(e) = st.io.live.tick() {
+            eprintln!("recording: {e}");
         }
         // Controllers plugged in or out show up within two seconds; one that comes back
         // connects again.
+        // A machine without MIDI says so once, not every two seconds for as long as it runs.
         if n % 200 == 0 && st.io.live.is_hardware() {
-            if let Err(e) = st.io.live.rescan_midi() {
-                eprintln!("midi rescan: {e}");
+            let failed = st.io.live.rescan_midi().err().map(|e| e.to_string());
+            if failed.is_some() && failed != rescan_error {
+                eprintln!("midi rescan: {}", failed.as_deref().unwrap_or_default());
             }
+            rescan_error = failed;
+        }
+        if n % 10 == 0 {
+            // Play and record lights follow the transport.
+            st.io.live.refresh_feedback();
         }
         if n % 10 == 0 && (recording || st.io.live.status().monitoring) {
             st.broadcast(&st.io.status_msg());
         }
     }
+}
+
+/// Lands a recording whose transport stopped some other way than through `/api/io/record/stop`
+/// or `/api/transport` (an agent's `stop`, the output going away): once the transport has been
+/// seen running during the recording and then is not, the take is kept, as with a stop button.
+/// `seen_playing` is the caller's memory between calls. Returns whether it landed one.
+pub fn land_if_stopped(st: &AppState, seen_playing: &mut bool) -> bool {
+    if !st.io.live.is_recording() {
+        *seen_playing = false;
+        return false;
+    }
+    let playing = st.audio.lock().unwrap().status().playing;
+    if playing {
+        *seen_playing = true;
+        return false;
+    }
+    if !std::mem::take(seen_playing) {
+        return false;
+    }
+    if let Err(e) = crate::routes::io::finish_recording(st) {
+        eprintln!("recording: {e}");
+    }
+    true
 }

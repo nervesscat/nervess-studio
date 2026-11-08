@@ -12,8 +12,8 @@ use studio_device::Unit;
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler,
     IComponentTrait, IConnectionPoint, IConnectionPointTrait, IEditController,
-    IEditControllerTrait, MediaTypes_, ParameterInfo, ParameterInfo_::ParameterFlags_, SpeakerArr,
-    SpeakerArrangement, String128,
+    IEditControllerTrait, IMidiMapping, IMidiMappingTrait, MediaTypes_, ParamID, ParameterInfo,
+    ParameterInfo_::ParameterFlags_, SpeakerArr, SpeakerArrangement, String128,
 };
 use vst3::Steinberg::{kResultOk, FUnknown, IBStream, IPluginBaseTrait, IPluginFactoryTrait, TUID};
 use vst3::{ComPtr, ComWrapper, Interface};
@@ -51,6 +51,11 @@ pub(crate) enum Scale {
 pub(crate) struct Bus {
     pub channels: u32,
     pub main: bool,
+}
+
+/// The input bus the studio feeds a sidechain key into: the first auxiliary bus with channels.
+pub(crate) fn sidechain_bus(inputs: &[Bus]) -> Option<usize> {
+    inputs.iter().position(|b| !b.main && b.channels > 0)
 }
 
 pub(crate) struct Plugin {
@@ -151,6 +156,15 @@ impl Plugin {
         }
         plugin.sync_controller();
         Ok(plugin)
+    }
+
+    /// The parameter the plugin maps a MIDI controller to on bus 0, channel 0 (VST3 has no MIDI:
+    /// pitch bend and the mod wheel reach a plugin as the parameters its `IMidiMapping` names).
+    pub fn midi_param(&self, controller: i16) -> Option<ParamID> {
+        let mapping = self.controller.as_ref()?.cast::<IMidiMapping>()?;
+        let mut id: ParamID = 0;
+        let r = unsafe { mapping.getMidiControllerAssignment(0, 0, controller, &mut id) };
+        (r == kResultOk).then_some(id)
     }
 
     /// Hands the component's state to a separate controller so their parameters agree.
@@ -262,7 +276,7 @@ impl Plugin {
     }
 
     /// Asks for stereo main buses (other buses keep their arrangement), activates the main
-    /// buses and the first event input, sets up processing and activates the component.
+    /// buses, the sidechain ([`sidechain_bus`]) and the first event input, sets up processing and activates the component.
     pub fn activate(&self, sample_rate: f64, max_frames: i32) -> Result<(), String> {
         use vst3::Steinberg::Vst::{ProcessModes_, ProcessSetup, SymbolicSampleSizes_};
         let arrangement = |input: bool| -> Vec<SpeakerArrangement> {
@@ -301,12 +315,13 @@ impl Plugin {
             BusDirections_::kInput as i32,
             BusDirections_::kOutput as i32,
         );
-        for (dir, buses) in [(input, self.buses(true)), (output, self.buses(false))] {
+        let ins = self.buses(true);
+        let sidechain = sidechain_bus(&ins);
+        for (dir, buses) in [(input, ins), (output, self.buses(false))] {
             for (i, b) in buses.iter().enumerate() {
-                unsafe {
-                    self.component
-                        .activateBus(audio, dir, i as i32, b.main as u8)
-                };
+                // The main buses, and on the input side the sidechain.
+                let on = b.main || (dir == input && Some(i) == sidechain);
+                unsafe { self.component.activateBus(audio, dir, i as i32, on as u8) };
             }
         }
         if unsafe { self.component.getBusCount(event, input) } > 0 {

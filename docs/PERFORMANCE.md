@@ -23,6 +23,14 @@ tracked here. Numbers come from `crates/studio-bench`:
   plus tempo changes, `reset` and the sidechain path, since `Renderer::apply` runs those
   on the audio thread too. A new device passes it or names the parameter that allocated.
 
+- `cargo test -p studio-bench --test scale` holds a **scale project** to a budget: 100
+  instrument tracks cycling through every built-in synth, each with 4 effects cycling through
+  every built-in effect (500 devices), a note a beat and a chord a bar. On the realtime pool
+  it must render at 0.8x real time or better (best of three; about 1.2x on 4 threads today, in
+  the test profile). One parameter edit must prepare in under 50 ms on the control side (0.6 ms
+  today) and apply in under 2 ms on the audio thread (0.05 ms). Its callback must not allocate
+  or make a system call.
+
 "CPU (one core)" is the share of one core the device needs to keep up in real time at
 48 kHz; the real-time factor is how many times faster than real time it renders. Effects are
 fed a stereo saw with noise in half-second bursts and silences, so tails and decays to silence

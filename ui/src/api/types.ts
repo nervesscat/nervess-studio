@@ -1048,8 +1048,9 @@ export interface SamplePeaks {
   channels: number;
   frames: number;
   frames_per_bucket: number;
-  min: number[];
-  max: number[];
+  /** Rust `Vec<f32>`: an array from the JSON reply, a Float32Array from the binary one. */
+  min: ArrayLike<number>;
+  max: ArrayLike<number>;
 }
 
 /** A stored sample as GET /api/samples lists it (studio-files `SampleEntry`). */

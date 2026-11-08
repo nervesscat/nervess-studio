@@ -5,18 +5,19 @@ import { useShortcuts, type Shortcut } from "../../shortcuts";
 import { useStudio } from "../../store";
 import { type ClickMode, dropIndex, loadNarrow, muteCommands, saveNarrow, splitReturns } from "./helpers";
 import { addVcaCommand, clearSoloCommands, isHeard, linkedMuteCommands, linkedSoloCommands, linkedVolumeCommands, PAN_LAWS } from "./console";
+import { loadMeterMode, METER_MODES, saveMeterMode, type MeterMode } from "./meterModes";
 import { Scenes } from "./Scenes";
 import { Strip } from "./Strip";
 import { VcaStrip } from "./VcaStrip";
 import "./mixer.css";
 import { Connecting } from "../../components/EmptyState";
 
-/** Space the strip uses above and below the fader (colour, name, inserts, pan, buttons, peak, the
+/** Space the strip uses above and below the fader (colour, name, inserts, pan, strip stages, buttons, peak, the
  * gaps between them, its padding and the fader cap that overhangs the track). Measured; when it is
  * wrong the strips no longer fit the panel and it scrolls. */
 /** The console row (trim, polarity, width, link, VCA) with its gap. */
 const CONSOLE_ROW = 40;
-const STRIP_CHROME = 226 + CONSOLE_ROW;
+const STRIP_CHROME = 252 + CONSOLE_ROW;
 /** The sends box, when there are returns to send to. */
 const SENDS_H = 66;
 
@@ -47,6 +48,11 @@ export function Mixer() {
   const setNarrow = (on: boolean) => {
     setNarrowState(on);
     saveNarrow(on);
+  };
+  const [meterMode, setMeterModeState] = useState<MeterMode>(loadMeterMode);
+  const setMeterMode = (m: MeterMode) => {
+    setMeterModeState(m);
+    saveMeterMode(m);
   };
   const [peakReset, setPeakReset] = useState(0);
   const split = splitReturns(project?.tracks ?? []);
@@ -128,6 +134,13 @@ export function Mixer() {
             onChange={(law) => void run({ type: "set_pan_law", law })}
           />
         )}
+        <Select
+          value={meterMode}
+          options={METER_MODES}
+          onChange={setMeterMode}
+          label="Meter mode"
+          title={`Meters: ${METER_MODES.find((m) => m.value === meterMode)?.title ?? ""} (remembered)`}
+        />
         <Toggle on={narrow} onChange={setNarrow} label="Narrow" wide title="Narrow strips (remembered)" />
         <button className="mx-head-btn" title="Reset every peak readout" onClick={() => setPeakReset((n) => n + 1)}>
           Reset peaks
@@ -166,6 +179,7 @@ export function Mixer() {
                   narrow={narrow}
                   faderHeight={faderHeight}
                   peakReset={peakReset}
+                  meterMode={meterMode}
                   onMute={(mode) => void run(...linkedMuteCommands(project, t.id, mode))}
                   onSolo={(mode) => solo(project, t.id, mode)}
                   onDropStrip={(dragged, after) => {
@@ -194,6 +208,7 @@ export function Mixer() {
               narrow={false}
               faderHeight={faderHeight}
               peakReset={peakReset}
+              meterMode={meterMode}
             />
           </>
         )}

@@ -98,6 +98,16 @@
           <RealPoint time="0.0" value="0.0" interpolation="linear"/>
           <RealPoint time="8.0" value="1.0" interpolation="linear"/>
         </Points>
+        <Points id="panauto" unit="normalized">
+          <Target parameter="t1p"/>
+          <RealPoint time="0.0" value="0.0" interpolation="hold"/>
+          <RealPoint time="4.0" value="1.0" interpolation="hold"/>
+        </Points>
+        <Points id="muteauto">
+          <Target parameter="t1m"/>
+          <BoolPoint time="0.0" value="false"/>
+          <BoolPoint time="4.0" value="true"/>
+        </Points>
       </Lanes>
       <Lanes track="loop" id="looplanes">
         <Clips id="loopclips">
@@ -120,6 +130,24 @@
             </Audio>
           </Clip>
         </Clips>
+      </Lanes>
+      <Lanes track="rev" id="revlanes">
+        <Points id="thauto" unit="decibel">
+          <Target parameter="cth"/>
+          <RealPoint time="0.0" value="-30.0" interpolation="linear"/>
+          <RealPoint time="16.0" value="-10.0" interpolation="linear"/>
+        </Points>
+        <Points id="relauto">
+          <Target parameter="crel"/>
+          <RealPoint time="0.0" value="0.1"/>
+        </Points>
+      </Lanes>
+      <Lanes track="master" id="masterlanes">
+        <Points id="masterauto">
+          <Target parameter="mv"/>
+          <RealPoint time="0.0" value="1.0"/>
+          <RealPoint time="32.0" value="0.5"/>
+        </Points>
       </Lanes>
       <Lanes track="lead" id="leadlanes">
         <Notes id="loose">

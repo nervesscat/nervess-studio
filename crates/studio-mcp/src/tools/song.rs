@@ -678,7 +678,7 @@ fn compose_song(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
             color: None,
             index: None,
         })?;
-        if let Ok(info) = catalog::resolve_kind(Some(DeviceRole::Effect), "reverb") {
+        if let Ok(info) = catalog::resolve_kind(Some(DeviceRole::Effect), "fx.hall") {
             plan.push(Command::AddEffect {
                 track: Some(ret),
                 kind: info.kind.into(),
@@ -815,8 +815,10 @@ mod tests {
         assert_eq!(v["ends_bar"], 73);
         let p = s.session.project();
         assert_eq!(p.markers.len(), 7);
-        // Five parts and a return, the whole song one undo step.
+        // Five parts and a return with its reverb, the whole song one undo step.
         assert_eq!(p.tracks.len(), 6);
+        let space = p.tracks.iter().find(|t| t.name == "Space").unwrap();
+        assert_eq!(space.bus.effects.len(), 1, "the return has a reverb");
         s.call("undo", json!({})).unwrap();
         assert!(s.session.project().tracks.is_empty());
     }

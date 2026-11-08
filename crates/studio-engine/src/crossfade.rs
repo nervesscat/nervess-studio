@@ -72,6 +72,7 @@ mod tests {
             reverse_anchor: 0.0,
             dc: [0.0; 2],
             envelope: Vec::new(),
+            rendered: false,
         }
     }
 

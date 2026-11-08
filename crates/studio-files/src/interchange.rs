@@ -2,7 +2,7 @@
 //! and the HTTP API. Each format's own module does the reading; this picks it by the file's
 //! extension (or a name) and gives back the same summary for all.
 
-use crate::{dawproject, flp, io_err, musicxml, musicxml_import, Error, Result};
+use crate::{als, dawproject, flp, io_err, musicxml, musicxml_import, rpp, Error, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use studio_core::{Beats, Command, Project};
@@ -19,16 +19,28 @@ pub enum Format {
     /// part becomes a track with its notes as a MIDI clip.
     #[serde(rename = "musicxml")]
     MusicXml,
+    /// `.als`: an Ableton Live set.
+    Als,
+    /// `.rpp`: REAPER.
+    Rpp,
 }
 
 impl Format {
-    pub const ALL: [Format; 3] = [Format::DawProject, Format::Flp, Format::MusicXml];
+    pub const ALL: [Format; 5] = [
+        Format::DawProject,
+        Format::Flp,
+        Format::MusicXml,
+        Format::Als,
+        Format::Rpp,
+    ];
 
     pub fn extension(self) -> &'static str {
         match self {
             Format::DawProject => dawproject::EXTENSION,
             Format::Flp => flp::EXTENSION,
             Format::MusicXml => musicxml::EXTENSION,
+            Format::Als => als::EXTENSION,
+            Format::Rpp => rpp::EXTENSION,
         }
     }
 
@@ -38,6 +50,8 @@ impl Format {
             Format::DawProject => "DAWproject",
             Format::Flp => "FL Studio project",
             Format::MusicXml => "MusicXML score",
+            Format::Als => "Ableton Live set",
+            Format::Rpp => "REAPER project",
         }
     }
 
@@ -62,6 +76,8 @@ impl Format {
                 || match f {
                     Format::Flp => n == "fl studio",
                     Format::MusicXml => n == "music xml" || n == musicxml::COMPRESSED_EXTENSION,
+                    Format::Als => n == "ableton",
+                    Format::Rpp => n == "reaper",
                     Format::DawProject => false,
                 }
         })
@@ -176,6 +192,51 @@ pub fn import(format: Format, project: &Project, bytes: &[u8], opts: &Options) -
                 length_beats: i.length_beats,
             }
         }
+        Format::Als | Format::Rpp => {
+            let (i, application) = if format == Format::Als {
+                let o = als::ImportOptions {
+                    base_dir: opts.base_dir.clone(),
+                    at: opts.at,
+                    whole_project: opts.whole_project,
+                    instrument: None,
+                };
+                let i = als::import(project, bytes, &o)?;
+                let app = i.application.clone();
+                (
+                    (i.commands, i.name, i.tempo_bpm, i.tracks, i.clips, i.notes),
+                    (app, i.plugins, i.warnings, i.audio_files, i.length_beats),
+                )
+            } else {
+                let o = rpp::ImportOptions {
+                    base_dir: opts.base_dir.clone(),
+                    at: opts.at,
+                    whole_project: opts.whole_project,
+                    instrument: None,
+                };
+                let i = rpp::import(project, bytes, &o)?;
+                let app = i.application.clone();
+                (
+                    (i.commands, i.name, i.tempo_bpm, i.tracks, i.clips, i.notes),
+                    (app, i.plugins, i.warnings, i.audio_files, i.length_beats),
+                )
+            };
+            let (commands, name, tempo_bpm, tracks, clips, notes) = i;
+            let (application, plugins, warnings, audio_files, length_beats) = application;
+            Summary {
+                format,
+                commands,
+                application,
+                name,
+                tempo_bpm,
+                tracks,
+                clips,
+                notes,
+                plugins,
+                warnings,
+                audio_files,
+                length_beats,
+            }
+        }
     })
 }
 
@@ -224,6 +285,8 @@ mod tests {
         assert_eq!(Format::named("FL Studio"), Some(Format::Flp));
         assert_eq!(Format::named("dawproject"), Some(Format::DawProject));
         assert_eq!(Format::named("wav"), None);
+        assert_eq!(Format::of_path(Path::new("Set.als")), Some(Format::Als));
+        assert_eq!(Format::named("reaper"), Some(Format::Rpp));
         assert_eq!(
             Format::of_path(Path::new("score.MUSICXML")),
             Some(Format::MusicXml)

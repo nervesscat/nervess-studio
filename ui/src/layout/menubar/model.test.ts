@@ -49,6 +49,14 @@ describe("menu bar", () => {
     for (const m of menus) expect(m.label.toLowerCase()).toContain(m.mnemonic.toLowerCase());
   });
 
+  it("exports the score as plain MusicXML or as the compressed .mxl", () => {
+    const menus = buildMenus(fromGlobal(), state, actions);
+    item(menus, "file", "Export score (MusicXML)").run!();
+    expect(actions.exportScore).toHaveBeenLastCalledWith();
+    item(menus, "file", "Export score (compressed MXL)").run!();
+    expect(actions.exportScore).toHaveBeenLastCalledWith(true);
+  });
+
   it("names every global shortcut it uses by a label that exists", () => {
     // Items built from global shortcuts must be enabled when the global ones are all there.
     const menus = buildMenus(fromGlobal(), state, actions);

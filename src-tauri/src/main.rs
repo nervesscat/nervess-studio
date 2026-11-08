@@ -10,13 +10,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+#[cfg(target_os = "linux")]
+mod appid;
 mod args;
 mod audio;
 mod close;
 mod drop;
+#[cfg(target_os = "linux")]
+mod gpu;
+#[cfg(target_os = "linux")]
+mod inhibit;
+mod logfile;
 mod menu;
 #[cfg(target_os = "linux")]
 mod mpris;
+#[cfg(target_os = "linux")]
+mod recent;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -42,12 +51,20 @@ fn main() {
         print!("{text}");
         return;
     }
+    logfile::tee_stderr();
+    #[cfg(target_os = "linux")]
+    gpu::apply();
+    #[cfg(target_os = "linux")]
+    appid::set();
     tauri::Builder::default()
         // First, so a second launch hands over its arguments before it builds anything.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             focus(app);
             if let Some(path) = args::project_arg(argv.iter().skip(1).cloned(), Path::new(&cwd)) {
                 api::open_project(app, path);
+            } else if args::wants_new(&argv) {
+                // As File › New Project: the UI asks first if there are unsaved changes.
+                menu::ui_action(app, "New project");
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -123,6 +140,8 @@ async fn boot(app: AppHandle, project: Option<PathBuf>) {
     audio::check(&app, &state);
     #[cfg(target_os = "linux")]
     mpris::start(&app);
+    #[cfg(target_os = "linux")]
+    inhibit::start(&app);
 }
 
 /// Starts the studio in-process on a free port. A project that fails to open is reported and

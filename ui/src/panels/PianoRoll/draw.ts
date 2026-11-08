@@ -3,6 +3,8 @@
 import { tint } from "./ghosts";
 import type { Id, Note } from "../../api/types";
 import { drumLabel } from "./drummap";
+import type { ChordSpan } from "./chordTrack";
+import { drawChords } from "./drawChords";
 import {
   beatToX, drumW, gridBottom, inScale, isBlackKey, KEYS_W, pitchName, pitchOfRow, pitchToY, rowOfPitch, RULER_H, topRow, VEL_H, type Rect,
   type View,
@@ -65,6 +67,8 @@ export interface Scene {
    * drawn over them.
    */
   layers?: { still: readonly Note[]; moving: readonly Note[] } | null;
+  /** The chord track, named along the top of the grid (off: null). */
+  chords?: readonly ChordSpan[] | null;
 }
 
 export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): void {
@@ -172,6 +176,7 @@ export function draw(ctx: CanvasRenderingContext2D, s: Scene, pal: Palette): voi
     ctx.lineTo(px, gb);
     ctx.stroke();
   }
+  if (s.chords) drawChords(ctx, s.chords, v, pal, W);
   ctx.restore();
 
   // ---- Ruler ----

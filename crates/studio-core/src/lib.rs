@@ -12,15 +12,23 @@ pub mod history;
 pub mod links;
 pub mod live;
 pub mod model;
+pub mod range;
+pub mod routing;
 pub mod session;
+pub mod warp;
 
-pub use audio_clip::{AudioClipProps, AudioClipPropsChange, FadeCurve, GainPoint};
+pub use audio_clip::{AudioClipProps, AudioClipPropsChange, FadeCurve, GainPoint, NormalizeMode};
 pub use command::{apply, Command, CommandError, NoteSpec, NoteTransform, Outcome};
 pub use history::{History, Step};
 pub use model::*;
 pub use session::{Action, ActionSink, Actor, ActorKind, Session, Source};
+pub use warp::{Warp, WarpMap, WarpMarker, WarpMode};
 
 #[cfg(test)]
 mod meter_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod channel_tests;
+mod routing_tests;

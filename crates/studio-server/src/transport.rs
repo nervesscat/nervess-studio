@@ -50,6 +50,19 @@ pub fn set_output(device: Option<String>, buffer_frames: Option<u32>) {
     *OUTPUT.write().unwrap_or_else(|e| e.into_inner()) = (device, buffer_frames);
 }
 
+/// The output device and buffer size asked for (`None`: the defaults).
+pub fn output_choice() -> (Option<String>, Option<u32>) {
+    OUTPUT.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The names of the output devices there are now (none when built without audio output).
+pub fn output_devices() -> Vec<String> {
+    #[cfg(feature = "audio")]
+    return studio_engine::output::output_device_names();
+    #[cfg(not(feature = "audio"))]
+    Vec::new()
+}
+
 /// What the studio plays on: `GET /api/audio`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudioInfo {
@@ -59,6 +72,8 @@ pub struct AudioInfo {
     pub channels: u16,
     /// Why there is no device, when there is none.
     pub fallback: Option<String>,
+    /// How the audio thread is scheduled (realtime or not, and how); `None` on the silent clock.
+    pub realtime: Option<studio_engine::rt::RealtimeStatus>,
 }
 
 /// Sample rate of the silent clock.
@@ -173,9 +188,16 @@ impl Audio {
         let config = studio_engine::output::OutputConfig {
             device,
             buffer_frames,
+            ..Default::default()
         };
         let engine = studio_engine::output::AudioEngine::start_with(&config).map_err(|e| e.0)?;
         let i = engine.info().clone();
+        if i.realtime.via == "none" {
+            eprintln!(
+                "audio output: the audio thread runs at {} (see nervess doctor)",
+                i.realtime.describe()
+            );
+        }
         let monitor = engine.monitor();
         Ok(Self::with(
             Output::Device(engine),
@@ -185,6 +207,7 @@ impl Audio {
                 sample_rate: i.sample_rate,
                 channels: i.channels,
                 fallback: None,
+                realtime: Some(i.realtime),
             },
         ))
     }
@@ -205,6 +228,7 @@ impl Audio {
                 sample_rate: CLOCK_RATE,
                 channels: 2,
                 fallback: Some(fallback),
+                realtime: None,
             },
         )
     }
@@ -239,6 +263,17 @@ impl Audio {
         if was.playing {
             self.play();
         }
+    }
+
+    /// The output said its device went away: it will not call back again.
+    pub fn device_lost(&self) -> bool {
+        self.monitor.device_lost()
+    }
+
+    /// On the silent clock because the device did not open (not because silence was asked
+    /// for): worth trying the device again now and then.
+    pub fn waiting_for_device(&self) -> bool {
+        self.mode == AudioMode::Auto && self.info.device.is_none()
     }
 
     /// Whether the engine should be playing but has not moved for a while: its device stopped
@@ -478,7 +513,7 @@ pub fn lit_frame(frame: &MeterFrame, stopped: bool) -> bool {
         || frame.reduction.values().any(|db| *db >= reduction)
 }
 
-/// `{type:"meters", tracks:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
+/// `{type:"meters", tracks:{id:[l,r]}, track_rms:{id:[l,r]}, master:[l,r], master_rms:[l,r], master_analysis:{..}}`
 /// (linear peaks and RMS; correlation, balance, width and band levels of the master), and
 /// whether any is lit (see [`lit_frame`]).
 pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
@@ -492,6 +527,18 @@ pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
         .collect();
     let any = lit_frame(&frame, stopped);
     let mut msg = json!({ "type": "meters", "tracks": tracks, "master": quiet(&frame.master) });
+    if !frame.track_rms.is_empty() {
+        // RMS per track, silenced with its peak, for the mixer's RMS and K-scale meters.
+        let rms: serde_json::Map<String, Value> = frame
+            .track_rms
+            .iter()
+            .map(|(id, r)| {
+                let lit = frame.tracks.get(id).is_some_and(lit);
+                (id.to_string(), json!(if lit { *r } else { [0.0; 2] }))
+            })
+            .collect();
+        msg["track_rms"] = Value::Object(rms);
+    }
     let master_lit = lit(&frame.master);
     msg["master_rms"] = json!(if master_lit {
         frame.master_rms
@@ -512,6 +559,16 @@ pub fn meters_msg(monitor: &Monitor, stopped: bool) -> (Value, bool) {
             .collect();
         msg["reduction"] = Value::Object(reduction);
     }
+    if !frame.dsp.is_empty() {
+        // Each track's share of the audio deadline (1.0 = all of it), for the mixer's DSP
+        // readouts.
+        let dsp: serde_json::Map<String, Value> = frame
+            .dsp
+            .iter()
+            .map(|(id, d)| (id.to_string(), json!((d * 10_000.0).round() / 10_000.0)))
+            .collect();
+        msg["dsp"] = Value::Object(dsp);
+    }
     (msg, any)
 }
 
@@ -523,24 +580,38 @@ pub async fn run(st: AppState) {
     transport_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     meter_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut was_lit = false;
-    let mut last_reopen: Option<Instant> = None;
+    let mut reconnect = crate::reconnect::Reconnect::new();
     loop {
         tokio::select! {
             _ = transport_tick.tick() => {
-                let (s, stalled) = {
+                let (status, why) = {
                     let mut a = st.audio.lock().unwrap();
                     a.poll();
-                    if !a.is_playing() {
-                        continue;
-                    }
-                    (a.status(), a.stalled())
+                    let playing = a.is_playing();
+                    let stalled = playing && a.stalled();
+                    let why = reconnect.check(
+                        Instant::now(),
+                        a.device_lost(),
+                        stalled,
+                        a.waiting_for_device(),
+                    );
+                    (playing.then(|| a.status()), why)
                 };
-                st.broadcast(&transport_msg(s));
-                if stalled && last_reopen.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
-                    tracing::warn!("audio output stalled; reopening it");
-                    last_reopen = Some(Instant::now());
-                    let st = st.clone();
-                    let _ = tokio::task::spawn_blocking(move || reopen(&st, None)).await;
+                if let Some(s) = status {
+                    st.broadcast(&transport_msg(s));
+                }
+                if let Some(why) = why {
+                    if why != crate::reconnect::Why::Retry {
+                        tracing::warn!("{}", why.describe());
+                    }
+                    let st2 = st.clone();
+                    let _ = tokio::task::spawn_blocking(move || reopen(&st2, None)).await;
+                    let a = st.audio.lock().unwrap();
+                    let on_device = a.info().device.is_some();
+                    if why == crate::reconnect::Why::Retry && on_device {
+                        tracing::info!("audio output: {} is back", a.info().device.as_deref().unwrap_or("?"));
+                    }
+                    reconnect.opened(on_device);
                 }
             }
             _ = meter_tick.tick() => {
@@ -679,6 +750,13 @@ mod tests {
         std::thread::sleep(STALL + Duration::from_millis(100));
         a.play();
         assert!(!a.stalled());
+    }
+
+    #[test]
+    fn silence_asked_for_is_not_retried_and_the_clock_never_loses_its_device() {
+        let a = Audio::open(AudioMode::Silent);
+        assert!(!a.waiting_for_device());
+        assert!(!a.device_lost());
     }
 
     #[test]

@@ -20,6 +20,24 @@ pub fn tools() -> Vec<Tool> {
             }, "required": ["clip", "segments"] }),
             call: comp_takes,
         },
+        Tool {
+            name: "flatten_takes",
+            description: "Commit what a clip plays (a chosen take or a comp) and drop all its takes, as one undo step.",
+            input_schema: || json!({ "type": "object", "properties": {
+                "clip": { "type": ["integer", "string"] },
+            }, "required": ["clip"] }),
+            call: flatten_takes,
+        },
+        Tool {
+            name: "rename_take",
+            description: "Rename one of a clip's takes (`take`: id, name or 1-based number), e.g. \"Keeper\".",
+            input_schema: || json!({ "type": "object", "properties": {
+                "clip": { "type": ["integer", "string"] },
+                "take": { "type": ["integer", "string"] },
+                "name": { "type": "string" },
+            }, "required": ["clip", "take", "name"] }),
+            call: rename_take,
+        },
     ]
 }
 
@@ -58,6 +76,35 @@ fn summary(p: &Project, c: &Clip) -> Value {
         })).collect::<Vec<_>>()),
         "track": p.track(c.track).map(|t| t.name.clone()),
     })
+}
+
+fn flatten_takes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let clip = resolve::clip_arg(ctx.session.project(), a, "clip")?;
+    crate::plan::run(ctx, vec![Command::FlattenTakes { clip }])?;
+    let p = ctx.session.project();
+    let c = p.clip(clip).ok_or("no such clip")?;
+    Ok(reply(ctx, json!({ "clips": [summary(p, c)] })))
+}
+
+fn rename_take(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
+    let p = ctx.session.project();
+    let clip_id = resolve::clip_arg(p, a, "clip")?;
+    let clip = p.clip(clip_id).ok_or("no such clip")?;
+    let take = take_of(clip, a.get("take").ok_or("missing argument `take`")?)?;
+    let name = crate::args::str(a, "name")?.to_string();
+    crate::plan::run(
+        ctx,
+        vec![Command::RenameTake {
+            clip: clip_id,
+            take,
+            name,
+        }],
+    )?;
+    let c = ctx.session.project().clip(clip_id);
+    Ok(reply(
+        ctx,
+        json!({ "takes": c.map(|c| c.takes.iter().map(|t| json!({ "id": t.id, "name": t.name })).collect::<Vec<_>>()) }),
+    ))
 }
 
 fn comp_takes(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
@@ -154,5 +201,12 @@ mod tests {
             )
             .unwrap_err()
             .contains("takes:"));
+        let out = s.ok(
+            "rename_take",
+            json!({ "clip": clip, "take": 1, "name": "Keeper" }),
+        );
+        assert_eq!(out["takes"][0]["name"], "Keeper");
+        s.ok("flatten_takes", json!({ "clip": clip }));
+        assert!(s.project().clips[0].takes.is_empty());
     }
 }

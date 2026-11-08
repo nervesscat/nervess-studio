@@ -1,0 +1,7 @@
+# Trap with an own form: compose_song with named sections (energies guessed from the names), a chorus that drops the lead in, then a streaming master.
+{"name":"compose_song","arguments":{"genre":"trap","key":"G minor","tempo":140,"sections":[{"name":"Intro","bars":4},{"name":"Verse","bars":8},{"name":"Hook","bars":8},{"name":"Verse 2","bars":8},{"name":"Hook 2","bars":8},{"name":"Outro","bars":4,"parts":["chords"]}]}}
+{"expect":{"key":"G minor","sections.5.parts.length":1,"ends_bar":41}}
+{"name":"compose_song","arguments":{"genre":"polka"},"error":"genres"}
+{"name":"master_chain","arguments":{"style":"streaming"}}
+{"name":"analyze_mix","arguments":{"tracks":false}}
+{"expect":{"master.clipped_samples":0}}

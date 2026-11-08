@@ -3,6 +3,10 @@
 //! - `GET /api/io` → the IO status (ports, selected input, record settings and state, learn).
 //! - `GET /api/io/midi/outputs` → `{ports: [{id, name}], open: [id]}`: the MIDI outputs an
 //!   external instrument (`synth.external`, its `port` data) can play, and those in use.
+//! - `POST /api/io/midi/clock-in {port|null}`: follow the clock, Start / Stop and Song
+//!   Position of a MIDI input (an external master), or stop following.
+//! - `POST /api/io/midi/timecode-in {follow}`: follow the clock master's MIDI Time Code instead of its clock
+//! - `POST /api/io/midi/mtc-out {rate|null}`: send MIDI Time Code with the clock at 24, 25, 29.97 or 30
 //! - `POST /api/io/midi/clock-out {port|null}`: send MIDI clock, Start / Stop / Song Position
 //!   to an output port (the studio as clock master), or stop sending.
 //! - `POST /api/io/midi/route {id, route: {channels, block, channel, transpose, thru}}`: what an
@@ -19,6 +23,9 @@
 //!   recording becomes a clip (on `track`, else the armed instrument tracks), as one undo
 //!   step, logged as a `recording` event with `capture: true`. → `{status, created, notes}`;
 //!   400 when nothing was played. `status.capture_notes` says how many notes it would take.
+//! - `POST /api/io/step {clip, cursor?, step?, gate?}` turns step input on (notes and chords
+//!   played while not recording land in the clip at the cursor, which moves on by a step),
+//!   `{clip: null}` turns it off; `POST /api/io/step/advance {steps}` rests (1) or goes back (-1).
 //! - `POST /api/io/learn {target}`, `/learn/cancel {}`: MIDI learn.
 //! - `GET /api/io/midi/monitor?since=<seq>` → `{messages, next, dropped}`: the MIDI monitor, the
 //!   last messages from every connected input after `since` (oldest first), each
@@ -44,6 +51,9 @@ pub fn router() -> Router<AppState> {
         .route("/api/io", get(status))
         .route("/api/io/midi/outputs", get(midi_outputs))
         .route("/api/io/midi/clock-out", post(clock_out))
+        .route("/api/io/midi/mtc-out", post(mtc_out))
+        .route("/api/io/midi/timecode-in", post(timecode_in))
+        .route("/api/io/midi/clock-in", post(clock_in))
         .route("/api/io/midi/connect", post(connect))
         .route("/api/io/midi/route", post(midi_route))
         .route("/api/io/midi/disconnect", post(disconnect))
@@ -56,6 +66,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/io/record/stop", post(record_stop))
         .route("/api/io/note", post(note))
         .route("/api/io/capture", post(capture))
+        .route("/api/io/step", post(step))
+        .route("/api/io/step/advance", post(step_advance))
         .route("/api/io/learn", post(learn))
         .route("/api/io/learn/cancel", post(learn_cancel))
 }
@@ -86,6 +98,57 @@ async fn midi_outputs(State(st): State<AppState>) -> Response {
 #[derive(Deserialize)]
 struct ClockOutBody {
     port: Option<String>,
+}
+
+async fn clock_in(State(st): State<AppState>, Json(b): Json<ClockOutBody>) -> Response {
+    let port = b.port.filter(|p| !p.is_empty());
+    if let Some(p) = &port {
+        if !st.io.live.status().midi_inputs.iter().any(|i| &i.id == p) {
+            return error(StatusCode::NOT_FOUND, format!("no MIDI input {p:?}"));
+        }
+    }
+    st.io.live.set_clock_in(port);
+    Json(st.io.live.status()).into_response()
+}
+
+#[derive(Deserialize)]
+struct TimecodeInBody {
+    /// Follow the clock master's MIDI Time Code (its clock input must be chosen first).
+    follow: bool,
+}
+
+async fn timecode_in(State(st): State<AppState>, Json(b): Json<TimecodeInBody>) -> Response {
+    if b.follow && st.io.live.status().clock_in.is_none() {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "choose a clock input (clock-in) before following its timecode",
+        );
+    }
+    st.io.live.set_timecode_follow(b.follow);
+    Json(st.io.live.status()).into_response()
+}
+
+#[derive(Deserialize)]
+struct MtcOutBody {
+    /// "24", "25", "29.97" or "30"; null stops it.
+    rate: Option<String>,
+}
+
+async fn mtc_out(State(st): State<AppState>, Json(b): Json<MtcOutBody>) -> Response {
+    let rate = match b.rate.as_deref() {
+        None => None,
+        Some(name) => match studio_io::sync::MtcRate::from_name(name) {
+            Some(r) => Some(r),
+            None => {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    format!("MTC rate {name:?}: one of 24, 25, 29.97, 30"),
+                )
+            }
+        },
+    };
+    st.io.live.set_clock_out_mtc(rate);
+    Json(st.io.live.status()).into_response()
 }
 
 async fn clock_out(State(st): State<AppState>, Json(b): Json<ClockOutBody>) -> Response {
@@ -336,4 +399,41 @@ async fn learn(State(st): State<AppState>, Json(b): Json<LearnBody>) -> Response
 async fn learn_cancel(State(st): State<AppState>, _: Option<Json<Value>>) -> Response {
     let _ = st.io.live.learn(None);
     answer(&st)
+}
+
+#[derive(Deserialize)]
+struct StepBody {
+    clip: Option<Id>,
+    cursor: Option<Beats>,
+    step: Option<Beats>,
+    gate: Option<f64>,
+}
+
+async fn step(State(st): State<AppState>, Json(b): Json<StepBody>) -> Response {
+    let was = st.io.live.status().step_input;
+    let input = b.clip.map(|clip| studio_io::StepInput {
+        clip,
+        cursor: b
+            .cursor
+            .or(was.filter(|w| w.clip == clip).map(|w| w.cursor))
+            .unwrap_or(0.0),
+        step: b.step.or(was.map(|w| w.step)).unwrap_or(0.25),
+        gate: b.gate.or(was.map(|w| w.gate)).unwrap_or(1.0),
+    });
+    match st.io.live.set_step_input(input) {
+        Ok(()) => answer(&st),
+        Err(e) => bad(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct StepsBody {
+    steps: i32,
+}
+
+async fn step_advance(State(st): State<AppState>, Json(b): Json<StepsBody>) -> Response {
+    match st.io.live.step_advance(b.steps) {
+        Ok(()) => answer(&st),
+        Err(e) => bad(e),
+    }
 }

@@ -717,3 +717,179 @@ fn an_input_route_filters_remaps_and_transposes_what_plays() {
     r.midi.send("Keystation", &[0x90, 64, 100]);
     assert_eq!(*r.played.lock().unwrap(), vec![(k, 64, true)]);
 }
+
+#[test]
+fn step_input_writes_chords_at_the_cursor_and_follows_the_keys_not_the_pedal() {
+    let mut r = rig();
+    r.run(Command::AddMidiClip {
+        track: r.keys,
+        start: 4.0,
+        length: 4.0,
+        name: None,
+    });
+    let clip = r.session.project().clips[0].id;
+    let input = StepInput {
+        clip,
+        cursor: 0.0,
+        step: 0.5,
+        gate: 1.0,
+    };
+    assert!(r
+        .live
+        .set_step_input(Some(StepInput { clip: 999, ..input }))
+        .is_err());
+    r.live.set_step_input(Some(input)).unwrap();
+    r.live.connect_midi("Keystation").unwrap();
+    r.midi.send("Keystation", &[0xb0, 64, 127]); // pedal down: ignored by step input
+    for (p, on) in [
+        (60, true),
+        (64, true),
+        (60, false),
+        (64, false),
+        (67, true),
+        (67, false),
+    ] {
+        r.live.note(p, 0.8, on, None);
+    }
+    r.live.step_advance(1).unwrap(); // a rest
+    r.live.note(72, 0.8, true, None);
+    r.live.note(72, 0.0, false, None);
+    let steps: Vec<Command> = r
+        .events
+        .try_iter()
+        .filter_map(|e| match e {
+            LiveEvent::Step { command } => Some(command),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(steps.len(), 3);
+    for c in steps {
+        r.run(c);
+    }
+    let ClipContent::Midi { notes } = &r.session.project().clips[0].content else {
+        panic!()
+    };
+    let n: Vec<_> = notes.iter().map(|n| (n.pitch, n.start)).collect();
+    assert_eq!(n, vec![(60, 0.0), (64, 0.0), (67, 0.5), (72, 1.5)]);
+    assert_eq!(r.live.status().step_input.unwrap().cursor, 2.0);
+    // The clip removed: step input goes off.
+    r.run(Command::RemoveClip { clip });
+    assert!(r.live.status().step_input.is_none());
+}
+
+#[test]
+fn the_transport_follows_an_external_clock_master() {
+    use crate::sync::ClockEvent;
+    let mut r = rig();
+    r.live.connect_midi("Knobs").unwrap();
+    r.live.set_clock_in(Some("Knobs".into()));
+    r.drain();
+    // A drum machine at 100 BPM: a tick every 25 ms.
+    fn tick(r: &Rig, t: &mut u64, n: u32) {
+        for _ in 0..n {
+            *t += 25_000;
+            r.midi.send_at("Knobs", *t, &[0xf8]);
+        }
+    }
+    let mut t = 0u64;
+    tick(&r, &mut t, 48);
+    r.midi.send_at("Knobs", t, &[0xfa]);
+    tick(&r, &mut t, 24);
+    r.midi.send_at("Knobs", t, &[0xfc]);
+    let syncs: Vec<_> = r
+        .drain()
+        .into_iter()
+        .filter_map(|e| match e {
+            LiveEvent::Sync { event, bpm } => Some((event, bpm)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(syncs.len(), 2, "{syncs:?}");
+    assert_eq!(syncs[0].0, ClockEvent::Started { beat: 0.0 });
+    assert_eq!(syncs[0].1, Some(100.0));
+    assert_eq!(syncs[1].0, ClockEvent::Stopped { beat: 1.0 });
+    let st = r.live.status();
+    let c = st.clock_in.unwrap();
+    assert_eq!(
+        (c.port.as_str(), c.running, c.bpm),
+        ("Knobs", false, Some(100.0))
+    );
+    // Clock plays nothing and stays out of the monitor; Start and Stop are shown.
+    assert!(r.played.lock().unwrap().is_empty());
+    assert_eq!(r.live.midi_monitor(0).messages.len(), 2);
+    // Not the master any more: clock is ignored.
+    r.live.set_clock_in(None);
+    r.midi.send_at("Knobs", t, &[0xfa]);
+    assert!(!r
+        .drain()
+        .iter()
+        .any(|e| matches!(e, LiveEvent::Sync { .. })));
+}
+
+#[test]
+fn the_transport_follows_a_master_timecode_when_asked() {
+    use crate::sync::{mtc_quarter_frames, MtcRate, Timecode, TimecodeEvent};
+    let mut r = rig();
+    r.live.connect_midi("Knobs").unwrap();
+    r.live.set_clock_in(Some("Knobs".into()));
+    r.live.set_timecode_follow(true);
+    r.drain();
+    // A master at 25 fps, from 10 s: two cycles of quarter frames.
+    for cycle in 0..2 {
+        let tc = Timecode::from_seconds(10.0 + cycle as f64 * 0.08, MtcRate::Fps25);
+        for q in mtc_quarter_frames(&tc) {
+            r.midi.send("Knobs", &q);
+        }
+    }
+    let events: Vec<TimecodeEvent> = r
+        .drain()
+        .into_iter()
+        .filter_map(|e| match e {
+            LiveEvent::Timecode { event } => Some(event),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(events.first(), Some(TimecodeEvent::Started { seconds }) if (seconds - 10.08).abs() < 0.05),
+        "{events:?}"
+    );
+    assert!(r.live.status().clock_in.unwrap().timecode);
+    // The master's clock is not followed while its timecode is.
+    r.midi.send("Knobs", &[0xfa]);
+    assert!(!r
+        .drain()
+        .iter()
+        .any(|e| matches!(e, LiveEvent::Sync { .. })));
+    // Its quarter frames stop: the transport is told, once the stop window has passed.
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    r.live.poll_timecode();
+    assert!(r.drain().iter().any(|e| matches!(
+        e,
+        LiveEvent::Timecode {
+            event: TimecodeEvent::Stopped { .. }
+        }
+    )));
+    // Following off: the clock is what counts again.
+    r.live.set_timecode_follow(false);
+    assert!(!r.live.status().clock_in.unwrap().timecode);
+}
+
+#[test]
+fn the_status_says_what_latency_recordings_compensate() {
+    let r = rig();
+    assert_eq!(r.live.status().latency, RecordLatency::default());
+    r.mic.set_latency(480);
+    r.live
+        .set_audio_input(Some(AudioInputChoice {
+            device: "Mic".into(),
+            first_channel: 0,
+            stereo: true,
+        }))
+        .unwrap();
+    let (c, _p) = studio_engine::realtime::channel(48_000.0);
+    r.live.set_output(c.monitor(), 48_000);
+    let l = r.live.status().latency;
+    assert_eq!(l.input_ms, Some(10.0));
+    assert_eq!(l.output_ms, None, "the output has not called back");
+    assert_eq!(l.compensation_ms, 10.0);
+}

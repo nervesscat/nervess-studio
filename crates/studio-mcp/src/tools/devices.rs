@@ -82,6 +82,7 @@ pub fn tools() -> Vec<Tool> {
                 "params": { "type": "object" },
                 "name": { "type": "string" },
                 "position": { "type": "integer", "minimum": 1 },
+                "apply_taste": crate::tools::taste_apply::schema(),
             }, "required": ["track"] }),
             call: add_effect,
         },
@@ -526,17 +527,38 @@ fn add_effect(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     if let Some(preset) = args::opt_str(a, "preset")? {
         loaded = push_preset(&mut plan, device, info, preset)?;
     }
-    if let Some(v) = a.get("params").filter(|v| !v.is_null()) {
-        let params = params_arg(info, v)?;
+    let given = a.get("params").filter(|v| !v.is_null());
+    // Taste sets what the agent left out, unless a preset says how the device should sound.
+    let mut from_taste = None;
+    // The agent's params by their ids (it may name them as the device shows them).
+    let given = given.map(|v| params_arg(info, v)).transpose()?;
+    let merged = if crate::tools::taste_apply::wanted(a) && loaded.is_none() {
+        let taken: std::collections::BTreeMap<String, f32> =
+            crate::tools::taste_apply::Taste::load(ctx)
+                .params(info.kind)
+                .into_iter()
+                .filter(|(k, _)| given.as_ref().is_none_or(|g| !g.contains_key(k)))
+                .collect();
+        if !taken.is_empty() {
+            from_taste = Some(json!(taken));
+        }
+        let mut all = taken;
+        all.extend(given.unwrap_or_default());
+        Some(all).filter(|m| !m.is_empty())
+    } else {
+        given
+    };
+    if let Some(params) = merged {
         plan.push(Command::SetParams { device, params })?;
     }
     let at = where_is(plan.project(), device);
     plan.commit(ctx)?;
     note_preset(ctx, loaded);
-    Ok(reply(
-        ctx,
-        json!({ "device": device, "kind": info.kind, "name": name, "at": at, "preset": loaded.map(|l| l.2) }),
-    ))
+    let mut out = json!({ "device": device, "kind": info.kind, "name": name, "at": at, "preset": loaded.map(|l| l.2) });
+    if let Some(t) = from_taste {
+        out["taste_applied"] = json!({ "params": t });
+    }
+    Ok(reply(ctx, out))
 }
 
 fn edit_device(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {

@@ -2,11 +2,11 @@
 //! just its pan knob, so a stereo synth or a panned delay counts), how wide it is, and what range
 //! it fills, with what is crowded or lopsided. Nothing changes.
 
-use super::analysis::db;
+use super::analysis::{db, par_map};
 use super::render::{range, SAMPLE_RATE};
 use crate::{Ctx, Tool};
 use serde_json::{json, Value};
-use studio_core::{Id, Project, Source, TrackKind};
+use studio_core::{Id, Project, Source, Track, TrackKind};
 use studio_engine::analysis::{spectrum_bands, to_db};
 use studio_engine::Stereo;
 
@@ -96,25 +96,29 @@ fn stereo_map(ctx: &mut Ctx, a: &Value) -> Result<Value, String> {
     let mix = studio_engine::render(p, SAMPLE_RATE, from, seconds);
     let secs = mix.seconds();
     let any_solo = p.tracks.iter().any(|t| t.solo);
-    let mut tracks: Vec<(Id, String, Place, &'static str, f32)> = p
+    let heard: Vec<&Track> = p
         .tracks
         .iter()
         .filter(|t| matches!(t.kind, TrackKind::Instrument | TrackKind::Audio))
         .filter(|t| !t.mute && (!any_solo || t.solo))
-        .filter_map(|t| {
-            let audio = studio_engine::render(&alone(p, t.id), SAMPLE_RATE, from, Some(secs));
-            let pl = place(&audio);
-            if pl.power <= 1e-12 {
-                return None;
-            }
-            let band = spectrum_bands(&audio)
-                .into_iter()
-                .max_by(|x, y| x.rms_db.total_cmp(&y.rms_db))
-                .map(|b| b.name)
-                .unwrap_or("mid");
-            Some((t.id, t.name.clone(), pl, band, t.bus.pan))
-        })
         .collect();
+    // Each track alone renders side by side.
+    let mut tracks: Vec<(Id, String, Place, &'static str, f32)> = par_map(&heard, |t| {
+        let audio = studio_engine::render(&alone(p, t.id), SAMPLE_RATE, from, Some(secs));
+        let pl = place(&audio);
+        if pl.power <= 1e-12 {
+            return None;
+        }
+        let band = spectrum_bands(&audio)
+            .into_iter()
+            .max_by(|x, y| x.rms_db.total_cmp(&y.rms_db))
+            .map(|b| b.name)
+            .unwrap_or("mid");
+        Some((t.id, t.name.clone(), pl, band, t.bus.pan))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     tracks.sort_by(|a, b| a.2.position.total_cmp(&b.2.position));
     let mut crowded = Vec::new();
     for (i, a) in tracks.iter().enumerate() {

@@ -1,0 +1,8 @@
+# Funk: compose_song for the parts, then the agent rewrites one section's chords with write_chords on its clip and exports MIDI.
+{"name":"compose_song","arguments":{"genre":"funk","parts":["drums","bass","chords","lead"],"space":false}}
+{"expect":{"tracks.length":4}}
+{"name":"list_clips","arguments":{"track":"Chords"}}
+{"name":"write_chords","arguments":{"clip":"Bridge","key":"E minor","progression":"iv7 bVII7 i7 i7","rhythm":"funk"},"error":"named"}
+{"name":"analyze_mix","arguments":{"tracks":false}}
+{"expect":{"master.clipped_samples":0}}
+{"name":"export_midi","arguments":{}}

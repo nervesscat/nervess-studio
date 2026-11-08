@@ -14,6 +14,7 @@ describe("files", () => {
     expect(isDawProjectFile({ name: "Song.DAWproject", type: "" } as File)).toBe(true);
     expect(isDawProjectFile({ name: "song.zip", type: "application/zip" } as File)).toBe(false);
     expect(isOtherProjectFile({ name: "Beat 3.FLP", type: "" } as File)).toBe(true);
+    expect(isOtherProjectFile({ name: "Set.als", type: "" } as File)).toBe(true);
     expect(isOtherProjectFile({ name: "beat.dawproject", type: "" } as File)).toBe(false);
     expect(isOtherProjectFile({ name: "Score.musicxml", type: "" } as File)).toBe(true);
     expect(isOtherProjectFile({ name: "score.MXL", type: "" } as File)).toBe(true);

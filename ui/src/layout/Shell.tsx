@@ -3,6 +3,7 @@ import { useStudio, type BottomTab, type UiState } from "../store";
 import { BottomArea } from "./BottomArea";
 import { CommandPalette } from "./CommandPalette";
 import { HelpOverlay } from "./HelpOverlay";
+import { inDesktopShell, MenuBar } from "./menubar/MenuBar";
 import { SidePane } from "./SidePane";
 import { Splitter } from "./Splitter";
 import { StatusBar } from "./StatusBar";
@@ -22,7 +23,7 @@ const CENTRE_MIN_W = 360;
 const CENTRE_MIN_H = 140;
 
 /**
- * The studio window: transport on top; browser | playlist over the editor tabs | action log;
+ * The studio window: the menu bar (the desktop shell has native menus instead), transport; browser | playlist over the editor tabs | action log;
  * a status line below. Splitters resize, double-click collapses; sizes persist per browser.
  */
 export function Shell({ transport, browser, playlist, editors, log }: Props) {
@@ -40,6 +41,7 @@ export function Shell({ transport, browser, playlist, editors, log }: Props) {
 
   return (
     <div className="studio">
+      {!inDesktopShell() && <MenuBar />}
       <header className="area-transport" data-scope="transport">
         {transport}
       </header>

@@ -1,0 +1,89 @@
+import { useState } from "react";
+import type { ParamInfo } from "../../../api/types";
+import { NumberDrag, Segmented } from "../../../components";
+import { useStudio } from "../../../store";
+import { pitchName } from "../../PianoRoll/geometry";
+import type { FaceHint } from "./detect";
+import { MAX_STEPS, padSteps, patternLength, setLength, setStep, stepValue, toggled } from "./drumPattern";
+import { dataCommand, padSource, type SamplerPad } from "./pads";
+import type { FaceProps } from "./types";
+
+const PAGE = 16;
+
+/**
+ * The device's own sequencer patterns: one row per pad, a page of sixteen steps at a time.
+ * Clicking a step writes or clears a hit (Shift: an accent) in the shown pattern's data entry,
+ * one command a click; the pattern buttons switch which pattern plays (its param).
+ */
+export function PatternGrid({ device, info, value, set, pads, sequencer }: Pick<FaceProps, "device" | "info" | "value" | "set"> & { pads: SamplerPad[]; sequencer: NonNullable<FaceHint["sequencer"]> }) {
+  const run = useStudio((s) => s.run);
+  const param: ParamInfo | undefined = info.params.find((p) => p.id === sequencer.param && p.unit === "choice");
+  const names = param?.choices ?? ["A"];
+  const playing = param ? Math.round(value(param)) : 0;
+  const [shownWanted, setShown] = useState<number | null>(null);
+  const shown = Math.min(shownWanted ?? playing, names.length - 1);
+  const key = `${sequencer.data}${names[shown]}`;
+  const text = device.data?.[key] ?? "";
+  const length = patternLength(text);
+  const pages = Math.ceil(length / PAGE);
+  const [pageWanted, setPage] = useState(0);
+  const page = Math.min(pageWanted, pages - 1);
+  const data = device.data ?? {};
+
+  const write = (next: string) => next !== text && void run(dataCommand(device.id, key, next));
+
+  return (
+    <div className="fx-pattern">
+      <div className="fx-drums-bar">
+        <Segmented
+          value={shown}
+          options={names}
+          label="Pattern"
+          onChange={(i) => {
+            setShown(i);
+            if (param && i !== playing) set(param, i);
+          }}
+        />
+        <label className="fx-zone-field fx-pattern-len">
+          <span>Steps</span>
+          <NumberDrag value={length} min={1} max={MAX_STEPS} step={1} width={36} title="Pattern length in steps" onCommit={(n) => write(setLength(text, n))} />
+        </label>
+        {pages > 1 && <Segmented value={page} options={Array.from({ length: pages }, (_, i) => String(i + 1))} label="Page" onChange={setPage} />}
+      </div>
+      <div className="fx-drums-grid fx-pattern-grid" role="grid" aria-label={`${info.name} pattern ${names[shown]}`}>
+        {pads.map((p) => {
+          const steps = padSteps(text, p.n);
+          const label = padSource(p, data, p.sound ? value(p.sound) : undefined).label;
+          return (
+            <div key={p.n} className="fx-drums-row" role="row">
+              <div className="fx-drums-pad" role="rowheader">
+                <span className="fx-pattern-pad" title={`${p.group}: ${label}`}>
+                  <span className="fx-pad-num">{p.n}</span> {label}
+                </span>
+                <span className="fx-pad-note">{pitchName(p.note)}</span>
+              </div>
+              {Array.from({ length: PAGE }, (_, i) => {
+                const s = page * PAGE + i;
+                if (s >= length) return <span key={i} className="fx-step is-out" role="gridcell" />;
+                const v = stepValue(steps[s]);
+                return (
+                  <span key={i} role="gridcell">
+                    <button
+                      type="button"
+                      className={`fx-step${v > 0 ? " is-on" : ""}${v >= 2 ? " is-accent" : ""}${i % 4 === 0 ? " is-beat" : ""}`}
+                      style={v > 0 ? { ["--vel" as string]: Math.min(1, v) } : undefined}
+                      aria-pressed={v > 0}
+                      aria-label={`${p.group} step ${s + 1}${v >= 2 ? ", accent" : ""}`}
+                      title={steps[s] && v > 0 && v < 1 ? `${Math.round(v * 100)} % chance` : undefined}
+                      onClick={(e) => write(setStep(text, p.n, s, toggled(steps[s], e.shiftKey), length))}
+                    />
+                  </span>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

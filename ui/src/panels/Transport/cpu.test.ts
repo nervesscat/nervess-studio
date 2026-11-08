@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AudioInfo } from "../../api/types";
 import { cpuBand, describeAudio, formatCpu, smoothLoad } from "./cpu";
 
-const info: AudioInfo = { device: "Built-in", sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.3, xruns: 1, stalled: false };
+const info: AudioInfo = { device: "Built-in", sample_rate: 48000, channels: 2, fallback: null, cpu_load: 0.3, xruns: 1, stalled: false, block_frames: 256 };
 
 describe("transport CPU gauge", () => {
   it("bands the load", () => {
@@ -27,6 +27,11 @@ describe("transport CPU gauge", () => {
   it("describes the device, the silent clock and dropouts", () => {
     expect(describeAudio(info, 0.3)).toContain("Built-in, 48.0 kHz, 2 ch");
     expect(describeAudio(info, 0.3)).toContain("1 dropout since");
+    expect(describeAudio(info, 0.3)).not.toContain("normal priority");
+    const normal = { realtime: false, policy: "other", priority: 0, via: "none", error: "no rtkit" };
+    expect(describeAudio({ ...info, realtime: normal }, 0.3)).toContain("normal priority");
+    const fifo = { realtime: true, policy: "fifo", priority: 70, via: "direct" };
+    expect(describeAudio({ ...info, realtime: fifo }, 0.3)).not.toContain("normal priority");
     const silent = describeAudio({ ...info, device: null, fallback: "no device", xruns: 0, stalled: true }, 0);
     expect(silent).toContain("Silent clock (no audio device: no device)");
     expect(silent).toContain("0 dropouts");

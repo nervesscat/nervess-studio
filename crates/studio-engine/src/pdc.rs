@@ -1,9 +1,15 @@
-//! Plugin delay compensation: every track's output is delayed so all of them line up with the
-//! track whose chain adds the most latency: its instrument ([`studio_device::Instrument::latency`])
-//! plus its effects ([`studio_device::Effect::latency`]).
+//! Plugin delay compensation. Every device reports its latency
+//! ([`studio_device::Instrument::latency`], [`studio_device::Effect::latency`]) and the renderer
+//! works out, every block, how late each point of the routing graph is: each track's input and
+//! output, each group's and return's input, the master's input, and the input of every effect
+//! that listens to a sidechain. Everything summed at one of those points is delayed to arrive
+//! with the slowest path there: a track's output into its group or the master, a send into its
+//! return, a key into the effect it keys (or, when the key is the slow one, the keyed track's
+//! own input). A latency that changes while playing realigns from the next block on.
 //!
-//! The delay lines are allocated on the control side when a track first appears and move from
-//! one renderer snapshot to the next, so the audio thread only reads and writes them.
+//! The delay lines are allocated on the control side when a track, send or sidechain first
+//! appears and move from one renderer snapshot to the next, so the audio thread only reads and
+//! writes them.
 
 /// The most latency compensated, in frames (~0.34 s at 48 kHz); longer chains are capped.
 pub const MAX_COMPENSATION: usize = 1 << 14;

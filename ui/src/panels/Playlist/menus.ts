@@ -4,7 +4,7 @@
 import { linkItems } from "./linkMenu";
 import type { Clip, Command, Track } from "../../api/types";
 import { SEPARATOR, tidyEntries, type MenuEntry } from "../../overlays/ContextMenu/menu";
-import { snapTo } from "../../lib/time";
+import { roundBeats, snapTo } from "../../lib/time";
 import { canSplit } from "./edit";
 import { audioToolItems, type RunAudioTool } from "./audioToolMenu";
 import { DEFAULT_PROPS, FADE_CURVES, propsCommand, type PropsChange } from "../AudioClip/geometry";
@@ -143,6 +143,30 @@ export interface ClipMenuDeps {
 }
 
 /**
+ * Trims the start (or the end) of each target that the playhead lies inside to the playhead:
+ * one batch, so one undo step. Targets the playhead is outside of are left alone.
+ */
+function trimToPlayhead(targets: Clip[], playhead: number, run: (...cmds: Command[]) => void): MenuEntry {
+  const inside = targets.filter((c) => canSplit(c, playhead));
+  const at = roundBeats(playhead);
+  return {
+    label: "Trim to playhead",
+    items: [
+      {
+        label: "Trim start to playhead",
+        disabled: inside.length === 0,
+        run: () => run(...inside.map((c): Command => ({ type: "trim_clip_start", clip: c.id, start: at }))),
+      },
+      {
+        label: "Trim end to playhead",
+        disabled: inside.length === 0,
+        run: () => run(...inside.map((c): Command => ({ type: "resize_clip", clip: c.id, length: roundBeats(at - c.start) }))),
+      },
+    ],
+  };
+}
+
+/**
  * The menu for right-clicking `clip`; `targets` are the clips it acts on (the selection when
  * the clip is in it, else just the clip). `playhead` and `bar` (beats) place split and duplicate.
  */
@@ -173,6 +197,7 @@ export function clipMenu(clip: Clip, targets: Clip[], playhead: number, bar: num
       run: () => d.run(...targets.map((c): Command => ({ type: "duplicate_clip", clip: c.id, start: c.start + span }))),
     },
     { label: "Split at playhead", keys: "Ctrl+E", disabled: !targets.some((c) => canSplit(c, playhead)), run: d.split },
+    trimToPlayhead(targets, playhead, d.run),
     {
       label: "Duplicate N times…",
       run: () => {

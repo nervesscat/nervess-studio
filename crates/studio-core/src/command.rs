@@ -1344,6 +1344,10 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     sends: Vec::new(),
                     group: None,
                     frozen: None,
+                    solo_safe: false,
+                    link: None,
+                    vca: None,
+                    icon: None,
                 },
             );
             let clip = p.alloc_id();
@@ -1360,6 +1364,7 @@ fn apply_edit(p: &mut Project, cmd: &Command) -> Result<Outcome, CommandError> {
                     fade_in_beats: 0.0,
                     fade_out_beats: 0.0,
                     props: Default::default(),
+                    warp: Default::default(),
                 },
                 takes: Vec::new(),
                 active_take: None,

@@ -69,7 +69,7 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-fn audio_clip(p: &Project, a: &Value) -> Result<Id, String> {
+pub(crate) fn audio_clip(p: &Project, a: &Value) -> Result<Id, String> {
     let id = resolve::clip_arg(p, a, "clip")?;
     match p.clip(id).map(|c| &c.content) {
         Some(ClipContent::Audio { .. }) => Ok(id),
@@ -78,7 +78,7 @@ fn audio_clip(p: &Project, a: &Value) -> Result<Id, String> {
 }
 
 /// The clip's sample, offset and warp.
-fn audio_of(p: &Project, clip: Id) -> (Beats, &str, f64, &Warp) {
+pub(crate) fn audio_of(p: &Project, clip: Id) -> (Beats, &str, f64, &Warp) {
     let c = p.clip(clip).expect("an audio clip");
     match &c.content {
         ClipContent::Audio {
@@ -134,6 +134,56 @@ pub fn describe(p: &Project, clip: Id) -> Value {
         "start_bpm": round(map.beats_per_second_at(0.0) * 60.0, 2),
         "markers": markers,
     })
+}
+
+/// A clip's warp and pitch as list_clips and get_audio_clip give it, `None` for a plain clip.
+pub fn brief(w: &Warp) -> Option<Value> {
+    (!w.is_plain()).then(|| {
+        json!({
+            "enabled": w.enabled,
+            "original_bpm": w.original_bpm,
+            "mode": w.mode.name(),
+            "markers": w.markers.len(),
+            "transpose": w.transpose,
+            "cents": w.cents,
+            "preserve_formants": w.preserve_formants,
+        })
+    })
+}
+
+/// A clip's warp and pitch in a few words ("warped from 96 bpm (beats), 4 markers, +3 st"),
+/// `None` for a plain clip.
+pub fn summary(w: &Warp) -> Option<String> {
+    let mut parts = Vec::new();
+    if w.enabled {
+        let from = w
+            .original_bpm
+            .map_or(String::new(), |b| format!(" from {} bpm", round(b, 2)));
+        parts.push(format!("warped{from} ({})", w.mode.name()));
+        match w.markers.len() {
+            0 => {}
+            1 => parts.push("1 marker".into()),
+            n => parts.push(format!("{n} markers")),
+        }
+    }
+    let semis = w.transpose as f64;
+    if semis != 0.0 || w.cents != 0.0 {
+        let mut p = String::new();
+        if semis != 0.0 {
+            p.push_str(&format!("{semis:+} st"));
+        }
+        if w.cents != 0.0 {
+            if !p.is_empty() {
+                p.push(' ');
+            }
+            p.push_str(&format!("{:+} ct", w.cents));
+        }
+        if w.preserve_formants {
+            p.push_str(", formants kept");
+        }
+        parts.push(p);
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 fn mode_arg(a: &Value) -> Result<Option<WarpMode>, String> {
@@ -372,6 +422,28 @@ mod tests {
         assert!(s.call("warp_clip", json!({ "clip": c })).is_err());
         s.ok("undo", json!({}));
         assert_eq!(s.ok("get_warp", json!({ "clip": c }))["warp"], false);
+    }
+
+    #[test]
+    fn agents_see_a_clips_warp_in_describe_and_list_clips() {
+        let (mut s, c) = studio_with_loop();
+        s.ok(
+            "warp_clip",
+            json!({ "clip": c, "warp": true, "original_bpm": 96, "mode": "beats", "transpose": 3 }),
+        );
+        let d = s.ok("describe_project", json!({ "detail": "full" }));
+        let text = d.to_string();
+        assert!(text.contains("warped from 96 bpm (beats), +3 st"), "{text}");
+        let l = s.ok("list_clips", json!({}));
+        assert_eq!(l["clips"][0]["warp"]["original_bpm"], 96.0);
+        assert_eq!(l["clips"][0]["warp"]["transpose"], 3.0);
+        let g = s.ok("get_audio_clip", json!({ "clip": c }));
+        assert_eq!(g["warp"]["mode"], "beats");
+        assert_eq!(
+            super::summary(&studio_core::Warp::default()),
+            None,
+            "a plain clip says nothing"
+        );
     }
 
     #[test]

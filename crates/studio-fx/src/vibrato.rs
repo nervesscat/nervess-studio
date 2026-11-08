@@ -293,7 +293,7 @@ impl Effect for Vibrato {
                 let b = self.drift[1].next();
                 (a, a + (b - a) * blend)
             } else {
-                self.lfo.next();
+                self.lfo.advance();
                 let a = self.lfo.value_at(0.0);
                 let b = self.lfo.value_at(self.stereo);
                 if scanner {

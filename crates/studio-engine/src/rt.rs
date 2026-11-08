@@ -515,6 +515,20 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_runs_just_below_the_audio_thread() {
+        let worker = std::thread::spawn(|| (promote_worker(), current_thread()))
+            .join()
+            .unwrap();
+        let (status, seen) = worker;
+        if cfg!(target_os = "linux") && status.realtime {
+            assert_eq!(seen.policy, "fifo");
+            assert!(seen.priority >= 1 && seen.priority < DIRECT_PRIORITY.max(2));
+        } else {
+            assert!(!seen.realtime || status.via == "already");
+        }
+    }
+
+    #[test]
     fn the_slot_keeps_the_first_thread() {
         let slot = Arc::new(ThreadSlot::new());
         assert_eq!(slot.get(), None);
@@ -566,20 +580,6 @@ mod tests {
             }
         }
         assert!(!status.describe().is_empty());
-    }
-
-    #[test]
-    fn a_worker_runs_just_below_the_audio_thread() {
-        let worker = std::thread::spawn(|| (promote_worker(), current_thread()))
-            .join()
-            .unwrap();
-        let (status, seen) = worker;
-        if cfg!(target_os = "linux") && status.realtime {
-            assert_eq!(seen.policy, "fifo");
-            assert!(seen.priority >= 1 && seen.priority < DIRECT_PRIORITY.max(2));
-        } else {
-            assert!(!seen.realtime || status.via == "already");
-        }
     }
 
     #[test]

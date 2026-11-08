@@ -22,6 +22,8 @@ export interface LaneEditorProps {
   /** The snap step for a gesture (0: off); Alt asks for free placement. */
   step: (alt: boolean) => number;
   run: (...c: Command[]) => unknown;
+  /** Told when the selected range changes (null: none). */
+  onRange?: (range: { from: Beats; to: Beats } | null) => void;
 }
 
 type Drag =
@@ -35,12 +37,15 @@ type Drag =
  * two points bends the curve (Ctrl-click straightens it), Shift-drag selects a range that
  * Delete clears and Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste. Each gesture is one command.
  */
-export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, step, run }: LaneEditorProps) {
+export function LaneEditor({ lane, target, width, height, pxPerBeat, scrollX, step, run, onRange }: LaneEditorProps) {
   const svg = useRef<SVGSVGElement>(null);
   const head = useRef<SVGLineElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [range, setRange] = useState<{ from: Beats; to: Beats } | null>(null);
   const [hover, setHover] = useState<Beats | null>(null);
+  const onRangeRef = useRef(onRange);
+  onRangeRef.current = onRange;
+  useEffect(() => onRangeRef.current?.(range), [range]);
 
   const h = height;
   const yOf = (v: number) => PAD + (1 - target.toNorm(v)) * (h - 2 * PAD);

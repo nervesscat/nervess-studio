@@ -756,10 +756,11 @@ impl<'a> Exporter<'a> {
                         props,
                         warp,
                     } => {
-                        if !warp.is_plain() {
+                        if warp.pitch_semitones() != 0.0 {
                             self.report.warnings.push(format!(
-                                "clip {:?}: its warp (tempo-following, warp markers) and pitch are not written; it plays at its sample's own speed and pitch",
-                                c.name
+                                "clip {:?}: DAWproject has no clip pitch, {:+} semitones not written",
+                                c.name,
+                                warp.pitch_semitones()
                             ));
                         }
                         if !props.is_default() {
@@ -816,22 +817,12 @@ impl<'a> Exporter<'a> {
                         }
                         self.xml.empty("File", &attrs);
                         self.xml.close("Audio");
-                        let real =
-                            p.beats_to_seconds(c.start + c.length) - p.beats_to_seconds(c.start);
-                        self.xml.empty(
-                            "Warp",
-                            &[
-                                ("time", "0.0".into()),
-                                ("contentTime", num(*offset_seconds)),
-                            ],
-                        );
-                        self.xml.empty(
-                            "Warp",
-                            &[
-                                ("time", num(c.length)),
-                                ("contentTime", num(offset_seconds + real)),
-                            ],
-                        );
+                        for (time, content) in warp_points(p, c, *offset_seconds, warp) {
+                            self.xml.empty(
+                                "Warp",
+                                &[("time", num(time)), ("contentTime", num(content))],
+                            );
+                        }
                         self.xml.close("Warps");
                         self.xml.close("Clip");
                     }
@@ -1000,6 +991,31 @@ const GENERICS: &[Generic] = &[
 
 fn generic_element(kind: &str) -> Option<&'static Generic> {
     GENERICS.iter().find(|g| g.kind == kind)
+}
+
+/// An audio clip's warp points (clip beats, seconds into the sample): its start and end, and
+/// for a clip that follows the tempo each warp marker in between. DAWproject's warps are
+/// piecewise linear like the clip's warp map, so these are exactly how it plays.
+fn warp_points(
+    p: &Project,
+    c: &studio_core::Clip,
+    offset_seconds: f64,
+    warp: &studio_core::Warp,
+) -> Vec<(f64, f64)> {
+    if !warp.enabled {
+        let real = p.beats_to_seconds(c.start + c.length) - p.beats_to_seconds(c.start);
+        return vec![(0.0, offset_seconds), (c.length, offset_seconds + real)];
+    }
+    let map = warp.map(offset_seconds, p.tempo_bpm);
+    let mut points = vec![(0.0, map.seconds_at(0.0))];
+    points.extend(
+        warp.markers
+            .iter()
+            .filter(|m| m.beat > 1e-9 && m.beat < c.length - 1e-9)
+            .map(|m| (m.beat, m.sample_seconds)),
+    );
+    points.push((c.length, map.seconds_at(c.length)));
+    points
 }
 
 /// Writes `project` as a DAWproject archive. Audio sources relative to the project resolve
@@ -1230,6 +1246,9 @@ struct AudioOut {
     offset_seconds: f64,
     fade_in: f64,
     fade_out: f64,
+    /// A stretched clip's warp points as (beats from the clip's start, seconds into the
+    /// sample), rising in both; empty when it plays at its own speed.
+    warp: Vec<(f64, f64)>,
 }
 
 struct TrackIn {
@@ -1314,7 +1333,10 @@ impl Archive {
             if f.is_dir() {
                 continue;
             }
-            let name = f.name().replace('\\', "/");
+            let name = f
+                .name()
+                .map_err(|e| invalid(e.to_string()))?
+                .replace('\\', "/");
             let mut buf = Vec::with_capacity(f.size().min(1 << 30) as usize);
             f.read_to_end(&mut buf)
                 .map_err(|e| invalid(format!("{name}: {e}")))?;
@@ -1758,14 +1780,43 @@ impl Importer<'_> {
             return;
         }
         let offset = offset + (tm.beats_to_seconds(lo) - tm.beats_to_seconds(ctx.lo));
+        let mut warp_points = Vec::new();
         if let Some(w) = warp {
             // Rate of the content against real time over the clip: 1 means unstretched.
             let a = ctx.map.to_local(tm, lo);
             let b = ctx.map.to_local(tm, hi);
             let real = tm.beats_to_seconds(hi) - tm.beats_to_seconds(lo);
             let content = interpolate(w, b) - interpolate(w, a);
-            if real > 0.0 && ((content / real) - 1.0).abs() > 0.01 {
+            // Stretched overall, or somewhere inside: a point off the line real time draws
+            // (a clip can be slower in one part and faster in another, the same on average).
+            let start = interpolate(w, a);
+            let bent = w.iter().any(|&(t, c)| {
+                let beat = ctx.map.to_abs(tm, t);
+                beat > lo + 1e-6
+                    && beat < hi - 1e-6
+                    && (c - start - (tm.beats_to_seconds(beat) - tm.beats_to_seconds(lo))).abs()
+                        > 1e-3
+            });
+            if real > 0.0 && (((content / real) - 1.0).abs() > 0.01 || bent) {
                 self.stretched += 1;
+                // The clip follows the tempo through the file's warp points: the clip's
+                // start and end, and each point in between, as warp markers.
+                let mut pts = vec![(0.0, interpolate(w, a))];
+                for &(t, c) in w {
+                    let beat = ctx.map.to_abs(tm, t) - lo;
+                    if beat > 1e-6 && beat < hi - lo - 1e-6 {
+                        pts.push((beat, c));
+                    }
+                }
+                pts.push((hi - lo, interpolate(w, b)));
+                for (beat, c) in pts {
+                    let rises = warp_points
+                        .last()
+                        .is_none_or(|&(b0, c0): &(f64, f64)| beat > b0 + 1e-6 && c > c0 + 1e-6);
+                    if c >= 0.0 && c.is_finite() && rises {
+                        warp_points.push((beat, c));
+                    }
+                }
             }
         }
         self.audio.push(AudioOut {
@@ -1777,6 +1828,7 @@ impl Importer<'_> {
             offset_seconds: offset.max(0.0),
             fade_in: ctx.fade_in,
             fade_out: ctx.fade_out,
+            warp: warp_points,
         });
     }
 
@@ -2694,6 +2746,28 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
                 fade_out_beats: (a.fade_out > 0.0).then_some(a.fade_out.min(length)),
             },
         )?;
+        if a.warp.len() >= 2 {
+            run(
+                &mut scratch,
+                Command::SetAudioWarp {
+                    clip,
+                    enabled: Some(true),
+                    original_bpm: None,
+                    mode: None,
+                },
+            )?;
+            for &(beat, sample_seconds) in &a.warp {
+                run(
+                    &mut scratch,
+                    Command::AddWarpMarker {
+                        clip,
+                        sample_seconds,
+                        beat: Some(beat),
+                        snap: None,
+                    },
+                )?;
+            }
+        }
     }
     let lanes = std::mem::take(&mut im.lanes);
     let mut automation = 0;
@@ -2762,7 +2836,7 @@ pub fn import(project: &Project, bytes: &[u8], opts: &ImportOptions) -> Result<I
     }
     if im.stretched > 0 {
         im.warn(format!(
-            "{} audio clip(s) are time-stretched in the file; they play at their original speed",
+            "{} time-stretched audio clip(s) follow the tempo through warp markers from the file's warp points",
             im.stretched
         ));
     }

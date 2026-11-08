@@ -103,7 +103,12 @@ export function SampleBrowser() {
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      const req = view.kind === "recent" ? browserApi.recent().then((r) => ({ total: r.length, entries: r })) : browserApi.search(query);
+      const req =
+        view.kind === "recent"
+          ? browserApi.recent().then((r) => ({ total: r.length, entries: r }))
+          : view.kind === "similar"
+            ? browserApi.similar(view.path)
+            : browserApi.search(query);
       req
         .then((r) => {
           if (!live) return;
@@ -206,6 +211,10 @@ export function SampleBrowser() {
       case "F":
         if (current) toggleFav(current);
         break;
+      case "s":
+      case "S":
+        if (current?.kind === "audio") setView({ kind: "similar", path: current.path, name: current.name });
+        break;
       case "t":
       case "T":
         if (current) void editTags(current);
@@ -269,6 +278,7 @@ export function SampleBrowser() {
       },
       { label: e.favourite ? "Remove from favourites" : "Add to favourites", keys: "F", run: () => toggleFav(e) },
       { label: "Edit tags…", keys: "T", run: () => void editTags(e) },
+      { label: "Find similar sounds", keys: "S", disabled: e.kind !== "audio", run: () => setView({ kind: "similar", path: e.path, name: e.name }) },
       { label: "Copy path", run: () => void navigator.clipboard?.writeText(e.path) },
     ]);
   };
@@ -320,6 +330,14 @@ export function SampleBrowser() {
           +
         </button>
       </div>
+      {view.kind === "similar" && (
+        <div className="sb-folders">
+          Sounds like <b>{view.name}</b>{" "}
+          <button className="sb-crumb" onClick={() => setView({ kind: "place", place: "Library" })}>
+            ✕
+          </button>
+        </div>
+      )}
       {view.kind === "place" && (folders.length > 0 || crumbs.length > 0) && (
         <div className="sb-folders">
           <button className="sb-crumb" onClick={() => setView({ kind: "place", place: view.place })} onContextMenu={(ev) => kitMenu(ev, view.place, "")}>

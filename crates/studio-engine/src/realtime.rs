@@ -68,6 +68,8 @@ struct Shared {
     /// Callbacks that took longer than the audio they made lasts.
     overloads: AtomicU64,
     xruns: AtomicU64,
+    /// The output said its device went away (unplugged, taken, the sound server restarted).
+    device_lost: AtomicBool,
     non_finite: AtomicU64,
     /// Frames the output asked for in its last callback (its buffer size; 0 before the first).
     block_frames: AtomicU32,
@@ -185,6 +187,16 @@ impl Monitor {
         self.0.non_finite.load(Relaxed)
     }
 
+    /// The output's device went away: it will not call back again, so it must be reopened.
+    pub fn device_lost(&self) -> bool {
+        self.0.device_lost.load(Relaxed)
+    }
+
+    /// For the output's error callback: the device is gone.
+    pub fn mark_device_lost(&self) {
+        self.0.device_lost.store(true, Relaxed);
+    }
+
     /// For the output's error callback.
     #[cfg_attr(not(feature = "realtime"), allow(dead_code))]
     pub(crate) fn count_xrun(&self) {
@@ -253,6 +265,7 @@ pub fn channel(sample_rate: f32) -> (Controller, Processor) {
         peak_load: AtomicU32::new(0),
         overloads: AtomicU64::new(0),
         xruns: AtomicU64::new(0),
+        device_lost: AtomicBool::new(false),
         non_finite: AtomicU64::new(0),
         block_frames: AtomicU32::new(0),
         monitoring: AtomicU32::new(0),
@@ -1299,6 +1312,86 @@ mod tests {
             c.poll();
             peak = pump(&mut p, 0.02);
         }
+        std::fs::remove_dir_all(dir).ok();
+    }
+    #[test]
+    fn a_transposed_clip_plays_its_background_render_at_its_pitch() {
+        let dir = std::env::temp_dir().join(format!("studio-rt-stretch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tone: Vec<f32> = (0..4 * 48_000)
+            .map(|i| (i as f32 * 220.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5)
+            .collect();
+        let sample = crate::Stereo {
+            sample_rate: 48_000,
+            left: tone.clone(),
+            right: tone,
+        };
+        crate::wav::write(&dir.join("tone.wav"), &sample).unwrap();
+        let mut s = Session::new(Project::default());
+        let t = run(
+            &mut s,
+            Command::AddTrack {
+                name: "Audio".into(),
+                kind: TrackKind::Audio,
+                color: None,
+                index: None,
+            },
+        )[0];
+        let clip = run(
+            &mut s,
+            Command::AddAudioClip {
+                track: t,
+                start: 0.0,
+                length: 8.0,
+                source: "tone.wav".into(),
+                name: None,
+            },
+        )[0];
+        run(
+            &mut s,
+            Command::SetAudioPitch {
+                clip,
+                transpose: Some(12.0),
+                cents: None,
+                preserve_formants: None,
+            },
+        );
+        // Loop the clip's first half, so the playhead waits for the decode and the render.
+        run(
+            &mut s,
+            Command::SetLoopRegion {
+                region: Some((0.0, 4.0)),
+            },
+        );
+        let (mut c, mut p) = channel(48_000.0);
+        c.set_sample_dir(Some(dir.clone()));
+        c.set_project(s.project());
+        c.play();
+        let t0 = std::time::Instant::now();
+        while pump(&mut p, 0.02) < 0.2 {
+            assert!(t0.elapsed().as_secs() < 30, "the render never arrived");
+            c.poll();
+        }
+        // The left channel's pitch over half a second, from the mean period between rising zero
+        // crossings: 440 Hz, an octave up. Periods far off one (the loop wrap's join) are left out,
+        // so it does not matter where the window falls.
+        let mut buf = vec![0f32; 1024];
+        let mut left: Vec<f32> = Vec::new();
+        for _ in 0..(0.5 * 48_000.0 / 512.0) as usize {
+            p.process(&mut buf, 2);
+            left.extend(buf.iter().step_by(2).copied());
+        }
+        let rising: Vec<usize> = (1..left.len())
+            .filter(|&i| left[i - 1] < 0.0 && left[i] >= 0.0)
+            .collect();
+        let periods: Vec<f64> = rising
+            .windows(2)
+            .map(|w| (w[1] - w[0]) as f64)
+            .filter(|&d| (80.0..140.0).contains(&d))
+            .collect();
+        assert!(periods.len() > 150, "{} periods", periods.len());
+        let hz = 48_000.0 * periods.len() as f64 / periods.iter().sum::<f64>();
+        assert!((hz - 440.0).abs() < 2.0, "{hz:.1} Hz");
         std::fs::remove_dir_all(dir).ok();
     }
 }

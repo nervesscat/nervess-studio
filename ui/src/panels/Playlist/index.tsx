@@ -9,7 +9,7 @@ import { beatsPerBar, SNAP_OPTIONS, snapStep, snapTo, type SnapId } from "../../
 import { useShortcuts } from "../../shortcuts";
 import { currentBeat, useStudio } from "../../store";
 import { drawLanes, drawRuler, LOOP_STRIP, takeBadge, type ClipDraw, type OverviewBar } from "./draw";
-import { takeEntries, takeMenu, type LanesToggle } from "./takes";
+import { takeEntries, takeMenu, toggleSelectedLanes, type LanesToggle } from "./takes";
 import { laneTakes } from "./comp";
 import { lanesHeight, TakeLaneNames, TakeLanes } from "./TakeLanes";
 import {
@@ -735,6 +735,8 @@ export function Playlist() {
         cut: () => cutSelected(targets),
         remove: (ids: Id[]) => removeClips(ids),
         nextId: project?.next_id,
+        allClips: clips,
+        selectClips: (ids: Id[]) => select({ selectedClips: ids, selectedClip: ids[0] }),
         audioTool: ((tool, args) => void runAudioTool(tool, args)) as RunAudioTool,
         bpm,
       };
@@ -1142,6 +1144,12 @@ export function Playlist() {
     { keys: "Ctrl+0", label: "Zoom to fit", group: "Playlist", run: zoomFit },
     { keys: "F", label: "Follow playhead on / off", group: "Playlist", run: () => setFollow((f) => !f) },
     { keys: "Alt+R", label: "Ripple editing on / off", group: "Playlist", run: () => setRipple(!ripple) },
+    {
+      keys: "Shift+T",
+      label: "Take lanes of the selected clips: show / hide",
+      group: "Playlist",
+      run: () => setLaneClips((open) => toggleSelectedLanes(open, clips, selectedClips)),
+    },
     {
       keys: "Ctrl+L",
       label: "Loop the selected clips (else loop on / off)",

@@ -8,7 +8,9 @@
 
 use studio_device::{db_to_gain, DeviceInfo, DeviceRole, Effect, ParamInfo, Preset, Unit};
 use studio_dsp::oversample::Oversampler;
-use studio_dsp::saturate::{diode, hard_clip, tanh_fast, tube};
+use studio_dsp::saturate::{
+    diode, diode_prim, hard_clip, hard_clip_prim, tanh_fast, tanh_fast_prim, tube, tube_prim, Adaa,
+};
 use studio_dsp::{Biquad, OnePole, Smoother};
 
 const CHARACTERS: &[&str] = &["Tube", "Tape", "Transistor"];
@@ -154,6 +156,16 @@ fn shape(ch: Character, x: f32) -> f32 {
     }
 }
 
+/// Antiderivative of [`shape`], for the high band's antiderivative antialiasing.
+#[inline]
+fn shape_prim(ch: Character, x: f64) -> f64 {
+    match ch {
+        Character::Tube => tube_prim(x, 0.5),
+        Character::Tape => tanh_fast_prim(x),
+        Character::Transistor => 0.6 * hard_clip_prim(x) + 0.4 * diode_prim(1.5 * x) / 1.5,
+    }
+}
+
 /// The bass generator: odd harmonics from the tanh, even ones from its square. Bounded by
 /// 1.5 for any input; the DC of the square is removed by the high-pass after it.
 #[inline]
@@ -163,6 +175,8 @@ fn bass_shape(x: f32) -> f32 {
 }
 
 struct Channel {
+    /// The high band's shaper runs with first-order ADAA inside the oversampler.
+    adaa_hi: Adaa,
     os_hi: Oversampler,
     os_lo: Oversampler,
     /// Side-chain high-pass in front of the shaper (two sections, 24 dB/oct).
@@ -183,6 +197,7 @@ struct Channel {
 impl Channel {
     fn new(sr: f32) -> Self {
         Self {
+            adaa_hi: Adaa::default(),
             os_hi: Oversampler::new(2),
             os_lo: Oversampler::new(2),
             pre_hp: [Biquad::new(); 2],
@@ -197,6 +212,7 @@ impl Channel {
     }
 
     fn reset(&mut self) {
+        self.adaa_hi.reset();
         self.os_hi.reset();
         self.os_lo.reset();
         self.pre_hp.iter_mut().for_each(Biquad::reset);
@@ -340,7 +356,10 @@ impl Effect for Exciter {
                 for f in &mut c.pre_hp {
                     hi = f.process(hi);
                 }
-                let h = c.os_hi.process(hi * gain, |v| shape(character, v));
+                let adaa = &mut c.adaa_hi;
+                let h = c.os_hi.process(hi * gain, |v| {
+                    adaa.process(v, |v| shape(character, v), |x| shape_prim(character, x))
+                });
                 let h = c.post_hp.process(c.dc_hi.highpass(h)) * comp;
 
                 // Bass: isolate the sub, shape it, keep its first few harmonics.

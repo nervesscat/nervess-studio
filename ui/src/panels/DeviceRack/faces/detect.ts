@@ -50,7 +50,7 @@ export type FaceKind = "fm" | "panel" | "drums" | "pads" | "zones";
 export interface FaceHint {
   face?: FaceKind | "none";
   /** A panel's colour scheme, after the instrument it is styled on. */
-  theme?: "juno" | "moog" | "prophet" | "chip";
+  theme?: "juno" | "moog" | "prophet" | "oberheim" | "yamaha" | "korg" | "chip";
   /**
    * Drum faces: the notes that play each sound, keyed by the sound's param group. The first is
    * what a new step writes; the rest are aliases a step also shows (GM 35 and 36 are both kick).
@@ -72,6 +72,22 @@ export const FACE_HINTS: Record<string, FaceHint> = {
   "synth.poly": { face: "panel", theme: "juno" },
   "synth.mono": { face: "panel", theme: "moog" },
   "synth.prophet": { face: "panel", theme: "prophet" },
+  "synth.obx": { face: "panel", theme: "oberheim" },
+  "synth.cs80": { face: "panel", theme: "yamaha" },
+  "synth.jupiter": { face: "panel", theme: "juno" },
+  "synth.ms20": { face: "panel", theme: "korg" },
+  "synth.polysix": { face: "panel", theme: "korg" },
+  "synth.memorymoog": { face: "panel", theme: "moog" },
+  "synth.matrix": { face: "panel", theme: "oberheim" },
+  "synth.acid": { face: "panel", theme: "juno" },
+  "synth.sh101": { face: "panel", theme: "juno" },
+  "synth.odyssey": { face: "panel", theme: "prophet" },
+  "synth.taurus": { face: "panel", theme: "moog" },
+  "synth.monopoly": { face: "panel", theme: "korg" },
+  "synth.alphajuno": { face: "panel", theme: "juno" },
+  "synth.proone": { face: "panel", theme: "prophet" },
+  "synth.jx8p": { face: "panel", theme: "juno" },
+  "synth.sem": { face: "panel", theme: "oberheim" },
   "synth.strings": { face: "panel", theme: "juno" },
   "synth.chip": { face: "panel", theme: "chip" },
   "synth.gameboy": { face: "panel", theme: "chip" },

@@ -105,6 +105,9 @@ export function MenuBar() {
     hasProject: !!s.project,
     hasTrack: !!s.project?.tracks.some((t) => t.id === s.selectedTrack),
     dirty: !!s.project?.file?.dirty,
+    // Unknown (an older studio) counts as possible: the key works and says so if not.
+    canUndo: s.project?.can_undo !== false,
+    canRedo: s.project?.can_redo !== false,
     })),
   );
   // The recent list, re-read whenever another project file opens or one is saved.

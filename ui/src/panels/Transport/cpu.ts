@@ -39,6 +39,6 @@ export function describeAudio(a: AudioInfo | null, load: number): string {
     lines.push("The audio thread runs at normal priority (nervess doctor says how to fix it)");
   }
   if (a.stalled) lines.push("The device stopped calling back: reopening it");
-  lines.push("Click to reopen the audio output");
+  lines.push("Click to reopen the audio output; right-click for the audio settings");
   return lines.join("\n");
 }

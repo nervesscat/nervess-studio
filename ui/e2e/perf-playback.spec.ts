@@ -61,11 +61,14 @@ test("playing with the piano roll open stays inside the budget", async ({ studio
   await lanes.dblclick({ position });
   await expect(page.getByTestId("pianoroll-grid")).toBeVisible();
   await play(page, true);
+  // While playing, the piano roll's playhead glides over the grid (the canvas is not repainted).
+  await expect(page.getByTestId("pianoroll-playhead")).toBeVisible();
   await page.waitForTimeout(1000);
   const m = await busyPerSecond(page, 4000);
   await play(page, false);
+  await expect(page.getByTestId("pianoroll-playhead")).toHaveCount(0);
   testInfo.annotations.push({ type: "perf", description: `piano roll: ${JSON.stringify(m)}` });
   console.log(`perf piano roll playing: ${m.task.toFixed(1)} ms/s busy, ${m.script.toFixed(1)} ms/s script, ${m.layouts.toFixed(0)} layouts/s`);
-  expect(m.task).toBeLessThan(300 * SCALE);
+  expect(m.task).toBeLessThan(200 * SCALE);
   expect(m.layouts).toBeLessThan(10);
 });

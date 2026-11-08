@@ -52,6 +52,7 @@ import type {
   ExportFormat,
   ExportJob,
   ExportMessage,
+  ExportPreset,
   ExportRequest,
   MidiImportOptions,
   DawProjectImportOptions,
@@ -319,6 +320,8 @@ export const api = {
   /** Audio export jobs: progress and the result arrive on the socket as `{type:"export"}`. */
   export: {
     formats: () => fetch("/api/export/formats").then((r) => json<{ formats: ExportFormat[] }>(r)).then((b) => b.formats),
+    /** The presets an export starts from (mix and stems). */
+    presets: () => fetch("/api/export/presets").then((r) => json<{ presets: ExportPreset[] }>(r)).then((b) => b.presets),
     /** Starts a job (202). */
     start: (req: ExportRequest) => post("/api/export", req).then((r) => json<{ job: number }>(r)),
     cancel: (job: number) => post(`/api/export/${job}/cancel`).then((r) => json<{ ok: boolean }>(r)),

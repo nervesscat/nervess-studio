@@ -4,6 +4,7 @@ pub mod analysis;
 pub mod arrange;
 pub mod audio;
 pub mod audio_clips;
+pub mod autocomp;
 pub mod automation;
 pub mod browser;
 pub mod clips;
@@ -47,6 +48,7 @@ pub mod normalize;
 pub mod notes;
 pub mod phase;
 pub mod placement;
+pub mod plugin_hosts;
 pub mod plugins;
 pub mod presets;
 pub mod project;
@@ -81,6 +83,7 @@ pub mod tracks;
 pub mod translation;
 pub mod transport;
 pub mod versions;
+pub mod warp;
 
 use crate::Tool;
 
@@ -120,9 +123,11 @@ pub fn all() -> Vec<Tool> {
     v.extend(semantic::tools());
     v.extend(sysex::tools());
     v.extend(plugins::tools());
+    v.extend(plugin_hosts::tools());
     v.extend(presets::tools());
     v.extend(track_presets::tools());
     v.extend(mixer::tools());
+    v.extend(autocomp::tools());
     v.extend(stereomap::tools());
     v.extend(latency::tools());
     v.extend(gainstage::tools());
@@ -161,6 +166,7 @@ pub fn all() -> Vec<Tool> {
     v.extend(mix_pass::tools());
     v.extend(hints::tools());
     v.extend(tempo::tools());
+    v.extend(warp::tools());
     v.extend(log::tools());
     v.extend(taste::tools());
     v.extend(taste_brief::tools());

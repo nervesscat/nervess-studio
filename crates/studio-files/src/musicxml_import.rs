@@ -63,7 +63,10 @@ fn score_text(bytes: &[u8]) -> Result<String> {
             f.read_to_string(&mut s).ok()?;
             Some(s)
         }
-        let names: Vec<String> = zip.file_names().map(str::to_string).collect();
+        let names: Vec<String> = zip
+            .file_names()
+            .filter_map(|n| n.ok().map(|s| s.to_string()))
+            .collect();
         let root = read(&mut zip, "META-INF/container.xml").and_then(|c| {
             let doc = roxmltree::Document::parse(&c).ok()?;
             doc.descendants()

@@ -15,11 +15,26 @@ const SR: u32 = 48_000;
 /// guards against runaway feedback.
 const PEAK: f32 = 128.0;
 
+/// Instruments that make no sound in an offline render, by design, so their lanes cannot change
+/// the render. `synth.external` sends MIDI to a hardware port, and only the live engine sends it.
+/// Its parameters are still checked for finite, in-range output.
+const SILENT_BY_DESIGN: &[&str] = &["synth.external"];
+
 struct Built {
     project: Project,
     /// The project without its lanes, to hear that they change something.
     plain: Project,
     lanes: usize,
+}
+
+/// The notes the test plays. A slicer's slices are numbered from its base note (36), and its
+/// default loop has only a handful, so it plays the first slices rather than pitches 48 to 67.
+fn pitches(instrument: &str) -> [u8; 3] {
+    if instrument == "synth.slicer" {
+        [36, 37, 38]
+    } else {
+        [48, 60, 67]
+    }
 }
 
 fn build(instrument: &str, effect: Option<&'static DeviceInfo>) -> Built {
@@ -73,7 +88,10 @@ fn build(instrument: &str, effect: Option<&'static DeviceInfo>) -> Built {
         &mut s,
         Command::AddNotes {
             clip,
-            notes: vec![note(48, 0.0, 2.0), note(60, 0.5, 1.0), note(67, 1.0, 0.5)],
+            notes: {
+                let [a, b, c] = pitches(instrument);
+                vec![note(a, 0.0, 2.0), note(b, 0.5, 1.0), note(c, 1.0, 0.5)]
+            },
         },
     );
     let plain = s.project().clone();
@@ -110,6 +128,10 @@ fn build(instrument: &str, effect: Option<&'static DeviceInfo>) -> Built {
 }
 
 fn check(label: &str, b: &Built, problems: &mut Vec<String>) {
+    check_with(label, b, true, problems);
+}
+
+fn check_with(label: &str, b: &Built, must_change: bool, problems: &mut Vec<String>) {
     assert_eq!(b.project.automation.len(), b.lanes, "{label}");
     let out = studio_engine::render(&b.project, SR, 0.0, Some(1.0));
     let mut peak = 0f32;
@@ -123,7 +145,7 @@ fn check(label: &str, b: &Built, problems: &mut Vec<String>) {
     if peak > PEAK {
         problems.push(format!("{label}: peak {peak} over {PEAK}"));
     }
-    if b.lanes > 0 {
+    if b.lanes > 0 && must_change {
         let plain = studio_engine::render(&b.plain, SR, 0.0, Some(1.0));
         let same = plain
             .left
@@ -140,7 +162,13 @@ fn check(label: &str, b: &Built, problems: &mut Vec<String>) {
 fn every_instrument_param_automates() {
     let mut problems = Vec::new();
     for info in studio_synths::infos() {
-        check(info.kind, &build(info.kind, None), &mut problems);
+        let must_change = !SILENT_BY_DESIGN.contains(&info.kind);
+        check_with(
+            info.kind,
+            &build(info.kind, None),
+            must_change,
+            &mut problems,
+        );
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

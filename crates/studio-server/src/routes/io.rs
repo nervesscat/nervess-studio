@@ -5,6 +5,7 @@
 //!   external instrument (`synth.external`, its `port` data) can play, and those in use.
 //! - `POST /api/io/midi/clock-in {port|null}`: follow the clock, Start / Stop and Song
 //!   Position of a MIDI input (an external master), or stop following.
+//! - `POST /api/io/midi/mtc-out {rate|null}`: send MIDI Time Code with the clock at 24, 25, 29.97 or 30
 //! - `POST /api/io/midi/clock-out {port|null}`: send MIDI clock, Start / Stop / Song Position
 //!   to an output port (the studio as clock master), or stop sending.
 //! - `POST /api/io/midi/route {id, route: {channels, block, channel, transpose, thru}}`: what an
@@ -49,6 +50,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/io", get(status))
         .route("/api/io/midi/outputs", get(midi_outputs))
         .route("/api/io/midi/clock-out", post(clock_out))
+        .route("/api/io/midi/mtc-out", post(mtc_out))
         .route("/api/io/midi/clock-in", post(clock_in))
         .route("/api/io/midi/connect", post(connect))
         .route("/api/io/midi/route", post(midi_route))
@@ -104,6 +106,29 @@ async fn clock_in(State(st): State<AppState>, Json(b): Json<ClockOutBody>) -> Re
         }
     }
     st.io.live.set_clock_in(port);
+    Json(st.io.live.status()).into_response()
+}
+
+#[derive(Deserialize)]
+struct MtcOutBody {
+    /// "24", "25", "29.97" or "30"; null stops it.
+    rate: Option<String>,
+}
+
+async fn mtc_out(State(st): State<AppState>, Json(b): Json<MtcOutBody>) -> Response {
+    let rate = match b.rate.as_deref() {
+        None => None,
+        Some(name) => match studio_io::sync::MtcRate::from_name(name) {
+            Some(r) => Some(r),
+            None => {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    format!("MTC rate {name:?}: one of 24, 25, 29.97, 30"),
+                )
+            }
+        },
+    };
+    st.io.live.set_clock_out_mtc(rate);
     Json(st.io.live.status()).into_response()
 }
 

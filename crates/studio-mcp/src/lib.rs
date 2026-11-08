@@ -149,7 +149,7 @@ pub trait Host {
     }
 
     /// MIDI hardware: `what` is "outputs" (the output ports), "clock_out" ({port}), "mtc_out"
-    /// ({mtc}), "clock_in" ({port}),
+    /// ({mtc}), "clock_in" ({port}), "timecode_in" ({follow}),
     /// "input_route" ({id, channels, block, channel, transpose, thru}) or "monitor" ({since}).
     fn midi_io(&mut self, _what: &str, _args: &Value) -> Result<Value, String> {
         Err("MIDI hardware is only available inside the studio".into())

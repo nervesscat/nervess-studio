@@ -31,6 +31,27 @@ async fn main() -> anyhow::Result<()> {
             print!("{}", cli::config_toml(&load(args)));
             return Ok(());
         }
+        Some(Info::WriteConfig) => {
+            // `--config <new file>` names where to write; it is not read.
+            let mut args = args;
+            let named = args.iter().position(|a| a == "--config").and_then(|i| {
+                let p = std::path::PathBuf::from(args.get(i + 1)?);
+                (!p.exists()).then(|| {
+                    args.drain(i..=i + 1);
+                    p
+                })
+            });
+            let opts = load(args);
+            let path = named
+                .or_else(|| opts.config_file.clone())
+                .unwrap_or_else(studio_server::config::default_config_path);
+            if let Err(e) = cli::write_config(&opts, &path) {
+                eprintln!("nervess-studio: {e:#}");
+                std::process::exit(2);
+            }
+            println!("wrote {}", path.display());
+            return Ok(());
+        }
         None => {}
     }
     let opts = load(args);

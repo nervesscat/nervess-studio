@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { onFrame } from "./ticker";
+import { onFrame, wakeFrames } from "./ticker";
 import { gainToDb, meterNorm, METER_MIN_DB } from "./scale";
 import "./widgets.css";
 
@@ -59,14 +59,18 @@ export function Meter({ level, getLevel, height = 120, width = 12, title }: Mete
     const col = colours(cv);
     const chans: Channel[] = [0, 1].map(() => ({ db: -Infinity, hold: -Infinity, holdAt: 0 }));
     let last = 0;
-    let drawn = "";
+    // What the canvas shows: channels, clip light, then bar and hold-line pixels per channel.
+    const drawn = new Int32Array(6).fill(-2);
+    const peaks = [0, 0];
 
     return onFrame((now) => {
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
       last = now;
       const raw = getRef.current ? getRef.current() : levelRef.current;
-      const peaks = raw == null ? [0, 0] : typeof raw === "number" ? [raw] : [raw[0], raw[1]];
-      const n = peaks.length;
+      // Read into one reused pair: no garbage per meter per frame.
+      const n = typeof raw === "number" ? 1 : 2;
+      peaks[0] = raw == null ? 0 : typeof raw === "number" ? raw : raw[0];
+      peaks[1] = raw == null || typeof raw === "number" ? 0 : raw[1];
       for (let i = 0; i < n; i++) {
         const ch = chans[i];
         const db = gainToDb(Math.abs(peaks[i]));
@@ -79,15 +83,28 @@ export function Meter({ level, getLevel, height = 120, width = 12, title }: Mete
           ch.hold = Math.max(ch.db, ch.hold - FALL_DB_S * dt);
         }
       }
-      // Skip the paint when nothing visible moved.
-      const key = `${n}|${chans.slice(0, n).map((c) => `${c.db.toFixed(1)},${c.hold.toFixed(1)}`).join("|")}|${clip.current}`;
-      if (key === drawn) return;
-      drawn = key;
-
       const W = cv.width;
       const H = cv.height;
       const clipH = Math.round(CLIP_H * dpr);
       const barH = H - clipH - dpr;
+      // Skip the paint when no pixel would change (levels under the scale all look the same),
+      // and settle once the bars and hold lines have fallen off the scale.
+      let same = drawn[0] === n && drawn[1] === (clip.current ? 1 : 0);
+      let quiet = true;
+      drawn[0] = n;
+      drawn[1] = clip.current ? 1 : 0;
+      for (let i = 0; i < n; i++) {
+        const c = chans[i];
+        // Below the scale counts as quiet: a tape's hiss on the master must not keep frames running.
+        if (c.db > METER_MIN_DB || c.hold > METER_MIN_DB) quiet = false;
+        const bar = Math.round(meterNorm(c.db) * barH);
+        const hold = c.hold > METER_MIN_DB ? Math.round(meterNorm(c.hold) * barH) : -1;
+        if (drawn[2 + i * 2] !== bar || drawn[3 + i * 2] !== hold) same = false;
+        drawn[2 + i * 2] = bar;
+        drawn[3 + i * 2] = hold;
+      }
+      if (same) return quiet ? false : undefined;
+
       const gap = n > 1 ? Math.max(1, Math.round(dpr)) : 0;
       const bw = (W - gap * (n - 1)) / n;
       ctx.fillStyle = col.bg;
@@ -118,7 +135,8 @@ export function Meter({ level, getLevel, height = 120, width = 12, title }: Mete
           ctx.fillRect(x, Math.round(zone(chans[i].hold)), bw, Math.max(1, Math.round(dpr)));
         }
       }
-    });
+      return undefined;
+    }, cv);
   }, [width, height]);
 
   return (
@@ -129,6 +147,7 @@ export function Meter({ level, getLevel, height = 120, width = 12, title }: Mete
       title={title ?? "Peak meter (click to clear the clip light)"}
       onClick={() => {
         clip.current = false;
+        wakeFrames();
       }}
     />
   );

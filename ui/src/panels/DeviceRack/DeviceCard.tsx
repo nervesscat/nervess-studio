@@ -11,9 +11,11 @@ import { DeviceFace, faceFor } from "./faces";
 import { useUsual } from "./usual";
 import { MacroStrip } from "./MacroStrip";
 import { MidiOutPort } from "./MidiOutPort";
+import { setAb, useAb } from "./abStore";
 import { SidechainPicker } from "./SidechainPicker";
 import { PluginCrashStrip, PluginSandboxSwitch } from "./PluginCrash";
-import { type AbState, abCopyAToB, abSwitch, defaultsOf, emptyAb, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
+import { Vst3PresetPicker } from "./Vst3Presets";
+import { abCopyAToB, abSwitch, defaultsOf, filterGroups, groupParams, isHostedKind, isChanged, matchingPreset, paramValue, presetsOf, presetValues, randomValues, setParamsCommand, stepPreset } from "./helpers";
 import { Icon } from "../../components/Icon";
 
 export interface DeviceCardProps {
@@ -55,8 +57,6 @@ function setKnobKind(kind: string, knobs: boolean) {
 /** Copied device settings; paste works on a device of the same kind. */
 let copied: { kind: string; params: Record<string, number> } | null = null;
 
-/** A/B compare slots per device id: UI state only, never in the project. */
-const abSlots = new Map<Id, AbState>();
 
 /** One device in the rack: header (power, name, presets, tools, order, remove) and its params. */
 /** Re-renders only when its device or info changes (memoLatest): edits elsewhere skip the card. */
@@ -75,12 +75,11 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
   const [knobs, setKnobs] = useState(() => knobKinds().has(device.kind));
   const showFace = hasFace && !knobs;
   const usual = useUsual(device.kind);
-  const [ab, setAbState] = useState<AbState>(() => abSlots.get(device.id) ?? emptyAb());
+  const ab = useAb(device.id);
   const applyAb = (step: typeof abSwitch) => {
     if (!info) return;
     const { ab: next, command } = step(ab, device, info);
-    abSlots.set(device.id, next);
-    setAbState(next);
+    setAb(device.id, next);
     if (command) void run(command);
   };
 
@@ -272,6 +271,7 @@ function DeviceCardView({ device, info, role, index = 0, count = 0, selected, on
       </div>
       {hosted && <PluginCrashStrip device={device} />}
       {hosted && <PluginSandboxSwitch device={device} />}
+      {hosted && device.kind.startsWith("vst3:") && <Vst3PresetPicker device={device} />}
       {!folded && info && <MacroStrip device={device} info={info} />}
       {!folded && (
         <LearnDevice.Provider value={device.id}>

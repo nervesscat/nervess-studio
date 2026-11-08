@@ -4,6 +4,7 @@ import type { Beats, Command, DeviceInfoWithPresets, Id, IoStatus, Metronome, Pr
 import { beatsPerBar, playheadAt, type SnapId } from "./lib/time";
 import { isThemeId, type ThemeId } from "./layout/theme";
 import { share } from "./lib/share";
+import { wakeFrames } from "./components/ticker";
 import { isWorkspaceId, type WorkspaceId } from "./layout/workspaces";
 
 export type BottomTab = "pianoroll" | "mixer" | "rack" | "presets" | "taste" | "input" | "controllers" | "midimon";
@@ -409,6 +410,12 @@ export const useStudio = create<StudioState>((set, get) => {
       get().setUi({ bottomOpen: true, bottomTab: "pianoroll" });
     },
   };
+});
+
+// Playheads and the position display settle while stopped: any transport change (play, stop,
+// seek, a report) draws them again.
+useStudio.subscribe((s, prev) => {
+  if (s.transport !== prev.transport) wakeFrames();
 });
 
 /** The playhead now, extrapolated between transport reports (call it from animation frames). */

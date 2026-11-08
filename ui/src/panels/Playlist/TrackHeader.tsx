@@ -127,6 +127,7 @@ function TrackHeaderView({
       data-depth={depth}
       data-testid="track-header"
       data-track-id={track.id}
+      data-hint="Click: select · Drag: reorder · Double-click the name: rename · Right-click: track menu (colour, move, delete…)"
       data-frozen={track.frozen ? "true" : undefined}
       onContextMenu={(e) => void onMenu(e)}
       onPointerDown={(e) => {

@@ -48,6 +48,29 @@
         "description": "nervess studio project",
         "role": "Editor",
         "mimeType": "application/x-nervess-project"
+      },
+      {
+        "ext": [
+          "mid",
+          "midi",
+          "smf"
+        ],
+        "name": "MIDI file",
+        "description": "MIDI file",
+        "role": "Editor",
+        "mimeType": "audio/midi",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "wav",
+          "wave"
+        ],
+        "name": "WAV audio",
+        "description": "WAV audio",
+        "role": "Editor",
+        "mimeType": "audio/x-wav",
+        "rank": "Alternate"
       }
     ],
     "linux": {

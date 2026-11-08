@@ -2,7 +2,7 @@ import { noteMenu, type NoteActions, type TimeOp } from "./menus";
 import { openContextMenu } from "../../overlays/ContextMenu";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Clip, Id, Note, NoteSpec } from "../../api/types";
-import { noteEventThrottled, onFrame } from "../../components";
+import { onFrame } from "../../components";
 import { ghostSources, ghostsFrom, parseGhostSource } from "./ghosts";
 import { applyFunction, chordPitches, invertSelection, isReshape, reshape, selectPitch, velocityRamp, type NoteFunction } from "./tools";
 import { describeChords, snapToScale, transposeInScale } from "./harmony";
@@ -28,9 +28,14 @@ import { api } from "../../api/client";
 import { chordTrack, chordTrackText } from "./chordTrack";
 import { HumanizeDialog, QuantizeDialog, type NoteDialogKind } from "./NoteDialogs";
 import { StepInput } from "./StepInput";
+import { keyHold } from "./keyHold";
 import "./pianoroll.css";
 import { AudioClipEditor } from "../AudioClip";
 import { EmptyState, type EmptyStateProps } from "../../components/EmptyState";
+
+/** How long a gesture's audition note sounds, and the least gap between two of one pitch (ms). */
+const AUDITION_MS = 220;
+const AUDITION_GAP = 100;
 
 /** Editor settings that outlive switching clips. */
 interface Prefs {
@@ -124,7 +129,8 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   const project = useStudio((s) => s.project)!;
   const run = useStudio((s) => s.run);
   const playing = useStudio((s) => s.transport.playing);
-  const position = useStudio((s) => s.transport.position_beats);
+  // Only while stopped: a playing transport's reports (~30 a second) must not re-render the editor.
+  const position = useStudio((s) => (s.transport.playing ? 0 : s.transport.position_beats));
   const notes = clip.content.type === "midi" ? clip.content.notes : [];
   const track = project.tracks.find((t) => t.id === clip.track);
   const color = track?.color ?? "#4ea1d3";
@@ -232,13 +238,27 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     holdTimer.current = setTimeout(() => setOverlay(null), 1500);
   };
 
-  const audition = (pitch: number, velocity = 0.8) =>
-    noteEventThrottled(`audition:${pitch}`, 100, "audition", {
-      device: track?.instrument?.id ?? null,
-      kind: track?.instrument?.kind ?? null,
-      pitch,
-      velocity,
-    });
+  // The keyboard column sounds the key the pointer holds on the clip's track (see keyHold).
+  const keys = useMemo(
+    () => keyHold((pitch, on) => {
+      if (track) api.audition(track.id, pitch, on).catch(() => {});
+    }),
+    [track?.id],
+  );
+  useEffect(() => () => keys.release(), [keys]);
+
+  // A gesture (placing, moving, previewing a note) sounds the note briefly on the clip's track;
+  // the studio logs it as a taste event. A pitch sounds at most once every AUDITION_GAP ms.
+  const lastAudition = useRef(new Map<number, number>());
+  const audition = (pitch: number, velocity = 0.8) => {
+    if (!track) return;
+    const now = performance.now();
+    if (now - (lastAudition.current.get(pitch) ?? -Infinity) < AUDITION_GAP) return;
+    lastAudition.current.set(pitch, now);
+    const id = track.id;
+    api.audition(id, pitch, true, velocity).catch(() => {});
+    setTimeout(() => api.audition(id, pitch, false).catch(() => {}), AUDITION_MS);
+  };
 
   // ---- Size, first centring ----
   useLayoutEffect(() => {
@@ -322,16 +342,23 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
   };
   const followRef = useRef(follow);
   followRef.current = follow;
-  useEffect(
-    () =>
-      playing
-        ? onFrame(() => {
-            followRef.current();
-            paintRef.current();
-          })
-        : undefined,
-    [playing],
-  );
+  // While playing, repaint only when the playhead lands on another pixel (or the view pages).
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  const clipStart = useRef(clip.start);
+  clipStart.current = clip.start;
+  useEffect(() => {
+    if (!playing) return undefined;
+    let drawn = "";
+    return onFrame(() => {
+      followRef.current();
+      const v = viewNow.current;
+      const key = `${Math.round(g.beatToX(currentBeat() - clipStart.current, v))}|${v.scrollBeat}|${v.beatPx}`;
+      if (key === drawn) return;
+      drawn = key;
+      paintRef.current();
+    }, canvas.current);
+  }, [playing]);
 
   // ---- Wheel: scroll, Shift horizontal, Ctrl zoom time, Alt zoom pitch ----
   useEffect(() => {
@@ -613,6 +640,17 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     void run({ type: "set_loop_region", region });
   };
 
+  /** Escape during a drag: drop its preview, so letting go commits nothing. */
+  const cancelGesture = () => {
+    drag.current = null;
+    setOverlay(null);
+    setMarquee(null);
+    setRampLine(null);
+    setLengthPreview(null);
+    setPressedKey(null);
+    keys.release();
+  };
+
   const shortcuts: Shortcut[] = (
     [
       { keys: ["Delete", "Backspace"], label: "Delete notes", run: () => removeNotes([...selected]) },
@@ -643,7 +681,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
       { keys: "Alt+ArrowDown", label: "Velocity down 5%", repeat: true, run: () => louder(-0.05) },
       { keys: "]", label: "Select the next note", repeat: true, run: () => walk(1) },
       { keys: "[", label: "Select the previous note", repeat: true, run: () => walk(-1) },
-      { keys: "Escape", label: "Deselect notes", run: () => setSelected(new Set()) },
+      { keys: "Escape", label: "Cancel the gesture in progress, else deselect notes", run: () => (drag.current ? cancelGesture() : setSelected(new Set())) },
       { keys: "F", label: "Zoom to fit the selection (or the notes)", run: () => zoomToFit() },
       { keys: "B", label: "Draw tool", run: () => setPrefs({ tool: "draw" }) },
       { keys: "V", label: "Select tool", run: () => setPrefs({ tool: "select" }) },
@@ -684,7 +722,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     if (region === "keys" && e.button === 0) {
       const p = g.clampPitch(g.yToPitch(y, view));
       setPressedKey(p);
-      audition(p);
+      keys.press(p);
       return begin(e, { kind: "key" }, x, y);
     }
     if (region === "ruler" && e.button === 0) {
@@ -793,7 +831,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
         const p = g.clampPitch(g.yToPitch(y, view));
         if (p !== pressedKey) {
           setPressedKey(p);
-          audition(p);
+          keys.press(p);
         }
         return;
       }
@@ -872,6 +910,7 @@ function Editor({ clip, prefs, setPrefs }: { clip: Clip; prefs: Prefs; setPrefs:
     switch (d.kind) {
       case "key":
         setPressedKey(null);
+        keys.release();
         return;
       case "clipEnd":
         if (lengthPreview !== null && Math.abs(lengthPreview - clip.length) > 1e-9) {

@@ -65,6 +65,60 @@ export const TRANSFORMS: readonly TransformGroup[] = [
   },
 ];
 
+const w = (tool: string) => (label: string, args: Record<string, unknown>): Transform => ({ label, tool, args });
+const chords = w("write_chords");
+const bass = w("write_bassline");
+const arp = w("write_arpeggio");
+const melody = w("write_melody");
+const drums = w("write_drums");
+
+/** Writers: they replace the clip's notes with a part in the highlighted key (one undo step). */
+export const GENERATORS: readonly TransformGroup[] = [
+  {
+    label: "Chords",
+    items: [
+      chords("Pop (I V vi IV)", { progression: "pop" }),
+      chords("Axis (vi IV I V)", { progression: "axis" }),
+      chords("Jazz ii–V–I", { progression: "jazz_251" }),
+      chords("Andalusian", { progression: "andalusian" }),
+      chords("Lo-fi", { progression: "lofi", rhythm: "syncopated" }),
+      chords("Epic minor", { progression: "epic_minor" }),
+    ],
+  },
+  {
+    label: "Bass line",
+    items: [
+      bass("Root pulse (pop)", { progression: "pop", style: "pulse" }),
+      bass("Root and fifth (pop)", { progression: "pop", style: "root_fifth" }),
+      bass("Walking (ii–V–I)", { progression: "jazz_251", style: "walking" }),
+      bass("Funk (axis)", { progression: "axis", style: "funk" }),
+      bass("808 (epic minor)", { progression: "epic_minor", style: "808" }),
+    ],
+  },
+  {
+    label: "Arpeggio",
+    items: [
+      arp("Up 1/16 (pop)", { progression: "pop", mode: "up", rate: 0.25, octaves: 2 }),
+      arp("Up-down 1/8 (andalusian)", { progression: "andalusian", mode: "updown", rate: 0.5, octaves: 2 }),
+      arp("Converge 1/16 (lo-fi)", { progression: "lofi", mode: "converge", rate: 0.25 }),
+    ],
+  },
+  {
+    label: "Melody",
+    items: [
+      melody("Arch, over pop chords", { progression: "pop", contour: "arch" }),
+      melody("Wave", { contour: "wave", bars: 4 }),
+      melody("Rise", { contour: "rise", bars: 4 }),
+    ],
+  },
+  {
+    label: "Drums",
+    items: ["house", "techno", "hiphop", "trap", "dnb", "lofi", "breakbeat", "rock"].map((genre) =>
+      drums(genre === "hiphop" ? "Hip-hop" : genre === "dnb" ? "Drum & bass" : genre === "lofi" ? "Lo-fi" : genre[0].toUpperCase() + genre.slice(1), { genre }),
+    ),
+  },
+];
+
 /** The key the music tools take for the roll's highlight ("C# dorian"); Chromatic is the root's major. */
 export function keyName(root: number, scale: string): string {
   const tonic = NOTE_NAMES[((root % 12) + 12) % 12];

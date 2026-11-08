@@ -3,7 +3,11 @@
 import type { BrowserEntry, BrowserQuery } from "../../api/types";
 
 /** What the list shows: a place (all of it or one folder), favourites, or recent files. */
-export type View = { kind: "place"; place: string; folder?: string } | { kind: "favourites" } | { kind: "recent" };
+export type View =
+  | { kind: "place"; place: string; folder?: string }
+  | { kind: "favourites" }
+  | { kind: "recent" }
+  | { kind: "similar"; path: string; name: string };
 
 export const NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] as const;
 

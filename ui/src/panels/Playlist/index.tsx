@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AutomationLane, AutomationPoint, Clip, Command, Id, Marker } from "../../api/types";
-import { onFrame } from "../../components";
+import { onFrame, wakeFrames } from "../../components";
+import { glideX } from "../../lib/frameWrite";
 import { addDevice, isDeviceDrag, readDevicePayload } from "../../lib/devices";
 import { importFiles, isFileDrag } from "../../lib/files";
 import { peaksVersion as peaksVersionNow, subscribePeaks } from "../../lib/peaks";
@@ -396,18 +397,23 @@ export function Playlist() {
     () =>
       onFrame(() => {
         const el = playheadRef.current;
-        if (!el) return;
+        if (!el) return false;
         const b = currentBeat();
+        const st = useStudio.getState();
+        const playing = st.transport.playing;
         const x = beatToX(b, viewRef.current);
-        el.style.transform = `translateX(${Math.round(x)}px)`;
-        el.style.visibility = x < -1 || x > size.w ? "hidden" : "visible";
-        const playing = useStudio.getState().transport.playing;
+        // Beats per ms times px per beat: the playhead glides on the compositor while playing.
+        const v = playing ? ((st.project?.tempo_bpm ?? 120) / 60_000) * viewRef.current.pxPerBeat : 0;
+        glideX(el, x, v, size.w);
         if (follow && playing && !gesture.current && size.w > 0 && (x > size.w * 0.92 || x < 0)) {
           setView((cur) => clampView({ ...cur, scrollX: b * cur.pxPerBeat - size.w * 0.08 }));
         }
-      }),
+        return playing ? undefined : false;
+      }, wrapRef.current),
     [follow, size.w, clampView],
   );
+  // A stopped playhead moves only with the view: draw it once after a scroll or zoom.
+  useEffect(wakeFrames, [view]);
 
   // Wheel: scroll, Shift horizontal, Ctrl zoom at the pointer, Alt track height
   const onWheel = useCallback(

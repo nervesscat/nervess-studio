@@ -13,6 +13,8 @@
 //! | `X` | accented hit |
 //! | `f` | flam (a soft grace hit, then the hit) |
 //! | `F` | accented flam |
+//! | `r` | ratchet (two quick hits in the step) |
+//! | `R` | accented ratchet |
 //! | `1`..`9` | hit with a probability of 10..90 % |
 //!
 //! Spaces and `|` inside the steps are ignored, so `x... x... x... x...` reads by beat. A line
@@ -50,14 +52,19 @@ pub enum Hit {
     Accent,
     Flam,
     AccentFlam,
+    Ratchet,
+    AccentRatchet,
 }
 
 impl Hit {
     pub fn accent(self) -> bool {
-        matches!(self, Hit::Accent | Hit::AccentFlam)
+        matches!(self, Hit::Accent | Hit::AccentFlam | Hit::AccentRatchet)
     }
     pub fn flam(self) -> bool {
         matches!(self, Hit::Flam | Hit::AccentFlam)
+    }
+    pub fn ratchet(self) -> bool {
+        matches!(self, Hit::Ratchet | Hit::AccentRatchet)
     }
     fn char(self) -> char {
         match self {
@@ -66,6 +73,8 @@ impl Hit {
             Hit::Accent => 'X',
             Hit::Flam => 'f',
             Hit::AccentFlam => 'F',
+            Hit::Ratchet => 'r',
+            Hit::AccentRatchet => 'R',
         }
     }
 }
@@ -197,13 +206,15 @@ pub fn parse(text: &str) -> Result<Pattern, String> {
                         'X' => step.hit = Hit::Accent,
                         'f' => step.hit = Hit::Flam,
                         'F' => step.hit = Hit::AccentFlam,
+                        'r' => step.hit = Hit::Ratchet,
+                        'R' => step.hit = Hit::AccentRatchet,
                         '1'..='9' => {
                             step.hit = Hit::Hit;
                             step.prob = (c as u8 - b'0') * 10;
                         }
                         _ => {
                             return Err(format!(
-                                "pad {}: step {} is {c:?}; use . x X f F or 1-9",
+                                "pad {}: step {} is {c:?}; use . x X f F r R or 1-9",
                                 pad + 1,
                                 k + 1
                             ))
@@ -491,6 +502,9 @@ pub fn triggers(
                         if s.hit.flam() {
                             emit(t, velocity * GRACE);
                             emit(t + flam, velocity);
+                        } else if s.hit.ratchet() {
+                            emit(t, velocity);
+                            emit(t + 0.5 * step, velocity);
                         } else {
                             emit(t, velocity);
                         }
